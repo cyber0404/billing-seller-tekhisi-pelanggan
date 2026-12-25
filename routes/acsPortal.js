@@ -9,39 +9,41 @@ const mikrotikSvc = require('../services/mikrotikService');
 const fs = require('fs');
 const path = require('path');
 const { createAxiosInstance, isBuiltinAcsEnabled } = require('../config/genieacs');
+const { isLocalAcsUrl } = require('../utils/acsSources');
+const { revokeStaleSessionRoles } = require('../utils/roleSession');
+const techAudit32 = require('../utils/techAudit32Guard');
 
-// Proxy axios to support local built-in ACS proxy
+// Proxy axios untuk ACS bawaan: URL "local/..." hanya dilayani
+// proxy bawaan bila use_builtin_acs aktif. Bawaan mati = ditolak
+// jujur, tidak jatuh ke HTTP "local/..." dan tidak menghidupkan
+// proxy lewat baris server mana pun (audit putaran 21).
+function builtinLocalInstance(url) {
+    const u = String(url || '');
+    if (!(u === 'local' || u.startsWith('local/'))) return null;
+    if (!isBuiltinAcsEnabled()) {
+        throw new Error('ACS bawaan nonaktif; server local tidak dipakai. Aktifkan use_builtin_acs di Pengaturan atau gunakan ACS eksternal.');
+    }
+    return { instance: createAxiosInstance({ id: 'builtin', url: 'local' }), path: u.replace(/^local/, '') || '/' };
+}
 const axios = {
     get: async (url, config = {}) => {
-        if (isBuiltinAcsEnabled() && (url.startsWith('local/') || url === 'local')) {
-            const path = url.replace(/^local/, '');
-            const instance = createAxiosInstance({ id: 'builtin', url: 'local' });
-            return instance.get(path, config);
-        }
+        const local = builtinLocalInstance(url);
+        if (local) return local.instance.get(local.path, config);
         return rawAxios.get(url, config);
     },
     post: async (url, data, config = {}) => {
-        if (isBuiltinAcsEnabled() && url.startsWith('local/')) {
-            const path = url.replace(/^local/, '');
-            const instance = createAxiosInstance({ id: 'builtin', url: 'local' });
-            return instance.post(path, data, config);
-        }
+        const local = builtinLocalInstance(url);
+        if (local) return local.instance.post(local.path, data, config);
         return rawAxios.post(url, data, config);
     },
     delete: async (url, config = {}) => {
-        if (isBuiltinAcsEnabled() && url.startsWith('local/')) {
-            const path = url.replace(/^local/, '');
-            const instance = createAxiosInstance({ id: 'builtin', url: 'local' });
-            return instance.delete(path, config);
-        }
+        const local = builtinLocalInstance(url);
+        if (local) return local.instance.delete(local.path, config);
         return rawAxios.delete(url, config);
     },
     put: async (url, data, config = {}) => {
-        if (isBuiltinAcsEnabled() && url.startsWith('local/')) {
-            const path = url.replace(/^local/, '');
-            const instance = createAxiosInstance({ id: 'builtin', url: 'local' });
-            return instance.put(path, data, config);
-        }
+        const local = builtinLocalInstance(url);
+        if (local) return local.instance.put(local.path, data, config);
         return rawAxios.put(url, data, config);
     }
 };
@@ -68,7 +70,9 @@ function getACSServers(id = null) {
     }
 
     const legacyACS = getLegacyACS();
-    const legacyServer = legacyACS.acs_url ? {
+    // genieacs_url "local" bukan ACS eksternal dan tidak
+    // menghidupkan bawaan.
+    const legacyServer = (legacyACS.acs_url && !isLocalAcsUrl(legacyACS.acs_url)) ? {
         id: 'legacy',
         name: 'ACS Eksternal (NBI)',
         url: legacyACS.acs_url,
@@ -86,7 +90,11 @@ function getACSServers(id = null) {
         query += ' WHERE id = ?';
         params.push(id);
         const row = db.prepare(query).get(params);
-        return row ? [row] : [];
+        if (!row) return [];
+        // Baris "local" = ACS bawaan: mati = tidak ada (aksi
+        // ditolak), aktif = entri builtin kanonis.
+        if (isLocalAcsUrl(row.url)) return builtinServer ? [builtinServer] : [];
+        return [row];
     }
     
     const rows = db.prepare(query).all(params);
@@ -97,6 +105,9 @@ function getACSServers(id = null) {
     // total Monitoring ACS tidak selaras dengan dashboard/NOC.
     for (const srv of [builtinServer, legacyServer, ...rows]) {
         if (!srv) continue;
+        // Baris DB "local" tidak tampil sebagai server tersendiri:
+        // bawaan mati tidak dipakai, bawaan aktif terwakili builtin.
+        if (srv.id !== 'builtin' && isLocalAcsUrl(srv.url)) continue;
         const key = String(srv.url || '').trim().replace(/\/+$/, '').toLowerCase();
         if (!key || seenUrls.has(key)) continue;
         seenUrls.add(key);
@@ -279,6 +290,8 @@ function buildBuiltinAddWanWorkflow({
     wifiPass24,
     wifiSsid5,
     wifiPass5,
+    wifiOpen24 = false,
+    wifiOpen5 = false,
     manufacturer = '',
     model = '',
     wlanConfig,
@@ -410,56 +423,16 @@ function buildBuiltinAddWanWorkflow({
         verifyNames.push(`${baseConnPath}.Username`, `${baseConnPath}.NATEnabled`);
     }
 
-    // 5. Wi-Fi Configuration & Security Mode (BeaconType: 11i / None sesuai petunjuk menambahkan_wan.txt)
-    const wifiParamValues = [];
-    const wlanObj = wlanConfig || {};
-    if (toBool(configureWifi)) {
-        if (wlanObj['1'] && wifiSsid24) {
-            wifiParamValues.push([`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID`, wifiSsid24, 'xsd:string']);
-            verifyNames.push('InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID');
-            if (wifiPass24) {
-                wifiParamValues.push(
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BeaconType', '11i', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.IEEE11iAuthenticationMode', 'PSKAuthentication', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.IEEE11iEncryptionModes', 'AESEncryption', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.WPAAuthenticationMode', 'PSKAuthentication', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey', wifiPass24, 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase', wifiPass24, 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase', wifiPass24, 'xsd:string']
-                );
-            } else {
-                wifiParamValues.push(
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BeaconType', 'None', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BasicEncryptionModes', 'None', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BasicAuthenticationMode', 'None', 'xsd:string']
-                );
-            }
-        }
-
-        const fiveGIndex = wlanObj['5'] ? '5' : (wlanObj['6'] ? '6' : null);
-        if (fiveGIndex && wifiSsid5) {
-            wifiParamValues.push([`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.SSID`, wifiSsid5, 'xsd:string']);
-            verifyNames.push(`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.SSID`);
-            if (wifiPass5) {
-                wifiParamValues.push(
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BeaconType`, '11i', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.IEEE11iAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.IEEE11iEncryptionModes`, 'AESEncryption', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.WPAAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.PreSharedKey.1.PreSharedKey`, wifiPass5, 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.PreSharedKey.1.KeyPassphrase`, wifiPass5, 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.KeyPassphrase`, wifiPass5, 'xsd:string']
-                );
-            } else {
-                wifiParamValues.push(
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BeaconType`, 'None', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BasicEncryptionModes`, 'None', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BasicAuthenticationMode`, 'None', 'xsd:string']
-                );
-            }
-        }
-    }
-
+    // 5. Wi-Fi (audit 32 #3): sandi kosong = keamanan lama
+    // tidak disentuh (hanya SSID dikirim); BeaconType None
+    // hanya bila WiFi terbuka dipilih eksplisit.
+    const wifiBuilt = techAudit32.addWanWifiParamValues(wlanConfig, {
+        configureWifi: toBool(configureWifi),
+        wifiSsid24, wifiPass24, wifiOpen24,
+        wifiSsid5, wifiPass5, wifiOpen5
+    });
+    const wifiParamValues = wifiBuilt.values;
+    verifyNames.push(...wifiBuilt.verifyNames);
     followup.push(...buildSingleParamTasks(wifiParamValues));
     followup.push({
         name: 'getParameterValues',
@@ -981,6 +954,7 @@ function extractUptime(d) {
 
 // Middleware: Require Admin Session
 const requireAdmin = (req, res, next) => {
+    revokeStaleSessionRoles(req.session, ['admin']);
     if (req.session && req.session.isAdmin) {
         return next();
     }
@@ -988,6 +962,7 @@ const requireAdmin = (req, res, next) => {
 };
 
 const requireAdminSession = (req, res, next) => {
+    revokeStaleSessionRoles(req.session, ['admin']);
     if (req.session && req.session.isAdmin) {
         return next();
     }
@@ -1021,6 +996,13 @@ router.use((req, res, next) => {
     res.locals.sidebarSections = sidebarMenuSvc.getSidebarSections(req.session);
     res.locals.sidebarBottomNavItems = sidebarMenuSvc.getBottomNavItems(req.session);
     res.locals.settings = getSettings();
+    // Audit35 integrasi: banner maintenance sidebar admin;
+    // hanya sesi admin/kasir (route sesudah ini requireAdmin).
+    const _maint35 = (req.session?.isAdmin || req.session?.isCashier)
+      ? require('../services/moneyAudit35Service').publicMaintenanceState(db)
+      : { active: false };
+    res.locals.maintenance = _maint35;
+    res.locals.moneyMaintenance = _maint35;
     res.locals.company = company();
     next();
 });
@@ -1162,6 +1144,9 @@ const ACS_DEVICE_PROJECTION = [
     'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1',
     'InternetGatewayDevice.DeviceInfo.SoftwareVersion',
     'InternetGatewayDevice.DeviceInfo.UpTime',
+    // Audit38 #1: MAC perangkat wajib ikut projection agar
+    // mapping admin sama daftar teknisi/perintah.
+    ...techAudit32.ACS_DEVICE_MAC_PATHS,
     'Device.WiFi.SSID.1',
     'Device.DeviceInfo.UpTime'
 ].join(',');
@@ -1211,6 +1196,8 @@ function mapAcsDeviceData(d, server, sessionsMap = new Map()) {
         connected_clients: connectedClients,
         uptime: String(uptime || '-'),
         tags: tags,
+        mac_address: techAudit32.deviceMacAddress(d),
+        mac_addresses: techAudit32.deviceMacAddresses(d),
         acs_server_name: server?.name || 'ACS',
         acs_server_id: server?.id || 'legacy'
     };
@@ -1251,89 +1238,60 @@ function enrichDevicesWithCustomerNames(devices) {
     let customers = [];
     try {
         customers = db.prepare(`
-            SELECT id, name, genieacs_tag, pppoe_username, hotspot_username, static_ip, wifi_ssid, mac_address
+            SELECT id, name, genieacs_tag, pppoe_username, hotspot_username, mac_address, onu_sn
             FROM customers
         `).all();
     } catch (e) {
-        console.error('[enrichDevicesWithCustomerNames] Error loading customers:', e.message);
-        return devices;
+        // DB lama belum migrasi kolom serial: mapping tetap
+        // jalan dengan identitas yang ada, tidak mati total.
+        try {
+            customers = db.prepare(`
+                SELECT id, name, genieacs_tag, pppoe_username, hotspot_username, mac_address
+                FROM customers
+            `).all();
+        } catch (e2) {
+            console.error('[enrichDevicesWithCustomerNames] Error loading customers:', e2.message);
+            return devices;
+        }
     }
 
-    const byTag = new Map();
-    const byPppoe = new Map();
-    const byHotspot = new Map();
-    const byIp = new Map();
-    const bySsid = new Map();
-    const byMac = new Map();
-
-    for (const c of customers) {
-        if (!c.name) continue;
-        const name = String(c.name).trim();
-        const info = { id: c.id, name };
-        if (c.genieacs_tag) byTag.set(String(c.genieacs_tag).trim().toLowerCase(), info);
-        if (c.pppoe_username) byPppoe.set(String(c.pppoe_username).trim().toLowerCase(), info);
-        if (c.hotspot_username) byHotspot.set(String(c.hotspot_username).trim().toLowerCase(), info);
-        if (c.static_ip) byIp.set(String(c.static_ip).trim().toLowerCase(), info);
-        if (c.wifi_ssid) bySsid.set(String(c.wifi_ssid).trim().toLowerCase(), info);
-        if (c.mac_address) byMac.set(String(c.mac_address).trim().toLowerCase().replace(/[:-]/g, ''), info);
-    }
-
+    // Audit37 integrasi: SATU definisi mapping dengan daftar/
+    // perintah teknisi (techAudit32Guard.resolveDeviceCustomer).
+    // Dulu admin ACS menebak berurutan PPPoE>tag>SSID>IP>hotspot,
+    // duplikat ditimpa baris terakhir, dan byMac dibangun tapi
+    // tidak pernah dipakai: pemilik tampil bisa beda dari yang
+    // ditolak perintah teknisi, SSID/IP bersama menempel ke
+    // pelanggan yang salah. Sekarang hanya identitas persis
+    // PPPoE/tag/deviceId/serial/MAC utuh; lebih dari satu
+    // pelanggan cocok = mapping belum cocok, nama tidak ditebak.
     return devices.map(d => {
-        let matched = null;
-
-        // 1. PPPoE Username Match
-        const pppUser = String(d.pppoe_user || d.pppoeUser || d.pppoeUsername || '').trim().toLowerCase();
-        if (pppUser && pppUser !== '-' && pppUser !== 'n/a' && byPppoe.has(pppUser)) {
-            matched = byPppoe.get(pppUser);
+        const resolved = techAudit32.resolveDeviceCustomer(customers, {
+            pppoeUsername: d.pppoe_user || d.pppoeUser || d.pppoeUsername || '',
+            tags: Array.isArray(d.tags) ? d.tags : [],
+            deviceId: d.id || '',
+            macAddresses: techAudit32.deviceMacAddresses(d),
+            identities: [...techAudit32.devicePppoeUsernames(d),
+                ...techAudit32.deviceSerialNumbers(d),
+                d.sn || d.serialNumber || '']
+        });
+        if (resolved.customer) {
+            const name = String(resolved.customer.name || '').trim() || '-';
+            return { ...d, customer_name: name, customerName: name,
+                customer_id: resolved.customer.id,
+                mapping_status: 'cocok', mappingStatus: 'cocok' };
         }
-
-        // 2. Serial Number, Device ID, or Tags Match
-        if (!matched) {
-            const sn = String(d.sn || d.serialNumber || '').trim().toLowerCase();
-            const devId = String(d.id || d.phone || '').trim().toLowerCase();
-            if (sn && byTag.has(sn)) matched = byTag.get(sn);
-            else if (devId && byTag.has(devId)) matched = byTag.get(devId);
-            else if (Array.isArray(d.tags)) {
-                for (const t of d.tags) {
-                    const tagKey = String(t || '').trim().toLowerCase();
-                    if (byTag.has(tagKey)) {
-                        matched = byTag.get(tagKey);
-                        break;
-                    }
-                }
-            }
+        if (resolved.ambiguous) {
+            return { ...d, customer_name: '-', customerName: '-',
+                customer_id: null,
+                mapping_status: 'mapping belum cocok',
+                mappingStatus: 'mapping belum cocok' };
         }
-
-        // 3. Wi-Fi SSID Match
-        if (!matched && d.wlan_ssid && d.wlan_ssid !== '-') {
-            const ssidLower = String(d.wlan_ssid).trim().toLowerCase();
-            if (bySsid.has(ssidLower)) {
-                matched = bySsid.get(ssidLower);
-            }
-        }
-
-        // 4. IP Address Match
-        if (!matched) {
-            const ip = String(d.ip || d.pppoe_ip || d.pppoeIP || '').trim().toLowerCase();
-            if (ip && ip !== '-' && byIp.has(ip)) {
-                matched = byIp.get(ip);
-            }
-        }
-
-        // 5. Hotspot Match
-        if (!matched && pppUser && byHotspot.has(pppUser)) {
-            matched = byHotspot.get(pppUser);
-        }
-
-        const finalName = matched ? matched.name : (d.customer_name && d.customer_name !== '-' ? d.customer_name : '-');
-        const customerId = matched ? matched.id : (d.customer_id || null);
-
-        return {
-            ...d,
-            customer_name: finalName,
-            customerName: finalName,
-            customer_id: customerId
-        };
+        const vpName = (d.customer_name && d.customer_name !== '-')
+            ? d.customer_name : '-';
+        return { ...d, customer_name: vpName, customerName: vpName,
+            customer_id: d.customer_id || null,
+            mapping_status: 'belum terikat',
+            mappingStatus: 'belum terikat' };
     });
 }
 
@@ -1571,10 +1529,27 @@ router.get('/device/:deviceId', async (req, res) => {
     }
 });
 
+// Server tambahan = ACS eksternal: URL wajib http/https. Nilai
+// "local" ditolak jujur — ACS bawaan diatur lewat use_builtin_acs
+// di Pengaturan, bukan baris server (audit putaran 21).
+function externalAcsUrlError(url) {
+    const u = String(url || '').trim();
+    if (isLocalAcsUrl(u)) {
+        return 'URL "local" bukan ACS eksternal. ACS bawaan diatur lewat use_builtin_acs di Pengaturan.';
+    }
+    if (!/^https?:\/\//i.test(u)) return 'URL ACS eksternal harus diawali http:// atau https://';
+    return null;
+}
+
 // POST /admin/acs/api/servers
 router.post('/api/servers', requireAdmin, async (req, res) => {
-    const { name, url, username, password, location } = req.body;
+    const { username, password, location } = req.body || {};
+    const name = String(req.body?.name || '').trim();
+    const url = String(req.body?.url || '').trim();
     try {
+        if (!name || !url) return res.status(400).json({ success: false, message: 'Nama dan URL wajib diisi' });
+        const urlError = externalAcsUrlError(url);
+        if (urlError) return res.status(400).json({ success: false, message: urlError });
         db.prepare(
             'INSERT INTO genieacs_servers (name, url, username, password, location) VALUES (?, ?, ?, ?, ?)'
         ).run(name, url, username || null, password || null, location || '');
@@ -1623,6 +1598,8 @@ router.put('/api/servers/:id', requireAdmin, async (req, res) => {
         const name = String(req.body?.name || '').trim();
         const url = String(req.body?.url || '').trim();
         if (!name || !url) return res.status(400).json({ success: false, message: 'Name and URL are required' });
+        const urlError = externalAcsUrlError(url);
+        if (urlError) return res.status(400).json({ success: false, message: urlError });
 
         const existing = db.prepare('SELECT id, password FROM genieacs_servers WHERE id = ?').get(id);
         if (!existing) return res.status(404).json({ success: false, message: 'ACS server not found' });
@@ -1879,7 +1856,11 @@ router.get('/api/wifi-settings/:deviceId', requireAdmin, async (req, res) => {
                     index: String(i),
                     ssid: getNestedValue(bandCfg, 'SSID') || `SSID ${i}`,
                     password: String(bandPassword || '-'),
-                    name: i <= 4 ? `Wi-Fi 2.4GHz (SSID ${i})` : `Wi-Fi 5GHz (SSID ${i})`
+                    band: techAudit32.wlanSlotBand(bandCfg),
+                    name: (() => { const b = techAudit32.wlanSlotBand(bandCfg);
+                        return b === '24' ? `Wi-Fi 2.4GHz (SSID ${i})`
+                            : b === '5' ? `Wi-Fi 5GHz (SSID ${i})`
+                            : `Wi-Fi SSID ${i} (band belum terbaca)`; })()
                 });
             }
         }
@@ -1899,19 +1880,21 @@ router.post('/api/device/:deviceId/ssid', requireAdmin, express.json(), async (r
             return res.status(400).json({ success: false, message: 'Nama WiFi (SSID) minimal 2 karakter' });
         }
 
-        const ok = await customerDevice.updateSSID(deviceId, ssid);
-        if (ok) {
-            try {
-                const cust = db.prepare('SELECT id, phone, name FROM customers WHERE id = ? OR pppoe_username = ? OR genieacs_tag = ? OR onu_sn = ?').get(deviceId, deviceId, deviceId, deviceId);
-                if (cust) {
-                    db.prepare('UPDATE customers SET wifi_ssid = ? WHERE id = ?').run(ssid, cust.id);
-                }
-            } catch (_) {}
-
-            return res.json({ success: true, message: `Nama WiFi (SSID) berhasil diubah menjadi "${ssid}"` });
+        const result = await customerDevice.updateSSID(deviceId, ssid);
+        if (result.ok || result.partial) {
+            if (result.mainApplied) {
+                try {
+                    const cust = db.prepare('SELECT id, phone, name FROM customers WHERE id = ? OR pppoe_username = ? OR genieacs_tag = ? OR onu_sn = ?').get(deviceId, deviceId, deviceId, deviceId);
+                    if (cust) {
+                        db.prepare('UPDATE customers SET wifi_ssid = ? WHERE id = ?').run(ssid, cust.id);
+                    }
+                } catch (_) {}
+            }
+            return res.json({ success: result.ok === true, partial: result.partial === true, ssid5g: result.ssid5g, appliedBands: result.appliedBands, failedBands: result.failedBands,
+                message: result.ok ? `Nama WiFi (SSID) berhasil diubah menjadi "${ssid}"` : result.message });
         }
 
-        return res.status(500).json({ success: false, message: 'Gagal mengubah SSID di modem. Pastikan perangkat aktif.' });
+        return res.status(500).json({ success: false, partial: false, message: result.message || 'Gagal mengubah SSID di modem. Pastikan perangkat aktif.' });
     } catch (err) {
         return res.status(500).json({ success: false, message: err.message });
     }
@@ -1921,17 +1904,18 @@ router.post('/api/device/:deviceId/ssid', requireAdmin, express.json(), async (r
 router.post('/api/device/:deviceId/password', requireAdmin, express.json(), async (req, res) => {
     try {
         const { deviceId } = req.params;
-        const password = String(req.body.password || '').trim();
-        if (!password || password.length < 8) {
-            return res.status(400).json({ success: false, message: 'Sandi WiFi minimal 8 karakter' });
+        const password = customerDevice.normalizeWifiPassword(req.body.password);
+        if (password.length < 8 || password.length > 63) {
+            return res.status(400).json({ success: false, message: 'Sandi WiFi wajib 8-63 karakter (spasi di awal/akhir tidak dihitung)' });
         }
 
-        const ok = await customerDevice.updatePassword(deviceId, password);
-        if (ok) {
-            return res.json({ success: true, message: 'Sandi WiFi berhasil diperbarui di modem' });
+        const result = await customerDevice.updatePassword(deviceId, password);
+        if (result.ok || result.partial) {
+            return res.json({ success: result.ok === true, partial: result.partial === true, appliedBands: result.appliedBands, failedBands: result.failedBands,
+                message: result.ok ? 'Sandi WiFi berhasil diperbarui di modem' : result.message });
         }
 
-        return res.status(500).json({ success: false, message: 'Gagal mengubah sandi WiFi di modem. Pastikan perangkat aktif.' });
+        return res.status(500).json({ success: false, partial: false, message: result.message || 'Gagal mengubah sandi WiFi di modem. Pastikan perangkat aktif.' });
     } catch (err) {
         return res.status(500).json({ success: false, message: err.message });
     }
@@ -1946,6 +1930,12 @@ router.get('/api/add-wan-status/:deviceId', requireAdmin, async (req, res) => {
         if (!workflowId && !Number.isFinite(rootTaskId)) {
             return res.status(400).json({ success: false, message: 'workflowId atau rootTaskId wajib diisi' });
         }
+        // Status jujur: task basi kedaluwarsa, bawaan mati dibatalkan.
+        try {
+            const acsSvc = require('../services/acsServerService');
+            if (acsSvc.isBuiltinAcsEnabled()) acsSvc.expireStaleBuiltinTasks({ deviceId });
+            else acsSvc.cancelPendingBuiltinTasks({ deviceId });
+        } catch (_) {}
 
         let rows = [];
         if (workflowId) {
@@ -2053,6 +2043,15 @@ router.post('/api/add-wan/:deviceId', requireAdmin, async (req, res) => {
         if (normalizedMode === 'pppoe' && (!trimmedPppoeUser || !trimmedPppoePass)) {
             return res.json({ success: false, message: 'Username dan password PPPoE wajib diisi untuk mode PPPoE' });
         }
+        // Audit 32 #3: SSID maks 32 byte, sandi 8-63; sandi
+        // kosong tidak membuka WiFi (keamanan lama utuh),
+        // terbuka hanya pilihan eksplisit wifiOpen24/wifiOpen5.
+        let wifi;
+        try {
+            wifi = techAudit32.validateAddWanWifi(req.body || {});
+        } catch (e) {
+            return res.json({ success: false, message: e.message });
+        }
         
         const servers = getACSServers(acsId);
         if (servers.length === 0) return res.json({ success: false, message: 'ACS Server tidak ditemukan' });
@@ -2061,19 +2060,17 @@ router.post('/api/add-wan/:deviceId', requireAdmin, async (req, res) => {
         const baseUrl = normalizeUrl(server.url);
         const config = getAxiosConfig(server);
         
-        // 2. Jika Auto-create MikroTik diaktifkan
-        if (normalizedMode === 'pppoe' && toBool(autoCreateMikrotik)) {
-            try {
-                await mikrotikSvc.createPppoeSecret({
-                    username: trimmedPppoeUser,
-                    password: trimmedPppoePass,
-                    profile: pppoeProfile || 'default'
-                });
-            } catch (mErr) {
-                console.error('[AddWAN] Failed to create PPPoE Secret in MikroTik:', mErr.message);
-                return res.json({ success: false, message: `Gagal membuat akun PPPoE di MikroTik: ${mErr.message}` });
-            }
-        }
+        // 2. Auto-create MikroTik DITUNDA sampai device terbukti
+        // ada (audit 29 #5): dulu secret dibuat lebih dulu,
+        // device tidak ditemukan/task gagal membuat retry
+        // terkunci error secret duplikat. Di bawah memakai
+        // upsert idempoten.
+        const addWanSecret = (normalizedMode === 'pppoe' &&
+            toBool(autoCreateMikrotik)) ? {
+                name: trimmedPppoeUser,
+                password: trimmedPppoePass,
+                profile: pppoeProfile || 'default'
+            } : null;
         
         // 3. Ambil data instansi WANConnectionDevice saat ini untuk menghitung nextInstance
         const getDeviceRes = await axios.get(`${baseUrl}/devices`, {
@@ -2086,11 +2083,52 @@ router.post('/api/add-wan/:deviceId', requireAdmin, async (req, res) => {
         
         const deviceData = Array.isArray(getDeviceRes.data) && getDeviceRes.data.length > 0 ? getDeviceRes.data[0] : null;
         if (!deviceData) return res.json({ success: false, message: 'CPE/Device tidak ditemukan di GenieACS' });
-        
+
+        if (addWanSecret) {
+            try {
+                await mikrotikSvc.upsertPppoeSecret(null, addWanSecret);
+            } catch (mErr) {
+                console.error('[AddWAN] Failed to create PPPoE Secret in MikroTik:', mErr.message);
+                return res.json({ success: false, message: `Gagal membuat akun PPPoE di MikroTik: ${mErr.message}` });
+            }
+        }
+
         const manufacturer = (deviceData._deviceId?._Manufacturer || deviceData._deviceId?.Manufacturer || '').toLowerCase();
         const model = (deviceData._deviceId?._ProductClass || '').toLowerCase();
         const wlanConfig = deviceData.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration || {};
+        // Audit37 #5: band slot WLAN 1-8 terbaca dari modem;
+        // band diminta yang slotnya tidak ada = SEBAGIAN jujur.
+        const wifiPlan = techAudit32.addWanWifiParamValues(wlanConfig, wifi);
+        const wifiFields = {
+            wifiAppliedBands: wifiPlan.appliedBands,
+            wifiMissingBands: wifiPlan.missingBands,
+            wifiEnableBands: wifiPlan.enableBands || [],
+            wifiUnknownEnableBands: wifiPlan.unknownEnableBands || [],
+            wifiSlots: wifiPlan.slots
+        };
+        const wifiPartialMessage = (wifiPlan.partial
+            ? ' Wi-Fi SEBAGIAN: band ' + wifiPlan.missingBands.join(', ') +
+              ' tidak ada slotnya/bandnya belum terbaca di modem, ' +
+              'SSID band itu TIDAK dikirim.'
+            : '') + ((wifiPlan.enableBands || []).length
+            ? ' Slot Wi-Fi band ' + wifiPlan.enableBands.join(', ') +
+              ' tadinya mati (Enable=false), perintah menyalakan + ' +
+              'verifikasi Enable ikut dikirim; bila task itu gagal ' +
+              'hasil dilaporkan SEBAGIAN.'
+            : '') + ((wifiPlan.unknownEnableBands || []).length
+            ? ' Slot Wi-Fi band ' + wifiPlan.unknownEnableBands.join(', ') +
+              ' status Enable-nya belum terbaca/konflik di modem, perintah menyalakan + ' +
+              'verifikasi Enable ikut dikirim; bila task/verifikasi itu gagal ' +
+              'hasil dilaporkan SEBAGIAN, WiFi band itu belum terbukti menyala.'
+            : '');
         const isBuiltinServer = String(server.id || '').trim() === 'builtin' || baseUrl === 'local';
+        // Audit 32 #4: retry memakai instance WAN yang sama
+        // (username PPPoE sama / instance kosong setengah jadi /
+        // bridge VLAN sama), bukan membuat instance baru terus.
+        const wanConnObjEarly = deviceData.InternetGatewayDevice?.WANDevice?.['1']?.WANConnectionDevice || {};
+        const reusableWan = techAudit32.findReusableWanInstance(wanConnObjEarly, {
+            mode: normalizedMode, pppoeUser: trimmedPppoeUser, parsedVlan
+        });
 
         if (isBuiltinServer) {
             const workflowId = `addwan:${deviceId}:${Date.now()}`;
@@ -2102,11 +2140,13 @@ router.post('/api/add-wan/:deviceId', requireAdmin, async (req, res) => {
                 dhcp,
                 lanPorts,
                 wlanSsids,
-                configureWifi,
-                wifiSsid24,
-                wifiPass24,
-                wifiSsid5,
-                wifiPass5,
+                configureWifi: wifi.configureWifi,
+                wifiSsid24: wifi.wifiSsid24,
+                wifiPass24: wifi.wifiPass24,
+                wifiSsid5: wifi.wifiSsid5,
+                wifiPass5: wifi.wifiPass5,
+                wifiOpen24: wifi.wifiOpen24,
+                wifiOpen5: wifi.wifiOpen5,
                 manufacturer,
                 model,
                 wlanConfig,
@@ -2117,38 +2157,85 @@ router.post('/api/add-wan/:deviceId', requireAdmin, async (req, res) => {
                 }
             });
 
+            if (reusableWan) {
+                // Retry idempoten: tulis ulang parameter ke
+                // instance lama, jangan buat instance baru.
+                const flatTasks = techAudit32.flattenAddWanWorkflow(
+                    task, reusableWan.instance, reusableWan.connectionInstance);
+                if (!reusableWan.hasConnection) {
+                    flatTasks.unshift({ label: 'buat koneksi WAN', critical: true, payload: {
+                        name: 'addObject',
+                        objectName: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${reusableWan.instance}.${normalizedMode === 'pppoe' ? 'WANPPPConnection' : 'WANIPConnection'}.`
+                    } });
+                }
+                const sendResult = await techAudit32.sendAddWanTasksSequential(
+                    (payload) => axios.post(
+                        `${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`,
+                        payload, config),
+                    flatTasks);
+                if (!sendResult.ok) {
+                    return res.json({ success: false, partial: sendResult.partial || wifiPlan.partial,
+                        ...wifiFields,
+                        wanInstance: reusableWan.instance, reusedInstance: true,
+                        sent: sendResult.sent, failed: sendResult.failed,
+                        message: 'Add WAN ' + (sendResult.partial ? 'SEBAGIAN' : 'GAGAL') +
+                            ' terkirim ke instance lama ' + reusableWan.instance +
+                            ' (' + sendResult.failed.map((f) => f.label).join(', ') +
+                            '). Ulangi provisioning yang sama.' + wifiPartialMessage, trackingSupported: false });
+                }
+                return res.json({ success: !wifiPlan.partial,
+                    partial: wifiPlan.partial, ...wifiFields,
+                    wanInstance: reusableWan.instance,
+                    reusedInstance: true, sent: sendResult.sent,
+                    message: 'Add WAN ' + (wifiPlan.partial ? 'SEBAGIAN ' : '') +
+                        'berhasil dikirim ulang ke instance WAN ' +
+                        reusableWan.instance + ' yang sama (tidak membuat instance baru).' +
+                        wifiPartialMessage, trackingSupported: false });
+            }
             const taskRes = await axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, task, config);
             const rootTaskId = parseInt(taskRes?.data?._id, 10);
             return res.json({
-                success: true,
-                message: 'Workflow Add WAN built-in berhasil dikirim. Progress akan dimonitor otomatis.',
+                success: !wifiPlan.partial,
+                partial: wifiPlan.partial, ...wifiFields,
+                message: 'Workflow Add WAN built-in ' +
+                    (wifiPlan.partial ? 'SEBAGIAN ' : '') +
+                    'berhasil dikirim. Progress akan dimonitor otomatis.' +
+                    wifiPartialMessage,
                 trackingSupported: true,
                 workflowId,
                 rootTaskId: Number.isFinite(rootTaskId) ? rootTaskId : null
             });
         }
 
-        const wanConnObj = deviceData.InternetGatewayDevice?.WANDevice?.['1']?.WANConnectionDevice || {};
+        const wanConnObj = wanConnObjEarly;
         const existingKeys = Object.keys(wanConnObj).map(Number).filter(n => !isNaN(n));
-        const nextInstance = existingKeys.length > 0 ? Math.max(...existingKeys) + 1 : 2;
-
-        await axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
-            name: 'addObject',
-            objectName: 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.'
-        }, config);
-
+        const nextInstance = reusableWan ? reusableWan.instance
+            : (existingKeys.length > 0 ? Math.max(...existingKeys) + 1 : 2);
         const connectionType = normalizedMode === 'pppoe' ? 'WANPPPConnection' : 'WANIPConnection';
-        await axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
-            name: 'addObject',
-            objectName: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${nextInstance}.${connectionType}.`
-        }, config);
+        const connectionInstance = reusableWan && reusableWan.hasConnection
+            ? reusableWan.connectionInstance : 1;
+        // Task fondasi dikumpulkan dulu, dikirim berurutan dan
+        // ditunggu semua di bawah (audit 32 #4).
+        const addWanTasks = [];
+        if (!reusableWan) {
+            addWanTasks.push({ label: 'buat instance WAN', critical: true, payload: {
+                name: 'addObject',
+                objectName: 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.'
+            } });
+        }
+        if (!reusableWan || !reusableWan.hasConnection) {
+            addWanTasks.push({ label: 'buat koneksi WAN', critical: true, payload: {
+                name: 'addObject',
+                objectName: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${nextInstance}.${connectionType}.`
+            } });
+        }
 
         const mfg = manufacturer.toLowerCase();
         const mdl = model.toLowerCase();
         const isFiberhome = mfg.includes('fiberhome') || mfg.includes('fh') || mdl.includes('an5506') || mdl.includes('hg6');
         const isF670L = mdl.includes('f670');
 
-        const baseConnPath = `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${nextInstance}.${connectionType}.1`;
+        const baseConnPath = `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${nextInstance}.${connectionType}.${connectionInstance}`;
         const coreParamValues = [];
         coreParamValues.push([`${baseConnPath}.Enable`, true, 'xsd:boolean']);
 
@@ -2176,11 +2263,10 @@ router.post('/api/add-wan/:deviceId', requireAdmin, async (req, res) => {
             [`${baseConnPath}.ServiceList`, serviceList, 'xsd:string']
         );
 
-        // Kirim core parameter dahulu
-        await axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
+        addWanTasks.push({ label: 'parameter inti WAN', critical: true, payload: {
             name: 'setParameterValues',
             parameterValues: coreParamValues
-        }, config).catch(() => {});
+        } });
 
         // 3. Port & Interface Binding (Format Full TR-069 Path sesuai petunjuk menambahkan_wan.txt)
         const lanPortsArray = normalizeSelectionArray(lanPorts);
@@ -2245,87 +2331,90 @@ router.post('/api/add-wan/:deviceId', requireAdmin, async (req, res) => {
             );
         }
 
-        // Kirim vendor params secara aman per-parameter agar jika vendor param tertentu tidak didukung, tidak menggugurkan yang lain
+        // Vendor params per-parameter: satu tidak didukung
+        // tidak menggugurkan yang lain, tetapi kegagalannya
+        // dicatat dan dilaporkan parsial (audit 32 #4).
         for (const pv of vendorParamValues) {
-            axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
+            addWanTasks.push({ label: 'parameter vendor ' + String(pv[0]).split('.').pop(), payload: {
                 name: 'setParameterValues',
                 parameterValues: [pv]
-            }, config).catch(() => {});
+            } });
         }
-
-        // DHCP Server LAN
-        axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
+        addWanTasks.push({ label: 'DHCP LAN', payload: {
             name: 'setParameterValues',
             parameterValues: [[`InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DHCPServerEnable`, toBool(dhcp), 'xsd:boolean']]
-        }, config).catch(() => {});
+        } });
 
-        // 5. Wi-Fi Configuration & Security Mode (BeaconType: 11i / None sesuai petunjuk menambahkan_wan.txt)
-        if (toBool(configureWifi)) {
-            const wifiParamValues = [];
-            if (wlanConfig['1'] && wifiSsid24) {
-                wifiParamValues.push([`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID`, wifiSsid24, 'xsd:string']);
-                if (wifiPass24) {
-                    wifiParamValues.push(
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BeaconType`, '11i', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.IEEE11iAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.IEEE11iEncryptionModes`, 'AESEncryption', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.WPAAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey`, wifiPass24, 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase`, wifiPass24, 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase`, wifiPass24, 'xsd:string']
-                    );
-                } else {
-                    wifiParamValues.push(
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BeaconType`, 'None', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BasicEncryptionModes`, 'None', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BasicAuthenticationMode`, 'None', 'xsd:string']
-                    );
-                }
-            }
-
-            const fiveGIndex = wlanConfig['5'] ? '5' : (wlanConfig['6'] ? '6' : null);
-            if (fiveGIndex && wifiSsid5) {
-                wifiParamValues.push([`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.SSID`, wifiSsid5, 'xsd:string']);
-                if (wifiPass5) {
-                    wifiParamValues.push(
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BeaconType`, '11i', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.IEEE11iAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.IEEE11iEncryptionModes`, 'AESEncryption', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.WPAAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.PreSharedKey.1.PreSharedKey`, wifiPass5, 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.PreSharedKey.1.KeyPassphrase`, wifiPass5, 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.KeyPassphrase`, wifiPass5, 'xsd:string']
-                    );
-                } else {
-                    wifiParamValues.push(
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BeaconType`, 'None', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BasicEncryptionModes`, 'None', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BasicAuthenticationMode`, 'None', 'xsd:string']
-                    );
-                }
-            }
-
-            for (const wp of wifiParamValues) {
-                axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
-                    name: 'setParameterValues',
-                    parameterValues: [wp]
-                }, config).catch(() => {});
-            }
+        // 5. Wi-Fi (audit 32 #3): sandi kosong = keamanan lama
+        // utuh; terbuka hanya pilihan eksplisit.
+        const wifiParamValues = wifiPlan.values;
+        for (const wp of wifiParamValues) {
+            addWanTasks.push({ label: 'WiFi ' + String(wp[0]).split('.').slice(-2).join('.'), payload: {
+                name: 'setParameterValues',
+                parameterValues: [wp]
+            } });
         }
-
-        axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
+        // Audit41 #7: jalur ACS eksternal wajib antre
+        // verifikasi getParameterValues (inti WAN + SSID/
+        // Enable vendor WiFi) sama jalur built-in; refresh
+        // saja bukan bukti parameter terpasang. Task ini
+        // gagal = hasil SEBAGIAN di bawah, bukan sukses.
+        addWanTasks.push({ label: 'verifikasi hasil provisioning', payload: {
+            name: 'getParameterValues',
+            parameterNames: Array.from(new Set([
+                `${baseConnPath}.Enable`,
+                `${baseConnPath}.ConnectionType`,
+                `${baseConnPath}.ExternalIPAddress`,
+                `${baseConnPath}.Uptime`,
+                ...(normalizedMode === 'pppoe'
+                    ? [`${baseConnPath}.Username`, `${baseConnPath}.NATEnabled`] : []),
+                ...(wifiPlan.verifyNames || [])
+            ]))
+        } });
+        addWanTasks.push({ label: 'refresh perangkat', payload: {
             name: 'refreshObject',
             objectName: ''
-        }, config).catch(() => {});
-        
-        res.json({
-            success: true,
-            message: 'Semua antrean tugas Add WAN (dan Wi-Fi) berhasil dikirimkan ke GenieACS.',
+        } });
+
+        // Audit 32 #4: TUNGGU semua task; gagal tidak ditelan.
+        const sendResult = await techAudit32.sendAddWanTasksSequential(
+            (payload) => axios.post(
+                `${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`,
+                payload, config),
+            addWanTasks);
+        if (!sendResult.ok) {
+            return res.json({
+                success: false,
+                partial: sendResult.partial || wifiPlan.partial,
+                ...wifiFields,
+                wanInstance: nextInstance,
+                reusedInstance: Boolean(reusableWan),
+                sent: sendResult.sent,
+                failed: sendResult.failed,
+                message: 'Add WAN ' + (sendResult.partial ? 'SEBAGIAN' : 'GAGAL') +
+                    ' terkirim (' + sendResult.sent.length + ' berhasil, ' +
+                    sendResult.failed.length + ' gagal: ' +
+                    sendResult.failed.map((f) => f.label).join(', ') +
+                    '). WAN belum tentu jadi; ulangi provisioning yang sama, instance WAN ' +
+                    nextInstance + ' yang sama akan dipakai lagi.' +
+                    wifiPartialMessage,
             trackingSupported: false
-        });
+            });
+        }
+        res.json({ success: !wifiPlan.partial,
+            partial: wifiPlan.partial, ...wifiFields,
+            wanInstance: nextInstance,
+            reusedInstance: Boolean(reusableWan),
+            sent: sendResult.sent,
+            message: (wifiPlan.partial
+                ? 'Antrean tugas Add WAN SEBAGIAN terkirim ke GenieACS.'
+                : 'Semua antrean tugas Add WAN (dan Wi-Fi) + verifikasi getParameterValues berhasil dikirimkan ke GenieACS; hasil akhir menunggu modem menjalankan antrean itu.') +
+                wifiPartialMessage,
+            trackingSupported: false });
     } catch (err) {
         res.json({ success: false, message: err.message });
     }
 });
 
+router._internals = { enrichDevicesWithCustomerNames };
 module.exports = router;

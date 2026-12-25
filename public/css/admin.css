@@ -10,7 +10,7 @@ html[data-theme="light"]{background:#f4f1e8;color-scheme:light}
   --bg3:      #21262d;
   --border:   rgba(240,246,252,0.1);
   --text:     #e6edf3;
-  --muted:    #7d8590;
+  --muted:    #a7b8cc;
   --primary:  #6366f1;
   --pdim:     rgba(99,102,241,0.15);
   --success:  #3fb950;
@@ -57,7 +57,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);heigh
 /* ── MAIN ── */
 .mw{margin-left:var(--sw);flex:1;height:100vh;overflow-y:auto;overflow-x:auto;display:flex;flex-direction:column}
 .topbar{background:var(--bg2);border-bottom:1px solid var(--border);padding:13px 22px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:50}
-.tb-title{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
+.tb-title{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px;margin:0}
 .tb-title i{color:var(--primary)}
 .tb-right{display:flex;align-items:center;gap:10px}
 .adm-badge{background:var(--pdim);color:var(--primary);padding:4px 12px;border-radius:20px;font-size:11px;font-weight:600}
@@ -65,6 +65,12 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);heigh
 
 /* ── STAT GRID ── */
 .stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
+/* Audit41 S1: jumlah kolom statistik lewat kelas, bukan inline,
+   agar aturan HP (2 kolom minmax(0,1fr)) tidak tertimpa inline. */
+.stat-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.stat-grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.stat-grid-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.stat-grid-6{grid-template-columns:repeat(6,minmax(0,1fr))}
 .sc{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px;position:relative;overflow:hidden;transition:transform .2s}
 .sc:hover{transform:translateY(-2px)}
 .sc::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
@@ -105,8 +111,9 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);heigh
 /* ── BUTTONS ── */
 .btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;border:none;transition:all .2s;text-decoration:none;font-family:inherit}
 .btn:hover{opacity:.85;transform:translateY(-1px)}
-.btn:disabled,.btn[disabled]{opacity:.38!important;filter:grayscale(.55);cursor:not-allowed!important;transform:none!important;box-shadow:none!important}
-.btn:disabled:hover{opacity:.38!important;transform:none!important}
+/* Audit41 integrasi: tombol nonaktif kontras penuh (putih di abu), bukan opacity teks */
+.btn:disabled,.btn[disabled]{opacity:1!important;filter:none;background:#475569!important;color:#fff!important;border-color:#475569!important;cursor:not-allowed!important;transform:none!important;box-shadow:none!important}
+.btn:disabled:hover{opacity:1!important;transform:none!important}
 .btn-p{background:var(--primary);color:#fff}
 .btn-s{background:var(--success);color:#fff}
 .btn-d{background:var(--danger);color:#fff}
@@ -234,7 +241,7 @@ html,body{width:100%}
   .mw{margin-left:0}
   .sb-close{display:flex}
   .hb-menu{display:block}
-  .stat-grid{grid-template-columns:repeat(2,1fr)}
+  .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .settings-grid{grid-template-columns:1fr;gap:16px}
   .settings-span-2{grid-column:span 1}
 }
@@ -253,7 +260,7 @@ html,body{width:100%}
 }
 
 @media(max-width:576px){
-  .stat-grid{grid-template-columns:1fr 1fr}
+  .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .topbar{padding:10px 14px}
   .page{padding:12px}
   .tb-title{font-size:13px}
@@ -279,16 +286,16 @@ body.light-theme,
   --bg3:      #ede8da;
   --border:   rgba(0, 0, 0, 0.12);
   --text:     #0f172a;
-  --muted:    #64748b;
+  --muted:    #52637a;
   --primary:  #4f46e5;
   --pdim:     rgba(79, 70, 229, 0.12);
-  --success:  #16a34a;
+  --success:  #15803d;
   --sdim:     rgba(22, 163, 74, 0.12);
-  --warning:  #d97706;
+  --warning:  #b45309;
   --wdim:     rgba(217, 119, 6, 0.12);
-  --danger:   #dc2626;
+  --danger:   #b91c1c;
   --ddim:     rgba(220, 38, 38, 0.12);
-  --info:     #0284c7;
+  --info:     #0369a1;
   --idim:     rgba(2, 132, 199, 0.12);
   --panel2:   #f4f1e8;
   color-scheme: light;
@@ -489,8 +496,6 @@ html[data-theme="light"] code {
   .action-col,
   th.action-col,
   td.action-col,
-  th:last-child:not(.print-keep),
-  td:last-child:not(.print-keep),
   .card-hd .btn,
   .card-hd a,
   .adm-badge,
@@ -667,21 +672,24 @@ html[data-palette="samudra"]{--gobes-accent:#2dd4bf;--gobes-accent2:#0f766e}
 html[data-palette="daun"]{--gobes-accent:#4ade80;--gobes-accent2:#15803d}
 html[data-palette="senja"]{--gobes-accent:#fb923c;--gobes-accent2:#c2410c}
 html[data-palette="anggur"]{--gobes-accent:#c084fc;--gobes-accent2:#7e22ce}
-html[data-theme="dark"]{--bg:#0b1220;--bg2:#111a2e;--bg3:#1a2742;--border:rgba(148,197,255,.14);--text:#e8eef7;--muted:#9fb0c3;--primary:var(--gobes-accent);--pdim:color-mix(in srgb,var(--gobes-accent) 16%,transparent);color-scheme:dark}
+html[data-theme="dark"]{--bg:#0b1220;--bg2:#111a2e;--bg3:#1a2742;--border:rgba(148,197,255,.14);--text:#e8eef7;--muted:#a7b8cc;--primary:var(--gobes-accent);--pdim:color-mix(in srgb,var(--gobes-accent) 16%,transparent);color-scheme:dark}
 html[data-theme="dim"]{--bg:#1c2739;--bg2:#24334d;--bg3:#2d405f;--border:rgba(191,219,254,.18);--text:#eef4fb;--muted:#b8c7da;--primary:var(--gobes-accent);--pdim:color-mix(in srgb,var(--gobes-accent) 18%,transparent);color-scheme:dark}
-html[data-theme="light"]{--bg:#f4f1e8;--bg2:#fffdf7;--bg3:#ede8da;--border:rgba(71,85,105,.18);--text:#1e293b;--muted:#5b6b7f;--primary:var(--gobes-accent2);--pdim:color-mix(in srgb,var(--gobes-accent2) 12%,transparent);color-scheme:light}
+html[data-theme="light"]{--bg:#f4f1e8;--bg2:#fffdf7;--bg3:#ede8da;--border:rgba(71,85,105,.18);--text:#1e293b;--muted:#52637a;--primary:var(--gobes-accent2);--pdim:color-mix(in srgb,var(--gobes-accent2) 12%,transparent);color-scheme:light}
 body{background:radial-gradient(900px 500px at 85% -10%,color-mix(in srgb,var(--gobes-accent) 13%,transparent),transparent 60%),var(--bg)}
 .sidebar,.topbar,.bottom-nav{background:color-mix(in srgb,var(--bg2) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .card,.sc,.mb{border-radius:var(--gobes-radius);box-shadow:0 10px 28px rgba(2,6,23,.14)}
-.sb-icon{background:linear-gradient(135deg,var(--gobes-accent2),var(--gobes-accent));color:#fff}
+.sb-icon{background:linear-gradient(135deg,var(--gobes-accent2),color-mix(in srgb,var(--gobes-accent2) 72%,#000));color:#fff}
 .sb-item{border-radius:0 12px 12px 0;margin-right:10px;min-height:42px}
 .sb-item.active{color:var(--primary);background:var(--pdim);border-left-color:var(--gobes-accent)}
 .btn-p{background:linear-gradient(135deg,var(--gobes-accent2),var(--gobes-accent));color:#fff}
 :focus-visible{outline:3px solid color-mix(in srgb,var(--gobes-accent) 65%,transparent);outline-offset:2px}
+/* Audit41 S3: Terang memakai aksen2 pekat tiap palet (kontras >=4,5
+   di latar/panel terang); aksen terang 65% hanya untuk Redup/Gelap. */
+html[data-theme="light"] :focus-visible{outline:3px solid var(--gobes-accent2);outline-offset:2px}
 .gobes-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .gobes-tools .btn{min-height:38px}
 .gobes-swatches{display:flex;gap:7px;align-items:center;margin-top:9px}
-.gobes-swatch{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
+.gobes-swatch{width:40px;height:40px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
 .gobes-swatch[aria-pressed="true"]{border-color:var(--text);transform:scale(1.12)}
 .gobes-search-btn{width:100%;justify-content:flex-start;margin-top:10px;min-height:42px}
 .gobes-search-btn kbd{margin-left:auto;font-size:11px;opacity:.75}
@@ -715,14 +723,16 @@ body{background:radial-gradient(900px 500px at 85% -10%,color-mix(in srgb,var(--
  input,select,textarea{font-size:16px!important}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-@media print{.bottom-nav,.gobes-palette,.gobes-tools,.gobes-swatches,.gobes-search-btn{display:none!important}}
+@media print{.bottom-nav,.gobes-palette,.gobes-palette.open,.modal.show,.gobes-tools,.gobes-swatches,.gobes-search-btn{display:none!important}}
 
 /* ══ Audit menu 2026-12-20: dock bisa dibuka lagi, sentuh HP, tabel, badge ══ */
 .sb-locked-badge{margin-left:auto;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,.22);color:#fde68a;font-size:11px;font-weight:700}
 html[data-theme="light"] .sb-locked-badge{background:#fef3c7;color:#92400e}
-.sb-item.locked,.bn-item.locked{opacity:.72;cursor:not-allowed}
+/* Audit45 R1: menu terkunci tanpa alpha (opacity .72 memudarkan
+   label+badge di semua tema); terkunci ditandai badge + kursor. */
+.sb-item.locked,.bn-item.locked{opacity:1;cursor:not-allowed}
 .sb-item.locked:hover{color:var(--muted)}
-.gobes-swatch{width:32px;height:32px}
+.gobes-swatch{width:40px;height:40px}
 @media(max-width:768px){
  .btn{min-height:42px}.btn-sm{min-height:38px}.sb-item{min-height:46px}
  .hb-menu{min-width:44px;min-height:44px}
@@ -734,7 +744,7 @@ html[data-theme="light"] .sb-locked-badge{background:#fef3c7;color:#92400e}
  .mo{padding:10px}
 }
 @media(max-width:400px){
- .stat-grid{grid-template-columns:1fr 1fr;gap:8px}.sc{padding:12px}.sc-val{font-size:19px}
+ .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sc{padding:12px}.sc-val{font-size:19px}
  .sidebar{width:min(86vw,280px)}
 }
 
@@ -765,7 +775,7 @@ html[data-theme="light"] .sb-locked-badge{background:#fef3c7;color:#92400e}
 .btn-s{background:#15803d!important;color:#fff!important}.btn-w{background:#b45309!important;color:#fff!important}.btn-d{background:#b91c1c!important;color:#fff!important}
 body,.sidebar,.mw{height:100dvh}
 .sidebar{z-index:400}.sidebar-overlay{z-index:390}
-@media(max-width:992px){.stat-grid,.stat-grid-3,.stat-grid-4{grid-template-columns:repeat(2,1fr)!important}}
+@media(max-width:992px){.stat-grid,.stat-grid-3,.stat-grid-4,.stat-grid-5,.stat-grid-6{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 @media(max-width:768px){.gobes-dock-btn{display:inline-flex!important;min-width:44px;min-height:44px}}
 
 
@@ -786,7 +796,7 @@ body,.sidebar,.mw{height:100dvh}
 .sb-controls .gobes-tools{margin-top:0}
 .sb-controls .gobes-dock-btn{max-width:100%}
 .sb-controls .gobes-swatches{flex-wrap:wrap;margin-top:0;max-width:100%}
-.sb-controls .gobes-swatch{width:28px;height:28px;flex:0 0 28px}
+.sb-controls .gobes-swatch{width:40px;height:40px;flex:0 0 40px}
 .sb-router-filter{padding:8px;background:var(--bg3);border-radius:10px;border:1px solid var(--border);min-width:0}
 .sb-router-label{font-size:11px;color:var(--muted);margin-bottom:4px;font-weight:600;display:flex;align-items:center;gap:4px}
 .sb-router-select{width:100%;max-width:100%;min-width:0;font-size:12px;cursor:pointer;text-overflow:ellipsis}
@@ -983,7 +993,10 @@ input,select,textarea,.fc,.fs,.form-control,.form-select{background-color:var(--
 .sb-item{border-left:3px solid transparent}
 .sb-item.active{border-left:3px solid var(--gobes-accent)}
 .sb-item i{flex:0 0 18px}
-.sb-item span:not(.sb-locked-badge){white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.3}
+/* Audit37 R1: overflow-wrap:anywhere memecah kata menu di tengah
+   (Pengatur-an); break-word hanya memecah kata yang memang lebih
+   panjang dari kolomnya. */
+.sb-item span:not(.sb-locked-badge){white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word;word-break:normal;line-height:1.3}
 .dtbl td{overflow-wrap:break-word}
 .card-hd h6,.sc-label,.sc-sub{overflow-wrap:anywhere}
 
@@ -999,4 +1012,299 @@ input,select,textarea,.fc,.fs,.form-control,.form-select{background-color:var(--
  .wa-tabs,.mtabs,.tabs{overflow-x:auto;scroll-padding-right:16px;padding-right:16px;
    -webkit-overflow-scrolling:touch;scrollbar-width:thin}
  .wa-tab,.mtab{flex:0 0 auto;min-height:40px;display:inline-flex;align-items:center;gap:6px}
+}
+
+/* ══ Audit16 tampilan web ══
+   Token teks status per tema (kontras >= 4,5 di permukaan tema),
+   tab/chat aktif gradien gelap berteks putih, toast HP tidak
+   meluber/menutupi nav bawah, tombol keluar mode fokus. */
+:root{--success-text:#4ade80;--warning-text:#fbbf24;--danger-text:#fca5a5;--info-text:#7dd3fc;--accent-text:#7dd3fc;--violet-text:#c4b5fd;--pink-text:#f472b6}
+html[data-theme="light"]{--success-text:#166534;--warning-text:#92400e;--danger-text:#991b1b;--info-text:#075985;--accent-text:#1d4ed8;--violet-text:#6d28d9;--pink-text:#be185d;--success:#15803d;--warning:#b45309;--danger:#b91c1c;--info:#0369a1}
+html[data-theme="dim"]{--success-text:#86efac;--warning-text:#fde68a;--danger-text:#fecaca;--info-text:#bae6fd;--accent-text:#7dd3fc;--violet-text:#ddd6fe;--pink-text:#f9a8d4}
+html[data-theme="dark"]{--success-text:#4ade80;--warning-text:#fbbf24;--danger-text:#fca5a5;--info-text:#7dd3fc;--accent-text:#7dd3fc;--violet-text:#c4b5fd;--pink-text:#f472b6}
+/* Tab aktif + gelembung chat keluar: ujung aksen terang digelapkan
+   agar teks putih kontras di semua palet/tema. */
+.wa-tab.active,.mtab.active,.tab.active,.bind-tag.active,
+.msg-bubble.outbound,.preset-btn.active{
+  background:linear-gradient(135deg,var(--gobes-accent2,#2563eb),color-mix(in srgb,var(--gobes-accent2,#2563eb) 68%,#000))!important;
+  color:#fff!important;border-color:transparent!important}
+.preset-btn.active{border-color:var(--gobes-accent2,#2563eb)!important}
+/* Toast dashboard: di HP selebar layar dikurangi tepi, di atas nav bawah. */
+.toast-notif{box-sizing:border-box;max-width:min(420px,calc(100vw - 24px));overflow-wrap:anywhere}
+@media(max-width:768px){
+ .toast-notif{left:12px!important;right:12px!important;bottom:calc(92px + env(safe-area-inset-bottom))!important;min-width:0!important;width:auto!important;max-width:calc(100vw - 24px)!important;padding:12px 14px!important}
+}
+/* Tombol keluar mode fokus: selalu terlihat selama mode fokus. */
+.gobes-focus-exit{position:fixed;right:14px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:2147483002;display:none;min-height:48px;padding:10px 16px;border-radius:999px;border:2px solid var(--border);background:var(--bg2);color:var(--text);font:700 14px Inter,system-ui,sans-serif;box-shadow:0 14px 36px rgba(0,0,0,.4);cursor:pointer}
+html.gobes-focus-mode .gobes-focus-exit{display:inline-flex;align-items:center;gap:8px}
+@media(min-width:769px){.gobes-focus-exit{bottom:18px}}
+/* Audit29 tampilan: mode fokus menyembunyikan sidebar, jadi .mw wajib
+   melepas margin-left var(--sw) 240px (84px mode ikon) agar isi
+   benar-benar selebar layar, bukan bergeser kosong di kiri. */
+html.gobes-focus-mode .sidebar,html.gobes-focus-mode .bottom-nav{display:none!important}
+html.gobes-focus-mode .mw{margin-left:0!important;width:100%!important;max-width:none!important;padding-bottom:0!important}
+@media print{.gobes-focus-exit,.toast-notif{display:none!important}
+ /* Kolom data terakhir + baris kosong (colspan) tetap tercetak;
+    hanya .action-col yang disembunyikan (aturan di atas). */
+ td[colspan],th[colspan]{display:table-cell!important}}
+
+/* ══ Audit17 tampilan ══
+   --primary di Gelap/Redup adalah aksen terang (untuk teks/ikon);
+   latar berteks putih wajib --primary-strong (gradien gelap).
+   btn-close-white tidak hilang di Terang, modal ikut token,
+   nav bawah aktif terbaca di semua tema. */
+:root{--primary-strong:linear-gradient(135deg,var(--gobes-accent2,#2563eb),color-mix(in srgb,var(--gobes-accent2,#2563eb) 68%,#000));--on-primary:#fff}
+html[data-theme="light"] .btn-close-white{filter:none!important;opacity:.8}
+html[data-theme="dim"] .btn-close-white,html[data-theme="dark"] .btn-close-white{filter:invert(1) grayscale(100%) brightness(200%)!important;opacity:.9}
+.modal-content,.modal-header,.modal-body,.modal-footer{background-color:var(--bg2);color:var(--text);border-color:var(--border)}
+html[data-theme="light"] .modal-content .text-white:not(.btn):not(.badge),
+html[data-theme="light"] .mb .text-white:not(.btn):not(.badge){color:var(--text)!important}
+.bn-item.active{color:var(--accent-text);background:var(--pdim)}
+.bn-item.active i{color:var(--accent-text)}
+@media(max-width:480px){
+ .bn-item{min-width:0;padding-left:2px;padding-right:2px}
+ .bn-item span{max-width:100%;white-space:normal;overflow-wrap:break-word;word-break:normal;text-align:center;line-height:1.15}
+}
+
+/* ══ Audit21 tampilan ══
+   Cetak umum Ctrl+P: sidebar (pembawa kredit) disembunyikan aturan
+   print di atas, jadi kredit kecil dicetak di kaki isi halaman.
+   Halaman cetak khusus (faktur/stiker/laporan) tidak memuat
+   admin.css, jadi kredit tidak dobel di sana. */
+@media print{
+  body::after{
+    content:"GobesNet Billing System \2022 Created by Cyber 004";
+    display:block;margin-top:18px;padding-top:8px;
+    border-top:1px solid #cbd5e1;text-align:center;
+    font-size:8.5pt;color:#475569!important;
+  }
+}
+
+/* ══ Audit25 tampilan: kontras badge status Redup/Gelap/Terang ══
+   Teks status memakai token *-text per tema (bukan --success/
+   --danger lama yang jeblok di Redup), latar buram dijangkar ke
+   --bg2 agar rasio sama di kartu maupun baris --bg3. Semua >= 4,5. */
+.bs,.badge-s{background:var(--sdim);background:color-mix(in srgb,var(--success-text) 14%,var(--bg2));color:var(--success-text)}
+.bd,.badge-d{background:var(--ddim);background:color-mix(in srgb,var(--danger-text) 14%,var(--bg2));color:var(--danger-text)}
+.bw{background:var(--wdim);background:color-mix(in srgb,var(--warning-text) 14%,var(--bg2));color:var(--warning-text)}
+.bp,.adm-badge{background:var(--pdim);background:color-mix(in srgb,var(--gobes-accent) 18%,var(--bg2));color:var(--accent-text)}
+.bm{background:rgba(125,133,144,.12);background:color-mix(in srgb,var(--muted) 12%,var(--bg2));color:var(--muted)}
+.alert-s{background:var(--sdim);background:color-mix(in srgb,var(--success-text) 14%,var(--bg2));color:var(--success-text)}
+.alert-d{background:var(--ddim);background:color-mix(in srgb,var(--danger-text) 14%,var(--bg2));color:var(--danger-text)}
+.alert-w{background:var(--wdim);background:color-mix(in srgb,var(--warning-text) 14%,var(--bg2));color:var(--warning-text)}
+.alert-i{background:var(--idim);background:color-mix(in srgb,var(--info-text) 14%,var(--bg2));color:var(--info-text)}
+.text-success{color:var(--success-text)!important}
+.text-danger{color:var(--danger-text)!important}
+.text-warning{color:var(--warning-text)!important}
+
+/* Audit26 tampilan: cetak Ctrl+P — nav/fixed admin tidak tercetak
+   berulang; peta fullscreen-fallback kembali statis saat cetak. */
+@media print{
+  .bottom-nav,.customer-bottom-nav,.customer-public-bottom-nav,.bn,.top-nav,.navbar,.sidebar,.topbar,.floating-wa,#pwa-install-banner,dialog.pwa-dialog,.gobes-role-theme-btn,.gobes-role-theme-floating,.toast-notif,#soundboxToastContainer,.soundbox-toast-card,.gobes-palette,.gobes-palette.open,.modal.show,.gobes-tools,.gobes-swatches,.gobes-search-btn,.gobes-focus-exit,#gobes-quick-help,.gobes-dock-tip,.gobes-schematic,.modal,.modal-backdrop,.mo,.modal-overlay,.modal-wrapper,.ap-modal,#lockedMenuModal,.noc-chat-fab,.noc-chat-panel,.ai-voice-hud,.gobes-fs-toast,.noc-overlay,.print-controls,.top-actions,.leaflet-control-container,#appMapCredit,#seller-copy-toast,.floating-btn,.no-print{display:none!important}
+  #map.gobes-fs-fallback,#ap-map.gobes-fs-fallback{position:static!important;height:60vh!important;width:100%!important}
+}
+
+/* ══ Audit27 tampilan: kontras token status Redup/Gelap ══
+   --danger/--success/--warning/--info lama (#f85149/#3fb950/
+   #d29922/#58a6ff) hanya 3,1-5,0 di --bg2/--bg3 Redup (dan
+   --danger 4,43 di --bg3 Gelap) saat dipakai langsung sebagai
+   warna teks di puluhan halaman. Samakan dengan token *-text
+   per tema (>= 4,5 di bg2 maupun bg3). Tombol solid btn-s/d/w
+   tidak ikut terang: latar gelap tetap, teks putih >= 4,5 di
+   semua tema (sebelumnya putih di #3fb950 hanya 2,54). */
+html[data-theme="dim"]{--danger:#fecaca;--success:#86efac;--warning:#fde68a;--info:#bae6fd}
+html[data-theme="dark"]{--danger:#fca5a5;--success:#4ade80;--warning:#fbbf24;--info:#7dd3fc}
+html[data-theme="light"]{--danger:#991b1b;--success:#166534;--warning:#92400e;--info:#075985}
+.btn-s{background:#047857;color:#fff}
+.btn-d{background:#b91c1c;color:#fff}
+.btn-w{background:#92400e;color:#fff}
+
+/* ══ Audit28 tampilan: menu aktif Redup semua palet + cetak tabel ══
+   Teks menu aktif lama = aksen palet mentah di atas --pdim (aksen
+   18% di --bg2 Redup): gobes 4,19, senja 4,17, anggur 3,59 (< 4,5).
+   Campur aksen 55% + putih 45% -> semua palet >= 5,6 di --bg2 dan
+   >= 4,8 di --bg3; nav bawah sekelas (aksen-text tetap di palet
+   samudra/daun hanya 4,4 di --bg3). Cetak: tabel admin ber-min-width
+   besar (audit 1040px, log e-wallet 1120px, th inline) tidak lagi
+   meluber A4 — min-width dilepas, isi sel membungkus. */
+html[data-theme="dim"] .sb-item.active,
+html[data-theme="dim"] .sb-item.active i,
+html[data-theme="dim"] .bn-item.active,
+html[data-theme="dim"] .bn-item.active i{
+  color:color-mix(in srgb,var(--gobes-accent) 55%,#ffffff)}
+@media print{
+  table,.dtbl,.table,.audit-tbl,.ew-log-table{
+    min-width:0!important;width:100%!important;max-width:100%!important;
+    table-layout:auto!important}
+  table th,table td,.dtbl th,.dtbl td{
+    min-width:0!important;overflow-wrap:anywhere;word-break:break-word}
+  .tbl-wrap,.table-responsive,.card-bd{overflow:visible!important;max-height:none!important}
+  .card{break-inside:auto!important;page-break-inside:auto!important}
+  tr{break-inside:avoid!important;page-break-inside:avoid!important}
+}
+
+/* ══ Audit31 tampilan: Leaflet >=40px + skip-link admin ══
+   Kontrol bawaan Leaflet 30px, salinan halaman peta 34-38px:
+   zoom/layers/bar/tutup popup semua 40px, label layers 40px. */
+.leaflet-control-zoom a,.leaflet-control-layers-toggle,.leaflet-bar a{width:40px!important;height:40px!important;line-height:40px!important}
+.leaflet-popup-close-button{width:40px!important;height:40px!important;line-height:40px!important}
+.leaflet-control-layers label{min-height:40px;display:flex;align-items:center;gap:6px}
+.gobes-skip-link{position:fixed;left:12px;top:-64px;z-index:2147483005;padding:12px 18px;border-radius:10px;background:var(--bg2,#24334d);color:var(--text,#eef4fb);border:2px solid var(--gobes-accent,#38bdf8);font-weight:800;text-decoration:none;transition:top .15s ease}
+.gobes-skip-link:focus{top:12px}
+@media print{.gobes-skip-link{display:none!important}}
+
+/* Audit33+34 tampilan: tombol tutup alert + footer simpan lengket.
+   Audit34 S1: di HP footer lengket berhenti DI ATAS nav bawah
+   (fixed z300, tinggi +-72px+safe-area) agar tombol Simpan dan
+   centang konfirmasi tidak tertutup nav. R10: target sentuh >=44px. */
+.alert{position:relative}
+.alert .gobes-alert-close{margin-left:auto;flex:none;width:44px;height:44px;min-width:44px;min-height:44px;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;cursor:pointer;font-size:16px;line-height:1}
+.gobes-sticky-save{position:sticky;bottom:0;z-index:30;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center;padding:12px;background:var(--bg2);border-top:1px solid var(--border);box-shadow:0 -6px 18px rgba(0,0,0,.18)}
+@media(max-width:768px){.gobes-sticky-save{bottom:calc(72px + env(safe-area-inset-bottom))}}
+@media(max-width:640px){.gobes-sticky-save .btn{flex:1 1 auto;justify-content:center}}
+.gobes-swatch{width:44px;height:44px;min-width:44px;min-height:44px}
+@media print{.gobes-sticky-save,.gobes-alert-close{display:none!important}}
+
+/* Audit34 S9: sidebar HP tertutup tidak terlihat & tidak terjangkau;
+   terbuka kembali terlihat. Desktop (>992) tidak berubah. */
+@media(max-width:992px){
+ .sidebar{visibility:hidden;transition:transform .3s cubic-bezier(.4,0,.2,1),visibility 0s linear .3s}
+ .sidebar.open{visibility:visible;transition:transform .3s cubic-bezier(.4,0,.2,1)}
+}
+
+/* Audit43 S1: topbar HP 320/390 tidak overflow (MikroTik/Laporan/dll).
+   tb-right boleh membungkus & menyusut; select/tombol tidak mendorong
+   halaman melebar, judul panjang membungkus bukan terpotong. */
+@media(max-width:768px){
+ .topbar{flex-wrap:wrap;gap:8px;max-width:100%;box-sizing:border-box}
+ .tb-title{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+ .tb-right{flex:1 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end}
+ .tb-right>*{min-width:0;max-width:100%}
+ .tb-right select{min-width:0;max-width:100%;flex:1 1 100px}
+ .tb-right .router-selector{flex:1 1 100%;min-width:0;flex-wrap:wrap}
+ .tb-right .router-selector select{flex:1 1 120px;min-width:0;max-width:100%}
+ .tb-right .btn{white-space:normal;text-align:center}
+}
+@media(max-width:400px){
+ .tb-right{flex-basis:100%;justify-content:flex-start}
+ .tb-right .btn{flex:1 1 auto}
+}
+
+/* ══ Audit44 R2+R3 tampilan web: font kecil + target sentuh 44 ══
+   Layar saja (cetak A4/stiker tidak berubah). Label 10-11px lama
+   (sidebar/statistik/badge/hint/form + inline style font-size
+   8-11px di halaman admin) dinaikkan ke 12px; nav bawah/dock
+   10px -> 11px agar tetap muat HP320. Semua kontrol sentuh
+   minimal 44px: tombol kecil/ikon/xs, tab, menu, Leaflet,
+   swatch, chip variabel; centang/radio labelnya 44px. */
+@media screen{
+ .sb-sub,.sb-section,.sc-label,.sc-sub,.badge,.adm-badge,.fl,.hint,
+ .btn-xs,.var-chip,.tpl-var,.dtbl th,.form-label,.sb-footer a,
+ .sb-locked-badge,.gobes-search-btn kbd,.gobes-gauge small,
+ .sb-router-label,.dash-fold>summary::after,
+ .topo-summary small,.topology-summary small{font-size:12px}
+ .bn-item,.gobes-dock-btn .gobes-dock-label,
+ html.gobes-dock .gobes-dock-btn .gobes-dock-label,
+ html.gobes-dock .sb-footer .sb-footer-short{font-size:11px!important}
+ [style*="font-size:8px"],[style*="font-size: 8px"],
+ [style*="font-size:8.5px"],[style*="font-size: 8.5px"],
+ [style*="font-size:9px"],[style*="font-size: 9px"],
+ [style*="font-size:9.5px"],[style*="font-size: 9.5px"],
+ [style*="font-size:10px"],[style*="font-size: 10px"],
+ [style*="font-size:10.5px"],[style*="font-size: 10.5px"],
+ [style*="font-size:11px"],[style*="font-size: 11px"]{font-size:12px!important}
+ .btn,.btn-sm,.btn-xs,.gobes-tools .btn,.gobes-search-btn,
+ .sb-item,.sb-more>summary,.wa-tab,.mtab,.tab,.hb-menu,
+ button,.btn-icon,.mc,[role="button"],summary{
+   min-height:44px}
+ .btn-icon,.mc,.hb-menu{min-width:44px;justify-content:center}
+ .btn{display:inline-flex;align-items:center;justify-content:center}
+ input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+ select,textarea.fc,.fc,.fs,.form-control,.form-select{min-height:44px}
+ input[type="checkbox"],input[type="radio"]{
+   width:24px!important;height:24px!important;flex:0 0 auto}
+ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){
+   min-height:44px;display:inline-flex;align-items:center;gap:8px}
+ input[type=file]::file-selector-button{min-height:44px}
+ .var-chip,.tpl-var{min-height:44px;display:inline-flex;align-items:center}
+ .leaflet-control-zoom a,.leaflet-control-layers-toggle,.leaflet-bar a,
+ .leaflet-popup-close-button{
+   width:44px!important;height:44px!important;line-height:44px!important}
+ .leaflet-control-layers label{min-height:44px}
+ .gobes-swatch{width:44px;height:44px;min-width:44px;min-height:44px}
+}
+
+/* ══ Audit46 tampilan web admin: sisa kelas yang lolos Audit44 ══
+   Target sentuh: tab ACS/Router/Order + tautan tab/paginasi/chip +
+   tombol ACS 40px + Leaflet ber-ID 40px + pill peta 40px (spesifisitas
+   halaman mengalahkan aturan button 44px Audit44). Font kelas halaman
+   (bukan inline) 9-10,5px -> 12px, label penanda peta/atribusi -> 11px.
+   Overflow HP: select/tab/judul boleh menyusut & membungkus. Terang:
+   warna teks terang keras inline + lencana status halaman digelapkan.
+   Cetak: sisa elemen fixed/melayang tidak ikut Ctrl+P. */
+@media screen{
+ html body .mw button,html body .mw a.btn{min-height:44px}
+ .tab-bar,.mtabs,.tabs,.wa-tabs{flex-wrap:wrap;max-width:100%}
+ .tab-bar button,.mtabs .mtab,.tabs .tab,.wa-tabs a,.wa-tabs button,
+ .pagination a,.pagination button,.chip a,a.chip,button.chip,
+ .btn-close,.gobes-palette-close{
+   min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+ .btn-close,.mc,.gobes-palette-close{min-width:44px}
+ .map-pill-btn,.pill-btn{min-height:44px}
+ #map .leaflet-control-zoom a,#map .leaflet-control-layers-toggle,
+ #ap-map .leaflet-control-zoom a,#ap-map .leaflet-control-layers-toggle,
+ #map .leaflet-popup-close-button,#ap-map .leaflet-popup-close-button{
+   width:44px!important;height:44px!important;line-height:44px!important}
+ .status-badge,.acs-server-tag,.badge-action,.brand-badge,.fs10,
+ .tc-meta,.chat-bubble .speaker-name,.chat-user-time,.msg-meta,
+ .msg-gateway,.ap-stat small,.ms-item-badge,.msc-info .lbl{
+   font-size:12px!important;line-height:1.35}
+ .ap-marker-name,.onu-marker-name,.odp-marker-name,.marker-label-text,
+ .pop-badge,.map-legend .dot,
+ #map .leaflet-control-attribution,#ap-map .leaflet-control-attribution,
+ .leaflet-control-attribution{font-size:11px!important;line-height:1.35}
+ select,input,textarea{max-width:100%;min-width:0}
+ .filter-bar>*,.srow>*,.card-hd>*,.mh>*{min-width:0}
+ .tab-bar button,.mtabs .mtab{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+ .tb-title,.card-hd h6,.mt,.topo-panel-title{
+   white-space:normal;overflow-wrap:anywhere;min-width:0}
+ html[data-theme="light"] [style*="color:#94a3b8" i],
+ html[data-theme="light"] [style*="color: #94a3b8" i],
+ html[data-theme="light"] [style*="color:#64748b" i],
+ html[data-theme="light"] [style*="color: #64748b" i]{color:#52637a!important}
+ html[data-theme="light"] [style*="color:#cbd5e1" i],
+ html[data-theme="light"] [style*="color: #cbd5e1" i],
+ html[data-theme="light"] [style*="color:#e2e8f0" i],
+ html[data-theme="light"] [style*="color: #e2e8f0" i],
+ html[data-theme="light"] [style*="color:#f8fafc" i],
+ html[data-theme="light"] [style*="color: #f8fafc" i]{color:#1e293b!important}
+ html[data-theme="light"] [style*="color:#38bdf8" i],
+ html[data-theme="light"] [style*="color: #38bdf8" i],
+ html[data-theme="light"] [style*="color:#7dd3fc" i],
+ html[data-theme="light"] [style*="color: #7dd3fc" i],
+ html[data-theme="light"] [style*="color:#bae6fd" i],
+ html[data-theme="light"] [style*="color: #bae6fd" i]{color:#075985!important}
+ html[data-theme="light"] [style*="color:#4ade80" i],
+ html[data-theme="light"] [style*="color: #4ade80" i],
+ html[data-theme="light"] [style*="color:#34d399" i],
+ html[data-theme="light"] [style*="color: #34d399" i],
+ html[data-theme="light"] [style*="color:#a7f3d0" i],
+ html[data-theme="light"] [style*="color: #a7f3d0" i]{color:#166534!important}
+ html[data-theme="light"] [style*="color:#fbbf24" i],
+ html[data-theme="light"] [style*="color: #fbbf24" i],
+ html[data-theme="light"] [style*="color:#fde68a" i],
+ html[data-theme="light"] [style*="color: #fde68a" i]{color:#92400e!important}
+ html[data-theme="light"] [style*="color:#fca5a5" i],
+ html[data-theme="light"] [style*="color: #fca5a5" i],
+ html[data-theme="light"] [style*="color:#fecaca" i],
+ html[data-theme="light"] [style*="color: #fecaca" i]{color:#991b1b!important}
+}
+@media print{
+ .sidebar-overlay,.gobes-dock,.gobes-dock-tip,.floating-wa,
+ .gobes-alert-close,.gobes-palette,.toast-notif,#soundboxToastContainer,
+ .reveal{opacity:1!important;transform:none!important}
+ .sidebar-overlay,.gobes-dock,.floating-wa,.gobes-alert-close,
+ .gobes-palette,.toast-notif,#soundboxToastContainer{display:none!important}
+ thead{display:table-header-group!important}
+ tr{break-inside:avoid!important}
 }

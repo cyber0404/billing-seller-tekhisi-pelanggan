@@ -258,7 +258,7 @@
           </div>
         `}
       </div>
-      <button style="background: none; border: none; color: #64748b; font-size: 18px; cursor: pointer; padding: 4px;" onclick="this.parentElement.remove()">
+      <button aria-label="Tutup pemberitahuan" style="background: none; border: none; color: #64748b; font-size: 18px; cursor: pointer; padding: 4px;" onclick="this.parentElement.remove()">
         <i class="bi bi-x"></i>
       </button>
     `;
@@ -291,9 +291,21 @@
 
       const data = await res.json();
       if (data.success && Array.isArray(data.events)) {
+        // latestId eksplisit server: baseline persis walau event
+        // terfilter kasir/kosong, dan cursor > latest (DB
+        // direset) baseline ulang diam, bukan macet selamanya.
+        const latestId = Number.isSafeInteger(data.latestId) && data.latestId >= 0
+          ? data.latestId : null;
+        if (latestId !== null && lastSeenId > latestId) {
+          lastSeenId = latestId;
+          isInitialized = true;
+          return;
+        }
         if (!isInitialized) {
           // Inisialisasi awal: catat ID terbaru agar tidak membunyikan data lama
-          if (data.events.length > 0) {
+          if (latestId !== null) {
+            lastSeenId = latestId;
+          } else if (data.events.length > 0) {
             lastSeenId = Math.max(...data.events.map(e => e.id));
           }
           isInitialized = true;
@@ -380,11 +392,11 @@
         body: JSON.stringify({ amount: 50000 })
       });
       const data = await res.json();
-      if (!data.success) {
-        alert('Gagal tes soundbox: ' + (data.message || 'Error'));
+      if (!res.ok || data.success !== true) {
+        alert('Gagal tes soundbox: ' + gobesErrorText(data && data.message, 'terjadi kesalahan — coba lagi.'));
       }
     } catch (e) {
-      alert('Error: ' + e.message);
+      alert('Gagal tes soundbox: ' + gobesErrorText(e, 'terjadi kesalahan — coba lagi.'));
     }
   };
 

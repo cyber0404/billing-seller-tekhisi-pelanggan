@@ -1,4 +1,6 @@
 const fs = require('fs');
+const crypto = require('crypto');
+const { assertSelfieImageContent } = require('../utils/attendanceRules');
 const path = require('path');
 let multer = null;
 try { multer = require('multer'); } catch (_) { multer = null; }
@@ -73,8 +75,10 @@ const storage = multer ? multer.diskStorage({
     cb(null, uploadDir);
   },
   filename(req, file, cb) {
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(null, `attendance-${uniqueSuffix}${ATTENDANCE_EXT_BY_MIME[file.mimetype] || '.jpg'}`);
+    // Nama acak kuat tak tertebak (192 bit): foto absensi di folder
+    // publik tidak bisa ditebak dari waktu unggah/urutan.
+    const randomName = crypto.randomBytes(24).toString('hex');
+    cb(null, `attendance-${randomName}${ATTENDANCE_EXT_BY_MIME[file.mimetype] || '.jpg'}`);
   }
 }) : null;
 
@@ -91,6 +95,28 @@ const uploadAttendance = multer ? multer({
   single: () => (req, res, next) => next(new Error('Modul upload tidak tersedia'))
 };
 
+/**
+ * Isi berkas wajib benar-benar gambar (magic bytes, sama API):
+ * mimetype/nama kiriman bisa dipalsukan. Ekstensi berkas
+ * disamakan dengan isi terdeteksi. Mengembalikan buffer berkas.
+ * Melempar Error 400 bila isi bukan gambar/sangat kecil;
+ * pemanggil menghapus berkas unggahan pada jalur gagal.
+ */
+function verifyAttendanceImageFile(file) {
+  const buffer = fs.readFileSync(file.path);
+  const kind = assertSelfieImageContent(buffer);
+  const wantExt = '.' + kind.ext;
+  if (!String(file.filename || '').toLowerCase().endsWith(wantExt)) {
+    const renamed = String(file.filename || 'attendance').replace(/\.[^.]*$/, '') + wantExt;
+    const target = path.join(path.dirname(file.path), renamed);
+    fs.renameSync(file.path, target);
+    file.filename = renamed;
+    file.path = target;
+  }
+  file.mimetype = kind.mime;
+  return buffer;
+}
+
 function removeAttendanceFile(file) {
   if (!file) return;
   const targetPath = typeof file === 'string' ? file : file.path;
@@ -106,9 +132,12 @@ function removeAttendanceFile(file) {
 
 module.exports = {
   uploadAttendance,
+  verifyAttendanceImageFile,
   removeAttendanceFile,
   uploadExists,
   annotateAttendancePhoto,
   annotateAttendancePhotos,
-  ATTENDANCE_EXT_BY_MIME
+  ATTENDANCE_EXT_BY_MIME,
+  attendanceRandomFilename: () =>
+    `attendance-${crypto.randomBytes(24).toString('hex')}`
 };

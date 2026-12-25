@@ -5,11 +5,13 @@
 const { logger } = require('../config/logger');
 const { validateSettings } = require('../config/settingsValidator');
 const { getMaskedSettings } = require('../config/settingsEncryption');
+const { revokeStaleSessionRoles } = require('../utils/roleSession');
 
 /**
  * Require Super Admin untuk akses settings
  */
 function requireSuperAdmin(req, res, next) {
+  revokeStaleSessionRoles(req.session, ['admin']);
   if (req.session?.isAdmin && req.session?.isSuperAdmin) {
     return next();
   }
@@ -27,28 +29,21 @@ function validateSettingsMiddleware(req, res, next) {
   try {
     let settings = req.body;
 
-    // Normalize boolean fields dari form submission
-    const booleanFields = [
-      'whatsapp_enabled',
-      'telegram_enabled',
-      'tripay_enabled',
-      'midtrans_enabled',
-      'xendit_enabled',
-      'duitku_enabled',
-      'auto_backup_enabled',
-      'login_otp_enabled'
-    ];
-
-    booleanFields.forEach(field => {
-      if (field in settings) {
-        const value = settings[field];
-        if (typeof value === 'string') {
-          settings[field] = value === 'true' || value === '1' || value === 'on';
-        } else if (value === undefined || value === null) {
-          settings[field] = false;
-        }
+    // Audit43 #6: boolean settings satu definisi; nilai asing
+    // ditolak terang (400), tidak diam-diam jadi false.
+    const moneyStatus43 = require('../utils/moneyStatus');
+    for (const field of moneyStatus43.BOOLEAN_SETTING_FIELDS) {
+      if (!(field in settings) || settings[field] === undefined) continue;
+      const value = settings[field] === null ? '' : settings[field];
+      const norm = moneyStatus43.normalizeBooleanSetting(field, value);
+      if (!norm.ok) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          errors: [`${field} harus berupa boolean (true/false); nilai tidak dikenal ditolak, pengaturan lama tidak diubah.`]
+        });
       }
-    });
+      settings[field] = norm.value;
+    }
 
     // Trim string fields yang sensitive terhadap whitespace
     const stringTrimFields = ['office_lat', 'office_lng', 'company_phone', 'company_email'];
