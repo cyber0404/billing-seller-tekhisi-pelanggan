@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.172347",
-  "notes": "briefing seller hitung voucher fisik aplikasi",
+  "version": "2026.12.25.174339",
+  "notes": "briefing sore seller 20.00 format Imam",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2068,6 +2068,11 @@
       "size": 8072
     },
     {
+      "path": "scripts/test-briefing-seller-2000-20261225.js",
+      "sha256": "97c76778100d907c25ca12ae492b9c54dcdbc8b4b6aaf5da595c5f3977a543e9",
+      "size": 1324
+    },
+    {
       "path": "scripts/test-briefing-seller-fisik-20261225.js",
       "sha256": "b93a72433a0d4269b25f76654e503bfcd969645350dcb8b8d5ecfe722e13b2ac",
       "size": 1013
@@ -2759,8 +2764,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "4199a4034fae2ff1cf8a205e416720b7aba1f0b3cccf40c6e50a4daf602980ee",
-      "size": 64624
+      "sha256": "51b927b09173cf02a7be89e2faad1de8870ebe707d7af64cae4875b1fcd172f3",
+      "size": 64814
     },
     {
       "path": "services/customerDeviceService.js",
@@ -2854,8 +2859,8 @@
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "36e1c246600e778182e8b5c43a4d4e4e8def3dc69adfaf073935605e5e09788d",
-      "size": 66706
+      "sha256": "31fb0b1a47a49c23105a1797551a404822390182d6902a22c617542e5547def6",
+      "size": 68303
     },
     {
       "path": "services/nocService.js",
@@ -3254,8 +3259,8 @@
     },
     {
       "path": "utils/notificationMatrix.js",
-      "sha256": "c8f3523783af2da0a4c5333852959a0686a4766b3ec376c1aff2857326ca3473",
-      "size": 51151
+      "sha256": "5a0b6a5466b9fc2826a3f791249c8f0049cfb760521d3699f8e6f0b97fb6a9a3",
+      "size": 51355
     },
     {
       "path": "utils/paymentCallbackGuard.js",
@@ -3654,8 +3659,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "d20861664750f285323e0ef1cf5125bb5d77120eb25fbdb82ececd81b5071e93",
-      "size": 143527
+      "sha256": "a80f97f74dcd48e17f1baaddacdf361d3fed9bb0bfa631e541befb90d640962f",
+      "size": 143650
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -3709,8 +3714,8 @@
     },
     {
       "path": "views/admin/whatsapp.ejs",
-      "sha256": "62cbbf70d5664727626315d57557ad0a3c860979fc67486a5f0537b0539a2662",
-      "size": 50527
+      "sha256": "1e4f4462f9bec78186b0e549c8dc3ff79e6e8658e2c4a9c46db7fd7c1ab4028c",
+      "size": 50577
     },
     {
       "path": "views/admin/whatsapp_live_chat.ejs",
