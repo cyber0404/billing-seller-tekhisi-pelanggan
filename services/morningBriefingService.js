@@ -394,6 +394,22 @@ function settleBriefing(dbx, dedupeKey, statusIn, reason,
   }
 }
 
+
+/** Gabung briefing seller: aplikasi tercatat + aktivasi fisik
+ * Mikhmon comment seller (bySeller mergeVoucherOmzet anti dobel).
+ * bySeller amount/count sudah total, jangan ditambah recorded lagi. */
+function mergeSellerBriefingData(base, metrics, agentId, dateWib) {
+  const out={...base}; const by=metrics&&metrics.vouchers&&metrics.vouchers.bySeller;
+  const today=jakartaDateString(); const yesterday=addDaysDateString(today,-1);
+  out.physicalAvailable=!!(metrics&&metrics.vouchers&&metrics.vouchers.reportAvailable&&by);
+  if(!out.physicalAvailable) return out;
+  const pick=(key)=>{const r=(by[key]||[]).find(x=>Number(x.agentId)===Number(agentId)); return r?{count:Number(r.count||0),amount:Number(r.amount||0),fisikCount:Number(r.fisikCount||0),generateCount:Number(r.generateTotalCount||0)}:{count:0,amount:0,fisikCount:0,generateCount:0};};
+  if(dateWib===today){const r=pick('today');out.todayCount=r.count;out.todaySell=r.amount;out.todayFisik=r.fisikCount;out.todayGenerate=r.generateCount;}
+  if(dateWib===today||dateWib===yesterday){const r=pick('yesterday');out.yesterdayCount=r.count;out.yesterdaySell=r.amount;out.yesterdayFisik=r.fisikCount;out.yesterdayGenerate=r.generateCount;}
+  if(String(dateWib).slice(0,7)===today.slice(0,7)){const r=pick('month');out.monthCount=r.count;out.monthSell=r.amount;out.monthFisik=r.fisikCount;out.monthGenerate=r.generateCount;}
+  return out;
+}
+
 class MorningBriefingService {
 
   /**
@@ -460,6 +476,8 @@ class MorningBriefingService {
         metrics.vouchers.partial = snapshot.voucher.partial;
         metrics.vouchers.partialLabel = snapshot.voucher.partialLabel;
         metrics.vouchers.source = voucherSource.omzet.source;
+        metrics.vouchers.bySeller = voucherSource.omzet.bySeller;
+        metrics.vouchers.reportAvailable = voucherSource.omzet.reportAvailable;
         metrics.vouchers.stock = voucherSource.stock;
       } else {
         // Timeout voucher: label sebagian yang sama dengan
@@ -775,10 +793,10 @@ class MorningBriefingService {
    * voucher sendiri, saldo sendiri). Query selalu agent_id = id
    * seller penerima; data seller/pelanggan lain tidak ikut.
    */
-  sellerBriefingData(agentId, dateWib) {
+  sellerBriefingData(agentId, dateWib, metrics) {
     try {
-      return querySellerBriefingData(db, agentId,
-        dateWib || jakartaDateString());
+      return mergeSellerBriefingData(querySellerBriefingData(db, agentId,
+        dateWib || jakartaDateString()), metrics, agentId, dateWib || jakartaDateString());
     } catch (_) {
       // Audit akhir WA: query gagal = belum terbaca, bukan 0.
       return { balance: null, todayCount: null, todaySell: null,
@@ -787,8 +805,8 @@ class MorningBriefingService {
     }
   }
 
-  formatSellerBriefing(seller, slotName, dateWib) {
-    const d = this.sellerBriefingData(seller.id, dateWib);
+  formatSellerBriefing(seller, slotName, dateWib, metrics) {
+    const d = this.sellerBriefingData(seller.id, dateWib, metrics);
     const rp = (n) => n === null || n === undefined ||
         !Number.isFinite(Number(n)) ? 'belum terbaca'
       : 'Rp ' + Math.round(Number(n)).toLocaleString('id-ID');
@@ -800,6 +818,7 @@ class MorningBriefingService {
       `📦 Penjualan Voucher Kakak ${sore ? 'Hari Ini' : 'Kemarin'}: *${cnt(sore ? d.todayCount : d.yesterdayCount)} voucher* (${rp(sore ? d.todaySell : d.yesterdaySell)})`,
       `📅 Penjualan Bulan Ini: *${cnt(d.monthCount)} voucher* (${rp(d.monthSell)})`,
       `💳 Saldo Kakak: *${rp(d.balance)}*`,
+      d.physicalAvailable ? 'Sudah termasuk voucher fisik dan aplikasi.' : 'Voucher fisik belum terbaca, angka di atas dari aplikasi.',
       '',
       sore
         ? 'Terima kasih atas penjualan hari ini. Istirahat yang cukup, besok kita lanjutkan lagi dengan semangat.'
@@ -961,7 +980,7 @@ class MorningBriefingService {
       }
       const textFor = (rec) => rec.role === 'seller'
         ? this.formatSellerBriefing(
-            { id: rec.agentId, name: rec.name }, slotName, dateWib)
+            { id: rec.agentId, name: rec.name }, slotName, dateWib, metrics)
         : this.formatBriefingMessage(metrics,
             { ...rec, slotName, dateWib });
 
@@ -1017,7 +1036,7 @@ class MorningBriefingService {
             severity: 'info', telegram: false,
             title: `${slotName === 'sore' ? '🌇' : '☀️'} Briefing ${slotName} Seller`,
             body: briefingPopupSummary('seller', metrics,
-              this.sellerBriefingData(a.id, dateWib), slotName),
+              this.sellerBriefingData(a.id, dateWib, metrics), slotName),
             speech: `Briefing ${slotName} seller sudah dibuat.`,
             payload: { agentId: a.id, date: dateWib, slotName, slotHour: slotName === 'sore' ? 17 : 7 }
           });
@@ -1269,7 +1288,7 @@ class MorningBriefingService {
 module.exports = new MorningBriefingService();
 module.exports._internals = { normalizeWaNumber, briefingSlot,
   briefingChannel, jakartaDateString, addDaysDateString,
-  wibDayBounds, wibMonthBounds, querySellerBriefingData,
+  wibDayBounds, wibMonthBounds, querySellerBriefingData, mergeSellerBriefingData,
   countClosedYesterday, queryAttendanceToday,
   slotDateTime, claimBriefing, settleBriefing, briefingStore,
   normalizeBriefingSlot44, normalizeBriefingStatus44,
