@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.134742",
-  "notes": "APK v168 notifikasi bicara Cindy perempuan natural admin penting NOC gauge unggah",
+  "version": "2026.12.25.142514",
+  "notes": "speedometer NOC unduh besar unggah kecil berdampingan jelas tidak terpotong",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -3534,8 +3534,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "9054fbbb5f8cf2781feb9b730fe01342948c4f2608c17b429da15b1e896f0980",
-      "size": 390618
+      "sha256": "a3ef8a6d4bdaffe98391eb800a5d7b814fa6f0fab3215fed6053aaeed8c0eb74",
+      "size": 392502
     },
     {
       "path": "views/admin/money_review.ejs",
