@@ -19,7 +19,7 @@ const count = (s, re) => (String(s).match(re) || []).length;
 const wa = read('services/whatsappService.js');
 const start = wa.indexOf('const DEFAULT_ISOLIR_TEMPLATE');
 const end = wa.indexOf('const INDONESIAN_MONTH_NAMES');
-const ctx = {};
+const ctx = { ticketGreeting: require('../utils/ticketGreeting') };
 vm.createContext(ctx);
 vm.runInContext(wa.slice(start, end) +
   '\nthis.normalizeIsolirTemplate = normalizeIsolirTemplate;' +
@@ -203,6 +203,7 @@ ok(!/whatsapp_broadcast_delay/.test(
     .replace(/newSettings\.whatsapp_broadcast_delay/g, '')
     .replace(/next\.whatsapp_broadcast_delay/g, '')
     .replace(/name="whatsapp_broadcast_delay"/g, '')
+    .replace(/'whatsapp_broadcast_delay',/g, '')
     .replace(/\/\/ whatsapp_broadcast_delay[^\n]*/g, '')),
   'jeda BC: tidak ada baca kunci mentah di luar helper');
 

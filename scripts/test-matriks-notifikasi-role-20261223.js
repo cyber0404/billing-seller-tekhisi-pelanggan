@@ -73,11 +73,12 @@ const events = [
   { type: 'ticket_assigned', severity: 'info', title: 'Tugas tiket #8', body: 'Ditugaskan ke teknisi 2', payload: { ticketId: 8, technicianId: 2 } },
   { type: 'attendance_in', severity: 'info', title: 'Absen masuk', body: 'Teknisi 1 masuk', payload: { employeeId: 1 } },
   { type: 'attendance_in', severity: 'info', title: 'Absen masuk lain', body: 'Teknisi 2 masuk', payload: { employeeId: 2 } },
-  { type: 'report_done', severity: 'info', title: 'Laporan selesai #7', body: 'Selesai', payload: { ticketId: 7 } },
+  { type: 'report_done', severity: 'info', title: 'Laporan selesai #7', body: 'Selesai', payload: { ticketId: 7, technicianId: 1 } },
   // keuangan kasir/seller
   { type: 'payment', severity: 'info', title: 'Pembayaran masuk', body: 'Lunas Rp150.000', payload: { invoiceId: 11, amount: 150000 } },
   { type: 'invoice_new', severity: 'info', title: 'Tagihan baru', body: 'Tagihan Rp150.000', payload: { invoiceId: 12, amount: 150000 } },
-  { type: 'collector_deposit', severity: 'info', title: 'Setoran kolektor', body: 'Setoran Rp300.000', payload: { amount: 300000 } },
+  { type: 'collector_deposit', severity: 'info', title: 'Setoran kolektor', body: 'Setoran Rp300.000', payload: { amount: 300000, collectorId: 7 } },
+  { type: 'collector_deposit', severity: 'info', title: 'Setoran kolektor lain', body: 'Setoran Rp888.000', payload: { amount: 888000, collectorId: 8 } },
   { type: 'seller_topup', severity: 'info', title: 'Top-up seller 5', body: 'Top-up Rp100.000 saldo Rp250.000', payload: { agentId: 5, amount: 100000, balanceAfter: 250000 } },
   { type: 'seller_topup', severity: 'info', title: 'Top-up seller 6', body: 'Top-up Rp999.000', payload: { agentId: 6, amount: 999000 } },
   { type: 'seller_voucher_sale', severity: 'info', title: 'Voucher terjual', body: 'Penjualan Rp10.000', payload: { agentId: 5, amount: 10000, voucherCode: 'RAHASIA1' } },
@@ -116,10 +117,16 @@ const adminByType = Object.fromEntries(admin.map(r => [r.type + ':' + r.title, r
 ok(admin.find(r => r.type === 'mass_offline').popup.show === true &&
    admin.find(r => r.type === 'mass_offline').popup.sound === true,
   'admin popup+bunyi kritis gangguan');
-for (const t of ['payment', 'ticket_new', 'briefing_pagi', 'backup_failed', 'login_failed']) {
+for (const t of ['payment', 'ticket_new', 'briefing_pagi']) {
   const r = admin.find(x => x.type === t);
   ok(r.popup.show === false && r.popup.sound === false && r.popup.badgeOnly === true,
     `admin ${t} badge/riwayat saja, tanpa popup/bunyi`);
+}
+// Kritis asli admin (brute-force/backup) = popup layar peringatan.
+for (const t of ['backup_failed', 'login_failed']) {
+  const r = admin.find(x => x.type === t);
+  ok(r.popup.show === true && r.popup.sound === true && r.popup.critical === true,
+    `admin ${t} popup kritis berbunyi`);
 }
 
 // Teknisi 1: tugas/tiket/absen/darurat/gangguan, tanpa nominal.
@@ -156,8 +163,10 @@ for (const t of ['mass_offline', 'router_down', 'ap_voucher_offline', 'emergency
   'seller_voucher_sale', 'seller_balance_adjust', 'seller_stock_added']) {
   ok(!cashierTypes.includes(t), `kasir TIDAK melihat ${t}`);
 }
-ok(cashier.every(r => r.popup.critical === false && r.popup.sound === false),
-  'kasir tidak pernah popup kritis/berbunyi');
+ok(cashier.every(r => r.popup.critical === false),
+  'kasir tidak pernah popup kritis');
+ok(cashier.find(r => r.type === 'payment').popup.sound === true,
+  'kasir pembayaran berbunyi satu jalur (saklar pengguna di APK)');
 
 // Seller 5: hanya miliknya.
 const seller = adminNotify.listNotifications(0, 200, 'seller', 5);
@@ -173,8 +182,21 @@ ok(!JSON.stringify(seller).includes('RAHASIA1'), 'kode voucher tidak ikut popup 
 for (const t of ['mass_offline', 'ticket_new', 'payment', 'briefing_pagi']) {
   ok(!sellerTypes.includes(t), `seller TIDAK melihat ${t}`);
 }
-ok(seller.every(r => r.popup.critical === false && r.popup.sound === false),
-  'seller tidak pernah popup kritis/berbunyi');
+ok(seller.every(r => r.popup.critical === false),
+  'seller tidak pernah popup kritis');
+ok(seller.find(r => r.type === 'seller_voucher_sale').popup.sound === true &&
+   seller.find(r => r.type === 'seller_pppoe_payment').popup.sound === true,
+  'seller voucher+PPPoE berbunyi satu jalur (saklar pengguna di APK)');
+
+// Kolektor 7: hanya setoran miliknya.
+const collector = adminNotify.listNotifications(0, 200, 'collector', 7);
+ok(collector.length === 1 && collector[0].type === 'collector_deposit' &&
+   Number(collector[0].payload.collectorId) === 7,
+  'kolektor hanya setoran miliknya');
+ok(!JSON.stringify(collector).includes('888.000'),
+  'nominal kolektor lain tidak bocor');
+ok(collector[0].popup.critical === false && collector[0].popup.sound === true,
+  'kolektor popup setoran berbunyi satu jalur');
 
 // Deep link ketuk popup + dedupe/collapse payload.
 ok(techTicket.deepLink.route === 'ticket_detail' &&
@@ -200,7 +222,7 @@ ok(readResult.badge === 0 && adminNotify.badgeCount('seller', 5) === 0,
 ok(adminNotify.badgeCount('seller', 6) > 0, 'badge seller lain tidak ikut terhapus');
 
 // Jam tenang: popup normal ditunda, kritis gangguan tembus.
-const night = Date.parse('2026-12-23T16:30:00Z'); // 23.30 WIB
+const night = Date.parse('2026-12-23T14:30:00Z'); // 21.30 WIB (jam tenang mulai 21.00)
 const normalNight = matrix.presentForRole('cashier',
   { id: 1, type: 'payment', title: 'x', body: '', speech: '', severity: 'info', payload: {} }, 3, night);
 ok(normalNight.popup.quietHours === true && normalNight.popup.holdUntil > night,
@@ -214,13 +236,14 @@ ok(criticalNight.popup.critical === true && criticalNight.popup.holdUntil === nu
 for (const t of ['attendance_checkin', 'ticket_new_admin', 'daily_report',
   'registration_admin', 'stock_critical', 'stock_report_new',
   'ewallet_unmatched_summary', 'payment', 'brute_force', 'briefing_pagi',
-  'broadcast_tagihan', 'isolir', 'otp', 'reply', 'manual']) {
+  'broadcast_tagihan', 'isolir', 'otp', 'reply', 'manual',
+  'briefing_sore', 'briefing_tech_pagi', 'briefing_seller_sore']) {
   ok(matrix.waAllowed(t).allowed, `WA boleh ${t}`);
 }
 ok(matrix.waAllowed('ticket_age_reminder', { tierHours: 24 }).allowed,
   'WA tiket >1 hari boleh (darurat-4)');
 for (const t of ['mass_offline', 'router_down', 'ap_voucher_offline', 'emergency_mass',
-  'briefing_sore', 'backup_failed', 'wa_down', 'stock_recovered', 'customer_new']) {
+  'backup_failed', 'wa_down', 'stock_recovered', 'customer_new']) {
   ok(!matrix.waAllowed(t).allowed, `WA TIDAK boleh ${t}`);
 }
 ok(!matrix.waAllowed('ticket_age_reminder', { tierHours: 4 }).allowed,

@@ -37,11 +37,13 @@ ok('menu monitoring bukan kasir', !/Server Health[^)]*cashierAllowed/.test(menus
 ok('voice AI bukan kasir', main.includes('val voiceAllowed = session.isAdmin() || session.isTech()'));
 
 // Kebijakan notifikasi
-ok('kasir hanya payment', policy.includes('PORTAL_CASHIER -> type == "payment"'));
-ok('admin teknisi semua', policy.includes('PORTAL_ADMIN, SessionManager.PORTAL_TECH -> true'));
+ok('kasir hanya pembayaran', policy.includes('SessionManager.PORTAL_CASHIER ->') &&
+  policy.includes('"pembayaran", "pembayaran_pppoe", "tagihan", "setoran", "topup"'));
+ok('admin semua teknisi allowlist', policy.includes('SessionManager.PORTAL_ADMIN -> true') &&
+  policy.includes('"tugas", "tiket", "absen", "darurat", "gangguan"'));
 ok('brute force kritis', policy.includes('"login_failed", "security_alert"'));
-ok('jam tenang 22-06', policy.includes('hour >= 22 || hour < 6'));
-ok('kritis tembus jam tenang', policy.includes('!isCritical(type, severity) && inQuietHours(hour)'));
+ok('jam tenang 21-06 sama WA', policy.includes('hour >= 21 || hour < 6'));
+ok('kritis tembus jam tenang', policy.includes('!isCritical(type, severity) && !isQuietExempt(type)') && policy.includes('inQuietHours(hour)'));
 ok('channel kritis alarm', policy.includes('USAGE_ALARM') && policy.includes('TYPE_ALARM'));
 ok('bypass DND hanya berizin', policy.includes('if (hasDndAccess(context)) setBypassDnd(true)'));
 ok('poller semua role staf', poller.includes('PORTAL_CASHIER') && poller.includes('PORTAL_TECH'));
@@ -51,7 +53,7 @@ ok('monitor kritis alarm', monitor.includes('NotificationPolicy.applyCritical') 
 ok('channel DND terpisah sesudah izin', policy.includes('CHANNEL_CRITICAL_DND') && policy.includes('canBypassDnd()'));
 ok('full screen hanya kritis berizin', policy.includes('setFullScreenIntent(pending, true)') && policy.includes('canUseFullScreenIntent(context)'));
 ok('nonkritis monitor bukan alarm', monitor.includes('if (critical) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_MESSAGE'));
-ok('soundbox brute antre depan', soundbox.includes('speechQueue.addFirst'));
+ok('soundbox brute antre depan', speaker.includes('speechQueue.add(0, req)'));
 ok('soundbox antre lanjut sesudah sukses', soundbox.includes('onComplete = { advance() }'));
 ok('suara kritis jalur alarm 60 persen', speaker.includes('STREAM_ALARM') && speaker.includes('max * 0.6f'));
 ok('tombol tes suara', profile.includes('Tes Notifikasi & Suara Kritis') && profile.includes('Tes Suara Pembayaran') && profile.includes('showTestCritical'));

@@ -160,8 +160,9 @@ ok(adminRoute.includes('tidak diubah otomatis'),
 const anomaly = read('services/anomalyHealthService.js');
 ok(anomaly.includes('voucherMismatchLabel') && anomaly.includes('Keputusan pemilik'),
   'anomali menyebut 7 vs 28 hari + keputusan pemilik');
-ok(anomaly.includes('Backup otomatis NONAKTIF'),
-  'anomali backup menyebut nonaktif secara eksplisit');
+ok(/Backup otomatis tetap Nonaktif sesuai pengaturan Imam/.test(anomaly) &&
+   /tidak mengubahnya/.test(anomaly),
+  'anomali backup menyebut nonaktif eksplisit + tidak diubah aplikasi');
 
 // Perbaikan tidak menyentuh pembayaran / voucher aktif: tidak ada jalur
 // baru yang menulis public_voucher_orders atau mengubah validity paket.

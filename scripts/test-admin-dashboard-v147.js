@@ -132,7 +132,7 @@ for (const text of ['Omzet PPPoE & Voucher', 'OMZET PPPoE', 'OMZET VOUCHER', 'TO
   'Belum bayar tertagih s.d. bulan ini', 'Periode depan (belum tertagih)',
   'fun moneyText(v: Double?): String = v?.let { fmt.format(it) } ?: "belum terbaca"',
   'Traffic PPPoE', 'Traffic Voucher', 'snapshot NOC cache',
-  'cleanName', 'Backup terakhir: $whenText', 'Nominal khusus Admin']) {
+  'cleanName', 'Cadangan terakhir: $whenText', 'Nominal khusus Admin']) {
   ok(apk.includes(text), `APK ${text}`);
 }
 ok(!apk.includes('backup.optString("fileName")'), 'APK tidak tampil nama file backup');
@@ -190,7 +190,7 @@ const bridge=read('views/admin/partials/app_map_bridge.ejs');
 ok(!bridge.includes('?token=')&&!bridge.includes('appToken')&&bridge.includes("credentials: 'same-origin'"),'bridge peta POST cookie, token tidak di query/HTML');
 ok(api.includes("cookieToken(req, 'gobes_app_map')")&&api.includes('appMapRedirect')&&!api.includes('appToken: token'),'token header peta ditukar cookie HttpOnly, redirect tanpa token');
 const techPortal=read('routes/techPortal.js');const adminPortal=read('routes/adminPortal.js');
-ok(techPortal.includes('delete safe.password')&&adminPortal.includes("if (!req.session?.isAdmin) delete safe.password"),'pppoe-users Teknisi tanpa password; Admin penuh hanya sesi admin');
+ok(techPortal.includes('filterTechAvailablePppoeSecrets(')&&adminPortal.includes("if (!req.session?.isAdmin) delete safe.password"),'pppoe-users Teknisi allowlist secret bebas tanpa password (audit 24); Admin penuh hanya sesi admin');
 // ── Fallback NOC cache: counts 0 palsu -> snapshot NOC segar ──
 const { mergeNocCacheFallback } = require('../utils/nocCacheFallback');
 const NOW = 1766000000000;

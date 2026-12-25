@@ -93,6 +93,26 @@ ok(warung.traffic.scope === 'total_jalur_ap' && /tidak dipisah/.test(warung.traf
     voucherInterfaces: [{ name: 'vlan200', vlanId: 200 }] });
   ok(oneProfiled.items.every(i => i.voucherUsersOnline === null),
     'satu AP berprofil tidak menampung total hotspot (null semua)');
+  // Audit akhir v162: identitas parsial (1 sesi beridentitas AP lain,
+  // sesi lain tanpa identitas) bukan bukti 0/1 per AP = null semua,
+  // untuk metode VLAN maupun SSID.
+  const partialProfiles = [
+    { secret_name: 'AP-WARUNG', ap_mode: 'mixed', ssid_voucher: 'wifi-warung', vlan_voucher: 210 },
+    { secret_name: 'AP-SEKOLAH', ap_mode: 'voucher', ssid_voucher: 'wifi-sekolah', vlan_voucher: 200 },
+    { secret_name: 'AP-MATI', ap_mode: 'voucher', ssid_voucher: 'wifi-mati', vlan_voucher: 220 }];
+  const partialVlan = ap.classify({ secrets, active, customers, interfaces, salesBySeller: sales, now,
+    profiles: partialProfiles,
+    voucherActive: [{ user: 'v1', interface: 'vlan200' }, { user: 'v2' }, { user: 'v3' }],
+    voucherInterfaces: [{ name: 'vlan210', vlanId: 210 }, { name: 'vlan200', vlanId: 200 }] });
+  ok(partialVlan.items.every(i => i.voucherUsersOnline === null),
+    'identitas VLAN parsial tidak dikarang jadi 0/1 per AP');
+  const partialSsid = ap.classify({ secrets, active, customers, interfaces, salesBySeller: sales, now,
+    profiles: partialProfiles,
+    voucherActive: [
+      { user: 'v1', 'called-station-id': 'AA:BB:CC:DD:EE:FF:wifi-sekolah' },
+      { user: 'v2' }, { user: 'v3', 'called-station-id': 'AA:BB:CC:DD:EE:FF' }] });
+  ok(partialSsid.items.every(i => i.voucherUsersOnline === null),
+    'identitas SSID parsial/MAC saja tidak dikarang jadi 0/1 per AP');
 }
 ok(warung.sales.monthAmount === 100000 && /seller/.test(warung.salesNote), 'penjualan berlabel berdasarkan seller AP');
 const stripped = ap.stripSales(summary);

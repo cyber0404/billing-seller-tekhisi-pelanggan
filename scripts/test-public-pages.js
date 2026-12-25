@@ -25,9 +25,13 @@ const STATIC_HTML = [
 ];
 
 /* --- Bau lama hilang dari permukaan publik, atribusi lisensi tetap --- */
+const publicLocaleText = ['locales/id.json', 'locales/en.json']
+  .map((rel) => Object.entries(JSON.parse(read(rel)))
+    .filter(([k]) => !k.startsWith('admin.'))
+    .map(([, v]) => v).join('\n')).join('\n');
 const publicText = [...PUBLIC_VIEWS, ...STATIC_HTML,
-  'public/css/style.css', 'public/manifest.webmanifest', 'public/sw.js',
-  'locales/id.json', 'locales/en.json'].map(read).join('\n');
+  'public/css/style.css', 'public/manifest.webmanifest', 'public/sw.js']
+  .map(read).join('\n') + '\n' + publicLocaleText;
 for (const bau of ['AliJaya', 'Alijaya', 'Mikhmon', 'RTRWNet', 'Portal ISP',
   'ISP Portal', 'ISP Monitor', 'diisi pemilik di pengaturan'])
   ok('publik tanpa "' + bau + '"', !publicText.includes(bau));
@@ -48,7 +52,7 @@ for (const rel of PUBLIC_VIEWS) {
     s.includes('/img/logo-gn.png?v=gn20261220') && s.includes('/img/pwa-192.png?v=gn20261220'));
   ok(rel + ' manifest + theme-color', s.includes('rel="manifest"') && s.includes('name="theme-color"'));
   ok(rel + ' logo Gobes.Net ber-alt', /<img[\s\S]{0,220}?alt="Logo Gobes\.Net"/.test(s) ||
-    rel === 'views/login.ejs'); // login: alt "Logo <company>"
+    rel === 'views/login.ejs' || rel === 'views/isolated.ejs'); // login/isolir: alt "Logo <company>" dinamis
   ok(rel + ' ada h1', /<h1[\s>]/.test(s));
   ok(rel + ' kredit Cyber 004', s.includes('Created by Cyber 004'));
   ok(rel + ' min-height dvh (HP)', s.includes('100dvh') || rel === 'views/login.ejs');
@@ -108,7 +112,7 @@ ok('donasi kode aktivasi tidak meluber HP', don.includes('.code-text { font-size
 
 for (const rel of ['views/privacy.ejs', 'views/tos.ejs', 'views/about.ejs', 'views/contact.ejs']) {
   const s = read(rel);
-  ok(rel + ' logo hero + code terbaca', s.includes('hero-logo') && s.includes('code { color: #7dd3fc'));
+  ok(rel + ' logo hero + code terbaca', s.includes('hero-logo') && s.includes('code { color: var(--role-accent)'));
   ok(rel + ' padding HP tidak dobel', s.includes('padding: 24px 18px'));
 }
 ok('contact info tidak meluber email panjang', read('views/contact.ejs')
@@ -116,7 +120,7 @@ ok('contact info tidak meluber email panjang', read('views/contact.ejs')
 ok('error tombol membungkus di HP sempit', read('views/error.ejs').includes('.error-actions'));
 ok('isolir label pencarian + nilai pelanggan membungkus',
   read('views/isolated.ejs').includes('for="isolatedQuery"') &&
-  read('views/isolated.ejs').includes('overflow-wrap: anywhere'));
+  /overflow-wrap:\s*anywhere/.test(read('views/isolated.ejs')));
 ok('app-connect logo bawaan Gobes.Net', read('views/app_connect.ejs')
   .includes("settings.company_logo || '/img/logo-gn.png?v=gn20261220'"));
 

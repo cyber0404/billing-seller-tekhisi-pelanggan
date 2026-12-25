@@ -84,11 +84,16 @@ if (ejs) {
 ok('tema terang redup gelap + tersimpan', ['data-theme="light"', 'data-theme="dim"', 'data-theme="dark"', 'gobesnet_portal_theme', 'themeToggle'].every((x) => login.includes(x)));
 ok('bawaan gelap navy premium pilihan tengah', login.includes('<html lang="<%= lang || \'id\' %>" data-theme="dark">') && login.includes('Premium navy') && login.includes('id="themeLabel">Gelap<'));
 ok('paket HP snap + panah + titik tanpa scrollbar kasar', ['pkg-track','scroll-snap-type:x mandatory','pkgPrev','pkgNext','pkgDots','scrollbar-width:none','.pkg-track::-webkit-scrollbar{display:none'].every((x) => login.includes(x)));
+ok('paket auto-geser 3,5 detik berputar kembali ke awal', login.includes('var AUTO_MS = 3500') && login.includes('go(currentIndex() + 1)') && login.includes('((index % cards.length) + cards.length) % cards.length') && login.includes('Paket bergeser otomatis'));
+ok('auto-geser berhenti disentuh hover fokus lalu lanjut lagi', ['mouseenter', 'mouseleave', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'focusin', 'focusout', 'pauseTemporarily(RESUME_MS)', 'pauseTemporarily(6000)'].every((x) => login.includes(x)));
+ok('auto-geser hormati reduced-motion tab tersembunyi dan posisi layar', login.includes("window.matchMedia('(prefers-reduced-motion: reduce)')") && login.includes('!reducedQuery.matches') && login.includes("behavior: reducedQuery.matches ? 'auto' : 'smooth'") && login.includes('document.hidden') && login.includes('IntersectionObserver') && login.includes('sectionVisible'));
+ok('indikator titik jelas target sentuh 44 dan penghitung paket', login.includes('height:44px') && login.includes('.pkg-dot.active::after{width:28px') && login.includes('id="pkgCounter"') && login.includes("counter.textContent = (index + 1) + ' / ' + cards.length") && login.includes('aria-roledescription="carousel"'));
+ok('panah paket berputar tidak mati di ujung', !login.includes('prev.disabled = index <= 0') && !login.includes('next.disabled = index >= cards.length - 1') && login.includes('go(currentIndex() - 1)'));
 ok('paket tablet 2 kolom desktop grid semua terlihat', login.includes('@media (min-width:640px)') && login.includes('grid-template-columns:repeat(2,minmax(0,1fr))') && login.includes('@media (min-width:992px)') && login.includes('grid-template-columns:repeat(var(--pkg-cols,4),minmax(0,1fr))') && login.includes('--pkg-cols:<%= Math.min(Math.max(list.length, 1), 6) %>'));
 ok('paket kartu sama tinggi tombol sejajar bawah', login.includes('.pkg-actions{margin-top:auto') && login.includes('align-items:stretch') && login.includes('height:100%'));
 ok('status jaringan real dari settings', login.includes('portal_network_status') && login.includes('net-pill'));
 ok('tanpa bootstrap css/js, dialog PWA sendiri', !login.includes('bootstrap.min.css') && !login.includes('bootstrap.bundle') && login.includes('<dialog'));
-ok('fitur lama utuh: hero stats fitur layanan kontak footer', ['portal_hero_title', 'portalStats', 'Ultra Fast Fiber', 'Layanan Mandiri Pelanggan', 'Jam Operasional', 'Tautan Portal', 'Created by Cyber 004'].every((x) => login.includes(x)));
+ok('fitur lama utuh: hero stats fitur layanan kontak footer', ['portal_hero_title', 'portalStats', 'Fiber Super Cepat', 'Layanan Mandiri Pelanggan', 'Jam Operasional', 'Tautan Portal', 'Created by Cyber 004'].every((x) => login.includes(x)));
 ok('login DOM sebelum hero copy (HP login atas)', login.indexOf('class="login-card-container"') < login.indexOf('class="hero-copy"'));
 ok('kartu info enam slot area layanan cek register', login.includes('Area Layanan &amp; Cek Ketersediaan') && login.includes('Cek Area Saya') && login.includes('href="/customer/register">Cek Area Saya'));
 ok('ikon info premium line seragam tanpa ikon lama', (login.match(/class="info-icon"/g) || []).length === 6 && !login.includes('bi-clock-history big') && !login.includes('bi-envelope-at big') && login.includes('.info-icon svg{width:27px;height:27px'));
@@ -102,9 +107,12 @@ if (ejs) {
   const base = { company_header: 'GOBES NET', company_phone: '', login_otp_enabled: false, portal_network_status: 'issue', portal_banner_enabled: 1, portal_banner_text: 'Uji banner', portal_banner_type: 'warning' };
   const html2 = ejs.render(login, { settings: base, packages: [], error: 'Nomor HP tidak valid atau belum terdaftar.', lang: 'id', t: t2 }, { filename: path.join(root, 'views/login.ejs') });
   ok('render varian: paket kosong + error + banner + status gangguan', html2.includes('Belum Ada Paket') && html2.includes('ID/Tag tidak valid') && html2.includes('Uji banner') && html2.includes('Sedang Ada Kendala Teknis'));
-  ok('render varian: OTP mati tombol masuk, tanpa WA tidak ada wa.me', html2.includes('Masuk Ke Portal') && !html2.includes('wa.me/'));
+  ok('render varian: OTP mati tombol masuk, tanpa WA tidak ada wa.me', html2.includes('id="loginSubmitBtn"') && html2.includes('</i> Masuk') && !html2.includes('Kirim Kode OTP via WhatsApp') && !html2.includes('wa.me/'));
   const html3 = ejs.render(login, { settings: { company_header: 'GOBES NET', company_phone: '0812-3456-7890', login_otp_enabled: true }, packages: [{ name: 'A', price: 100000, speed_down: 10000 }, { name: 'B', price: 200000, speed_down: 500 }], error: null, lang: 'id', t: t2 }, { filename: path.join(root, 'views/login.ejs') });
   ok('render 2 paket geser + harga + kecepatan', html3.includes('pkgTrack') && html3.includes('10 Mbps') && html3.includes('500 Kbps') && html3.includes('200.000'));
+  ok('render 2 paket ada panah titik penghitung petunjuk auto-geser', ['pkgPrev', 'pkgNext', 'pkgDots', 'pkgCounter', '1 / 2', 'Paket bergeser otomatis'].every((x) => html3.includes(x)));
+  const htmlOnePackage = ejs.render(login, { settings: { company_header: 'GOBES NET', company_phone: '', login_otp_enabled: false }, packages: [{ name: 'Satu', price: 100000, speed_down: 10000 }], error: null, lang: 'id', t: t2 }, { filename: path.join(root, 'views/login.ejs') });
+  ok('render 1 paket tanpa panah titik penghitung palsu', htmlOnePackage.includes('pkgTrack') && !htmlOnePackage.includes('id="pkgPrev"') && !htmlOnePackage.includes('id="pkgCounter"') && !htmlOnePackage.includes('id="pkgHint"'));
 }
 
 // ── Regresi bug publik/pelanggan (13 kelompok temuan) ──

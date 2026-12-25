@@ -33,7 +33,9 @@ const fnSrc = svc.slice(svc.indexOf('function isLanTvRequest'),
 const isLanTvRequest = new Function(fnSrc + '; return isLanTvRequest;')();
 ok(isLanTvRequest('192.168.4.14', {}), 'TV LAN langsung boleh');
 ok(isLanTvRequest('::ffff:192.168.4.14', {}), 'IPv4-mapped LAN boleh');
-ok(isLanTvRequest('10.0.0.5', {}), 'LAN 10.x boleh');
+ok(!isLanTvRequest('10.0.0.5', {}), 'IP privat lain bukan TV (audit20 allowlist)');
+ok(!isLanTvRequest('192.168.4.15', {}), 'tetangga LAN TV bukan TV');
+ok(isLanTvRequest('127.0.0.1', {}), 'loopback boleh');
 ok(!isLanTvRequest('127.0.0.1', { 'cf-connecting-ip': '1.2.3.4' }),
   'publik via Cloudflare tunnel ditolak walau IP lokal');
 ok(!isLanTvRequest('192.168.4.14', { 'x-forwarded-for': '1.2.3.4' }),

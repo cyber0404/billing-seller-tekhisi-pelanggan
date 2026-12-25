@@ -170,7 +170,7 @@ Module._load = function (request, parent, isMain) {
 
   // Statis APK: tab + cari di atas + TV WebView /noc
   const mon = read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechMonitorFragment.kt');
-  check('tab User|MikroTik|OLT|Peta', mon.includes('"👥 User"') && mon.includes('"📡 MikroTik"') && mon.includes('"📶 OLT/ONU"') && mon.includes('"🗺️ Peta"'));
+  check('tab Pengguna|MikroTik|OLT|Peta', mon.includes('"👥 Pengguna"') && !mon.includes('"👥 User"') && mon.includes('"📡 MikroTik"') && mon.includes('"📶 OLT/ONU"') && mon.includes('"🗺️ Peta"'));
   check('cari di atas sebelum tab isi', mon.indexOf('Cari nama / PPPoE / IP / area') < mon.indexOf('when (activeTab)'));
   check('daftar dibatasi pagination', mon.includes('userVisibleLimit') && mon.includes('Tampilkan Berikutnya'));
   check('grafik fallback per-router', mon.includes('routerKey") != "total"') || mon.includes('aggregate'));
@@ -181,7 +181,7 @@ Module._load = function (request, parent, isMain) {
   check('subtab PPPoE|Voucher|AP', mon.includes('"pppoe" to "🏠 PPPoE"') && mon.includes('"voucher" to "🎟️ Voucher"') && mon.includes('"ap" to "📡 AP Voucher"'));
   check('voucher hanya jumlah, kode tidak tampil', mon.includes('Kode/username voucher tidak ditampilkan'));
   check('AP tanpa secretName di APK', !mon.includes('secretName'));
-  check('server buang secret/kode untuk teknisi', techEp.includes('delete safe.secretName') && techEp.includes('delete safe.voucherCode'));
+  check('server buang secret/kode untuk teknisi', techEp.includes('scrubTechMonitoring(data)'));
   const techKt = ['TechMonitorFragment','TechMikrotikFragment','TechOpsFragment','TechHomeFragment']
     .map(n => read(`android-app/app/src/main/java/net/gobes/billing/ui/tech/${n}.kt`)).join('\n');
   check('menu teknisi tanpa daftar kode voucher', !/hotspot\/active|voucherCode|kode voucher.*\\$/.test(techKt));

@@ -166,8 +166,14 @@ ok(db.prepare('SELECT stock_usage_status, stock_report_id FROM tickets WHERE id=
 
 const duplicate = svc.create({
   technicianId: 1, ticketId: 10, customerId: 1, usageStatus: 'used',
+  source: 'ticket_complete',
   ...photoMeta, photoPath: '/uploads/tickets/after.jpg', clientReportId: 'report-uji-1',
-  items: [{ itemId: 2, quantity: 500, clientItemId: 'report-uji-1-2' }]
+  items: [
+    { itemId: 1, serialNumber: 'SN-ROUTER-1', quantity: 1, clientItemId: 'report-uji-1-1' },
+    { itemId: 2, quantity: 500, clientItemId: 'report-uji-1-2' },
+    { itemId: 3, quantity: 10, clientItemId: 'report-uji-1-3' },
+    { itemId: 4, quantity: 10, clientItemId: 'report-uji-1-4' }
+  ]
 });
 ok(duplicate.duplicate === true && duplicate.id === report.id && available(2) === 200,
   'kirim ulang clientReportId tidak memotong stok lagi');
@@ -279,9 +285,16 @@ const techWeb = read('routes/techPortal.js') + read('views/tech/dashboard.ejs');
 ok(techWeb.includes("router.post('/stock-usage'") && techWeb.includes('Tidak pakai bahan'),
   'portal web teknisi punya laporan mandiri + deklarasi none');
 const android = read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechOpsFragment.kt');
+// Keputusan Imam: teknisi APK tanpa take foto sama sekali; bukti
+// diganti konfirmasi barang simpel tanpa kamera. Fitur alasan
+// none tidak hilang; padanan sekarang confirmationMode barang +
+// noPhoto + goodsConfirmation + clientStockReportId.
 ok(android.includes('noMaterialReasonDraft') && android.includes('payload.put("noMaterialReason"') &&
-   android.includes('payload.put("stockPhotoMeta", photoMeta(photoAfterAt, photoAfterLoc))'),
-  'Android mewajibkan alasan none dan mengirim cap waktu GPS foto stok');
+   android.includes('.put("confirmationMode", "barang")') &&
+   android.includes('.put("noPhoto", true)') &&
+   android.includes('"goodsConfirmation"') &&
+   android.includes('payload.put("clientStockReportId"'),
+  'Android mewajibkan alasan none dan mengirim konfirmasi barang tanpa foto');
 ok(techWeb.includes('name="no_material_reason"') && techWeb.includes('stock-photo-captured-at') &&
    techWeb.includes('stampStockPhoto'),
   'portal web teknisi mewajibkan alasan dan mencatat cap waktu GPS foto');
@@ -295,7 +308,7 @@ ok(read('services/anomalyHealthService.js').includes('Laporan stok teknisi menun
   'pending verifikasi muncul sebagai peringatan admin');
 ok(api.includes('Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu') &&
    admin.includes('Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu') &&
-   read('services/whatsappBot.mjs').includes('Teknisi wajib mengirim laporan stok dulu'),
+   read('services/whatsappBot.mjs').includes('Teknisi wajib mengirim konfirmasi barang/laporan stok dulu'),
   'admin API/web dan WhatsApp tidak bisa bypass laporan stok tiket teknisi');
 
 ok(api.includes('validTicketStockReport(Number(ticketId))') &&

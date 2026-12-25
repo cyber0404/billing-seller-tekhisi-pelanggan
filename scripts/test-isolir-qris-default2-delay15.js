@@ -46,7 +46,8 @@ ok(tmpl.includes('instruksi scan gambar QRIS terlampir') &&
 const custApi = read('routes/customerAPI.js');
 const fnText = custApi.slice(custApi.indexOf('function renderTemplateMessage'),
   custApi.indexOf('\n}\n', custApi.indexOf('function renderTemplateMessage')) + 3);
-const ctx = { getSettingsWithCache: () => ({ company_header: 'GOBESNET', public_base_url: 'https://www.gobes.my.id', port: 3001 }) };
+const ctx = { moneyPolicy: require(path.join(root, 'utils/moneyRolePolicy')),
+  getSettingsWithCache: () => ({ company_header: 'GOBESNET', public_base_url: 'https://www.gobes.my.id', port: 3001 }) };
 vm.createContext(ctx);
 vm.runInContext(fnText + '\nthis.f = renderTemplateMessage;', ctx);
 const rendered = ctx.f('Rp {{qris_nominal}} kode {{qris_kode}} {{qris_qr}} tgl {{tgl_isolir}}',

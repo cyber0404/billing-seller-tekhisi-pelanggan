@@ -2,8 +2,11 @@
 /**
  * Regresi formulir teknisi APK (Imam 2026-12-23):
  * - Tanda tangan force close: kanvas SignatureView DIHAPUS total,
- *   diganti nama penerima + centang "Pekerjaan diterima" + foto sesudah.
- * - Formulir langkah Foto|Checklist|Stok|Selesai, satu layar satu
+ *   diganti nama penerima + centang "Pekerjaan diterima".
+ * - Teknisi TANPA take foto sama sekali (keputusan Imam): foto
+ *   sesudah/sebelum/stok + kode kamera mati dihapus, diganti
+ *   konfirmasi barang nama/jumlah/kondisi/centang.
+ * - Formulir langkah Barang|Checklist|Stok|Selesai, satu layar satu
  *   langkah, tombol Lanjut ringkas (48dp) di bawah.
  * - Cap foto teks utuh tidak terpotong (word-wrap), screenshot RX/speed
  *   pratinjau lebih besar + ketuk perbesar, stok label satuan jelas,
@@ -30,20 +33,21 @@ ok(!support.includes('class SignatureView') && !ops.includes('SignatureView'),
   'kanvas SignatureView dihapus total (akar force close)');
 ok(!ops.includes('signatureNameDraft') && !ops.includes('"signature" to'),
   'tidak ada lagi kiriman berkas tanda tangan dari formulir');
-ok(ops.includes('Nama penerima pekerjaan (wajib)') &&
+ok(ops.includes('Nama penerima barang (wajib)') &&
    ops.includes('text = "Pekerjaan diterima"') &&
-   ops.includes('Foto sesudah (bukti penerimaan):'),
-  'pengganti: nama penerima + centang Pekerjaan diterima + foto sesudah');
+   !ops.includes('Foto sesudah') && !ops.includes('photoAfter') &&
+   !ops.includes('launchCamera') && !ops.includes('capturePhoto'),
+  'pengganti: nama penerima + centang; foto sesudah/kamera dihapus total');
 ok(ops.includes('.put("receiverName", receiverNameDraft.trim())') &&
    ops.includes('.put("workAccepted", true)'),
   'payload selesai mengirim receiverName + workAccepted');
 ok(ops.includes('if (!workAcceptedDraft) problems.add("centang Pekerjaan diterima")'),
   'selesai terkunci sampai centang Pekerjaan diterima');
 
-// ─── Langkah Foto|Checklist|Stok|Selesai ───
-ok(ops.includes('listOf("Foto", "Checklist", "Stok", "Selesai")') &&
+// ─── Langkah Barang|Checklist|Stok|Selesai ───
+ok(ops.includes('listOf("Barang", "Checklist", "Stok", "Selesai")') &&
    ops.includes('when (formStep)'),
-  'formulir 4 langkah Foto|Checklist|Stok|Selesai, satu tampil');
+  'formulir 4 langkah Barang|Checklist|Stok|Selesai, satu tampil');
 ok(ops.includes('box.addView(formStepTabs())') &&
    ops.includes('box.addView(formStepBottomNav())'),
   'tab langkah di atas, navigasi Kembali/Lanjut di bawah');
@@ -58,17 +62,18 @@ ok(ops.includes('val missing = formStepMissing(formStep)') &&
 ok(support.includes('private fun wrapLine(') &&
    support.includes('paint.measureText(rest) > maxWidth'),
   'cap foto word-wrap: teks utuh, tidak terpotong tepi');
-ok(support.includes('scaleDown(original, 1920)'),
-  'gambar cap tidak lagi dikecilkan ke 1280 (screenshot terbaca)');
-ok(ops.includes('previewImage(bitmap, 340)') &&
-   ops.includes('Ketuk gambar untuk perbesar'),
-  'pratinjau screenshot RX/speed 340dp + ketuk untuk perbesar');
+ok(support.includes('fun burnWatermark(original: Bitmap, lines: List<String>, maxSide: Int = 1280)') &&
+   support.includes('val scaled = scaleDown(original, maxSide)'),
+  'cap selfie absensi maks 1280 sisi terpanjang (HP RAM kecil aman)');
+ok(!ops.includes('previewImage') && !ops.includes('screenshotRow'),
+  'pratinjau foto/screenshot formulir ikut dihapus (kode mati)');
 for (const f of ['ui/tech/TechAttendanceFragment.kt',
                  'ui/admin/CashierAttendanceFragment.kt',
                  'ui/collector/CollectorAttendanceFragment.kt']) {
   const src = read('android-app/app/src/main/java/net/gobes/billing/' + f);
-  ok(src.includes('paintText.measureText(lines[i]) > width - padding * 2'),
-    `cap foto absensi utuh tidak terpotong: ${f.split('/').pop()}`);
+  ok(src.includes('TechPhotoUtil.burnWatermark') &&
+     support.includes('paint.measureText(rest) > maxWidth'),
+    `cap selfie absensi utuh tidak terpotong: ${f.split('/').pop()}`);
 }
 
 // ─── Stok label satuan + GPS/timer simpel ───

@@ -21,7 +21,8 @@ ok(read('routes/adminPortal.js').includes('created_at_display: row.created_at ? 
   'API e-wallet kirim waktu WIB utuh');
 const noc = read('views/admin/mikrotik_display.ejs');
 ok(noc.includes("'GANGGUAN SEBAGIAN'") && !noc.includes("'DEGRADED'") &&
-   noc.includes('Kapasitas belum diisi Imam') && noc.includes('Angka Mbps tidak dikarang'),
+   noc.includes('Kapasitas belum diisi — persen & peringatan 80%/95% belum aktif') &&
+   noc.includes('Isi Mbps uplink di Pengaturan'),
   'NOC label Indonesia, kapasitas jujur belum diisi');
 const mon = read('views/admin/monitoring.ejs');
 ok(mon.includes("critical:'KRITIS'") && !mon.includes('healthStatus.status.toUpperCase()') &&
@@ -45,7 +46,7 @@ try {
     'config/sidebarPremium.js', 'services/billingService.js',
     'services/uniqueCodeService.js', 'services/auditTrailService.js',
     'services/techStockReportService.js', 'services/techStockTransferService.js',
-    'utils/receivablePeriod.js'
+    'utils/receivablePeriod.js', 'utils/moneyRolePolicy.js'
   ];
   for (const rel of files) {
     const dest = path.join(tmp, rel);
@@ -115,7 +116,7 @@ try {
     console.log('ok - generate per pelanggan + prorata berkode, semua nominal aktif beda');
     process.exit(0); // watcher settings.json menahan proses fixture
   `;
-  const out = execFileSync(process.execPath, ['-e', child], { cwd: tmp, encoding: 'utf8' });
+  const out = execFileSync(process.execPath, ['-e', child], { cwd: tmp, encoding: 'utf8', timeout: 60000 });
   process.stdout.write(out);
   n += 5;
 } finally {

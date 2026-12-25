@@ -89,8 +89,9 @@ const tr = svc.create({
 ok(tr.status === 'pending' && tr.items.length === 2, 'pengajuan pending tercatat');
 ok(holding(1, 3) === 10 && holding(2, 3) === 0, 'pending belum memindah pemegang');
 const dup = svc.create({
-  fromTechnicianId: 1, toTechnicianId: 2, clientTransferId: 'transfer-uji-1',
-  items: [{ itemId: 3, quantity: 3 }]
+  fromTechnicianId: 1, toTechnicianId: 2, note: 'buat pasang besok',
+  clientTransferId: 'transfer-uji-1',
+  items: [{ itemId: 2, quantity: 500 }, { itemId: 3, quantity: 3 }]
 });
 ok(dup.duplicate && dup.id === tr.id, 'kirim ulang offline idempotent, tidak dobel');
 throwsWith(() => svc.create({ fromTechnicianId: 1, toTechnicianId: 2,

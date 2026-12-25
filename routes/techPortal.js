@@ -15,49 +15,138 @@ const techWaNotify = require('../services/techWaNotifyService');
 const techStockReports = require('../services/techStockReportService');
 const techStockHoldings = require('../services/techStockHoldingService');
 const sopChecklist = require('../utils/techSopChecklist');
+const attendanceSelfie = require('../utils/attendanceSelfie');
+const techMapPrivacy = require('../utils/techMapPrivacy');
+const techInstallGuard = require('../utils/techInstallGuard');
+const techAudit32 = require('../utils/techAudit32Guard');
+const { safeBackRedirect } = require('../utils/safeRedirect');
+const crypto = require('crypto');
 const inventorySvc = require('../services/inventoryService');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { uploadAttendance, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
-const { logoutRoles } = require('../utils/roleSession');
+const { uploadAttendance, verifyAttendanceImageFile, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
+const { validateAttendanceGps } = require('../utils/attendanceRules');
+const { logoutRoles, preservedRoleData, stampSessionCredential,
+  revokeStaleSessionRoles } = require('../utils/roleSession');
 const genieacsApi = require('../config/genieacs');
+const { isLocalAcsUrl } = require('../utils/acsSources');
 const rawAxios = require('axios');
 
+// URL "local/..." hanya proxy ACS bawaan bila use_builtin_acs
+// aktif; bawaan mati ditolak jujur (audit putaran 21).
+function builtinLocalInstance(url) {
+  const u = String(url || '');
+  if (!(u === 'local' || u.startsWith('local/'))) return null;
+  if (!genieacsApi.isBuiltinAcsEnabled()) {
+    throw new Error('ACS bawaan nonaktif; server local tidak dipakai. Gunakan ACS eksternal.');
+  }
+  return { instance: genieacsApi.createAxiosInstance({ id: 'builtin', url: 'local' }), path: u.replace(/^local/, '') || '/' };
+}
 const axios = {
   get: async (url, config = {}) => {
-    if (genieacsApi.isBuiltinAcsEnabled() && (url.startsWith('local/') || url === 'local')) {
-      const reqPath = url.replace(/^local/, '');
-      const instance = genieacsApi.createAxiosInstance({ id: 'builtin', url: 'local' });
-      return instance.get(reqPath, config);
-    }
+    const local = builtinLocalInstance(url);
+    if (local) return local.instance.get(local.path, config);
     return rawAxios.get(url, config);
   },
   post: async (url, data, config = {}) => {
-    if (genieacsApi.isBuiltinAcsEnabled() && url.startsWith('local/')) {
-      const reqPath = url.replace(/^local/, '');
-      const instance = genieacsApi.createAxiosInstance({ id: 'builtin', url: 'local' });
-      return instance.post(reqPath, data, config);
-    }
+    const local = builtinLocalInstance(url);
+    if (local) return local.instance.post(local.path, data, config);
     return rawAxios.post(url, data, config);
   },
   delete: async (url, config = {}) => {
-    if (genieacsApi.isBuiltinAcsEnabled() && url.startsWith('local/')) {
-      const reqPath = url.replace(/^local/, '');
-      const instance = genieacsApi.createAxiosInstance({ id: 'builtin', url: 'local' });
-      return instance.delete(reqPath, config);
-    }
+    const local = builtinLocalInstance(url);
+    if (local) return local.instance.delete(local.path, config);
     return rawAxios.delete(url, config);
   },
   put: async (url, data, config = {}) => {
-    if (genieacsApi.isBuiltinAcsEnabled() && url.startsWith('local/')) {
-      const reqPath = url.replace(/^local/, '');
-      const instance = genieacsApi.createAxiosInstance({ id: 'builtin', url: 'local' });
-      return instance.put(reqPath, data, config);
-    }
+    const local = builtinLocalInstance(url);
+    if (local) return local.instance.put(local.path, data, config);
     return rawAxios.put(url, data, config);
   }
 };
+
+// Unggahan gambar: nama acak kuat (128-bit, tidak tertebak dari
+// waktu), ekstensi dari mimetype, lalu isi diverifikasi magic bytes
+// dan ekstensi disamakan dengan isi terdeteksi. Berkas yang isinya
+// bukan gambar dihapus dan ditolak. Folder tetap publik agar tautan
+// bukti sah (WA/admin) tidak putus; nama tak tertebak adalah pagar
+// utamanya — pemindahan ke penyimpanan privat + endpoint auth
+// dicatat sebagai sisa karena konsumen tautan ada di banyak modul.
+const IMAGE_EXT_BY_MIME = {
+  'image/jpeg': '.jpg', 'image/png': '.png',
+  'image/gif': '.gif', 'image/webp': '.webp'
+};
+function detectImageKind(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: '.jpg', mime: 'image/jpeg' };
+  }
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { ext: '.png', mime: 'image/png' };
+  }
+  if (buf.toString('ascii', 0, 4) === 'GIF8') {
+    return { ext: '.gif', mime: 'image/gif' };
+  }
+  if (buf.toString('ascii', 0, 4) === 'RIFF' &&
+      buf.toString('ascii', 8, 12) === 'WEBP') {
+    return { ext: '.webp', mime: 'image/webp' };
+  }
+  return null;
+}
+function verifyUploadedImageFile(file) {
+  const fd = fs.openSync(file.path, 'r');
+  const head = Buffer.alloc(16);
+  let read = 0;
+  try { read = fs.readSync(fd, head, 0, 16, 0); } finally { fs.closeSync(fd); }
+  const kind = detectImageKind(head.subarray(0, read));
+  if (!kind) throw new Error('Isi berkas bukan gambar yang valid (JPEG, PNG, GIF, WebP).');
+  if (!String(file.filename || '').toLowerCase().endsWith(kind.ext)) {
+    const renamed = String(file.filename || 'upload').replace(/\.[^.]*$/, '') + kind.ext;
+    const target = path.join(path.dirname(file.path), renamed);
+    fs.renameSync(file.path, target);
+    file.filename = renamed;
+    file.path = target;
+  }
+  file.mimetype = kind.mime;
+  return file;
+}
+function collectUploadedFiles(req) {
+  const files = [];
+  if (req.file) files.push(req.file);
+  if (Array.isArray(req.files)) files.push(...req.files);
+  else if (req.files && typeof req.files === 'object') {
+    for (const v of Object.values(req.files)) {
+      if (Array.isArray(v)) files.push(...v);
+    }
+  }
+  return files;
+}
+function verifiedImageUpload(multerMiddleware, fallbackPath) {
+  return (req, res, next) => {
+    multerMiddleware(req, res, (err) => {
+      const files = collectUploadedFiles(req);
+      const reject = (message) => {
+        for (const f of files) {
+          if (f && f.path) fs.promises.unlink(f.path).catch(() => {});
+        }
+        if (req.xhr || String(req.headers.accept || '').includes('json')) {
+          return res.status(400).json({ ok: false, success: false, message });
+        }
+        if (req.session) req.session._msg = { type: 'danger', text: message };
+        // Audit 26: pathname Referer //host/backslash ditolak.
+        return res.redirect(safeBackRedirect(req, fallbackPath));
+      };
+      if (err) return reject(err.message || 'Unggahan ditolak.');
+      try {
+        for (const f of files) verifyUploadedImageFile(f);
+      } catch (e) {
+        return reject(e.message);
+      }
+      return next();
+    });
+  };
+}
 
 // Configure multer for photo uploads
 const storage = multer.diskStorage({
@@ -69,14 +158,14 @@ const storage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, 'ticket-' + uniqueSuffix + path.extname(file.originalname));
+    cb(null, 'ticket-' + crypto.randomBytes(16).toString('hex') +
+      (IMAGE_EXT_BY_MIME[file.mimetype] || '.jpg'));
   }
 });
 
 const upload = multer({
   storage: storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB max
+  limits: { fileSize: 5 * 1024 * 1024, files: 12, fields: 64, fieldSize: 64 * 1024 },
   fileFilter: function (req, file, cb) {
     const allowedTypes = /jpeg|jpg|png|gif|webp/;
     const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
@@ -111,10 +200,61 @@ function shouldSendWa(key, ttlMs = 15000) {
 }
 
 function requireTechSession(req, res, next) {
-  if (req.session && req.session.isTechnician && req.session.techId) {
+  revokeStaleSessionRoles(req.session, ['tech']);
+  if (!(req.session && req.session.isTechnician && req.session.techId)) {
+    return res.redirect('/tech/login');
+  }
+  // Audit 21 #4: gerbang absensi portal web SAMA dengan API
+  // teknisi (customerAPI requireTechCheckedIn): tugas terkunci
+  // sebelum absen masuk / sesudah absen pulang, sesi kemarin
+  // yang belum pulang lewat tengah malam tetap terbuka.
+  // Pengecualian: absensi itu sendiri (jangan kunci absen),
+  // monitoring baca-saja, darurat/chat seperlunya.
+  const pathOnly = String(req.path || '');
+  const attendanceExempt =
+    pathOnly === '/attendance' || pathOnly.startsWith('/attendance/') ||
+    pathOnly === '/api/attendance/history' ||
+    pathOnly === '/emergency' || pathOnly.startsWith('/emergency/') ||
+    pathOnly === '/chat' || pathOnly.startsWith('/chat/') ||
+    pathOnly.startsWith('/api/chat') ||
+    (req.method === 'GET' && (pathOnly === '/monitoring' ||
+      pathOnly === '/api/devices' ||
+      /^\/api\/device\/[^/]+$/.test(pathOnly)));
+  // Audit 22 #6: /api/wifi-settings TIDAK dikecualikan gerbang
+  // absensi (dulu bisa dibaca sebelum absen masuk/pulang) dan
+  // endpointnya sendiri cek area sama perangkat lain.
+  if (attendanceExempt) return next();
+  let session;
+  try {
+    session = attendanceSvc.getAttendanceSessionState(
+      'technician', req.session.techId);
+  } catch (e) {
+    if (pathOnly.startsWith('/api/') || req.xhr ||
+        String(req.headers.accept || '').includes('json')) {
+      return res.status(500).json({ success: false,
+        message: 'Gagal memeriksa absensi: ' + e.message });
+    }
+    req.session._msg = { type: 'error',
+      text: 'Gagal memeriksa absensi: ' + e.message };
+    return res.redirect('/tech/attendance');
+  }
+  if (session.checkedIn) {
+    req.techAttendance = session.active;
+    req.techAttendanceSession = session;
     return next();
   }
-  res.redirect('/tech/login');
+  const message = session.status === 'checked_out'
+    ? 'Anda sudah absen pulang hari ini. Tugas terkunci; absen masuk lagi bila masih bertugas.'
+    : 'Absen masuk wajib dulu (foto kamera + GPS) sebelum membuka tugas dan laporan kegiatan.';
+  if (pathOnly.startsWith('/api/') || req.xhr ||
+      String(req.headers.accept || '').includes('json')) {
+    return res.status(403).json({ success: false,
+      code: 'ATTENDANCE_REQUIRED', attendanceRequired: true,
+      attendanceStatus: session.status, tasksLocked: true,
+      sessionDate: session.sessionDate, message });
+  }
+  req.session._msg = { type: 'error', text: message };
+  return res.redirect('/tech/attendance');
 }
 
 function flashMsg(req) {
@@ -140,6 +280,45 @@ function parseTechWebStockItems(body = {}) {
   });
   return items;
 }
+// Konfirmasi barang simpel web (sama APK): daftar barang diterima
+// (nama, jumlah, kondisi baik/rusak, centang diterima) ATAU centang
+// tidak ada barang (no_goods). Tanpa foto/GPS tugas.
+function parseTechWebGoodsConfirmation(body = {}) {
+  const arr = v => Array.isArray(v) ? v : (v === undefined || v === null ? [] : [v]);
+  const names = arr(body.goods_name);
+  const qtys = arr(body.goods_qty);
+  const conds = arr(body.goods_condition);
+  const received = new Set(arr(body.goods_received).map(v => String(v).trim()));
+  const noGoods = ['1', 'true', 'on', 'yes'].includes(
+    String(body.no_goods ?? body.noGoods ?? '').trim().toLowerCase());
+  const items = [];
+  names.forEach((rawName, i) => {
+    const name = String(rawName || '').trim().slice(0, 200);
+    const qtyRaw = qtys[i];
+    const hasQty = qtyRaw !== undefined && qtyRaw !== null && String(qtyRaw).trim() !== '';
+    if (!name && !hasQty) return;
+    if (!name) throw new Error(`Nama barang konfirmasi baris ${i + 1} wajib diisi.`);
+    const qty = Number(qtyRaw);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 100000) {
+      throw new Error(`Jumlah barang "${name}" tidak valid.`);
+    }
+    const cond = String(conds[i] || '').trim().toLowerCase();
+    if (!['baik', 'rusak'].includes(cond)) {
+      throw new Error(`Kondisi barang "${name}" wajib baik/rusak.`);
+    }
+    if (!received.has(String(i))) {
+      throw new Error(`Barang "${name}" belum dicentang diterima.`);
+    }
+    items.push({ name, qty, condition: cond, received: true });
+  });
+  if (items.length && noGoods) {
+    throw new Error('Konfirmasi barang bertentangan: ada daftar barang tetapi "tidak ada barang" dicentang.');
+  }
+  if (!items.length && !noGoods) {
+    throw new Error('Konfirmasi barang wajib: isi daftar barang diterima, atau centang tidak ada barang.');
+  }
+  return { items, noGoods };
+}
 function techWebInventoryItems(techId) {
   try {
     const items = inventorySvc.getAllItems() || [];
@@ -153,7 +332,12 @@ function techWebInventoryItems(techId) {
 
 router.use((req, res, next) => {
   res.locals.session = req.session;
-  res.locals.settings = getSettings();
+  // Pengaturan penuh (token/rahasia) tidak pernah masuk halaman teknisi.
+  const allSettings = getSettings() || {};
+  res.locals.settings = {
+    ...techMapPrivacy.safeTechMapSettings(allSettings),
+    timezone: allSettings.timezone || 'Asia/Jakarta'
+  };
   res.locals.formatDateLocal = formatDateLocal;
   res.locals.formatTimeLocal = formatTimeLocal;
   res.locals.parseDateInTimezone = parseDateInTimezone;
@@ -170,7 +354,24 @@ try {
 } catch (e) {}
 
 // --- AUTH ---
+// Audit 25 #1: wilayah ODP diturunkan dari pelanggan yang
+// dilayaninya (ODP tidak punya kolom area; filter lama
+// "!o.area || cocok" meloloskan SEMUA ODP). Teknisi tidak
+// terbaca = terbatas tanpa wilayah (gagal tertutup).
+function techOdpScope(req) {
+  const tech = req.session?.techId
+    ? techSvc.getTechById(req.session.techId) : null;
+  if (!tech) return { tech: null, filter: { isRestricted: true, areas: [] } };
+  return { tech, filter: techSvc.getTechAreaWhere(tech, 'c') };
+}
+function allCustomerAreas() {
+  try {
+    return db.prepare('SELECT area, odp_id FROM customers').all();
+  } catch (_) { return []; }
+}
+
 router.get('/login', (req, res) => {
+  revokeStaleSessionRoles(req.session, ['tech']);
   if (req.session && req.session.isTechnician) return res.redirect('/tech');
   res.render('tech/login', { title: 'Teknisi Login', company: company(), error: null });
 });
@@ -189,9 +390,19 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
   const tech = techSvc.authenticate(username, password);
   if (tech) {
     await securityWatchdog.recordAppLoginAttempt({ type: 'technician', username, ip, success: true });
+    // Session fixation: ID sesi baru sesudah login berhasil,
+    // peran lain di browser sama dipertahankan.
+    const preserved = preservedRoleData(req.session, ['tech']);
+    await new Promise((resolve) => {
+      if (req.session && typeof req.session.regenerate === 'function') {
+        req.session.regenerate(() => resolve());
+      } else resolve();
+    });
+    Object.assign(req.session, preserved);
     req.session.isTechnician = true;
     req.session.techId = tech.id;
     req.session.techName = tech.name;
+    stampSessionCredential(req.session, 'tech', tech.id);
     return res.redirect('/tech');
   }
 
@@ -205,7 +416,8 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
   res.render('tech/login', { title: 'Teknisi Login', company: company(), error: 'Username atau password salah!' });
 });
 
-router.get('/logout', (req, res) => {
+// POST saja + CSRF Origin/Referer global (audit putaran 24).
+router.post('/logout', (req, res) => {
   logoutRoles(req, res, ['tech'], '/tech/login');
 });
 
@@ -223,6 +435,7 @@ router.get('/', requireTechSession, (req, res) => {
     stats,
     tickets: myTickets,
     inventoryItems: techWebInventoryItems(techId),
+    checklistExtraLabels: sopChecklist.configuredExtraLabels(),
     myStockHoldings: (() => { try { return techStockHoldings.listHoldings({ technicianId: techId }); } catch (_) { return []; } })(),
     stockClientReportId: `tech-web-stock-${techId}-${Date.now()}`,
     msg: flashMsg(req)
@@ -256,17 +469,17 @@ router.get('/history', requireTechSession, (req, res) => {
 
 // --- NETWORK MAP ---
 router.get('/map', requireTechSession, (req, res) => {
-  const tech = techSvc.getTechById(req.session.techId);
-  let customers = customerSvc.getAllCustomers();
-  let odps = odpSvc.getAllOdps();
-  
-  if (tech && tech.area) {
-    const filter = techSvc.getTechAreaWhere(tech, 'c');
-    if (filter.isRestricted) {
-      customers = customers.filter(c => filter.areas.includes(String(c.area || '').trim().toLowerCase()));
-      odps = odps.filter(o => !o.area || filter.areas.includes(String(o.area || '').trim().toLowerCase()));
-    }
-  }
+  // Audit 25 #1: peta web memakai penyaring wilayah yang sama
+  // dengan peta APK (audit 24 #2): pelanggan/AP/ODP wilayah
+  // lain + ODP kosong tidak dikirim ke teknisi terbatas;
+  // rantai induk ODC wilayahnya tetap agar garis utuh.
+  const { filter } = techOdpScope(req);
+  const rawCustomers = customerSvc.getAllCustomers();
+  const scoped = techMapPrivacy.filterTechMapArea(
+    { customers: rawCustomers, odps: odpSvc.getAllOdps(), apItems: [] },
+    filter);
+  const customers = techMapPrivacy.safeTechMapCustomers(scoped.customers);
+  const odps = scoped.odps;
   
   res.render('tech/map', { 
     title: 'Peta PPPoE', 
@@ -280,18 +493,17 @@ router.get('/map', requireTechSession, (req, res) => {
 });
 
 // --- LAPORAN STOK MANDIRI ---
-router.post('/stock-usage', requireTechSession, upload.single('photo'), (req, res) => {
+router.post('/stock-usage', requireTechSession, verifiedImageUpload(upload.single('photo'), '/tech'), (req, res) => {
   try {
     const items = parseTechWebStockItems(req.body || {});
     const note = String(req.body.purpose || req.body.note || '').trim();
-    if (!req.file) throw new Error('Foto bukti laporan stok wajib dikirim.');
     const report = techStockReports.createTechStockReport({
       technicianId: req.session.techId,
       technicianName: req.session.techName || 'Teknisi',
       usageStatus: 'used',
       items,
       note,
-      photoPath: '/uploads/tickets/' + req.file.filename,
+      photoPath: req.file ? '/uploads/tickets/' + req.file.filename : '',
       photoSource: req.body.photo_source,
       isLiveCamera: req.body.is_live_camera,
       capturedAt: req.body.photo_captured_at,
@@ -300,7 +512,8 @@ router.post('/stock-usage', requireTechSession, upload.single('photo'), (req, re
       accuracy: req.body.gps_accuracy,
       source: 'tech_web_standalone',
       clientReportId: String(req.body.client_report_id || '').trim() || null,
-      requirePhoto: true,
+      // Konfirmasi barang simpel: foto/GPS tidak wajib.
+      requirePhoto: false,
       requireNote: true
     });
     if (report.duplicate && req.file && report.photo_path !== '/uploads/tickets/' + req.file.filename) {
@@ -324,18 +537,24 @@ router.post('/stock-usage', requireTechSession, upload.single('photo'), (req, re
 // --- ACTIONS ---
 router.post('/tickets/:id/take', requireTechSession, (req, res) => {
   try {
-    techSvc.takeTicket(req.params.id, req.session.techId);
-    try { techWaNotify.notifyTicketStatusChanged({ ticketId: Number(req.params.id),
-      fromStatus: 'open', toStatus: 'in_progress',
-      actorName: req.session.techName || 'Teknisi' }); } catch (_) {}
-    req.session._msg = { type: 'success', text: 'Tiket berhasil diambil. Silakan mulai kerjakan.' };
+    const taken = techSvc.takeTicket(req.params.id, req.session.techId);
+    // Audit 31: ambil ulang milik sendiri idempotent, WA
+    // status tidak dikirim lagi untuk duplicate.
+    if (!taken.duplicate) {
+      try { techWaNotify.notifyTicketStatusChanged({ ticketId: Number(req.params.id),
+        fromStatus: 'open', toStatus: 'in_progress',
+        actorName: req.session.techName || 'Teknisi' }); } catch (_) {}
+    }
+    req.session._msg = { type: 'success', text: taken.duplicate
+      ? 'Tiket ini sudah Anda ambil. Silakan lanjutkan pengerjaan.'
+      : 'Tiket berhasil diambil. Silakan mulai kerjakan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal mengambil tiket: ' + e.message };
   }
   res.redirect('/tech');
 });
 
-router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'photos', maxCount: 10 }, { name: 'rx_screenshot', maxCount: 1 }, { name: 'speedtest_screenshot', maxCount: 1 }]), async (req, res) => {
+router.post('/tickets/:id/update', requireTechSession, verifiedImageUpload(upload.fields([{ name: 'photos', maxCount: 10 }, { name: 'rx_screenshot', maxCount: 1 }, { name: 'speedtest_screenshot', maxCount: 1 }]), '/tech'), async (req, res) => {
   try {
     const status = String(req.body.status || '').trim().toLowerCase();
     const notes = req.body.notes;
@@ -345,6 +564,8 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
     const ticketId = req.params.id;
     const techId = req.session.techId;
     const prevTicketStatus = db.prepare('SELECT status FROM tickets WHERE id=?').get(ticketId)?.status || '';
+    let webGoods = null;
+    let ticketStatusDone = false;
 
     // Prepare photo data
     let photoPaths = [];
@@ -378,25 +599,28 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
         // Checklist SOP baku wajib lengkap sebelum selesai; dicek paling
         // awal agar penolakan tidak sempat memotong stok. Checklist
         // lengkap yang sudah tersimpan juga diterima.
-        const webChecklist = sopChecklist.checklistFromWebForm(req.body || {});
-        let sopResult = sopChecklist.validateSopChecklist(webChecklist);
+        const extraLabels = sopChecklist.configuredExtraLabels();
+        const webChecklist = sopChecklist.checklistFromWebForm(req.body || {}, extraLabels);
+        let sopResult = sopChecklist.validateSopChecklist(webChecklist, extraLabels);
         if (!sopResult.ok) {
-          const savedResult = sopChecklist.savedSopChecklist(ticket.checklist_json);
+          const savedResult = sopChecklist.savedSopChecklist(ticket.checklist_json, extraLabels);
           if (savedResult.ok) sopResult = savedResult;
         }
         if (!sopResult.ok) throw new Error(sopChecklist.sopChecklistError(sopResult.missing));
-        db.prepare('UPDATE tickets SET checklist_json = ?, updated_at = (NOW_LOCAL()) WHERE id = ?')
-          .run(JSON.stringify(sopResult.checklist), Number(ticketId));
         const stockItems = parseTechWebStockItems(req.body || {});
         const usageStatus = techStockReports.normalizeUsageStatus(req.body || {}, stockItems);
         if (!usageStatus) {
           throw new Error('Laporan stok wajib: pilih ada bahan terpakai atau tidak pakai bahan sebelum tiket selesai.');
         }
-        if (!photoPaths.length) throw new Error('Foto bukti pekerjaan/laporan stok wajib dikirim.');
+        // Konfirmasi barang/noGoods eksplisit sama APK; foto tidak wajib.
+        webGoods = parseTechWebGoodsConfirmation(req.body || {});
         const prior = techStockReports.validTicketStockReport(Number(ticketId));
         if (prior && prior.usage_status !== usageStatus) {
           throw new Error('Deklarasi stok berbeda dengan laporan yang sudah masuk; hubungi admin untuk koreksi.');
         }
+        // Audit34: validasi semua dulu, lalu checklist/stok/
+        // bukti/goods/status SATU transaksi; status gagal =
+        // semua rollback, tidak ada sisa setengah tersimpan.
         const evidenceInput = {
           noMaterialReason: req.body.no_material_reason || req.body.stock_note || '',
           photoSource: req.body.photo_source,
@@ -406,14 +630,12 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
           lng: req.body.gps_lng,
           accuracy: req.body.gps_accuracy
         };
+        db.transaction(() => {
+        db.prepare('UPDATE tickets SET checklist_json = ?, updated_at = (NOW_LOCAL()) WHERE id = ?')
+          .run(JSON.stringify(sopResult.checklist), Number(ticketId));
         if (prior && prior.id && !stockItems.length) {
-          const complete = prior.photo_source === 'camera' &&
-            Number(prior.photo_is_live_camera || 0) === 1 && prior.photo_captured_at &&
-            prior.photo_lat !== null && prior.photo_lng !== null &&
-            (usageStatus !== 'none' || String(prior.no_material_reason || '').trim().length >= 10);
-          if (!complete) {
-            techStockReports.updateTechStockReportEvidence(prior.id, evidenceInput, photoPaths[0]);
-          }
+          // Laporan sah (konfirmasi barang tanpa kamera atau foto
+          // kamera lama) sudah cukup; tidak dipaksa foto/GPS baru.
         } else if (!prior || stockItems.length) {
           const stockHash = require('crypto').createHash('sha256')
             .update(JSON.stringify({ usageStatus, stockItems })).digest('hex').slice(0, 16);
@@ -426,22 +648,21 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
             usageStatus,
             items: stockItems,
             note: String(req.body.stock_note || '').trim(),
-            ...evidenceInput,
-            photoPath: photoPaths[0],
+            noMaterialReason: evidenceInput.noMaterialReason,
+            photoPath: '',
             source: 'tech_web_ticket_complete',
             clientReportId: `tech-web-ticket-${ticketId}-${stockHash}`,
-            requirePhoto: true
+            requirePhoto: false
           });
         }
-        // Screenshot RX + speed test wajib sesudah pemasangan/perbaikan.
+        // Screenshot RX/speedtest + GPS TIDAK wajib (keputusan
+        // Imam); berkas yang dikirim sukarela tetap disimpan.
         const evidenceMeta = {
           capturedAt: req.body.photo_captured_at || getNowLocalISO().replace('T', ' ').slice(0, 19),
-          lat: parseFloat(req.body.gps_lat), lng: parseFloat(req.body.gps_lng),
+          lat: Number.isFinite(parseFloat(req.body.gps_lat)) ? parseFloat(req.body.gps_lat) : null,
+          lng: Number.isFinite(parseFloat(req.body.gps_lng)) ? parseFloat(req.body.gps_lng) : null,
           accuracy: parseFloat(req.body.gps_accuracy) || null
         };
-        if (!Number.isFinite(evidenceMeta.lat) || !Number.isFinite(evidenceMeta.lng)) {
-          throw new Error('GPS wajib terkunci untuk screenshot RX dan speed test.');
-        }
         const insertEvidence = (phase, file) => {
           if (!file) return;
           const filePath = '/uploads/tickets/' + file.filename;
@@ -452,29 +673,45 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
             .run(Number(ticketId), techId, phase, filePath, file.filename, file.mimetype || '', file.size || 0,
               evidenceMeta.capturedAt, evidenceMeta.lat, evidenceMeta.lng, evidenceMeta.accuracy,
               req.session.techName || 'Teknisi', ticket.customer_name || '',
-              `${req.session.techName || 'Teknisi'} • ${ticket.customer_name || 'Pelanggan'} • ${evidenceMeta.capturedAt} • ${evidenceMeta.lat},${evidenceMeta.lng}`);
+              `${req.session.techName || 'Teknisi'} • ${ticket.customer_name || 'Pelanggan'} • ${evidenceMeta.capturedAt}`);
           photoPaths.push(filePath);
           photoMetadata.push({ phase, filename: file.filename, uploadedAt: getNowLocalISO(), lat: evidenceMeta.lat, lng: evidenceMeta.lng });
         };
         insertEvidence('rx', rxScreenshotFile);
         insertEvidence('speedtest', speedtestScreenshotFile);
-        const evidencePhases = new Set(db.prepare(
-          "SELECT phase FROM tech_ticket_photos WHERE ticket_id = ? AND phase IN ('rx','speedtest') GROUP BY phase"
-        ).all(Number(ticketId)).map(r => r.phase));
-        const missingEvidence = [];
-        if (!evidencePhases.has('rx')) missingEvidence.push('screenshot RX/redaman');
-        if (!evidencePhases.has('speedtest')) missingEvidence.push('screenshot speed test');
-        if (missingEvidence.length) {
-          throw new Error(`Penyelesaian wajib menyertakan ${missingEvidence.join(' dan ')} sesudah pemasangan/perbaikan.`);
+        // Audit 23 #5 sapu kelas sama: goods web DISIMPAN, bukan
+        // hanya diteruskan WA percobaan ini. Retry/scanner/admin
+        // memuatnya dari event ini lewat techWaNotifyService.
+        if (webGoods) {
+          db.prepare(`
+            INSERT INTO tech_ticket_events
+              (ticket_id, technician_id, event_type, note, metadata_json)
+            VALUES (?, ?, 'goods_confirmation', ?, ?)
+          `).run(Number(ticketId), techId,
+            webGoods.noGoods ? 'Tidak ada barang diterima'
+              : 'Konfirmasi barang diterima',
+            JSON.stringify({ goodsConfirmation: webGoods.items,
+              noGoods: webGoods.noGoods, source: 'tech_web_ticket_complete' }));
         }
+        if (!ticketStatusDone) techSvc.updateTicketStatus(ticketId, techId, status, {
+          ...(String(notes || '').trim() ? { notes: String(notes).trim() } : {}),
+          ...(photoPaths.length ? { photos: JSON.stringify(photoPaths) } : {}),
+          ...(photoMetadata.length ? { photoMetadata: JSON.stringify(photoMetadata) } : {})
+        });
+        })();
+        ticketStatusDone = true;
       }
     }
 
-    // Update ticket with photos and notes
+    // Audit 29 #3: tanpa catatan/foto baru, field lama TIDAK
+    // ditimpa kosong (service menggabung foto baru ke lama).
     techSvc.updateTicketStatus(ticketId, techId, status, {
-      notes: notes || '',
-      photos: JSON.stringify(photoPaths),
-      photoMetadata: JSON.stringify(photoMetadata)
+      ...(String(notes || '').trim()
+        ? { notes: String(notes).trim() } : {}),
+      ...(photoPaths.length
+        ? { photos: JSON.stringify(photoPaths) } : {}),
+      ...(photoMetadata.length
+        ? { photoMetadata: JSON.stringify(photoMetadata) } : {})
     });
     try { require('../services/techWaNotifyService').notifyTicketStatusChanged({
       ticketId: Number(ticketId), fromStatus: prevTicketStatus, toStatus: status,
@@ -492,7 +729,7 @@ router.post('/tickets/:id/update', requireTechSession, upload.fields([{ name: 'p
         const ticket = ticketSvc.getTicketById(ticketId);
         if (ticket) {
           require('../services/techWaNotifyService').notifyTicketCompleted({
-            ticket, techName: req.session.techName || 'Teknisi', extra: {}
+            ticket, techName: req.session.techName || 'Teknisi', extra: { goodsConfirmation: webGoods ? webGoods.items : [] }
           });
         }
       } catch (tgErr) {
@@ -511,8 +748,11 @@ router.get('/monitoring', requireTechSession, async (req, res) => {
   const acsServers = genieacsApi.getAllACSServers();
   let pppoeProfiles = [];
   try {
-      // Support multi-router: get routerId from query parameter if provided
-      const selectedRouterId = req.query.router_id ? Number(req.query.router_id) : null;
+      // Audit 32 #5: router_id hanya MikroTik PPPoE aktif;
+      // router voucher/nonaktif tidak diminta profilnya.
+      const selectedRouterId = techInstallGuard.validateInstallRouterId(
+        req.query.router_id, mikrotikService.getAllRouters(),
+        mikrotikService.voucherRouterInfo());
       pppoeProfiles = await mikrotikService.getPppoeProfiles(selectedRouterId);
   } catch (e) {
       console.error('Failed to load PPPoE profiles from MikroTik:', e.message);
@@ -527,21 +767,69 @@ router.get('/monitoring', requireTechSession, async (req, res) => {
   });
 });
 
+// Audit36 #2 + Audit37 #4: allowlist Profile Isolir HANYA
+// 'isolir' + setting Admin tervalidasi. Profil pelanggan lama
+// tidak menular jadi allowlist. POST juga wajib profil itu
+// benar-benar ada di router tujuan.
+function techIsolirAllowlist() {
+  let settingProfile = '';
+  try { settingProfile = getSetting('isolir_profile', 'isolir'); } catch (_) {}
+  let packageNames = [];
+  try {
+    packageNames = customerSvc.getAllPackages().map((pkg) => pkg.name);
+  } catch (_) {}
+  return techInstallGuard.isolirProfileAllowlist(
+    { settingProfile, packageNames });
+}
+async function resolveTechIsolirProfile(raw, routerId) {
+  const allow = techIsolirAllowlist();
+  const allowed = techInstallGuard.validateTechIsolirProfile(raw, allow);
+  if (!routerId) {
+    if (allowed.toLowerCase() !== 'isolir') {
+      throw new Error(
+        'Profile Isolir "' + allowed + '" wajib memilih router ' +
+        'tujuan agar keberadaan profilnya bisa diverifikasi.');
+    }
+    return allowed;
+  }
+  let profiles;
+  try {
+    profiles = await mikrotikService.getPppoeProfiles(routerId);
+  } catch (e) {
+    throw new Error(
+      'Daftar profil router tujuan belum terbaca (' + e.message +
+      '); pelanggan belum dibuat. Periksa koneksi MikroTik lalu kirim lagi.');
+  }
+  return techInstallGuard.validateTechIsolirProfileOnRouter(
+    allowed, allow, profiles);
+}
+
 // --- CREATE CUSTOMER (Technician) ---
 router.get('/customers/new', requireTechSession, (req, res) => {
-  const packages = customerSvc.getAllPackages();
+  // Audit 24 #3: teknisi memilih paket dari nama + kecepatan
+  // saja; nominal harga tidak dikirim ke halaman teknisi sama
+  // sekali (bukan hanya disembunyikan di tampilan).
+  // Audit 31: paket nonaktif tidak ditawarkan pasang baru;
+  // router hanya MikroTik PPPoE aktif (voucher/nonaktif
+  // disaring, host router tidak dikirim ke teknisi).
+  const packages = techInstallGuard.activeInstallPackages(
+    customerSvc.getAllPackages()).map(p => ({
+    id: p.id, name: p.name,
+    speed_down: p.speed_down, speed_up: p.speed_up
+  }));
   let odps = odpSvc.getAllOdps();
-  const routers = mikrotikService.getAllRouters().map((r) => ({ id: r.id, name: r.name, host: r.host, is_active: r.is_active }));
+  const routers = techInstallGuard.installPppoeRouters(
+    mikrotikService.getAllRouters(), mikrotikService.voucherRouterInfo())
+    .map((r) => ({ id: r.id, name: r.name }));
   const olts = oltSvc.getAllOlts().map((o) => ({ id: o.id, name: o.name, brand: o.brand }));
-  const tech = techSvc.getTechById(req.session.techId);
+  const { tech, filter } = techOdpScope(req);
   const areaSvc = require('../services/areaService');
   let masterAreas = areaSvc.getAllAreas();
-  if (tech && tech.area) {
-    const filter = techSvc.getTechAreaWhere(tech, 'c');
-    if (filter.isRestricted) {
-      masterAreas = masterAreas.filter(a => filter.areas.includes(String(a.name || '').trim().toLowerCase()));
-      odps = odps.filter(o => !o.area || filter.areas.includes(String(o.area || '').trim().toLowerCase()));
-    }
+  if (filter.isRestricted) {
+    masterAreas = masterAreas.filter(a => filter.areas.includes(techSvc.normalizeAreaName(a.name)));
+    // Audit 25 #1: pilihan ODP hanya yang langsung melayani
+    // wilayah tugas; ODP kosong/wilayah lain dibuang.
+    odps = techMapPrivacy.directTechOdps(odps, allCustomerAreas(), filter);
   }
   res.render('tech/create_customer', {
     title: 'Tambah Pelanggan',
@@ -553,53 +841,189 @@ router.get('/customers/new', requireTechSession, (req, res) => {
     olts,
     tech,
     masterAreas,
+    // Audit36 #8: satu kunci anti-dobel per render form.
+    idempotencyKey: crypto.randomUUID(),
     msg: flashMsg(req)
   });
 });
 
 router.post('/customers', requireTechSession, express.urlencoded({ extended: true }), async (req, res) => {
+  // Audit36 #8: klik dobel / submit ulang form yang sama
+  // tidak membuat pelanggan kedua (klaim persisten per
+  // teknisi+kunci form, sidik isi lengkap termasuk lat/lng/
+  // notes/isolir). Form lama tanpa kunci tetap jalan.
+  let idemScopeWeb = '';
+  let idemStoreWeb = null;
+  let idemCreatedWeb = false;
   try {
+    // Audit35 integrasi: pasang baru ditolak selama maintenance
+    // restore (data pelanggan baru hilang sesudah restore +
+    // profile MikroTik berubah = tidak sinkron).
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'pendaftaran pelanggan baru');
     const name = String(req.body.name || '').trim();
     if (!name) throw new Error('Nama pelanggan wajib diisi');
 
-    const tech = techSvc.getTechById(req.session.techId);
+    const { tech, filter } = techOdpScope(req);
+    if (!tech) throw new Error('Akun teknisi tidak ditemukan.');
     let area = String(req.body.area || '').trim();
-    if (tech && tech.area) {
-      const filter = techSvc.getTechAreaWhere(tech, 'c');
-      if (filter.isRestricted) {
-        if (!area) {
-          area = filter.areas[0];
-        } else if (!filter.areas.includes(area.toLowerCase())) {
-          throw new Error(`Anda hanya dapat mendaftarkan pelanggan di wilayah tugas Anda (${tech.area})`);
-        }
+    if (filter.isRestricted) {
+      if (!area) {
+        area = filter.areas[0] || '';
+      } else if (!filter.areas.includes(techSvc.normalizeAreaName(area))) {
+        throw new Error(`Anda hanya dapat mendaftarkan pelanggan di wilayah tugas Anda (${tech.area})`);
+      }
+      if (!area) throw new Error('Wilayah tugas Anda belum ditentukan; hubungi Admin.');
+    }
+    // Audit 25 #1: odp_id + update_odp divalidasi wilayah
+    // SEBELUM pelanggan dibuat/ODP diubah. Teknisi terbatas
+    // tidak bisa memasang pelanggan ke ODP wilayah lain/kosong
+    // apalagi mengubah koordinat/kapasitas/PON ODP itu.
+    const rawOdpId = req.body.odp_id;
+    let odpIdValidated = null;
+    if (rawOdpId !== undefined && rawOdpId !== null &&
+        String(rawOdpId).trim() !== '') {
+      odpIdValidated = Number(rawOdpId);
+      if (!Number.isInteger(odpIdValidated) || odpIdValidated <= 0) {
+        throw new Error('ODP tidak valid.');
+      }
+      if (!odpSvc.getOdpById(odpIdValidated)) {
+        throw new Error('ODP tidak ditemukan.');
+      }
+      if (!techMapPrivacy.isTechOdpInArea(odpIdValidated,
+          odpSvc.getAllOdps(), allCustomerAreas(), filter)) {
+        throw new Error('ODP berada di luar wilayah tugas Anda.');
       }
     }
+    if (String(req.body.update_odp || '') === '1' && !odpIdValidated) {
+      throw new Error('Pilih ODP wilayah tugas Anda sebelum mengubah data ODP.');
+    }
+    // Audit 32 #6: web memakai guard ODP yang sama dengan API
+    // (kapasitas nyata + port PON dobel) SEBELUM MikroTik
+    // dihubungi/pelanggan dibuat, dan dicek ulang di transaksi.
+    const ponPortWeb = String(req.body.pon_port || '').trim().slice(0, 40);
+    if (odpIdValidated) {
+      techInstallGuard.assertOdpSlotAvailable(db, odpIdValidated, ponPortWeb);
+    }
+    // update_odp teknisi hanya koordinat; kapasitas/PON terkunci.
+    let techOdpUpdate = null;
+    if (String(req.body.update_odp || '') === '1' && odpIdValidated) {
+      techOdpUpdate = techInstallGuard.validateTechOdpUpdate(
+        odpSvc.getOdpById(odpIdValidated), req.body);
+    }
 
+    // Audit 31: paket nonaktif ditolak server walau dikirim
+    // paksa; router_id wajib MikroTik PPPoE aktif (voucher/
+    // nonaktif/tidak dikenal ditolak); password PPPoE wajib
+    // eksplisit; status/auto_isolate/isolate_day dikunci
+    // default aman, isian teknisi untuk ketiganya diabaikan.
+    const parsedPkgWeb = customerSvc.parsePackageIdInput(req.body.package_id);
+    if (!parsedPkgWeb.ok) throw new Error(parsedPkgWeb.message);
+    if (parsedPkgWeb.value !== null) {
+      const pkgWeb = customerSvc.getPackageById(parsedPkgWeb.value);
+      if (!pkgWeb) {
+        throw new Error('Paket yang dipilih tidak ditemukan. Muat ulang daftar paket.');
+      }
+      techInstallGuard.assertInstallPackageActive(pkgWeb);
+    }
+    const routerIdWeb = techInstallGuard.validateInstallRouterId(
+      req.body.router_id, mikrotikService.getAllRouters(),
+      mikrotikService.voucherRouterInfo());
+    const pppoeUsernameWeb = String(req.body.pppoe_username || '').trim();
+    const pppoePasswordWeb = techInstallGuard.validateInstallPppoePassword(
+      pppoeUsernameWeb, req.body.pppoe_password);
+    const isolirProfileWeb = await resolveTechIsolirProfile(
+      req.body.isolir_profile, routerIdWeb);
     const customerData = {
       name,
       phone: String(req.body.phone || '').trim(),
       email: String(req.body.email || '').trim(),
       address: String(req.body.address || '').trim(),
       area,
-      package_id: req.body.package_id ? Number(req.body.package_id) : null,
-      pppoe_username: String(req.body.pppoe_username || '').trim(),
-      router_id: req.body.router_id ? Number(req.body.router_id) : null,
+      package_id: parsedPkgWeb.value,
+      pppoe_username: pppoeUsernameWeb,
+      pppoe_password: pppoePasswordWeb,
+      router_id: routerIdWeb,
       olt_id: req.body.olt_id ? Number(req.body.olt_id) : null,
-      odp_id: req.body.odp_id ? Number(req.body.odp_id) : null,
-      pon_port: String(req.body.pon_port || '').trim(),
+      odp_id: odpIdValidated,
+      pon_port: ponPortWeb,
       lat: String(req.body.lat || '').trim(),
       lng: String(req.body.lng || '').trim(),
-      isolir_profile: String(req.body.isolir_profile || 'isolir').trim() || 'isolir',
-      status: String(req.body.status || 'active').trim() || 'active',
+      isolir_profile: isolirProfileWeb,
       install_date: req.body.install_date ? String(req.body.install_date).trim() : null,
       notes: String(req.body.notes || '').trim(),
-      auto_isolate: req.body.auto_isolate !== undefined ? Number(req.body.auto_isolate) : 1,
-      isolate_day: req.body.isolate_day !== undefined && Number(req.body.isolate_day) >= 1 && Number(req.body.isolate_day) <= 31 ? Number(req.body.isolate_day) : 2
+      ...techInstallGuard.techInstallDefaults()
     };
 
     // VALIDATION: If customer has PPPoE connection, router_id is REQUIRED
     if (customerData.pppoe_username && !customerData.router_id) {
       throw new Error('Router harus dipilih jika menggunakan koneksi PPPoE');
+    }
+
+    const idemKeyWeb = String(req.body.idempotency_key ||
+      req.body.idempotencyKey || '').trim().slice(0, 128);
+    if (idemKeyWeb) {
+      idemStoreWeb = require('../utils/moneyRolePolicy')
+        .createDbIdempotencyStore(db);
+      idemScopeWeb = 'tech-web-customer-create:' +
+        (tech.id || req.session.techId || '') + ':' + idemKeyWeb;
+      const fpWeb = [name, customerData.phone, customerData.email,
+        customerData.address, area, customerData.package_id,
+        customerData.pppoe_username, customerData.router_id,
+        customerData.olt_id, customerData.odp_id,
+        customerData.pon_port, customerData.lat, customerData.lng,
+        customerData.isolir_profile, customerData.install_date,
+        customerData.notes, String(req.body.update_odp || ''),
+        crypto.createHash('sha256')
+          .update(String(customerData.pppoe_password || ''))
+          .digest('hex').slice(0, 16)].join(':');
+      const claimWeb = idemStoreWeb.claim(idemScopeWeb, fpWeb);
+      if (claimWeb.state === 'done') {
+        const priorWeb = claimWeb.result || {};
+        // Profile MikroTik gagal bukan hasil akhir: retry form
+        // sama mencoba pasang profile lagi, tanpa pelanggan baru.
+        if (priorWeb.mikrotikProfileOk === false &&
+            customerData.pppoe_username && customerData.package_id) {
+          const pkgRetry = customerSvc.getPackageById(customerData.package_id);
+          if (pkgRetry) {
+            try {
+              await mikrotikService.setPppoeProfile(
+                customerData.pppoe_username, pkgRetry.name,
+                customerData.router_id);
+              const healedWeb = { ...priorWeb, mikrotikProfileOk: true,
+                mikrotikProfileError: null,
+                text: `Pelanggan "${name}" sudah tersimpan dan profile MikroTik sekarang terpasang.` };
+              try {
+                db.prepare(`UPDATE money_idempotency_keys
+                  SET result_json = ?, updated_at = ?
+                  WHERE scope_key = ? AND state = 'done'`)
+                  .run(JSON.stringify(healedWeb), Date.now(), idemScopeWeb);
+              } catch (_) {}
+              req.session._msg = { type: 'success', text: healedWeb.text };
+              return res.redirect('/tech/customers/new');
+            } catch (retryErr) {
+              req.session._msg = { type: 'warning',
+                text: `Pelanggan "${name}" tersimpan, TETAPI profile MikroTik masih GAGAL diubah (${retryErr.message}). Kirim form yang sama lagi sesudah MikroTik pulih atau laporkan ke Admin.` };
+              return res.redirect('/tech/customers/new');
+            }
+          }
+        }
+        req.session._msg = { type: priorWeb.type || 'success',
+          text: (priorWeb.text || `Pelanggan "${name}" sudah tersimpan.`) +
+            ' (Kirim ulang form yang sama tidak membuat pelanggan kedua.)' };
+        return res.redirect('/tech/customers/new');
+      }
+      if (claimWeb.state === 'pending') {
+        req.session._msg = { type: 'warning',
+          text: 'Pasang baru ini sedang diproses. Tunggu, jangan simpan lagi.' };
+        return res.redirect('/tech/customers/new');
+      }
+      if (claimWeb.state === 'conflict') {
+        req.session._msg = { type: 'error',
+          text: 'Isi form berubah untuk kunci anti-dobel yang sama. Muat ulang halaman lalu coba lagi.' };
+        return res.redirect('/tech/customers/new');
+      }
+      idemStoreWeb.beginEffect(idemScopeWeb);
     }
 
     if (customerData.pppoe_username) {
@@ -614,54 +1038,79 @@ router.post('/customers', requireTechSession, express.urlencoded({ extended: tru
           .where('name', customerData.pppoe_username)
           .get();
         if (!Array.isArray(results) || results.length === 0) throw new Error('PPPoE Username tidak ditemukan di MikroTik');
+        // Audit 31: password yang disimpan wajib sama dengan
+        // secret MikroTik yang sudah ada; beda = ditolak jujur
+        // (password asli tidak pernah ditampilkan/dibocorkan),
+        // bukan DB menyimpan password yang tidak bisa login.
+        if (String(results[0].password || '') !== customerData.pppoe_password) {
+          throw new Error('Password PPPoE tidak cocok dengan secret di MikroTik. Periksa kembali password pelanggan ini.');
+        }
       } finally {
         if (conn && conn.api) conn.api.close();
       }
     }
 
-    const inserted = customerSvc.createCustomer(customerData);
+    // Satu transaksi: slot ODP + pelanggan + used_ports +
+    // koreksi koordinat ODP; gagal satu, semua batal.
+    const createdWeb = techInstallGuard.createCustomerWithOdpGuard(
+      db, customerData.odp_id, customerData.pon_port, () => {
+        const inserted = customerSvc.createCustomer(customerData);
+        if (techOdpUpdate && customerData.odp_id) {
+          odpSvc.updateOdp(customerData.odp_id, techOdpUpdate);
+        }
+        return inserted;
+      });
+    const inserted = createdWeb.inserted;
+    idemCreatedWeb = true;
 
+    let mikrotikProfileOk = null; let mikrotikProfileError = null;
     if (customerData.pppoe_username) {
       let targetProfile = '';
-      if (customerData.status === 'suspended') {
-        targetProfile = customerData.isolir_profile || 'isolir';
-      } else if (customerData.package_id) {
+      // Status pasang baru terkunci aktif (audit 31).
+      if (customerData.package_id) {
         const pkg = customerSvc.getPackageById(customerData.package_id);
         if (pkg) targetProfile = pkg.name;
       }
       if (targetProfile) {
         try {
           await mikrotikService.setPppoeProfile(customerData.pppoe_username, targetProfile, customerData.router_id);
-        } catch (mErr) {}
+          mikrotikProfileOk = true;
+        } catch (mErr) { mikrotikProfileOk = false; mikrotikProfileError = mErr.message; }
       }
     }
 
-    const updateOdpFlag = String(req.body.update_odp || '') === '1';
-    if (updateOdpFlag && customerData.odp_id) {
-      const existing = odpSvc.getOdpById(customerData.odp_id);
-      if (existing) {
-        const newLat = String(req.body.odp_lat || '').trim();
-        const newLng = String(req.body.odp_lng || '').trim();
-        const newCap = req.body.odp_port_capacity !== undefined && req.body.odp_port_capacity !== null && String(req.body.odp_port_capacity).trim() !== ''
-          ? Number(req.body.odp_port_capacity)
-          : (existing.port_capacity || 16);
-        const newPon = String(req.body.odp_pon_port || '').trim();
-
-        odpSvc.updateOdp(existing.id, {
-          name: existing.name,
-          olt_id: existing.olt_id,
-          pon_port: newPon || existing.pon_port || '',
-          port_capacity: Number.isFinite(newCap) && newCap > 0 ? Math.floor(newCap) : (existing.port_capacity || 16),
-          lat: newLat || existing.lat || '',
-          lng: newLng || existing.lng || '',
-          description: existing.description || ''
-        });
-      }
+    // WA pendaftaran admin+pelanggan dedupe per pelanggan.
+    let waReg = null;
+    try { waReg = techWaNotify.notifyNewRegistration({
+      customerId: Number(inserted.lastInsertRowid), name,
+      phone: customerData.phone, address: customerData.address,
+      packageName: customerData.package_id ? (customerSvc.getPackageById(customerData.package_id)?.name || '') : '',
+      lat: customerData.lat, lng: customerData.lng }); } catch (_) {}
+    req.session._msg = mikrotikProfileOk === false
+      ? { type: 'warning', text: `Pelanggan "${name}" tersimpan di database, TETAPI profile MikroTik GAGAL diubah (${mikrotikProfileError}). Laporkan ke Admin.` }
+      : { type: 'success', text: `Pelanggan "${name}" tersimpan di database.` +
+          (mikrotikProfileOk ? ' Profile MikroTik terpasang.'
+            : customerData.pppoe_username
+              ? ' Secret PPPoE terverifikasi di MikroTik; profile tidak diubah (paket/profile belum dipilih).'
+              : ' Secret MikroTik tidak diminta (tanpa username PPPoE).') +
+          (waReg ? ` WA pendaftaran terantre ${waReg.whatsappQueued}.` : '') };
+    if (idemScopeWeb && idemStoreWeb) {
+      idemStoreWeb.complete(idemScopeWeb, {
+        customerId: Number(inserted.lastInsertRowid),
+        mikrotikProfileOk, mikrotikProfileError,
+        type: req.session._msg.type, text: req.session._msg.text });
     }
-
-    req.session._msg = { type: 'success', text: `Pelanggan "${name}" berhasil dibuat.` };
     res.redirect('/tech/customers/new');
   } catch (e) {
+    // Gagal sebelum pelanggan tercipta (validasi/secret/
+    // transaksi rollback) = terbukti tanpa efek: kunci yang
+    // sama boleh retry, isi beda tetap konflik sidik.
+    if (idemScopeWeb && idemStoreWeb && !idemCreatedWeb) {
+      try {
+        idemStoreWeb.resetProvenNoEffect(idemScopeWeb,
+          'pasang baru web gagal sebelum pelanggan tercipta');
+      } catch (_) {}
+    }
     req.session._msg = { type: 'error', text: 'Gagal membuat pelanggan: ' + e.message };
     res.redirect('/tech/customers/new');
   }
@@ -672,23 +1121,86 @@ const customerDevice = require('../services/customerDeviceService');
 
 router.get('/api/mikrotik/pppoe-users', requireTechSession, async (req, res) => {
   try {
-    const routerId = req.query.routerId ? Number(req.query.routerId) : null;
+    // Audit 24 #1 TINGGI: datalist pelanggan baru dulu membocorkan
+    // secret AP voucher + username pelanggan luar wilayah (hanya
+    // pelanggan router terpilih yang dibuang, itu pun peka huruf
+    // besar/kecil; router kosong = router default MikroTik tetapi
+    // query terdaftar hanya router_id NULL). Sekarang sama ketat
+    // API APK (filterTechPppoeSecrets audit 23 #2), dibalik untuk
+    // tujuan datalist: hanya secret bebas yang tampil. Secret AP
+    // terkonfigurasi dan secret terdaftar pelanggan wilayah mana
+    // pun dibuang case-insensitive. Router kosong: pelanggan
+    // SEMUA router dianggap terdaftar (gagal tertutup). Router
+    // terpilih: pelanggan router itu + router belum terpetakan
+    // (router_id NULL) dianggap terdaftar.
+    const tech = req.session?.techId
+      ? techSvc.getTechById(req.session.techId) : null;
+    if (!tech) {
+      return res.status(403).json({ error: 'Akun teknisi tidak ditemukan.' });
+    }
+    // Audit 31: routerId kiriman wajib MikroTik PPPoE aktif;
+    // router voucher/nonaktif tidak bisa diminta daftarnya.
+    let routerId = null;
+    try {
+      routerId = techInstallGuard.validateInstallRouterId(
+        req.query.routerId, mikrotikService.getAllRouters(),
+        mikrotikService.voucherRouterInfo());
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
     const users = await mikrotikService.getPppoeUsers(routerId);
-    const usedRows = db.prepare('SELECT pppoe_username FROM customers WHERE router_id IS ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ""').all(routerId);
-    const used = new Set(usedRows.map(r => String(r.pppoe_username).trim()).filter(Boolean));
-    const filtered = (Array.isArray(users) ? users : []).filter(u => u && u.name && !used.has(String(u.name).trim()));
-    // Password secret MikroTik tidak dikirim ke Teknisi/klien.
-    res.json(filtered.map(u => { const safe = { ...u }; delete safe.password; return safe; }));
+    const registered = routerId
+      ? db.prepare(`SELECT pppoe_username, area FROM customers
+          WHERE (router_id = ? OR router_id IS NULL)
+            AND pppoe_username IS NOT NULL
+            AND TRIM(pppoe_username) != ''`).all(routerId)
+      : db.prepare(`SELECT pppoe_username, area FROM customers
+          WHERE pppoe_username IS NOT NULL
+            AND TRIM(pppoe_username) != ''`).all();
+    let apSecretNames = [];
+    try {
+      apSecretNames = db.prepare(
+        `SELECT secret_name FROM ap_voucher_profiles
+          WHERE secret_name IS NOT NULL AND TRIM(secret_name) != ''`
+      ).all();
+    } catch (_) { apSecretNames = []; }
+    // Allowlist {name, profile, disabled}: password/id/comment/
+    // MAC/IP secret MikroTik tidak dikirim ke Teknisi/klien.
+    res.json(techMapPrivacy.filterTechAvailablePppoeSecrets(
+      users, registered, apSecretNames));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
 
+// dropdown Profile Isolir teknisi hanya berisi allowlist
+// (isolir + setting admin tervalidasi) yang benar-benar ada
+// di router tujuan (Audit37 #4).
 router.get('/api/mikrotik/pppoe-profiles', requireTechSession, async (req, res) => {
   try {
-    const routerId = req.query.routerId ? Number(req.query.routerId) : null;
+    // Audit 31: sama daftar user, router voucher/nonaktif ditolak.
+    let routerId = null;
+    try {
+      routerId = techInstallGuard.validateInstallRouterId(
+        req.query.routerId, mikrotikService.getAllRouters(),
+        mikrotikService.voucherRouterInfo());
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
     const profiles = await mikrotikService.getPppoeProfiles(routerId);
-    res.json(profiles);
+    // Audit36 #2 + Audit37 #4: dropdown Profile Isolir
+    // teknisi hanya allowlist server ('isolir' + setting
+    // Admin tervalidasi) yang benar-benar ada di router;
+    // profil paket/pelanggan lama tidak ditawarkan.
+    const allow = techIsolirAllowlist();
+    const onRouter = new Set((Array.isArray(profiles) ? profiles : [])
+      .map((pr) => String(pr && pr.name || '').trim().toLowerCase())
+      .filter(Boolean));
+    const defaultIsolir = techInstallGuard
+      .defaultTechIsolirProfile(allow);
+    res.json(allow
+      .filter((name) => onRouter.has(name.toLowerCase()))
+      .map((name) => ({ name, isDefault: name === defaultIsolir })));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -697,7 +1209,14 @@ router.get('/api/mikrotik/pppoe-profiles', requireTechSession, async (req, res) 
 router.get('/api/odps/:id/ports', requireTechSession, (req, res) => {
   try {
     const odpId = Number(req.params.id);
-    if (!odpId) return res.status(400).json({ error: 'ODP tidak valid' });
+    if (!Number.isInteger(odpId) || odpId <= 0) return res.status(400).json({ error: 'ODP tidak valid' });
+    // Audit 25 #1: ODP wilayah lain/kosong = tidak ditemukan
+    // bagi teknisi terbatas (keberadaan/kapasitas tidak bocor).
+    const { filter } = techOdpScope(req);
+    if (!techMapPrivacy.isTechOdpInArea(odpId,
+        odpSvc.getAllOdps(), allCustomerAreas(), filter)) {
+      return res.status(404).json({ error: 'ODP tidak ditemukan' });
+    }
     const usage = odpSvc.getOdpPortUsage(odpId);
     if (!usage) return res.status(404).json({ error: 'ODP tidak ditemukan' });
     res.json(usage);
@@ -707,99 +1226,111 @@ router.get('/api/odps/:id/ports', requireTechSession, (req, res) => {
 });
 
 function checkTechTagAccess(req, tag) {
+  // Audit 22 #6 fail-closed: teknisi terbatas area hanya boleh
+  // perangkat yang terpetakan ke pelanggan di areanya; tag tak
+  // terpetakan DITOLAK (dulu return true = fail-open, teknisi
+  // area A bisa reboot/ganti SSID/password modem siapa pun
+  // asal tahu tag-nya). Teknisi tanpa batas area (area kosong/
+  // semua) tetap bisa, termasuk perangkat belum terpetakan
+  // untuk provisioning. Teknisi tidak ditemukan = tolak.
   const tech = req.session?.techId ? techSvc.getTechById(req.session.techId) : null;
-  if (!tech || !tech.area) return true;
+  if (!tech) return false;
   const filter = techSvc.getTechAreaWhere(tech, 'c');
   if (!filter.isRestricted) return true;
-  const cust = customerSvc.findCustomerByAny(tag);
-  if (!cust) return true;
-  return filter.areas.includes(String(cust.area || '').trim().toLowerCase());
+  // Audit 32 #1 TINGGI: hanya pemetaan persis tag/PPPoE/MAC
+  // utuh; prefix MAC 6 karakter (OUI) dan pemetaan ambigu
+  // ditolak, bukan mengenai pelanggan pertama yang cocok.
+  const { customer: cust, ambiguous } =
+    techAudit32.exactCustomerForDeviceTag(db, tag);
+  if (ambiguous || !cust) return false;
+  return filter.areas.includes(techSvc.normalizeAreaName(cust.area));
 }
 
 router.get('/api/devices', requireTechSession, async (req, res) => {
   try {
-    const { search, status, acs, limit = 999999, offset = 0 } = req.query;
+    const search = String(req.query.search || '');
+    const status = String(req.query.status || '');
+    const acs = req.query.acs;
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+    const offset = Math.max(0, Number(req.query.offset) || 0);
     const tech = req.session?.techId ? techSvc.getTechById(req.session.techId) : null;
     const filter = tech ? techSvc.getTechAreaWhere(tech, 'c') : null;
-
-    const customers = db.prepare('SELECT id, name, phone, pppoe_username, genieacs_tag, area FROM customers').all();
+    const customers = db.prepare('SELECT id, name, phone, pppoe_username, genieacs_tag, hotspot_username, mac_address, area, onu_sn FROM customers').all();
     const allowedCustomerIds = new Set();
-    const byPppoe = new Map();
-    const byTag = new Map();
     for (const c of customers) {
-      if (!filter || !filter.isRestricted || filter.areas.includes(String(c.area || '').trim().toLowerCase())) {
+      if (!filter || !filter.isRestricted || filter.areas.includes(techSvc.normalizeAreaName(c.area))) {
         allowedCustomerIds.add(c.id);
-        const pu = String(c.pppoe_username || '').trim().toLowerCase();
-        const tg = String(c.genieacs_tag || '').trim();
-        if (pu) byPppoe.set(pu, c);
-        if (tg) byTag.set(tg, c);
       }
     }
-
+    const m35dev = require('../services/moneyAudit35Service');
     const result = await customerDevice.listAllDevices(999999, acs);
     if (!result.ok) return res.json({ error: result.message });
-    
-    const activeSessionsMap = await mikrotikService.getActivePppoeSessionsMap().catch(() => new Map());
-    let devices = result.devices.map(d => {
+    const activeSessionsMap = await mikrotikService.getActivePppoeSessionsMap(
+      techInstallGuard.installPppoeRouters(mikrotikService.getAllRouters(),
+        mikrotikService.voucherRouterInfo()).map((r) => r.id)).catch(() => new Map());
+    const S = (v) => String(v ?? '').toLowerCase();
+    const needle = S(search).trim();
+    // Filter wilayah/search/acs pada data ringan SEBELUM mapping;
+    // mapping berat hanya halaman yang diminta.
+    const light = [];
+    for (const d of result.devices || []) {
       const rawUser = customerDevice.extractPppoeUser(d);
       const pppoeUser = (typeof rawUser === 'string' ? rawUser : (rawUser && rawUser._value ? String(rawUser._value) : '')).trim();
+      // Audit37 #8: identitas daftar sama perintah (tag,
+      // deviceId, PPPoE, MAC utuh); ambigu tidak ditebak.
+      const resolved35 = techAudit32.resolveDeviceCustomer(customers,
+        { pppoeUsername: pppoeUser, deviceId: d._id,
+          tags: Array.isArray(d._tags) ? d._tags : [],
+          // Audit38 #1: serial + MAC perangkat diteruskan,
+          // sama definisi admin ACS/perintah/WA.
+          macAddresses: techAudit32.deviceMacAddresses(d),
+          identities: [...techAudit32.devicePppoeUsernames(d),
+            ...techAudit32.deviceSerialNumbers(d)] });
+      const customer = resolved35.customer;
+      if (filter && filter.isRestricted && !(customer && allowedCustomerIds.has(customer.id))) continue;
+      if (acs && acs !== 'all' && String(d._acs_server_id || 'legacy') !== String(acs)) continue;
+      if (needle) {
+        const hay = [d._id, ...(Array.isArray(d._tags) ? d._tags : []), pppoeUser,
+          customer?.name, customer?.phone].map(S).join(' ');
+        if (!hay.includes(needle)) continue;
+      }
+      light.push({ d, pppoeUser, customer, mappingStatus: resolved35.mappingStatus });
+    }
+    let page = light;
+    // Status butuh mapping; saring status sebelum pagination
+    // hanya bila diminta, tetap String aman.
+    const mapOne = ({ d, pppoeUser, customer, mappingStatus }) => {
       const isPppoeActive = pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-' && activeSessionsMap.has(pppoeUser.toLowerCase());
       const mapped = customerDevice.mapDeviceData(d, d._tags?.[0] || d._id, isPppoeActive) || {};
-      const pu = String(mapped.pppoeUsername || '').trim();
-      const puKey = pu && pu !== 'N/A' ? pu.toLowerCase() : '';
-      let customer = puKey ? byPppoe.get(puKey) : null;
-      if (!customer && Array.isArray(d._tags)) {
-        for (const t of d._tags) {
-          const hit = byTag.get(String(t || '').trim());
-          if (hit) { customer = hit; break; }
-        }
-      }
       return {
-        id: d._id, 
-        tags: d._tags || [],
-        serialNumber: mapped.serialNumber,
-        lastInform: d._lastInform,
-        status: String(mapped.status || 'offline').toLowerCase(),
-        pppoeIP: mapped.pppoeIP,
-        pppoeUsername: mapped.pppoeUsername,
-        rxPower: mapped.rxPower,
-        uptime: mapped.uptime,
-        model: mapped.model,
-        softwareVersion: mapped.softwareVersion,
-        userConnected: mapped.totalAssociations,
-        ssid: mapped.ssid,
+        id: d._id, tags: d._tags || [], serialNumber: mapped.serialNumber ?? null,
+        lastInform: d._lastInform, status: String(mapped.status || 'offline').toLowerCase(),
+        pppoeIP: mapped.pppoeIP ?? null, pppoeUsername: mapped.pppoeUsername ?? null,
+        rxPower: mapped.rxPower ?? null, uptime: mapped.uptime ?? null,
+        model: mapped.model ?? null, softwareVersion: mapped.softwareVersion ?? null,
+        userConnected: mapped.totalAssociations ?? null, ssid: mapped.ssid ?? null,
         customerId: customer ? customer.id : null,
-        customerName: customer ? customer.name : '',
-        customerPhone: customer ? customer.phone : '',
+        mappingStatus: mappingStatus || (customer ? 'cocok' : 'belum terikat'),
+        customerName: customer ? customer.name
+          : (mappingStatus === 'mapping belum cocok' ? 'Mapping belum cocok' : ''),
+        // Nomor HP TIDAK dikirim di daftar (field terbatas).
         acsServerName: d._acs_server_name || 'Default ACS',
         acsServerId: d._acs_server_id || 'legacy',
         manufacturer: d._deviceId?._Manufacturer || d._deviceId?.Manufacturer || '-'
       };
-    });
-
-    if (filter && filter.isRestricted) {
-      devices = devices.filter(d => d.customerId && allowedCustomerIds.has(d.customerId));
+    };
+    let devices; let total;
+    if (status && status !== 'all') {
+      const mappedAll = page.map(mapOne).filter((x) => x.status === status);
+      total = mappedAll.length;
+      devices = mappedAll.slice(offset, offset + limit);
+    } else {
+      total = page.length;
+      devices = page.slice(offset, offset + limit).map(mapOne);
     }
-
-    if (search) {
-      const s = search.toLowerCase();
-      devices = devices.filter(d => 
-        d.id.toLowerCase().includes(s) ||
-        d.tags.some(t => t.toLowerCase().includes(s)) || 
-        d.serialNumber.toLowerCase().includes(s) || 
-        (d.pppoeUsername && d.pppoeUsername !== 'N/A' && d.pppoeUsername.toLowerCase().includes(s)) ||
-        (d.customerName && d.customerName.toLowerCase().includes(s)) ||
-        (d.customerPhone && d.customerPhone.toLowerCase().includes(s))
-      );
-    }
-
-    if (acs && acs !== 'all') {
-      devices = devices.filter(d => String(d.acsServerId) === String(acs));
-    }
-
-    if (status && status !== 'all') devices = devices.filter(d => d.status === status);
-    
-    res.json({ devices: devices, total: devices.length });
+    res.json({ devices, total, limit, offset,
+      meta: m35dev.devicesMeta({ total, returned: devices.length, limit, offset,
+        partial: result.partial, failedServers: result.failedServers || [] }) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -822,20 +1353,20 @@ router.post('/api/device/:tag/ssid', requireTechSession, express.json(), async (
   if (!checkTechTagAccess(req, req.params.tag)) {
     return res.status(403).json({ error: 'Akses ditolak: Perangkat di luar wilayah tugas Anda' });
   }
-  const { ssid } = req.body;
+  const ssid = String(req.body.ssid || '').trim();
   if (!ssid) return res.status(400).json({ error: 'SSID required' });
-  const ok = await customerDevice.updateSSID(req.params.tag, ssid);
-  // Kirim notifikasi WhatsApp ke pelanggan
-  if (ok) {
+  const result = await customerDevice.updateSSID(req.params.tag, ssid);
+  const ok = result.ok === true;
+  let waStatus = 'not_sent';
+  if (ok || result.partial) {
     try {
       const { getSettingsWithCache } = require('../config/settingsManager');
       const settings = getSettingsWithCache();
-      if (settings.whatsapp_enabled) {
+      if (require('../utils/backupSchedule').parseBooleanSetting(settings.whatsapp_enabled, false)) {
         const tag = req.params.tag;
-        const cust = customerSvc.findCustomerByAny(tag);
+        const cust = techAudit32.exactCustomerForDeviceTag(db, tag).customer;
         if (cust && cust.phone) {
-          const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
-          if (whatsappStatus && whatsappStatus.connection === 'open') {
+          {
             const now = getNowLocal();
             const msg = `📡 *PERUBAHAN SSID WIFI*\n\n` +
               `👤 *Pelanggan:* ${cust.name}\n` +
@@ -843,34 +1374,41 @@ router.post('/api/device/:tag/ssid', requireTechSession, express.json(), async (
               `SSID WiFi Anda sudah diperbarui menjadi:\n` +
               `🌐 *${ssid}*\n\n` +
               `Silakan pilih SSID baru di perangkat Anda untuk terhubung.\n` +
-              `⚠️ Jangan bagikan info ini ke orang lain.`;
-            await sendWA(cust.phone, msg);
+              (result.ssid5g ? `Nama WiFi 5GHz: *${result.ssid5g}*\n` : '') +
+              `⚠️ Jangan bagikan info ini ke orang lain.` +
+              customerDevice.wifiPartialNote(result);
+            try {
+              await require('../services/whatsappService').sendWhatsAppMessage(cust.phone, msg, { category: 'notification', recipientRole: 'customer', customerName: cust.name || '', customerContext: 'wifi', dedupeKey: customerDevice.wifiChangeDedupeKey('ssid', cust.id, ssid, result.partial ? 'partial:' + result.failedBands.join(',') : 'full') });
+              waStatus = 'sent';
+            } catch (waErr) { waStatus = /tertahan|pause|jam tenang|dedupe/i.test(waErr.message) ? 'held' : 'failed'; }
           }
         }
       }
-    } catch (e) { /* ignore WA notification errors */ }
+    } catch (e) { waStatus = 'failed'; }
   }
-  res.json({ success: ok });
+  res.json({ success: ok, partial: result.partial === true, ssid5g: result.ssid5g, appliedBands: result.appliedBands, failedBands: result.failedBands, waStatus,
+    message: (result.message || '') + (waStatus === 'sent' ? ' WA pelanggan terkirim.' : waStatus === 'held' ? ' Modem berubah, WA pelanggan tertahan antrean.' : waStatus === 'failed' ? ' Modem berubah, WA pelanggan GAGAL terkirim.' : '') });
 });
 
 router.post('/api/device/:tag/password', requireTechSession, express.json(), async (req, res) => {
   if (!checkTechTagAccess(req, req.params.tag)) {
     return res.status(403).json({ error: 'Akses ditolak: Perangkat di luar wilayah tugas Anda' });
   }
-  const { password } = req.body;
-  if (!password || password.length < 8) return res.status(400).json({ error: 'Password minimal 8 karakter' });
-  const ok = await customerDevice.updatePassword(req.params.tag, password);
-  // Kirim notifikasi WhatsApp ke pelanggan
-  if (ok) {
+  // Audit 29 #7: kanonis dulu, baru validasi/modem/WA.
+  const password = customerDevice.normalizeWifiPassword(req.body.password);
+  if (password.length < 8 || password.length > 63) return res.status(400).json({ error: 'Password wajib 8-63 karakter (spasi di awal/akhir tidak dihitung)' });
+  const result = await customerDevice.updatePassword(req.params.tag, password);
+  const ok = result.ok === true;
+  let waStatus = 'not_sent';
+  if (ok || result.partial) {
     try {
       const { getSettingsWithCache } = require('../config/settingsManager');
       const settings = getSettingsWithCache();
-      if (settings.whatsapp_enabled) {
+      if (require('../utils/backupSchedule').parseBooleanSetting(settings.whatsapp_enabled, false)) {
         const tag = req.params.tag;
-        const cust = customerSvc.findCustomerByAny(tag);
+        const cust = techAudit32.exactCustomerForDeviceTag(db, tag).customer;
         if (cust && cust.phone) {
-          const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
-          if (whatsappStatus && whatsappStatus.connection === 'open') {
+          {
             const now = getNowLocal();
             const msg = `🔑 *PERUBAHAN PASSWORD WIFI*\n\n` +
               `👤 *Pelanggan:* ${cust.name}\n` +
@@ -878,14 +1416,19 @@ router.post('/api/device/:tag/password', requireTechSession, express.json(), asy
               `Password WiFi Anda sudah diperbarui menjadi:\n` +
               `🔐 *${password}*\n\n` +
               `Silakan gunakan password baru untuk terhubung.\n` +
-              `⚠️ Jangan bagikan password ini ke orang lain.`;
-            await sendWA(cust.phone, msg);
+              `⚠️ Jangan bagikan password ini ke orang lain.` +
+              customerDevice.wifiPartialNote(result);
+            try {
+              await require('../services/whatsappService').sendWhatsAppMessage(cust.phone, msg, { category: 'alert', recipientRole: 'customer', customerName: cust.name || '', customerContext: 'wifi', dedupeKey: customerDevice.wifiChangeDedupeKey('password', cust.id, password, result.partial ? 'partial:' + result.failedBands.join(',') : 'full') });
+              waStatus = 'sent';
+            } catch (waErr) { waStatus = /tertahan|pause|jam tenang|dedupe/i.test(waErr.message) ? 'held' : 'failed'; }
           }
         }
       }
-    } catch (e) { /* ignore WA notification errors */ }
+    } catch (e) { waStatus = 'failed'; }
   }
-  res.json({ success: ok });
+  res.json({ success: ok, partial: result.partial === true, appliedBands: result.appliedBands, failedBands: result.failedBands, waStatus,
+    message: (result.message || '') + (waStatus === 'sent' ? ' WA pelanggan terkirim.' : waStatus === 'held' ? ' Modem berubah, WA pelanggan tertahan antrean.' : waStatus === 'failed' ? ' Modem berubah, WA pelanggan GAGAL terkirim.' : '') });
 });
 
 router.post('/api/device/:tag/reboot', requireTechSession, async (req, res) => {
@@ -901,7 +1444,10 @@ router.post('/api/device/:tag/reboot', requireTechSession, async (req, res) => {
 // Get attendance page
 router.get('/attendance', requireTechSession, (req, res) => {
   const techId = req.session.techId;
-  const todayAttendance = annotateAttendancePhotos(attendanceSvc.getTodayAttendance('technician', techId));
+  // Sesi aktif yang sama dengan gerbang/API: sesi kemarin belum
+  // pulang tampil sebagai sesi berjalan, bukan "belum absen".
+  const attendanceSession = attendanceSvc.getAttendanceSessionState('technician', techId);
+  const todayAttendance = annotateAttendancePhotos(attendanceSession.current || undefined);
   const history = annotateAttendancePhotos(attendanceSvc.getAttendanceHistory('technician', techId, 10));
   
   // Get monthly summary
@@ -918,12 +1464,33 @@ router.get('/attendance', requireTechSession, (req, res) => {
     company: company(),
     activePage: 'attendance',
     techName: req.session.techName,
+    techId,
     todayAttendance,
+    attendanceSession,
+    sessionDate: attendanceSession.sessionDate,
+    previousDaySession: attendanceSession.previousDaySession,
     history,
     summary,
     msg: flashMsg(req)
   });
 });
+
+// Selfie web: waktu ambil dari berkas asli + akun sesi wajib cocok,
+// berkas/cap waktu yang pernah dipakai ditolak (sama seperti APK).
+function validateWebSelfie(req, techId) {
+  const meta = attendanceSelfie.validateSelfieMeta({
+    capturedAt: req.body?.photoCapturedAt,
+    photoAccountId: req.body?.photoAccountId,
+    accountId: techId
+  });
+  const buffer = verifyAttendanceImageFile(req.file);
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  attendanceSelfie.assertSelfieNotReused(db, {
+    sha256, capturedAtText: meta.capturedAtText,
+    employeeType: 'technician', employeeId: techId
+  });
+  return { sha256, capturedAtText: meta.capturedAtText };
+}
 
 // Check-in
 router.post('/attendance/checkin', requireTechSession, uploadAttendance.single('photo'), (req, res) => {
@@ -935,29 +1502,34 @@ router.post('/attendance/checkin', requireTechSession, uploadAttendance.single('
       return res.json({ success: false, message: 'Foto check-in wajib diunggah' });
     }
     
-    // Check if already checked in today
-    const today = attendanceSvc.getTodayAttendance('technician', techId);
-    if (today) {
+    // Sesi aktif sama API: sesi kemarin belum pulang lewat
+    // tengah malam menolak check-in baru dengan pesan jujur;
+    // sesudah check-out boleh check-in lagi.
+    const sessionIn = attendanceSvc.getAttendanceSessionState('technician', techId);
+    if (sessionIn.checkedIn) {
       removeAttendanceFile(req.file);
-      return res.json({ success: false, message: 'Anda sudah melakukan check-in hari ini' });
+      return res.json({ success: false, message: sessionIn.previousDaySession
+        ? `Anda masih absen masuk sejak ${sessionIn.sessionDate} dan belum absen pulang. Absen pulang dulu untuk menutup sesi itu, baru absen masuk lagi.`
+        : 'Anda sudah melakukan check-in hari ini' });
     }
+    const gps = validateAttendanceGps(req.body || {});
+    const locCheck = attendanceSvc.validateLocation(String(gps.lat), String(gps.lng));
+    if (!locCheck.valid) throw new Error(locCheck.message);
     
-    // Prepare photo path
-    let photoPath = '';
-    if (req.file) {
-      photoPath = '/uploads/attendance/' + req.file.filename;
-    }
-    
+    const selfie = validateWebSelfie(req, techId);
+    // Nama berkas sesudah verifikasi isi (ekstensi = isi gambar).
+    const photoPath = '/uploads/attendance/' + req.file.filename;
     const result = attendanceSvc.checkIn({
       employee_type: 'technician',
       employee_id: techId,
       employee_name: techName,
-      lat: req.body.lat || '',
-      lng: req.body.lng || '',
+      lat: String(gps.lat),
+      lng: String(gps.lng),
       note: req.body.note || '',
-      photo: photoPath
+      photo: photoPath,
+      photoSha256: selfie.sha256,
+      photoCapturedAt: selfie.capturedAtText
     });
-    
     try {
       const attendanceRow = db.prepare('SELECT * FROM attendance WHERE id = ?')
         .get(Number(result.lastInsertRowid));
@@ -986,29 +1558,50 @@ router.post('/attendance/checkout', requireTechSession, uploadAttendance.single(
       return res.json({ success: false, message: 'Foto check-out wajib diunggah' });
     }
     
-    // Get today's attendance
-    const today = attendanceSvc.getTodayAttendance('technician', techId);
+    // Sesi aktif sama API: check-out dini hari menutup sesi
+    // kemarin yang belum pulang, bukan mencari baris hari ini.
+    const sessionOut = attendanceSvc.getAttendanceSessionState('technician', techId);
+    const today = sessionOut.active;
     if (!today) {
       removeAttendanceFile(req.file);
-      return res.json({ success: false, message: 'Anda belum check-in hari ini' });
+      return res.json({ success: false, message: sessionOut.status === 'checked_out'
+        ? 'Anda sudah check-out hari ini'
+        : 'Anda belum check-in hari ini' });
     }
-    
-    if (today.status === 'checked_out') {
+    // Absen pulang web wajib laporan kegiatan harian (sama API):
+    // laporan tanggal check-in sesi ATAU hari berjalan diterima.
+    const reportDates = [...new Set(
+      [sessionOut.sessionDate, sessionOut.todayDate].filter(Boolean))];
+    let dailyReport = null;
+    try {
+      dailyReport = db.prepare(
+        `SELECT id FROM tech_daily_reports WHERE technician_id = ?
+           AND report_date IN (${reportDates.map(() => '?').join(',')})
+         ORDER BY report_date DESC LIMIT 1`
+      ).get(techId, ...reportDates);
+    } catch (_) {}
+    if (!dailyReport) {
       removeAttendanceFile(req.file);
-      return res.json({ success: false, message: 'Anda sudah check-out hari ini' });
+      return res.json({ success: false, code: 'DAILY_REPORT_REQUIRED',
+        message: sessionOut.previousDaySession
+          ? `Kirim laporan kegiatan harian tanggal ${sessionOut.sessionDate} (atau hari ini) dulu (menu SPK Tugas → Laporan Harian → Kirim Laporan ke Server), baru absen pulang menutup sesi ${sessionOut.sessionDate}.`
+          : 'Kirim laporan kegiatan harian dulu (menu SPK Tugas → Laporan Harian → Kirim Laporan ke Server), baru absen pulang.' });
     }
+    const gps = validateAttendanceGps(req.body || {});
+    const locCheck = attendanceSvc.validateLocation(String(gps.lat), String(gps.lng));
+    if (!locCheck.valid) throw new Error(locCheck.message);
     
-    // Prepare photo path
-    let photoPath = '';
-    if (req.file) {
-      photoPath = '/uploads/attendance/' + req.file.filename;
-    }
-    
+    const selfie = validateWebSelfie(req, techId);
+    let photoPath = '/uploads/attendance/' + req.file.filename;
+    // Audit 31: checkOut sentral menghentikan lokasi live
+    // teknisi, checkout web sama checkout API.
     attendanceSvc.checkOut(today.id, {
-      lat: req.body.lat || '',
-      lng: req.body.lng || '',
+      lat: String(gps.lat),
+      lng: String(gps.lng),
       note: req.body.note || '',
-      photo: photoPath
+      photo: photoPath,
+      photoSha256: selfie.sha256,
+      photoCapturedAt: selfie.capturedAtText
     });
     
     try {
@@ -1064,7 +1657,7 @@ function getACSServers(id = null) {
     }
 
     const legacyACS = getLegacyACS();
-    const legacyServer = legacyACS.acs_url ? { 
+    const legacyServer = (legacyACS.acs_url && !isLocalAcsUrl(legacyACS.acs_url)) ? {
         id: 'legacy', 
         name: 'Default ACS', 
         url: legacyACS.acs_url, 
@@ -1080,14 +1673,22 @@ function getACSServers(id = null) {
         query += ' WHERE id = ?';
         params.push(id);
         const row = db.prepare(query).get(params);
-        return row ? [row] : [];
+        if (!row) return [];
+        if (isLocalAcsUrl(row.url)) return builtinServer ? [builtinServer] : [];
+        return [row];
     }
-    
+
     const rows = db.prepare(query).all(params);
     const allServers = [];
-    if (builtinServer) allServers.push(builtinServer);
-    if (legacyServer) allServers.push(legacyServer);
-    allServers.push(...rows);
+    const seenUrls = new Set();
+    for (const srv of [builtinServer, legacyServer, ...rows]) {
+        if (!srv) continue;
+        if (srv.id !== 'builtin' && isLocalAcsUrl(srv.url)) continue;
+        const key = String(srv.url || '').trim().replace(/\/+$/, '').toLowerCase();
+        if (!key || seenUrls.has(key)) continue;
+        seenUrls.add(key);
+        allServers.push(srv);
+    }
     return allServers;
 }
 
@@ -1202,6 +1803,8 @@ function buildBuiltinAddWanWorkflow({
     wifiPass24,
     wifiSsid5,
     wifiPass5,
+    wifiOpen24 = false,
+    wifiOpen5 = false,
     manufacturer = '',
     model = '',
     wlanConfig
@@ -1332,56 +1935,16 @@ function buildBuiltinAddWanWorkflow({
         verifyNames.push(`${baseConnPath}.Username`, `${baseConnPath}.NATEnabled`);
     }
 
-    // 5. Wi-Fi Configuration & Security Mode (BeaconType: 11i / None sesuai petunjuk menambahkan_wan.txt)
-    const wifiParamValues = [];
-    const wlanObj = wlanConfig || {};
-    if (toBool(configureWifi)) {
-        if (wlanObj['1'] && wifiSsid24) {
-            wifiParamValues.push([`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID`, wifiSsid24, 'xsd:string']);
-            verifyNames.push('InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID');
-            if (wifiPass24) {
-                wifiParamValues.push(
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BeaconType', '11i', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.IEEE11iAuthenticationMode', 'PSKAuthentication', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.IEEE11iEncryptionModes', 'AESEncryption', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.WPAAuthenticationMode', 'PSKAuthentication', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey', wifiPass24, 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase', wifiPass24, 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase', wifiPass24, 'xsd:string']
-                );
-            } else {
-                wifiParamValues.push(
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BeaconType', 'None', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BasicEncryptionModes', 'None', 'xsd:string'],
-                    ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BasicAuthenticationMode', 'None', 'xsd:string']
-                );
-            }
-        }
-
-        const fiveGIndex = wlanObj['5'] ? '5' : (wlanObj['6'] ? '6' : null);
-        if (fiveGIndex && wifiSsid5) {
-            wifiParamValues.push([`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.SSID`, wifiSsid5, 'xsd:string']);
-            verifyNames.push(`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.SSID`);
-            if (wifiPass5) {
-                wifiParamValues.push(
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BeaconType`, '11i', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.IEEE11iAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.IEEE11iEncryptionModes`, 'AESEncryption', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.WPAAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.PreSharedKey.1.PreSharedKey`, wifiPass5, 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.PreSharedKey.1.KeyPassphrase`, wifiPass5, 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.KeyPassphrase`, wifiPass5, 'xsd:string']
-                );
-            } else {
-                wifiParamValues.push(
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BeaconType`, 'None', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BasicEncryptionModes`, 'None', 'xsd:string'],
-                    [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BasicAuthenticationMode`, 'None', 'xsd:string']
-                );
-            }
-        }
-    }
-
+    // 5. Wi-Fi (audit 32 #3): sandi kosong = keamanan lama
+    // tidak disentuh (hanya SSID dikirim); BeaconType None
+    // hanya bila WiFi terbuka dipilih eksplisit.
+    const wifiBuilt = techAudit32.addWanWifiParamValues(wlanConfig, {
+        configureWifi: toBool(configureWifi),
+        wifiSsid24, wifiPass24, wifiOpen24,
+        wifiSsid5, wifiPass5, wifiOpen5
+    });
+    const wifiParamValues = wifiBuilt.values;
+    verifyNames.push(...wifiBuilt.verifyNames);
     followup.push(...buildSingleParamTasks(wifiParamValues));
     followup.push({
         name: 'getParameterValues',
@@ -1431,6 +1994,12 @@ function getNestedValue(obj, path) {
 
 // GET /tech/api/wifi-settings/:deviceId
 router.get('/api/wifi-settings/:deviceId', requireTechSession, async (req, res) => {
+    // Audit 22 #6: cek area sama perangkat lain SEBELUM ACS
+    // dihubungi; gerbang absensi ditegakkan requireTechSession
+    // (endpoint ini tidak lagi dikecualikan di atas).
+    if (!checkTechTagAccess(req, req.params.deviceId)) {
+        return res.status(403).json({ success: false, error: 'Akses ditolak: Perangkat di luar wilayah tugas Anda' });
+    }
     try {
         const { deviceId } = req.params;
         const { acsId } = req.query;
@@ -1460,7 +2029,11 @@ router.get('/api/wifi-settings/:deviceId', requireTechSession, async (req, res) 
                 bands.push({
                     index: String(i),
                     ssid: getNestedValue(wlanConfig[String(i)], 'SSID') || `SSID ${i}`,
-                    name: i <= 4 ? `Wi-Fi 2.4GHz (SSID ${i})` : `Wi-Fi 5GHz (SSID ${i})`
+                    band: techAudit32.wlanSlotBand(wlanConfig[String(i)]),
+                    name: (() => { const b = techAudit32.wlanSlotBand(wlanConfig[String(i)]);
+                        return b === '24' ? `Wi-Fi 2.4GHz (SSID ${i})`
+                            : b === '5' ? `Wi-Fi 5GHz (SSID ${i})`
+                            : `Wi-Fi SSID ${i} (band belum terbaca)`; })()
                 });
             }
         }
@@ -1473,6 +2046,15 @@ router.get('/api/wifi-settings/:deviceId', requireTechSession, async (req, res) 
 
 // POST /tech/api/add-wan/:deviceId
 router.post('/api/add-wan/:deviceId', requireTechSession, async (req, res) => {
+    // Audit 26 TINGGI: cek wilayah fail-closed SEBELUM ACS/
+    // MikroTik dihubungi, sama wifi-settings/perangkat lain.
+    // Teknisi terbatas hanya perangkat pelanggan areanya;
+    // tak terpetakan ditolak. Tanpa batas area tetap boleh
+    // provisioning perangkat belum terpetakan (tanpa auto-create
+    // secret bebas, lihat di bawah).
+    if (!checkTechTagAccess(req, req.params.deviceId)) {
+        return res.status(403).json({ success: false, error: 'Akses ditolak: Perangkat di luar wilayah tugas Anda' });
+    }
     try {
         const { deviceId } = req.params;
         const {
@@ -1509,6 +2091,15 @@ router.post('/api/add-wan/:deviceId', requireTechSession, async (req, res) => {
         if (normalizedMode === 'pppoe' && (!trimmedPppoeUser || !trimmedPppoePass)) {
             return res.json({ success: false, message: 'Username dan password PPPoE wajib diisi untuk mode PPPoE' });
         }
+        // Audit 32 #3: SSID maks 32 byte, sandi 8-63; sandi
+        // kosong tidak membuka WiFi (keamanan lama utuh),
+        // terbuka hanya pilihan eksplisit wifiOpen24/wifiOpen5.
+        let wifi;
+        try {
+            wifi = techAudit32.validateAddWanWifi(req.body || {});
+        } catch (e) {
+            return res.json({ success: false, message: e.message });
+        }
         
         const servers = getACSServers(acsId);
         if (servers.length === 0) return res.json({ success: false, message: 'ACS Server tidak ditemukan' });
@@ -1517,18 +2108,49 @@ router.post('/api/add-wan/:deviceId', requireTechSession, async (req, res) => {
         const baseUrl = normalizeUrl(server.url);
         const config = getAxiosConfig(server);
         
-        // 2. Jika Auto-create MikroTik diaktifkan
+        // 2. Auto-create MikroTik (audit 26): teknisi biasa TIDAK
+        // bisa membuat secret bebas (username/password/profile
+        // pilihan sendiri = internet gratis profil apa pun).
+        // Hanya untuk pelanggan terpetakan yang username PPPoE
+        // + passwordnya persis tercatat di Billing, dan profile
+        // DIPAKSA nama paket pelanggan itu (pppoeProfile kiriman
+        // diabaikan), router pelanggan itu. Belum terpetakan/
+        // belum ada paket/password tercatat = gagal tertutup,
+        // minta Admin membuat secret lewat panel Admin/ACS.
         if (normalizedMode === 'pppoe' && toBool(autoCreateMikrotik)) {
+            // Audit 32 #1: pemetaan hanya persis tag/PPPoE/MAC
+            // utuh; prefix MAC/ambigu tidak jadi pelanggan.
+            const mappedByDevice =
+              techAudit32.exactCustomerForDeviceTag(db, deviceId);
+            const mappedByUser =
+              techAudit32.exactCustomerForDeviceTag(db, trimmedPppoeUser);
+            const mapped = (!mappedByDevice.ambiguous && mappedByDevice.customer) ||
+              (!mappedByUser.ambiguous && mappedByUser.customer) || null;
+            const mappedUser = String(mapped?.pppoe_username || '').trim();
+            const mappedPass = String(mapped?.pppoe_password ?? '');
+            let pkg = null;
             try {
-                await mikrotikService.createPppoeSecret({
-                    username: trimmedPppoeUser,
-                    password: trimmedPppoePass,
-                    profile: pppoeProfile || 'default'
-                });
-            } catch (mErr) {
-                console.error('[TechAddWAN] Failed to create PPPoE Secret in MikroTik:', mErr.message);
-                return res.json({ success: false, message: `Gagal membuat akun PPPoE di MikroTik: ${mErr.message}` });
+                pkg = mapped && mapped.package_id
+                    ? db.prepare('SELECT id, name FROM packages WHERE id = ?').get(mapped.package_id)
+                    : null;
+            } catch (_) { pkg = null; }
+            const forcedProfile = String(pkg?.name || '').trim();
+            if (!mapped || mappedUser.toLowerCase() !== trimmedPppoeUser.toLowerCase() ||
+                !mappedPass || mappedPass !== trimmedPppoePass || !forcedProfile) {
+                return res.status(403).json({ success: false,
+                    message: 'Auto-create PPPoE ditolak: perangkat/username belum terpetakan ke pelanggan berpaket dengan kredensial PPPoE tercatat di Billing. Minta Admin membuat secret PPPoE, atau petakan pelanggan + paketnya dulu. Provisioning WAN tanpa auto-create tetap bisa bila secret sudah dibuat Admin.' });
             }
+            // Audit 29 #5: secret TIDAK dibuat di sini. Dulu
+            // secret dibuat sebelum device dicek; device tidak
+            // ditemukan/task gagal -> retry terkunci error
+            // secret duplikat. Pembuatan ditunda sesudah device
+            // terbukti ada (di bawah) dan memakai upsert.
+            req._addWanSecret = {
+                username: mappedUser,
+                password: mappedPass,
+                profile: forcedProfile,
+                routerId: mapped.router_id || null
+            };
         }
         
         // 3. Ambil data instansi WANConnectionDevice saat ini untuk menghitung nextInstance
@@ -1542,11 +2164,59 @@ router.post('/api/add-wan/:deviceId', requireTechSession, async (req, res) => {
         
         const deviceData = Array.isArray(getDeviceRes.data) && getDeviceRes.data.length > 0 ? getDeviceRes.data[0] : null;
         if (!deviceData) return res.json({ success: false, message: 'CPE/Device tidak ditemukan di GenieACS' });
-        
+
+        // Device terbukti ada: baru secret dibuat/di-upsert.
+        // Retry sesudah task gagal aman (upsert, bukan duplikat).
+        if (req._addWanSecret) {
+            try {
+                await mikrotikService.upsertPppoeSecret(
+                    req._addWanSecret.routerId, {
+                        name: req._addWanSecret.username,
+                        password: req._addWanSecret.password,
+                        profile: req._addWanSecret.profile
+                    });
+            } catch (mErr) {
+                console.error('[TechAddWAN] Failed to create PPPoE Secret in MikroTik:', mErr.message);
+                return res.json({ success: false, message: `Gagal membuat akun PPPoE di MikroTik: ${mErr.message}` });
+            }
+        }
+
         const manufacturer = (deviceData._deviceId?._Manufacturer || deviceData._deviceId?.Manufacturer || '').toLowerCase();
         const model = (deviceData._deviceId?._ProductClass || deviceData._deviceId?.ProductClass || '').toLowerCase();
         const wlanConfig = deviceData.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration || {};
+        // Audit37 #5: band slot WLAN 1-8 terbaca dari modem;
+        // band diminta yang slotnya tidak ada = SEBAGIAN jujur.
+        const wifiPlan = techAudit32.addWanWifiParamValues(wlanConfig, wifi);
+        const wifiFields = {
+            wifiAppliedBands: wifiPlan.appliedBands,
+            wifiMissingBands: wifiPlan.missingBands,
+            wifiEnableBands: wifiPlan.enableBands || [],
+            wifiUnknownEnableBands: wifiPlan.unknownEnableBands || [],
+            wifiSlots: wifiPlan.slots
+        };
+        const wifiPartialMessage = (wifiPlan.partial
+            ? ' Wi-Fi SEBAGIAN: band ' + wifiPlan.missingBands.join(', ') +
+              ' tidak ada slotnya/bandnya belum terbaca di modem, ' +
+              'SSID band itu TIDAK dikirim.'
+            : '') + ((wifiPlan.enableBands || []).length
+            ? ' Slot Wi-Fi band ' + wifiPlan.enableBands.join(', ') +
+              ' tadinya mati (Enable=false), perintah menyalakan + ' +
+              'verifikasi Enable ikut dikirim; bila task itu gagal ' +
+              'hasil dilaporkan SEBAGIAN.'
+            : '') + ((wifiPlan.unknownEnableBands || []).length
+            ? ' Slot Wi-Fi band ' + wifiPlan.unknownEnableBands.join(', ') +
+              ' status Enable-nya belum terbaca/konflik di modem, perintah menyalakan + ' +
+              'verifikasi Enable ikut dikirim; bila task/verifikasi itu gagal ' +
+              'hasil dilaporkan SEBAGIAN, WiFi band itu belum terbukti menyala.'
+            : '');
         const isBuiltinServer = String(server.id || '').trim() === 'builtin' || baseUrl === 'local';
+        // Audit 32 #4: retry memakai instance WAN yang sama
+        // (username PPPoE sama / instance kosong setengah jadi /
+        // bridge VLAN sama), bukan membuat instance baru terus.
+        const wanConnObjEarly = deviceData.InternetGatewayDevice?.WANDevice?.['1']?.WANConnectionDevice || {};
+        const reusableWan = techAudit32.findReusableWanInstance(wanConnObjEarly, {
+            mode: normalizedMode, pppoeUser: trimmedPppoeUser, parsedVlan
+        });
 
         if (isBuiltinServer) {
             const task = buildBuiltinAddWanWorkflow({
@@ -1557,41 +2227,91 @@ router.post('/api/add-wan/:deviceId', requireTechSession, async (req, res) => {
                 dhcp,
                 lanPorts,
                 wlanSsids,
-                configureWifi,
-                wifiSsid24,
-                wifiPass24,
-                wifiSsid5,
-                wifiPass5,
+                configureWifi: wifi.configureWifi,
+                wifiSsid24: wifi.wifiSsid24,
+                wifiPass24: wifi.wifiPass24,
+                wifiSsid5: wifi.wifiSsid5,
+                wifiPass5: wifi.wifiPass5,
+                wifiOpen24: wifi.wifiOpen24,
+                wifiOpen5: wifi.wifiOpen5,
                 manufacturer,
                 model,
                 wlanConfig
             });
 
+            if (reusableWan) {
+                // Retry idempoten: tulis ulang parameter ke
+                // instance lama, jangan buat instance baru.
+                const flatTasks = techAudit32.flattenAddWanWorkflow(
+                    task, reusableWan.instance, reusableWan.connectionInstance);
+                if (!reusableWan.hasConnection) {
+                    flatTasks.unshift({ label: 'buat koneksi WAN', critical: true, payload: {
+                        name: 'addObject',
+                        objectName: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${reusableWan.instance}.${normalizedMode === 'pppoe' ? 'WANPPPConnection' : 'WANIPConnection'}.`
+                    } });
+                }
+                const sendResult = await techAudit32.sendAddWanTasksSequential(
+                    (payload) => axios.post(
+                        `${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`,
+                        payload, config),
+                    flatTasks);
+                if (!sendResult.ok) {
+                    return res.json({ success: false, partial: sendResult.partial || wifiPlan.partial,
+                        ...wifiFields,
+                        wanInstance: reusableWan.instance, reusedInstance: true,
+                        sent: sendResult.sent, failed: sendResult.failed,
+                        message: 'Add WAN ' + (sendResult.partial ? 'SEBAGIAN' : 'GAGAL') +
+                            ' terkirim ke instance lama ' + reusableWan.instance +
+                            ' (' + sendResult.failed.map((f) => f.label).join(', ') +
+                            '). Ulangi provisioning yang sama.' + wifiPartialMessage });
+                }
+                return res.json({ success: !wifiPlan.partial,
+                    partial: wifiPlan.partial, ...wifiFields,
+                    wanInstance: reusableWan.instance,
+                    reusedInstance: true, sent: sendResult.sent,
+                    message: 'Add WAN ' + (wifiPlan.partial ? 'SEBAGIAN ' : '') +
+                        'berhasil dikirim ulang ke instance WAN ' +
+                        reusableWan.instance + ' yang sama (tidak membuat instance baru).' +
+                        wifiPartialMessage });
+            }
             await axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, task, config);
-            return res.json({ success: true, message: 'Workflow Add WAN built-in berhasil dikirim. Task akan mengikuti instance asli dari ONU.' });
+            return res.json({ success: !wifiPlan.partial,
+                partial: wifiPlan.partial, ...wifiFields,
+                message: 'Workflow Add WAN built-in ' +
+                    (wifiPlan.partial ? 'SEBAGIAN ' : '') +
+                    'berhasil dikirim. Task akan mengikuti instance asli dari ONU.' +
+                    wifiPartialMessage });
         }
 
-        const wanConnObj = deviceData.InternetGatewayDevice?.WANDevice?.['1']?.WANConnectionDevice || {};
+        const wanConnObj = wanConnObjEarly;
         const existingKeys = Object.keys(wanConnObj).map(Number).filter(n => !isNaN(n));
-        const nextInstance = existingKeys.length > 0 ? Math.max(...existingKeys) + 1 : 2;
-
-        await axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
-            name: 'addObject',
-            objectName: 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.'
-        }, config);
-
+        const nextInstance = reusableWan ? reusableWan.instance
+            : (existingKeys.length > 0 ? Math.max(...existingKeys) + 1 : 2);
         const connectionType = normalizedMode === 'pppoe' ? 'WANPPPConnection' : 'WANIPConnection';
-        await axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
-            name: 'addObject',
-            objectName: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${nextInstance}.${connectionType}.`
-        }, config);
+        const connectionInstance = reusableWan && reusableWan.hasConnection
+            ? reusableWan.connectionInstance : 1;
+        // Task fondasi dikumpulkan dulu, dikirim berurutan dan
+        // ditunggu semua di bawah (audit 32 #4).
+        const addWanTasks = [];
+        if (!reusableWan) {
+            addWanTasks.push({ label: 'buat instance WAN', critical: true, payload: {
+                name: 'addObject',
+                objectName: 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.'
+            } });
+        }
+        if (!reusableWan || !reusableWan.hasConnection) {
+            addWanTasks.push({ label: 'buat koneksi WAN', critical: true, payload: {
+                name: 'addObject',
+                objectName: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${nextInstance}.${connectionType}.`
+            } });
+        }
 
         const mfg = manufacturer.toLowerCase();
         const mdl = model.toLowerCase();
         const isFiberhome = mfg.includes('fiberhome') || mfg.includes('fh') || mdl.includes('an5506') || mdl.includes('hg6');
         const isF670L = mdl.includes('f670');
 
-        const baseConnPath = `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${nextInstance}.${connectionType}.1`;
+        const baseConnPath = `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${nextInstance}.${connectionType}.${connectionInstance}`;
         const coreParamValues = [];
         coreParamValues.push([`${baseConnPath}.Enable`, true, 'xsd:boolean']);
 
@@ -1618,11 +2338,10 @@ router.post('/api/add-wan/:deviceId', requireTechSession, async (req, res) => {
             [`${baseConnPath}.ServiceList`, serviceList, 'xsd:string']
         );
 
-        // Kirim core parameter dahulu
-        await axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
+        addWanTasks.push({ label: 'parameter inti WAN', critical: true, payload: {
             name: 'setParameterValues',
             parameterValues: coreParamValues
-        }, config).catch(() => {});
+        } });
 
         // 3. Port & Interface Binding (Format Full TR-069 Path sesuai petunjuk menambahkan_wan.txt)
         const lanPortsArray = normalizeSelectionArray(lanPorts);
@@ -1687,83 +2406,88 @@ router.post('/api/add-wan/:deviceId', requireTechSession, async (req, res) => {
             );
         }
 
-        // Kirim vendor params secara aman per-parameter agar jika vendor param tertentu tidak didukung, tidak menggugurkan yang lain
+        // Vendor params per-parameter: satu tidak didukung
+        // tidak menggugurkan yang lain, tetapi kegagalannya
+        // dicatat dan dilaporkan parsial (audit 32 #4).
         for (const pv of vendorParamValues) {
-            axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
+            addWanTasks.push({ label: 'parameter vendor ' + String(pv[0]).split('.').pop(), payload: {
                 name: 'setParameterValues',
                 parameterValues: [pv]
-            }, config).catch(() => {});
+            } });
         }
-
-        // DHCP Server LAN
-        axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
+        addWanTasks.push({ label: 'DHCP LAN', payload: {
             name: 'setParameterValues',
             parameterValues: [[`InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DHCPServerEnable`, toBool(dhcp), 'xsd:boolean']]
-        }, config).catch(() => {});
+        } });
 
-        // 5. Wi-Fi Configuration & Security Mode (BeaconType: 11i / None sesuai petunjuk menambahkan_wan.txt)
-        if (toBool(configureWifi)) {
-            const wifiParamValues = [];
-            if (wlanConfig['1'] && wifiSsid24) {
-                wifiParamValues.push([`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID`, wifiSsid24, 'xsd:string']);
-                if (wifiPass24) {
-                    wifiParamValues.push(
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BeaconType`, '11i', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.IEEE11iAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.IEEE11iEncryptionModes`, 'AESEncryption', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.WPAAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey`, wifiPass24, 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase`, wifiPass24, 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase`, wifiPass24, 'xsd:string']
-                    );
-                } else {
-                    wifiParamValues.push(
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BeaconType`, 'None', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BasicEncryptionModes`, 'None', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.BasicAuthenticationMode`, 'None', 'xsd:string']
-                    );
-                }
-            }
-
-            const fiveGIndex = wlanConfig['5'] ? '5' : (wlanConfig['6'] ? '6' : null);
-            if (fiveGIndex && wifiSsid5) {
-                wifiParamValues.push([`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.SSID`, wifiSsid5, 'xsd:string']);
-                if (wifiPass5) {
-                    wifiParamValues.push(
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BeaconType`, '11i', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.IEEE11iAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.IEEE11iEncryptionModes`, 'AESEncryption', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.WPAAuthenticationMode`, 'PSKAuthentication', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.PreSharedKey.1.PreSharedKey`, wifiPass5, 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.PreSharedKey.1.KeyPassphrase`, wifiPass5, 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.KeyPassphrase`, wifiPass5, 'xsd:string']
-                    );
-                } else {
-                    wifiParamValues.push(
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BeaconType`, 'None', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BasicEncryptionModes`, 'None', 'xsd:string'],
-                        [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${fiveGIndex}.BasicAuthenticationMode`, 'None', 'xsd:string']
-                    );
-                }
-            }
-
-            for (const wp of wifiParamValues) {
-                axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
-                    name: 'setParameterValues',
-                    parameterValues: [wp]
-                }, config).catch(() => {});
-            }
+        // 5. Wi-Fi (audit 32 #3): sandi kosong = keamanan lama
+        // utuh; terbuka hanya pilihan eksplisit.
+        const wifiParamValues = wifiPlan.values;
+        for (const wp of wifiParamValues) {
+            addWanTasks.push({ label: 'WiFi ' + String(wp[0]).split('.').slice(-2).join('.'), payload: {
+                name: 'setParameterValues',
+                parameterValues: [wp]
+            } });
         }
-
-        axios.post(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`, {
+        // Audit41 #7: jalur ACS eksternal wajib antre
+        // verifikasi getParameterValues (inti WAN + SSID/
+        // Enable vendor WiFi) sama jalur built-in; refresh
+        // saja bukan bukti parameter terpasang. Task ini
+        // gagal = hasil SEBAGIAN di bawah, bukan sukses.
+        addWanTasks.push({ label: 'verifikasi hasil provisioning', payload: {
+            name: 'getParameterValues',
+            parameterNames: Array.from(new Set([
+                `${baseConnPath}.Enable`,
+                `${baseConnPath}.ConnectionType`,
+                `${baseConnPath}.ExternalIPAddress`,
+                `${baseConnPath}.Uptime`,
+                ...(normalizedMode === 'pppoe'
+                    ? [`${baseConnPath}.Username`, `${baseConnPath}.NATEnabled`] : []),
+                ...(wifiPlan.verifyNames || [])
+            ]))
+        } });
+        addWanTasks.push({ label: 'refresh perangkat', payload: {
             name: 'refreshObject',
             objectName: ''
-        }, config).catch(() => {});
-        
-        res.json({ success: true, message: 'Semua antrean tugas Add WAN (dan Wi-Fi) berhasil dikirimkan ke GenieACS.' });
+        } });
+
+        // Audit 32 #4: TUNGGU semua task; gagal tidak ditelan.
+        const sendResult = await techAudit32.sendAddWanTasksSequential(
+            (payload) => axios.post(
+                `${baseUrl}/devices/${encodeURIComponent(deviceId)}/tasks`,
+                payload, config),
+            addWanTasks);
+        if (!sendResult.ok) {
+            return res.json({
+                success: false,
+                partial: sendResult.partial || wifiPlan.partial,
+                ...wifiFields,
+                wanInstance: nextInstance,
+                reusedInstance: Boolean(reusableWan),
+                sent: sendResult.sent,
+                failed: sendResult.failed,
+                message: 'Add WAN ' + (sendResult.partial ? 'SEBAGIAN' : 'GAGAL') +
+                    ' terkirim (' + sendResult.sent.length + ' berhasil, ' +
+                    sendResult.failed.length + ' gagal: ' +
+                    sendResult.failed.map((f) => f.label).join(', ') +
+                    '). WAN belum tentu jadi; ulangi provisioning yang sama, instance WAN ' +
+                    nextInstance + ' yang sama akan dipakai lagi.' +
+                    wifiPartialMessage
+            });
+        }
+        res.json({ success: !wifiPlan.partial,
+            partial: wifiPlan.partial, ...wifiFields,
+            wanInstance: nextInstance,
+            reusedInstance: Boolean(reusableWan),
+            sent: sendResult.sent,
+            message: (wifiPlan.partial
+                ? 'Antrean tugas Add WAN SEBAGIAN terkirim ke GenieACS.'
+                : 'Semua antrean tugas Add WAN (dan Wi-Fi) + verifikasi getParameterValues berhasil dikirimkan ke GenieACS; hasil akhir menunggu modem menjalankan antrean itu.') +
+                wifiPartialMessage });
     } catch (err) {
         res.json({ success: false, message: err.message });
     }
 });
 
+router._buildBuiltinAddWanWorkflow = buildBuiltinAddWanWorkflow;
 module.exports = router;

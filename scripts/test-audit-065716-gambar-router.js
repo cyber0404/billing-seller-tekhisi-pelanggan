@@ -126,7 +126,7 @@ ok(admin.includes('image_exists: slide.image_path ? uploadExists(slide.image_pat
   'promo admin ditandai image_exists');
 ok(customer.includes('uploadExists(slide.image_path)'), 'API promo pelanggan menyaring file hilang');
 const promoView = read('views/admin/promo_slides.ejs');
-ok(promoView.includes('File hilang — upload ulang'), 'badge file hilang promo');
+ok(promoView.includes('Berkas hilang — unggah ulang'), 'badge file hilang promo');
 ok((promoView.match(/accept="image\/jpeg,image\/png,image\/gif,image\/webp"/g) || []).length === 2,
   'accept promo sama server (jpeg/png/gif/webp) di tambah+edit');
 ok(!promoView.includes('accept="image/*"'), 'accept promo tidak image/* lagi');

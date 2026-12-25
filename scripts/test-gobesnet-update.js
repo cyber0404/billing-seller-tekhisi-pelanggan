@@ -392,6 +392,10 @@ async function main() {
     },
     URLSearchParams, setInterval, clearInterval, setTimeout, location: { reload() {} }, console
   };
+  ok('halaman Update memuat gobes-error-text eksplisit',
+    updateView.includes('/js/gobes-error-text.js'));
+  sandbox.window = sandbox;
+  vm.runInNewContext(readPkg('public/js/gobes-error-text.js'), sandbox);
   vm.runInNewContext(pageScript, sandbox);
   ok('tombol Update nonaktif sebelum cek menemukan update', els.gobesnetRunBtn.disabled === true || els.gobesnetConfirm.style.display === 'none');
   await new Promise((resolve) => setTimeout(resolve, 350));
@@ -1124,12 +1128,15 @@ async function main() {
       .forEach((id) => { pageEls[id] = fakeEl(id); });
     pageEls.gobesnetConfirm.style.display = 'none';
     const calls = [];
-    vm.runInNewContext(pageScript, {
+    const pageSandbox = {
       document: { getElementById: (id) => pageEls[id] },
       fetch: async (url, opts) => { calls.push({ url, opts }); return fetchImpl(url, opts); },
       URLSearchParams, setInterval, clearInterval, setTimeout,
       location: { reload() {} }, console
-    });
+    };
+    pageSandbox.window = pageSandbox;
+    vm.runInNewContext(readPkg('public/js/gobes-error-text.js'), pageSandbox);
+    vm.runInNewContext(pageScript, pageSandbox);
     return { els: pageEls, calls };
   }
   const htmlRes = (status, url, body) => ({ ok: status < 300, status, url, text: async () => body });
