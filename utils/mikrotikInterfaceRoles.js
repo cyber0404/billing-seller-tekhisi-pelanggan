@@ -478,8 +478,28 @@ function applyRoles(interfaces, settings, routerId, evidence) {
  * jadi Imam cukup memilih Jalur Internet sekali di Pengaturan bila
  * perkiraannya salah.
  */
+/** Port fisik LAN1 (ether1/sfp1, boleh bersufiks nama mis. ether1-HIMNET). */
+function isLan1Interface(iface) {
+  if (!iface || isDynamic(iface) || truthy(iface.disabled)) return false;
+  return /^ether1(?:$|[^0-9])/i.test(String(iface.name || '')) ||
+    /^sfp(?:-?sfp)?1(?:$|[^0-9])/i.test(String(iface.name || ''));
+}
+
 function chooseUplinkWithSource(interfaces, settings, routerId, detectedWanName) {
   const list = Array.isArray(interfaces) ? interfaces : [];
+  // Keputusan Imam 2026-12-25: internet masuk LAN1 di masing-masing
+  // MikroTik (PPPoE dan Voucher). Bila port LAN1 ada, HANYA itu yang
+  // dibaca sebagai WAN — pilihan manual/rute/nama yang menunjuk
+  // interface lain (VLAN/bridge/ether distribusi ke OLT/pelanggan)
+  // tidak boleh menggelembungkan speedometer dengan traffic lokal
+  // yang sama berulang. LAN1 link-down tetap LAN1 (rate 0 jujur),
+  // bukan pindah diam-diam ke port lain.
+  const lan1 = list.find(isLan1Interface);
+  if (lan1) {
+    const manualLan1 = roleFor(settings, routerId, lan1.name) === 'uplink';
+    return { name: lan1.name,
+      source: manualLan1 ? 'manual' : detectedWanName === lan1.name ? 'route' : 'port' };
+  }
   const manual = list.find(iface => !isDynamic(iface) &&
     roleFor(settings, routerId, iface.name) === 'uplink');
   // Penandaan lama pada interface yang kini Nonaktif tidak boleh
@@ -597,6 +617,7 @@ module.exports = {
   isLogicalInterface,
   chooseUplink,
   chooseUplinkWithSource,
+  isLan1Interface,
   hasKeywordToken,
   isSpecialInterfaceText,
   SPECIAL_INTERFACE_KEYWORDS,

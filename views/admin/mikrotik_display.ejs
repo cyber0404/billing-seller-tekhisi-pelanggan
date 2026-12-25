@@ -7509,13 +7509,15 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
               (Number(peakToday.rxMbps) || 0) + (Number(peakToday.txMbps) || 0)) : 0;
         const peakStat = document.getElementById('combined-peak').closest('.combined-stat');
         if (peakStat) peakStat.classList.toggle('is-empty', !(peakToday && peakTotalMbps > 0));
+        // Puncak ditampilkan terpisah unduh/unggah, bukan total RX+TX
+        // yang terbaca seolah download 900 Mbps padahal gabungan arah.
         document.getElementById('combined-peak').textContent = peakToday && peakTotalMbps > 0
-          ? `${fmtIdTrim(peakTotalMbps)} Mbps`
+          ? `↓ ${fmtIdTrim(peakToday.rxMbps)} / ↑ ${fmtIdTrim(peakToday.txMbps)} Mbps`
           : 'Belum tercatat';
         const peakAtText = peakToday && peakToday.at
           ? new Date(peakToday.at).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : '';
         const peakDetailText = peakToday
-          ? `total RX+TX${peakAtText ? ' pukul ' + peakAtText : ''} (jam ${peakToday.hourLabel || peakToday.label || ''}) • RX ${fmtIdTrim(peakToday.rxMbps)} / TX ${fmtIdTrim(peakToday.txMbps)} Mbps`
+          ? `unduh/unggah terpisah${peakAtText ? ' pukul ' + peakAtText : ''} (jam ${peakToday.hourLabel || peakToday.label || ''})`
           : combinedKnown
             ? 'Jam puncak belum tercatat hari ini'
             : 'Puncak belum dicatat karena gabungan belum lengkap/terbaca';
@@ -8283,7 +8285,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
           tickerItems.push(`<span style="color:var(--emerald)"><i class="bi bi-hdd-network"></i> ${escapeHtml(pppoeRouterName)} ${hardwareByRole.pppoe.connected ? 'TERHUBUNG' : 'TERPUTUS'} • ${escapeHtml(voucherRouterName)} ${hardwareByRole.voucher.connected ? 'TERHUBUNG' : 'TERPUTUS'}</span>`);
           tickerItems.push('__LIVE_TRAFFIC__');
           if (peakToday && peakTotalMbps > 0) {
-            tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-clock-history"></i> PUNCAK HARI INI ${escapeHtml(peakToday.hourLabel || '')}: ${escapeHtml(fmtIdTrim(peakTotalMbps))} Mbps</span>`);
+            tickerItems.push(`<span style="color:var(--amber)"><i class="bi bi-clock-history"></i> PUNCAK HARI INI ${escapeHtml(peakToday.hourLabel || '')}: ↓ ${escapeHtml(fmtIdTrim(peakToday.rxMbps))} / ↑ ${escapeHtml(fmtIdTrim(peakToday.txMbps))} Mbps</span>`);
           }
           if (trafficStats.available) {
             tickerItems.push(`<span style="color:var(--blue)"><i class="bi bi-calendar3"></i> TOTAL BULAN INI: ${escapeHtml(formatDataBytes(monthStats.totalBytes || 0))}${trafficStats.monthComplete ? '' : ' (sejak pencatatan aktif)'}</span>`);

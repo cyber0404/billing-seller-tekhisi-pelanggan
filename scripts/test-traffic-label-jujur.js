@@ -69,10 +69,10 @@ eq(roles.chooseUplink(ifaces, settings, 2, 'ether1'), 'ether1',
 settings = { mikrotik_interface_roles: { '2': { ether1: 'used' } } };
 eq(roles.chooseUplink(ifaces, settings, 2, 'ether1'), 'ether1',
   'bukti rute menang atas tanda layanan lama');
-// Pilihan manual Jalur Internet lain tetap menang; tanpa bukti tetap null.
+// Internet masuk LAN1 (keputusan Imam): manual VLAN tidak mengalahkan ether1.
 settings = { mikrotik_interface_roles: { '2': { vlan200: 'uplink', ether1: 'unused' } } };
-eq(roles.chooseUplink(ifaces, settings, 2, 'ether1'), 'vlan200',
-  'pilihan manual Jalur Internet tetap menang');
+eq(roles.chooseUplink(ifaces, settings, 2, 'ether1'), 'ether1',
+  'LAN1 tetap dibaca, manual VLAN tidak menggelembungkan speedometer');
 eq(roles.chooseUplink(ifaces, {}, 2, null), 'ether1',
   'tanpa bukti/pilihan fallback ether1 pola upstream berlabel port');
 eq(roles.chooseUplinkWithSource(ifaces, {}, 2, null).source, 'port',

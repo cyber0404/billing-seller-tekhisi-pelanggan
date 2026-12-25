@@ -85,7 +85,7 @@ settings.mikrotik_interface_roles = roles.setRole(settings, 2, 'ether1', 'uplink
 eq(settings.mikrotik_interface_roles['2'].vlan200, 'used', 'uplink lama turun jadi Dipakai');
 eq(settings.mikrotik_interface_roles['2'].ether1, 'uplink', 'uplink baru tersimpan');
 settings.mikrotik_interface_roles = roles.setRole(settings, 2, 'vlan200', 'uplink');
-eq(roles.chooseUplink(ifaces, settings, 2, 'ether1'), 'vlan200', 'pilihan manual mengalahkan deteksi');
+eq(roles.chooseUplink(ifaces, settings, 2, 'ether1'), 'ether1', 'internet masuk LAN1: manual VLAN tidak mengalahkan ether1');
 
 // Tidak Dipakai: tidak alarm; bila aktif+traffic muncul prompt Ya Monitor.
 settings.mikrotik_interface_roles = roles.setRole(settings, 1, 'ether2', 'unused');

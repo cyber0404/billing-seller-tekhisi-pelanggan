@@ -1899,13 +1899,13 @@ const MAX_PLAUSIBLE_IFACE_BPS = 2500 * 1000 * 1000;
 
 /**
  * Inti rate traffic satu-satunya, pola upstream AliJaya: delta counter
- * rx-byte/tx-byte dibagi jeda detik nyata, jendela sah 0,3-20 detik.
+ * rx-byte/tx-byte dibagi jeda detik nyata, jendela sah 0,9-20 detik.
  * Dipakai bersama formatInterfaces (bundle) dan sampler live 1 detik
  * agar dua jalur tidak pernah beda rumus/ambang (dulu bundle 0,4-120
  * detik dan live 0,4-120 detik dengan cap masing-masing).
  * - Sampel pertama / counter reset / jeda >20 detik: rateKnown=false,
  *   sampel ini jadi baseline; sampel berikut (1-2,5 detik) langsung sah.
- * - Jeda <0,3 detik (poll bersamaan): baseline TIDAK digeser, rate
+ * - Jeda <0,9 detik (poll bersamaan/saling menyisip): baseline TIDAK digeser, rate
  *   terakhir yang sah ditampilkan lagi (keepPrev).
  * - Artefak >2,5 Gbps: ditolak, baseline tetap maju agar sampel
  *   berikut normal, bukan Gbps palsu berulang.
@@ -1922,7 +1922,12 @@ function counterRate(prev, rxBytes, txBytes, at) {
   const countersOk = rxBytes >= prev.bytesIn && txBytes >= prev.bytesOut;
   if (!countersOk) return out; // reset: re-baseline oleh pemanggil
   const deltaSec = intervalMs / 1000;
-  if (deltaSec < 0.3) {
+  // Jeda <0,9 detik tidak dipakai menghitung rate: sampler live 1 detik
+  // dan bundle poll 2,5 detik saling menyisip, jeda 0,3-0,7 detik
+  // membuat selisih waktu proses router (CPU sibuk) menggelembungkan
+  // delta byte jadi 700-900 Mbps padahal MikroTik sendiri <500 Mbps.
+  // Baseline tidak digeser; rate sah terakhir tampil sampai jeda cukup.
+  if (deltaSec < 0.9) {
     out.keepPrev = true;
     out.rxBps = prev.rxSpeedBps || 0;
     out.txBps = prev.txSpeedBps || 0;
@@ -1945,7 +1950,7 @@ function counterRate(prev, rxBytes, txBytes, at) {
  * discovery) wajib lewat sini; tidak ada baseline kedua.
  * - Observasi lama/sama waktu (bundle selesai diproses belakangan):
  *   baseline tidak mundur, rate terakhir yang sah dikembalikan.
- * - Jeda <0,3 detik: baseline tidak digeser, rate terakhir tampil.
+ * - Jeda <0,9 detik: baseline tidak digeser, rate terakhir tampil.
  * - Sampel pertama/reset/basi/artefak: rateKnown=false TETAPI nilai
  *   tampil adalah rate sah terakhir (bukan 0), supaya speedometer
  *   tidak jatuh 0 bergantian; flag false menjaga Peak/kapasitas
@@ -3706,6 +3711,41 @@ async function sampleLiveWanCounter(role, entry, dualRole) {
     const txBytes = toCount(firstDefined(row, ['tx-byte', 'txByte']));
     // Rantai delta yang sama dengan bundle (observeWanCounter).
     const rate = observeWanCounter(entry.id, identity.name, rxBytes, txBytes, at);
+    // Rate tampil utama dari monitor-traffic MikroTik sendiri (angka
+    // yang sama dengan yang Imam lihat langsung di WinBox LAN1):
+    // router menghitung bps-nya sendiri, jadi selisih waktu proses
+    // API tidak bisa menggelembungkan delta byte jadi 700-900 Mbps.
+    // rx = download masuk LAN1, tx = upload keluar LAN1, terpisah.
+    // Gagal/timeout -> rate delta counter di atas tetap dipakai.
+    try {
+      const mtRows = await Promise.race([
+        conn.api.send(['/interface/monitor-traffic',
+          `=interface=${identity.name}`, '=once=']),
+        new Promise((_, reject) => {
+          const t = setTimeout(() => reject(new Error('Timeout monitor-traffic')), 2000);
+          if (t.unref) t.unref();
+        })
+      ]);
+      const mt = (Array.isArray(mtRows) ? mtRows : [])[0] || null;
+      const mtRx = Number(firstDefined(mt || {}, ['rx-bits-per-second', 'rxBitsPerSecond']));
+      const mtTx = Number(firstDefined(mt || {}, ['tx-bits-per-second', 'txBitsPerSecond']));
+      if (mt && Number.isFinite(mtRx) && Number.isFinite(mtTx) &&
+          mtRx >= 0 && mtTx >= 0 &&
+          mtRx <= MAX_PLAUSIBLE_IFACE_BPS && mtTx <= MAX_PLAUSIBLE_IFACE_BPS) {
+        rate.rxBps = Math.round(mtRx);
+        rate.txBps = Math.round(mtTx);
+        rate.rateKnown = true;
+        rate.rateSource = 'monitor-traffic';
+        // Rate sah terakhir di rantai counter ikut rate router, agar
+        // bundle/keepPrev menampilkan angka yang sama, bukan delta lama.
+        const state = wanCounterState.get(`${entry.id}|${identity.name}`);
+        if (state) {
+          state.rxSpeedBps = rate.rxBps;
+          state.txSpeedBps = rate.txBps;
+          state.rateKnown = true;
+        }
+      }
+    } catch (_) { /* delta counter tetap jadi cadangan jujur */ }
     return {
       role, routerId: entry.id, routerName: entry.name || null, dualRole,
       sampledAt: rate.sampledAt, intervalMs: rate.intervalMs,
