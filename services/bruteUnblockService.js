@@ -99,44 +99,65 @@ function maskBlockTarget(t) {
   return bits.join(' + ') || 'sasaran •••';
 }
 /** Parse sasaran dari teks peringatan. Label IP/MAC didahulukan;
- * banyak sasaran berbeda = ambigu, format rusak ditandai. */
+ * banyak sasaran berbeda = ambigu, format rusak ditandai.
+ * Format peringatan asli watchdog (25 Des 2026, balas BUKA
+ * Imam tidak membuka): label markdown "*Alamat IP Penyerang:*"
+ * + nilai backtick, dan baris status "MAC xx dimasukkan ke
+ * Hotspot IP-Binding" / "IP xx dimasukkan ke Firewall" tanpa
+ * titik dua. Parser lama membaca nilai "*" dan "C1:..." sesudah
+ * "MAC 74:" sehingga IP/MAC kosong + malformed, peta messageId
+ * tidak tercatat dan blokir tidak terbuka. */
 function parseBruteAlertTargets(text) {
   const t = String(text || '');
   const isAlert = /brute|peringatan keamanan|login gagal|diblokir/i.test(t);
   const ips = new Set(); const macs = new Set();
   let ipMalformed = false; let macMalformed = false;
-  // Audit46 #3: label MAC Address/MAC=/IP Address sama
-  // label Alamat MAC/IP (sasaran tidak ambigu oleh host).
-  // Semua label dikumpulkan: dua IP/MAC berlabel berbeda =
-  // ambigu, tidak boleh diam-diam mengambil yang pertama.
-  // Label host/router/gateway bukan sasaran penyerang.
-  const ipLabels = [...t.matchAll(/\b(?:alamat\s+)?ip(?:\s+address)?([^:=\n]*)[:=]\s*`?([^\s`\n]+)?/gi)]
-    .filter((m) => !/host|router|gateway|server/i.test(m[1] || ''));
-  const macLabels = [...t.matchAll(/\b(?:alamat\s+)?mac(?:\s+address)?([^:=\n]*)[:=]\s*`?([^\s`\n]+)?/gi)]
-    .filter((m) => !/host|router|gateway|server/i.test(m[1] || ''));
-  const ipLabel = ipLabels.length > 0;
-  const macLabel = macLabels.length > 0;
+  // Label sah: [Alamat] IP [Address|Penyerang] [:|=] nilai,
+  // markdown * di sekitar titik dua/nilai dilewati. "IP-Binding"
+  // dan "IP Address-List" BUKAN label sasaran (tanda hubung).
+  const ipLabels = [
+    ...t.matchAll(/\b(?:alamat\s+)?ip(?:\s+(?:address|penyerang))?\s*\*?\s*[:=]\s*\*?\s*`?([^\s`\n]+)?/gi),
+    ...t.matchAll(/\bip\s+([^\s]+)\s+dimasukkan\b/gi),
+  ];
+  const macLabels = [
+    ...t.matchAll(/\b(?:alamat\s+)?mac(?:\s+address)?\s*\*?\s*[:=]\s*\*?\s*`?([^\s`\n]+)?/gi),
+    ...t.matchAll(/\bmac\s+([^\s]+)\s+dimasukkan\b/gi),
+  ];
   for (const m of ipLabels) {
-    const v = String(m[2] || '').replace(/[`*_]/g, '');
-    if (validIpv4(v)) ips.add(v); else if (v && !/tidak|^-$/.test(v.toLowerCase())) ipMalformed = true;
+    const v = String(m[1] || '').replace(/[`*_,;)]+$/g, '').replace(/^[`*_]+/g, '');
+    if (validIpv4(v)) ips.add(v);
+    else if (v && !/tidak|^-$|^\(/.test(v.toLowerCase())) ipMalformed = true;
   }
   for (const m of macLabels) {
-    const v = String(m[2] || '').replace(/[`*_]/g, '');
+    const v = String(m[1] || '').replace(/[`*_,;)]+$/g, '').replace(/^[`*_]+/g, '');
     if (validMac(v)) macs.add(normMac(v));
-    else if (v && !/tidak|^-$|\(/.test(v.toLowerCase())) macMalformed = true;
+    else if (v && !/tidak|^-$|^\(/.test(v.toLowerCase())) macMalformed = true;
   }
-  if (!ipLabel) {
-    for (const m of t.matchAll(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g))
-      if (validIpv4(m[0])) ips.add(m[0]);
+  // Cadangan pindai utuh hanya bila label tidak menghasilkan
+  // sasaran sah; satu-satunya IP/MAC di teks dipakai, banyak
+  // berbeda tetap ambigu dan tidak ditebak. IP host router di
+  // baris "Router ... (host)" tidak ikut cadangan.
+  if (!ips.size) {
+    const scan = new Set();
+    for (const line of t.split('\n')) {
+      if (/router|host|gateway|server/i.test(line) &&
+          !/penyerang|dimasukkan/i.test(line)) continue;
+      for (const m of line.matchAll(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g))
+        if (validIpv4(m[0])) scan.add(m[0]);
+    }
+    if (scan.size === 1) { ips.add([...scan][0]); ipMalformed = false; }
+    else if (scan.size > 1) for (const x of scan) ips.add(x);
   }
-  if (!macLabel) {
-    for (const m of t.matchAll(/(?<![0-9a-fA-F])(?:[0-9a-fA-F]{2}[:\-_.\/]){5}[0-9a-fA-F]{2}(?![0-9a-fA-F])|(?<![0-9a-fA-F])(?:[0-9a-fA-F]{4}[._\-]){2}[0-9a-fA-F]{4}(?![0-9a-fA-F])/g)) // Audit46 #3 slash/Cisco-strip
-      macs.add(normMac(m[0])); // Audit44 #12
+  if (!macs.size) {
+    const scan = new Set();
+    for (const m of t.matchAll(/(?<![0-9a-fA-F])(?:[0-9a-fA-F]{2}[:\-_.\/]){5}[0-9a-fA-F]{2}(?![0-9a-fA-F])|(?<![0-9a-fA-F])(?:[0-9a-fA-F]{4}[._\-]){2}[0-9a-fA-F]{4}(?![0-9a-fA-F])/g))
+      scan.add(normMac(m[0]));
+    if (scan.size === 1) { macs.add([...scan][0]); macMalformed = false; }
+    else if (scan.size > 1) for (const x of scan) macs.add(x);
   }
-  // IP router di teks "(host)" jangan ikut ambigu bila label IP ada:
-  // jalur label di atas sudah membatasi ke IP penyerang.
   return { isAlert, ips: [...ips], macs: [...macs],
-    ipMalformed, macMalformed,
+    ipMalformed: ipMalformed && !ips.size,
+    macMalformed: macMalformed && !macs.size,
     ambiguous: ips.size > 1 || macs.size > 1 };
 }
 /** Ekstrak quote Baileys (contextInfo/stanzaId/quotedMessage). */
@@ -151,9 +172,28 @@ function extractQuotedAlert(input) {
     if (!inner) break;
     msg = inner;
   }
-  const ctx = msg?.extendedTextMessage?.contextInfo ||
+  let ctx = msg?.extendedTextMessage?.contextInfo ||
     msg?.imageMessage?.contextInfo || msg?.contextInfo ||
     input.contextInfo || {};
+  // Balasan WA asli bisa menaruh contextInfo di jenis pesan
+  // lain (video/dokumen/stiker/reaksi) atau terbungkus lagi;
+  // cari mendalam terbatas agar quote tidak hilang diam-diam.
+  if (!ctx.quotedMessage && !ctx.stanzaId) {
+    const seen = new Set();
+    const findCtx = (o, depth) => {
+      if (!o || typeof o !== 'object' || depth > 4 || seen.has(o)) return null;
+      seen.add(o);
+      if (o.contextInfo && (o.contextInfo.quotedMessage || o.contextInfo.stanzaId))
+        return o.contextInfo;
+      for (const [k, v] of Object.entries(o)) {
+        if (k === 'quotedMessage') continue;
+        const hit = findCtx(v, depth + 1);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    ctx = findCtx(msg, 0) || findCtx(input, 0) || ctx;
+  }
   const q = ctx.quotedMessage || input.quotedMessage || {};
   let qq = q;
   for (let i = 0; i < 5 && qq && typeof qq === 'object'; i++) {
@@ -384,9 +424,21 @@ async function handleBukaBlokir(dbIn, opts = {}) {
     finishBruteUnblock(db, claimKey, 'release');
     return { handled: true, reply, ...extra };
   };
+  // MikroTik menggantung tidak boleh membuat BUKA tanpa
+  // konfirmasi sama sekali (Imam 25 Des 19.34/19.35): batas
+  // waktu jelas, sesudah itu balas jujur + klaim dilepas.
+  const withTimeout = (fn, label) => {
+    const ms = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 25000;
+    let timer = null;
+    return Promise.race([Promise.resolve().then(fn),
+      new Promise((_, reject) => { timer = setTimeout(
+        () => reject(new Error(label + ' melewati batas ' +
+          Math.round(ms / 1000) + ' detik')), ms); })])
+      .finally(() => clearTimeout(timer));
+  };
   const listActive = async () => {
     if (typeof opts.listBlocks !== 'function') return null;
-    const raw = await opts.listBlocks();
+    const raw = await withTimeout(() => opts.listBlocks(), 'daftar blokir');
     // Wiring nyata boleh mengembalikan {items, partial,
     // failedRouters}: daftar sebagian tidak boleh mengaku
     // lengkap/kosong (Audit36 #1).
@@ -448,9 +500,9 @@ async function handleBukaBlokir(dbIn, opts = {}) {
     const results = [];
     for (const part of parts) {
       try {
-        const r = await opts.unblock(part.kind === 'ip'
+        const r = await withTimeout(() => opts.unblock(part.kind === 'ip'
           ? { ip: part.value, routerId: target.routerId }
-          : { mac: part.value, routerId: target.routerId });
+          : { mac: part.value, routerId: target.routerId }), 'buka blokir');
         results.push({ ...part, ok: Boolean(r && r.success === true),
           found: r ? r.found : undefined,
           message: r && r.message ? String(r.message) : '' });

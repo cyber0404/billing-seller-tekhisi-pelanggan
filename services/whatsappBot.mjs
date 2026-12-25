@@ -3080,7 +3080,8 @@ export async function processIncomingCommand({
   sock = null,
   lidStore = null,
   isFromWebhook = false,
-  quoted = null
+  quoted = null,
+  fromMeOwner = false
 }) {
   if (!text || typeof text !== 'string') return false;
   const trimmed = text.trim();
@@ -3103,7 +3104,7 @@ export async function processIncomingCommand({
   const adminSet = loadWhatsappAdminSet(currentLidStore);
   const techSet = loadWhatsappTechSet(currentLidStore);
   // Security Guard: Webhooks can be spoofed by HTTP POST, so webhook requests MUST NEVER be granted admin privileges!
-  const isAdmin = !isFromWebhook && ((phone && adminSet.has(phone)) || isWhatsappAdminKey(msgKey, adminSet, currentSockInstance, currentLidStore));
+  const isAdmin = !isFromWebhook && (fromMeOwner === true || (phone && adminSet.has(phone)) || isWhatsappAdminKey(msgKey, adminSet, currentSockInstance, currentLidStore));
   const isTech = !isAdmin && !isFromWebhook &&
     ((phone && techSet.has(phone)) || isWhatsappAdminKey(msgKey, techSet, currentSockInstance, currentLidStore));
   const senderRole = waRole(phone, isAdmin, isTech);
@@ -4606,9 +4607,21 @@ export async function startWhatsAppBot() {
           const selfLid = sock.user && sock.user.lid ? sock.user.lid.split('@')[0] : null;
           const remoteUser = m.key.remoteJid ? m.key.remoteJid.split('@')[0] : null;
           const isSelf = m.key.fromMe && (remoteUser === selfPn || (selfLid && remoteUser === selfLid));
-          if (m.key.fromMe && !isSelf) continue;
           const text = getMessageText(m);
           if (!text) continue;
+          // Imam membalas BUKA dari perangkat akun bot sendiri
+          // ke chat admin: pesan fromMe bukan self-chat dulu
+          // dibuang diam-diam, bot tidak merespons dan blokir
+          // tidak terbuka (25 Des 19.34/19.35). Perintah BUKA
+          // persis dari perangkat sendiri = pemilik akun,
+          // diteruskan; pesan fromMe lain tetap dibuang agar
+          // bot tidak menanggapi kirimannya sendiri.
+          let fromMeBuka = false;
+          if (m.key.fromMe && !isSelf) {
+            try { fromMeBuka = Boolean(require('./bruteUnblockService').parseBukaCommand(text)); }
+            catch (_) {}
+            if (!fromMeBuka) continue;
+          }
 
           const remote = m.key.remoteJid;
           if (!remote || remote.endsWith('@g.us')) continue;
@@ -4665,7 +4678,8 @@ export async function startWhatsAppBot() {
             key: m.key,
             sock: sock,
             lidStore: lidStore,
-            quoted: m.message
+            quoted: m.message,
+            fromMeOwner: fromMeBuka
           });
         } catch (e) {
           logger.error('WhatsApp message handler:', e.message || e);
