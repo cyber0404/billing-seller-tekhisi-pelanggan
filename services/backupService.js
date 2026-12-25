@@ -23,6 +23,7 @@ const {
   isValidCronSchedule, describeCronSchedule, nextCronRun,
   telegramBackupState: telegramBackupStateFromSettings, backupHealthStatus
 } = require('../utils/backupSchedule');
+const diskCleanup = require('./diskCleanupService');
 
 // Daftar sensitif sama config/settingsEncryption, disalin agar
 // modul ini tetap bisa dimuat fixture tanpa logger/winston.
@@ -999,10 +1000,30 @@ function rotateLocalBackups(options = {}) {
       } catch (_) {}
     }
   } catch (_) {}
+  // Sampah instalasi lain ikut dipangkas berkala di sini agar tidak
+  // menunggu restart/update: pre-upgrade simpan 1, rollback simpan 2,
+  // branding simpan 2 per prefix, tmp yatim > 1 jam (bila tidak ada
+  // kunci update), cap log. Chunk/APK tidak dipangkas di jalur ini
+  // (hanya sesudah update terbukti sehat). Pasangan backup utama
+  // 3 terbaru di atas tidak disentuh sapuan ini.
+  let diskSwept = { deleted: [], truncated: [], errors: [] };
+  try {
+    diskSwept = diskCleanup.sweepDisk(projectRoot, {
+      pruneApkArtifacts: false,
+      protect: [...protect]
+    });
+    if (diskSwept.deleted.length) {
+      logger.info(`[Backup] Sapuan sampah instalasi menghapus ${diskSwept.deleted.length} entri lama`);
+    }
+  } catch (e) {
+    logger.warn(`[Backup] Sapuan sampah instalasi gagal: ${e.message}`);
+  }
   const kept = restorable.filter(b => keep.has(b.fileName));
   return {
     success: true, deletedCount: deletedFiles.length, deletedFiles,
     staleArchives, keepPairs, maxMB: maxBytes / (1024 * 1024),
+    diskCleanupDeleted: diskSwept.deleted,
+    diskCleanupTruncated: diskSwept.truncated,
     keptCount: kept.length,
     totalSizeMB: Number((kept.reduce((sum, b) => sum + (b.size || 0), 0) / 1048576).toFixed(2))
   };

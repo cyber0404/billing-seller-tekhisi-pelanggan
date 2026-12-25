@@ -41,6 +41,10 @@ elif [ -f "$DB_FILE" ]; then
     cp "$DB_FILE" "$BACKUP_FILE"
   fi
   echo "✅ Backup database selesai! (Ukuran: $(du -h "$BACKUP_FILE" | cut -f1))"
+  # Rotasi: snapshot pre-upgrade simpan 1 terbaru (yang baru ini).
+  ls -t "$BACKUP_DIR"/billing_pre_upgrade_*.db 2>/dev/null | tail -n +2 | while IFS= read -r _old_backup; do
+    rm -f -- "$_old_backup" "${_old_backup}-wal" "${_old_backup}-shm"
+  done
 else
   echo "ℹ️ Database $DB_FILE tidak ditemukan, lewati backup."
 fi

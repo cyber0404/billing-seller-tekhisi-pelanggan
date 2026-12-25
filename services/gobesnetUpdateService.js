@@ -5,7 +5,11 @@
  * Alur: cek manifest di GitHub Imam -> kunci anti-dobel -> backup file kode
  * yang berubah -> download ke staging -> verifikasi sha256 + syntax ->
  * pasang atomik -> helper terpisah restart PM2 -> health check versi ->
- * rollback otomatis bila gagal -> backup lama dipangkas (simpan 5).
+ * rollback otomatis bila gagal -> backup lama dipangkas (simpan 2).
+ * Sampah instalasi lain (chunk APK lama, APK rakitan lama, backup
+ * pre-upgrade, folder branding, tmp yatim, log) dipangkas
+ * diskCleanupService; chunk/APK hanya sesudah update terbukti sehat
+ * (helper/startup), bukan di jalur gagal/rollback.
  *
  * Yang TIDAK pernah disentuh: settings.json, .env, database/, data/,
  * sesi WhatsApp (auth_info_baileys), public/uploads, public/downloads (APK),
@@ -24,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
+const diskCleanup = require('./diskCleanupService');
 
 const DEFAULT_RAW_BASE = 'https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main';
 const MANIFEST_NAME = 'gobesnet-update.json';
@@ -94,171 +99,6 @@ const PERMANENT_FILES = [
   'docs/DEPLOY-STB.md',
   'docs/MATRIKS-NOTIFIKASI-WEB-APK-NOC-TELEGRAM-WA.md',
   'docs/PORTAL-ISOLIR-MIKROTIK.md',
-  'docs/apk/gobesnet-billing-v153.b64.01.txt',
-  'docs/apk/gobesnet-billing-v153.b64.02.txt',
-  'docs/apk/gobesnet-billing-v153.b64.03.txt',
-  'docs/apk/gobesnet-billing-v153.b64.04.txt',
-  'docs/apk/gobesnet-billing-v153.b64.05.txt',
-  'docs/apk/gobesnet-billing-v153.b64.06.txt',
-  'docs/apk/gobesnet-billing-v153.b64.07.txt',
-  'docs/apk/gobesnet-billing-v153.b64.08.txt',
-  'docs/apk/gobesnet-billing-v153.b64.09.txt',
-  'docs/apk/gobesnet-billing-v153.b64.10.txt',
-  'docs/apk/gobesnet-billing-v153.json',
-  'docs/apk/gobesnet-billing-v154.b64.01.txt',
-  'docs/apk/gobesnet-billing-v154.b64.02.txt',
-  'docs/apk/gobesnet-billing-v154.b64.03.txt',
-  'docs/apk/gobesnet-billing-v154.b64.04.txt',
-  'docs/apk/gobesnet-billing-v154.b64.05.txt',
-  'docs/apk/gobesnet-billing-v154.b64.06.txt',
-  'docs/apk/gobesnet-billing-v154.b64.07.txt',
-  'docs/apk/gobesnet-billing-v154.b64.08.txt',
-  'docs/apk/gobesnet-billing-v154.b64.09.txt',
-  'docs/apk/gobesnet-billing-v154.b64.10.txt',
-  'docs/apk/gobesnet-billing-v154.json',
-  'docs/apk/gobesnet-billing-v155.b64.01.txt',
-  'docs/apk/gobesnet-billing-v155.b64.02.txt',
-  'docs/apk/gobesnet-billing-v155.b64.03.txt',
-  'docs/apk/gobesnet-billing-v155.b64.04.txt',
-  'docs/apk/gobesnet-billing-v155.b64.05.txt',
-  'docs/apk/gobesnet-billing-v155.b64.06.txt',
-  'docs/apk/gobesnet-billing-v155.b64.07.txt',
-  'docs/apk/gobesnet-billing-v155.b64.08.txt',
-  'docs/apk/gobesnet-billing-v155.b64.09.txt',
-  'docs/apk/gobesnet-billing-v155.b64.10.txt',
-  'docs/apk/gobesnet-billing-v155.json',
-  'docs/apk/gobesnet-billing-v156.b64.01.txt',
-  'docs/apk/gobesnet-billing-v156.b64.02.txt',
-  'docs/apk/gobesnet-billing-v156.b64.03.txt',
-  'docs/apk/gobesnet-billing-v156.b64.04.txt',
-  'docs/apk/gobesnet-billing-v156.b64.05.txt',
-  'docs/apk/gobesnet-billing-v156.b64.06.txt',
-  'docs/apk/gobesnet-billing-v156.b64.07.txt',
-  'docs/apk/gobesnet-billing-v156.b64.08.txt',
-  'docs/apk/gobesnet-billing-v156.b64.09.txt',
-  'docs/apk/gobesnet-billing-v156.b64.10.txt',
-  'docs/apk/gobesnet-billing-v156.json',
-  'docs/apk/gobesnet-billing-v157.b64.01.txt',
-  'docs/apk/gobesnet-billing-v157.b64.02.txt',
-  'docs/apk/gobesnet-billing-v157.b64.03.txt',
-  'docs/apk/gobesnet-billing-v157.b64.04.txt',
-  'docs/apk/gobesnet-billing-v157.b64.05.txt',
-  'docs/apk/gobesnet-billing-v157.b64.06.txt',
-  'docs/apk/gobesnet-billing-v157.b64.07.txt',
-  'docs/apk/gobesnet-billing-v157.b64.08.txt',
-  'docs/apk/gobesnet-billing-v157.b64.09.txt',
-  'docs/apk/gobesnet-billing-v157.b64.10.txt',
-  'docs/apk/gobesnet-billing-v157.json',
-  'docs/apk/gobesnet-billing-v158.b64.01.txt',
-  'docs/apk/gobesnet-billing-v158.b64.02.txt',
-  'docs/apk/gobesnet-billing-v158.b64.03.txt',
-  'docs/apk/gobesnet-billing-v158.b64.04.txt',
-  'docs/apk/gobesnet-billing-v158.b64.05.txt',
-  'docs/apk/gobesnet-billing-v158.b64.06.txt',
-  'docs/apk/gobesnet-billing-v158.b64.07.txt',
-  'docs/apk/gobesnet-billing-v158.b64.08.txt',
-  'docs/apk/gobesnet-billing-v158.b64.09.txt',
-  'docs/apk/gobesnet-billing-v158.b64.10.txt',
-  'docs/apk/gobesnet-billing-v158.json',
-  'docs/apk/gobesnet-billing-v159.b64.01.txt',
-  'docs/apk/gobesnet-billing-v159.b64.02.txt',
-  'docs/apk/gobesnet-billing-v159.b64.03.txt',
-  'docs/apk/gobesnet-billing-v159.b64.04.txt',
-  'docs/apk/gobesnet-billing-v159.b64.05.txt',
-  'docs/apk/gobesnet-billing-v159.b64.06.txt',
-  'docs/apk/gobesnet-billing-v159.b64.07.txt',
-  'docs/apk/gobesnet-billing-v159.b64.08.txt',
-  'docs/apk/gobesnet-billing-v159.b64.09.txt',
-  'docs/apk/gobesnet-billing-v159.b64.10.txt',
-  'docs/apk/gobesnet-billing-v159.json',
-  'docs/apk/gobesnet-billing-v160.b64.01.txt',
-  'docs/apk/gobesnet-billing-v160.b64.02.txt',
-  'docs/apk/gobesnet-billing-v160.b64.03.txt',
-  'docs/apk/gobesnet-billing-v160.b64.04.txt',
-  'docs/apk/gobesnet-billing-v160.b64.05.txt',
-  'docs/apk/gobesnet-billing-v160.b64.06.txt',
-  'docs/apk/gobesnet-billing-v160.b64.07.txt',
-  'docs/apk/gobesnet-billing-v160.b64.08.txt',
-  'docs/apk/gobesnet-billing-v160.b64.09.txt',
-  'docs/apk/gobesnet-billing-v160.b64.10.txt',
-  'docs/apk/gobesnet-billing-v160.json',
-  'docs/apk/gobesnet-billing-v161.b64.01.txt',
-  'docs/apk/gobesnet-billing-v161.b64.02.txt',
-  'docs/apk/gobesnet-billing-v161.b64.03.txt',
-  'docs/apk/gobesnet-billing-v161.b64.04.txt',
-  'docs/apk/gobesnet-billing-v161.b64.05.txt',
-  'docs/apk/gobesnet-billing-v161.b64.06.txt',
-  'docs/apk/gobesnet-billing-v161.b64.07.txt',
-  'docs/apk/gobesnet-billing-v161.b64.08.txt',
-  'docs/apk/gobesnet-billing-v161.b64.09.txt',
-  'docs/apk/gobesnet-billing-v161.b64.10.txt',
-  'docs/apk/gobesnet-billing-v161.json',
-  'docs/apk/gobesnet-billing-v162.b64.01.txt',
-  'docs/apk/gobesnet-billing-v162.b64.02.txt',
-  'docs/apk/gobesnet-billing-v162.b64.03.txt',
-  'docs/apk/gobesnet-billing-v162.b64.04.txt',
-  'docs/apk/gobesnet-billing-v162.b64.05.txt',
-  'docs/apk/gobesnet-billing-v162.b64.06.txt',
-  'docs/apk/gobesnet-billing-v162.b64.07.txt',
-  'docs/apk/gobesnet-billing-v162.b64.08.txt',
-  'docs/apk/gobesnet-billing-v162.b64.09.txt',
-  'docs/apk/gobesnet-billing-v162.b64.10.txt',
-  'docs/apk/gobesnet-billing-v162.json',
-  'docs/apk/gobesnet-billing-v163.b64.01.txt',
-  'docs/apk/gobesnet-billing-v163.b64.02.txt',
-  'docs/apk/gobesnet-billing-v163.b64.03.txt',
-  'docs/apk/gobesnet-billing-v163.b64.04.txt',
-  'docs/apk/gobesnet-billing-v163.b64.05.txt',
-  'docs/apk/gobesnet-billing-v163.b64.06.txt',
-  'docs/apk/gobesnet-billing-v163.b64.07.txt',
-  'docs/apk/gobesnet-billing-v163.b64.08.txt',
-  'docs/apk/gobesnet-billing-v163.b64.09.txt',
-  'docs/apk/gobesnet-billing-v163.b64.10.txt',
-  'docs/apk/gobesnet-billing-v163.json',
-  'docs/apk/gobesnet-billing-v164.b64.01.txt',
-  'docs/apk/gobesnet-billing-v164.b64.02.txt',
-  'docs/apk/gobesnet-billing-v164.b64.03.txt',
-  'docs/apk/gobesnet-billing-v164.b64.04.txt',
-  'docs/apk/gobesnet-billing-v164.b64.05.txt',
-  'docs/apk/gobesnet-billing-v164.b64.06.txt',
-  'docs/apk/gobesnet-billing-v164.b64.07.txt',
-  'docs/apk/gobesnet-billing-v164.b64.08.txt',
-  'docs/apk/gobesnet-billing-v164.b64.09.txt',
-  'docs/apk/gobesnet-billing-v164.b64.10.txt',
-  'docs/apk/gobesnet-billing-v164.json',
-  'docs/apk/gobesnet-billing-v165.b64.01.txt',
-  'docs/apk/gobesnet-billing-v165.b64.02.txt',
-  'docs/apk/gobesnet-billing-v165.b64.03.txt',
-  'docs/apk/gobesnet-billing-v165.b64.04.txt',
-  'docs/apk/gobesnet-billing-v165.b64.05.txt',
-  'docs/apk/gobesnet-billing-v165.b64.06.txt',
-  'docs/apk/gobesnet-billing-v165.b64.07.txt',
-  'docs/apk/gobesnet-billing-v165.b64.08.txt',
-  'docs/apk/gobesnet-billing-v165.b64.09.txt',
-  'docs/apk/gobesnet-billing-v165.b64.10.txt',
-  'docs/apk/gobesnet-billing-v165.json',
-  'docs/apk/gobesnet-billing-v166.b64.01.txt',
-  'docs/apk/gobesnet-billing-v166.b64.02.txt',
-  'docs/apk/gobesnet-billing-v166.b64.03.txt',
-  'docs/apk/gobesnet-billing-v166.b64.04.txt',
-  'docs/apk/gobesnet-billing-v166.b64.05.txt',
-  'docs/apk/gobesnet-billing-v166.b64.06.txt',
-  'docs/apk/gobesnet-billing-v166.b64.07.txt',
-  'docs/apk/gobesnet-billing-v166.b64.08.txt',
-  'docs/apk/gobesnet-billing-v166.b64.09.txt',
-  'docs/apk/gobesnet-billing-v166.b64.10.txt',
-  'docs/apk/gobesnet-billing-v166.json',
-  'docs/apk/gobesnet-billing-v167.b64.01.txt',
-  'docs/apk/gobesnet-billing-v167.b64.02.txt',
-  'docs/apk/gobesnet-billing-v167.b64.03.txt',
-  'docs/apk/gobesnet-billing-v167.b64.04.txt',
-  'docs/apk/gobesnet-billing-v167.b64.05.txt',
-  'docs/apk/gobesnet-billing-v167.b64.06.txt',
-  'docs/apk/gobesnet-billing-v167.b64.07.txt',
-  'docs/apk/gobesnet-billing-v167.b64.08.txt',
-  'docs/apk/gobesnet-billing-v167.b64.09.txt',
-  'docs/apk/gobesnet-billing-v167.b64.10.txt',
-  'docs/apk/gobesnet-billing-v167.json',
   'docs/apk/gobesnet-billing-v168.b64.01.txt',
   'docs/apk/gobesnet-billing-v168.b64.02.txt',
   'docs/apk/gobesnet-billing-v168.b64.03.txt',
@@ -270,14 +110,6 @@ const PERMANENT_FILES = [
   'docs/apk/gobesnet-billing-v168.b64.09.txt',
   'docs/apk/gobesnet-billing-v168.b64.10.txt',
   'docs/apk/gobesnet-billing-v168.json',
-  'docs/apk/gobesnet-noc-tv-v109.b64.01.txt',
-  'docs/apk/gobesnet-noc-tv-v109.b64.02.txt',
-  'docs/apk/gobesnet-noc-tv-v109.b64.03.txt',
-  'docs/apk/gobesnet-noc-tv-v109.b64.04.txt',
-  'docs/apk/gobesnet-noc-tv-v109.b64.05.txt',
-  'docs/apk/gobesnet-noc-tv-v109.b64.06.txt',
-  'docs/apk/gobesnet-noc-tv-v109.b64.07.txt',
-  'docs/apk/gobesnet-noc-tv-v109.json',
   'docs/apk/gobesnet-noc-tv-v110.b64.01.txt',
   'docs/apk/gobesnet-noc-tv-v110.b64.02.txt',
   'docs/apk/gobesnet-noc-tv-v110.b64.03.txt',
@@ -473,8 +305,12 @@ const PERMANENT_FILES = [
   'scripts/test-audit-secret-livechat-voucher.js',
   'scripts/test-audit-ui-typo.js',
   'scripts/test-audit-ulang-v162-20261224.js',
+  'scripts/test-backup-telegram-rotasi-ketat.js',
   'scripts/test-backup-voucher-mismatch.js',
   'scripts/test-baterai-teknisi.js',
+  'scripts/test-briefing-seller-2000-20261225.js',
+  'scripts/test-briefing-seller-fisik-20261225.js',
+  'scripts/test-buka-bruteforce-format-asli.js',
   'scripts/test-cetak-voucher-mikhmon-mks.js',
   'scripts/test-chat-teknisi-pelanggan.js',
   'scripts/test-checklist-sop-teknisi.js',
@@ -484,6 +320,7 @@ const PERMANENT_FILES = [
   'scripts/test-dashboard-alignment.js',
   'scripts/test-dashboard-apk-v163-20261225.js',
   'scripts/test-digiflazz-log-privasi.js',
+  'scripts/test-disk-cleanup-sampah-20261225.js',
   'scripts/test-donation-qris.js',
   'scripts/test-formulir-teknisi-tanpa-tanda-tangan.js',
   'scripts/test-fullscreen-peta-noc.js',
@@ -509,6 +346,7 @@ const PERMANENT_FILES = [
   'scripts/test-noc-absen-teknisi.js',
   'scripts/test-noc-acs-ont-layout.js',
   'scripts/test-noc-ai-chat.js',
+  'scripts/test-noc-angka-gabungan-peak-usage.js',
   'scripts/test-noc-anti-tumpang-tindih-170216.js',
   'scripts/test-noc-audit-074414.js',
   'scripts/test-noc-audit-080254.js',
@@ -618,6 +456,7 @@ const PERMANENT_FILES = [
   'services/customerTicketRatingService.js',
   'services/dashboardSnapshotService.js',
   'services/diagnosticsService.js',
+  'services/diskCleanupService.js',
   'services/fonnteWhatsappService.js',
   'services/gobesnetUpdateHelper.js',
   'services/gobesnetUpdateService.js',
@@ -932,7 +771,10 @@ function discoverPermanentFiles(rootDir, opts = {}) {
       } else if (st.isFile()) found.add(rel);
     } catch (_) {}
   }
-  return [...found].sort();
+  // Chunk APK: manifest hanya memuat versi terbaru per prefix
+  // (Billing + NOC). Chunk lama di disk tidak masuk manifest lagi
+  // dan dipangkas updater di server sesudah update sehat.
+  return diskCleanup.filterLatestApkChunks([...found].sort());
 }
 
 // Kompatibilitas bootstrap: updater live lama (sebelum audit 216 file)
@@ -1722,24 +1564,11 @@ function getLastResult(rootDir, opts = {}) {
   catch (_) { return result; }
 }
 
-// Pangkas backup update: simpan 2 terbaru, jangan hapus yang sedang dipakai.
+// Pangkas backup update: simpan 2 terbaru (folder yang sedang dipakai
+// dihitung di dalam kuota), jangan hapus yang sedang dipakai.
 function pruneBackups(root, keepDir) {
   try {
-    const dir = path.join(root, 'backups');
-    const entries = fs.readdirSync(dir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && e.name.startsWith('gobesnet-update-'))
-      .map((e) => {
-        const abs = path.join(dir, e.name);
-        let mtime = 0;
-        try { mtime = fs.statSync(abs).mtimeMs; } catch (_) {}
-        return { name: e.name, abs, mtime };
-      })
-      .sort((a, b) => (b.mtime - a.mtime) || b.name.localeCompare(a.name));
-    const keep = new Set(entries.slice(0, KEEP_BACKUPS).map((e) => e.abs));
-    if (keepDir) keep.add(path.resolve(keepDir));
-    for (const entry of entries) {
-      if (!keep.has(entry.abs)) fs.rmSync(entry.abs, { recursive: true, force: true });
-    }
+    diskCleanup.pruneRollbackDirs(root, { keepDir: keepDir || null });
   } catch (_) {}
 }
 
@@ -1795,7 +1624,19 @@ async function runUpdate(opts = {}) {
         totalFiles: check.totalFiles, codeFiles: check.codeFiles,
         changedCount: 0, installCount: 0, at: new Date().toISOString(), log };
       writeResult(root, result);
-      pruneBackups(root, null);
+      // Sudah versi terbaru + server berjalan sehat: sampah instalasi
+      // aman dipangkas penuh, termasuk chunk/APK lama yang tidak ada
+      // di manifest. Tmp yatim menunggu kunci lepas (finally).
+      try {
+        const swept = diskCleanup.sweepDisk(root, {
+          manifestPaths: check.manifest.files.map((f) => f.path),
+          updateLockRunning: true
+        });
+        if (swept.deleted.length) {
+          log.push('Sampah instalasi lama dipangkas: ' +
+            swept.deleted.length + ' entri');
+        }
+      } catch (_) { pruneBackups(root, null); }
       return result;
     }
     if (check.manifestOnly) {
@@ -1955,11 +1796,30 @@ async function runUpdate(opts = {}) {
     // hasil update terakhir yang sukses dengan status gagal membingungkan?
     // Tetap catat: admin harus melihat alasan penolakan terakhir.
     writeResult(root, result);
+    // Jalur gagal juga wajib memangkas: folder rollback gagal tidak
+    // boleh menumpuk. Chunk/APK TIDAK dipangkas di sini (versi lama
+    // hasil rollback masih mungkin membutuhkannya). Hanya bila kunci
+    // milik kita, agar update lain yang sedang jalan tidak diganggu.
+    if (lockHeld) {
+      try {
+        diskCleanup.sweepDisk(root, {
+          pruneApkArtifacts: false,
+          keepRollbackDir: backupDir,
+          updateLockRunning: true
+        });
+      } catch (_) { pruneBackups(root, backupDir); }
+    }
     throw Object.assign(new Error(result.error), { result, code: e && e.code });
   } finally {
     running = false;
     try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch (_) {}
-    if (lockHeld && !helperOwnsLock) releaseLock(root);
+    if (lockHeld && !helperOwnsLock) {
+      releaseLock(root);
+      // Kunci sudah lepas: tmp yatim > 1 jam aman disapu. Bila update
+      // baru keburu mengambil kunci, sweepOrphanTmp mendeteksinya
+      // segar dan melewati sapuan.
+      try { diskCleanup.sweepOrphanTmp(root); } catch (_) {}
+    }
   }
 }
 

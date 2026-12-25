@@ -4,6 +4,7 @@ const os = require('os');
 const { exec } = require('child_process');
 const db = require('../config/database');
 const { logger } = require('../config/logger');
+const diskCleanup = require('./diskCleanupService');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 
@@ -177,6 +178,13 @@ Pembaruan ini akan memerlukan waktu sekitar 1 - 2 menit dan akan dilakukan tanpa
       fs.copyFileSync(srcDb, backupFile);
       const stat = fs.statSync(backupFile);
       backupStatus = `✅ Sukses (${(stat.size / (1024 * 1024)).toFixed(1)} MB)`;
+      // Rotasi: snapshot pre-upgrade simpan 1 terbaru (yang baru ini).
+      // Hanya sesudah salinan baru terbukti ada, agar backup lama
+      // satu-satunya tidak terhapus saat snapshot gagal.
+      try {
+        diskCleanup.prunePreUpgradeBackups(PROJECT_ROOT,
+          { protect: path.basename(backupFile) });
+      } catch (_) {}
     }
   } catch (backupErr) {
     logger.warn(`[SysAdmin] Backup SQLite snapshot gagal: ${backupErr.message}`);
@@ -197,6 +205,7 @@ Pembaruan ini akan memerlukan waktu sekitar 1 - 2 menit dan akan dilakukan tanpa
   const logDir = path.join(PROJECT_ROOT, 'logs');
   if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
   const logFilePath = path.join(logDir, 'sysadmin-upgrade.log');
+  try { diskCleanup.capLogFile(logFilePath); } catch (_) {}
   fs.appendFileSync(logFilePath, `\n\n--- [UPGRADE RUN ${new Date().toISOString()}] Target: ${cleanTarget} ---\n` + (upgradeRes.stdout || '') + '\n' + (upgradeRes.stderr || ''));
 
   // Cek Status Akhir Node & PM2

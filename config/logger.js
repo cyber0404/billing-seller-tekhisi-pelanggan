@@ -95,7 +95,7 @@ const logger = winston.createLogger({
     ],
     rejectionHandlers: [
         new winston.transports.File({
-            filename: path.join(logsDir, 'rejections.log')
+            filename: path.join(logsDir, 'rejections.log'), maxsize: 5*1024*1024, maxFiles: 5
         })
     ]
 });

@@ -115,6 +115,43 @@ try {
   logger.error('[Security Cleanup Error]', cleanErr.message);
 }
 
+// Sapuan sampah backup/instalasi (chunk APK lama, APK rakitan lama,
+// backup pre-upgrade, folder rollback/branding, tmp yatim > 1 jam,
+// cap log) sesudah startup, ditunda agar tidak menahan health check
+// updater. Chunk/APK hanya dipangkas bila status update terakhir
+// bukan restarting (helper masih health-check/rollback mungkin
+// membutuhkan versi lama). Database/data/sesi/backup pasangan
+// terbaru tidak disentuh sapuan ini.
+setTimeout(() => {
+  try {
+    const diskCleanup = require('./services/diskCleanupService');
+    const gobesnetUpdate = require('./services/gobesnetUpdateService');
+    const last = gobesnetUpdate.getLastResult(__dirname);
+    let manifestPaths = null;
+    try {
+      const manifest = JSON.parse(fs.readFileSync(
+        path.join(__dirname, 'gobesnet-update.json'), 'utf8'));
+      if (Array.isArray(manifest.files)) {
+        manifestPaths = manifest.files.map((f) => f && f.path).filter(Boolean);
+      }
+    } catch (_) {}
+    const swept = diskCleanup.sweepDisk(__dirname, {
+      manifestPaths,
+      pruneApkArtifacts: !last || last.status !== 'restarting',
+      updateLockRunning: gobesnetUpdate.lockState(__dirname).running
+    });
+    if (swept.deleted.length || swept.truncated.length) {
+      logger.info('[DiskCleanup] Startup memangkas ' + swept.deleted.length +
+        ' entri sampah instalasi, cap ' + swept.truncated.length + ' log');
+    }
+    if (swept.errors.length) {
+      logger.warn('[DiskCleanup] Sebagian sapuan gagal: ' + swept.errors.join('; '));
+    }
+  } catch (e) {
+    try { logger.warn('[DiskCleanup] Sapuan startup gagal: ' + e.message); } catch (_) {}
+  }
+}, 3000).unref();
+
 // Inisialisasi aplikasi Express
 const app = express();
 

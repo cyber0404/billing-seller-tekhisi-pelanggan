@@ -59,6 +59,8 @@ function logSettingsChange(actor, changes, metadata = {}) {
       metadata
     };
 
+    // Cap ukuran audit log (simpan ekornya) agar tidak tumbuh tanpa batas.
+    try { require('../services/diskCleanupService').capLogFile(AUDIT_LOG_FILE); } catch (_) {}
     // Write to JSONL file
     fs.appendFileSync(AUDIT_LOG_FILE, JSON.stringify(logEntry) + '\n', 'utf-8');
 

@@ -107,11 +107,62 @@ function pruneBackups(cfg) {
         return { abs, mtime, name: e.name };
       })
       .sort((a, b) => (b.mtime - a.mtime) || b.name.localeCompare(a.name));
-    const keep = new Set(entries.slice(0, KEEP_BACKUPS).map((e) => e.abs));
-    if (cfg.backupDir) keep.add(path.resolve(cfg.backupDir));
+    // Folder yang sedang dipakai dihitung di dalam kuota 2, bukan
+    // tambahan, agar total folder rollback tidak pernah lebih dari 2.
+    const keep = new Set();
+    if (cfg.backupDir &&
+        entries.some((e) => e.abs === path.resolve(cfg.backupDir))) {
+      keep.add(path.resolve(cfg.backupDir));
+    }
+    for (const entry of entries) {
+      if (keep.size >= KEEP_BACKUPS) break;
+      keep.add(entry.abs);
+    }
     for (const entry of entries) {
       if (!keep.has(entry.abs)) fs.rmSync(entry.abs, { recursive: true, force: true });
     }
+  } catch (_) {}
+}
+
+/**
+ * Sapuan sampah instalasi (diskCleanupService) sesudah hasil update
+ * jelas. Chunk/APK lama hanya dipangkas bila update terbukti sehat;
+ * jalur rollback/gagal hanya memangkas folder rollback/branding,
+ * backup pre-upgrade, dan cap log. Modul dimuat try/catch agar helper
+ * tetap jalan walau file cleanup belum terpasang (instalasi parsial).
+ * Tmp yatim disapu terpisah sesudah kunci dilepas.
+ */
+function sweepDiskSafe(cfg, pruneApkArtifacts, log) {
+  try {
+    const cleanup = require('./diskCleanupService');
+    let manifestPaths = null;
+    try {
+      const manifest = JSON.parse(fs.readFileSync(
+        path.join(cfg.rootDir, 'gobesnet-update.json'), 'utf8'));
+      if (Array.isArray(manifest.files)) {
+        manifestPaths = manifest.files.map((f) => f && f.path).filter(Boolean);
+      }
+    } catch (_) {}
+    const swept = cleanup.sweepDisk(cfg.rootDir, {
+      manifestPaths,
+      keepRollbackDir: cfg.backupDir || null,
+      pruneApkArtifacts,
+      updateLockRunning: true
+    });
+    if (log && swept.deleted.length) {
+      log.push('Sampah instalasi lama dipangkas: ' +
+        swept.deleted.length + ' entri');
+    }
+    return swept;
+  } catch (_) {
+    pruneBackups(cfg);
+    return null;
+  }
+}
+
+function sweepOrphanTmpSafe(cfg) {
+  try {
+    require('./diskCleanupService').sweepOrphanTmp(cfg.rootDir);
   } catch (_) {}
 }
 
@@ -242,48 +293,62 @@ async function main() {
   try { claimLock(cfg); } catch (e) { log.push('Catat pid/heartbeat helper di kunci gagal: ' + e.message); }
   const heartbeatTimer = setInterval(() => heartbeatLock(cfg), 5000);
   if (heartbeatTimer.unref) heartbeatTimer.unref();
+  let finished = false;
   try {
     // Beri waktu response HTTP tombol update terkirim sebelum restart.
     await sleep(1500);
 
     if (cfg.restartMode === 'none') {
+      // Belum terbukti sehat (restart manual menyusul): chunk/APK lama
+      // dipangkas sapuan startup sesudah restart, bukan di sini.
+      sweepDiskSafe(cfg, false, log);
       writeResult(cfg.rootDir, {
         ok: true, status: 'installed-needs-restart', version: cfg.version,
         changedFiles: cfg.changedFiles, ...counts, at: new Date().toISOString(), log
       });
       pruneBackups(cfg);
-      return;
+      finished = true;
+    } else {
+      const restarted = restart(cfg, log);
+      const healthy = restarted && await healthCheck(cfg, log, cfg.expectedAppVersion || null);
+      if (healthy) {
+        // Terbukti sehat: chunk APK lama yang tidak ada di manifest
+        // dan APK rakitan lama aman dipangkas sekarang.
+        sweepDiskSafe(cfg, true, log);
+        writeResult(cfg.rootDir, {
+          ok: true, status: 'success', version: cfg.version,
+          changedFiles: cfg.changedFiles, ...counts, at: new Date().toISOString(), log
+        });
+        pruneBackups(cfg);
+        finished = true;
+      } else {
+        log.push('Versi baru tidak sehat, rollback otomatis...');
+        rollback(cfg, log);
+        const restartedBack = restart(cfg, log);
+        const healthyBack = restartedBack &&
+          await healthCheck(cfg, log, cfg.previousAppVersion || null);
+        // Jalur gagal/rollback: folder rollback tetap dipangkas simpan
+        // 2, tetapi chunk/APK versi lama tidak disentuh.
+        sweepDiskSafe(cfg, false, log);
+        writeResult(cfg.rootDir, {
+          ok: false, status: healthyBack ? 'rolled-back' : 'rollback-unhealthy',
+          version: cfg.version, changedFiles: cfg.changedFiles, ...counts,
+          error: healthyBack
+            ? 'Update gagal health check, sudah dikembalikan ke versi lama dan server sehat lagi'
+            : 'Update gagal dan rollback belum sehat, periksa log PM2',
+          at: new Date().toISOString(), log
+        });
+        pruneBackups(cfg);
+        finished = true;
+      }
     }
-
-    const restarted = restart(cfg, log);
-    const healthy = restarted && await healthCheck(cfg, log, cfg.expectedAppVersion || null);
-    if (healthy) {
-      writeResult(cfg.rootDir, {
-        ok: true, status: 'success', version: cfg.version,
-        changedFiles: cfg.changedFiles, ...counts, at: new Date().toISOString(), log
-      });
-      pruneBackups(cfg);
-      return;
-    }
-
-    log.push('Versi baru tidak sehat, rollback otomatis...');
-    rollback(cfg, log);
-    const restartedBack = restart(cfg, log);
-    const healthyBack = restartedBack &&
-      await healthCheck(cfg, log, cfg.previousAppVersion || null);
-    writeResult(cfg.rootDir, {
-      ok: false, status: healthyBack ? 'rolled-back' : 'rollback-unhealthy',
-      version: cfg.version, changedFiles: cfg.changedFiles, ...counts,
-      error: healthyBack
-        ? 'Update gagal health check, sudah dikembalikan ke versi lama dan server sehat lagi'
-        : 'Update gagal dan rollback belum sehat, periksa log PM2',
-      at: new Date().toISOString(), log
-    });
-    pruneBackups(cfg);
   } finally {
     clearInterval(heartbeatTimer);
     releaseLock(cfg);
   }
+  // Kunci sudah lepas: tmp yatim > 1 jam aman disapu. Bila update baru
+  // keburu mengambil kunci, sapuan mendeteksinya segar dan dilewati.
+  if (finished) sweepOrphanTmpSafe(cfg);
 }
 
 if (require.main === module) {
@@ -294,10 +359,13 @@ if (require.main === module) {
         ok: false, status: 'helper-error', error: String(e && e.message || e),
         at: new Date().toISOString(), log: cfg.log || []
       });
+      // Folder rollback jalur error helper juga tidak boleh menumpuk.
+      pruneBackups(cfg);
       releaseLock(cfg);
+      sweepOrphanTmpSafe(cfg);
     } catch (_) {}
     process.exit(1);
   });
 }
 
-module.exports = { healthCheck, rollback, restart, releaseLock, pruneBackups, claimLock, heartbeatLock, readLockInfo, writeResult };
+module.exports = { healthCheck, rollback, restart, releaseLock, pruneBackups, claimLock, heartbeatLock, readLockInfo, writeResult, sweepDiskSafe };

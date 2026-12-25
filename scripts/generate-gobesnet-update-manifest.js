@@ -23,6 +23,7 @@ const {
   KNOWN_PACKAGE_JSON_BASELINES, KNOWN_PACKAGE_LOCK_BASELINES,
   parsePackageJson, dependencyNamesOf
 } = require('../services/gobesnetUpdateService');
+const { staleChunkFiles } = require('../services/diskCleanupService');
 
 const HELP = [
   'Pemakaian:',
@@ -140,6 +141,17 @@ function generate(root, notes, opts = {}) {
   }
   if (!discovered.includes(MANIFEST_NAME)) discovered.push(MANIFEST_NAME);
   discovered.sort();
+  // Chunk APK lama tidak masuk manifest (hanya terbaru per prefix
+  // Billing + NOC). File lamanya di folder lokal/GitHub tidak dihapus
+  // generator: hapus dari GitHub saat upload, updater memangkasnya di
+  // server sesudah update sehat.
+  const staleChunks = staleChunkFiles(root, discovered);
+  if (staleChunks.length) {
+    console.log('Chunk APK lama tidak masuk manifest: ' +
+      staleChunks.length + ' file (' + staleChunks.slice(0, 3).join(', ') +
+      (staleChunks.length > 3 ? ', ...' : '') +
+      '). Hapus file itu dari GitHub saat upload.');
+  }
 
   // Baca + validasi SEMUA dulu; belum ada yang ditulis bila ada yang gagal.
   const planned = [];
