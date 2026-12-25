@@ -166,10 +166,21 @@ function getAnomalies(now = new Date()) {
 }
 
 
+/* Label status SSL satu bahasa: tidak ada status menggantung
+   "Memeriksa" tanpa keterangan hasil/apa berikutnya. */
+function certStatusLabel(cert) {
+  if (!cert) return 'SSL belum diketahui';
+  if (cert.checking) return 'SSL sedang diperiksa';
+  if (cert.status === 'ok') return 'SSL aman';
+  if (cert.status === 'critical') return 'SSL kritis';
+  if (cert.status === 'warning') return 'SSL perlu diperiksa';
+  return 'SSL belum diketahui';
+}
+
 // Sertifikat domain publik (edge, mis. Cloudflare): cache 6 jam.
 // Watchdog wajib: socket yang tidak pernah selesai tidak boleh membuat
 // status macet "Memeriksa" selama masa cache.
-let certCache = { at: 0, host: '', status: 'warning', detail: 'Belum diperiksa', checking: false, startedAt: 0, nextRetryAt: 0 };
+let certCache = { at: 0, host: '', status: 'warning', detail: 'SSL belum diperiksa; hasil tampil sesudah cek pertama selesai', checking: false, startedAt: 0, nextRetryAt: 0 };
 // Generasi cek: hasil socket lama (host berganti / sudah dinyatakan
 // timeout) tidak boleh menimpa cache hasil yang lebih baru.
 let certGeneration = 0;
@@ -177,13 +188,13 @@ function refreshCert() {
   let host = '';
   try { const u = new URL(String(getSetting('public_base_url', '') || '')); if (u.protocol !== 'https:') throw 0; host = u.hostname; } catch (_) {
     certGeneration++;
-    certCache = { at: Date.now(), host: '', status: 'warning', detail: 'Alamat domain publik belum https, sertifikat tidak diperiksa', checking: false, startedAt: 0, nextRetryAt: 0 }; return;
+    certCache = { at: Date.now(), host: '', status: 'warning', detail: 'SSL belum bisa diperiksa: alamat domain publik belum https', checking: false, startedAt: 0, nextRetryAt: 0 }; return;
   }
   const now = Date.now();
   if (certCache.host === host && certCache.checking && now - certCache.startedAt < 5000) return;
   if (certCache.host === host && certCache.checking && now - certCache.startedAt >= 5000) {
     certGeneration++;
-    certCache = { at: now, host, status: 'warning', detail: `Cek sertifikat ${host} waktu habis, akan dicoba lagi otomatis`, checking: false, startedAt: 0, nextRetryAt: now + 30000 };
+    certCache = { at: now, host, status: 'warning', detail: `SSL ${host} belum terbaca: cek waktu habis, dicoba lagi otomatis ±30 detik`, checking: false, startedAt: 0, nextRetryAt: now + 30000 };
     return;
   }
   if (certCache.host === host && now < (certCache.nextRetryAt || 0)) return;
@@ -191,7 +202,7 @@ function refreshCert() {
   // Status warning mengikuti nextRetryAt (30 detik) saja; aturan 60 detik
   // lama membuat janji "dicoba lagi otomatis" tidak ditepati.
   const generation = ++certGeneration;
-  certCache = { at: now, host, status: 'info', detail: `Memeriksa sertifikat ${host}…`, checking: true, startedAt: now, nextRetryAt: 0 };
+  certCache = { at: now, host, status: 'info', detail: `Sedang memeriksa SSL ${host} (maksimal ±5 detik); halaman memuat ulang sendiri sampai hasil tampil`, checking: true, startedAt: now, nextRetryAt: 0 };
   let done = false;
   let watchdog = null;
   const finish = (status, detail) => {
@@ -208,18 +219,18 @@ function refreshCert() {
         const days = validTo && Number.isFinite(validTo.getTime())
           ? Math.floor((validTo - Date.now()) / 86400000) : null;
         finish(days === null ? 'warning' : days < 7 ? 'critical' : days < 30 ? 'warning' : 'ok',
-          days === null ? `Sertifikat ${host} belum terbaca` : `Sertifikat ${host} berlaku ${days} hari lagi (sampai ${validTo.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' })})`);
-      } catch (_) { finish('warning', `Sertifikat ${host} belum terbaca`); }
+          days === null ? `SSL ${host} belum terbaca; dicoba lagi otomatis` : `SSL ${host} ${days < 7 ? 'kritis' : days < 30 ? 'segera kedaluwarsa' : 'aman'}: berlaku ${days} hari lagi (sampai ${validTo.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' })})`);
+      } catch (_) { finish('warning', `SSL ${host} belum terbaca; dicoba lagi otomatis`); }
       try { sock.end(); } catch (_) {}
     });
-  } catch (_) { finish('warning', `Cek sertifikat ${host} gagal (jaringan/DNS)`); return; }
+  } catch (_) { finish('warning', `SSL ${host} belum terbaca: koneksi cek gagal (jaringan/DNS), dicoba lagi otomatis`); return; }
   watchdog = setTimeout(() => {
-    finish('warning', `Cek sertifikat ${host} waktu habis, akan dicoba lagi otomatis`);
+    finish('warning', `SSL ${host} belum terbaca: cek waktu habis, dicoba lagi otomatis ±30 detik`);
     try { sock.destroy(); } catch (_) {}
   }, 4000);
   if (watchdog.unref) watchdog.unref();
-  sock.on('timeout', () => { finish('warning', `Cek sertifikat ${host} waktu habis, akan dicoba lagi otomatis`); try { sock.destroy(); } catch (_) {} });
-  sock.on('error', () => { finish('warning', `Cek sertifikat ${host} gagal (jaringan/DNS)`); });
+  sock.on('timeout', () => { finish('warning', `SSL ${host} belum terbaca: cek waktu habis, dicoba lagi otomatis ±30 detik`); try { sock.destroy(); } catch (_) {} });
+  sock.on('error', () => { finish('warning', `SSL ${host} belum terbaca: koneksi cek gagal (jaringan/DNS), dicoba lagi otomatis`); });
   sock.on('close', () => { if (watchdog) clearTimeout(watchdog); });
 }
 
@@ -256,13 +267,14 @@ function getHealthChecks(monitoringHealth) {
     const cpu = parseFloat(monitoringHealth.metrics.system?.cpu?.usage);
     const mem = parseFloat(monitoringHealth.metrics.system?.memory?.percentage);
     checks.push({ name: 'CPU server', status: !Number.isFinite(cpu) ? 'warning' : cpu > 85 ? 'critical' : cpu > 65 ? 'warning' : 'ok', detail: Number.isFinite(cpu) ? `${fmtDesimal(cpu, 2)}%` : 'belum terbaca' });
-    checks.push({ name: 'Memori server', status: mem > 85 ? 'critical' : mem > 70 ? 'warning' : 'ok', detail: Number.isFinite(mem) ? `${fmtDesimal(mem, 2)}%` : 'belum terbaca' });
+    checks.push({ name: 'RAM server Billing', status: !Number.isFinite(mem) ? 'warning' : mem > 85 ? 'critical' : mem > 70 ? 'warning' : 'ok', detail: Number.isFinite(mem) ? `${fmtDesimal(mem, 2)}% terpakai (total − tersedia; cache tidak dihitung, sama dengan NOC)` : 'belum terbaca' });
     const disk = monitoringHealth.metrics.disk?.percentage;
     const diskN = disk && disk !== 'N/A' ? parseFloat(String(disk).replace('%', '')) : null;
     checks.push({ name: 'Disk server', status: diskN === null ? 'warning' : diskN > 90 ? 'critical' : diskN > 75 ? 'warning' : 'ok', detail: diskN === null ? 'belum terbaca' : `${fmtDesimal(diskN, 2)}% terpakai` });
   }
   refreshCert();
-  checks.push({ name: 'Sertifikat domain publik', status: certCache.status, detail: certCache.detail,
+  checks.push({ name: 'Sertifikat SSL domain publik', status: certCache.status, detail: certCache.detail,
+    statusLabel: certStatusLabel(certCache),
     checking: Boolean(certCache.checking),
     retryAfterMs: certCache.checking
       ? Math.max(1000, 5000 - (Date.now() - (certCache.startedAt || Date.now())))
@@ -404,4 +416,4 @@ function combineHealthStatus(healthStatus, anomalies = [], healthChecks = []) {
   };
 }
 
-module.exports = { getAnomalies, getHealthChecks, latestBackup, combineHealthStatus, getWeeklyReport, weeklyRange, _internals: { cashComponentsBetween, refreshCert, fmtDesimal, fmtJam, getCertCache: () => ({ ...certCache }) } };
+module.exports = { getAnomalies, getHealthChecks, latestBackup, combineHealthStatus, getWeeklyReport, weeklyRange, _internals: { cashComponentsBetween, refreshCert, certStatusLabel, fmtDesimal, fmtJam, getCertCache: () => ({ ...certCache }) } };

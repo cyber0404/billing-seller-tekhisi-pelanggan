@@ -817,7 +817,7 @@
                 <i class="bi bi-arrow-clockwise"></i> Muat Ulang
               </button>
             </div>
-            <div id="mikrotik-interface-status" class="hint" style="margin:12px 0;font-size:15px">Memuat jalur MikroTik…</div>
+            <div id="mikrotik-interface-status" class="hint" role="status" aria-live="polite" style="margin:12px 0;font-size:15px">Memuat jalur MikroTik PPPoE &amp; Voucher…</div>
             <div id="mikrotik-interface-list"></div>
             <div class="hint" style="margin-top:10px">
               Rekomendasi hanya muncul bila rute internet MikroTik terbukti keluar lewat jalur itu.
@@ -920,16 +920,15 @@
           <div class="form-row3" style="margin-bottom: 20px;">
             <div class="fg">
               <label class="fl">Gerbang Pembayaran Utama</label><div style="font-size:10px;color:var(--muted);margin:4px 0">Gerbang nonaktif tidak ditawarkan ke pelanggan walau dipilih sebagai default.</div>
-              <select class="fs" name="default_gateway">
-                <option value="tripay" <%= settings.default_gateway === 'tripay' ? 'selected' : '' %>>Tripay <%= settings.tripay_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
-                <option value="midtrans" <%= settings.default_gateway === 'midtrans' ? 'selected' : '' %>>Midtrans <%= settings.midtrans_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
-                <option value="xendit" <%= settings.default_gateway === 'xendit' ? 'selected' : '' %>>Xendit <%= settings.xendit_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
-                <option value="duitku" <%= settings.default_gateway === 'duitku' ? 'selected' : '' %>>Duitku <%= settings.duitku_enabled === true ? '(Aktif)' : '(Nonaktif)' %></option>
+              <% const _gwOn = (v) => v === true || v === 1 || ['1','true','ya','aktif','on','yes'].includes(String(v ?? '').trim().toLowerCase()); %>
+              <select class="fs" name="default_gateway" id="defaultGatewaySelect">
+                <option value="tripay" <%= settings.default_gateway === 'tripay' ? 'selected' : '' %>>Tripay <%= _gwOn(settings.tripay_enabled) ? '(Aktif)' : '(Nonaktif — tidak ditawarkan ke pelanggan)' %></option>
+                <option value="midtrans" <%= settings.default_gateway === 'midtrans' ? 'selected' : '' %>>Midtrans <%= _gwOn(settings.midtrans_enabled) ? '(Aktif)' : '(Nonaktif — tidak ditawarkan ke pelanggan)' %></option>
+                <option value="xendit" <%= settings.default_gateway === 'xendit' ? 'selected' : '' %>>Xendit <%= _gwOn(settings.xendit_enabled) ? '(Aktif)' : '(Nonaktif — tidak ditawarkan ke pelanggan)' %></option>
+                <option value="duitku" <%= settings.default_gateway === 'duitku' ? 'selected' : '' %>>Duitku <%= _gwOn(settings.duitku_enabled) ? '(Aktif)' : '(Nonaktif — tidak ditawarkan ke pelanggan)' %></option>
               </select>
               <% const _gwDefault = String(settings.default_gateway || ''); const _gwEnabled = { tripay: settings.tripay_enabled, midtrans: settings.midtrans_enabled, xendit: settings.xendit_enabled, duitku: settings.duitku_enabled }[_gwDefault]; %>
-              <% if (_gwDefault && _gwEnabled !== true) { %>
-              <div class="alert alert-d" role="alert" style="margin-top:8px;overflow-wrap:anywhere"><i class="bi bi-exclamation-triangle-fill"></i> <b>Peringatan:</b> gerbang utama terpilih <b><%= _gwDefault.charAt(0).toUpperCase() + _gwDefault.slice(1) %></b> sedang <b>Nonaktif</b>, jadi gerbang ini tidak ditawarkan ke pelanggan. Aktifkan <%= _gwDefault.charAt(0).toUpperCase() + _gwDefault.slice(1) %> di bagian bawah atau pilih gerbang utama lain yang Aktif. Pengaturan ini tidak diubah otomatis.</div>
-              <% } %>
+              <div id="defaultGatewayWarning" class="alert alert-d" role="alert" style="margin-top:8px;overflow-wrap:anywhere;<%= (_gwDefault && !_gwOn(_gwEnabled)) ? '' : 'display:none' %>"><i class="bi bi-exclamation-triangle-fill"></i> <b>Peringatan:</b> gerbang utama terpilih <b id="defaultGatewayWarningName"><%= _gwDefault ? _gwDefault.charAt(0).toUpperCase() + _gwDefault.slice(1) : '' %></b> sedang <b>Nonaktif</b>, jadi gerbang ini tidak ditawarkan ke pelanggan. Aktifkan gerbang itu di bagian bawah atau pilih gerbang utama lain yang Aktif. Pengaturan ini tidak diubah otomatis.</div>
             </div>
           </div>
 
@@ -1120,9 +1119,9 @@
             <div class="form-row3">
               <div class="fg">
                 <label class="fl">Status Tripay</label>
-                <select class="fs" name="tripay_enabled">
-                  <option value="true" <%= settings.tripay_enabled === true ? 'selected' : '' %>>Aktif</option>
-                  <option value="false" <%= settings.tripay_enabled === false ? 'selected' : '' %>>Nonaktif</option>
+                <select class="fs" name="tripay_enabled" data-gateway-enabled="tripay">
+                  <option value="true" <%= _gwOn(settings.tripay_enabled) ? 'selected' : '' %>>Aktif</option>
+                  <option value="false" <%= !_gwOn(settings.tripay_enabled) ? 'selected' : '' %>>Nonaktif</option>
                 </select>
               </div>
               <div class="fg">
@@ -1155,9 +1154,9 @@
             <div class="form-row3">
               <div class="fg">
                 <label class="fl">Status Midtrans</label>
-                <select class="fs" name="midtrans_enabled">
-                  <option value="true" <%= settings.midtrans_enabled === true ? 'selected' : '' %>>Aktif</option>
-                  <option value="false" <%= settings.midtrans_enabled === false ? 'selected' : '' %>>Nonaktif</option>
+                <select class="fs" name="midtrans_enabled" data-gateway-enabled="midtrans">
+                  <option value="true" <%= _gwOn(settings.midtrans_enabled) ? 'selected' : '' %>>Aktif</option>
+                  <option value="false" <%= !_gwOn(settings.midtrans_enabled) ? 'selected' : '' %>>Nonaktif</option>
                 </select>
               </div>
               <div class="fg">
@@ -1180,9 +1179,9 @@
             <div class="form-row2">
               <div class="fg">
                 <label class="fl">Status Xendit</label>
-                <select class="fs" name="xendit_enabled">
-                  <option value="true" <%= settings.xendit_enabled === true ? 'selected' : '' %>>Aktif</option>
-                  <option value="false" <%= settings.xendit_enabled === false ? 'selected' : '' %>>Nonaktif</option>
+                <select class="fs" name="xendit_enabled" data-gateway-enabled="xendit">
+                  <option value="true" <%= _gwOn(settings.xendit_enabled) ? 'selected' : '' %>>Aktif</option>
+                  <option value="false" <%= !_gwOn(settings.xendit_enabled) ? 'selected' : '' %>>Nonaktif</option>
                 </select>
               </div>
               <div class="fg">
@@ -1203,9 +1202,9 @@
             <div class="form-row3">
               <div class="fg">
                 <label class="fl">Status Duitku</label>
-                <select class="fs" name="duitku_enabled">
-                  <option value="true" <%= settings.duitku_enabled === true ? 'selected' : '' %>>Aktif</option>
-                  <option value="false" <%= settings.duitku_enabled === false ? 'selected' : '' %>>Nonaktif</option>
+                <select class="fs" name="duitku_enabled" data-gateway-enabled="duitku">
+                  <option value="true" <%= _gwOn(settings.duitku_enabled) ? 'selected' : '' %>>Aktif</option>
+                  <option value="false" <%= !_gwOn(settings.duitku_enabled) ? 'selected' : '' %>>Nonaktif</option>
                 </select>
               </div>
               <div class="fg">
@@ -1898,7 +1897,12 @@ if (document.getElementById('ai_provider_select')) {
     });
   }
   async function load() {
-    statusEl.textContent = 'Memuat jalur MikroTik…';
+    statusEl.textContent = 'Memuat jalur MikroTik PPPoE & Voucher…';
+    var refreshLabel = refreshBtn ? refreshBtn.innerHTML : '';
+    if (refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Memuat jalur MikroTik…';
+    }
     try {
       var res = await fetch('/admin/api/settings/mikrotik-interfaces', { credentials: 'same-origin', cache: 'no-store' });
       var data = await res.json();
@@ -1907,6 +1911,11 @@ if (document.getElementById('ai_provider_select')) {
     } catch (e) {
       statusEl.textContent = gobesErrorText(e);
       listEl.innerHTML = '';
+    } finally {
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.innerHTML = refreshLabel;
+      }
     }
   }
   async function postRole(body, busyText) {
@@ -1958,6 +1967,31 @@ if (document.getElementById('ai_provider_select')) {
   }
   if (refreshBtn) refreshBtn.addEventListener('click', load);
   load();
+})();
+(function () {
+  var def = document.getElementById('defaultGatewaySelect');
+  if (!def) return;
+  var names = { tripay: 'Tripay', midtrans: 'Midtrans', xendit: 'Xendit', duitku: 'Duitku' };
+  function syncGatewayLabels() {
+    Object.keys(names).forEach(function (key) {
+      var sel = document.querySelector('[data-gateway-enabled="' + key + '"]');
+      var opt = def.querySelector('option[value="' + key + '"]');
+      if (!sel || !opt) return;
+      opt.textContent = names[key] + (sel.value === 'true'
+        ? ' (Aktif)' : ' (Nonaktif — tidak ditawarkan ke pelanggan)');
+    });
+    var warn = document.getElementById('defaultGatewayWarning');
+    var warnName = document.getElementById('defaultGatewayWarningName');
+    var cur = document.querySelector('[data-gateway-enabled="' + def.value + '"]');
+    var off = !cur || cur.value !== 'true';
+    if (warn) warn.style.display = off ? '' : 'none';
+    if (warnName) warnName.textContent = names[def.value] || def.value;
+  }
+  def.addEventListener('change', syncGatewayLabels);
+  document.querySelectorAll('[data-gateway-enabled]').forEach(function (sel) {
+    sel.addEventListener('change', syncGatewayLabels);
+  });
+  syncGatewayLabels();
 })();
 bindEwalletFilters();
 setTimeout(loadEwalletLogs, 200);

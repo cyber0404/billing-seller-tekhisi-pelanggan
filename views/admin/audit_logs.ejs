@@ -61,7 +61,8 @@
         const bagian = [];
         Object.keys(d).forEach(k => {
           const v = d[k];
-          if (v === null || v === undefined || v === '' || typeof v === 'object') return;
+          if (v === null || v === undefined || v === false || v === '' || typeof v === 'object') return;
+          if (typeof v === 'string' && /^(false|null|undefined)$/i.test(v.trim())) return;
           const label = _kunciDetail[k] || humanizeAudit(k);
           let nilai = String(v);
           if (/^[a-z0-9_]+$/.test(nilai) && nilai.includes('_')) nilai = humanizeAudit(nilai).toLowerCase();
@@ -110,16 +111,18 @@
                   <div class="text-muted" style="font-size:10px"><%= log.actor_label || humanizeAudit(log.actor_type || 'system') %><% if (log.actor_id) { %> (ID: <%= log.actor_id %>)<% } %></div>
                 </td>
                 <td>
-                  <% if (log.details_message_label || (log.details && log.details.message)) { %>
-                    <div class="audit-wrap" style="font-size:12px"><%= log.details_message_label || log.details.message %></div>
-                  <% } else if (_ringkasDetail(log.details)) { %>
-                    <div class="audit-wrap" style="font-size:12px"><%= _ringkasDetail(log.details) %></div>
+                  <% const _detailTampil = log.details_label || log.details_message_label || _ringkasDetail(log.details); %>
+                  <% if (_detailTampil) { %>
+                    <div class="audit-wrap" style="font-size:12px"><%= _detailTampil %></div>
                   <% } else { %>
                     <span class="text-muted">-</span>
                   <% } %>
+                  <% if (Number(log.duplicate_count || 1) > 1) { %>
+                    <div class="text-muted" style="font-size:11px;margin-top:2px"><%= Number(log.duplicate_count) %>× kejadian sama digabung jadi satu baris</div>
+                  <% } %>
                 </td>
                 <td class="text-muted" style="font-size:11px">
-                  <div><%= log.ip_address || '-' %></div>
+                  <div><%= log.ip_address_label || log.ip_address || '-' %></div>
                   <div class="audit-ua"><%= log.user_agent_label || '-' %></div>
                 </td>
               </tr>
@@ -127,7 +130,7 @@
           </tbody>
         </table>
       </div>
-      <div class="flex gap" style="justify-content:space-between;padding:10px"><span>Menampilkan <%= logs.length %> dari <%= typeof totalFiltered!=='undefined'?totalFiltered:logs.length %> log — Halaman <%= typeof page!=='undefined'?page:1 %>/<%= typeof totalPages!=='undefined'?totalPages:1 %></span><span><% if(typeof page!=='undefined'&&page>1){%><a class="btn btn-g btn-sm" href="?page=<%=page-1%>&action=<%=filters.action||''%>&entity_type=<%=filters.entity_type||''%>">Sebelumnya</a><%}%> <% if(typeof page!=='undefined'&&typeof totalPages!=='undefined'&&page<totalPages){%><a class="btn btn-g btn-sm" href="?page=<%=page+1%>&action=<%=filters.action||''%>&entity_type=<%=filters.entity_type||''%>">Berikutnya</a><%}%></span></div>
+      <nav class="gobes-pagination" aria-label="Pagination log aktivitas"><span class="gp-info">Menampilkan <%= logs.length %> dari <%= typeof totalFiltered!=='undefined'?totalFiltered:logs.length %> log — Halaman <%= typeof page!=='undefined'?page:1 %>/<%= typeof totalPages!=='undefined'?totalPages:1 %></span><span><% if(typeof page!=='undefined'&&page>1){%><a class="btn btn-g btn-sm" href="?page=<%=page-1%>&action=<%=filters.action||''%>&entity_type=<%=filters.entity_type||''%>">Sebelumnya</a><%}%> <% if(typeof page!=='undefined'&&typeof totalPages!=='undefined'&&page<totalPages){%><a class="btn btn-g btn-sm" href="?page=<%=page+1%>&action=<%=filters.action||''%>&entity_type=<%=filters.entity_type||''%>">Berikutnya</a><%}%></span></nav>
     </div>
   </div>
 </div>

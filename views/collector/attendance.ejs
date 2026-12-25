@@ -232,7 +232,7 @@
             <div style="display: flex; justify-content: space-between; padding: 8px 0;">
               <span style="color: rgba(255, 255, 255, 0.7); font-size: 13px;">Durasi Kerja</span>
               <span style="color: white; font-weight: 600; font-size: 13px;">
-                <%= Math.floor(todayAttendance.work_duration_minutes / 60) %> jam <%= todayAttendance.work_duration_minutes % 60 %> menit
+                <%= (typeof formatAttendanceDuration === 'function' && formatAttendanceDuration(todayAttendance, parseDateInTimezone)) || 'belum terbaca' %>
               </span>
             </div>
           <% } %>
@@ -429,7 +429,7 @@
             </div>
             <div class="text-secondary" style="font-size: 12px;">
               <i class="bi bi-clock text-primary me-1"></i>
-              Durasi: <%= Math.floor(item.work_duration_minutes / 60) %> jam <%= item.work_duration_minutes % 60 %> menit
+              Durasi: <%= (typeof formatAttendanceDuration === 'function' && formatAttendanceDuration(item, parseDateInTimezone)) || 'belum terbaca' %>
             </div>
           <% } else { %>
             <div class="text-danger" style="font-size: 12px;">

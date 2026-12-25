@@ -168,9 +168,9 @@
       color: #64748b;
       font-weight: 600;
       margin-top: 2px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.35;
     }
     .ms-item-badge {
       font-size: 10px;
@@ -288,7 +288,9 @@
       transform: translateX(-50%);
       pointer-events: none;
       text-align: center;
-      white-space: nowrap;
+      white-space: normal;
+      width: max-content;
+      max-width: 170px;
       z-index: 2;
     }
     .onu-marker-name {
@@ -304,8 +306,7 @@
       letter-spacing: 0.2px;
       line-height: 1.1;
       max-width: 170px;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      overflow-wrap: anywhere;
       display: inline-block;
     }
     .hide-marker-labels .onu-marker-label,
@@ -352,7 +353,9 @@
       transform: translateX(-50%);
       pointer-events: none;
       text-align: center;
-      white-space: nowrap;
+      white-space: normal;
+      width: max-content;
+      max-width: 170px;
       z-index: 2;
     }
     .odp-marker-name {
@@ -368,8 +371,7 @@
       letter-spacing: 0.2px;
       line-height: 1.1;
       max-width: 170px;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      overflow-wrap: anywhere;
       display: inline-block;
     }
 
@@ -400,7 +402,7 @@
     .cp-meta { display: grid; grid-template-columns: 1fr; gap: 6px; padding-top: 10px; }
     .cp-meta-item { display: flex; gap: 8px; align-items: flex-start; color: #334155; font-size: 12px; }
     .cp-meta-item i { margin-top: 2px; color: #64748b; font-size: 13px; }
-    .cp-meta-item span { overflow: hidden; text-overflow: ellipsis; }
+    .cp-meta-item span { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
     .cp-traffic { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.35); }
     .cp-traffic-head { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 12px; color: #0f172a; margin-bottom: 8px; }
     .cp-traffic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -649,7 +651,7 @@
     .map-search-dropdown{max-height:min(320px,52dvh)}
     .topo-panel{padding:0;margin-top:8px;overflow:hidden}
     .topo-panel-head{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;min-height:48px}
-    .topo-panel-title{font-weight:900;font-size:14px;white-space:nowrap}
+    .topo-panel-title{font-weight:900;font-size:14px;white-space:normal;overflow-wrap:break-word}
     .topo-panel-hint{color:var(--muted);font-weight:700;font-size:12px;overflow-wrap:anywhere;flex:1;min-width:0}
     .topo-panel-toggle{min-height:44px;min-width:118px;font-weight:900;flex-shrink:0}
     .topo-panel-body{padding:0 8px 8px;max-height:min(38dvh,360px);overflow-y:auto;overscroll-behavior:contain}
@@ -673,7 +675,7 @@
     .gobes-fs-toast.show{display:block}
     /* Header panel topologi tidak meluber di HP sempit */
     .topo-panel-head{flex-wrap:wrap}
-    .topo-panel-title{min-width:0;overflow:hidden;text-overflow:ellipsis}
+    .topo-panel-title{min-width:0;overflow-wrap:break-word}
     @media(max-width:640px){.topo-panel-toggle{flex:1 1 auto;min-width:0}}
     .map-list-toggle{min-height:46px;margin-top:8px}
     .data-tabs-panel{margin-top:8px}
@@ -1291,10 +1293,11 @@
     return new Date(n).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',hour12:false})+' WIB';
   }
   function outageHtml(a){
-    const hist=Array.isArray(a&&a.outageHistory)?a.outageHistory:[];
+    const hist=(Array.isArray(a&&a.outageHistory)?a.outageHistory:[])
+      .filter((h,i,arr)=>!arr.slice(0,i).some(x=>x.type===h.type&&x.at&&h.at&&Math.abs(x.at-h.at)<=120000));
     const now=a&&a.status==='offline'
-      ? `<div>⚠ Gangguan sekarang: offline ${escapeHtml(a.offlineDuration||'baru terdeteksi')}${a.offlineSinceTs?' sejak '+escapeHtml(fmtTsWib(a.offlineSinceTs)):''}</div>`
-      : (a&&a.lastSeenTs?`<div>Terakhir terlihat online: ${escapeHtml(fmtTsWib(a.lastSeenTs))}</div>`:'');
+      ? `<div>⚠ Gangguan sekarang: terputus ${escapeHtml(a.offlineDuration||'baru terdeteksi')}${a.offlineSinceTs?' sejak '+escapeHtml(fmtTsWib(a.offlineSinceTs)):''}</div>`
+      : (a&&a.lastSeenTs?`<div>Terakhir terlihat terhubung: ${escapeHtml(fmtTsWib(a.lastSeenTs))}</div>`:'');
     const rows=hist.slice(0,5).map(h=>`<div>• ${escapeHtml(h.label||({offline:'Terputus',online:'Terhubung kembali',down:'Terputus',up:'Terhubung kembali'})[String(h.type||'').toLowerCase()]||'Kejadian belum terbaca')}${h.at?' — '+escapeHtml(fmtTsWib(h.at)):''}</div>`).join('');
     return `<div><strong>Riwayat gangguan:</strong>${now}${rows||'<div>Belum ada riwayat gangguan tercatat untuk AP ini.</div>'}</div>`;
   }

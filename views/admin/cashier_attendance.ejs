@@ -143,8 +143,7 @@
             <div class="info-row">
               <span class="info-label">Durasi Kerja</span>
               <span class="info-value">
-                <%= Math.floor(todayAttendance.work_duration_minutes / 60) %> jam 
-                <%= todayAttendance.work_duration_minutes % 60 %> menit
+                <%= (typeof formatAttendanceDuration === 'function' && formatAttendanceDuration(todayAttendance, parseDateInTimezone)) || 'belum terbaca' %>
               </span>
             </div>
           <% } %>
@@ -343,8 +342,9 @@
                   <%= item.check_out_time ? formatTimeLocal(item.check_out_time) : '-' %>
                 </td>
                 <td>
-                  <% if (item.work_duration_minutes > 0) { %>
-                    <%= Math.floor(item.work_duration_minutes / 60) %>j <%= item.work_duration_minutes % 60 %>m
+                  <% const _durItem = (typeof formatAttendanceDuration === 'function') ? formatAttendanceDuration(item, parseDateInTimezone, true) : null; %>
+                  <% if (_durItem) { %>
+                    <%= _durItem %>
                   <% } else { %>
                     <span class="text-muted">-</span>
                   <% } %>

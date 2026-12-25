@@ -162,15 +162,104 @@ const AUDIT_REASON_LABELS = {
   otp_salah: 'OTP salah',
   otp_terlalu_banyak_percobaan: 'OTP terlalu banyak percobaan'
 };
+/* IP tidak tampil mentah di Log Aktivitas: dua oktet pertama
+   cukup untuk mengenali jaringan (LAN/publik), sisanya disamarkan.
+   IPv6 hanya kelompok pertama yang ditampilkan. */
+function maskIpAddress(value) {
+  const s = String(value || '').trim().replace(/^::ffff:/i, '');
+  if (!s || /^(false|null|undefined|-)$/i.test(s)) return '-';
+  if (s === '::1' || s === '127.0.0.1') return 'Server ini';
+  const v4 = s.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (v4) return v4[1] + '.' + v4[2] + '.••.••';
+  if (s.includes(':')) return s.split(':')[0] + ':••••';
+  return 'Alamat belum terbaca';
+}
+function maskIpsInText(text) {
+  return String(text || '')
+    .replace(/\b(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}\b/g, '$1.$2.••.••')
+    .replace(/\b(false|null|undefined)\b/gi, '')
+    .replace(/\s{2,}/g, ' ').trim();
+}
 function auditMessageLabel(details) {
-  if (typeof details === 'string') return details;
-  const message = details && typeof details.message === 'string' ? details.message : '';
-  if (!message) return '';
-  return message
+  const raw = typeof details === 'string' ? details
+    : (details && typeof details.message === 'string' ? details.message : '');
+  if (!raw || /^(false|null|undefined)$/i.test(raw.trim())) return '';
+  return maskIpsInText(raw
     .replace(/\(([a-z0-9_]+)\):\s*([a-z0-9_]+)\s*$/i, (m, portal, reason) =>
       '(' + auditActorLabel(portal) + '): ' + (AUDIT_REASON_LABELS[reason] ||
         humanizeAuditCode(reason, 'alasan belum terbaca').toLowerCase()))
-    .replace(/->/g, '→');
+    .replace(/->/g, '→'));
+}
+/* Ringkasan detail satu bahasa untuk tampilan: nilai false/null/
+   kosong/JSON mentah tidak pernah tampil, kunci diterjemahkan,
+   IP di dalam teks disamarkan. */
+const AUDIT_DETAIL_LABELS = {
+  message: 'Pesan', reason: 'Alasan', portal: 'Portal', status: 'Status',
+  version: 'Versi', from: 'Dari', to: 'Menjadi', amount: 'Nominal',
+  name: 'Nama', username: 'Pengguna', count: 'Jumlah',
+  suppressed_count: 'Kejadian serupa yang digabung', ip: 'IP',
+  device: 'Perangkat', router: 'Router', customer: 'Pelanggan',
+  customer_id: 'ID pelanggan', ticket_id: 'Tiket', invoice_id: 'Tagihan',
+  period: 'Periode', paid_by: 'Dicatat oleh', notes: 'Catatan',
+  title: 'Judul', body: 'Isi', type: 'Jenis'
+};
+function auditDetailsLabel(details) {
+  const pesan = auditMessageLabel(details);
+  if (pesan) return pesan;
+  if (!details || typeof details !== 'object') return '';
+  const bagian = [];
+  for (const [k, v] of Object.entries(details)) {
+    if (v === null || v === undefined || v === false || v === '' ||
+        typeof v === 'object') continue;
+    if (typeof v === 'string' && /^(false|null|undefined)$/i.test(v.trim())) continue;
+    const label = AUDIT_DETAIL_LABELS[k] ||
+      humanizeAuditCode(k, 'Keterangan lain');
+    let nilai;
+    if (v === true) nilai = 'Ya';
+    else if (k === 'amount' && Number.isFinite(Number(v))) {
+      nilai = 'Rp ' + Number(v).toLocaleString('id-ID');
+    } else if (k === 'ip') nilai = maskIpAddress(v);
+    else if (k === 'reason') {
+      nilai = AUDIT_REASON_LABELS[v] ||
+        humanizeAuditCode(String(v), 'alasan belum terbaca').toLowerCase();
+    } else if (k === 'portal') nilai = auditActorLabel(String(v));
+    else {
+      nilai = maskIpsInText(String(v));
+      if (/^[a-z0-9_]+$/.test(nilai) && nilai.includes('_')) {
+        nilai = humanizeAuditCode(nilai, 'belum terbaca').toLowerCase();
+      }
+    }
+    if (nilai) bagian.push(label + ': ' + nilai.slice(0, 160));
+  }
+  return bagian.join(' • ');
+}
+/* Dedupe TAMPILAN saja (baris database tidak dihapus): kejadian
+   yang persis sama (aksi/modul/ID/pelaku/detail/IP/perangkat)
+   dalam jendela 2 menit tampil sekali dengan hitungan gabungan,
+   bukan dobel 3x berurutan. Kejadian sama di luar jendela tetap
+   tampil terpisah karena itu kejadian nyata berikutnya. */
+function dedupeAuditRows(rows, windowMs = 120000) {
+  const out = [];
+  const keptByKey = new Map();
+  for (const row of rows || []) {
+    const key = [row.action, row.entity_type, row.entity_id, row.actor_type,
+      row.actor_id, row.actor_name,
+      typeof row.details === 'string' ? row.details
+        : JSON.stringify(row.details || null),
+      row._dedupe_ip || row.ip_address, row.user_agent].join('|');
+    const at = Date.parse(row.created_at || '');
+    const kept = keptByKey.get(key);
+    if (kept && Number.isFinite(at) && Number.isFinite(kept._at) &&
+        Math.abs(kept._at - at) <= windowMs) {
+      kept.duplicate_count = (kept.duplicate_count || 1) + 1;
+      continue;
+    }
+    const copy = { ...row, duplicate_count: 1, _at: at };
+    keptByKey.set(key, copy);
+    out.push(copy);
+  }
+  for (const row of out) { delete row._at; delete row._dedupe_ip; }
+  return out;
 }
 
 // Ringkasan user-agent yang mudah dibaca: "Chrome 126 • Android 14 • HP".
@@ -368,8 +457,8 @@ function getAuditTrail(filters = {}) {
     const stmt = db.prepare(query);
     const results = stmt.all(...params);
 
-    // Parse details JSON
-    return results.map(row => {
+    // Parse details JSON; dedupe tampilan kejadian persis sama.
+    return dedupeAuditRows(results.map(row => {
       let details = null;
       if (row.details) {
         try { details = redactAuditValue(JSON.parse(row.details)); }
@@ -381,14 +470,18 @@ function getAuditTrail(filters = {}) {
       const created_at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(created)
         ? created.replace(' ', 'T') + 'Z' : row.created_at;
       return {
-        ...row, created_at, details,
+        ...row, created_at, details, _dedupe_ip: row.ip_address,
+        /* IP mentah tidak keluar ke tampilan/API admin. */
+        ip_address: maskIpAddress(row.ip_address),
+        ip_address_label: maskIpAddress(row.ip_address),
         action_label: auditActionLabel(row.action),
         entity_label: auditEntityLabel(row.entity_type),
         actor_label: auditActorLabel(row.actor_type),
         user_agent_label: summarizeUserAgent(row.user_agent),
-        details_message_label: auditMessageLabel(details)
+        details_message_label: auditMessageLabel(details),
+        details_label: auditDetailsLabel(details)
       };
-    });
+    }));
   } catch (e) {
     logger.error(`[Audit Trail] Gagal mengambil audit: ${e.message}`);
     return [];
@@ -587,6 +680,9 @@ module.exports = {
   auditEntityLabel,
   auditActorLabel,
   auditMessageLabel,
+  auditDetailsLabel,
+  maskIpAddress,
+  dedupeAuditRows,
   summarizeUserAgent,
   redactAuditValue,
   logLoginFailed,

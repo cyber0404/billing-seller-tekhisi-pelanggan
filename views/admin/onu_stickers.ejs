@@ -10,6 +10,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cetak Stiker Modem / ONU — <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
   <style>
     @page {
       size: A4 portrait;
@@ -24,10 +25,8 @@
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      color: #0f172a;
-      background: var(--role-bg, #0b132b);
-      padding: 16px;
     }
+    .sticker-page{padding:16px}
 
     /* Screen UI Controls (Hidden when printed) */
     .screen-controls {
@@ -233,7 +232,7 @@
     }
     .cust-row {
       display: flex;
-      align-items: baseline;
+      align-items: flex-start;
       font-size: 8.5px;
       color: #334155;
     }
@@ -246,9 +245,9 @@
     .cust-row .val {
       font-weight: 800;
       color: #0f172a;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      line-height: 1.25;
     }
 
     /* Important Warnings / Tips Box */
@@ -341,7 +340,8 @@
     .st-notice {
       color: #475569;
       font-size: 6.5px;
-      white-space: nowrap;
+      text-align: right;
+      overflow-wrap: break-word;
     }
 
     @media print {
@@ -369,9 +369,18 @@
        @page A4 margin 6mm => area cetak 198x285mm: lembar tidak boleh
        210x297mm (meluber + halaman kosong), 5 baris 54mm + 4 celah
        3,5mm = 284mm <= 285mm. */
-    .print-sheet{border:1px solid var(--role-border)}
+    .print-sheet{border:1px solid var(--role-border);max-width:100%}
+    .ctrl-actions{flex-wrap:wrap}
+    .ctrl-title{min-width:0;overflow-wrap:break-word}
+    @media print{
+      .sidebar,.sidebar-overlay,.bottom-nav,.topbar,.screen-controls,
+      #gobesNotifBell,#gobesNotifPanel,#gobesNotifToasts{display:none!important}
+      .mw{margin:0!important;height:auto!important;overflow:visible!important}
+      .sticker-page{padding:0!important}
+      body::after{display:none!important}
+    }
     @media screen and (max-width: 860px){
-      body{padding:10px}
+      .sticker-page{padding:10px}
       .screen-controls{padding:14px}
       .ctrl-actions{flex-wrap:wrap}
       .btn{min-height:44px}
@@ -399,6 +408,16 @@
   </style>
 </head>
 <body>
+<%- include('partials/sidebar', { activePage: 'onu_stickers', company }) %>
+<div class="mw">
+  <div class="topbar">
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-qr-code"></i> Stiker Modem ONU</div>
+    <div class="tb-right">
+      <a href="/admin" class="btn btn-g btn-sm"><i class="bi bi-arrow-left"></i> Kembali ke Dasbor</a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
+    </div>
+  </div>
+  <div class="page sticker-page" id="konten-utama">
 
   <!-- Screen-only Controls -->
   <div class="screen-controls">
@@ -410,8 +429,8 @@
         <button type="button" class="btn btn-primary" onclick="window.print()">
           <i class="bi bi-printer-fill"></i> Cetak Stiker (A4 / PDF)
         </button>
-        <a href="/admin/customers" class="btn btn-secondary">
-          <i class="bi bi-arrow-left"></i> Kembali
+        <a href="/admin" class="btn btn-secondary">
+          <i class="bi bi-arrow-left"></i> Kembali ke Dasbor
         </a>
       </div>
     </header>
@@ -549,5 +568,7 @@
     </div>
   <% } %>
 
+  </div>
+</div>
 </body>
 </html>

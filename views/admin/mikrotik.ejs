@@ -142,7 +142,7 @@
               <tr><th>Nama</th><th>Kata Sandi</th><th>Profil</th><th>Alamat Lokal</th><th>Alamat Jauh</th><th>Waktu Aktif</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
             <tbody id="pppoe-list" data-gobes-pager="PPPoE secret" data-gobes-pager-search="#pppoe-search">
-              <tr><td colspan="8" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
+              <tr><td colspan="8" class="text-center text-muted">Memuat PPPoE Secrets dari MikroTik…</td></tr>
             </tbody>
           </table>
         </div>
@@ -162,8 +162,8 @@
             <button class="btn btn-p btn-sm" onclick="openAddHotspot()"><i class="bi bi-plus-lg"></i> <%= t('admin.mikrotik.actions.add_user', 'Tambah Pengguna') %></button>
           </div>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 4px;font-size:13px;color:var(--muted)">
-          <span id="hotspot-pager-info" aria-live="polite" style="font-weight:600">Memuat pengguna hotspot…</span>
+        <div class="gobes-pagination">
+          <span class="gp-info" id="hotspot-pager-info" aria-live="polite">Memuat pengguna hotspot…</span>
           <span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
             <select id="hotspot-page-size" class="fs" aria-label="Jumlah pengguna hotspot per halaman" onchange="changeHotspotPageSize(this.value)">
               <option value="25" selected>25 / halaman</option>
@@ -180,7 +180,7 @@
               <tr><th>Nama</th><th>Kata Sandi</th><th>Profil</th><th>Alamat</th><th>Batas Durasi Aktif</th><th>Komentar</th><th>Waktu Aktif</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
             <tbody id="hotspot-list">
-              <tr><td colspan="9" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
+              <tr><td colspan="9" class="text-center text-muted">Memuat pengguna hotspot dari MikroTik…</td></tr>
             </tbody>
           </table>
         </div>
@@ -200,7 +200,7 @@
               <tr><th>Nama</th><th>Alamat Lokal</th><th>Alamat Jauh</th><th>Batas Kecepatan</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
             <tbody id="pppoe-profiles-list">
-              <tr><td colspan="5" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
+              <tr><td colspan="5" class="text-center text-muted">Memuat profil PPPoE dari MikroTik…</td></tr>
             </tbody>
           </table>
         </div>
@@ -220,7 +220,7 @@
               <tr><th>Nama</th><th><%= t('admin.mikrotik.hotspot_profiles.price', 'Harga') %></th><th><%= t('admin.mikrotik.hotspot_profiles.duration', 'Durasi') %></th><th>Batas Kecepatan</th><th>Pengguna Bersama</th><th>Batas Durasi Aktif</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
             <tbody id="hotspot-profiles-list">
-              <tr><td colspan="7" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
+              <tr><td colspan="7" class="text-center text-muted">Memuat profil hotspot dari MikroTik…</td></tr>
             </tbody>
           </table>
         </div>
@@ -325,7 +325,7 @@
             </tr>
           </thead>
           <tbody id="online-users-list">
-            <tr><td colspan="5" class="text-center text-muted">Memuat data...</td></tr>
+            <tr><td colspan="5" class="text-center text-muted">Memuat pengguna PPPoE online…</td></tr>
           </tbody>
         </table>
       </div>
@@ -364,7 +364,7 @@
             </tr>
           </thead>
           <tbody id="offline-users-list">
-            <tr><td colspan="4" class="text-center text-muted">Memuat data...</td></tr>
+            <tr><td colspan="4" class="text-center text-muted">Memuat pengguna PPPoE offline…</td></tr>
           </tbody>
         </table>
       </div>
@@ -404,7 +404,7 @@
             </tr>
           </thead>
           <tbody id="hotspot-online-list">
-            <tr><td colspan="5" class="text-center text-muted">Memuat data...</td></tr>
+            <tr><td colspan="5" class="text-center text-muted">Memuat pengguna hotspot online…</td></tr>
           </tbody>
         </table>
       </div>
@@ -443,7 +443,7 @@
             </tr>
           </thead>
           <tbody id="all-secrets-list">
-            <tr><td colspan="4" class="text-center text-muted">Memuat data...</td></tr>
+            <tr><td colspan="4" class="text-center text-muted">Memuat semua akun PPPoE…</td></tr>
           </tbody>
         </table>
       </div>
@@ -482,14 +482,14 @@
             </tr>
           </thead>
           <tbody id="all-hotspot-list">
-            <tr><td colspan="4" class="text-center text-muted">Memuat data...</td></tr>
+            <tr><td colspan="4" class="text-center text-muted">Memuat semua pengguna hotspot…</td></tr>
           </tbody>
         </table>
       </div>
       <div id="all-hotspot-note" class="text-muted" style="font-size:12px;margin-top:8px"></div>
-      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:10px">
+      <div class="gobes-pagination" style="margin-top:10px">
         <button type="button" class="btn btn-g" id="all-hotspot-prev" style="min-height:44px" onclick="changeAllHotspotPage(-1)">← Sebelumnya</button>
-        <span id="all-hotspot-pager-info" style="font-size:13px;color:var(--muted)">Halaman --</span>
+        <span class="gp-info" id="all-hotspot-pager-info" aria-live="polite">Halaman --</span>
         <button type="button" class="btn btn-g" id="all-hotspot-next" style="min-height:44px" onclick="changeAllHotspotPage(1)">Berikutnya →</button>
       </div>
     </div>
@@ -829,7 +829,7 @@
     // Total lama/0 tidak boleh tampil sebagai data segar: selama
     // memuat dan bila gagal, total jujur '--' belum terbaca.
     if (totalEl) totalEl.textContent = '--';
-    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Memuat…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Memuat semua pengguna hotspot…</td></tr>';
     if (noteEl) noteEl.textContent = '';
     if (pagerEl) pagerEl.textContent = 'Halaman --';
     if (prevEl) prevEl.disabled = true;

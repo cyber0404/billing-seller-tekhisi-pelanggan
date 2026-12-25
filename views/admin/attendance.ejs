@@ -326,8 +326,9 @@
                 <% } %>
               </td>
               <td>
-                <% if (att.work_duration_minutes > 0) { %>
-                  <%= Math.floor(att.work_duration_minutes / 60) %>j <%= att.work_duration_minutes % 60 %>m
+                <% const _durAtt = (typeof formatAttendanceDuration === 'function') ? formatAttendanceDuration(att, parseDateInTimezone, true) : null; %>
+                <% if (_durAtt) { %>
+                  <%= _durAtt %>
                 <% } else { %>
                   <span class="text-muted">-</span>
                 <% } %>

@@ -26,7 +26,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const { uploadAttendance, verifyAttendanceImageFile, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
-const { validateAttendanceGps } = require('../utils/attendanceRules');
+const { validateAttendanceGps, formatAttendanceDuration } = require('../utils/attendanceRules');
 const { logoutRoles, preservedRoleData, stampSessionCredential,
   revokeStaleSessionRoles } = require('../utils/roleSession');
 const genieacsApi = require('../config/genieacs');
@@ -341,6 +341,7 @@ router.use((req, res, next) => {
   res.locals.formatDateLocal = formatDateLocal;
   res.locals.formatTimeLocal = formatTimeLocal;
   res.locals.parseDateInTimezone = parseDateInTimezone;
+  res.locals.formatAttendanceDuration = formatAttendanceDuration;
   res.locals.getNowLocal = getNowLocal;
   next();
 });

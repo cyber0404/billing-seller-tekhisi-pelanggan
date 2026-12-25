@@ -6,6 +6,7 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const { logger } = require('../config/logger');
+const hostMemory = require('../utils/hostMemory');
 
 // Store metrics history
 const metricsHistory = new Map();
@@ -47,20 +48,18 @@ function getCpuUsagePercent() {
  */
 function getSystemMetrics() {
   const cpus = os.cpus();
-  const totalMemory = os.totalmem();
-  let freeMemory = os.freemem();
-  try {
-    const meminfo = fs.readFileSync('/proc/meminfo', 'utf8');
-    const m = meminfo.match(/^MemAvailable:\s+(\d+)\s+kB/m);
-    if (m) freeMemory = Number(m[1]) * 1024;
-  } catch (_) {}
-  const usedMemory = Math.max(0, totalMemory - freeMemory);
+  /* Satu sumber/definisi dengan NOC-Dashboard: total - tersedia
+     (MemAvailable), cache tidak dihitung terpakai. */
+  const _mem = hostMemory.getHostMemory();
+  const totalMemory = _mem.totalBytes || 0;
+  const freeMemory = _mem.availableBytes || 0;
+  const usedMemory = _mem.usedBytes || 0;
   
   // Calculate real CPU usage percentage
   const cpuPercent = getCpuUsagePercent();
   
   // Calculate memory usage percentage
-  const memoryPercent = (usedMemory / totalMemory) * 100;
+  const memoryPercent = _mem.percent === null ? 0 : _mem.percent;
   
   // Get uptime
   const uptime = process.uptime();
@@ -87,8 +86,11 @@ function getSystemMetrics() {
     memory: {
       total: formatBytes(totalMemory),
       free: formatBytes(freeMemory),
+      available: formatBytes(freeMemory),
       used: formatBytes(usedMemory),
-      percentage: memoryPercent.toFixed(2)
+      percentage: memoryPercent.toFixed(2),
+      label: hostMemory.HOST_MEMORY_LABEL,
+      source: _mem.source
     },
     uptime: {
       seconds: uptime,

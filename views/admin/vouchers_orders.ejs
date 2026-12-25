@@ -138,10 +138,10 @@
       </div>
 
       <!-- Pagination -->
-      <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-top:1px solid var(--border);">
-        <div class="text-muted fs12" id="pagination-info">Memuat data transaksi…</div>
-        <div style="display:flex; gap:6px;" id="pagination-controls"></div>
-      </div>
+      <nav class="gobes-pagination" aria-label="Pagination transaksi voucher" style="padding:12px 16px; border-top:1px solid var(--border);">
+        <div class="text-muted fs12 gp-info" id="pagination-info" aria-live="polite">Memuat data transaksi…</div>
+        <div id="pagination-controls"></div>
+      </nav>
     </div>
 
   </div>
@@ -380,13 +380,13 @@
         : `Menampilkan ${rows.length} dari total ${totalRows.toLocaleString('id-ID')} transaksi (Halaman ${page} dari ${totalPages})`;
 
       let pageControls = '';
-      if (page > 1) {
-        pageControls += `<button aria-label="Halaman sebelumnya" class="btn btn-g btn-sm" onclick="loadOrders(${page - 1})"><i class="bi bi-chevron-left"></i></button>`;
-      }
-      pageControls += `<span class="btn btn-g btn-sm active" style="pointer-events:none;">${page}</span>`;
-      if (page < totalPages) {
-        pageControls += `<button aria-label="Halaman berikutnya" class="btn btn-g btn-sm" onclick="loadOrders(${page + 1})"><i class="bi bi-chevron-right"></i></button>`;
-      }
+      pageControls += page > 1
+        ? `<button aria-label="Halaman sebelumnya" class="btn btn-g btn-sm" onclick="loadOrders(${page - 1})">‹ Sebelumnya</button>`
+        : `<button class="btn btn-g btn-sm" disabled>‹ Sebelumnya</button>`;
+      pageControls += `<span class="btn btn-g btn-sm active" aria-current="page" style="pointer-events:none;min-width:52px;justify-content:center">${page} / ${totalPages}</span>`;
+      pageControls += page < totalPages
+        ? `<button aria-label="Halaman berikutnya" class="btn btn-g btn-sm" onclick="loadOrders(${page + 1})">Berikutnya ›</button>`
+        : `<button class="btn btn-g btn-sm" disabled>Berikutnya ›</button>`;
       document.getElementById('pagination-controls').innerHTML = pageControls;
 
     } catch (err) {

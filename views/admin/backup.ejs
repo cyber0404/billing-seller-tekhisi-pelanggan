@@ -138,13 +138,14 @@
       <div class="card">
         <div class="card-hd"><h6><i class="bi bi-upload"></i> Unggah & Pulihkan Backup</h6></div>
         <div class="card-bd">
-          <form action="/admin/backup/upload-restore" method="POST" enctype="multipart/form-data" onsubmit="return confirm('PERINGATAN: Memulihkan file backup akan menimpa data/pengaturan/uploads aplikasi saat ini sesuai tipe file. Sistem akan membuat backup otomatis sebelum restore. Lanjutkan?')">
+          <form id="uploadRestoreForm" action="/admin/backup/upload-restore" method="POST" enctype="multipart/form-data">
             <div class="fg">
               <label class="fl">Pilih Berkas Cadangan (.db / .json / .tar / .tar.gz)</label>
-              <input type="file" class="fc" name="backupFile" accept=".db,.sqlite,.json,.tar,.tar.gz,.tgz" required style="padding: 6px 10px;" aria-label="Pilih berkas">
-              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">Berkas .db (basis data), .json (pengaturan), atau .tar/.tar.gz/.tgz (uploads — hanya folder uploads yang dipulihkan)</small>
+              <input type="file" class="fc" id="backupFileInput" name="backupFile" accept=".db,.sqlite,.json,.tar,.tar.gz,.tgz" required style="padding: 6px 10px;" aria-label="Pilih berkas cadangan">
+              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">Berkas .db/.sqlite (basis data), .json (pengaturan), atau .tar/.tar.gz/.tgz (uploads — hanya folder uploads yang dipulihkan)</small>
+              <small id="backupFileHint" role="status" aria-live="polite" style="font-size:12px;display:block;margin-top:6px;color:var(--muted)">Pilih berkas cadangan yang valid dulu, tombol Unggah &amp; Pulihkan aktif sesudahnya.</small>
             </div>
-            <button type="submit" class="btn btn-s w-100">
+            <button type="submit" id="uploadRestoreBtn" class="btn btn-s w-100" disabled aria-describedby="backupFileHint" title="Pilih berkas cadangan yang valid dulu">
               <i class="bi bi-cloud-arrow-up"></i> Unggah & Pulihkan
             </button>
           </form>
@@ -239,6 +240,41 @@
 </div>
 
 <script>
+  (function () {
+    var form = document.getElementById('uploadRestoreForm');
+    var input = document.getElementById('backupFileInput');
+    var btn = document.getElementById('uploadRestoreBtn');
+    var hint = document.getElementById('backupFileHint');
+    if (!form || !input || !btn) return;
+    function validityReason() {
+      var f = input.files && input.files[0];
+      if (!f) return 'Pilih berkas cadangan yang valid dulu, tombol Unggah & Pulihkan aktif sesudahnya.';
+      if (!f.size) return 'Berkas kosong (0 byte), pilih berkas cadangan lain.';
+      if (!/\.(db|sqlite|json|tar|tgz)$/i.test(f.name) &&
+          !/\.tar\.gz$/i.test(f.name)) {
+        return 'Jenis berkas tidak didukung. Pakai .db, .sqlite, .json, .tar, .tar.gz, atau .tgz.';
+      }
+      return '';
+    }
+    function sync() {
+      var reason = validityReason();
+      btn.disabled = !!reason;
+      if (reason) btn.title = reason; else btn.removeAttribute('title');
+      if (hint) hint.textContent = reason ||
+        ('Berkas valid: ' + input.files[0].name + ' — siap diunggah.');
+    }
+    input.addEventListener('change', sync);
+    form.addEventListener('submit', function (e) {
+      var reason = validityReason();
+      if (reason) { e.preventDefault(); sync(); alert(reason); input.focus(); return; }
+      if (!confirm('PERINGATAN: Memulihkan file backup akan menimpa data/pengaturan/uploads aplikasi saat ini sesuai tipe file. Sistem akan membuat backup otomatis sebelum restore. Lanjutkan?')) {
+        e.preventDefault(); return;
+      }
+      btn.disabled = true;
+      btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Mengunggah & memulihkan…';
+    });
+    sync();
+  })();
   function restoreBackup(fileName, type) {
     if (!confirm('Pulihkan backup \u201c'+fileName+'\u201d? Data saat ini akan ditimpa.')) {
       return;

@@ -154,7 +154,7 @@
       <div class="stat-grid">
         <div class="sc p">
           <i class="bi bi-router sc-icon"></i>
-          <div class="sc-label"><%= t('admin.dashboard.total_onu', 'Total ONU') %></div>
+          <div class="sc-label" id="onu-total-label"><%= t('admin.dashboard.total_onu', 'Total Modem/ONU') %></div>
           <div class="sc-val" id="stat-total"><span class="text-muted" style="font-size:16px">...</span></div>
           <div class="sc-sub" id="onu-total-sub"><%= t('admin.dashboard.onu_registered', 'Perangkat terdaftar') %></div>
         </div>
@@ -211,7 +211,7 @@
         </div><% } %>
       </div>
       <% } %>
-      <% if (typeof dashboardSnapshot !== 'undefined' && dashboardSnapshot && dashboardSnapshot.id) { %><div id="snapshot-detail" style="font-size:11px;color:var(--muted);margin-top:8px" data-dashboard-snapshot="<%= dashboardSnapshot.id %>" data-generated-at="<%= dashboardSnapshot.generatedAt %>" data-server-time="<%= dashboardSnapshot.serverTime || '' %>">Angka snapshot <%= dashboardSnapshot.id %> • <%= new Date(dashboardSnapshot.generatedAt).toLocaleString('id-ID', { timeZone: (typeof settings !== 'undefined' && settings && settings.timezone) || 'Asia/Jakarta' }) %> • sama dengan APK pada snapshot yang sama • diperbarui otomatis tiap 30 detik</div><% } %>
+      <% if (typeof dashboardSnapshot !== 'undefined' && dashboardSnapshot && dashboardSnapshot.id) { %><div id="snapshot-detail" style="font-size:11px;color:var(--muted);margin-top:8px" data-dashboard-snapshot="<%= dashboardSnapshot.id %>" data-generated-at="<%= dashboardSnapshot.generatedAt %>" data-server-time="<%= dashboardSnapshot.serverTime || '' %>">Angka diperbarui <%= new Date(dashboardSnapshot.generatedAt).toLocaleString('id-ID', { timeZone: (typeof settings !== 'undefined' && settings && settings.timezone) || 'Asia/Jakarta' }) %> • sama dengan APK • diperbarui otomatis tiap 30 detik</div><% } %>
       <% if (!_isCashierOnly && typeof billing !== 'undefined' && billing) { %><details class="dash-fold" id="dash-fold-omzet"><summary><i class="bi bi-cash-coin"></i> Rincian omzet &amp; target penagihan</summary><div class="dash-fold-body">
       <% if (typeof dashboardFinance !== 'undefined' && dashboardFinance && dashboardFinance.periodBill && dashboardFinance.received) { const _pb = dashboardFinance.periodBill; const _rc = dashboardFinance.received; const _om = dashboardFinance.omzet || { pppoe: { today: _rc.pppoe.today, month: { amount: _pb.pppoe.amount, count: _pb.pppoe.count, totalCount: _pb.pppoe.totalCount } }, voucher: _rc.voucher, totalMonth: _pb.total }; const _sah = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v)); const _rp = v => _sah(v) ? 'Rp\u00a0' + Number(v).toLocaleString('id-ID') : 'Belum terbaca'; const _num = v => _sah(v) ? Number(v).toLocaleString('id-ID') : 'belum terbaca'; const _rank = _om.sellerRankingMonth || { rows: [], partial: true, partialLabel: 'aktivasi Mikhmon belum terbaca' }; const _rankRows = Array.isArray(_rank.rows) ? _rank.rows.slice(0, 5) : []; const _omMonth = Number(_pb.month || billing.periodMonth || (new Date().getMonth() + 1)); const _omYear = Number(_pb.year || billing.periodYear || new Date().getFullYear()); const _pppoeHref = '/admin/billing?status=paid&month=' + _omMonth + '&year=' + _omYear; const _voucherHref = _isCashierOnly ? '/admin/vouchers' : '/admin/agents/reports?month=' + _omMonth + '&year=' + _omYear; const _totalHref = '/admin/reports?month=' + _omMonth + '&year=' + _omYear; const _vs = dashboardFinance.voucherSource || null; const _voucherPartialLabel = (_om.voucher && _om.voucher.partialLabel) || (_vs && _vs.partial ? (_vs.partialLabel || 'aktivasi Mikhmon belum terbaca') : null); %>
       <div class="card omzet-dash" style="margin-top:12px"><div class="card-hd"><h6><i class="bi bi-cash-coin"></i> Omzet PPPoE &amp; Voucher — Sama dengan APK</h6></div>
@@ -762,8 +762,10 @@ async function loadStats() {
     const _totalSub = document.getElementById('onu-total-sub');
     const _onlineSub = document.getElementById('onu-online-sub');
     const _warnSub = document.getElementById('onu-warning-sub');
-    if (_totalSub) _totalSub.textContent = d.source === 'OLT' ? 'Semua ONU di PON (OLT)' : 'Modem inform TR-069 (ACS)';
-    if (_onlineSub) _onlineSub.textContent = d.source === 'OLT' ? 'Status PON online' : 'Inform <15 mnt / PPPoE aktif';
+    const _totalLabel = document.getElementById('onu-total-label');
+    if (_totalLabel) _totalLabel.textContent = d.source === 'OLT' ? 'Total ONU (OLT)' : 'Total Modem (ACS)';
+    if (_totalSub) _totalSub.textContent = d.source === 'OLT' ? 'Semua ONU terdaftar di PON (sumber OLT)' : 'Modem yang sudah lapor ke ACS';
+    if (_onlineSub) _onlineSub.textContent = d.source === 'OLT' ? 'Terhubung di PON (OLT)' : 'Lapor <15 menit / PPPoE aktif (ACS)';
     if (_warnSub) _warnSub.textContent = (d.warning === null || d.warning === undefined
         ? 'Redaman belum terbaca (sumber ACS/NOC)'
         : 'Lemah ' + (d.weak ?? 0) + ' (-27 < RX ≤ -25) • Kritis ' + (d.critical ?? 0) + ' (RX ≤ -27) segar')
@@ -774,9 +776,9 @@ async function loadStats() {
     if (srcEl) srcEl.textContent = 'Sumber data ONU: ' + (d.source || 'ACS') +
       (d.source === 'OLT' ? ' (ACS belum terbaca, memakai data OLT asli)' : '') +
       ((d.acsTotal != null && d.oltTotal != null)
-        ? ' • OLT: ' + d.oltTotal + ' ONU di PON • ACS: ' + d.acsTotal + ' modem inform TR-069' + (d.rxKnown != null ? ' • RX terbaca (ACS): ' + d.rxKnown + ' dari ' + (d.rxTotal ?? d.acsTotal) : '') +
+        ? ' • OLT: ' + d.oltTotal + ' ONU terdaftar di PON • ACS: ' + d.acsTotal + ' modem yang sudah lapor ke ACS' + (d.rxKnown != null ? ' • RX terbaca (ACS): ' + d.rxKnown + ' dari ' + (d.rxTotal ?? d.acsTotal) : '') +
           (d.oltTotal !== d.acsTotal
-            ? ' (selisih ' + Math.abs(d.oltTotal - d.acsTotal) + ' wajar: OLT menghitung semua ONU di PON, ACS hanya modem yang sudah inform TR-069)'
+            ? ' (selisih ' + Math.abs(d.oltTotal - d.acsTotal) + '. ACS menghitung modem yang sudah lapor (inform TR-069) ke ACS; OLT menghitung semua ONU terdaftar di PON. Selisih kecil wajar, bukan modem hilang.)'
             : ' (cocok)')
         : (d.source === 'ACS' ? ' • pembanding OLT belum terbaca' : '')) +
       (d.oltCompareStatus === 'partial' ? ' • pembanding OLT sebagian (' + (d.oltCompareErrors || 0) + ' OLT belum terbaca)' : '') +
@@ -1312,10 +1314,10 @@ function applySnapshotData(data) {
     const detail = document.getElementById('snapshot-detail');
     if (detail) {
       detail.setAttribute('data-dashboard-snapshot', meta.id || '');
-      detail.textContent = 'Angka snapshot ' + (meta.id || '-') + ' • ' +
+      detail.textContent = 'Angka diperbarui ' +
         new Date(snapshotGeneratedAt).toLocaleString('id-ID',
           { timeZone: SNAP_TZ }) +
-        ' • sama dengan APK pada snapshot yang sama' +
+        ' • sama dengan APK' +
         ' • diperbarui otomatis tiap 30 detik';
     }
   }

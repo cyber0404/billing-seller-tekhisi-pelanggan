@@ -581,6 +581,23 @@ function classify(input = {}) {
     (b.status === 'offline' ? 0 : b.status === 'online' ? 1 : 2) ||
     compareName(a.locationName || a.secretName, b.locationName || b.secretName) ||
     compareName(a.secretName, b.secretName));
+  /* Nama tampilan ganda (lokasi sama di beberapa AP) dibedakan
+     dengan akun PPPoE-nya sekali, bukan digabung/dihapus: AP
+     berbeda tetap baris berbeda dan bisa dibedakan di peta. */
+  {
+    const hitungNama = new Map();
+    for (const ap of aps) {
+      const k = key(ap.displayName);
+      hitungNama.set(k, (hitungNama.get(k) || 0) + 1);
+    }
+    for (const ap of aps) {
+      if (hitungNama.get(key(ap.displayName)) > 1 &&
+          !key(ap.displayName).includes(key(ap.secretName))) {
+        ap.displayName = ap.displayName + ' (' + ap.secretName + ')';
+        ap.displayNameDuplicate = true;
+      }
+    }
+  }
   const enabled = aps.filter(a => !a.disabled);
   // Sesi pelanggan per status tagihan (satu bahasa Dashboard/NOC/
   // Peta): isolir = suspended+isolated, ditangguhkan dan nonaktif
@@ -1020,15 +1037,22 @@ function outageHistory(limit = 300) {
         : (payload.secretKeyHash ? [payload.secretKeyHash]
           : (Array.isArray(payload.secretNames) ? payload.secretNames : [payload.secretName])
             .filter(Boolean).map(n => stableApHash('', n)));
-      for (const k of hashes) {
+      for (const k of [...new Set(hashes)]) {
         if (!k) continue;
         if (!out[k]) out[k] = [];
         if (out[k].length >= 5) continue;
+        const at = Number(row.created_ts) || null;
+        /* Kejadian sama yang tercatat dobel (notifikasi aplikasi/
+           Telegram/WA dari event yang sama, selisih <=2 menit)
+           tampil sekali di riwayat, bukan berulang. */
+        const dobel = out[k].some((h) => h.type === row.type &&
+          at !== null && h.at !== null && Math.abs(h.at - at) <= 120000);
+        if (dobel) continue;
         out[k].push({
           type: row.type,
-          label: row.type === 'ap_voucher_offline' ? 'Offline (gangguan)' : 'Pulih (online lagi)',
+          label: row.type === 'ap_voucher_offline' ? 'Terputus (gangguan)' : 'Terhubung kembali',
           title: row.title || '',
-          at: Number(row.created_ts) || null
+          at
         });
       }
     }
@@ -1039,8 +1063,20 @@ function attachOutageHistory(summary) {
   if (!summary || !Array.isArray(summary.items)) return summary;
   const history = outageHistory();
   for (const item of summary.items) {
-    item.outageHistory = history[stableApHash(summary.routerKey ?? '', item.secretName)] ||
-      history[stableApHash('', item.secretName)] || [];
+    /* Gabung riwayat berkunci router + berkunci umum, dedupe
+       kejadian sama (jenis + waktu <=2 menit), urut terbaru. */
+    const gabung = [
+      ...(history[stableApHash(summary.routerKey ?? '', item.secretName)] || []),
+      ...(history[stableApHash('', item.secretName)] || [])
+    ].sort((a, b) => (b.at || 0) - (a.at || 0));
+    const unik = [];
+    for (const h of gabung) {
+      if (unik.some((x) => x.type === h.type && x.at !== null &&
+          h.at !== null && Math.abs(x.at - h.at) <= 120000)) continue;
+      unik.push(h);
+      if (unik.length >= 5) break;
+    }
+    item.outageHistory = unik;
   }
   return summary;
 }

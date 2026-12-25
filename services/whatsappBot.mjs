@@ -3322,13 +3322,14 @@ export async function processIncomingCommand({
           const isP = /^p+\.?$/i.test(parsed.raw);
           const isSalam = /assalamu/i.test(parsed.raw) || /aslm/i.test(parsed.raw) || /samlikum/i.test(parsed.raw);
 
+          const sapaanWaktu = ticketGreeting.sapaanPelanggan(greetingName || '');
           let salamHeader = '';
           if (isSalam) {
-            salamHeader = `وَعَلَيْكُمُ السَّلاَمُ وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ\n\nHalo${nameStr}! 👋 Selamat datang di layanan pelanggan *${companyHeader}*.`;
+            salamHeader = `وَعَلَيْكُمُ السَّلاَمُ وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ\n\n${sapaanWaktu}\n\nSelamat datang di layanan pelanggan *${companyHeader}*.`;
           } else if (isP) {
-            salamHeader = `Halo${nameStr}! 👋 Ada yang bisa kami bantu seputar layanan internet *${companyHeader}*?`;
+            salamHeader = `${sapaanWaktu}\n\nAda yang bisa kami bantu seputar layanan internet *${companyHeader}*?`;
           } else {
-            salamHeader = `Halo${nameStr}! 👋 Selamat datang di layanan pelanggan *${companyHeader}*.`;
+            salamHeader = `${sapaanWaktu}\n\nSelamat datang di layanan pelanggan *${companyHeader}*.`;
           }
 
           const replyMsg = `${salamHeader}\n\n` +

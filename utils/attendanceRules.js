@@ -370,11 +370,50 @@ function assertSelfieImageContent(buffer) {
   return kind;
 }
 
+/**
+ * Durasi absensi yang benar untuk tampilan: dihitung dari jam
+ * masuk-pulang nyata, bukan work_duration_minutes tersimpan
+ * yang bisa 0/basi/desimal pada baris lama. Nilai tersimpan
+ * hanya cadangan bila jam tidak terbaca. Pulang sebelum masuk
+ * = belum terbaca (null), bukan 0. >24 jam ditandai perlu
+ * dicek, tidak ditampilkan sebagai durasi kerja normal.
+ */
+function attendanceDurationMinutes(row, parseDate) {
+  const r = row || {};
+  const parse = typeof parseDate === 'function'
+    ? parseDate : (v) => (v ? new Date(v) : null);
+  const inD = r.check_in_time ? parse(r.check_in_time) : null;
+  const outD = r.check_out_time ? parse(r.check_out_time) : null;
+  const valid = (d) => d instanceof Date && !Number.isNaN(d.getTime());
+  if (valid(inD) && valid(outD)) {
+    const diffMs = outD.getTime() - inD.getTime();
+    if (diffMs < 0) return null;
+    return Math.floor(diffMs / 60000);
+  }
+  if (r.check_out_time) {
+    const stored = strictNumber(r.work_duration_minutes);
+    if (stored !== null && stored > 0 && stored <= 24 * 60) {
+      return Math.floor(stored);
+    }
+  }
+  return null;
+}
+function formatAttendanceDuration(row, parseDate, short) {
+  const minutes = attendanceDurationMinutes(row, parseDate);
+  if (minutes === null) return null;
+  if (minutes > 24 * 60) return 'lebih dari 24 jam — perlu dicek';
+  if (minutes === 0) return short ? '<1m' : 'kurang dari 1 menit';
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return short ? h + 'j ' + m + 'm' : h + ' jam ' + m + ' menit';
+}
+
 module.exports = {
   validateAttendanceGps, validateAttendanceGpsMeta,
   GPS_MAX_AGE_MS, GPS_MAX_ACCURACY_M,
   detectImageKind, assertSelfieImageContent, sanitizeImageBuffer, crc32,
   isMockFlag, parseMockFlag, parseMockValue, assertMockFlagKnown,
   assertNotMockGps, MOCK_ALIASES,
-  MIN_SELFIE_BYTES, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS
+  MIN_SELFIE_BYTES, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS,
+  attendanceDurationMinutes, formatAttendanceDuration
 };

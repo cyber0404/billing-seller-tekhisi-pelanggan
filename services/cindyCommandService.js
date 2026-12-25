@@ -220,8 +220,13 @@ async function buildReply(intent, role, ctx, deps) {
 
   if (intent === 'server') {
     const os = deps.os || require('os');
-    const totalGb = os.totalmem() / 1073741824;
-    const freeGb = os.freemem() / 1073741824;
+    /* Satu definisi RAM server dengan Monitoring/NOC. Bila os
+       disuntik (tes), tersedia diambil dari os itu. */
+    const _hm = deps.os
+      ? require('../utils/hostMemory').hostMemoryFrom(os.totalmem(), os.freemem())
+      : require('../utils/hostMemory').getHostMemory();
+    const totalGb = (_hm.totalBytes || 0) / 1073741824;
+    const freeGb = (_hm.availableBytes || 0) / 1073741824;
     const upJam = Math.floor(os.uptime() / 3600);
     const upMenit = Math.floor((os.uptime() % 3600) / 60);
     const load = (os.loadavg && os.loadavg()[0]) || 0;

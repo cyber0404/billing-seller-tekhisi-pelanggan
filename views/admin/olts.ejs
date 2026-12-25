@@ -259,7 +259,7 @@
           <div class="icon-box bg-blue"><i class="bi bi-device-hdd"></i></div>
           <div class="details">
             <h3 id="stat-total-onu">-</h3>
-            <p><%= t('admin.olts.stats.total_onu', 'Total ONU') %></p>
+            <p><%= t('admin.olts.stats.total_onu', 'Total ONU Terdaftar di PON (OLT)') %></p>
           </div>
         </div>
         <div class="stat-card-v2">
@@ -286,10 +286,7 @@
       </div>
 
       <div style="font-size:12px;color:var(--muted);line-height:1.6">
-        Total ONU di sini = semua ONU yang terdeteksi/terdaftar di PON OLT.
-        Angka ACS bisa lebih kecil karena ACS hanya menghitung modem yang sudah
-        inform TR-069; selisih kecil (ONU belum inform, non-TR-069, atau baru
-        terdaftar) wajar dan bukan berarti ONU hilang.
+        ACS menghitung modem yang sudah lapor (inform TR-069) ke ACS; OLT menghitung semua ONU terdaftar di PON. Selisih kecil wajar, bukan modem hilang.
         Sinyal Lemah = Rx &le; -25 dBm; kritis (alarm NOC) = Rx &le; -27 dBm.
       </div>
 

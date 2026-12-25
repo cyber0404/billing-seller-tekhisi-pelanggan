@@ -351,11 +351,11 @@
         </table>
       </div>
       <% if (R.totalPages > 1) { %>
-      <div class="card-bd no-print" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <% if (R.page > 1) { %><a class="btn btn-g btn-sm" href="<%= basePath %>?<%= qs({ page: R.page - 1 }) %>">← Sebelumnya</a><% } %>
-        <span class="text-muted">Halaman <%= R.page %> dari <%= R.totalPages %></span>
-        <% if (R.page < R.totalPages) { %><a class="btn btn-g btn-sm" href="<%= basePath %>?<%= qs({ page: R.page + 1 }) %>">Berikutnya →</a><% } %>
-      </div>
+      <nav class="card-bd no-print gobes-pagination" aria-label="Pagination laporan omzet">
+        <% if (R.page > 1) { %><a class="btn btn-g btn-sm" href="<%= basePath %>?<%= qs({ page: R.page - 1 }) %>">← Sebelumnya</a><% } else { %><span class="btn btn-g btn-sm" aria-disabled="true" style="opacity:.55">← Sebelumnya</span><% } %>
+        <span class="gp-info text-muted" aria-live="polite">Halaman <%= R.page %> dari <%= R.totalPages %></span>
+        <% if (R.page < R.totalPages) { %><a class="btn btn-g btn-sm" href="<%= basePath %>?<%= qs({ page: R.page + 1 }) %>">Berikutnya →</a><% } else { %><span class="btn btn-g btn-sm" aria-disabled="true" style="opacity:.55">Berikutnya →</span><% } %>
+      </nav>
       <% } %>
       <div class="card-bd text-muted" style="font-size:12px">
         Sumber: penjualan tercatat Billing (seller buat sendiri + publik) + aktivasi Mikhmon batch fisik/offline.

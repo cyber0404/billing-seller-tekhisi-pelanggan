@@ -37,11 +37,12 @@
     d.classList.toggle('light-theme',t==='light');
     d.setAttribute('data-theme-mode',mode);
     try{localStorage.setItem('app-theme',t);localStorage.removeItem('gobesnet_portal_theme');}catch(e){}
-    var label=(mode==='auto'?'Otomatis ('+LABELS[t]+')':LABELS[t]);
+    var SCHED={light:'06.00–16.00',dim:'16.00–19.00',dark:'19.00–06.00'};
+    var label=(mode==='auto'?'Otomatis · '+LABELS[t]+' '+SCHED[t]+' WIB':LABELS[t]+' (manual)');
     document.querySelectorAll('.gobes-role-theme-btn').forEach(function(b){
-      b.querySelector('.gobes-role-theme-label').textContent=(mode==='auto'?'Otomatis·'+LABELS[t]:LABELS[t]);
-      b.setAttribute('aria-label','Tema '+label+', tekan untuk ganti tema');
-      b.title='Tema: '+label+' — Terang 06–16, Redup 16–19, Gelap 19–06 WIB bila Otomatis (tekan ganti)';
+      b.querySelector('.gobes-role-theme-label').textContent=label;
+      b.setAttribute('aria-label','Tema sekarang '+label+'. Jadwal otomatis Terang 06.00 sampai 16.00, Redup 16.00 sampai 19.00, Gelap 19.00 sampai 06.00 WIB. Tekan untuk ganti tema');
+      b.title='Tema sekarang: '+label+'. Jadwal Otomatis: Terang 06.00–16.00, Redup 16.00–19.00, Gelap 19.00–06.00 WIB (tekan ganti)';
     });
     if(themeChanged){try{window.dispatchEvent(new CustomEvent('gobes-theme-change',{detail:{theme:t}}));}catch(e){}}
   }

@@ -340,7 +340,8 @@ async function copyMetaTemplateResult() {
    sapaan tetap, untuk semua templat (HP tidak scroll 19 kotak). */
 (function(){
   var form=document.getElementById('waTemplatesForm'); if(!form)return;
-  var sample={sapaan:'Assalamualaikum, selamat sore Kak Nama.',waktu_sapaan:'selamat sore',nama:'Nama',
+  var _sapaanWib=(function(){try{var h=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',hour12:false}).format(new Date()))%24;return h>=4&&h<11?'selamat pagi':h>=11&&h<15?'selamat siang':h>=15&&h<19?'selamat sore':'selamat malam';}catch(e){return 'selamat pagi';}})();
+  var sample={sapaan:'Assalamualaikum, '+_sapaanWib+' Kak Nama.',waktu_sapaan:_sapaanWib,nama:'Nama',
     tagihan:'150.000',qris_nominal:'150.123',qris_kode:'123',qris_qr:'[Gambar QRIS terlampir — scan untuk membayar]',
     rincian:'Januari 2027',rincian_detail:'',periode:'Januari 2027',paket:'Paket 20 Mbps',link:window.location.origin+'/customer/login',
     link_portal:window.location.origin+'/customer/login',company:<%- JSON.stringify(company) %>,company_phone:'08xxxxxxxxxx',

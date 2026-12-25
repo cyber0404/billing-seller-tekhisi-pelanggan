@@ -110,7 +110,7 @@
             </div>
             <div class="fg">
               <label class="fl"><%= t('admin.broadcast.delay', 'Jeda Antar Pesan (Detik)') %></label>
-              <input class="fc" type="number" name="delay" value="<%= broadcastDelay %>" min="15" max="60">
+              <input class="fc" type="number" id="broadcastDelayInput" name="delay" value="<%= broadcastDelay %>" min="15" max="60" step="1" required>
             </div>
           </div>
 
@@ -167,8 +167,9 @@
             Saya konfirmasi perubahan jeda antar pesan / laju kirim ini (wajib bila jeda diubah dari nilai tersimpan atau laju dinaikkan di atas batas aman).
           </label>
         </div>
-        <div class="card-bd" style="border-top: 1px solid var(--border); background: var(--bg2); display: flex; justify-content: flex-end;">
-          <button type="submit" id="broadcastSubmitBtn" data-wa-connected="<%= _waConnected ? '1' : '0' %>" class="btn btn-p" <%= _waConnected ? '' : 'disabled title="' + t('admin.broadcast.wa_not_connected_btn','WhatsApp Belum Terhubung') + '"' %>><i class="bi bi-send"></i> <%= _waConnected ? t('admin.broadcast.start', 'Mulai Kirim Massal') : t('admin.broadcast.wa_not_connected_btn','WhatsApp Belum Terhubung') %></button>
+        <div class="card-bd" style="border-top: 1px solid var(--border); background: var(--bg2); display: flex; justify-content: flex-end; align-items:center; gap:12px; flex-wrap:wrap">
+          <span id="broadcastValidityHint" role="status" aria-live="polite" style="font-size:12px;color:var(--muted)"><%= _waConnected ? 'Isi pesan dulu, tombol kirim aktif sesudah pesan valid.' : t('admin.broadcast.wa_not_connected_btn','WhatsApp Belum Terhubung') %></span>
+          <button type="submit" id="broadcastSubmitBtn" data-wa-connected="<%= _waConnected ? '1' : '0' %>" class="btn btn-p" disabled aria-describedby="broadcastValidityHint" title="<%= _waConnected ? 'Isi pesan dulu' : t('admin.broadcast.wa_not_connected_btn','WhatsApp Belum Terhubung') %>"><i class="bi bi-send"></i> <%= _waConnected ? t('admin.broadcast.start', 'Mulai Kirim Massal') : t('admin.broadcast.wa_not_connected_btn','WhatsApp Belum Terhubung') %></button>
         </div>
       </form>
     </div>
@@ -317,8 +318,9 @@ function activeIsi() {
 }
 /* Audit34 S4: contoh per variabel, sama dengan editor templat WA.
    {{tagihan}} nominal, {{periode}} bulan, QRIS/company tidak mentah. */
+const _sapaanWib = (() => { try { const h = Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',hour12:false}).format(new Date())) % 24; return h>=4&&h<11?'selamat pagi':h>=11&&h<15?'selamat siang':h>=15&&h<19?'selamat sore':'selamat malam'; } catch(e){ return 'selamat pagi'; } })();
 const previewSample = {
-  sapaan: 'Assalamualaikum, selamat sore Kak Nama.', waktu_sapaan: 'selamat sore',
+  sapaan: 'Assalamualaikum, ' + _sapaanWib + ' Kak Nama.', waktu_sapaan: _sapaanWib,
   nama: 'Nama', tagihan: '150.000', qris_nominal: '150.123', qris_kode: '123',
   qris_qr: '[Gambar QRIS terlampir — scan untuk membayar]',
   periode: 'Januari 2027', rincian_detail: 'Tagihan Januari 2027 Rp 150.000',
@@ -413,22 +415,49 @@ let broadcastSending = false;
    dan tidak ada broadcast berjalan. */
 let waConnectedNow = submitBtn && submitBtn.dataset.waConnected === '1'
   ? true : false;
+function broadcastValidityReason() {
+  if (waConnectedNow !== true) return I18N.waNotConnectedBtn;
+  if (!targetSelect || !['all','active','suspended','unpaid'].includes(targetSelect.value)) {
+    return 'Pilih target penerima dulu.';
+  }
+  const delayEl = document.getElementById('broadcastDelayInput');
+  const delay = delayEl ? Number(delayEl.value) : NaN;
+  if (!Number.isInteger(delay) || delay < 15 || delay > 60) {
+    return 'Jeda antar pesan harus bilangan bulat 15–60 detik.';
+  }
+  if ((currentPreset === 'gangguan' || currentPreset === 'promo') && !activeIsi()) {
+    return currentPreset === 'gangguan'
+      ? 'Isi gangguan / jadwal pemeliharaan dulu.'
+      : 'Isi pengumuman / promo dulu.';
+  }
+  if (!messageBox || !messageBox.value.trim()) return 'Isi pesan dulu.';
+  return '';
+}
 function setSubmitState(sending) {
   broadcastSending = !!sending;
   if (!submitBtn) return;
+  const hint = document.getElementById('broadcastValidityHint');
   if (sending) {
     submitBtn.disabled = true;
     submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> ' + I18N.sendingText;
-  } else if (waConnectedNow === true) {
-    submitBtn.disabled = false;
-    submitBtn.removeAttribute('title');
-    submitBtn.innerHTML = '<i class="bi bi-send"></i> ' + I18N.startBtn;
-  } else {
-    submitBtn.disabled = true;
-    submitBtn.title = I18N.waNotConnectedBtn;
-    submitBtn.innerHTML = '<i class="bi bi-send"></i> ' + I18N.waNotConnectedBtn;
+    if (hint) hint.textContent = I18N.sendingText;
+    return;
   }
+  const reason = broadcastValidityReason();
+  submitBtn.disabled = !!reason;
+  if (reason) submitBtn.title = reason; else submitBtn.removeAttribute('title');
+  submitBtn.innerHTML = '<i class="bi bi-send"></i> ' +
+    (waConnectedNow === true ? I18N.startBtn : I18N.waNotConnectedBtn);
+  if (hint) hint.textContent = reason
+    ? reason + ' Tombol kirim aktif sesudah valid.' : 'Pesan valid, siap dikirim.';
 }
+[messageBox, isiGangguan, isiPromo, targetSelect, presetSelect,
+  document.getElementById('broadcastDelayInput')].forEach(function (el) {
+  if (!el) return;
+  el.addEventListener('input', function () { if (!broadcastSending) setSubmitState(false); });
+  el.addEventListener('change', function () { if (!broadcastSending) setSubmitState(false); });
+});
+setSubmitState(false);
 function syncWaConnection(status) {
   const wa = status && (status.waConnection || status.wa_connection ||
     status.whatsappConnection || status.whatsapp);
@@ -546,6 +575,13 @@ if (broadcastForm) {
       e.preventDefault();
       const banner = document.getElementById('waConnectionBanner');
       if (banner) { banner.style.display = ''; banner.scrollIntoView({ block: 'center' }); }
+      return;
+    }
+    const invalidReason = broadcastValidityReason();
+    if (invalidReason) {
+      e.preventDefault();
+      setSubmitState(false);
+      alert(invalidReason);
       return;
     }
     const isi = activeIsi();

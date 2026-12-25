@@ -3269,9 +3269,10 @@ router.get('/app/admin/monitoring', requireAdminApiAuth, requireAdminOnlyApiAuth
   try {
     const os = require('os');
     const cpus = os.cpus();
-    const totalMem = os.totalmem();
-    const freeMem = os.freemem();
-    const usedMem = totalMem - freeMem;
+    const _hm = require('../utils/hostMemory').getHostMemory();
+    const totalMem = _hm.totalBytes || 0;
+    const freeMem = _hm.availableBytes || 0;
+    const usedMem = _hm.usedBytes || 0;
     const uptime = os.uptime();
 
     // CPU usage (average across cores)
@@ -3324,7 +3325,9 @@ router.get('/app/admin/monitoring', requireAdminApiAuth, requireAdminOnlyApiAuth
       success: true,
       data: {
         cpu: { percent: cpuPercent, cores: cpus.length, model: cpus[0]?.model || 'Unknown' },
-        memory: { total: totalMem, used: usedMem, free: freeMem, percent: Math.round(usedMem / totalMem * 100) },
+        memory: { total: totalMem, used: usedMem, free: freeMem, available: freeMem,
+          percent: totalMem > 0 ? Math.round(usedMem / totalMem * 100) : 0,
+          label: require('../utils/hostMemory').HOST_MEMORY_LABEL },
         disk: { total: diskTotal, used: diskUsed, free: diskFree, percent: diskTotal > 0 ? Math.round(diskUsed / diskTotal * 100) : 0 },
         uptime: uptime,
         platform: process.platform,

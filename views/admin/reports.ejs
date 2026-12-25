@@ -292,7 +292,7 @@
               <td class="fw6"><%= p.customer_name %></td>
               <td><span class="badge bm"><%= (p.period_month>=1&&p.period_month<=12&&p.period_year>=2000&&p.period_year<=2100)?(mn2[p.period_month-1]+' '+p.period_year):'periode belum terbaca' %></span></td>
               <td class="num fw6" style="color:var(--success)">Rp <%= Number(p.amount||0).toLocaleString('id-ID') %></td>
-              <td style="font-size:12px"><%= p.paid_by_name||'-' %></td>
+              <td style="font-size:12px"><%= p.paid_by_label || p.paid_by_name || '-' %></td>
               <td style="font-size:11px;color:var(--muted)"><%= p.paid_at ? new Date(p.paid_at).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '-' %></td>
             </tr>
           <% }) %>

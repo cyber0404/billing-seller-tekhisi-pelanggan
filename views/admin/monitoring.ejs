@@ -534,21 +534,30 @@
         <% if (typeof healthChecks !== 'undefined' && healthChecks) { %>
           <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
             <% healthChecks.forEach(function(c) { %>
-              <div><b><%= c.name %></b> <span class="badge mon-badge mon-sev-<%= c.checking ? 'info' : c.status === 'ok' ? 'ok' : c.status === 'warning' ? 'warning' : c.status === 'critical' ? 'critical' : 'info' %>"><%= c.checking ? 'Memeriksa' : c.status === 'ok' ? 'Sehat' : c.status === 'warning' ? 'Periksa' : c.status === 'critical' ? 'Kritis' : c.status === 'info' ? 'Info' : 'Belum diketahui' %></span><div class="text-muted fs12"><%= c.detail %><% if (c.checking) { %> Halaman ini dimuat ulang otomatis sesudah cek selesai.<% } %></div></div>
+              <div><b><%= c.name %></b> <span class="badge mon-badge mon-sev-<%= c.checking ? 'info' : c.status === 'ok' ? 'ok' : c.status === 'warning' ? 'warning' : c.status === 'critical' ? 'critical' : 'info' %>"><%= c.statusLabel || (c.checking ? 'Sedang diperiksa' : c.status === 'ok' ? 'Sehat' : c.status === 'warning' ? 'Periksa' : c.status === 'critical' ? 'Kritis' : c.status === 'info' ? 'Info' : 'Belum diketahui') %></span><div class="text-muted fs12"><%= c.detail %><% if (c.checking) { %> Halaman ini memuat ulang sendiri sampai hasil cek tampil.<% } %></div></div>
             <% }) %>
           </div>
           <% const certCheck = healthChecks.find(function(c) { return c.checking; }); %>
           <% if (certCheck) { %>
           <script>
           (function () {
-            // Cek sertifikat berjalan async di server; tanpa muat ulang,
-            // tulisan "Memeriksa" macet di layar walau cek sudah selesai.
-            // Pengaman sessionStorage: paling sering sekali per 30 detik.
+            // Cek SSL berjalan async di server; muat ulang sampai
+            // hasil tampil. Pengaman lama (sekali per 30 detik lalu
+            // berhenti) membuat tulisan "Memeriksa" macet selamanya
+            // bila muat ulang pertama masih mendapati cek berjalan.
+            // Sekarang: maksimal 8 kali muat ulang dalam 2 menit,
+            // sesudah itu berhenti dan status server yang tampil
+            // (SSL perlu diperiksa) yang berlaku.
+            var boleh = true;
             try {
-              var last = Number(sessionStorage.getItem('gobes-cert-reload') || 0);
-              if (Date.now() - last < 30000) return;
-              sessionStorage.setItem('gobes-cert-reload', String(Date.now()));
+              var raw = JSON.parse(sessionStorage.getItem('gobes-cert-reload') || 'null');
+              var now = Date.now();
+              if (!raw || now - Number(raw.at || 0) > 120000) raw = { at: now, n: 0 };
+              raw.n = Number(raw.n || 0) + 1;
+              sessionStorage.setItem('gobes-cert-reload', JSON.stringify(raw));
+              boleh = raw.n <= 8;
             } catch (e) {}
+            if (!boleh) return;
             setTimeout(function () { location.reload(); },
               <%= Math.min(8000, Math.max(1500, Number(certCheck.retryAfterMs || 5500) + 500)) %>);
           })();
@@ -677,7 +686,7 @@
           </div>
           <!-- Memory -->
           <div class="metric-card">
-            <p>Pemakaian Memori</p>
+            <p>RAM Server Billing</p>
             <h3><%= fmtPersen(healthStatus.metrics.system.memory.percentage) %></h3>
             <div class="progress mt-2 m10-0">
               <div class="progress-bar <%= kelasBarPersen(healthStatus.metrics.system.memory.percentage) %>"
@@ -685,7 +694,8 @@
               </div>
             </div>
             <small class="text-muted fs10 db">
-              <%= fmtUkuran(healthStatus.metrics.system.memory.used) %> / <%= fmtUkuran(healthStatus.metrics.system.memory.total) %>
+              <%= fmtUkuran(healthStatus.metrics.system.memory.used) %> / <%= fmtUkuran(healthStatus.metrics.system.memory.total) %><br>
+              Total − tersedia; cache tidak dihitung terpakai (sama dengan NOC/Dashboard)
             </small>
           </div>
           <!-- Load Average -->

@@ -7,6 +7,7 @@ const auditTrail = require('./auditTrailService');
 const { getCurrentDateInTimezone } = require('../config/settingsManager');
 const receivablePeriod = require('../utils/receivablePeriod');
 const moneyStatus = require('../utils/moneyStatus');
+const invoiceDisplay = require('../utils/invoiceDisplay');
 const uniqueCodeService = require('./uniqueCodeService');
 const { logger } = require('../config/logger');
 const m34 = () => require('./moneyAudit34Service');
@@ -721,6 +722,10 @@ function getAllInvoices({ month, year, status, search, limit = 300 } = {}) {
   const customerUnpaidCache = {};
 
   return rows.map(inv => {
+    /* Label tampilan saja; paid_by_name/notes tersimpan utuh. */
+    inv = { ...inv,
+      paid_by_label: invoiceDisplay.paidByLabel(inv.paid_by_name),
+      notes_label: invoiceDisplay.invoiceNotesLabel(inv.notes) };
     if (String(inv.status || '').trim().toLowerCase() === 'unpaid') {
       const cid = inv.customer_id;
       if (!customerUnpaidCache[cid]) {
@@ -1546,7 +1551,9 @@ function getRecentPayments(limit = 8) {
     SELECT i.*, c.name as customer_name FROM invoices i
     JOIN customers c ON i.customer_id = c.id
     WHERE ${paidInvoiceSql('i.status')} ORDER BY i.paid_at DESC LIMIT ?
-  `).all(limit);
+  `).all(limit).map((r) => ({ ...r,
+    paid_by_label: invoiceDisplay.paidByLabel(r.paid_by_name),
+    notes_label: invoiceDisplay.invoiceNotesLabel(r.notes) }));
 }
 
 // Piutang tertinggi = nominal terbesar periode berjalan & sebelumnya

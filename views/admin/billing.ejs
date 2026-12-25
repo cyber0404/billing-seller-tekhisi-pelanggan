@@ -190,9 +190,9 @@
                 <%}else{%><span class="badge bm">Status belum terbaca</span><%}%>
               </td>
               <td style="font-size:12px">
-                <div><%= inv.paid_by_name||'-' %></div>
-                <% if (inv.notes) { %>
-                  <div style="font-size:10px;color:var(--muted)"><%= inv.notes %></div>
+                <div><%= inv.paid_by_label || inv.paid_by_name || '-' %></div>
+                <% if (inv.notes_label) { %>
+                  <div style="font-size:11px;color:var(--muted)"><%= inv.notes_label %></div>
                 <% } %>
               </td>
               <td style="font-size:11px;color:var(--muted)"><%= inv.paid_at ? new Date(inv.paid_at).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '-' %></td>

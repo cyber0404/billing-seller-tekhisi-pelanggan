@@ -26,6 +26,7 @@
  */
 
 const os = require('os');
+const hostMemory = require('../utils/hostMemory');
 const path = require('path');
 const axios = require('axios');
 const db = require('../config/database');
@@ -2728,9 +2729,10 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
     ontOffline: ontOfflineTracker.snapshot()
   };
 
-  const hostTotalMem = os.totalmem();
-  const hostFreeMem = os.freemem();
-  const hostUsedMem = hostTotalMem - hostFreeMem;
+  /* RAM server satu definisi dengan Monitoring (MemAvailable). */
+  const _hostMem = hostMemory.getHostMemory();
+  const hostTotalMem = _hostMem.totalBytes || 0;
+  const hostUsedMem = _hostMem.usedBytes || 0;
   const pppoe = summarizePppoe(null, null, {
     configured: Boolean(roles && roles.pppoe),
     connected: false,
@@ -2838,6 +2840,7 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       hostMemPercent: Number(((hostUsedMem / hostTotalMem) * 100).toFixed(1)),
       hostMemoryUsedMb: Math.round(hostUsedMem / (1024 * 1024)),
       hostMemoryTotalMb: Math.round(hostTotalMem / (1024 * 1024)),
+      hostMemoryLabel: hostMemory.HOST_MEMORY_LABEL,
       loadAvg: os.loadavg().map(n => Number(n.toFixed(2)))
     }
   };
@@ -3270,9 +3273,10 @@ async function fetchNocData(effectiveRouterId) {
     logger.debug(`[NOC Service] DB query error: ${dbErr.message}`);
   }
 
-  const hostTotalMem = os.totalmem();
-  const hostFreeMem = os.freemem();
-  const hostUsedMem = hostTotalMem - hostFreeMem;
+  /* RAM server satu definisi dengan Monitoring (MemAvailable). */
+  const _hostMem = hostMemory.getHostMemory();
+  const hostTotalMem = _hostMem.totalBytes || 0;
+  const hostUsedMem = _hostMem.usedBytes || 0;
 
   const mainRouterName = (allRouters.find(r => String(r.id) === String(effectiveRouterId)) || {}).name;
   const mainRole = roles.pppoe && String(roles.pppoe.id) === String(effectiveRouterId) &&
@@ -3494,6 +3498,7 @@ async function fetchNocData(effectiveRouterId) {
       hostMemPercent: Number(((hostUsedMem / hostTotalMem) * 100).toFixed(1)),
       hostMemoryUsedMb: Math.round(hostUsedMem / (1024 * 1024)),
       hostMemoryTotalMb: Math.round(hostTotalMem / (1024 * 1024)),
+      hostMemoryLabel: hostMemory.HOST_MEMORY_LABEL,
       loadAvg: os.loadavg().map(n => Number(n.toFixed(2)))
     }
   };

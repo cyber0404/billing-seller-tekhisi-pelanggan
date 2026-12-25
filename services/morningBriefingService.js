@@ -630,7 +630,8 @@ class MorningBriefingService {
     try {
       const os = require('os'); const fs = require('fs');
       metrics.system.cpuLoad = os.loadavg()[0].toFixed(2);
-      metrics.system.ramUsed = Math.round((1 - os.freemem()/os.totalmem())*100) + '%';
+      const _hm = require('../utils/hostMemory').getHostMemory();
+      metrics.system.ramUsed = (_hm.percent === null ? 'belum terbaca' : Math.round(_hm.percent) + '%');
       const st = fs.statfsSync('/'); metrics.system.diskUsed = Math.round((1 - st.bavail/st.blocks)*100) + '%';
     } catch (_) {}
     return metrics;

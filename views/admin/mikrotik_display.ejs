@@ -382,6 +382,17 @@
       border-color: var(--blue);
       color: #93c5fd;
     }
+    /* Suara AI aktif: hijau gelap + teks/ikon putih (kontras >=4,5
+       di tema Terang/Redup/Gelap), bukan cyan pucat di latar terang. */
+    #ai-voice-toggle-btn.active {
+      background: #047857;
+      border-color: #065f46;
+      color: #ffffff;
+    }
+    #ai-voice-toggle-btn.active i { color: #ffffff !important; }
+    #ai-voice-toggle-btn:focus-visible {
+      outline: 3px solid #047857; outline-offset: 2px;
+    }
 
     /* FANRUAN SCI-FI TECH CORNERS */
     .tech-frame {
@@ -3808,6 +3819,44 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
  .noc-header{height:auto!important;min-height:0!important;flex-wrap:wrap!important}
 }
 </style>
+<style>/* Perbaikan teks kecil NOC terpotong: font label sudah
+   11-12,5px (Audit45) tetapi tinggi ticker dikunci 20-24px dan
+   beberapa label dikunci nowrap/clamp, jadi teks terpotong di
+   footer/panel. Footer kini setinggi isinya (baris grid auto,
+   panel tengah menyusut), label boleh membungkus, panel boleh
+   scroll. Posisi tombol Chat AI dan reservasi ruang ticker
+   TIDAK diubah (keputusan Imam: ticker menimpa Chat AI
+   dibiarkan). */
+@media screen{
+ .noc-ticker-bar{height:auto!important;min-height:32px;
+   padding-top:5px;padding-bottom:5px;align-items:center;
+   overflow:visible;flex-wrap:wrap;row-gap:2px}
+ .ticker-badge,.ticker-credit,.ticker-time{
+   white-space:normal;overflow-wrap:break-word;line-height:1.3;
+   min-width:0}
+ .ticker-track{min-width:0;line-height:1.35}
+ .vital-val,.combined-sub{display:block;-webkit-line-clamp:unset;
+   overflow:visible;white-space:normal;overflow-wrap:break-word}
+ .vital-item{overflow:visible;min-height:0}
+ .kpi-sub>span:first-child{overflow:visible;white-space:normal;
+   text-overflow:clip}
+ .kpi-sub .badge-pill{white-space:normal}
+ .ont-alert-meta,.pon-row .ont-alert-label,.pon-row .ont-alert-meta,
+ .capacity-line,.capacity-line>span,.hardware-vital strong,
+ .top-panel-name,.ont-ratio-labels>span,.pon-health-box .ont-data-status{
+   white-space:normal;overflow:visible;text-overflow:clip;
+   overflow-wrap:break-word}
+ .center-section>*{overflow-y:auto;min-height:0}
+ .noc-main>.col-card{overflow-y:auto;min-height:0}
+}
+@media screen and (max-width:640px){
+ /* HP: badge + kredit baris pertama, teks ticker baris penuh
+    di bawahnya, tidak saling memotong. */
+ .ticker-track{flex:1 1 100%;order:3}
+ .ticker-credit{order:2}
+ .ticker-time{order:2}
+}
+</style>
 </head>
 <body>
 
@@ -4003,7 +4052,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
       <!-- 5. Hardware Vitals -->
       <div class="kpi-card amber tech-frame">
         <div class="kpi-head">
-          <span id="kpi-hw-title">Perangkat 2 MikroTik &amp; ONT TR-069</span>
+          <span id="kpi-hw-title">Perangkat 2 MikroTik &amp; Modem ACS</span>
           <i class="bi bi-cpu"></i>
         </div>
         <div class="kpi-value-row">
@@ -4017,7 +4066,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
           <div class="spark-fill amber" id="temp-spark-fill"></div>
         </div>
         <div class="kpi-sub">
-          <span id="kpi-ont-summary"><i class="bi bi-modem"></i> ONT TR-069: memuat…</span>
+          <span id="kpi-ont-summary"><i class="bi bi-modem"></i> Modem ACS: memuat…</span>
           <span class="badge-pill" id="kpi-optical-alert" style="color:var(--text-dim)">Redaman: --</span>
         </div>
       </div>
@@ -4109,7 +4158,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
 
         <div class="hardware-host" title="Server billing">
           <span><i class="bi bi-server"></i> Node.js <strong id="vital-node-ver">--</strong></span>
-          <span><i class="bi bi-memory"></i> RAM Server <strong id="vital-server-ram">-- MB</strong></span>
+          <span><i class="bi bi-memory"></i> RAM Server Billing <strong id="vital-server-ram">-- MB</strong></span>
         </div>
       </div>
 
@@ -4267,14 +4316,14 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
            Network & Clients lama yang dobel diganti fokus peringatan. -->
       <div class="col-card tech-frame">
         <div class="card-title-bar">
-          <div><i class="bi bi-diagram-3-fill" style="color:var(--emerald)"></i> ONT &amp; PON / OLT</div>
-          <span class="badge-pill" style="color:var(--rose)" id="right-ont-badge">Memuat ONT</span>
+          <div><i class="bi bi-diagram-3-fill" style="color:var(--emerald)"></i> Modem (ACS) &amp; ONU PON (OLT)</div>
+          <span class="badge-pill" style="color:var(--rose)" id="right-ont-badge">Memuat modem</span>
         </div>
 
         <!-- TR-069 Fiber Modems Status -->
         <div class="stat-bar-box">
           <div class="stat-bar-header">
-            <span id="ont-box-title"><i class="bi bi-modem" style="color:var(--emerald)"></i> ONT / Modem TR-069 (ACS)</span>
+            <span id="ont-box-title"><i class="bi bi-modem" style="color:var(--emerald)"></i> Modem yang Sudah Lapor ke ACS</span>
             <span id="ont-ratio-num" style="color:var(--emerald);font-family:'JetBrains Mono'">--%</span>
           </div>
           <div class="ratio-bar">
@@ -4328,7 +4377,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
             <span class="vital-val" id="rx-weakest-val" style="color:var(--rose)">--</span>
           </div>
           <div class="vital-item">
-            <span class="vital-key"><i class="bi bi-clock-history"></i> ONT Terputus Terlama</span>
+            <span class="vital-key"><i class="bi bi-clock-history"></i> Modem Terputus Terlama</span>
             <span class="vital-val" id="ont-offline-longest-val" style="color:var(--amber)">--</span>
           </div>
           <div class="vital-item">
@@ -4997,7 +5046,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
       if (isNocVoiceEnabled) {
         btn.classList.add('active');
         icon.className = 'bi bi-mic-fill';
-        icon.style.color = 'var(--cyan)';
+        icon.style.color = '#ffffff';
         text.textContent = 'Suara: Aktif';
         hud.classList.add('active');
         document.getElementById('ai-hud-msg').textContent = 'Suara AI aktif • Siap memantau';
@@ -7301,7 +7350,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
         // rxWeak alias lama. Basi terpisah di staleWeak, bukan ini.
         const acsWeak = Number(acs.weak ?? acs.rxWeak) || 0;
         if (acsPending) {
-          ontSummary.innerHTML = '<i class="bi bi-modem"></i> ONT TR-069: memuat…';
+          ontSummary.innerHTML = '<i class="bi bi-modem"></i> Modem ACS: memuat…';
           opticalAlert.textContent = 'Redaman: --';
           opticalAlert.style.color = 'var(--text-dim)';
         } else if (acs.configured === false) {
@@ -7317,8 +7366,8 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
           opticalAlert.style.color = 'var(--rose)';
         } else {
           ontSummary.innerHTML =
-            `<i class="bi bi-modem"></i> ONT ACS ${Number(acs.online)||0}/${Number(acs.total)||0} online${acs.partial ? ' (sebagian)' : ''}${acs.ageMs !== null && acs.ageMs !== undefined ? ` • ${acs.ageMs < 60000 ? Math.round(acs.ageMs / 1000) + ' dtk' : Math.floor(acs.ageMs / 60000) + ' mnt'} lalu${acs.stale ? ' (basi)' : ''}` : ''}`;
-          ontSummary.title = `ONT ACS: ${acs.online || 0} / ${acs.total || 0} online (inform TR-069 ≤15 mnt atau sesi PPPoE aktif). Angka ONU di OLT bisa beda: OLT menghitung ONU terhubung di PON.${acs.partial ? ' Sebagian ACS terputus.' : ''}`;
+            `<i class="bi bi-modem"></i> Modem ACS ${Number(acs.online)||0}/${Number(acs.total)||0} terhubung${acs.partial ? ' (sebagian)' : ''}${acs.ageMs !== null && acs.ageMs !== undefined ? ` • ${acs.ageMs < 60000 ? Math.round(acs.ageMs / 1000) + ' dtk' : Math.floor(acs.ageMs / 60000) + ' mnt'} lalu${acs.stale ? ' (basi)' : ''}` : ''}`;
+          ontSummary.title = `Modem ACS: ${acs.online || 0} / ${acs.total || 0} terhubung (lapor ≤15 menit atau sesi PPPoE aktif). ACS menghitung modem yang sudah lapor (inform TR-069) ke ACS; OLT menghitung semua ONU terdaftar di PON. Selisih kecil wajar, bukan modem hilang.${acs.partial ? ' Sebagian ACS terputus.' : ''}`;
           if ((acs.critical || 0) > 0) {
             opticalAlert.textContent = `${acs.critical} Kritis!`;
             opticalAlert.style.color = 'var(--rose)';
@@ -7329,7 +7378,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
             opticalAlert.textContent = `${acs.staleCritical} Kritis (data basi)`;
             opticalAlert.style.color = 'var(--amber)';
           } else if (!(acs.total > 0)) {
-            opticalAlert.textContent = 'Belum ada ONT';
+            opticalAlert.textContent = 'Belum ada modem ACS';
             opticalAlert.style.color = 'var(--amber)';
           } else if ((acs.rxKnown || 0) === 0) {
             opticalAlert.textContent = 'Redaman belum terbaca';
@@ -7371,7 +7420,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
           ? 'Terhubung: memuat…'
           : acs.configured === false ? 'ACS belum dikonfigurasi'
           : acs.available === false ? `ACS belum terhubung${acs.total ? ` • data terakhir ${acs.online || 0} / ${acs.total} terhubung` : ''}`
-          : `ACS terhubung (inform ≤15 mnt${acs.onlineViaPppoe ? ` + ${acs.onlineViaPppoe} via PPPoE aktif` : ''}): ${acs.online || 0} / ${acs.total || 0}${acs.stale ? ' • data terakhir' : ''}`;
+          : `Modem ACS terhubung (lapor ≤15 menit${acs.onlineViaPppoe ? ` + ${acs.onlineViaPppoe} via PPPoE aktif` : ''}): ${acs.online || 0} / ${acs.total || 0}${acs.stale ? ' • data terakhir' : ''}`;
         document.getElementById('ont-bar-critical').textContent = acsPending
           ? 'Redaman kritis: memuat…'
           : acs.configured === false ? 'Redaman kritis: ACS belum diatur'
@@ -7414,7 +7463,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
             : !oltPon.available ? 'OLT belum terbaca'
             : ponFull.length ? `${ponFull.length} PON penuh • ${fmtIdTrim(oltPon.online, 0)}/${fmtIdTrim(oltPon.total, 0)} ONU`
             : ponNear.length ? `${ponNear.length} PON hampir penuh • ${fmtIdTrim(oltPon.online, 0)}/${fmtIdTrim(oltPon.total, 0)} ONU`
-            : `${fmtIdTrim(oltPon.online, 0)} / ${fmtIdTrim(oltPon.total, 0)} ONU online`;
+            : `${fmtIdTrim(oltPon.online, 0)} / ${fmtIdTrim(oltPon.total, 0)} ONU terhubung`;
           ponCount.style.color = ponFull.length ? 'var(--rose)'
             : (ponNear.length || !oltPon.available) ? 'var(--amber)' : 'var(--emerald)';
         }
@@ -7427,7 +7476,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
           const ontDiffNote = oltPon.available && Number(acs.total) > 0 &&
               (Number(acs.online) !== Number(oltPon.online) ||
                Number(acs.total) !== Number(oltPon.total))
-            ? ` Beda dengan ONT ACS ${Number(acs.online)||0}/${Number(acs.total)||0} (inform TR-069 vs ONU di PON).`
+            ? ` Beda dengan modem ACS ${Number(acs.online)||0}/${Number(acs.total)||0}. ACS menghitung modem yang sudah lapor (inform TR-069) ke ACS; OLT menghitung semua ONU terdaftar di PON. Selisih kecil wajar, bukan modem hilang.`
             : '';
           const unmappedNote = oltPon.available && Number(oltPon.total) > ponMapped
             ? ` ${fmtIdTrim(Number(oltPon.total) - ponMapped, 0)} ONU belum terpetakan ke PON.`
@@ -7565,7 +7614,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
           (categories.pppoeSecrets.disabledActive ? ` (${fmtIdTrim(categories.pppoeSecrets.disabledActive, 0)} sesi masih hidup, tidak masuk angka online)` : '') +
           `, total ${fmtIdTrim(categories.pppoeSecrets.total, 0)}`;
         document.getElementById('right-ont-badge').textContent = acsPending
-          ? 'Memuat ONT'
+          ? 'Memuat modem'
           : acs.configured === false
             ? 'ACS belum diatur'
             : acs.available === false

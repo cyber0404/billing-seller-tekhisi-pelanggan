@@ -1700,10 +1700,10 @@ ${tailLines.slice(-3000) || '(Log kosong)'}
 
       // 19. Cek Kesehatan & Kapasitas Resource Server (Hardware & Software)
       case 'check_server_resources': {
-        const totalMem = Math.round(os.totalmem() / (1024 * 1024));
-        const freeMem = Math.round(os.freemem() / (1024 * 1024));
-        const usedMem = totalMem - freeMem;
-        const memPercent = Math.round((usedMem / totalMem) * 100);
+        const _hm = require('../utils/hostMemory').getHostMemory();
+        const totalMem = Math.round((_hm.totalBytes || 0) / (1024 * 1024));
+        const usedMem = Math.round((_hm.usedBytes || 0) / (1024 * 1024));
+        const memPercent = _hm.percent === null ? 0 : Math.round(_hm.percent);
 
         const uptimeHours = (os.uptime() / 3600).toFixed(1);
         const loadAvg = os.loadavg().map(l => l.toFixed(2)).join(', ');
