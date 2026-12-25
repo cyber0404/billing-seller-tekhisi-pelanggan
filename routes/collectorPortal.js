@@ -1,4 +1,5 @@
 const express = require('express');
+const moneyPolicy = require('../utils/moneyRolePolicy');
 const router = express.Router();
 const { getSetting, getCurrentDateInTimezone, getSettings, formatDateLocal, getNowLocal, formatTimeLocal, parseDateInTimezone } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
@@ -12,10 +13,51 @@ const receivablePeriod = require('../utils/receivablePeriod');
 const attendanceSvc = require('../services/attendanceService');
 const pdfSvc = require('../services/pdfInvoiceService');
 const whatsappService = require('../services/whatsappService');
-const { uploadAttendance, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
-const { logoutRoles } = require('../utils/roleSession');
+const { uploadAttendance, verifyAttendanceImageFile, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
+const { validateAttendanceGps } = require('../utils/attendanceRules');
+const { logoutRoles, preservedRoleData, stampSessionCredential,
+  revokeStaleSessionRoles } = require('../utils/roleSession');
+const attendanceSelfie = require('../utils/attendanceSelfie');
+const crypto = require('crypto');
+const moneyIdemStore = moneyPolicy.createDbIdempotencyStore(db);
+const fs = require('fs');
+
+// Selfie web kolektor sama ketatnya dengan teknisi: waktu ambil
+// segar + akun cocok + berkas/cap waktu belum pernah dipakai.
+function validateCollectorSelfie(req, collectorId) {
+  const meta = attendanceSelfie.validateSelfieMeta({
+    capturedAt: req.body?.photoCapturedAt,
+    photoAccountId: req.body?.photoAccountId,
+    accountId: collectorId
+  });
+  const sha256 = crypto.createHash('sha256')
+    .update(verifyAttendanceImageFile(req.file)).digest('hex');
+  attendanceSelfie.assertSelfieNotReused(db, {
+    sha256, capturedAtText: meta.capturedAtText,
+    employeeType: 'collector', employeeId: collectorId
+  });
+  return { sha256, capturedAtText: meta.capturedAtText };
+}
+function notifyCollectorAttendance(row, action, req) {
+  if (!row) return;
+  try { require('../services/adminNotifyService').notifyAttendance(row, action); } catch (_) {}
+  try {
+    require('../services/techWaNotifyService').notifyAttendance({
+      attendanceId: Number(row.id),
+      type: action === 'in' ? 'checkin' : 'checkout',
+      employeeType: 'collector', employeeName: row.employee_name,
+      techName: row.employee_name,
+      time: action === 'in' ? row.check_in_time : row.check_out_time,
+      lat: req.body.lat || '', lng: req.body.lng || '',
+      note: req.body.note || '',
+      photoPath: '/uploads/attendance/' + req.file.filename,
+      durationMinutes: row.work_duration_minutes
+    });
+  } catch (_) {}
+}
 
 function requireCollectorSession(req, res, next) {
+  revokeStaleSessionRoles(req.session, ['collector']);
   if (req.session && req.session.isCollector && req.session.collectorId) return next();
   return res.redirect('/collector/login');
 }
@@ -49,6 +91,7 @@ try {
 } catch (e) {}
 
 router.get('/login', (req, res) => {
+  revokeStaleSessionRoles(req.session, ['collector']);
   if (req.session && req.session.isCollector) return res.redirect('/collector');
   res.render('collector/login', { title: 'Login Kolektor', company: company(), error: null });
 });
@@ -59,18 +102,29 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
   const password = String(req.body.password || '');
   const collector = adminSvc.authenticateCollector(username, password);
   if (collector) {
+    // Session fixation: ID sesi baru sesudah login berhasil,
+    // peran lain di browser sama dipertahankan.
+    const preserved = preservedRoleData(req.session, ['collector']);
+    await new Promise((resolve) => {
+      if (req.session && typeof req.session.regenerate === 'function') {
+        req.session.regenerate(() => resolve());
+      } else resolve();
+    });
+    Object.assign(req.session, preserved);
     req.session.isCollector = true;
     req.session.collectorId = collector.id;
     req.session.collectorName = collector.name;
     req.session.collectorUsername = collector.username;
     req.session.collectorArea = collector.area || '';
+    stampSessionCredential(req.session, 'collector', collector.id);
     return res.redirect('/collector');
   }
   Promise.resolve(securityWatchdog.recordAppLoginAttempt({ type: 'collector', username: String(username).slice(0, 64), ip: req.ip, success: false, userAgent: req.headers['user-agent'] || '' })).catch(() => {});
   return res.render('collector/login', { title: 'Login Kolektor', company: company(), error: 'Username atau password salah!' });
 });
 
-router.get('/logout', (req, res) => {
+// POST saja + CSRF Origin/Referer global (audit putaran 24).
+router.post('/logout', (req, res) => {
   logoutRoles(req, res, ['collector'], '/collector/login');
 });
 
@@ -96,6 +150,7 @@ router.get('/attendance', requireCollectorSession, (req, res) => {
       company: company(),
       activePage: 'attendance',
       collectorName,
+      collectorId,
       todayAttendance,
       history,
       summary,
@@ -117,22 +172,35 @@ router.post('/attendance/checkin', requireCollectorSession, uploadAttendance.sin
     }
     
     const today = attendanceSvc.getTodayAttendance('collector', collectorId);
-    if (today) {
+    // Sesudah check-out boleh check-in lagi (sama API/APK).
+    if (today && today.status !== 'checked_out') {
       removeAttendanceFile(req.file);
       return res.json({ success: false, message: 'Anda sudah melakukan check-in hari ini' });
     }
     
+    const gps = validateAttendanceGps(req.body || {});
+    const locCheckCollector = attendanceSvc.validateLocation(String(gps.lat), String(gps.lng));
+    if (!locCheckCollector.valid) throw new Error(locCheckCollector.message);
+    const selfie = validateCollectorSelfie(req, collectorId);
     const result = attendanceSvc.checkIn({
       employee_type: 'collector',
       employee_id: collectorId,
       employee_name: collectorName,
-      lat: req.body.lat || '',
-      lng: req.body.lng || '',
+      lat: String(gps.lat),
+      lng: String(gps.lng),
       note: req.body.note || '',
-      photo: req.file ? '/uploads/attendance/' + req.file.filename : ''
+      photo: '/uploads/attendance/' + req.file.filename,
+      photoSha256: selfie.sha256,
+      photoCapturedAt: selfie.capturedAtText
     });
-    
-    res.json({ success: true, message: 'Check-in berhasil!', id: result.lastInsertRowid });
+    const savedIn = db.prepare('SELECT * FROM attendance WHERE id = ?').get(Number(result.lastInsertRowid));
+    notifyCollectorAttendance(savedIn, 'in', req);
+
+    res.json({ success: true, message: 'Check-in berhasil!',
+      id: Number(result.lastInsertRowid),
+      status: savedIn ? savedIn.status : 'checked_in',
+      checkInTime: savedIn ? savedIn.check_in_time : null,
+      checkOutTime: savedIn ? (savedIn.check_out_time || null) : null });
   } catch (e) {
     removeAttendanceFile(req.file);
     res.json({ success: false, message: 'Gagal check-in: ' + e.message });
@@ -158,14 +226,26 @@ router.post('/attendance/checkout', requireCollectorSession, uploadAttendance.si
       return res.json({ success: false, message: 'Anda sudah check-out hari ini' });
     }
     
+    const gps = validateAttendanceGps(req.body || {});
+    const locCheckCollector = attendanceSvc.validateLocation(String(gps.lat), String(gps.lng));
+    if (!locCheckCollector.valid) throw new Error(locCheckCollector.message);
+    const selfie = validateCollectorSelfie(req, collectorId);
     attendanceSvc.checkOut(today.id, {
-      lat: req.body.lat || '',
-      lng: req.body.lng || '',
+      lat: String(gps.lat),
+      lng: String(gps.lng),
       note: req.body.note || '',
-      photo: req.file ? '/uploads/attendance/' + req.file.filename : ''
+      photo: '/uploads/attendance/' + req.file.filename,
+      photoSha256: selfie.sha256,
+      photoCapturedAt: selfie.capturedAtText
     });
-    
-    res.json({ success: true, message: 'Check-out berhasil!' });
+    const savedOut = db.prepare('SELECT * FROM attendance WHERE id = ?').get(today.id);
+    notifyCollectorAttendance(savedOut, 'out', req);
+
+    res.json({ success: true, message: 'Check-out berhasil!',
+      id: Number(today.id),
+      status: savedOut ? savedOut.status : 'checked_out',
+      checkInTime: savedOut ? savedOut.check_in_time : null,
+      checkOutTime: savedOut ? savedOut.check_out_time : null });
   } catch (e) {
     removeAttendanceFile(req.file);
     res.json({ success: false, message: 'Gagal check-out: ' + e.message });
@@ -174,11 +254,15 @@ router.post('/attendance/checkout', requireCollectorSession, uploadAttendance.si
 
 router.get('/', requireCollectorSession, (req, res) => {
   const now = new Date();
-  const month = Math.max(1, Math.min(12, parseInt(req.query.month || (now.getMonth() + 1), 10) || (now.getMonth() + 1)));
-  const year = parseInt(req.query.year || now.getFullYear(), 10) || now.getFullYear();
-  const status = String(req.query.status || 'all').trim(); // all, unpaid, paid
+  const monthRaw = Number(req.query.month || (now.getMonth() + 1));
+  const month = Number.isInteger(monthRaw) && monthRaw >= 1 && monthRaw <= 12
+    ? monthRaw : (now.getMonth() + 1);
+  const yearRaw = Number(req.query.year || now.getFullYear());
+  const year = Number.isInteger(yearRaw) && yearRaw >= now.getFullYear() - 2 &&
+    yearRaw <= now.getFullYear() + 1 ? yearRaw : now.getFullYear();
+  const status = String(req.query.status || 'all').trim().toLowerCase(); // all, unpaid, paid
   const search = String(req.query.search || '').trim();
-  const scope = String(req.query.scope || '').trim(); // today, unpaid, isolir, multi, all
+  const scope = String(req.query.scope || '').trim().toLowerCase(); // today, unpaid, isolir, multi, all
   const todayDay = now.getDate();
 
   const collectorId = Number(req.session.collectorId || 0);
@@ -223,16 +307,19 @@ router.get('/', requireCollectorSession, (req, res) => {
     q += ' AND c.isolate_day = ?';
     params.push(todayDay);
   } else if (scope === 'isolir') {
-    q += " AND c.status = 'suspended'";
+    // Audit44 integrasi: alias isolir legacy sama kartu/API.
+    q += " AND LOWER(TRIM(COALESCE(c.status,''))) IN ('suspended','isolated','isolir','terisolir')";
   } else if (scope === 'unpaid') {
-    q += " AND (i.status = 'unpaid' OR i.status IS NULL)";
+    q += " AND LOWER(TRIM(COALESCE(i.status, ''))) = 'unpaid'";
+  } else if (scope === 'no_invoice') {
+    q += ' AND i.id IS NULL';
   } else if (scope === 'paid') {
-    q += " AND i.status = 'paid'";
+    q += " AND LOWER(TRIM(COALESCE(i.status,''))) IN ('paid','lunas')";
   } else if (scope === 'multi') {
     q += `
       AND c.id IN (
         SELECT customer_id FROM invoices
-        WHERE status='unpaid' AND (period_year*12+period_month) <= (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12+CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))
+        WHERE LOWER(TRIM(COALESCE(status, ''))) = 'unpaid' AND (period_year*12+period_month) <= (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12+CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))
         GROUP BY customer_id
         HAVING COUNT(1) > 1
       )
@@ -240,9 +327,11 @@ router.get('/', requireCollectorSession, (req, res) => {
   }
 
   if (status === 'unpaid') {
-    q += " AND (i.status = 'unpaid' OR i.status IS NULL)";
+    q += " AND LOWER(TRIM(COALESCE(i.status, ''))) = 'unpaid'";
+  } else if (status === 'no_invoice') {
+    q += ' AND i.id IS NULL';
   } else if (status === 'paid') {
-    q += " AND i.status = 'paid'";
+    q += " AND LOWER(TRIM(COALESCE(i.status,''))) IN ('paid','lunas')";
   }
 
   if (search) {
@@ -250,18 +339,22 @@ router.get('/', requireCollectorSession, (req, res) => {
     const like = `%${search}%`;
     params.push(like, like, like, like, like);
   }
+  const listTotal = Number(db.prepare(
+    'SELECT COUNT(*) AS c FROM (' + q + ')').get(...params)?.c || 0);
   q += ' ORDER BY c.name ASC, c.id DESC LIMIT 500';
   const list = db.prepare(q).all(...params);
+  const listMeta = moneyPolicy.paginationMeta(listTotal, list.length);
 
   const summaryPeriod = db.prepare(`
     SELECT
       COUNT(DISTINCT c.id) as total_customer_count,
-      SUM(CASE WHEN (i.status='unpaid' OR i.status IS NULL) THEN 1 ELSE 0 END) as unpaid_count,
-      SUM(CASE WHEN (i.status='unpaid' OR i.status IS NULL) THEN COALESCE(i.amount, p.price, 0) ELSE 0 END) as unpaid_total,
-      SUM(CASE WHEN (i.status='unpaid' OR i.status IS NULL) AND c.isolate_day=? THEN 1 ELSE 0 END) as today_count,
-      SUM(CASE WHEN (i.status='unpaid' OR i.status IS NULL) AND c.isolate_day=? THEN COALESCE(i.amount, p.price, 0) ELSE 0 END) as today_total,
-      SUM(CASE WHEN c.status='suspended' THEN 1 ELSE 0 END) as isolir_count,
-      SUM(CASE WHEN c.status='suspended' THEN COALESCE(i.amount, p.price, 0) ELSE 0 END) as isolir_total
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(i.status, ''))) = 'unpaid' THEN 1 ELSE 0 END) as unpaid_count,
+      SUM(CASE WHEN i.id IS NULL THEN 1 ELSE 0 END) as no_invoice_count,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(i.status, ''))) = 'unpaid' THEN COALESCE(i.amount, 0) ELSE 0 END) as unpaid_total,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(i.status, ''))) = 'unpaid' AND c.isolate_day=? THEN 1 ELSE 0 END) as today_count,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(i.status, ''))) = 'unpaid' AND c.isolate_day=? THEN COALESCE(i.amount, 0) ELSE 0 END) as today_total,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(c.status,''))) IN ('suspended','isolated','isolir','terisolir') THEN 1 ELSE 0 END) as isolir_count,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(c.status,''))) IN ('suspended','isolated','isolir','terisolir') THEN COALESCE(i.amount, p.price, 0) ELSE 0 END) as isolir_total
     FROM customers c
     LEFT JOIN packages p ON c.package_id = p.id
     LEFT JOIN invoices i ON i.customer_id = c.id AND i.period_month=? AND i.period_year=?
@@ -277,7 +370,7 @@ router.get('/', requireCollectorSession, (req, res) => {
       SELECT i.customer_id, COUNT(1) as cnt, SUM(i.amount) as total_amount
       FROM invoices i
       JOIN customers c ON i.customer_id = c.id
-      WHERE i.status='unpaid' AND (i.period_year*12+i.period_month) <= (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12+CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))
+      WHERE LOWER(TRIM(COALESCE(i.status, ''))) = 'unpaid' AND (i.period_year*12+i.period_month) <= (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12+CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))
         AND ${collectorWhere}
       GROUP BY i.customer_id
       HAVING COUNT(1) > 1
@@ -327,135 +420,179 @@ router.get('/', requireCollectorSession, (req, res) => {
     invoices: list,
     pendingMap,
     myReqs,
+    meta: listMeta,
+    myReqsMeta: moneyPolicy.paginationMeta(
+      Number(db.prepare('SELECT COUNT(*) AS c FROM collector_payment_requests WHERE collector_id = ?')
+        .get(collectorId)?.c || 0), myReqs.length),
     msg: flashMsg(req)
   });
 });
 
 router.post('/payment-request', requireCollectorSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
-    let invoiceId = Number(req.body.invoice_id || 0);
-    const customerId = Number(req.body.customer_id || 0);
-    const m = Number(req.body.month || (new Date().getMonth() + 1));
-    const y = Number(req.body.year || new Date().getFullYear());
+    // Audit35 integrasi: pengajuan/pembayaran kolektor ditolak
+    // selama maintenance, sebelum invoice/pengajuan dibuat.
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'pembayaran kolektor');
+    // Audit45 #5: ID/periode ketat — true/[1]/'1e2'/'1.0' tidak
+    // berubah jadi tagihan/pelanggan/periode lain lewat Number().
+    const strictId45 = require('../utils/moneyStatus').strictPositiveId44;
+    const optId45 = (v) => (v === undefined || v === null || v === '' || v === 0 || v === '0')
+      ? 0 : (strictId45(v) ?? -1);
+    let invoiceId = optId45(req.body.invoice_id);
+    const customerId = optId45(req.body.customer_id);
+    const now = new Date();
+    const m = req.body.month ? (strictId45(req.body.month) ?? -1) : (now.getMonth() + 1);
+    const y = req.body.year ? (strictId45(req.body.year) ?? -1) : now.getFullYear();
     const note = String(req.body.note || '').trim();
 
-    // If invoice doesn't exist yet, auto generate invoice on-the-fly!
-    if ((!invoiceId || invoiceId <= 0) && customerId > 0) {
-      const genResult = billingSvc.generateInvoiceForCustomer(customerId, m, y);
-      invoiceId = Number(genResult.invoiceId || 0);
+    // 1) Kolektor + periode wajar DULU, sebelum invoice dibuat.
+    const collectorId = Number(req.session.collectorId || 0);
+    const collector = db.prepare('SELECT id, name, username, area, auto_approve FROM collectors WHERE id = ?').get(collectorId);
+    if (!collector) throw new Error('Data kolektor tidak valid');
+    if (!Number.isInteger(m) || m < 1 || m > 12 ||
+        !Number.isInteger(y) || y < now.getFullYear() - 2 || y > now.getFullYear() + 1) {
+      throw new Error('Periode tagihan tidak wajar. Pilih bulan/tahun yang benar.');
+    }
+    if ((!Number.isSafeInteger(invoiceId) || invoiceId < 0) ||
+        (!Number.isSafeInteger(customerId) || customerId < 0) ||
+        (!invoiceId && !customerId)) {
+      throw new Error('Tagihan / pelanggan tidak valid');
     }
 
-    if (!Number.isFinite(invoiceId) || invoiceId <= 0) throw new Error('Tagihan / Invoice tidak valid');
-
-    const inv = billingSvc.getInvoiceById(invoiceId);
-    if (!inv) throw new Error('Tagihan tidak ditemukan');
-    if (String(inv.status || '').toLowerCase() === 'paid') throw new Error('Tagihan sudah lunas');
-
-    const collectorId = Number(req.session.collectorId || 0);
-    const collector = db.prepare('SELECT id, area, auto_approve FROM collectors WHERE id = ?').get(collectorId);
-    if (!collector) throw new Error('Data kolektor tidak valid');
-
-    const customer = customerSvc.getCustomerById(inv.customer_id);
+    // 2) Pelanggan + wilayah DULU. Invoice belum dibuat di sini.
+    let inv = invoiceId ? billingSvc.getInvoiceById(invoiceId) : null;
+    if (invoiceId && !inv) throw new Error('Tagihan tidak ditemukan');
+    const targetCustomerId = inv ? Number(inv.customer_id) : customerId;
+    if (inv && customerId && Number(inv.customer_id) !== customerId) {
+      throw new Error('Tagihan bukan milik pelanggan tersebut');
+    }
+    const customer = customerSvc.getCustomerById(targetCustomerId);
     if (!customer) throw new Error('Data pelanggan tidak ditemukan');
     if (!customerSvc.canCollectorAccessCustomer(collector, customer)) {
       throw new Error('Akses ditolak: Pelanggan tidak berada di wilayah tugas Anda');
     }
 
-    const existingPending = db.prepare(`
-      SELECT id FROM collector_payment_requests
-      WHERE invoice_id = ? AND status = 'pending'
-      ORDER BY id DESC LIMIT 1
-    `).get(invoiceId);
-    if (existingPending) throw new Error('Tagihan ini sudah pernah diajukan dan masih menunggu approval');
+    // 3) Invoice periode itu: pakai yang ada; buat hanya sesudah
+    // wilayah + periode + harga paket terbukti wajar.
+    if (!inv) {
+      inv = db.prepare(`SELECT * FROM invoices
+        WHERE customer_id = ? AND period_month = ? AND period_year = ?
+        ORDER BY id ASC LIMIT 1`).get(targetCustomerId, m, y) || null;
+    }
+    if (inv && (Number(inv.period_month) !== m || Number(inv.period_year) !== y) && !invoiceId) {
+      throw new Error('Periode tagihan tidak cocok');
+    }
+    if (!inv) {
+      const pkg = customer.package_id ? customerSvc.getPackageById(customer.package_id) : null;
+      if (!pkg || moneyPolicy.parsePositiveIntMoney(pkg.price) === null) {
+        throw new Error('Paket/harga pelanggan belum terbaca; tagihan tidak dibuat. Minta Admin memeriksa paket.');
+      }
+      const genResult = billingSvc.generateInvoiceForCustomer(targetCustomerId, m, y);
+      invoiceId = Number(genResult.invoiceId || 0);
+      inv = invoiceId ? billingSvc.getInvoiceById(invoiceId) : null;
+      if (!inv) throw new Error('Tagihan gagal dibuat');
+    }
+    invoiceId = Number(inv.id);
 
-    const amount = Math.max(0, Number(inv.amount || 0) || 0);
-    if (amount <= 0) throw new Error('Nominal tagihan tidak valid');
+    // 4) Status persis unpaid + nominal integer positif.
+    const guard = moneyPolicy.invoicePayableGuard(inv, { expectedCustomerId: targetCustomerId });
+    if (!guard.ok) {
+      throw new Error(guard.alreadyPaid ? 'Tagihan sudah lunas' : guard.message);
+    }
+    const amount = guard.amount;
+    const collectorName = String(req.session.collectorName || collector.name || '').trim();
+    const collectorUsername = String(req.session.collectorUsername || collector.username || '').trim();
+    const collectorLabel = `Kolektor ${collectorName}${collectorUsername ? ` (@${collectorUsername})` : ''}`;
 
-    // Check if auto-approve is enabled for this collector
-    const autoApproveEnabled = collector && collector.auto_approve === 1;
+    if (require('../utils/moneyStatus').isMoneyBooleanTrue(collector.auto_approve)) { // Audit45 #2
+      // Auto-approve atomik: klaim pending unik + approval service
+      // yang sama dengan web/API. Klik dobel: klaim kedua gagal
+      // sebelum efek, WA/flash hanya dari changes nyata.
+      let approved = null;
+      billingSvc.withDeferredPaidEffects(() => db.transaction(() => {
+        const ins = db.prepare(`
+          INSERT INTO collector_payment_requests
+            (collector_id, invoice_id, customer_id, amount, note, status)
+          SELECT ?, ?, ?, ?, ?, 'pending'
+          WHERE NOT EXISTS (
+            SELECT 1 FROM collector_payment_requests
+            WHERE invoice_id = ? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending')`)
+          .run(collectorId, invoiceId, targetCustomerId, amount, note, invoiceId);
+        if (!ins.changes) {
+          throw new Error('Tagihan ini sudah diajukan dan masih menunggu approval');
+        }
+        approved = billingSvc.approveCollectorPaymentRequest({
+          requestId: Number(ins.lastInsertRowid),
+          actorRole: 'system', actorName: 'Auto-Approve',
+          note: 'Otomatis disetujui (kolektor setting aktif)' + (note ? ' | ' + note : '')
+        });
+      })());
+      if (!approved || approved.changes !== 1) throw new Error('Pembayaran belum tercatat lunas');
 
-    if (autoApproveEnabled) {
-      // Auto-approve: directly mark invoice as paid
-      const collectorName = String(req.session.collectorName || '').trim();
-      const collectorUsername = String(req.session.collectorUsername || '').trim();
-      const collectorLabel = `Kolektor ${collectorName}${collectorUsername ? ` (@${collectorUsername})` : ''}`;
-      
-      const notesParts = [
-        'Via Kolektor',
-        collectorLabel,
-        'Auto-Approved (Kolektor Setting Aktif)'
-      ];
-      if (note) notesParts.push(note);
-      const notes = notesParts.join(' | ');
-
-      // Mark invoice as paid
-      billingSvc.markAsPaid(invoiceId, collectorLabel, notes);
-
-      // Insert request with approved status
-      db.prepare(`
-        INSERT INTO collector_payment_requests (collector_id, invoice_id, customer_id, amount, note, status, decided_by_role, decided_by_name, decided_note, decided_at)
-        VALUES (?, ?, ?, ?, ?, 'approved', 'system', 'Auto-Approve', 'Otomatis disetujui (kolektor setting aktif)', (NOW_LOCAL()))
-      `).run(collectorId, invoiceId, Number(inv.customer_id || 0), amount, note);
-
-      // Auto-unisolate if customer status is currently suspended and NO MORE unpaid invoices remain
-      const customer = customerSvc.getCustomerById(inv.customer_id);
       let unisolatedText = '';
-      if (customer && customer.status === 'suspended') {
-        const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND status='unpaid'").get(inv.customer_id)?.cnt || 0;
+      const freshCustomer = customerSvc.getCustomerById(targetCustomerId);
+      if (freshCustomer && ['suspended','isolated','isolir','terisolir'].includes(String(freshCustomer.status || '').trim().toLowerCase())) { // Audit44 #7
+        const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid'").get(targetCustomerId)?.cnt || 0;
         if (unpaidCount === 0) {
           try {
-            await customerSvc.activateCustomer(customer.id);
-            unisolatedText = ' dan layanan pelanggan di-unisolate';
-            logger.info(`[Collector Auto-Approve] Customer ${customer.id} (${customer.name}) auto-unisolated on payment.`);
+            const act42 = require('../utils/activateResult')
+              .interpretActivateResult(
+                await customerSvc.activateCustomer(freshCustomer.id));
+            unisolatedText = act42.ok
+              ? ' dan layanan pelanggan di-unisolate'
+              : require('../utils/activateResult')
+                  .activateWarningText(act42);
           } catch (actErr) {
-            logger.error(`[Collector Auto-Approve] Failed to auto-activate customer ${customer.id}:`, actErr);
+            logger.error(`[Collector Auto-Approve] Failed to auto-activate customer ${freshCustomer.id}:`, actErr);
           }
-        } else {
-          logger.info(`[Collector Auto-Approve] Customer ${customer.id} (${customer.name}) remains suspended because ${unpaidCount} unpaid invoice(s) still exist.`);
         }
       }
-
-      // Send WhatsApp notification to customer
-      if (customer && customer.phone) {
-        const allSettings = getSettings();
-        const appUrl = (allSettings.public_base_url || '').replace(/\/$/, '');
-        const portalUrl = appUrl ? `${appUrl}/customer` : '';
-        const template = db.getAppSetting('whatsapp_payment_success_message', '');
-
-        const msg = whatsappService.formatPaymentSuccessMessage({
-          customerName: customer.name,
-          invoiceId: inv.id,
-          customerUsername: customer.pppoe_username || customer.id || '-',
-          packageName: customer.package_name || '-',
-          periodMonth: inv.period_month,
-          periodYear: inv.period_year,
-          amount: inv.amount,
-          paymentMethod: collectorLabel || 'Kolektor / Lapangan',
-          paidAt: new Date(),
-          companyName: allSettings.company_header || 'GOBESNET',
-          companyPhone: allSettings.company_phone || '',
-          portalUrl,
-          customTemplate: template
-        });
-
+      // WA pelanggan hanya sesudah lunas nyata (admin via
+      // notifyPaymentAdmin di markAsPaid).
+      if (freshCustomer && freshCustomer.phone) {
         try {
+          const allSettings = getSettings();
+          const appUrl = (allSettings.public_base_url || '').replace(/\/$/, '');
+          const template = db.getAppSetting('whatsapp_payment_success_message', '');
+          const msg = whatsappService.formatPaymentSuccessMessage({
+            customerName: freshCustomer.name,
+            invoiceId: inv.id,
+            customerUsername: freshCustomer.pppoe_username || freshCustomer.id || '-',
+            packageName: freshCustomer.package_name || '-',
+            periodMonth: inv.period_month,
+            periodYear: inv.period_year,
+            amount,
+            paymentMethod: collectorLabel,
+            paidAt: new Date(),
+            companyName: allSettings.company_header || 'GOBESNET',
+            companyPhone: allSettings.company_phone || '',
+            portalUrl: appUrl ? `${appUrl}/customer` : '',
+            customTemplate: template
+          });
           const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
           if (whatsappStatus && whatsappStatus.connection === 'open') {
-            await sendWA(customer.phone, msg);
+            await sendWA(freshCustomer.phone, msg, { category: 'payment', recipientRole: 'customer', customerName: freshCustomer.name || '', customerContext: 'payment_success' });
           }
         } catch (e) {
           logger.error('Failed to send WA notification for auto-approved collector payment:', e);
         }
       }
-
       req.session._msg = { type: 'success', text: `Pembayaran berhasil diproses, tagihan lunas${unisolatedText}. <a href="/collector/invoice/${invoiceId}/print-thermal" target="_blank" class="btn btn-sm btn-dark ms-2 fw-bold"><i class="bi bi-printer"></i> Cetak Struk (Bluetooth Thermal)</a>` };
     } else {
-      // Manual approval: insert as pending
-      db.prepare(`
-        INSERT INTO collector_payment_requests (collector_id, invoice_id, customer_id, amount, note, status)
-        VALUES (?, ?, ?, ?, ?, 'pending')
-      `).run(collectorId, invoiceId, Number(inv.customer_id || 0), amount, note);
-
+      // Klaim pending atomik satu statement (unique guard setara
+      // idempotency): submit dobel tidak membuat dua pengajuan.
+      const ins = db.prepare(`
+        INSERT INTO collector_payment_requests
+          (collector_id, invoice_id, customer_id, amount, note, status)
+        SELECT ?, ?, ?, ?, ?, 'pending'
+        WHERE NOT EXISTS (
+          SELECT 1 FROM collector_payment_requests
+          WHERE invoice_id = ? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending')`)
+        .run(collectorId, invoiceId, targetCustomerId, amount, note, invoiceId);
+      if (!ins.changes) {
+        throw new Error('Tagihan ini sudah pernah diajukan dan masih menunggu approval');
+      }
       req.session._msg = { type: 'success', text: 'Berhasil. Status pembayaran menunggu approval Admin/Kasir.' };
     }
   } catch (e) {
@@ -473,7 +610,7 @@ router.post('/payment-request', requireCollectorSession, express.urlencoded({ ex
 // ─── THERMAL RECEIPT PRINT ROUTE (58mm/80mm Bluetooth Printer) ───────────────
 router.get('/invoice/:id/print-thermal', requireCollectorSession, (req, res) => {
   try {
-    const invoiceId = Number(req.params.id || 0);
+    const invoiceId = require('../utils/moneyStatus').strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
     const invoice = billingSvc.getInvoiceById(invoiceId);
     if (!invoice) return res.status(404).send('Invoice tidak ditemukan');
 
@@ -484,6 +621,14 @@ router.get('/invoice/:id/print-thermal', requireCollectorSession, (req, res) => 
     const collectorObj = db.prepare('SELECT id, area FROM collectors WHERE id = ?').get(collectorId);
     if (!customerSvc.canCollectorAccessCustomer(collectorObj, customer)) {
       return res.status(403).send('Akses ditolak: Pelanggan bukan di wilayah tugas Anda');
+    }
+    // Struk LUNAS hanya untuk tagihan paid/lunas + nominal terbaca.
+    if (!moneyPolicy.isPaidInvoiceStatus(invoice.status) ||
+        moneyPolicy.parsePositiveIntMoney(invoice.amount) === null) {
+      return res.status(409).send('BELUM LUNAS — tagihan #' + invoice.id +
+        ' periode ' + moneyPolicy.periodLabel(invoice.period_month, invoice.period_year) +
+        ' belum lunas (status: ' + String(invoice.status || 'belum terbaca') +
+        '). Struk lunas tidak dicetak.');
     }
 
     const settings = getSettings();
@@ -506,7 +651,7 @@ router.get('/invoice/:id/print-thermal', requireCollectorSession, (req, res) => 
 // ─── SEND INVOICE PDF VIA WHATSAPP ROUTE ──────────────────────────────────────
 router.post('/invoice/:id/send-pdf-wa', requireCollectorSession, async (req, res) => {
   try {
-    const invoiceId = Number(req.params.id || 0);
+    const invoiceId = require('../utils/moneyStatus').strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
     const inv = billingSvc.getInvoiceById(invoiceId);
     if (!inv) return res.json({ success: false, message: 'Invoice tidak ditemukan' });
 
@@ -519,19 +664,60 @@ router.post('/invoice/:id/send-pdf-wa', requireCollectorSession, async (req, res
       return res.status(403).json({ success: false, message: 'Akses ditolak: Pelanggan bukan di wilayah tugas Anda' });
     }
 
+    if (!moneyPolicy.isPaidInvoiceStatus(inv.status) ||
+        moneyPolicy.parsePositiveIntMoney(inv.amount) === null) {
+      return res.status(409).json({ success: false,
+        message: 'BELUM LUNAS — invoice periode ' +
+          moneyPolicy.periodLabel(inv.period_month, inv.period_year) +
+          ' belum lunas, PDF lunas tidak dikirim.' });
+    }
+    const idemKey = moneyPolicy.idempotencyKeyOf(req);
+    const idemScope = idemKey
+      ? 'collector-send-pdf-wa:' + collectorId + ':' + invoiceId + ':' + idemKey : '';
+    if (idemScope) {
+      const claim = moneyIdemStore.claim(idemScope, String(invoiceId));
+      if (claim.state === 'done') return res.json({ ...claim.result, duplicate: true });
+      if (claim.state === 'pending') {
+        return res.status(409).json({ success: false, message: 'PDF sedang dikirim. Jangan kirim lagi.' });
+      }
+      if (claim.state === 'conflict') {
+        return res.status(409).json({ success: false, message: 'Form berubah. Muat ulang.' });
+      }
+      moneyIdemStore.beginEffect(idemScope);
+    }
     const settings = getSettings();
     const pdfBuffer = await pdfSvc.generateInvoicePdfBuffer(inv, customer, settings);
     const filename = `Invoice_INV-${String(inv.id).padStart(4, '0')}.pdf`;
-    const caption = `🧾 *FAKTUR / INVOICE LUNAS*\n\nYth. Bpk/Ibu *${customer.name}*,\nBerikut kami lampirkan dokumen Invoice LUNAS periode ${inv.period_month}/${inv.period_year}.\n\nTerima kasih atas pembayaran Anda.`;
+    const caption = `🧾 *FAKTUR / INVOICE LUNAS*\n\nYth. Bpk/Ibu *${customer.name}*,\nBerikut kami lampirkan dokumen Invoice LUNAS periode ${moneyPolicy.periodLabel(inv.period_month, inv.period_year)}.\n\nTerima kasih atas pembayaran Anda.`;
 
-    const waBot = require('../services/whatsappBot.mjs');
-    const result = await waBot.sendWADocument(customer.phone, pdfBuffer, filename, caption);
-    if (result && result.success) {
-      return res.json({ success: true, message: 'Dokumen Invoice PDF berhasil dikirim via WhatsApp ke pelanggan!' });
-    } else {
-      return res.json({ success: false, message: result?.message || 'Gagal mengirim WA PDF' });
+    // Audit 26 #1/#2: detailed (uncertain tidak diratakan jadi
+    // false/proven) + kategori payment (PDF lunas lolos jam
+    // tenang, dedupe uncertain per invoice).
+    const waBot = await import('../services/whatsappBot.mjs');
+    const result = await waBot.sendWADocumentDetailed(customer.phone, pdfBuffer, filename, caption, 'application/pdf', { category: 'payment', recipientRole: 'customer', customerName: customer.name || '', customerContext: 'payment_success', dedupeKey: 'payment-pdf:invoice:' + invoiceId });
+    // Satu kontrak semua gateway: boolean (Baileys/Fonnte) maupun
+    // objek {success} (Meta) dinormalisasi sama.
+    const waResult = moneyPolicy.normalizeWaSendResult(result);
+    if (waResult.sent) {
+      const payload = { success: true, message: 'Dokumen Invoice PDF berhasil dikirim via WhatsApp ke pelanggan!' };
+      if (idemScope) moneyIdemStore.complete(idemScope, payload);
+      return res.json(payload);
     }
+    if (waResult.provenFailed) {
+      // Gagal kirim TERBUKTI: kunci boleh dilepas agar operator
+      // bisa mencoba lagi dengan kunci sama.
+      if (idemScope) moneyIdemStore.releaseProvenNoEffect(idemScope, 'sendWADocument terbukti gagal');
+      return res.json({ success: false, message: waResult.message || 'Gagal mengirim WA PDF' });
+    }
+    // Bentuk hasil tidak dikenal BUKAN bukti gagal: PDF mungkin
+    // sudah terkirim, kunci idempotency TIDAK dilepas.
+    return res.status(409).json({ success: false,
+      message: 'Hasil kirim WA belum pasti. Jangan kirim lagi; periksa WhatsApp pelanggan dulu.' });
   } catch (e) {
+    if (e && (e.code === 'WA_SEND_UNCERTAIN' || e.uncertain === true)) {
+      return res.status(409).json({ success: false, uncertain: true,
+        message: 'Hasil kirim WA belum pasti. Jangan kirim lagi; periksa WhatsApp pelanggan dulu.' });
+    }
     return res.json({ success: false, message: 'Error: ' + e.message });
   }
 });

@@ -2,6 +2,11 @@
  * Route Admin Dashboard — termasuk Billing System
  */
 const express = require('express');
+const crypto = require('crypto');
+const moneyPolicy = require('../utils/moneyRolePolicy');
+const moneyStatus42 = require('../utils/moneyStatus');
+const { safeRedirectTarget, safeBackRedirect } = require('../utils/safeRedirect');
+const { resolveWaAuthFolder } = require('../utils/waSessionPath');
 const router = express.Router();
 const { getSetting, getSettings, getSettingsWithCache, saveSettings, normalizeBroadcastDelaySeconds, getBroadcastDelaySeconds, saveBroadcastDelaySeconds, getNowLocal, getCurrentDateInTimezone, getCurrentTimeInfo, getNowLocalISO, formatDateLocal, formatDateWib, formatTimeLocal, parseDateInTimezone } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
@@ -12,8 +17,10 @@ const ticketChatSvc = require('../services/ticketChatService');
 const billingSvc = require('../services/billingService');
 const receivablePeriod = require('../utils/receivablePeriod');
 const voucherReportFinance = require('../utils/voucherReportFinance');
+const cashInReport = require('../utils/cashInReport');
 const ewalletLog = require('../utils/ewalletLog');
-const { clearRoleKeys, logoutRoles } = require('../utils/roleSession');
+const { clearRoleKeys, logoutRoles, stampSessionCredential,
+  revokeStaleSessionRoles } = require('../utils/roleSession');
 const anomalyHealthSvc = require('../services/anomalyHealthService');
 const pdfSvc = require('../services/pdfInvoiceService');
 const mikrotikService = require('../services/mikrotikService');
@@ -45,7 +52,7 @@ const promoSlidesStorage = multer.diskStorage({
     // Generate unique filename
     const extMap = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp' };
     const ext = extMap[file.mimetype] || '.jpg';
-    const name = 'slide-' + Date.now() + '-' + Math.random().toString(36).substr(2, 9) + ext;
+    const name = 'slide-' + Date.now() + '-' + crypto.randomBytes(16).toString('hex') + ext;
     cb(null, name);
   }
 });
@@ -58,10 +65,27 @@ const promoUpload = multer({
     if (allowedMimes.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Hanya file gambar (JPEG, PNG, GIF, WebP) yang diperbolehkan'), false);
+      cb(new Error('Hanya berkas gambar (JPEG, PNG, GIF, WebP) yang diperbolehkan'), false);
     }
   }
 });
+
+// ── Sel CSV aman bersama semua ekspor CSV (audit17) ────────────
+// Formula injection: sel teks yang (sesudah spasi/tab/CR awal)
+// diawali = + - @ dinetralkan awalan apostrof agar spreadsheet
+// tidak menjalankannya sebagai rumus. Angka murni (termasuk
+// negatif) tetap angka. Kutip ganda di-escape, sel selalu
+// dikutip agar koma/newline di isi tidak memecah baris.
+function csvCell(v) {
+  if (typeof v === 'number' && Number.isFinite(v)) return '"' + String(v) + '"';
+  let t = String(v ?? '');
+  const stripped = t.replace(/^[\s\t\r\n]+/, '');
+  const isPlainNumber = /^-?\d+(\.\d+)?$/.test(stripped);
+  if (!isPlainNumber && /^[=+\-@\t\r]/.test(stripped)) t = "'" + t;
+  else if (/^[\t\r]/.test(t)) t = "'" + t;
+  return '"' + t.replace(/"/g, '""') + '"';
+}
+
 const odpPhotoStorage = multer.diskStorage({
   destination: function(req, file, cb) {
     const dir = path.resolve(__dirname, '..', 'public', 'uploads', 'odp');
@@ -70,13 +94,62 @@ const odpPhotoStorage = multer.diskStorage({
   },
   filename: function(req, file, cb) {
     const extMap = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
-    cb(null, 'odp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 11) + (extMap[file.mimetype] || '.jpg'));
+    cb(null, 'odp-' + Date.now() + '-' + crypto.randomBytes(16).toString('hex') + (extMap[file.mimetype] || '.jpg'));
   }
 });
 const odpUpload = multer({ storage: odpPhotoStorage, limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: function(req, file, cb) {
     cb(['image/jpeg','image/png','image/webp'].includes(file.mimetype) ? null : new Error('Foto ODP harus JPEG, PNG, atau WebP.'), ['image/jpeg','image/png','image/webp'].includes(file.mimetype));
   } });
+// Verified image: mimetype klien tidak dipercaya. Isi file dibaca
+// (magic bytes), ekstensi mengikuti isi terdeteksi, file bukan
+// gambar dihapus dan ditolak. Pola sama upload gambar lain.
+function detectAdminImageExt(head) {
+  if (!head || head.length < 12) return null;
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return '.jpg';
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return '.png';
+  if (head.toString('ascii', 0, 6) === 'GIF87a' || head.toString('ascii', 0, 6) === 'GIF89a') return '.gif';
+  if (head.toString('ascii', 0, 4) === 'RIFF' && head.toString('ascii', 8, 12) === 'WEBP') return '.webp';
+  return null;
+}
+function verifiedAdminImage(uploadMw, allowedExts, redirectTo, label) {
+  return (req, res, next) => {
+    uploadMw(req, res, (err) => {
+      const fail = (message) => {
+        if (req.file && req.file.path) { try { fs.unlinkSync(req.file.path); } catch (_) {} }
+        req.session._msg = { type: 'error', text: 'Gagal: ' + message };
+        return res.redirect(redirectTo(req));
+      };
+      if (err) return fail(err.code === 'LIMIT_FILE_SIZE'
+          ? label + ' terlalu besar; perkecil berkas lalu unggah ulang.'
+          : (err.code ? 'Unggahan gagal; periksa berkas lalu coba lagi.' : (err.message || 'Unggahan gagal')));
+      if (!req.file) return next();
+      let head;
+      try {
+        const fd = fs.openSync(req.file.path, 'r');
+        head = Buffer.alloc(16);
+        fs.readSync(fd, head, 0, 16, 0);
+        fs.closeSync(fd);
+      } catch (_) { return fail(label + ' tidak terbaca.'); }
+      const ext = detectAdminImageExt(head);
+      if (!ext || !allowedExts.includes(ext)) {
+        return fail(label + ' harus gambar asli (' + allowedExts.join(', ') + '); isi berkas tidak cocok.');
+      }
+      const currentExt = path.extname(req.file.filename).toLowerCase();
+      if (currentExt !== ext) {
+        const newName = req.file.filename.slice(0, -currentExt.length) + ext;
+        const newPath = path.join(path.dirname(req.file.path), newName);
+        try { fs.renameSync(req.file.path, newPath); } catch (_) { return fail(label + ' gagal disimpan.'); }
+        req.file.filename = newName;
+        req.file.path = newPath;
+      }
+      return next();
+    });
+  };
+}
+function removeUploadedFile(req) {
+  if (req.file && req.file.path) { try { fs.unlinkSync(req.file.path); } catch (_) {} }
+}
 const backupSvc = require('../services/backupService');
 const monitoringSvc = require('../services/monitoringService');
 const inventorySvc = require('../services/inventoryService');
@@ -105,6 +178,73 @@ function logAdminActivity(req, action, entityType, actorName, details) {
     });
   } catch (_) {}
 }
+
+/* Audit42: pagar bersama hapus/edit orang + paket web. */
+function confirmMoney42(req) {
+  return moneyStatus42.parseMoneyBoolean(req.body?.confirm_money_settings) === true;
+}
+function strictId42(value, label) {
+  const id = customerSvc.strictPositiveId(value);
+  if (id === null) {
+    const e = new Error(label + ' wajib angka bulat positif. Data tidak diubah.');
+    e.statusCode = 400; throw e;
+  }
+  return id;
+}
+function guardMoneyChange42(req, label, changes) {
+  if (!changes || !Object.keys(changes).length) return false;
+  require('../services/moneyAudit34Service').assertNotMaintenance(db, label);
+  if (!confirmMoney42(req)) {
+    const e = new Error('Perubahan ' + label + ' (' +
+      Object.keys(changes).join(', ') + ') wajib konfirmasi pengaturan ' +
+      'pembayaran (confirm_money_settings). Data lama tidak diubah.');
+    e.statusCode = 409; e.confirmRequired = true; throw e;
+  }
+  return true;
+}
+function auditMoney42(req, action, entityType, entityId, details) {
+  const ok = auditSvc.logAuditTrail({
+    action, entity_type: entityType, entity_id: String(entityId),
+    actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
+    details, ip_address: req.ip || null,
+    user_agent: String(req.get?.('user-agent') || '').slice(0, 300) || null });
+  if (ok === false) throw new Error('Audit perubahan gagal dicatat; perubahan dibatalkan.');
+}
+function tx42(fn) {
+  return typeof db.transaction === 'function' ? db.transaction(fn)() : fn();
+}
+function personMoneyChanges42(req, table, id, fields) {
+  const cols = ['id', 'username', 'name', ...fields].join(', ');
+  const prev = db.prepare(`SELECT ${cols} FROM ${table} WHERE id=?`).get(id);
+  if (!prev) {
+    const e = new Error('Data orang tidak ditemukan.');
+    e.statusCode = 404; throw e;
+  }
+  const changes = {};
+  for (const field of fields) {
+    const oldVal = moneyStatus42.moneyBooleanInt(prev[field], 0);
+    const newVal = moneyStatus42.strictMoneyBooleanInt(
+      req.body?.[field], field, prev[field]);
+    if (oldVal !== newVal) changes[field] = { from: oldVal, to: newVal };
+  }
+  return { prev, changes };
+}
+function softDeletePerson42(req, { table, id, label, entityType, deactivate }) {
+  const pid = strictId42(id, 'ID ' + label);
+  guardMoneyChange42(req, 'nonaktifkan ' + label, { is_active: true });
+  let out;
+  tx42(() => {
+    out = deactivate(pid);
+    auditMoney42(req, 'PERSON_DEACTIVATE', entityType, pid, {
+      name: out.row?.name || '', username: out.row?.username || '',
+      status: out.row?.status || null,
+      isActiveBefore: out.row?.is_active ?? null,
+      alreadyInactive: Boolean(out.alreadyInactive),
+      historyPreserved: true, table });
+  });
+  return out;
+}
+
 /**
  * Router default nyata untuk satu peran ('pppoe' | 'voucher').
  * Tanpa ini halaman Monitoring/Voucher jatuh ke "-- Default --" yang
@@ -137,12 +277,22 @@ function roleRouterIdOrDefault(rawRouterId, role) {
  * dengan konfirmasi jelas sesudah peringatan.
  */
 function voucherDestinationRouterId(req, rawRouterId) {
-  const confirm = String(
-    (req && req.query && req.query.confirmPppoeRouter)
-    ?? (req && req.body && req.body.confirmPppoeRouter) ?? ''
+  // Kontrak sama API APK (audit 14): flag boolean saja TIDAK
+  // cukup, konfirmasi wajib terikat router tujuan persis lewat
+  // confirmPppoeRouterForRouterId == routerId yang dipilih, agar
+  // konfirmasi satu router tidak dipakai ulang untuk router lain.
+  const pick = (key) => String(
+    (req && req.query && req.query[key])
+    ?? (req && req.body && req.body[key]) ?? ''
   ).trim();
+  const confirm = pick('confirmPppoeRouter');
+  const confirmFor = pick('confirmPppoeRouterForRouterId') ||
+    pick('confirmForRouterId');
+  const requested = String(rawRouterId ?? '').trim();
+  const flag = confirm === '1' || confirm.toLowerCase() === 'true';
   return mikrotikService.lockedVoucherRouterId(rawRouterId, {
-    confirmPppoeRouter: confirm === '1' || confirm.toLowerCase() === 'true'
+    confirmPppoeRouter: Boolean(flag && confirmFor && requested &&
+      confirmFor === requested)
   });
 }
 function annotateVoucherRouters(routers) {
@@ -244,7 +394,7 @@ function routerRoleLabel(role, name) {
   return `Router${suffix}`;
 }
 const whatsappService = require('../services/whatsappService');
-const { renderMikhmonPrint } = require('../utils/mikhmonPrintTemplate');
+const { renderMikhmonPrint, stripUnsafeVoucherTemplate } = require('../utils/mikhmonPrintTemplate');
 const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings, sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
@@ -258,7 +408,6 @@ const payrollSvc = require('../services/payrollService');
 const sidebarMenuSvc = require('../services/sidebarMenuService');
 const areaSvc = require('../services/areaService');
 const axios = require('axios');
-const crypto = require('crypto');
 const _jimpMod = require('jimp');
 const Jimp = _jimpMod.Jimp || _jimpMod;
 const jsQR = require('jsqr');
@@ -266,10 +415,12 @@ const qrisUtil = require('../utils/qrisUtil');
 const { MultiFormatReader, BarcodeFormat, DecodeHintType, BinaryBitmap, HybridBinarizer, RGBLuminanceSource } = require('@zxing/library');
 const QRCode = require('qrcode');
 const acsPortal = require('./acsPortal');
-const { uploadAttendance, removeAttendanceFile, uploadExists, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
+const { uploadAttendance, verifyAttendanceImageFile, removeAttendanceFile, uploadExists, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
+const { validateAttendanceGps } = require('../utils/attendanceRules');
 const telegramAi = require('../services/telegramAiService');
 const gobesnetUpdate = require('../services/gobesnetUpdateService');
 const voiceTts = require('../services/voiceTtsService');
+const nocAiChat = require('../utils/nocAiChat');
 const securityWatchdog = require('../services/securityWatchdogService');
 
 async function extractQrTextFromImageBuffer(buffer) {
@@ -319,10 +470,11 @@ async function invokeRouterOsMenuCommand(menu, command, args) {
 
 // ─── AUTH ──────────────────────────────────────────────────────────────────
 function requireAdmin(req, res, next) {
+  revokeStaleSessionRoles(req.session, ['admin', 'cashier']);
   if (req.session?.isAdmin || req.session?.isCashier) return next();
   const adminKey = getSetting('admin_api_key', '');
   const providedKey = req.headers['x-admin-key'];
-  if (adminKey && providedKey === adminKey) return next();
+  if (adminKey && providedKey && moneyPolicy.timingSafeStringEqual(providedKey, adminKey)) return next();
   return res.status(401).json({ error: 'Unauthorized - Admin/Staff access required' });
 }
 
@@ -330,55 +482,111 @@ function requireAdmin(req, res, next) {
 // memang untuk kasir. Sisanya Admin saja, ditegakkan terpusat agar
 // route baru tidak bocor. Path di sini relatif terhadap /admin.
 const CASHIER_ADMIN_ONLY = [
-  /^(GET|POST) \/map$/,
-  /^GET \/api\/customers\/live-sessions$/,
-  /^GET \/api\/customers\/\d+\/pppoe-traffic$/,
-  /^POST \/api\/customers\/\d+\/cable-path$/,
-  /^(GET|POST) \/odps(\/|$)/,
-  /^(GET|POST) \/routers(\/|$)/,
-  /^(GET|POST) \/api\/routers(\/|$)/,
-  /^(GET|POST) \/mikrotik(\/|$)/,
-  /^(GET|POST) \/api\/mikrotik\/(secrets|hotspot-users|hotspot-profiles|pppoe-profiles|backup|monitoring-display-data|hotspot-summary|active-pppoe|active-hotspot|ip-pools|users|profiles)(\/|$)/,
-  /^POST \/api\/mikrotik\/hotspot-user-profiles(\/|$)/,
-  /^(GET|POST) \/(devices|bulk|onu-stickers)(\/|$)/,
-  /^GET \/customers\/\d+\/sticker-onu$/,
-  /^(GET|POST) \/api\/(devices|device|bulk|genieacs|security|health|metrics)(\/|$)/,
-  /^GET \/api\/mikrotik\/traffic-stream$/,
-  /^POST \/api\/telegram\/sync$/,
-  /^(GET|POST) \/backup(\/|$)/,
-  /^(GET|POST) \/attendance(\/|$)/,
-  /^(GET|POST) \/api\/attendance(\/|$)/,
-  /^POST \/customers$/,
-  /^POST \/customers\/(delete-bulk|import)$/,
-  /^POST \/customers\/\d+\/(update|delete|disconnect|isolate|unisolate)$/,
-  /^GET \/customers\/export$/,
-  /^POST \/customers\/\d+\/billing\/(generate|reset-promo-cycles|install-prorata)$/,
-  /^POST \/packages(\/|$)/,
-  /^POST \/api\/vouchers\/packages(\/|$)/,
-  /^POST \/billing\/(generate|delete-bulk)$/,
-  /^POST \/billing\/\d+\/(unpay|qris-assign|qris-clear|whatsapp|delete|send-pdf-wa)$/,
-  /^POST \/areas(\/|$)/,
-  /^POST \/tickets\/\d+\/delete$/,
-  /^(GET|POST) \/promo-slides(\/|$)/,
-  /^GET \/api\/promo-slides(\/|$)/,
-  /^POST \/api\/vouchers\/batches\/\d+\/(sync|delete)$/,
-  /^GET \/api\/webhook\/payment-notif\/logs$/
+  /^(GET|POST|PUT|PATCH|DELETE) \/map$/i,
+  /^GET \/api\/customers\/live-sessions$/i,
+  /^GET \/api\/customers\/\d+\/pppoe-traffic$/i,
+  /^(POST|PUT|PATCH|DELETE) \/api\/customers\/\d+\/cable-path$/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/odps(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/routers(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/routers(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/mikrotik(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/mikrotik\/(secrets|hotspot-users|hotspot-profiles|pppoe-profiles|backup|monitoring-display-data|hotspot-summary|active-pppoe|active-hotspot|ip-pools|users|profiles)(\/|$)/i,
+  /^(POST|PUT|PATCH|DELETE) \/api\/mikrotik\/hotspot-user-profiles(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/(devices|bulk|onu-stickers)(\/|$)/i,
+  /^GET \/customers\/\d+\/sticker-onu$/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/(devices|device|bulk|genieacs|security|health|metrics)(\/|$)/i,
+  /^GET \/api\/mikrotik\/traffic-stream$/i,
+  /^(POST|PUT|PATCH|DELETE) \/api\/telegram\/sync$/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/backup(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/attendance(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/attendance(\/|$)/i,
+  /^(POST|PUT|PATCH|DELETE) \/customers$/i,
+  /^(POST|PUT|PATCH|DELETE) \/customers\/(delete-bulk|import)$/i,
+  /^(POST|PUT|PATCH|DELETE) \/customers\/\d+\/(update|delete|disconnect|isolate|unisolate)$/i,
+  /^GET \/customers\/export$/i,
+  /^(POST|PUT|PATCH|DELETE) \/customers\/\d+\/billing\/(generate|reset-promo-cycles|install-prorata)$/i,
+  /^(POST|PUT|PATCH|DELETE) \/packages(\/|$)/i,
+  /^(POST|PUT|PATCH|DELETE) \/api\/vouchers\/packages(\/|$)/i,
+  /^(POST|PUT|PATCH|DELETE) \/billing\/(generate|delete-bulk)$/i,
+  /^(POST|PUT|PATCH|DELETE) \/billing\/\d+\/(unpay|qris-assign|qris-clear|whatsapp|delete|send-pdf-wa)$/i,
+  /^(POST|PUT|PATCH|DELETE) \/areas(\/|$)/i,
+  /^(POST|PUT|PATCH|DELETE) \/tickets\/\d+\/delete$/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/promo-slides(\/|$)/i,
+  /^GET \/api\/promo-slides(\/|$)/i,
+  /^(POST|PUT|PATCH|DELETE) \/api\/vouchers\/batches\/\d+\/(sync|delete)$/i,
+  /^GET \/api\/webhook\/payment-notif\/logs$/i,
+  // Uang/peran kasir (2026-12-24): menu kasir hanya pembayaran aman.
+  // WA bebas/broadcast/live-chat/template, laporan keuangan, kas masuk,
+  // pengeluaran, seller+topup seller, paket, gudang, approval kolektor,
+  // area, suara AI = Admin saja di server, bukan hanya menu disembunyikan.
+  /^(GET|POST|PUT|PATCH|DELETE) \/whatsapp(\/|$)/i,
+  // Audit27: pola /whatsapp di atas tidak menjangkau
+  // /api/whatsapp/send-direct (teks bebas nomor bebas),
+  // riwayat live-chat, dan kendali broadcast.
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/whatsapp\/(send-direct|conversations|messages|broadcast-status|broadcast-pause|broadcast-resume|broadcast-stop)$/i,
+  // Audit28: skrip RouterOS portal isolir (firewall/dstnat siap
+  // paste + IP LAN billing) Admin saja; pola /routers dan
+  // /api/mikrotik di atas tidak menjangkau rute ini, dan
+  // requireAdmin saja menerima sesi kasir.
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/isolir-portal-script$/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/voice-assistant(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/reports(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/finance(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/agents(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/packages(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/vouchers\/packages(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/inventory(\/|$)/i,
+  // API inventaris ikut Admin saja (audit25): detail barang
+  // membawa harga beli/supplier dan serials membawa nomor seri;
+  // pola /inventory di atas tidak menjangkau /api/inventory.
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/inventory(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/collector-payments(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/areas(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/(settings|payroll|collectors|technicians|ticket-chats|audit-logs|monitoring|acs|onu-provision|olts|ap-voucher|radius-settings|ewallet-logs|update)(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/cashiers$/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/cashiers\/(?!reports$|attendance(\/|$))/i,
+  // Batch voucher (buat/sync/hapus/cetak/detail kode) Admin saja;
+  // kasir hanya lihat stok + jual satuan lewat API terkunci.
+  /^(POST|PUT|PATCH|DELETE) \/api\/vouchers\/batches$/i,
+  // Kirim ulang WA berisi kode+password voucher: Admin saja
+  // (audit putaran 23). Kasir hanya ringkasan tersamar orders.
+  /^(POST|PUT|PATCH|DELETE) \/api\/vouchers\/orders\/\d+\/resend-wa$/i,
+  /^GET \/api\/vouchers\/batches\/\d+(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/vouchers\/batches\/\d+\/(print|detail|export\.csv)(\/|$)/i,
+  /^(POST|PUT|PATCH|DELETE) \/api\/vouchers\/(create|generate)(\/|$)/i,
+  // Audit32 integrasi: halaman + API Money Review Admin saja;
+  // kasir tertolak halaman maupun API (bukan hanya menu sembunyi).
+  /^(GET|POST|PUT|PATCH|DELETE) \/money-review(\/|$)/i,
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/money-review(\/|$)/i
 ];
 function cashierAdminOnlyGuard(req, res, next) {
+  // Sesi admin/kasir basi (password berubah/nonaktif/sesi lama
+  // sebelum update) dicabut di sini juga agar halaman login dan
+  // route tanpa requireAdminSession tidak memakainya (audit19).
+  revokeStaleSessionRoles(req.session, ['admin', 'cashier']);
   if (!req.session?.isCashier || req.session?.isAdmin) return next();
-  const key = `${req.method} ${req.path}`;
+  // Audit32: normalkan method+path (HEAD=GET, lowercase, buang
+  // trailing slash) — Express routing tidak strict/case-sensitive,
+  // jadi /Customers/1/Delete/ dan HEAD tidak boleh lolos guard.
+  let gm = String(req.method || 'GET').trim().toUpperCase();
+  if (gm === 'HEAD') gm = 'GET';
+  let gp = String(req.path || '/').split('?')[0].split('#')[0];
+  try { gp = decodeURIComponent(gp); } catch (_) {}
+  gp = gp.toLowerCase().replace(/\/{2,}/g, '/');
+  if (!gp.startsWith('/')) gp = '/' + gp;
+  if (gp.length > 1) gp = gp.replace(/\/+$/, '');
+  const key = gm + ' ' + gp;
   if (!CASHIER_ADMIN_ONLY.some(rx => rx.test(key))) return next();
-  if (String(req.path || '').includes('/api/')) {
-    return res.status(403).json({ ok: false, success: false, error: 'Hanya Admin yang dapat mengakses fitur ini.' });
-  }
-  if (String(req.path || '').includes('/api/')) {
-    return res.status(403).json({ ok: false, success: false, error: 'Hanya Admin yang dapat mengakses fitur ini.' });
+  if (String(req.path || '').includes('/api/') || req.xhr ||
+      String(req.headers.accept || '').includes('application/json')) {
+    return res.status(403).json({ ok: false, success: false, error: 'Hanya Admin yang dapat mengakses fitur ini. Menu kasir hanya pembayaran aman.' });
   }
   req.session._msg = { type: 'error', text: 'Hanya Admin yang dapat mengakses halaman ini.' };
   return res.redirect('/admin');
 }
 
 function requireAdminSession(req, res, next) {
+  revokeStaleSessionRoles(req.session, ['admin', 'cashier']);
   if (req.session?.isAdmin || req.session?.isCashier) return next();
   // Endpoint fetch Update GobesNet: jawab JSON 401 rinci, jangan redirect
   // ke halaman login HTML. Sesudah restart PM2 sesi di memori hilang,
@@ -411,7 +619,9 @@ function resolvePaidByName(req, fallback) {
 
 function routerContextMiddleware(req, res, next) {
   try {
-    const multiRouterMode = getSetting('multi_router_mode', 'disabled') === 'active';
+    const multiRouterMode = require('../utils/moneyStatus')
+      .normalizeBooleanSetting('multi_router_mode',
+        getSetting('multi_router_mode', 'disabled')).value === 'active';
     const activeRouters = mikrotikService.getAllRouters() || [];
     // TIDAK ada filter router global di sesi: pilihan router hanya
     // query eksplisit halaman yang sedang dibuka. Membuka Pelanggan
@@ -436,15 +646,121 @@ function routerContextMiddleware(req, res, next) {
 router.use(routerContextMiddleware);
 router.use(cashierAdminOnlyGuard);
 
+// ─── Kebijakan uang per peran (utils/moneyRolePolicy) ───
+const { generateUniqueVoucherCodes, resolveVoucherCodeOptions,
+  validateVoucherPackageCodeOptions,
+  generateVoucherCode, batchFinalStatus } = require('../utils/voucherBatchCodes');
+const voucherBatchWorker = require('../utils/voucherBatchWorker');
+// Idempotency uang PERSISTEN tabel DB: restart server / lewat
+// 15 menit tidak membuat retry menggerakkan saldo dua kali.
+const moneyIdemStore = moneyPolicy.createDbIdempotencyStore(db);
+function definiteNoEffectError(e) {
+  // Hanya penanda eksplisit dari validasi sebelum efek. Teks umum
+  // seperti "tidak ditemukan/wajib/constraint" bisa muncul sesudah
+  // efek sebagian, jadi tidak pernah cukup untuk melepas kunci.
+  return Boolean(e && e.definiteNoEffect === true);
+}
+function regenerateSession(req) {
+  return new Promise((resolve) => {
+    if (!req.session || typeof req.session.regenerate !== 'function') return resolve(false);
+    // Pertahankan peran portal lain yang sudah login di browser sama.
+    const keep = {};
+    for (const k of Object.keys(req.session)) {
+      if (!['cookie'].includes(k)) keep[k] = req.session[k];
+    }
+    req.session.regenerate((err) => {
+      if (err) return resolve(false);
+      for (const [k, v] of Object.entries(keep)) req.session[k] = v;
+      resolve(true);
+    });
+  });
+}
+function detectUploadedImage(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return { mime: 'image/jpeg', ext: '.jpg' };
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return { mime: 'image/png', ext: '.png' };
+  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return { mime: 'image/webp', ext: '.webp' };
+  return null;
+}
+function validQrisPayload(raw) {
+  const payload = qrisUtil.normalizeQrisPayload
+    ? qrisUtil.normalizeQrisPayload(raw)
+    : String(raw || '').replace(/[\r\n\t ]+/g, '').trim();
+  if (!payload) return '';
+  try {
+    const tlv = qrisUtil.parseEmvTlvString(payload);
+    const crcOk = payload.length > 8 && payload.slice(-8, -4) === '6304' &&
+      qrisUtil.crc16CcittFalse(payload.slice(0, -4)) === payload.slice(-4).toUpperCase();
+    return (tlv && tlv['00'] === '01' && crcOk) ? payload : '';
+  } catch (_) { return ''; }
+}
+function sessionRole(req) {
+  if (req.session?.isAdmin) return 'admin';
+  if (req.session?.isCashier) return 'cashier';
+  return '';
+}
+// Actor audit batal lunas/hapus tagihan (audit31): nama+peran
+// dari sesi server, bukan dari form; alasan dari form wajib.
+function invoiceAdminActor(req) {
+  const role = sessionRole(req) || 'admin';
+  const name = role === 'cashier'
+    ? resolvePaidByName(req, 'Kasir')
+    : String(req.session?.adminUser || 'Admin').trim() || 'Admin';
+  return {
+    type: role, name, id: name,
+    ip: req.ip || null, userAgent: req.get ? req.get('user-agent') : null,
+  };
+}
+function isCashierOnlySession(req) {
+  return Boolean(req.session?.isCashier && !req.session?.isAdmin);
+}
+/** Kasir bayar: tagihan tertua dulu, ditegakkan server. */
+function assertCashierOldestFirst(req, customerId, selectedIds) {
+  if (!isCashierOnlySession(req)) return;
+  const unpaid = billingSvc.getCashierBlockingInvoicesByCustomerId(customerId) || [];
+  const blocking = moneyPolicy.oldestFirstViolation(unpaid, selectedIds);
+  if (blocking) {
+    throw new Error('Bayar tagihan tertua dulu: periode ' +
+      moneyPolicy.periodLabel(blocking.period_month, blocking.period_year) +
+      ' (tagihan #' + blocking.id + ') belum lunas/statusnya belum jelas. Tagihan lebih baru belum boleh dilompati kasir.');
+  }
+}
+function assertCashierOldestFirstPeriods(req, customerId, year, months) {
+  if (!isCashierOnlySession(req)) return;
+  const unpaid = billingSvc.getCashierBlockingInvoicesByCustomerId(customerId) || [];
+  const wanted = new Set((months || []).map(m => Number(year) + '-' + Number(m)));
+  const selectedIds = unpaid
+    .filter(i => wanted.has(Number(i.period_year) + '-' + Number(i.period_month)))
+    .map(i => i.id);
+  // Periode pilihan yang belum ada tagihannya tetap tidak boleh
+  // melompati tunggakan lama di luar pilihan.
+  const blocking = moneyPolicy.oldestFirstViolation(unpaid, selectedIds.length ? selectedIds : [-1]);
+  const oldest = unpaid[0];
+  const picksNewer = (months || []).some(m =>
+    Number(year) > Number(oldest?.period_year || 0) ||
+    (Number(year) === Number(oldest?.period_year) && Number(m) > Number(oldest?.period_month || 0)));
+  if (oldest && picksNewer && !wanted.has(Number(oldest.period_year) + '-' + Number(oldest.period_month))) {
+    throw new Error('Bayar tagihan tertua dulu: periode ' +
+      moneyPolicy.periodLabel(oldest.period_month, oldest.period_year) +
+      ' masih belum lunas. Sertakan periode itu atau minta Admin.');
+  }
+  if (blocking) {
+    throw new Error('Bayar tagihan tertua dulu: periode ' +
+      moneyPolicy.periodLabel(blocking.period_month, blocking.period_year) + ' masih belum lunas.');
+  }
+}
+
+
 // Kembali ke halaman asal DENGAN router_id pilihan baru menempel di
 // URL halaman itu (query lain dipertahankan), tanpa menyimpan sesi
 // global. Halaman lain yang dibuka sesudahnya tetap default sendiri.
 function safeRouterRedirectPath(req, routerId) {
   try {
-    const referer = String(req.headers.referer || '');
-    if (!referer) return '/admin';
-    const url = new URL(referer, 'http://' + (req.headers.host || 'localhost'));
-    if (req.headers.host && url.host !== req.headers.host) return '/admin';
+    // Audit 26: helper bersama menolak //host/backslash/terkode
+    // dan host lain; di sini dipersempit lagi ke /admin saja.
+    const target = safeRedirectTarget(
+      req.headers.referer, req.headers.host, '/admin');
+    const url = new URL(target, 'http://internal.invalid');
     if (!url.pathname.startsWith('/admin')) return '/admin';
     if (url.pathname === '/admin/set-active-router') return '/admin';
     url.searchParams.set('router_id', routerId === null ? 'all' : String(routerId));
@@ -454,6 +770,13 @@ function safeRouterRedirectPath(req, routerId) {
     return '/admin';
   }
 }
+// Audit 26 #3: kasir lihat daftar batch/paket + stok voucher
+// (fitur jual sah), tetapi omzet (termasuk per seller) khusus
+// Admin. Masker di server, bukan hanya kartu UI disembunyikan.
+function maskVoucherSourceForCashier(req, source) {
+  if (!source || !isCashierOnlySession(req)) return source;
+  return { ...source, omzet: null, omzetMasked: true };
+}
 
 router.get('/set-active-router', requireAdminSession, (req, res) => {
   let routers = [];
@@ -462,18 +785,35 @@ router.get('/set-active-router', requireAdminSession, (req, res) => {
   return res.redirect(safeRouterRedirectPath(req, routerId));
 });
 
-async function trySendWhatsappPayment(customerPhone, message) {
+// Audit 26 #1/#3: satu pintu kirim WA admin dengan kategori
+// TEPAT dari pemanggil. Dulu semua lewat trySendWhatsappPayment
+// tanpa kategori (bukti lunas tertahan jam tenang) dan selalu
+// return true walau sendWA gagal/ditahan (sukses palsu), dan
+// notif SSID/password ikut menyamar sebagai pembayaran.
+async function trySendWhatsapp(customerPhone, message, options = {}) {
   try {
-    if (!getSetting('whatsapp_enabled', false)) return false;
+    if (!require('../utils/backupSchedule').parseBooleanSetting(getSetting('whatsapp_enabled', false), false)) return false;
     const to = String(customerPhone || '').trim();
     if (!to) return false;
     const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
     if (!whatsappStatus || whatsappStatus.connection !== 'open') return false;
-    await sendWA(to, String(message || '').trim());
-    return true;
+    const sent = await sendWA(to, String(message || '').trim(), {
+      category: options.category || 'notification',
+      dedupeKey: options.dedupeKey,
+      recipientRole: options.recipientRole || 'customer',
+      customerName: options.customerName,
+      customerContext: options.customerContext || options.context || ''
+    });
+    return moneyPolicy.normalizeWaSendResult(sent).sent === true;
   } catch {
+    // Termasuk WA_SEND_UNCERTAIN: jujur false (belum terbukti),
+    // dedupe uncertain waGuard menahan kirim ulang identik.
     return false;
   }
+}
+async function trySendWhatsappPayment(customerPhone, message, options = {}) {
+  return trySendWhatsapp(customerPhone, message,
+    { ...options, category: 'payment' });
 }
 
 async function sendPaymentSuccessWA(customerPhone, customerName, periodText, amountText, paidBy, extraOpts = {}) {
@@ -512,7 +852,12 @@ async function sendPaymentSuccessWA(customerPhone, customerName, periodText, amo
       remainingUnpaidInvoices: extraOpts.remainingUnpaidInvoices || null
     });
 
-    return await trySendWhatsappPayment(customerPhone, formattedMsg);
+    return await trySendWhatsappPayment(customerPhone, formattedMsg, {
+      customerName: customerName || '',
+      customerContext: 'payment_success',
+      dedupeKey: extraOpts.invoiceId
+        ? 'payment:invoice:' + extraOpts.invoiceId : undefined
+    });
   } catch (e) {
     return false;
   }
@@ -520,6 +865,7 @@ async function sendPaymentSuccessWA(customerPhone, customerName, periodText, amo
 
 // Middleware strictly for Admin
 function restrictToAdmin(req, res, next) {
+  revokeStaleSessionRoles(req.session, ['admin', 'cashier']);
   if (req.session?.isAdmin) return next();
   if (String(req.path || '').includes('/update/gobesnet/')) {
     res.set('Cache-Control', 'no-store');
@@ -545,7 +891,8 @@ const SECRET_SETTING_KEYS = [
   'admin_password', 'admin_api_key', 'tripay_api_key', 'tripay_private_key',
   'midtrans_server_key', 'xendit_api_key', 'xendit_callback_token',
   'duitku_api_key', 'session_secret', 'webhook_secret', 'voice_api_token',
-  'fonnte_token', 'meta_access_token', 'meta_verify_token', 'radius_secret',
+  'fonnte_token', 'fonnte_webhook_secret', 'meta_access_token',
+  'meta_verify_token', 'meta_app_secret', 'radius_secret',
   'olt_password',
   // Payload QRIS: dimask di halaman Pengaturan (tidak ditanam di HTML);
   // kosong = tetap memakai payload tersimpan, __HAPUS__ = mengosongkan.
@@ -559,6 +906,23 @@ function settingsForRender(settings) {
   }
   return safe;
 }
+// Audit34 integrasi: flag boolean saja per field secret agar
+// placeholder "•••••• tersimpan" tampil; nilai TIDAK dikirim.
+const SECRET_SAVED_FIELDS = [
+  'telegram_bot_token', 'gemini_api_key', 'openai_api_key',
+  'deepseek_api_key', 'groq_api_key', 'openrouter_api_key',
+  'custom_ai_api_key', 'admin_api_key', 'tripay_api_key',
+  'tripay_private_key', 'midtrans_server_key', 'xendit_api_key',
+  'xendit_callback_token', 'duitku_api_key',
+  // Audit35 integrasi: field Fonnte/Meta halaman WhatsApp.
+  'fonnte_token', 'fonnte_webhook_secret', 'meta_access_token',
+  'meta_verify_token', 'meta_app_secret'];
+function secretSavedFlags(settings) {
+  const out = {};
+  for (const key of SECRET_SAVED_FIELDS)
+    out[key] = Boolean(String((settings || {})[key] || '').trim());
+  return out;
+}
 function stripEmptySecrets(obj, keys) {
   for (const key of keys) {
     if (!(key in obj)) continue;
@@ -568,6 +932,24 @@ function stripEmptySecrets(obj, keys) {
     else obj[key] = value;
   }
   return obj;
+}
+// Audit43 #6: satu definisi boolean (utils/moneyStatus).
+// undefined = tidak dikirim; string kosong form checkbox =
+// false; token asing = undefined di sini, tetapi jalur TULIS
+// settings wajib requireSettingBool yang menolak terang agar
+// nilai asing tidak tersimpan string truthy / diam jadi false.
+function parseSettingBool(value) {
+  if (value === undefined) return undefined;
+  if (typeof value === 'string' && value.trim() === '') return false;
+  const parsed = moneyStatus42.parseMoneyBoolean(value);
+  return parsed === null ? undefined : parsed;
+}
+function requireSettingBool(key, value) {
+  const norm = moneyStatus42.normalizeBooleanSetting(key, value);
+  if (!norm.ok) {
+    throw new Error(key + ' harus boolean (true/false). Nilai tidak dikenal ditolak; pengaturan lama tidak diubah.');
+  }
+  return norm.value;
 }
 function withoutPassword(rows) {
   return (rows || []).map((row) => {
@@ -637,131 +1019,68 @@ function requireSidebarMenuAccess(menuKey) {
   };
 }
 
+// Panjang tepat (satu sumber dengan API): prefix + inti = codeLength,
+// tanpa lantai 4 yang membuat kode web lebih panjang dari pilihan.
 function genCode(len, charset) {
-  const n = Math.max(4, Math.min(16, Number(len) || 6));
-  let chars = '0123456789';
-  if (charset === 'letters') chars = 'abcdefghjkmnpqrstuvwxyz';
-  else if (charset === 'mixed') chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < n; i++) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  // Avoid starting with 0 if it's only numbers
-  if (charset === 'numbers' && out[0] === '0') out = '1' + out.slice(1);
-  return out;
+  return generateVoucherCode(len, charset);
 }
 
 async function createVoucherBatchAsync(batchId) {
-  const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
-  if (!batch) return;
-
-  // Batch pending diarahkan ke MikroTik Voucher tujuannya; batch
-  // lama yang terlanjur tercatat di router PPPoE/kosong diperbaiki
-  // catatannya ke Voucher utama, bukan dibuat di PPPoE.
-  let routerId;
-  try {
-    routerId = mikrotikService.lockedVoucherRouterId(batch.router_id ?? null);
-  } catch (_) {
-    routerId = mikrotikService.lockedVoucherRouterId(null);
-  }
-  if (String(batch.router_id ?? '') !== String(routerId)) {
-    try {
-      db.prepare('UPDATE voucher_batches SET router_id = ? WHERE id = ?').run(routerId, batchId);
-      db.prepare('UPDATE vouchers SET router_id = ? WHERE batch_id = ?').run(routerId, batchId);
-    } catch (_) {}
-  }
-  const vouchers = db.prepare('SELECT id, code, password, profile_name, comment FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
-
-  const updateVoucher = db.prepare('UPDATE vouchers SET code=?, password=?, comment=?, status=?, created_at=created_at WHERE id=?');
-  const markVoucherCreated = db.prepare('UPDATE vouchers SET status=? WHERE id=?');
-  const incCreated = db.prepare("UPDATE voucher_batches SET qty_created = qty_created + 1, updated_at = (NOW_LOCAL()) WHERE id=?");
-  const incFailed = db.prepare("UPDATE voucher_batches SET qty_failed = qty_failed + 1, updated_at = (NOW_LOCAL()) WHERE id=?");
-  const setBatchStatus = db.prepare("UPDATE voucher_batches SET status=?, updated_at = (NOW_LOCAL()) WHERE id=?");
-
-  const existsCode = db.prepare('SELECT 1 FROM vouchers WHERE router_id IS ? AND code = ? LIMIT 1');
-
-  const makeUniqueCode = () => {
-    const prefix = sanitizeVoucherPrefix(batch.prefix, batch.charset || 'numbers');
-    const coreLen = Math.max(4, Math.min(16, (Number(batch.code_length) || 8) - prefix.length));
-    const userCode = prefix + genCode(coreLen, batch.charset || 'numbers');
-    
-    let passCode = userCode;
-    if (batch.mode === 'member') {
-      passCode = genCode(coreLen, batch.charset || 'numbers');
-    }
-    
-    return { userCode, passCode };
-  };
-
-  const poolLimit = 8;
-  let idx = 0;
-
-  const worker = async () => {
-    while (idx < vouchers.length) {
-      const current = vouchers[idx++];
-      let generated = { userCode: current.code, passCode: current.password || current.code };
-      let attempt = 0;
-      while (attempt < 10) {
-        attempt++;
-
-        if (existsCode.get(routerId, generated.userCode) && generated.userCode !== current.code) {
-          generated = makeUniqueCode();
-          continue;
+  // Worker bersama web+API: duplikat MikroTik diregenerasi,
+  // resume hanya voucher pending, batch yatim ditutup jujur.
+  // Batch lama yang terlanjur tercatat di router PPPoE/kosong
+  // diperbaiki catatannya ke Voucher utama, bukan dibuat di PPPoE.
+  return voucherBatchWorker.processVoucherBatch({
+    db, batchId, logger,
+    addHotspotUser: async (userData, routerId) => {
+      try { return await mikrotikService.addHotspotUser(userData, routerId); }
+      catch (e) {
+        // Audit34 S24: batch uncertain masuk Money Review.
+        if (/timeout|uncertain|ECONNRESET|socket/i.test(String(e.message || e))) {
+          try { require('../services/moneyAudit34Service').queueUncertainVoucher(db, {
+            source: 'batch', code: userData && userData.name, routerId,
+            profileName: userData && userData.profile, detail: e.message }); } catch (_) {}
         }
-
-        try {
-          // Comment tersimpan wajib dikirim apa adanya ke MikroTik:
-          // itulah ciri seller di filter Comment Mikhmon. Fallback
-          // tetap format Mikhmon, bukan vc-<admin> polos.
-          const comment = String(current.comment || '').trim() || buildMikhmonVoucherComment({
-            batchId, date: batch.created_at, owner: batch.created_by || 'admin',
-            validity: batch.validity
-          });
-          const userData = {
-            server: 'all',
-            name: generated.userCode,
-            password: generated.passCode,
-            profile: batch.profile_name,
-            comment
-          };
-          if (batch.validity) userData['limit-uptime'] = batch.validity;
-
-          await mikrotikService.addHotspotUser(userData, routerId);
-
-          if (generated.userCode !== current.code || generated.passCode !== current.password) {
-            updateVoucher.run(generated.userCode, generated.passCode, comment, 'created', current.id);
-          } else {
-            markVoucherCreated.run('created', current.id);
-          }
-          incCreated.run(batchId);
-          break;
-        } catch (e) {
-          const msg = String(e?.message || e || '');
-          const isDup = msg.toLowerCase().includes('already') || msg.toLowerCase().includes('exist') || msg.toLowerCase().includes('duplicate');
-          if (isDup) {
-            generated = makeUniqueCode();
-            continue;
-          }
-          markVoucherCreated.run('failed', current.id);
-          incFailed.run(batchId);
-          break;
+        throw e;
+      }
+    },
+    findHotspotUser: (code, routerId) =>
+      mikrotikService.getHotspotUserByName(code, routerId),
+    resolveRouterId: (batch) => {
+      try {
+        return mikrotikService.lockedVoucherRouterId(batch.router_id ?? null);
+      } catch (_) {
+        return mikrotikService.lockedVoucherRouterId(null);
+      }
+    },
+  });
+}
+function resumeCreatingVoucherBatches() {
+  voucherBatchWorker.resumeCreatingVoucherBatches({
+    db, logger,
+    addHotspotUser: async (userData, routerId) => {
+      try { return await mikrotikService.addHotspotUser(userData, routerId); }
+      catch (e) {
+        // Audit34 S24: batch uncertain masuk Money Review.
+        if (/timeout|uncertain|ECONNRESET|socket/i.test(String(e.message || e))) {
+          try { require('../services/moneyAudit34Service').queueUncertainVoucher(db, {
+            source: 'batch', code: userData && userData.name, routerId,
+            profileName: userData && userData.profile, detail: e.message }); } catch (_) {}
         }
+        throw e;
       }
-      if (attempt >= 10) {
-        markVoucherCreated.run('failed', current.id);
-        incFailed.run(batchId);
+    },
+    findHotspotUser: (code, routerId) =>
+      mikrotikService.getHotspotUserByName(code, routerId),
+    resolveRouterId: (batch) => {
+      try {
+        return mikrotikService.lockedVoucherRouterId(batch.router_id ?? null);
+      } catch (_) {
+        return mikrotikService.lockedVoucherRouterId(null);
       }
-    }
-  };
-
-  setBatchStatus.run('creating', batchId);
-  const workers = Array.from({ length: poolLimit }, () => worker());
-  await Promise.all(workers);
-
-  const final = db.prepare('SELECT qty_total, qty_created, qty_failed FROM voucher_batches WHERE id=?').get(batchId);
-  if (final.qty_created >= final.qty_total && final.qty_failed === 0) setBatchStatus.run('ready', batchId);
-  else if (final.qty_created > 0) setBatchStatus.run('partial', batchId);
-  else setBatchStatus.run('failed', batchId);
+    },
+  }).catch(e => logger.warn('[VoucherBatch] Resume gagal: ' +
+    (e && e.message ? e.message : e)));
 }
 
 // Global locals middleware
@@ -771,6 +1090,13 @@ router.use((req, res, next) => {
   res.locals.sidebarBottomNavItems = sidebarMenuSvc.getBottomNavItems(req.session);
   res.locals.assetVersion = sidebarMenuSvc.getAssetVersion();
   res.locals.settings = getSettings();
+  // Audit35 integrasi: banner maintenance global sidebar.
+  // Hanya sesi admin/kasir; publik/login tidak menerima data ini.
+  const _maint35 = (req.session?.isAdmin || req.session?.isCashier)
+    ? require('../services/moneyAudit35Service').publicMaintenanceState(db)
+    : { active: false };
+  res.locals.maintenance = _maint35;
+  res.locals.moneyMaintenance = _maint35;
   res.locals.company = company();
   res.locals.formatDateLocal = formatDateLocal;
   res.locals.formatDateWib = formatDateWib;
@@ -791,6 +1117,7 @@ try {
 
 // ─── AUTH ROUTES ───────────────────────────────────────────────────────────
 router.get('/login', (req, res) => {
+  revokeStaleSessionRoles(req.session, ['admin', 'cashier']);
   if (req.session?.isAdmin || req.session?.isCashier) return res.redirect('/admin');
   res.render('admin/login', { title: 'Admin Login', company: company(), error: null });
 });
@@ -807,26 +1134,42 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
 
   const { username, password } = req.body;
   const configuredAdminPassword = String(getSetting('admin_password', '') || '');
-  if (configuredAdminPassword && username === getSetting('admin_username', 'admin') && password === configuredAdminPassword) {
+  const adminUserOk = moneyPolicy.timingSafeStringEqual(
+    String(username || ''), String(getSetting('admin_username', 'admin') || 'admin'));
+  const adminPassCheck = configuredAdminPassword
+    ? moneyPolicy.verifyPasswordStored(configuredAdminPassword, String(password || ''))
+    : { ok: false, needsMigration: false };
+  if (configuredAdminPassword && adminUserOk && adminPassCheck.ok) {
+    // Legacy plain tetap bisa login sekali, lalu langsung ter-hash.
+    if (adminPassCheck.needsMigration) {
+      try { saveSettings({ admin_password: moneyPolicy.hashPasswordScrypt(String(password)) }); } catch (_) {}
+    }
     await securityWatchdog.recordAppLoginAttempt({ type: 'admin', username, ip, success: true });
     logAdminActivity(req, 'LOGIN', 'admin_login', username, { message: 'Login admin berhasil' });
+    await regenerateSession(req);
     // Admin/kasir identitas alternatif portal yang sama: login satu
     // mengganti yang lain, peran portal lain tidak disentuh.
     clearRoleKeys(req.session, ['cashier']);
     req.session.isAdmin = true;
     req.session.adminUser = username;
+    stampSessionCredential(req.session, 'admin');
     return res.redirect('/admin');
   }
-  
-  // Check Cashier
-  const cashier = adminSvc.authenticateCashier(username, password);
+
+  // Check Cashier (perbandingan timing-safe di JS, bukan password=? SQL)
+  const cashierRow = db.prepare(
+    `SELECT * FROM cashiers WHERE username = ? AND ${moneyStatus42.moneyBooleanSql('is_active')}` /* Audit45 #2 */).get(String(username || ''));
+  const cashier = (cashierRow && moneyPolicy.timingSafeStringEqual(
+    String(password || ''), String(cashierRow.password || ''))) ? cashierRow : null;
   if (cashier) {
     await securityWatchdog.recordAppLoginAttempt({ type: 'cashier', username, ip, success: true });
+    await regenerateSession(req);
     clearRoleKeys(req.session, ['admin']);
     req.session.isCashier = true;
     req.session.cashierId = cashier.id;
     req.session.cashierName = cashier.name;
     req.session.cashierUsername = cashier.username;
+    stampSessionCredential(req.session, 'cashier', cashier.id);
     return res.redirect('/admin');
   }
 
@@ -843,7 +1186,10 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
 
 // Logout hanya kunci admin/kasir; sesi cookie bersama dihancurkan
 // hanya bila tidak ada peran lain (seller/kolektor/teknisi/pelanggan).
-router.get('/logout', (req, res) => logoutRoles(req, res, ['admin', 'cashier'], '/admin/login'));
+// POST saja (audit putaran 24): GET logout bisa ditembak lintas
+// situs (<img src>) untuk memaksa keluar; form POST se-origin
+// dilindungi CSRF Origin/Referer global di app-customer.js.
+router.post('/logout', (req, res) => logoutRoles(req, res, ['admin', 'cashier'], '/admin/login'));
 
 // ─── OLT MANAGEMENT ────────────────────────────────────────────────────────
 router.get('/olts', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('olts'), async (req, res) => {
@@ -1243,21 +1589,23 @@ router.post('/api/customers/:id/cable-path', requireAdminSession, (req, res) => 
 function odpReturnTo(req) {
   return req.body && req.body.return_to === '/admin/ap-voucher' ? '/admin/ap-voucher' : '/admin/map';
 }
-router.post('/odps', requireAdminSession, restrictToAdmin, odpUpload.single('photo'), (req, res) => {
+router.post('/odps', requireAdminSession, restrictToAdmin, verifiedAdminImage(odpUpload.single('photo'), ['.jpg', '.png', '.webp'], (req) => odpReturnTo(req), 'Foto ODP'), (req, res) => {
   try {
     odpSvc.createOdp({ ...req.body, photo_path: req.file ? '/uploads/odp/' + req.file.filename : '' });
     req.session._msg = { type: 'success', text: 'ODP berhasil ditambahkan.' };
   } catch (e) {
+    removeUploadedFile(req); // jangan tinggalkan foto yatim
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect(odpReturnTo(req));
 });
 
-router.post('/odps/:id/update', requireAdminSession, restrictToAdmin, odpUpload.single('photo'), (req, res) => {
+router.post('/odps/:id/update', requireAdminSession, restrictToAdmin, verifiedAdminImage(odpUpload.single('photo'), ['.jpg', '.png', '.webp'], (req) => odpReturnTo(req), 'Foto ODP'), (req, res) => {
   try {
     odpSvc.updateOdp(req.params.id, { ...req.body, photo_path: req.file ? '/uploads/odp/' + req.file.filename : '' });
     req.session._msg = { type: 'success', text: 'ODP berhasil diperbarui.' };
   } catch (e) {
+    removeUploadedFile(req); // jangan tinggalkan foto yatim
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect(odpReturnTo(req));
@@ -1268,6 +1616,7 @@ router.post('/odps/:id/delete', requireAdminSession, restrictToAdmin, express.ur
     odpSvc.deleteOdp(req.params.id);
     req.session._msg = { type: 'success', text: 'ODP berhasil dihapus.' };
   } catch (e) {
+    removeUploadedFile(req); // jangan tinggalkan foto yatim
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect(odpReturnTo(req));
@@ -1330,7 +1679,16 @@ router.post('/technicians', requireAdminSession, restrictToAdmin, express.urlenc
 
 router.post('/technicians/:id/update', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    adminSvc.updateTechnician(req.params.id, req.body);
+    const id42 = strictId42(req.params.id, 'ID teknisi');
+    const { prev: prev42, changes: changes42 } =
+      personMoneyChanges42(req, 'technicians', id42, ['is_active']);
+    guardMoneyChange42(req, 'status aktif teknisi', changes42);
+    tx42(() => {
+      adminSvc.updateTechnician(id42, req.body);
+      if (Object.keys(changes42).length) auditMoney42(req,
+        'PERSON_MONEY_FIELDS_CHANGE', 'technician', id42,
+        { name: prev42.name || '', username: prev42.username || '', changes: changes42 });
+    });
     req.session._msg = { type: 'success', text: 'Data teknisi diperbarui.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
@@ -1338,9 +1696,17 @@ router.post('/technicians/:id/update', requireAdminSession, restrictToAdmin, exp
   res.redirect('/admin/technicians');
 });
 
-router.post('/technicians/:id/delete', requireAdminSession, restrictToAdmin, (req, res) => {
-  adminSvc.deleteTechnician(req.params.id);
-  req.session._msg = { type: 'success', text: 'Teknisi berhasil dihapus.' };
+router.post('/technicians/:id/delete', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const out42 = softDeletePerson42(req, { table: 'technicians',
+      id: req.params.id, label: 'teknisi', entityType: 'technician',
+      deactivate: (id) => adminSvc.deactivateTechnician(id) });
+    req.session._msg = { type: 'success', text: out42.alreadyInactive
+      ? 'Teknisi sudah nonaktif; riwayat tetap utuh.'
+      : 'Teknisi dinonaktifkan; riwayat tetap utuh.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+  }
   res.redirect('/admin/technicians');
 });
 
@@ -1362,7 +1728,16 @@ router.post('/cashiers', requireAdminSession, restrictToAdmin, express.urlencode
 
 router.post('/cashiers/:id/update', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    adminSvc.updateCashier(req.params.id, req.body);
+    const id42 = strictId42(req.params.id, 'ID kasir');
+    const { prev: prev42, changes: changes42 } =
+      personMoneyChanges42(req, 'cashiers', id42, ['is_active']);
+    guardMoneyChange42(req, 'status aktif kasir', changes42);
+    tx42(() => {
+      adminSvc.updateCashier(id42, req.body);
+      if (Object.keys(changes42).length) auditMoney42(req,
+        'PERSON_MONEY_FIELDS_CHANGE', 'cashier', id42,
+        { name: prev42.name || '', username: prev42.username || '', changes: changes42 });
+    });
     req.session._msg = { type: 'success', text: 'Data kasir diperbarui.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
@@ -1370,9 +1745,17 @@ router.post('/cashiers/:id/update', requireAdminSession, restrictToAdmin, expres
   res.redirect('/admin/cashiers');
 });
 
-router.post('/cashiers/:id/delete', requireAdminSession, restrictToAdmin, (req, res) => {
-  adminSvc.deleteCashier(req.params.id);
-  req.session._msg = { type: 'success', text: 'Kasir berhasil dihapus.' };
+router.post('/cashiers/:id/delete', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const out42 = softDeletePerson42(req, { table: 'cashiers',
+      id: req.params.id, label: 'kasir', entityType: 'cashier',
+      deactivate: (id) => adminSvc.deactivateCashier(id) });
+    req.session._msg = { type: 'success', text: out42.alreadyInactive
+      ? 'Kasir sudah nonaktif; riwayat tetap utuh.'
+      : 'Kasir dinonaktifkan; riwayat tetap utuh.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+  }
   res.redirect('/admin/cashiers');
 });
 
@@ -1395,7 +1778,16 @@ router.post('/collectors', requireAdminSession, restrictToAdmin, express.urlenco
 
 router.post('/collectors/:id/update', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    adminSvc.updateCollector(req.params.id, req.body);
+    const id42 = strictId42(req.params.id, 'ID kolektor');
+    const { prev: prev42, changes: changes42 } = personMoneyChanges42(
+      req, 'collectors', id42, ['is_active', 'auto_approve']);
+    guardMoneyChange42(req, 'status/auto-approve kolektor', changes42);
+    tx42(() => {
+      adminSvc.updateCollector(id42, req.body);
+      if (Object.keys(changes42).length) auditMoney42(req,
+        'PERSON_MONEY_FIELDS_CHANGE', 'collector', id42,
+        { name: prev42.name || '', username: prev42.username || '', changes: changes42 });
+    });
     req.session._msg = { type: 'success', text: 'Data kolektor diperbarui.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
@@ -1403,9 +1795,17 @@ router.post('/collectors/:id/update', requireAdminSession, restrictToAdmin, expr
   res.redirect('/admin/collectors');
 });
 
-router.post('/collectors/:id/delete', requireAdminSession, restrictToAdmin, (req, res) => {
-  adminSvc.deleteCollector(req.params.id);
-  req.session._msg = { type: 'success', text: 'Kolektor berhasil dihapus.' };
+router.post('/collectors/:id/delete', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const out42 = softDeletePerson42(req, { table: 'collectors',
+      id: req.params.id, label: 'kolektor', entityType: 'collector',
+      deactivate: (id) => adminSvc.deactivateCollector(id) });
+    req.session._msg = { type: 'success', text: out42.alreadyInactive
+      ? 'Kolektor sudah nonaktif; riwayat pembayaran kolektor tetap utuh.'
+      : 'Kolektor dinonaktifkan; riwayat pembayaran kolektor tetap utuh.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+  }
   res.redirect('/admin/collectors');
 });
 
@@ -1512,13 +1912,12 @@ router.get('/ap-voucher/export.csv', requireAdminSession, restrictToAdmin, async
     const nocService = require('../services/nocService');
     const data = await nocService.getNocData(null);
     const ap = (data.clients && data.clients.apVoucher) || { items: [] };
-    const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const rows = [['jenis','nama','secret/status','seller','mode','ssid_pppoe','vlan_pppoe','ssid_voucher','vlan_voucher','odp','olt','pon','kapasitas','terpakai','sisa','latitude','longitude','induk_jenis','induk_id']];
     for (const o of odpSvc.getAllOdps()) rows.push([(o.node_kind==='odc'?'ODC':'ODP'),o.name,'','','','','','','','',o.olt_name||'',o.pon_port||'',o.port_capacity,o.used_count,o.remaining_ports,o.lat,o.lng,o.parent_type||'',o.parent_id||'']);
     for (const a of ap.items || []) rows.push(['AP',a.locationName||a.secretName,a.secretName+' / '+a.status,a.sellerName||'',a.apModeLabel,a.ssidPppoe||'',a.vlanPppoe||'',a.ssidVoucher||'',a.vlanVoucher||'',a.odpName||'','','','','','',a.latitude??'',a.longitude??'','odp',a.odpId||'']);
     res.setHeader('Content-Type','text/csv; charset=utf-8');
     res.setHeader('Content-Disposition','attachment; filename="odp-ap-voucher.csv"');
-    res.send('\ufeff' + rows.map(r=>r.map(esc).join(',')).join('\n'));
+    res.send('\ufeff' + rows.map(r=>r.map(csvCell).join(',')).join('\n'));
   } catch (e) { res.status(500).send('Ekspor belum bisa dibuat.'); }
 });
 
@@ -1560,8 +1959,52 @@ router.post('/api/topology/undo', requireAdminSession, restrictToAdmin, express.
   try{ const r=topologySvc.undoLast(); res.json({success:true,data:{label:r.label,topology:topologySvc.buildLinks()}}); }
   catch(e){ res.status(400).json({success:false,message:e.message}); }
 });
+router.get('/idempotency-uncertain', requireAdminSession, restrictToAdmin, (req, res) => {
+  try { moneyIdemStore.pruneDone(); } catch (_) {}
+  const rows = moneyIdemStore.listUncertain({ olderThanMs: 10 * 60 * 1000, limit: 100 });
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const body = rows.length ? rows.map(r => `<tr><td>${esc(r.scope_key)}</td><td>${esc(r.fingerprint)}</td><td>${esc(new Date(Number(r.created_at) || 0).toLocaleString('id-ID'))}</td><td>${esc(new Date(Number(r.updated_at) || 0).toLocaleString('id-ID'))}</td>
+    <td><form method="POST" action="/admin/idempotency-uncertain/resolve">
+      <input type="hidden" name="scopeKey" value="${esc(r.scope_key)}">
+      <select name="action"><option value="release_no_effect">Lepas (terbukti tidak ada efek)</option><option value="complete">Selesai (hasil akhir terbukti)</option></select>
+      <input name="proof" placeholder="Bukti/catatan wajib" required minlength="10" style="min-width:220px">
+      <button type="submit">Selesaikan</button></form></td></tr>`).join('')
+    : '<tr><td colspan="5">Tidak ada kunci uncertain tua. Aman.</td></tr>';
+  res.type('html').send(`<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Kunci Idempotency Uncertain</title><style>body{font-family:system-ui,sans-serif;margin:16px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;vertical-align:top;word-break:break-word}</style></head>
+    <body><h1>Kunci Idempotency Uncertain (&gt;10 menit)</h1>
+    <p>Hanya selesaikan manual bila hasil akhirnya <b>terbukti</b> dari riwayat saldo/tagihan/voucher. Jangan menebak: lepas hanya bila terbukti tidak ada efek, selesai hanya bila efek terbukti sudah terjadi. Semua tindakan dicatat di audit log.</p>
+    <p><a href="/admin">Kembali ke Dashboard</a></p>
+    <table><tr><th>Kunci</th><th>Fingerprint</th><th>Dibuat</th><th>Diubah</th><th>Tindakan</th></tr>${body}</table></body></html>`);
+});
+router.post('/idempotency-uncertain/resolve', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const scopeKey = String(req.body.scopeKey || '').trim();
+    const action = String(req.body.action || '').trim();
+    const proof = String(req.body.proof || '').trim();
+    if (!scopeKey || !['complete', 'release_no_effect'].includes(action) || proof.length < 10) {
+      throw new Error('Kunci, tindakan, dan bukti minimal 10 karakter wajib diisi.');
+    }
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'penyelesaian kunci idempotency uncertain');
+    const actor = req.session.adminUser || 'Admin';
+    const out = moneyIdemStore.resolveUncertain(scopeKey, {
+      action, proof, actor,
+      result: action === 'complete'
+        ? { ok: true, manualResolved: true, note: proof } : undefined
+    });
+    if (!out || !out.ok) throw new Error((out && out.message) || 'Kunci tidak bisa diselesaikan (mungkin sudah berubah). Muat ulang.');
+    logAdminActivity(req, 'IDEMPOTENCY_RESOLVE_UNCERTAIN', 'idempotency', actor,
+      { scopeKey: scopeKey.slice(0, 200), action, proof: proof.slice(0, 300) });
+    req.session._msg = { type: 'success', text: 'Kunci uncertain diselesaikan manual dan dicatat.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+  }
+  res.redirect('/admin/idempotency-uncertain');
+});
+
 router.get('/collector-payments', requireAdminSession, requireSidebarMenuAccess('collector_payments'), (req, res) => {
-  const status = String(req.query.status || 'pending').trim() || 'pending';
+  const status = String(req.query.status || 'pending').trim().toLowerCase() || 'pending';
   const rows = db.prepare(`
     SELECT r.*,
            col.name as collector_name, col.username as collector_username,
@@ -1571,17 +2014,20 @@ router.get('/collector-payments', requireAdminSession, requireSidebarMenuAccess(
     JOIN collectors col ON col.id = r.collector_id
     JOIN invoices i ON i.id = r.invoice_id
     JOIN customers c ON c.id = r.customer_id
-    WHERE r.status = ?
+    WHERE LOWER(TRIM(COALESCE(r.status,''))) = ?
     ORDER BY r.id DESC
     LIMIT 500
   `).all(status);
 
+  const totalRows = Number(db.prepare(
+    "SELECT COUNT(*) AS c FROM collector_payment_requests WHERE LOWER(TRIM(COALESCE(status,''))) = ?").get(status)?.c || 0);
   res.render('admin/collector_payments', {
     title: 'Approval Pembayaran Kolektor',
     company: company(),
     activePage: 'collector_payments',
     status,
     rows,
+    meta: moneyPolicy.paginationMeta(totalRows, rows.length),
     msg: flashMsg(req)
   });
 });
@@ -1589,61 +2035,27 @@ router.get('/collector-payments', requireAdminSession, requireSidebarMenuAccess(
 router.post('/collector-payments/:id/approve', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const id = Number(req.params.id || 0);
-    if (!Number.isFinite(id) || id <= 0) throw new Error('ID tidak valid');
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('ID tidak valid');
     const decidedNote = String(req.body.decided_note || '').trim();
-
-    const row = db.prepare(`
-      SELECT r.*, col.name as collector_name, col.username as collector_username
-      FROM collector_payment_requests r
-      JOIN collectors col ON col.id = r.collector_id
-      WHERE r.id = ?
-    `).get(id);
-    if (!row) throw new Error('Request tidak ditemukan');
-    if (String(row.status) !== 'pending') throw new Error('Request sudah diproses');
-
-    const inv = billingSvc.getInvoiceById(row.invoice_id);
-    if (!inv) throw new Error('Invoice tidak ditemukan');
-    if (String(inv.status) === 'paid') {
-      db.prepare(`
-        UPDATE collector_payment_requests
-        SET status='rejected', decided_by_role=?, decided_by_name=?, decided_note=?, decided_at=(NOW_LOCAL())
-        WHERE id=?
-      `).run(req.session.isCashier ? 'cashier' : 'admin', resolvePaidByName(req, 'Admin'), 'Invoice sudah lunas', id);
-      req.session._msg = { type: 'error', text: 'Invoice sudah lunas, request ditolak.' };
-      return res.redirect('back');
-    }
-
-    const collectorLabel =
-      (`Kolektor ${(String(row.collector_name || '').trim())}` +
-        (String(row.collector_username || '').trim() ? ` (@${String(row.collector_username).trim()})` : '')).trim();
-
     const approver = resolvePaidByName(req, 'Admin');
-    const notesParts = [
-      'Via Kolektor',
-      collectorLabel,
-      `Approved oleh ${approver}`,
-    ];
-    if (row.note) notesParts.push(String(row.note));
-    if (decidedNote) notesParts.push(`Approval: ${decidedNote}`);
-    const notes = notesParts.join(' | ');
-
-    billingSvc.markAsPaid(Number(row.invoice_id), collectorLabel, notes);
-
-    db.prepare(`
-      UPDATE collector_payment_requests
-      SET status='approved', decided_by_role=?, decided_by_name=?, decided_note=?, decided_at=(NOW_LOCAL())
-      WHERE id=?
-    `).run(req.session.isCashier ? 'cashier' : 'admin', approver, decidedNote, id);
-
-    const customer = customerSvc.getCustomerById(inv.customer_id);
+    // Satu service atomik yang sama dengan API: klaim pending +
+    // validasi invoice/customer/collector/nominal/status/wilayah +
+    // markAsPaid. Gagal sebelum lunas = rollback, request kembali
+    // pending dan bisa ditindak lagi; WA hanya dari hasil nyata.
+    const result = billingSvc.approveCollectorPaymentRequest({
+      requestId: id, actorRole: 'admin', actorName: approver, note: decidedNote
+    });
+    const inv = result.invoice;
+    const customer = result.customer;
+    let waSent = false;
     if (customer && customer.phone) {
       const pkg = customer.package_id ? customerSvc.getPackageById(customer.package_id) : null;
-      await sendPaymentSuccessWA(
+      waSent = await sendPaymentSuccessWA(
         customer.phone,
         customer.name,
         `${inv.period_month}/${inv.period_year}`,
-        Number(inv.amount || 0).toLocaleString('id-ID'),
-        collectorLabel,
+        Number(result.amount || 0).toLocaleString('id-ID'),
+        result.collectorLabel,
         {
           customerId: customer.id,
           invoiceId: inv.id,
@@ -1653,49 +2065,69 @@ router.post('/collector-payments/:id/approve', requireAdminSession, express.urle
         }
       );
     }
-
     const freshCustomer = customerSvc.getAllCustomers().find(c => Number(c.id) === Number(inv.customer_id));
-    if (freshCustomer && freshCustomer.status === 'suspended' && freshCustomer.unpaid_count === 0) {
-      await customerSvc.activateCustomer(inv.customer_id);
+    let actWarn42 = '';
+    if (freshCustomer && ['suspended','isolated','isolir','terisolir'].includes(String(freshCustomer.status || '').trim().toLowerCase()) && freshCustomer.unpaid_count === 0) { // Audit44 #7
+      actWarn42 = require('../utils/activateResult')
+        .activateWarningText(await customerSvc.activateCustomer(inv.customer_id));
     }
-
-    req.session._msg = { type: 'success', text: 'Request disetujui dan invoice dilunasi.' };
+    req.session._msg = { type: actWarn42 ? 'warning' : 'success',
+      text: 'Request disetujui dan invoice dilunasi.' + actWarn42 +
+        (customer && customer.phone
+          ? (waSent ? ' WA lunas terkirim ke pelanggan.' : ' WA lunas belum terkirim ke pelanggan (pembayaran tetap lunas).')
+          : ' Nomor WA pelanggan tidak ada.') };
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal: ' + (e.message || String(e)) };
+    req.session._msg = { type: 'error', text: 'Gagal: ' + (e.message || String(e)) +
+      (e.alreadyPaid ? ' Pengajuan tetap pending untuk ditolak/ditindak admin.' : '') };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/collector-payments/:id/reject', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
+    // Audit40 #4: tolak kolektor ditahan selama maintenance,
+    // sama setujui kolektor; pengajuan tetap pending.
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'tolak pembayaran kolektor');
     const id = Number(req.params.id || 0);
     if (!Number.isFinite(id) || id <= 0) throw new Error('ID tidak valid');
     const decidedNote = String(req.body.decided_note || '').trim();
     const row = db.prepare(`SELECT * FROM collector_payment_requests WHERE id=?`).get(id);
     if (!row) throw new Error('Request tidak ditemukan');
-    if (String(row.status) !== 'pending') throw new Error('Request sudah diproses');
+    if (String(row.status || '').trim().toLowerCase() !== 'pending') throw new Error('Request sudah diproses');
     const approver = resolvePaidByName(req, 'Admin');
-    db.prepare(`
+    const claim = db.prepare(`
       UPDATE collector_payment_requests
       SET status='rejected', decided_by_role=?, decided_by_name=?, decided_note=?, decided_at=(NOW_LOCAL())
-      WHERE id=?
-    `).run(req.session.isCashier ? 'cashier' : 'admin', approver, decidedNote, id);
+      WHERE id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending'
+    `).run('admin', approver, decidedNote, id);
+    if (!claim.changes) throw new Error('Request sudah diproses oleh orang lain. Muat ulang daftar.');
+    try { require('../services/auditTrailService').logAuditTrail({
+      action: 'COLLECTOR_PAYMENT_REJECT', entity_type: 'collector_payment',
+      entity_id: String(id), actor_type: 'admin', actor_name: approver,
+      details: { amount: row.amount, invoiceId: row.invoice_id,
+        customerId: row.customer_id, collectorId: row.collector_id,
+        reason: decidedNote } }); } catch (_) {}
     req.session._msg = { type: 'success', text: 'Request ditolak.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + (e.message || String(e)) };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 // ─── CASHIER ATTENDANCE ──────────────────────────────────────────────────────
 router.get('/cashiers/attendance', requireAdminSession, requireSidebarMenuAccess('cashier_attendance'), (req, res) => {
   try {
     const cashierId = req.session.cashierId || null;
-    const cashierName = req.session.cashierName || req.session.username || 'Kasir';
-    
-    if (!cashierId) {
-      req.session._msg = { type: 'error', text: 'Session kasir tidak valid' };
+    if (!cashierId || !req.session.isCashier) {
+      req.session._msg = { type: 'error', text: 'Absensi kasir hanya untuk kasir itu sendiri. Admin melihat rekap di Absensi Karyawan.' };
       return res.redirect('/admin');
     }
+    const cashierRow = db.prepare('SELECT id, name, username, is_active FROM cashiers WHERE id = ?').get(cashierId);
+    if (!cashierRow || !moneyStatus42.isMoneyBooleanTrue(cashierRow.is_active)) {
+      req.session._msg = { type: 'error', text: 'Akun kasir tidak ditemukan/nonaktif. Login ulang sebagai kasir.' };
+      return res.redirect('/admin');
+    }
+    const cashierName = cashierRow.name;
 
     const todayAttendance = annotateAttendancePhotos(attendanceSvc.getTodayAttendance('cashier', cashierId));
     const history = annotateAttendancePhotos(attendanceSvc.getAttendanceHistory('cashier', cashierId, 10));
@@ -1713,6 +2145,7 @@ router.get('/cashiers/attendance', requireAdminSession, requireSidebarMenuAccess
       company: company(),
       activePage: 'cashier_attendance',
       session: req.session,
+      cashierId,
       cashierName,
       todayAttendance,
       history,
@@ -1726,34 +2159,86 @@ router.get('/cashiers/attendance', requireAdminSession, requireSidebarMenuAccess
   }
 });
 
+// Selfie web kasir sama ketatnya dengan teknisi + produsen
+// notifikasi absen kasir (aplikasi/Telegram/WA admin, dedupe
+// sama dengan scanner cadangan).
+function validateCashierSelfie(req, cashierId) {
+  const attendanceSelfie = require('../utils/attendanceSelfie');
+  const meta = attendanceSelfie.validateSelfieMeta({
+    capturedAt: req.body?.photoCapturedAt,
+    photoAccountId: req.body?.photoAccountId,
+    accountId: cashierId
+  });
+  const sha256 = crypto.createHash('sha256')
+    .update(verifyAttendanceImageFile(req.file)).digest('hex');
+  attendanceSelfie.assertSelfieNotReused(db, {
+    sha256, capturedAtText: meta.capturedAtText,
+    employeeType: 'cashier', employeeId: cashierId
+  });
+  return { sha256, capturedAtText: meta.capturedAtText };
+}
+function notifyCashierAttendance(row, action, req) {
+  if (!row) return;
+  try { require('../services/adminNotifyService').notifyAttendance(row, action); } catch (_) {}
+  try {
+    require('../services/techWaNotifyService').notifyAttendance({
+      attendanceId: Number(row.id),
+      type: action === 'in' ? 'checkin' : 'checkout',
+      employeeType: 'cashier', employeeName: row.employee_name,
+      techName: row.employee_name,
+      time: action === 'in' ? row.check_in_time : row.check_out_time,
+      lat: req.body.lat || '', lng: req.body.lng || '',
+      note: req.body.note || '',
+      photoPath: '/uploads/attendance/' + req.file.filename,
+      durationMinutes: row.work_duration_minutes
+    });
+  } catch (_) {}
+}
+
 router.post('/cashiers/attendance/checkin', requireAdminSession, uploadAttendance.single('photo'), (req, res) => {
   try {
     const cashierId = req.session.cashierId;
-    const cashierName = req.session.cashierName || req.session.username;
-    
-    if (!cashierId) {
-      return res.json({ success: false, message: 'Session kasir tidak valid' });
-    }
+    const attGate = moneyPolicy.attendanceActorAllowed({
+      role: req.session.isCashier ? 'cashier' : sessionRole(req),
+      actorCashierId: cashierId,
+      targetCashierId: req.body?.cashier_id || cashierId
+    });
+    if (!attGate.ok) { removeAttendanceFile(req.file); return res.status(403).json({ success: false, message: attGate.message }); }
+    const cashierRow = cashierId ? db.prepare('SELECT name, is_active FROM cashiers WHERE id = ?').get(cashierId) : null;
+    if (!cashierRow || !moneyStatus42.isMoneyBooleanTrue(cashierRow.is_active)) { removeAttendanceFile(req.file); return res.status(404).json({ success: false, message: 'Akun kasir tidak ditemukan/nonaktif.' }); }
+    const cashierName = cashierRow.name;
 
     if (!req.file) {
       return res.json({ success: false, message: 'Foto check-in wajib diunggah' });
     }
     
     const today = attendanceSvc.getTodayAttendance('cashier', cashierId);
-    if (today) {
+    // Sesudah check-out boleh check-in lagi (sama API/APK).
+    if (today && today.status !== 'checked_out') {
       removeAttendanceFile(req.file);
       return res.json({ success: false, message: 'Anda sudah melakukan check-in hari ini' });
     }
     
+    // Geofence divalidasi dini; berkas unggahan yang gagal di
+    // tahap mana pun dihapus catch (removeAttendanceFile).
+    const gps = validateAttendanceGps(req.body || {});
+    const locCheckCashier = attendanceSvc.validateLocation(String(gps.lat), String(gps.lng));
+    if (!locCheckCashier.valid) throw new Error(locCheckCashier.message);
+    const selfie = validateCashierSelfie(req, cashierId);
     const result = attendanceSvc.checkIn({
       employee_type: 'cashier',
       employee_id: cashierId,
       employee_name: cashierName,
-      lat: req.body.lat || '',
-      lng: req.body.lng || '',
+      lat: String(gps.lat),
+      lng: String(gps.lng),
       note: req.body.note || '',
-      photo: req.file ? '/uploads/attendance/' + req.file.filename : ''
+      photo: '/uploads/attendance/' + req.file.filename,
+      photoSha256: selfie.sha256,
+      photoCapturedAt: selfie.capturedAtText
     });
+    notifyCashierAttendance(
+      db.prepare('SELECT * FROM attendance WHERE id = ?').get(Number(result.lastInsertRowid)),
+      'in', req);
     
     res.json({ success: true, message: 'Check-in berhasil!', id: result.lastInsertRowid });
   } catch (e) {
@@ -1765,6 +2250,12 @@ router.post('/cashiers/attendance/checkin', requireAdminSession, uploadAttendanc
 router.post('/cashiers/attendance/checkout', requireAdminSession, uploadAttendance.single('photo'), (req, res) => {
   try {
     const cashierId = req.session.cashierId;
+    const attGate = moneyPolicy.attendanceActorAllowed({
+      role: req.session.isCashier ? 'cashier' : sessionRole(req),
+      actorCashierId: cashierId,
+      targetCashierId: req.body?.cashier_id || cashierId
+    });
+    if (!attGate.ok) { removeAttendanceFile(req.file); return res.status(403).json({ success: false, message: attGate.message }); }
     
     if (!cashierId) {
       return res.json({ success: false, message: 'Session kasir tidak valid' });
@@ -1785,12 +2276,23 @@ router.post('/cashiers/attendance/checkout', requireAdminSession, uploadAttendan
       return res.json({ success: false, message: 'Anda sudah check-out hari ini' });
     }
     
+    // Geofence divalidasi dini; berkas unggahan yang gagal di
+    // tahap mana pun dihapus catch (removeAttendanceFile).
+    const gps = validateAttendanceGps(req.body || {});
+    const locCheckCashier = attendanceSvc.validateLocation(String(gps.lat), String(gps.lng));
+    if (!locCheckCashier.valid) throw new Error(locCheckCashier.message);
+    const selfie = validateCashierSelfie(req, cashierId);
     attendanceSvc.checkOut(today.id, {
-      lat: req.body.lat || '',
-      lng: req.body.lng || '',
+      lat: String(gps.lat),
+      lng: String(gps.lng),
       note: req.body.note || '',
-      photo: req.file ? '/uploads/attendance/' + req.file.filename : ''
+      photo: '/uploads/attendance/' + req.file.filename,
+      photoSha256: selfie.sha256,
+      photoCapturedAt: selfie.capturedAtText
     });
+    notifyCashierAttendance(
+      db.prepare('SELECT * FROM attendance WHERE id = ?').get(today.id),
+      'out', req);
     
     res.json({ success: true, message: 'Check-out berhasil!' });
   } catch (e) {
@@ -1827,8 +2329,9 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
   const validDate = (v) => {
     const t = String(v || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return '';
-    const d = new Date(t + 'T00:00:00');
-    return (!Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t) ? t : '';
+    const [yy, mm, dd] = t.split('-').map(Number);
+    const d = new Date(Date.UTC(yy, mm - 1, dd));
+    return (d.getUTCFullYear() === yy && d.getUTCMonth() === mm - 1 && d.getUTCDate() === dd) ? t : '';
   };
   let dateFrom = validDate(req.query.dateFrom);
   let dateTo = validDate(req.query.dateTo);
@@ -1836,11 +2339,18 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
 
   const invWhere = [];
   const invParams = [];
-  invWhere.push(billingSvc.paidInvoiceSql('i.status')); // lunas = paid+lunas, definisi bersama
-  invWhere.push(`i.paid_by_name LIKE 'Kasir %'`);
+  invWhere.push(billingSvc.paidInvoiceSql('i.status'));
+  // Audit32: cocok PERSIS nama kasir (LIKE %/_ bisa mengenai kasir lain).
   if (paidByExact) {
     invWhere.push(`i.paid_by_name = ?`);
     invParams.push(paidByExact);
+  } else {
+    const names = (allCashiers || []).map(c => (`Kasir ${String(c.name || '').trim()}` +
+      (String(c.username || '').trim() ? ` (@${String(c.username).trim()})` : '')).trim());
+    if (names.length) {
+      invWhere.push(`i.paid_by_name IN (${names.map(() => '?').join(',')})`);
+      invParams.push(...names);
+    } else invWhere.push('1=0');
   }
   if (dateFrom) { invWhere.push(`date(i.paid_at) >= date(?)`); invParams.push(dateFrom); }
   if (dateTo) { invWhere.push(`date(i.paid_at) <= date(?)`); invParams.push(dateTo); }
@@ -1878,11 +2388,18 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
 
   const topupWhere = [];
   const topupParams = [];
-  topupWhere.push(`t.type='topup'`);
-  topupWhere.push(`t.note LIKE 'Kasir %:%'`);
+  topupWhere.push(`LOWER(TRIM(COALESCE(t.type,'')))='topup'`);
+  // Audit32: prefix persis via substr, bukan LIKE wildcard.
   if (paidByExact) {
-    topupWhere.push(`t.note LIKE ?`);
-    topupParams.push(`${paidByExact}:%`);
+    topupWhere.push(`substr(t.note, 1, ?) = ?`);
+    topupParams.push(paidByExact.length + 1, paidByExact + ':');
+  } else {
+    const names = (allCashiers || []).map(c => (`Kasir ${String(c.name || '').trim()}` +
+      (String(c.username || '').trim() ? ` (@${String(c.username).trim()})` : '')).trim());
+    if (names.length) {
+      topupWhere.push(`(${names.map(() => 'substr(t.note, 1, ?) = ?').join(' OR ')})`);
+      for (const nm of names) topupParams.push(nm.length + 1, nm + ':');
+    } else topupWhere.push('1=0');
   }
   if (dateFrom) { topupWhere.push(`date(t.created_at) >= date(?)`); topupParams.push(dateFrom); }
   if (dateTo) { topupWhere.push(`date(t.created_at) <= date(?)`); topupParams.push(dateTo); }
@@ -1916,7 +2433,44 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
     };
   });
 
-  const rows = [...invoiceRows, ...topupRows].sort((a, b) => {
+  // Audit32: voucher satuan + saldo pelanggan + kas masuk kasir
+  // dari cashier_money_ledger/cash_in persis, ikut laporan.
+  let ledgerRows = [];
+  try {
+    require('../services/moneyAudit32Service').ensureMoneyAudit32Schema(db);
+    const lw = []; const lp = [];
+    if (selectedCashier) {
+      lw.push('cashier_key IN (?, ?)');
+      lp.push(String(selectedCashier.id), paidByExact || '');
+    }
+    if (dateFrom) { lw.push('date(created_at) >= date(?)'); lp.push(dateFrom); }
+    if (dateTo) { lw.push('date(created_at) <= date(?)'); lp.push(dateTo); }
+    ledgerRows = db.prepare(`SELECT * FROM cashier_money_ledger
+      ${lw.length ? 'WHERE ' + lw.join(' AND ') : ''}
+      ORDER BY datetime(created_at) DESC, id DESC LIMIT 500`).all(...lp)
+      .map(r => ({ kind: r.kind, at: r.created_at, actor_name: paidByExact || r.cashier_key,
+        amount: Number(r.amount || 0), notes: r.note || '', ref_id: r.id,
+        customer_name: '', customer_phone: '', package_name: r.entity_type || '' }));
+  } catch (_) {}
+  let cashInRows = [];
+  try {
+    const cw = []; const cp = [];
+    if (paidByExact) { cw.push('recorded_by_name = ?'); cp.push(paidByExact); }
+    else {
+      const names = (allCashiers || []).map(c => (`Kasir ${String(c.name || '').trim()}` +
+        (String(c.username || '').trim() ? ` (@${String(c.username).trim()})` : '')).trim());
+      if (names.length) { cw.push(`recorded_by_name IN (${names.map(() => '?').join(',')})`); cp.push(...names); }
+      else cw.push('1=0');
+    }
+    if (dateFrom) { cw.push('date(date) >= date(?)'); cp.push(dateFrom); }
+    if (dateTo) { cw.push('date(date) <= date(?)'); cp.push(dateTo); }
+    cashInRows = db.prepare(`SELECT * FROM cash_in WHERE ${cw.join(' AND ')}
+      ORDER BY date DESC, id DESC LIMIT 500`).all(...cp)
+      .map(r => ({ kind: 'cash_in', at: r.date, actor_name: r.recorded_by_name || '',
+        amount: Number(r.amount || 0), notes: r.description || r.category || '',
+        ref_id: r.id, customer_name: '', customer_phone: '', package_name: r.category || '' }));
+  } catch (_) {}
+  const rows = [...invoiceRows, ...topupRows, ...ledgerRows, ...cashInRows].sort((a, b) => {
     const atA = a && a.at ? String(a.at) : '';
     const atB = b && b.at ? String(b.at) : '';
     if (atA !== atB) return atB.localeCompare(atA);
@@ -1953,8 +2507,14 @@ router.get('/cashiers/reports', requireAdminSession, requireSidebarMenuAccess('c
     paidByExact: paidByExact || '',
     rows,
     summary: {
-      count: Number(invSumRow?.cnt || 0) + Number(topupSumRow?.cnt || 0),
-      total: Number(invSumRow?.total || 0) + Number(topupSumRow?.total || 0),
+      count: Number(invSumRow?.cnt || 0) + Number(topupSumRow?.cnt || 0) + ledgerRows.length + cashInRows.length,
+      total: Number(invSumRow?.total || 0) + Number(topupSumRow?.total || 0) +
+        ledgerRows.reduce((a, r) => a + Number(r.amount || 0), 0) +
+        cashInRows.reduce((a, r) => a + Number(r.amount || 0), 0),
+      cash_in_count: cashInRows.length,
+      cash_in_total: cashInRows.reduce((a, r) => a + Number(r.amount || 0), 0),
+      ledger_count: ledgerRows.length,
+      ledger_total: ledgerRows.reduce((a, r) => a + Number(r.amount || 0), 0),
       invoice_count: Number(invSumRow?.cnt || 0),
       invoice_total: Number(invSumRow?.total || 0),
       topup_count: Number(topupSumRow?.cnt || 0),
@@ -1986,7 +2546,25 @@ router.get('/agents', requireAdminSession, requireSidebarMenuAccess('agents'), (
 
 router.post('/agents', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    agentSvc.createAgent(req.body);
+    // Audit40 #3: seller baru ber-fee/saldo awal = keputusan uang:
+    // maintenance + konfirmasi + audit (tanpa kata sandi).
+    const fee40 = Number(req.body.billing_fee || 0);
+    const bal40 = Number(req.body.balance || 0);
+    if (fee40 > 0 || bal40 > 0) {
+      require('../services/moneyAudit34Service')
+        .assertNotMaintenance(db, 'fee dan saldo awal seller');
+      if (!['1', 'true', 'on', 'yes'].includes(
+          String(req.body.confirm_money_settings || '').trim().toLowerCase()))
+        throw new Error('Fee/saldo awal seller wajib konfirmasi pengaturan pembayaran (confirm_money_settings). Seller tidak dibuat.');
+    }
+    const created40 = agentSvc.createAgent(req.body);
+    if (fee40 > 0 || bal40 > 0) {
+      try { require('../services/auditTrailService').logAuditTrail({
+        action: 'AGENT_FEE_CREATE', entity_type: 'agent',
+        entity_id: String(created40?.lastInsertRowid || ''),
+        actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
+        details: { billingFee: fee40, openingBalance: bal40 } }); } catch (_) {}
+    }
     req.session._msg = { type: 'success', text: 'Agent berhasil ditambahkan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
@@ -1996,24 +2574,50 @@ router.post('/agents', requireAdminSession, restrictToAdmin, express.urlencoded(
 
 router.post('/agents/:id/update', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    agentSvc.updateAgent(req.params.id, req.body);
+    const id42 = strictId42(req.params.id, 'ID seller');
+    const prevAgent40 = agentSvc.getAgentById(id42);
+    if (!prevAgent40) throw new Error('Seller tidak ditemukan.');
+    const changes42 = {};
+    const feeChanged40 = Boolean(
+      req.body.billing_fee !== undefined && req.body.billing_fee !== '' &&
+      String(req.body.billing_fee).trim() !== String(Number(prevAgent40.billing_fee || 0)));
+    if (feeChanged40) changes42.billing_fee = {
+      from: Number(prevAgent40.billing_fee || 0), to: Number(req.body.billing_fee) };
+    const oldActive42 = moneyStatus42.moneyBooleanInt(prevAgent40.is_active, 0);
+    const newActive42 = moneyStatus42.strictMoneyBooleanInt(
+      req.body.is_active, 'is_active seller', prevAgent40.is_active);
+    if (oldActive42 !== newActive42)
+      changes42.is_active = { from: oldActive42, to: newActive42 };
+    guardMoneyChange42(req, 'fee/status aktif seller', changes42);
+    tx42(() => {
+      agentSvc.updateAgent(id42, req.body);
+      if (Object.keys(changes42).length) auditMoney42(req,
+        'PERSON_MONEY_FIELDS_CHANGE', 'agent', id42,
+        { name: prevAgent40.name || '', username: prevAgent40.username || '',
+          changes: changes42 });
+      if (feeChanged40) auditMoney42(req, 'AGENT_FEE_CHANGE', 'agent', id42,
+        { oldFee: Number(prevAgent40.billing_fee || 0),
+          newFee: Number(req.body.billing_fee) });
+    });
     req.session._msg = { type: 'success', text: 'Data agent diperbarui.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect('/admin/agents');
 });
-
-router.post('/agents/:id/delete', requireAdminSession, restrictToAdmin, (req, res) => {
+router.post('/agents/:id/delete', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    agentSvc.deleteAgent(req.params.id);
-    req.session._msg = { type: 'success', text: 'Agent berhasil dihapus.' };
+    const out42 = softDeletePerson42(req, { table: 'agents',
+      id: req.params.id, label: 'seller', entityType: 'agent',
+      deactivate: (id) => agentSvc.deactivateAgent(id) });
+    req.session._msg = { type: 'success', text: out42.alreadyInactive
+      ? 'Seller sudah nonaktif; saldo dan riwayat tetap utuh.'
+      : 'Seller dinonaktifkan; saldo dan riwayat tetap utuh.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect('/admin/agents');
 });
-
 // Lihat/salin password seller: KHUSUS admin login (bukan kasir,
 // bukan seller lain, bukan API key, bukan publik/export). Nilai
 // tidak pernah ditanam di HTML; tiap lihat/salin dicatat audit log
@@ -2070,15 +2674,41 @@ router.post('/agents/:id/password/reveal', express.json(), (req, res) => {
   return res.json({ success: true, username: result.username, password: result.password });
 });
 
-router.post('/agents/:id/topup', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/agents/:id/topup', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  const idemKey = moneyPolicy.idempotencyKeyOf(req);
+  if (!idemKey) {
+    req.session._msg = { type: 'error', text: 'Form topup kedaluwarsa. Muat ulang halaman lalu coba lagi.' };
+    return res.redirect('/admin/agents');
+  }
+  const idemScope = idemKey ? 'web-agent-topup:' + idemKey : '';
+  let idemEffectDone = false;
   try {
-    const amount = Number(req.body.amount || 0);
+    const gate = moneyPolicy.validateSellerTopup({ role: sessionRole(req), amount: req.body.amount });
+    if (!gate.ok) throw new Error(gate.message);
+    if (idemScope) {
+      const claim = moneyIdemStore.claim(idemScope, req.params.id + ':' + gate.amount);
+      if (claim.state === 'done' || claim.state === 'pending') {
+        req.session._msg = { type: 'success', text: 'Topup ini sudah diproses. Saldo tidak ditambah dua kali.' };
+        return res.redirect('/admin/agents');
+      }
+      if (claim.state === 'conflict') throw new Error('Form topup berubah. Muat ulang halaman lalu coba lagi.');
+    }
     const note = String(req.body.note || '').trim();
-    const actorName = req.session?.isCashier ? resolvePaidByName(req, 'Kasir') : (req.session.adminUser || 'Admin');
-    agentSvc.topupAgent(req.params.id, amount, note, actorName);
+    const actorName = req.session.adminUser || req.session.username || 'Admin';
+    if (idemScope) moneyIdemStore.beginEffect(idemScope);
+    agentSvc.topupAgent(req.params.id, gate.amount, note, actorName);
+    idemEffectDone = true;
+    if (idemScope) moneyIdemStore.complete(idemScope, { ok: true });
     req.session._msg = { type: 'success', text: 'Topup saldo berhasil.' };
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal topup: ' + e.message };
+    if (idemEffectDone) {
+      req.session._msg = { type: 'warning', text: 'Topup sudah diproses. Jangan ulangi; periksa riwayat saldo.' };
+    } else {
+      if (idemScope) {
+        if (definiteNoEffectError(e)) moneyIdemStore.releaseProvenNoEffect(idemScope, 'guard atomik topup seller terbukti tanpa efek: ' + e.message);
+      }
+      req.session._msg = { type: 'error', text: 'Gagal topup: ' + e.message };
+    }
   }
   res.redirect('/admin/agents');
 });
@@ -2087,6 +2717,16 @@ router.post('/agents/:id/topup', requireAdminSession, express.urlencoded({ exten
 // khusus detail seller. Dropdown nama seller langsung diarahkan ke
 // /admin/agents/reports/seller/:id. Anti dobel comment seller
 // fisik/generate ada di buildVoucherSalesReport.
+// Audit28: hari harus ada di bulan/tahun itu (31 Feb tidak sah,
+// 29 Feb hanya tahun kabisat, desimal ditolak). Hari melebihi
+// akhir bulan dipotong ke hari terakhir yang sah agar label
+// periode + rentang transaksi tidak pernah tanggal karangan.
+function validReportDay(year, month, raw) {
+  const d = Number(raw);
+  if (!Number.isInteger(d) || d < 1) return null;
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return Math.min(d, last);
+}
 async function renderVoucherSalesReport(req, res, agentId) {
   const agents = withoutPassword(agentSvc.getAllAgents());
   const seller = agentId
@@ -2098,7 +2738,7 @@ async function renderVoucherSalesReport(req, res, agentId) {
   const nowParts = require('../utils/voucherSourceSummary').jakartaParts(new Date());
   const year = Math.min(2100, Math.max(2000, Number(req.query.year) || nowParts.year));
   const month = Math.min(12, Math.max(1, Number(req.query.month) || nowParts.month));
-  const day = Number(req.query.day) > 0 ? Math.min(31, Number(req.query.day)) : null;
+  const day = validReportDay(year, month, req.query.day);
   let report = null;
   try {
     report = await require('../services/voucherOmzetService').getVoucherSalesReport({
@@ -2205,7 +2845,7 @@ router.get('/agents/reports/print', requireAdminSession, requireSidebarMenuAcces
   const nowParts = require('../utils/voucherSourceSummary').jakartaParts(new Date());
   const year = Math.min(2100, Math.max(2000, Number(req.query.year) || nowParts.year));
   const month = Math.min(12, Math.max(1, Number(req.query.month) || nowParts.month));
-  const day = Number(req.query.day) > 0 ? Math.min(31, Number(req.query.day)) : null;
+  const day = validReportDay(year, month, req.query.day);
   const report = await require('../services/voucherOmzetService').getVoucherSalesReport({
     year, month, day, agentId,
     source: agentId ? null : (req.query.source || null),
@@ -2223,27 +2863,26 @@ router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess(
   const nowParts = require('../utils/voucherSourceSummary').jakartaParts(new Date());
   const year = Math.min(2100, Math.max(2000, Number(req.query.year) || nowParts.year));
   const month = Math.min(12, Math.max(1, Number(req.query.month) || nowParts.month));
-  const day = Number(req.query.day) > 0 ? Math.min(31, Number(req.query.day)) : null;
+  const day = validReportDay(year, month, req.query.day);
   const agentId = Number(req.query.agentId) > 0 ? Number(req.query.agentId) : null;
   const report = await require('../services/voucherOmzetService').getVoucherSalesReport({
     year, month, day, agentId,
     source: agentId ? null : (req.query.source || null),
     q: req.query.q || '', page: 1, pageSize: 1000
   });
-  const cell = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  let csv = 'No,Tanggal,Jam,Username,Profil,Seller,Sumber,Comment,Harga\n';
+  let csv = 'No,Tanggal,Jam,Username,Profil,Seller,Sumber,Komentar,Harga\n';
   (report.allFilteredRows || []).forEach((r, i) => {
     csv += [i + 1, r.date, r.time, r.username, r.profile, r.agentName || '',
-      (report.sourceLabels || {})[r.source] || r.source, r.comment,
-      r.amountKnown ? r.amount : ''].map(cell).join(',') + '\n';
+      (report.sourceLabels || {})[r.source] || 'Sumber belum terbaca', r.comment,
+      r.amountKnown ? r.amount : ''].map(csvCell).join(',') + '\n';
   });
   csv += ['', '', '', '', '', '', '', (req.query.source || req.query.q) ? 'SUBTOTAL SESUAI FILTER' : 'TOTAL',
-    report.filteredTotal ? report.filteredTotal.amount : ''].map(cell).join(',') + '\n';
+    report.filteredTotal ? report.filteredTotal.amount : ''].map(csvCell).join(',') + '\n';
   const rec = report.reconciliation;
   if (rec && rec.reportAvailable && !agentId) {
     const line = (label, count, amount) => {
       csv += ['', '', '', '', '', '', '', label,
-        amount === null || amount === undefined ? '' : amount].map(cell).join(',')
+        amount === null || amount === undefined ? '' : amount].map(csvCell).join(',')
         + ` # ${count} transaksi\n`;
     };
     csv += '\nREKONSILIASI BILLING VS MIKHMON (periode, sebelum filter sumber/cari)\n';
@@ -2263,6 +2902,7 @@ router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess(
 
 // Middleware auth khusus JSON API Agen
 function requireAdminForAgentApi(req, res, next) {
+  revokeStaleSessionRoles(req.session, ['admin']);
   if (req.session?.isAdmin) return next();
   const adminKey = getSetting('admin_api_key', '');
   const providedKey = req.headers['x-admin-key'];
@@ -2272,7 +2912,7 @@ function requireAdminForAgentApi(req, res, next) {
 
 router.get('/api/agents/:id/prices', requireAdminForAgentApi, (req, res) => {
   try {
-    const agentId = Number(req.params.id);
+    const agentId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
     const agent = agentSvc.getAgentById(agentId);
     if (!agent) {
       return res.status(404).json({ success: false, error: 'Seller Voucher tidak ditemukan' });
@@ -2297,84 +2937,92 @@ router.get('/api/agents/:id/prices', requireAdminForAgentApi, (req, res) => {
   }
 });
 
+// Audit40 #3: konfirmasi + pelaku untuk harga seller/fee.
+function agentPriceOpts40(req) {
+  return {
+    confirm: ['1', 'true', 'on', 'yes'].includes(
+      String(req.body?.confirm_money_settings ||
+        req.query?.confirm_money_settings || '').trim().toLowerCase()),
+    actor: { type: 'admin',
+      name: req.session?.adminUser || 'Admin API' }
+  };
+}
 router.post('/api/agents/:id/prices', requireAdminForAgentApi, express.json(), (req, res) => {
   try {
-    const agentId = Number(req.params.id);
-    const result = agentSvc.upsertAgentHotspotPrice(agentId, req.body);
+    const agentId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
+    const result = agentSvc.upsertAgentHotspotPrice(
+      agentId, req.body, agentPriceOpts40(req));
     res.json({ success: true, message: 'Harga paket berhasil disimpan', result });
   } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
+    res.status(e.statusCode || 400).json({ success: false, error: e.message,
+      confirmRequired: Boolean(e.confirmRequired),
+      maintenance: Boolean(e.maintenance) });
   }
 });
 
 router.post('/api/agents/:id/prices/batch', requireAdminForAgentApi, express.json(), (req, res) => {
   try {
-    const agentId = Number(req.params.id);
+    const agentId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
     const agent = agentSvc.getAgentById(agentId);
     if (!agent) {
       return res.status(404).json({ success: false, error: 'Seller Voucher tidak ditemukan' });
     }
-
-    const { billing_fee, items } = req.body || {};
-
-    if (billing_fee !== undefined && billing_fee !== null && billing_fee !== '') {
-      const feeNum = Math.max(0, Number(billing_fee) || 0);
-      agentSvc.updateAgent(agentId, { billing_fee: feeNum });
-    }
-
-    let updatedCount = 0;
-    if (Array.isArray(items)) {
-      for (const item of items) {
-        if (!item || !item.profile_name) continue;
-        agentSvc.upsertAgentHotspotPrice(agentId, item);
-        updatedCount++;
-      }
-    }
-
+    // Audit40 #3: fee + semua harga SATU transaksi atomik
+    // (validasi semua dulu, maintenance, konfirmasi bila
+    // berubah, audit di transaksi sama). Item tidak valid =
+    // tidak ada fee/harga yang tersimpan sebagian.
+    const result = agentSvc.updateAgentPricesBatch(agentId,
+      { billing_fee: req.body?.billing_fee, items: req.body?.items },
+      agentPriceOpts40(req));
     const updatedAgent = agentSvc.getAgentById(agentId);
     const updatedPrices = agentSvc.getAgentPrices(agentId, { includeInactive: true });
-
     res.json({
       success: true,
       message: 'Semua pengaturan harga dan fee agen berhasil disimpan',
-      updatedCount,
+      updatedCount: result.updatedCount,
+      changed: result.changed,
       agent: withoutPassword([updatedAgent])[0],
       prices: updatedPrices
     });
   } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
+    res.status(e.statusCode || 400).json({ success: false, error: e.message,
+      confirmRequired: Boolean(e.confirmRequired),
+      maintenance: Boolean(e.maintenance) });
   }
 });
 
 router.post('/api/agents/:id/prices/reset', requireAdminForAgentApi, express.json(), (req, res) => {
   try {
-    const agentId = Number(req.params.id);
+    const agentId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
     const agent = agentSvc.getAgentById(agentId);
     if (!agent) {
       return res.status(404).json({ success: false, error: 'Seller Voucher tidak ditemukan' });
     }
-
-    agentSvc.resetAgentHotspotPrices(agentId);
+    agentSvc.resetAgentHotspotPrices(agentId, agentPriceOpts40(req));
     const updatedPrices = agentSvc.getAgentPrices(agentId, { includeInactive: true });
-
     res.json({
       success: true,
       message: 'Harga voucher hotspot agen berhasil dikembalikan ke master default',
       prices: updatedPrices
     });
   } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
+    res.status(e.statusCode || 400).json({ success: false, error: e.message,
+      confirmRequired: Boolean(e.confirmRequired),
+      maintenance: Boolean(e.maintenance) });
   }
 });
 
-router.post('/api/agents/:id/prices/:priceId/delete', requireAdminForAgentApi, (req, res) => {
+router.post('/api/agents/:id/prices/:priceId/delete', requireAdminForAgentApi, express.json(), (req, res) => {
   try {
-    const agentId = Number(req.params.id);
-    const priceId = Number(req.params.priceId);
-    const result = agentSvc.deleteAgentHotspotPrice(agentId, priceId);
+    const agentId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
+    const priceId = moneyStatus42.strictPositiveId44(req.params.priceId) ?? 0; // Audit46 #7
+    const result = agentSvc.deleteAgentHotspotPrice(
+      agentId, priceId, agentPriceOpts40(req));
     res.json({ success: true, message: 'Kustomisasi harga berhasil dihapus', result });
   } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
+    res.status(e.statusCode || 400).json({ success: false, error: e.message,
+      confirmRequired: Boolean(e.confirmRequired),
+      maintenance: Boolean(e.maintenance) });
   }
 });
 
@@ -2532,9 +3180,9 @@ router.get('/api/global-search', requireAdminSession, requireSidebarMenuAccess('
       SELECT id, name, phone, pppoe_username, area, status FROM customers
       WHERE name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR pppoe_username LIKE ? ESCAPE '\\'
       ORDER BY name ASC LIMIT 8`).all(like, like, like)
-      .map((c) => ({ id: c.id, name: c.name, phoneMasked: c.phone ? String(c.phone).replace(/(\d{4})\d+(\d{3})$/, '$1•••$2') : '', pppoe: c.pppoe_username || '', area: c.area || '', status: c.status || '' }));
+      .map((c) => ({ id: c.id, name: c.name, href: moneyPolicy.globalSearchHref(c.id), phoneMasked: c.phone ? String(c.phone).replace(/(\d{4})\d+(\d{3})$/, '$1•••$2') : '', pppoe: c.pppoe_username || '', area: c.area || '', status: c.status || 'status belum terbaca' }));
     res.json({ customers });
-  } catch (_) { res.json({ customers: [] }); }
+  } catch (_) { res.status(500).json({ customers: null, error: 'Pencarian pelanggan gagal dimuat. Coba lagi.' }); }
 });
 router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customers'), async (req, res) => {
   const { search = '', status: filterStatus = '', area: filterArea = '' } = req.query;
@@ -2544,9 +3192,15 @@ router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customer
     id: r.id, name: r.name, host: r.host, is_active: r.is_active
   }));
   const selectedRouterId = explicitPageRouterId(req, routers);
-  const customers = withAdminPasswordDisplay(
+  let customers = withAdminPasswordDisplay(
     customerSvc.getAllCustomers(search, selectedRouterId, filterStatus, filterArea),
     req, ['pppoe_password', 'hotspot_password']);
+  const exactCustomerId = Number(req.query.customer_id || 0);
+  if (Number.isInteger(exactCustomerId) && exactCustomerId > 0) {
+    // Dari pencarian global: tampilkan orang yang dipilih persis.
+    const exact = customerSvc.getCustomerById(exactCustomerId);
+    customers = exact ? withAdminPasswordDisplay([exact], req, ['pppoe_password', 'hotspot_password']) : [];
+  }
   const stats = customerSvc.getCustomerStats();
   const packages = customerSvc.getAllPackages(selectedRouterId);
   const olts = oltSvc.getAllOlts().map((o) => ({ id: o.id, name: o.name, brand: o.brand }));
@@ -2571,7 +3225,41 @@ router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customer
 });
 
 router.post('/customers', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+  // Idempotency persisten per dialog tambah pelanggan web:
+  // submit ulang dialog yang sama tidak membuat pelanggan dobel.
+  const custIdemKey = moneyPolicy.idempotencyKeyOf(req);
+  if (!custIdemKey) {
+    req.session._msg = { type: 'error', text: 'Form pelanggan kedaluwarsa. Muat ulang halaman lalu coba lagi.' };
+    return res.redirect('/admin/customers');
+  }
+  const custIdemScope = 'web-customer-create:' + custIdemKey;
+  let custIdemDone = false;
+  let custEffectStarted = false;
   try {
+    if (custIdemScope) {
+      const fp = [req.body.name, req.body.phone, req.body.pppoe_username,
+        req.body.package_id, req.body.connection_type]
+        .map(v => String(v || '').trim().toLowerCase()).join('|');
+      const claim = moneyIdemStore.claim(custIdemScope, fp);
+      if (claim.state === 'done') {
+        req.session._msg = { type: 'warning', text: 'Pelanggan dari dialog ini sudah dibuat sebelumnya, tidak dibuat ulang.' };
+        return res.redirect('/admin/customers');
+      }
+      // State klaim baru dari store adalah 'new' (bukan 'claimed'):
+      // hanya pending/conflict yang ditolak, 'new' lanjut membuat.
+      if (claim.state === 'pending') {
+        req.session._msg = { type: 'warning', text: 'Pembuatan pelanggan yang sama sedang diproses. Tunggu, jangan simpan lagi.' };
+        return res.redirect('/admin/customers');
+      }
+      if (claim.state === 'conflict') {
+        req.session._msg = { type: 'warning', text: 'Isian dialog pelanggan berubah. Muat ulang daftar pelanggan lalu coba lagi.' };
+        return res.redirect('/admin/customers');
+      }
+      if (claim.state !== 'new') {
+        req.session._msg = { type: 'warning', text: 'Pembuatan pelanggan belum bisa dipastikan. Muat ulang daftar pelanggan.' };
+        return res.redirect('/admin/customers');
+      }
+    }
     const connectionType = String(req.body.connection_type || 'pppoe').trim().toLowerCase() || 'pppoe';
     req.body.connection_type = connectionType;
 
@@ -2583,7 +3271,9 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
       req.body.hotspot_profile = '';
     }
 
-    const multiRouterMode = getSetting('multi_router_mode', 'disabled') === 'active';
+    const multiRouterMode = require('../utils/moneyStatus')
+      .normalizeBooleanSetting('multi_router_mode',
+        getSetting('multi_router_mode', 'disabled')).value === 'active';
     const defaultRouterId = multiRouterMode ? null : getSetting('default_router_id', null);
 
     if (connectionType === 'pppoe') {
@@ -2696,7 +3386,13 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
     const isRadius = radiusEnabled ? (req.body.is_radius !== undefined ? (Number(req.body.is_radius) === 1 ? 1 : 0) : 0) : 0;
     req.body.is_radius = isRadius;
 
-    customerSvc.createCustomer(req.body);
+    moneyIdemStore.beginEffect(custIdemScope); custEffectStarted = true;
+    const insertedCust = customerSvc.createCustomer(req.body);
+    if (custIdemScope) {
+      moneyIdemStore.complete(custIdemScope,
+        { customerId: Number(insertedCust?.lastInsertRowid || insertedCust) || null });
+      custIdemDone = true;
+    }
     
     // ========================================================================
     // SYNC KE MIKROTIK - PENTING: SECRET TIDAK PERNAH DIHAPUS!
@@ -2717,7 +3413,7 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
       // If manual input (password provided), create PPPoE secret in MikroTik
       if (password) {
         let targetProfile = '';
-        if (req.body.status === 'suspended') {
+        if (String(req.body.status || '').trim().toLowerCase() === 'suspended') {
           targetProfile = req.body.isolir_profile || 'isolir';
         } else if (req.body.package_id) {
           const pkg = customerSvc.getPackageById(req.body.package_id);
@@ -2741,7 +3437,7 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
       } else {
         // If from MikroTik list (no password input), just update profile
         let targetProfile = '';
-        if (req.body.status === 'suspended') {
+        if (String(req.body.status || '').trim().toLowerCase() === 'suspended') {
           targetProfile = req.body.isolir_profile || 'isolir';
         } else if (req.body.package_id) {
           const pkg = customerSvc.getPackageById(req.body.package_id);
@@ -2774,7 +3470,15 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
 
     req.session._msg = { type: 'success', text: `Pelanggan "${req.body.name}" berhasil ditambahkan.` };
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal menambahkan pelanggan: ' + e.message };
+    if (custIdemDone) {
+      req.session._msg = { type: 'warning', text: 'Pelanggan sudah ditambahkan. Jangan simpan lagi; periksa daftar pelanggan.' };
+    } else {
+      if (definiteNoEffectError(e) || !custEffectStarted) {
+        moneyIdemStore.releaseProvenNoEffect(custIdemScope,
+          !custEffectStarted ? 'validasi gagal sebelum pelanggan dibuat' : 'guard terbukti tanpa efek: ' + e.message);
+      }
+      req.session._msg = { type: 'error', text: 'Gagal menambahkan pelanggan: ' + e.message };
+    }
   }
   res.redirect('/admin/customers');
 });
@@ -2793,7 +3497,9 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
       req.body.hotspot_profile = '';
     }
 
-    const multiRouterMode = getSetting('multi_router_mode', 'disabled') === 'active';
+    const multiRouterMode = require('../utils/moneyStatus')
+      .normalizeBooleanSetting('multi_router_mode',
+        getSetting('multi_router_mode', 'disabled')).value === 'active';
     const defaultRouterId = multiRouterMode ? null : getSetting('default_router_id', null);
 
     if (connectionType === 'pppoe') {
@@ -2915,6 +3621,11 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
       }
     }
 
+    // Audit41: edit web status/paket/tanggal isolir wajib
+    // konfirmasi+maintenance+audit (ditegakkan service).
+    req.body._requireMoneyConfirm = true;
+    req.body._actor_type = 'admin';
+    req.body._actor_name = req.session.adminUser || 'Admin';
     customerSvc.updateCustomer(req.params.id, req.body);
     
     // ========================================================================
@@ -2940,7 +3651,7 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
         const remoteAddress = String(req.body.pppoe_remote_address || '').trim();
         
         let targetProfile = '';
-        if (req.body.status === 'suspended') {
+        if (String(req.body.status || '').trim().toLowerCase() === 'suspended') {
           targetProfile = req.body.isolir_profile || 'isolir';
         } else if (req.body.package_id) {
           const pkg = customerSvc.getPackageById(req.body.package_id);
@@ -3023,49 +3734,113 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
 
 router.post('/customers/delete-bulk', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
-    const { customer_ids } = req.body;
-    const ids = Array.isArray(customer_ids) ? customer_ids : [customer_ids];
-    const clean = ids
-      .map(x => Number(x))
-      .filter(n => Number.isFinite(n) && n > 0);
-    if (!clean || clean.length === 0) throw new Error('Tidak ada pelanggan yang dipilih.');
-
-    const deleted = await customerSvc.bulkDeleteCustomers(clean);
-    req.session._msg = { type: 'success', text: `${deleted} data pelanggan berhasil dihapus (Akun PPPoE di MikroTik tetap aman).` };
+    const rawIds42 = Array.isArray(req.body.customer_ids)
+      ? req.body.customer_ids : [req.body.customer_ids];
+    const ids42 = rawIds42.map((v) => strictId42(v, 'ID pelanggan'));
+    if (!ids42.length || new Set(ids42).size !== ids42.length)
+      throw new Error('Daftar pelanggan kosong/duplikat; tidak ada yang dinonaktifkan.');
+    guardMoneyChange42(req, 'nonaktifkan pelanggan massal', { status: true });
+    let out42;
+    tx42(() => {
+      out42 = customerSvc.bulkDeactivateCustomers(ids42);
+      auditMoney42(req, 'CUSTOMER_BULK_DEACTIVATE', 'customer',
+        ids42.join(','), { customerIds: ids42, changes: out42.changes,
+          alreadyInactive: out42.alreadyInactive,
+          rows: out42.rows, historyPreserved: true });
+    });
+    req.session._msg = { type: 'success',
+      text: `${out42.changes} pelanggan dinonaktifkan` +
+        (out42.alreadyInactive ? `, ${out42.alreadyInactive} sudah nonaktif` : '') +
+        '. Tagihan/saldo/riwayat dan akun MikroTik tetap utuh.' };
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal hapus massal: ' + e.message };
+    req.session._msg = { type: 'error', text: 'Gagal nonaktifkan massal: ' + e.message };
   }
   res.redirect('/admin/customers');
 });
 
-router.post('/customers/:id/delete', requireAdminSession, async (req, res) => {
+router.post('/customers/:id/delete', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
-    await customerSvc.deleteCustomer(req.params.id);
-    req.session._msg = { type: 'success', text: 'Pelanggan berhasil dihapus.' };
+    const out42 = softDeletePerson42(req, { table: 'customers',
+      id: req.params.id, label: 'pelanggan', entityType: 'customer',
+      deactivate: (id) => customerSvc.deactivateCustomer(id) });
+    req.session._msg = { type: 'success', text: out42.alreadyInactive
+      ? 'Pelanggan sudah nonaktif; tagihan/saldo/riwayat tetap utuh.'
+      : 'Pelanggan dinonaktifkan; tagihan/saldo/riwayat dan akun MikroTik tetap utuh.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect('/admin/customers');
 });
-
 router.post('/customers/:id/topup', requireAdminSession, async (req, res) => {
   try {
     const custId = Number(req.params.id);
-    const amount = Number(req.body.amount);
-    const actionType = req.body.action_type === 'deduct' ? 'deduct' : 'add';
+    const gate = moneyPolicy.validateCustomerBalanceAction({
+      role: sessionRole(req), action: req.body.action_type || 'add', amount: req.body.amount
+    });
+    if (!gate.ok) throw new Error(gate.message);
+    const amount = gate.amount;
+    const actionType = gate.action;
     const note = req.body.note ? String(req.body.note).trim() : '';
     const sendWhatsApp = req.body.send_wa === 'on' || req.body.send_wa === 'true' || req.body.send_wa === true;
     const actorName = req.session?.isCashier ? resolvePaidByName(req, 'Kasir') : (req.session.adminUser || 'Admin');
-
-    if (!custId || isNaN(amount) || amount <= 0) {
-      throw new Error('Nominal saldo harus lebih dari 0.');
+    if (!custId) throw new Error('Pelanggan tidak valid.');
+    const idemKey = moneyPolicy.idempotencyKeyOf(req);
+    if (!idemKey) throw new Error('Form saldo kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+    const idemScope = 'web-customer-balance:' + idemKey;
+    if (idemScope) {
+      const claim = moneyIdemStore.claim(idemScope, custId + ':' + actionType + ':' + amount);
+      if (claim.state === 'done' || claim.state === 'pending') {
+        req.session._msg = { type: 'success', text: 'Perubahan saldo ini sudah diproses. Saldo tidak diubah dua kali.' };
+        return res.redirect('/admin/customers');
+      }
+      if (claim.state === 'conflict') throw new Error('Form saldo berubah. Muat ulang halaman lalu coba lagi.');
     }
-
-    const result = await customerSvc.topupCustomerBalance(custId, amount, note, actorName, actionType, sendWhatsApp);
+    // Audit33 F7+S8: reservasi batas harian kasir ATOMIK sebelum
+    // efek; penolakan batas terbukti tanpa efek melepas klaim
+    // idempotency (tidak menggantung) + reservasi.
+    const cashierKey = req.session?.isCashier && !req.session?.isAdmin
+      ? String(req.session.cashierId || actorName) : null;
+    const cashierReserveKey = cashierKey && actionType === 'add'
+      ? 'cashier-balance:' + idemScope : null;
+    if (cashierReserveKey) {
+      try {
+        require('../services/moneyAudit32Service').reserveCashierMoney(db, {
+          cashierKey, kind: 'customer_balance', amount,
+          entityType: 'customer', entityId: custId, dedupeKey: cashierReserveKey,
+          note: actorName });
+      } catch (limitErr) {
+        if (idemScope) moneyIdemStore.releaseProvenNoEffect(idemScope,
+          'batas harian kasir ditolak sebelum efek: ' + limitErr.message);
+        throw limitErr;
+      }
+    }
+    let result;
+    let idemEffectDone = false;
+    try {
+      if (idemScope) moneyIdemStore.beginEffect(idemScope);
+      result = await customerSvc.topupCustomerBalance(custId, amount, note, actorName, actionType, sendWhatsApp);
+      if (cashierReserveKey) {
+        try { require('../services/moneyAudit32Service')
+          .confirmCashierReservation(db, cashierReserveKey); } catch (_) {}
+      }
+      idemEffectDone = true;
+    } catch (topupErr) {
+      if (definiteNoEffectError(topupErr)) {
+        if (cashierReserveKey) {
+          try { require('../services/moneyAudit32Service')
+            .releaseCashierReservation(db, cashierReserveKey, true); } catch (_) {}
+        }
+        if (idemScope) {
+          moneyIdemStore.releaseProvenNoEffect(idemScope, 'guard atomik saldo terbukti tanpa efek: ' + topupErr.message);
+        }
+      }
+      throw topupErr;
+    }
+    if (idemScope) moneyIdemStore.complete(idemScope, { ok: true, after: result.after });
     const actionText = actionType === 'deduct' ? 'dipotong' : 'ditambahkan';
     req.session._msg = {
       type: 'success',
-      text: `Saldo pelanggan ${result.customer?.name || ''} berhasil ${actionText} Rp ${amount.toLocaleString('id-ID')}. Sisa saldo: Rp ${result.after.toLocaleString('id-ID')}`
+      text: `Saldo pelanggan ${result.customer?.name || ''} berhasil ${actionText} Rp ${Number(result.actualAmount ?? amount).toLocaleString('id-ID')}. Sisa saldo: Rp ${result.after.toLocaleString('id-ID')}`
     };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal kelola saldo: ' + e.message };
@@ -3126,7 +3901,7 @@ router.get('/customers/export', requireAdminSession, requireSidebarMenuAccess('c
       'Isolir Profile': c.isolir_profile,
       'Status': c.status,
       'Tanggal Pasang': c.install_date,
-      'Auto Isolir': c.auto_isolate === 1 ? 'YA' : 'TIDAK',
+      'Auto Isolir': moneyStatus42.parseMoneyBoolean(c.auto_isolate) === true ? 'YA' : moneyStatus42.parseMoneyBoolean(c.auto_isolate) === false ? 'TIDAK' : 'BELUM TERBACA', // Audit46 #6
       'Tgl Isolir': c.isolate_day,
       'ODP': c.odp_name || '-',
       'Latitude': c.lat || '',
@@ -3213,48 +3988,67 @@ router.get('/api/customers/pppoe-sync-check', requireAdminSession, restrictToAdm
 
 router.post('/customers/:id/isolate', requireAdminSession, async (req, res) => {
   try {
-    await customerSvc.suspendCustomer(req.params.id);
+    const isoRes = await customerSvc.suspendCustomer(req.params.id, { manual: true });
     const customer = customerSvc.getCustomerById(req.params.id);
-    req.session._msg = { type: 'success', text: `Pelanggan "${customer.name}" berhasil di-isolir manual.` };
+    req.session._msg = isoRes && isoRes.isolated
+      ? { type: 'success', text: `Pelanggan "${customer.name}" berhasil di-isolir manual.` }
+      : { type: 'error', text: 'Isolir belum penuh: ' + ((isoRes && isoRes.message) || 'periksa MikroTik manual.') };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal isolir: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/customers/:id/unisolate', requireAdminSession, async (req, res) => {
   try {
+    // Audit39 #2: buka isolir manual ditahan selama maintenance
+    // (aktivasi otomatis sesudah bayar tidak lewat rute ini).
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'aktivasi pelanggan manual');
     const customer = customerSvc.getCustomerById(req.params.id);
     if (!customer) throw new Error('Pelanggan tidak ditemukan');
-    const unpaid = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND status='unpaid'").get(req.params.id)?.cnt || 0;
+    const unpaid = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'").get(req.params.id)?.cnt || 0;
     const targetStatus = unpaid > 0 ? 'ditangguhkan' : 'active';
-    await customerSvc.activateCustomer(req.params.id, targetStatus);
+    const act42 = require('../utils/activateResult')
+      .interpretActivateResult(
+        await customerSvc.activateCustomer(req.params.id, targetStatus));
     const statusLabel = targetStatus === 'ditangguhkan' ? 'DITANGGUHKAN (Bebas auto-isolir sampai awal bulan berikutnya)' : 'AKTIF';
-    req.session._msg = { type: 'success', text: `Layanan pelanggan "${customer.name}" berhasil diaktifkan kembali (${statusLabel}).` };
+    req.session._msg = act42.ok
+      ? { type: 'success', text: `Layanan pelanggan "${customer.name}" berhasil diaktifkan kembali (${statusLabel}).` }
+      : { type: 'warning', text: `Buka isolir "${customer.name}" belum terbukti: ${act42.message}` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal aktivasi: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/customers/:id/billing/generate', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { month, year } = req.body;
-    const result = billingSvc.generateInvoiceForCustomer(req.params.id, parseInt(month), parseInt(year));
-    if (result.created) {
-      req.session._msg = { type: 'success', text: `Tagihan berhasil dibuat untuk "${result.customerName}" periode ${month}/${year}.` };
+    // Ketat: nilai mentah diteruskan, billingService menolak
+    // "12abc"/"12.0" (parseInt longgar tidak dipakai lagi).
+    const result = billingSvc.generateInvoiceForCustomer(req.params.id, month, year);
+    const periodText = `${result.month}/${result.year}`;
+    if (result.zeroPaid) {
+      req.session._msg = { type: 'success', text: `Tagihan Rp0 untuk "${result.customerName}" periode ${periodText} ditandai lunas agar tidak macet.` };
+    } else if (result.created) {
+      req.session._msg = { type: 'success', text: `Tagihan berhasil dibuat untuk "${result.customerName}" periode ${periodText}.` };
     } else {
-      req.session._msg = { type: 'success', text: `Tagihan sudah ada untuk "${result.customerName}" periode ${month}/${year}.` };
+      req.session._msg = { type: 'success', text: `Tagihan sudah ada untuk "${result.customerName}" periode ${periodText}.` };
     }
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal generate tagihan: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
-router.post('/customers/:id/billing/reset-promo-cycles', requireAdminSession, restrictToAdmin, (req, res) => {
+router.post('/customers/:id/billing/reset-promo-cycles', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    const r = customerSvc.resetPromoCyclesUsed(req.params.id);
+    // Audit41: konfirmasi server (dialog UI mengirim field ini),
+    // maintenance+audit di service.
+    if (!['1', 'true', 'on', 'yes'].includes(String(req.body?.confirm_money_settings || '').trim().toLowerCase()))
+      throw new Error('Reset siklus promo wajib konfirmasi pengaturan pembayaran (confirm_money_settings). Counter lama tidak diubah.');
+    const r = customerSvc.resetPromoCyclesUsed(req.params.id, invoiceAdminActor(req));
     if (!r.changes) {
       req.session._msg = { type: 'error', text: 'Pelanggan tidak ditemukan.' };
     } else {
@@ -3264,12 +4058,14 @@ router.post('/customers/:id/billing/reset-promo-cycles', requireAdminSession, re
   } catch (e) {
     req.session._msg = { type: 'error', text: e.message || String(e) };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
-router.post('/customers/:id/billing/install-prorata', requireAdminSession, restrictToAdmin, (req, res) => {
+router.post('/customers/:id/billing/install-prorata', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    const out = billingSvc.createInstallProrataCatchUpInvoice(req.params.id);
+    if (!['1', 'true', 'on', 'yes'].includes(String(req.body?.confirm_money_settings || '').trim().toLowerCase()))
+      throw new Error('Tagihan susulan prorata wajib konfirmasi pengaturan pembayaran (confirm_money_settings). Tagihan tidak dibuat.');
+    const out = billingSvc.createInstallProrataCatchUpInvoice(req.params.id, invoiceAdminActor(req));
     req.session._msg = {
       type: 'success',
       text: `Tagihan susulan prorata untuk "${out.customerName}" periode ${String(out.periodMonth).padStart(2, '0')}/${out.periodYear} sebesar Rp ${Number(out.amount).toLocaleString('id-ID')} (${out.billableDays}/${out.daysInMonth} hari).`
@@ -3277,23 +4073,61 @@ router.post('/customers/:id/billing/install-prorata', requireAdminSession, restr
   } catch (e) {
     req.session._msg = { type: 'error', text: e.message || String(e) };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+  let payScope = null;
+  let payEffectStarted = false;
   try {
     const { month, months, year, paid_by_name, notes } = req.body;
-    const y = parseInt(year);
+    const y = /^\d+$/.test(String(year ?? '').trim()) ? Number(year) : NaN;
+    if (!Number.isSafeInteger(y)) throw new Error('Tahun tidak valid.');
     const paidBy = resolvePaidByName(req, paid_by_name);
+    // Audit42 #7: daftar bulan rusak/duplikat ditolak SEMUA
+    // sebelum klaim idempotency/efek apa pun.
+    let monthList42 = null;
+    if (months != null) {
+      const rawMonths42 = Array.isArray(months) ? months : [months];
+      monthList42 = rawMonths42.map((m) =>
+        /^\d+$/.test(String(m ?? '').trim()) ? Number(m) : NaN);
+      if (!rawMonths42.length ||
+          monthList42.some((m) => !Number.isInteger(m) || m < 1 || m > 12) ||
+          new Set(monthList42).size !== monthList42.length) {
+        throw new Error('Daftar bulan tidak valid atau duplikat; seluruh pembayaran multi-bulan ditolak, tidak ada bulan yang dibayar.');
+      }
+    }
     const customer = customerSvc.getCustomerById(req.params.id);
+    // Idempotency form web: satu kunci per dialog; submit ulang
+    // kunci sama tidak membayar/WA dua kali.
+    const payKey = moneyPolicy.idempotencyKeyOf(req);
+    if (payKey) {
+      const monthsFp = months != null
+        ? JSON.stringify((Array.isArray(months) ? months : [months])
+            .map((m) => String(m)))
+        : String(month ?? '');
+      payScope = 'web-customer-pay:' + payKey;
+      const claim = moneyIdemStore.claim(payScope,
+        req.params.id + ':' + y + ':' + monthsFp + ':' + paidBy);
+      if (claim.state === 'done' || claim.state === 'pending') {
+        req.session._msg = { type: 'warning', text: 'Pembayaran ini sudah/sedang diproses; tidak dibayar ulang.' };
+        return res.redirect(safeBackRedirect(req, '/admin'));
+      }
+      if (claim.state === 'conflict') throw new Error('Form pembayaran berubah. Muat ulang.');
+      moneyIdemStore.beginEffect(payScope);
+    }
 
     if (months != null) {
-      const sum = billingSvc.payInvoicesForCustomerMonths(req.params.id, y, months, paidBy, notes);
+      assertCashierOldestFirstPeriods(req, req.params.id, y, monthList42);
+      payEffectStarted = true;
+      const sum = billingSvc.payInvoicesForCustomerMonths(req.params.id, y, months, paidBy, notes, invoiceAdminActor(req));
       const done = sum.paidMonths.length;
       const already = sum.alreadyPaidMonths.length;
       const created = sum.createdMonths.length;
       const total = Number(sum.totalAmount) || 0;
-      req.session._msg = { type: 'success', text: `Pembayaran berhasil untuk "${sum.customerName}" tahun ${sum.year}. Total: Rp ${total.toLocaleString('id-ID')} (${sum.totalMonths || 0} bulan). Dibayar: ${done} bulan, dibuat: ${created}, sudah lunas: ${already}.` };
+      req.session._msg = done > 0
+        ? { type: 'success', text: `Pembayaran berhasil untuk "${sum.customerName}" tahun ${sum.year}. Total: Rp ${total.toLocaleString('id-ID')} (${sum.totalMonths || 0} bulan). Dibayar: ${done} bulan, dibuat: ${created}, sudah lunas: ${already}.` }
+        : { type: 'warning', text: `Tidak ada pembayaran baru untuk "${sum.customerName}" tahun ${sum.year}: ${already} bulan yang dipilih sudah lunas sebelumnya. WA tidak dikirim ulang.` };
 
       if (customer && customer.phone && done > 0) {
         const monthsText = (sum.paidMonths || []).join(', ');
@@ -3314,7 +4148,10 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
         );
       }
     } else {
-      const m = parseInt(month);
+      const m = /^\d+$/.test(String(month ?? '').trim()) ? Number(month) : NaN;
+      if (!Number.isSafeInteger(m) || m < 1 || m > 12) throw new Error('Bulan tidak valid.');
+      assertCashierOldestFirstPeriods(req, req.params.id, y, [m]);
+      payEffectStarted = true;
       const result = billingSvc.payInvoiceForCustomerPeriod(req.params.id, m, y, paidBy, notes);
       if (result.alreadyPaid) {
         req.session._msg = { type: 'success', text: `Tagihan periode ${m}/${y} untuk "${result.customerName}" sudah lunas.` };
@@ -3323,7 +4160,7 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
         req.session._msg = { type: 'success', text: `Tagihan periode ${m}/${y} untuk "${result.customerName}" berhasil ${verb}.` };
 
         if (customer && customer.phone) {
-          const invs = billingSvc.getInvoicesByAny(String(req.params.id)) || [];
+          const invs = billingSvc.getInvoicesByCustomerId(req.params.id) || []; // Audit32: bukan pencarian bebas
           const inv = (Array.isArray(invs) ? invs : []).find(i => Number(i?.period_month) === Number(m) && Number(i?.period_year) === Number(y)) || null;
           const amount = inv ? Number(inv.amount || 0) : 0;
           const pkg = customer.package_id ? customerSvc.getPackageById(customer.package_id) : null;
@@ -3346,13 +4183,25 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
     }
 
     const freshCustomer = customerSvc.getAllCustomers().find(c => String(c.id) === String(req.params.id));
-    if (freshCustomer && freshCustomer.status === 'suspended' && freshCustomer.unpaid_count === 0) {
-      await customerSvc.activateCustomer(req.params.id);
+    if (freshCustomer && ['suspended','isolated','isolir','terisolir'].includes(String(freshCustomer.status || '').trim().toLowerCase()) && freshCustomer.unpaid_count === 0) { // Audit44 #7
+      const actWarn42 = require('../utils/activateResult')
+        .activateWarningText(await customerSvc.activateCustomer(req.params.id));
+      if (actWarn42 && req.session._msg) {
+        req.session._msg = { type: 'warning',
+          text: String(req.session._msg.text || '') + actWarn42 };
+      }
     }
+    if (payScope) moneyIdemStore.complete(payScope, { ok: true });
   } catch (e) {
+    if (payScope && (!payEffectStarted || definiteNoEffectError(e))) {
+      // Audit41: transaksi multi-bulan/periode yang rollback
+      // (maintenance/validasi no-effect) melepas kunci agar
+      // form yang sama bisa dicoba lagi sesudah diperbaiki.
+      moneyIdemStore.releaseProvenNoEffect(payScope, 'terbukti tanpa efek: ' + e.message);
+    }
     req.session._msg = { type: 'error', text: 'Gagal bayar: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 // ─── PACKAGES ──────────────────────────────────────────────────────────────
@@ -3370,7 +4219,14 @@ router.get('/packages', requireAdminSession, requireSidebarMenuAccess('packages'
 
 router.post('/packages', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
+    if (!['1', 'true', 'on', 'yes'].includes(String(req.body.confirm_money_settings || '').trim().toLowerCase()))
+      throw new Error('Harga paket baru wajib konfirmasi pengaturan pembayaran (confirm_money_settings). Paket tidak dibuat.');
+    require('../services/moneyAudit34Service').assertNotMaintenance(db, 'harga paket baru');
     customerSvc.createPackage(req.body);
+    try { require('../services/auditTrailService').logAuditTrail({
+      action: 'PACKAGE_PRICE_CREATE', entity_type: 'package', entity_id: String(req.body.name || ''),
+      actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
+      details: { price: req.body.price, promoPrice: req.body.promo_price || null } }); } catch (_) {}
     req.session._msg = { type: 'success', text: `Paket "${req.body.name}" berhasil ditambahkan.` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
@@ -3380,17 +4236,98 @@ router.post('/packages', requireAdminSession, express.urlencoded({ extended: tru
 
 router.post('/packages/:id/update', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    customerSvc.updatePackage(req.params.id, req.body);
+    const id42 = strictId42(req.params.id, 'ID paket');
+    const prevPkg34 = db.prepare('SELECT * FROM packages WHERE id=?').get(id42);
+    if (!prevPkg34) throw new Error('Paket tidak ditemukan. Muat ulang daftar paket.');
+    // Form web = form penuh: checkbox tidak dicentang tidak
+    // terkirim dan berarti 0 (prorata/PPN/USO/malam/FUP bisa
+    // dimatikan), bukan diam-diam mempertahankan nilai lama.
+    for (const field42 of ['prorate_first_invoice', 'use_ppn', 'use_uso',
+        'use_night_speed', 'use_fup']) {
+      if (req.body[field42] === undefined) req.body[field42] = '0';
+    }
+    const int42 = (v) => {
+      if (v === undefined || v === null || String(v).trim() === '') return null;
+      return /^-?\d+$/.test(String(v).trim()) ? Number(v) : String(v).trim();
+    };
+    const pct42 = (v) => {
+      if (v === undefined || v === null || String(v).trim() === '') return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : String(v).trim();
+    };
+    const bool42 = (v, fallback) => moneyStatus42.strictMoneyBooleanInt(
+      v, 'boolean paket', fallback);
+    const next42 = {
+      price: int42(req.body.price),
+      promo_price: int42(req.body.promo_price),
+      promo_cycles: int42(req.body.promo_cycles),
+      prorate_first_invoice: bool42(req.body.prorate_first_invoice, prevPkg34.prorate_first_invoice),
+      billing_type: moneyStatus42.normalizeBillingType(req.body.billing_type) ||
+        String(req.body.billing_type || '').trim(),
+      duration_days: int42(req.body.duration_days),
+      use_ppn: bool42(req.body.use_ppn, prevPkg34.use_ppn),
+      ppn_percentage: pct42(req.body.ppn_percentage),
+      use_uso: bool42(req.body.use_uso, prevPkg34.use_uso),
+      uso_percentage: pct42(req.body.uso_percentage),
+      is_active: bool42(req.body.is_active, prevPkg34.is_active),
+      router_id: int42(req.body.router_id),
+    };
+    const prev42 = {
+      price: int42(prevPkg34.price),
+      promo_price: int42(prevPkg34.promo_price),
+      promo_cycles: int42(prevPkg34.promo_cycles),
+      prorate_first_invoice: moneyStatus42.moneyBooleanInt(prevPkg34.prorate_first_invoice, 0),
+      billing_type: moneyStatus42.normalizeBillingType(prevPkg34.billing_type) ||
+        String(prevPkg34.billing_type || '').trim(),
+      duration_days: int42(prevPkg34.duration_days),
+      use_ppn: moneyStatus42.moneyBooleanInt(prevPkg34.use_ppn, 0),
+      ppn_percentage: pct42(prevPkg34.ppn_percentage),
+      use_uso: moneyStatus42.moneyBooleanInt(prevPkg34.use_uso, 0),
+      uso_percentage: pct42(prevPkg34.uso_percentage),
+      is_active: moneyStatus42.moneyBooleanInt(prevPkg34.is_active, 1),
+      router_id: int42(prevPkg34.router_id),
+    };
+    const changes42 = {};
+    for (const field42 of Object.keys(next42)) {
+      // Field yang memang tidak dikirim form lama = tetap lama,
+      // kecuali boolean checkbox di atas yang sudah dinormalisasi.
+      if (req.body[field42] === undefined) continue;
+      if (next42[field42] !== prev42[field42])
+        changes42[field42] = { from: prev42[field42], to: next42[field42] };
+    }
+    const priceChanged = Boolean(changes42.price || changes42.promo_price);
+    guardMoneyChange42(req, 'field uang paket', changes42);
+    tx42(() => {
+      customerSvc.updatePackage(id42, req.body);
+      if (Object.keys(changes42).length) {
+        auditMoney42(req, 'PACKAGE_MONEY_FIELDS_CHANGE', 'package', id42, {
+          name: prevPkg34.name || '', changes: changes42,
+          oldPrice: prevPkg34.price, newPrice: req.body.price,
+          oldPromoPrice: prevPkg34.promo_price,
+          newPromoPrice: req.body.promo_price || null });
+        if (priceChanged) auditMoney42(req, 'PACKAGE_PRICE_CHANGE',
+          'package', id42, { oldPrice: prevPkg34.price,
+            newPrice: req.body.price, oldPromoPrice: prevPkg34.promo_price,
+            newPromoPrice: req.body.promo_price || null });
+      }
+    });
     req.session._msg = { type: 'success', text: 'Paket berhasil diperbarui.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect('/admin/packages');
 });
-
 router.post('/packages/:id/delete', requireAdminSession, (req, res) => {
   try {
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'hapus paket');
+    const pkg40 = customerSvc.getPackageById(req.params.id);
     customerSvc.deletePackage(req.params.id);
+    try { require('../services/auditTrailService').logAuditTrail({
+      action: 'DELETE_PACKAGE', entity_type: 'package',
+      entity_id: String(req.params.id), actor_type: 'admin',
+      actor_name: req.session.adminUser || 'Admin',
+      details: { name: pkg40?.name || '', price: pkg40?.price ?? null } }); } catch (_) {}
     req.session._msg = { type: 'success', text: 'Paket berhasil dihapus.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
@@ -3404,7 +4341,7 @@ router.post('/packages/:id/delete', requireAdminSession, (req, res) => {
 // PPPoE/Rumahan) tidak boleh menyaring paket voucher sampai hilang.
 router.get('/vouchers/packages', requireAdminSession, requireSidebarMenuAccess('voucher_packages'), (req, res) => {
   const annotated = annotateVoucherRouters(
-    db.prepare('SELECT id, name, description, is_active FROM routers WHERE is_active = 1').all());
+    db.prepare(`SELECT id, name, description, is_active FROM routers WHERE ${moneyStatus42.moneyBooleanSql('is_active')}`).all());
   const routers = annotated.routers;
   const { selectedRouterId, explicitAll } = pageRouterSelection(req, routers, 'voucher');
   res.render('admin/vouchers_packages', {
@@ -3438,7 +4375,7 @@ async function syncVoucherPackagesForRouter(routerId, force) {
 
 router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
   try {
-    const routers = db.prepare('SELECT id, name FROM routers WHERE is_active = 1').all();
+    const routers = db.prepare(`SELECT id, name FROM routers WHERE ${moneyStatus42.moneyBooleanSql('is_active')}`).all();
     const { selectedRouterId, explicitAll } = pageRouterSelection(req, routers, 'voucher');
     const forceSync = String(req.query.sync || '') === '1';
     // Profile MikroTik adalah bukti harga/durasi. Sinkron hanya
@@ -3540,7 +4477,7 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
       explicitAll,
       legacyCount,
       sync,
-      voucherSource,
+      voucherSource: maskVoucherSourceForCashier(req, voucherSource),
       stockReconciliation: reconciled.reconciliation,
       rows: reconciled.rows
     });
@@ -3549,7 +4486,7 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
   }
 });
 
-router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req, res) => {
+router.post('/api/vouchers/packages', requireAdminSession, express.json(), async (req, res) => {
   try {
     const { id, router_id, profile_name, price, validity, prefix, code_length, charset, is_active } = req.body;
     
@@ -3583,11 +4520,47 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
       ? `${voucherMismatchLabel(profileName, validityText)}. Paket tersimpan apa adanya; perbaiki nama profile atau durasi di MikroTik bila tidak sesuai maksud.`
       : null;
     const rId = Number(lockedRouterId);
-    const prc = intentionallyDisabled30 ? Math.max(0, Math.floor(Number(price) || 0)) : Math.floor(Number(price));
-    const len = Math.max(4, Math.min(16, Number(code_length) || 8));
+    // Audit32: harga desimal ditolak, batas atas, profile wajib ada di router.
+    const prcRaw = (typeof price === 'number' && Number.isSafeInteger(price)) ? price
+      : (/^\d+$/.test(String(price ?? '').trim()) ? Number(String(price).trim()) : NaN);
+    if (!Number.isSafeInteger(prcRaw) || prcRaw < 0 || prcRaw > 100000000 ||
+        (!intentionallyDisabled30 && prcRaw <= 0)) {
+      return res.status(400).json({ ok: false, error: 'Harga paket voucher wajib rupiah bulat 1..100.000.000 (30-Hari Nonaktif boleh Rp0).' });
+    }
+    const prc = prcRaw;
+    try {
+      const profiles = await mikrotikService.getHotspotUserProfiles(Number(lockedRouterId));
+      if (Array.isArray(profiles) && profiles.length &&
+          !profiles.some(pf => String(pf.name || '') === profileName)) {
+        return res.status(400).json({ ok: false, error: 'Profile hotspot tidak ditemukan di router tujuan; paket tidak disimpan.' });
+      }
+    } catch (e) {
+      return res.status(502).json({ ok: false, error: 'Profile MikroTik belum terbaca; paket tidak disimpan. ' + e.message });
+    }
+    let codeOpts;
+    try {
+      codeOpts = validateVoucherPackageCodeOptions(req.body || {});
+    } catch (codeErr) {
+      return res.status(codeErr.statusCode || 400).json({ ok: false, error: codeErr.message });
+    }
+    const len = codeOpts.code_length;
     const act = intentionallyDisabled30 ? 0 : (is_active === false || is_active === 0 || is_active === '0' ? 0 : 1);
 
     const editId = Number(id) || null;
+    const prevVoucherPkg = editId
+      ? db.prepare('SELECT price FROM voucher_packages WHERE id=?').get(editId)
+      : db.prepare('SELECT price FROM voucher_packages WHERE router_id=? AND profile_name=?').get(rId, profileName);
+    const voucherPriceChanged = !prevVoucherPkg || Number(prevVoucherPkg.price) !== prc;
+    if (voucherPriceChanged &&
+        !['1', 'true', 'on', 'yes'].includes(String(req.body.confirm_money_settings || '').trim().toLowerCase()))
+      return res.status(409).json({ ok: false, error: 'Harga paket voucher wajib konfirmasi pengaturan pembayaran (confirm_money_settings). Harga lama tidak diubah.' });
+    if (voucherPriceChanged) {
+      try {
+        require('../services/moneyAudit34Service').assertNotMaintenance(db, 'harga paket voucher');
+      } catch (maintErr) {
+        return res.status(503).json({ ok: false, error: maintErr.message });
+      }
+    }
     if (editId) {
       const existing = db.prepare('SELECT id FROM voucher_packages WHERE id = ?').get(editId);
       if (!existing) return res.status(404).json({ ok: false, error: 'Paket voucher tidak ditemukan' });
@@ -3595,7 +4568,13 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
       if (clash) return res.status(409).json({ ok: false, error: 'Profile itu sudah ada di router ini. Edit paket yang sudah ada.' });
       db.prepare(`UPDATE voucher_packages SET router_id=?, profile_name=?, price=?, validity=?,
         prefix=?, code_length=?, charset=?, is_active=?, updated_at=(NOW_LOCAL()) WHERE id=?`)
-        .run(rId, profileName, prc, validityText, String(prefix || '').trim(), len, charset || 'mixed', act, editId);
+        .run(rId, profileName, prc, validityText, codeOpts.prefix, len, codeOpts.charset, act, editId);
+      if (voucherPriceChanged) { try { require('../services/auditTrailService').logAuditTrail({
+        action: 'VOUCHER_PACKAGE_PRICE_CHANGE', entity_type: 'voucher_package',
+        entity_id: String(editId), actor_type: sessionRole(req) || 'admin',
+        actor_name: resolvePaidByName(req, 'Admin'),
+        details: { profile: profileName, routerId: rId,
+          oldPrice: prevVoucherPkg ? Number(prevVoucherPkg.price) : null, newPrice: prc } }); } catch (_) {} }
       return res.json({ ok: true, id: editId, duration_mismatch: durationMismatch, warning });
     }
     const stmt = db.prepare(`
@@ -3610,26 +4589,54 @@ router.post('/api/vouchers/packages', requireAdminSession, express.json(), (req,
         is_active=excluded.is_active,
         updated_at=(NOW_LOCAL())
     `);
-    const info = stmt.run(rId, profileName, prc, validityText, String(prefix || '').trim(), len, charset || 'mixed', act);
+    const info = stmt.run(rId, profileName, prc, validityText, codeOpts.prefix, len, codeOpts.charset, act);
     const row = db.prepare('SELECT id FROM voucher_packages WHERE router_id = ? AND profile_name = ?').get(rId, profileName);
+    if (voucherPriceChanged) { try { require('../services/auditTrailService').logAuditTrail({
+      action: prevVoucherPkg ? 'VOUCHER_PACKAGE_PRICE_CHANGE' : 'VOUCHER_PACKAGE_PRICE_CREATE',
+      entity_type: 'voucher_package',
+      entity_id: String(row ? row.id : Number(info.lastInsertRowid)),
+      actor_type: sessionRole(req) || 'admin',
+      actor_name: resolvePaidByName(req, 'Admin'),
+      details: { profile: profileName, routerId: rId,
+        oldPrice: prevVoucherPkg ? Number(prevVoucherPkg.price) : null, newPrice: prc } }); } catch (_) {} }
     res.json({ ok: true, id: row ? row.id : Number(info.lastInsertRowid), duration_mismatch: durationMismatch, warning });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
 });
 
-router.post('/api/vouchers/packages/:id/delete', requireAdminSession, (req, res) => {
+router.post('/api/vouchers/packages/:id/delete', requireAdminSession, express.json(), (req, res) => {
   try {
-    db.prepare('DELETE FROM voucher_packages WHERE id = ?').run(req.params.id);
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'hapus paket voucher');
+    const pkg = db.prepare('SELECT * FROM voucher_packages WHERE id = ?').get(req.params.id);
+    if (!pkg) return res.status(404).json({ ok: false, error: 'Paket voucher tidak ditemukan.' });
+    const usedOrders = db.prepare(`SELECT COUNT(*) c FROM public_voucher_orders
+      WHERE profile_name=? AND COALESCE(router_id,0)=COALESCE(?,0)
+        AND LOWER(TRIM(COALESCE(status,''))) IN ('pending','paid','lunas','success','fulfilling') /* Audit46 #5 */`).get(pkg.profile_name, pkg.router_id)?.c || 0;
+    const usedBatches = db.prepare(`SELECT COUNT(*) c FROM voucher_batches
+      WHERE profile_name=? AND COALESCE(router_id,0)=COALESCE(?,0)`).get(pkg.profile_name, pkg.router_id)?.c || 0;
+    if (usedOrders > 0 || usedBatches > 0) {
+      return res.status(409).json({ ok: false,
+        error: `Paket masih dipakai (${usedOrders} order aktif, ${usedBatches} batch); nonaktifkan saja.` });
+    }
+    const r = db.prepare('DELETE FROM voucher_packages WHERE id = ?').run(req.params.id);
+    if (r.changes !== 1) return res.status(409).json({ ok: false, error: 'Paket berubah saat dihapus.' });
+    try { require('../services/auditTrailService').logAuditTrail({
+      action: 'DELETE_VOUCHER_PACKAGE', entity_type: 'voucher_package', entity_id: String(req.params.id),
+      actor_type: sessionRole(req) || 'admin', actor_name: resolvePaidByName(req, 'Admin'),
+      details: { profile: pkg.profile_name, price: pkg.price, routerId: pkg.router_id,
+        reason: String(req.body?.reason || '') } }); } catch (_) {}
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    res.status(e.statusCode || 500).json({ ok: false, error: e.message,
+      maintenance: Boolean(e.maintenance) });
   }
 });
 
 // ─── VOUCHER ONLINE TRANSACTIONS (PUBLIC VOUCHER ORDERS) ───────────────────
 router.get('/vouchers/orders', requireAdminSession, requireSidebarMenuAccess('voucher_orders'), (req, res) => {
-  const routers = db.prepare('SELECT id, name FROM routers WHERE is_active = 1').all();
+  const routers = db.prepare(`SELECT id, name FROM routers WHERE ${moneyStatus42.moneyBooleanSql('is_active')}`).all();
   const selectedRouterId = explicitPageRouterId(req, routers);
   res.render('admin/vouchers_orders', {
     title: 'Riwayat Transaksi Voucher Online',
@@ -3651,19 +4658,27 @@ router.get('/api/vouchers/orders', requireAdminSession, (req, res) => {
     const status = String(req.query.status || '').trim();
     const routerId = explicitPageRouterId(req, null);
     const q = String(req.query.q || '').trim();
+    // Kasir web (audit putaran 23): hanya ringkasan tersamar.
+    // Kode/password voucher, nomor pembeli, dan total omzet
+    // tidak dikirim; pencarian kasir juga tidak boleh menjadi
+    // oracle kode/nomor (hanya paket + ID pesanan).
+    const cashierOnly = isCashierOnlySession(req);
 
     const where = [];
     const params = [];
 
     if (status) {
-      where.push('pvo.status = ?');
-      params.push(status);
+      where.push("LOWER(TRIM(COALESCE(pvo.status,''))) = ?");
+      params.push(status.toLowerCase());
     }
     if (routerId && routerId > 0) {
       where.push('pvo.router_id = ?');
       params.push(routerId);
     }
-    if (q) {
+    if (q && cashierOnly) {
+      where.push('(pvo.profile_name LIKE ? OR CAST(pvo.id AS TEXT) LIKE ?)');
+      params.push(`%${q}%`, `%${q}%`);
+    } else if (q) {
       where.push('(pvo.voucher_code LIKE ? OR pvo.buyer_phone LIKE ? OR pvo.profile_name LIKE ? OR CAST(pvo.id AS TEXT) LIKE ?)');
       params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
@@ -3671,15 +4686,21 @@ router.get('/api/vouchers/orders', requireAdminSession, (req, res) => {
     const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
 
     // Summary statistics
+    // Audit32: statistik ikut filter; revenue hanya fulfilled
+    // (paid/fulfilling belum jadi voucher dipisah), stale WIB.
     const statsRow = db.prepare(`
-      SELECT 
+      SELECT
         COUNT(*) as total_orders,
-        SUM(CASE WHEN status IN ('paid', 'fulfilled') THEN price ELSE 0 END) as total_revenue,
-        SUM(CASE WHEN status = 'fulfilled' THEN 1 ELSE 0 END) as fulfilled_count,
-        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_count,
-        SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END) as expired_count
-      FROM public_voucher_orders
-    `).get();
+        COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(pvo.status,''))) = 'fulfilled' THEN pvo.price ELSE 0 END),0) as total_revenue,
+        COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(pvo.status,''))) IN ('paid','lunas','success','fulfilling') THEN pvo.price /* Audit46 #5 */ ELSE 0 END),0) as paid_unfulfilled_revenue,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(pvo.status,''))) = 'fulfilled' THEN 1 ELSE 0 END) as fulfilled_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(pvo.status,''))) = 'fulfilling' THEN 1 ELSE 0 END) as fulfilling_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(pvo.status,''))) = 'fulfilling' AND pvo.updated_at < datetime((NOW_LOCAL()),'-5 minutes') THEN 1 ELSE 0 END) as fulfilling_stale_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(pvo.status,''))) = 'pending' THEN 1 ELSE 0 END) as pending_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(pvo.status,''))) = 'expired' THEN 1 ELSE 0 END) as expired_count
+      FROM public_voucher_orders pvo
+      ${whereSql}
+    `).get(...params);
 
     // Total count for current filter
     const totalCount = db.prepare(`
@@ -3723,20 +4744,29 @@ router.get('/api/vouchers/orders', requireAdminSession, (req, res) => {
         fulfilled_at: r.fulfilled_at ? formatDateLocal(r.fulfilled_at) : null,
         display_at: displayDate ? formatDateLocal(displayDate) : '-',
         display_label: r.paid_at ? 'Dibayar' : 'Dibuat',
+        status_label: moneyPolicy.voucherOrderStatusInfo(r.status, r.updated_at).statusLabel,
+        is_fulfilling: moneyPolicy.voucherOrderStatusInfo(r.status, r.updated_at).isFulfilling,
+        fulfilling_stale: moneyPolicy.voucherOrderStatusInfo(r.status, r.updated_at).fulfillingStale,
+        status_message: moneyPolicy.voucherOrderStatusInfo(r.status, r.updated_at).message,
         time_ago: relativeAgo(displayDate)
       };
     });
 
     res.json({
       ok: true,
-      rows: formattedRows,
-      stats: statsRow || {},
+      rows: cashierOnly
+        ? formattedRows.map((r) => moneyPolicy.cashierVoucherOrderRow(r))
+        : formattedRows,
+      stats: cashierOnly
+        ? moneyPolicy.cashierVoucherOrderStats(statsRow || {})
+        : (statsRow || {}),
       pagination: {
         page,
         limit,
         total: totalCount,
         totalPages: Math.ceil(totalCount / limit) || 1
-      }
+      },
+      meta: { ...moneyPolicy.paginationMeta(totalCount, formattedRows.length), page, pageSize: limit }
     });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -3745,28 +4775,92 @@ router.get('/api/vouchers/orders', requireAdminSession, (req, res) => {
 
 router.post('/api/vouchers/orders/:id/resend-wa', requireAdminSession, async (req, res) => {
   try {
-    const orderId = Number(req.params.id);
+    // Kirim ulang WA berisi kode+password voucher: Admin saja,
+    // ditegakkan di handler selain pagar kasir terpusat.
+    if (isCashierOnlySession(req)) {
+      return res.status(403).json({ ok: false,
+        error: 'Hanya Admin yang dapat mengirim ulang voucher ke WhatsApp pembeli.' });
+    }
+    const orderId = customerSvc.strictPositiveId(req.params.id);
+    if (orderId === null) return res.status(400).json({ ok: false, error: 'ID pesanan wajib angka bulat positif' });
     const order = db.prepare('SELECT * FROM public_voucher_orders WHERE id = ?').get(orderId);
     if (!order) return res.status(404).json({ ok: false, error: 'Pesanan voucher tidak ditemukan' });
+    let orderInfo = moneyPolicy.voucherOrderStatusInfo(order.status, order.updated_at);
+    if (orderInfo.isFulfilling && orderInfo.fulfillingStale) {
+      // Audit34 F1: resend memicu pemulihan fulfilling basi dulu.
+      try {
+        await require('../services/moneyAudit34Service').recoverStaleFulfilling(db, {
+          staleMinutes: 0, limit: 5,
+          findUser: async (o) => {
+            if (Number(o.id) !== Number(orderId)) return null;
+            if (!o.voucher_code) return false;
+            const hit = await mikrotikService.getHotspotUserByName(o.voucher_code, o.router_id ?? null).catch(() => null);
+            return hit ? { code: o.voucher_code, password: o.voucher_password || o.voucher_code } : false;
+          },
+          createUser: async (o) => {
+            const code = String(o.voucher_code || '').trim() || generateVoucherCode(8, '23456789ABCDEFGHJKLMNPQRSTUVWXYZ');
+            await mikrotikService.addHotspotUser({ server: 'all', name: code, password: code,
+              profile: o.profile_name, comment: 'vc-recovery-' + o.id,
+              ...(o.validity ? { 'limit-uptime': o.validity } : {}) }, o.router_id ?? null);
+            const hit = await mikrotikService.getHotspotUserByName(code, o.router_id ?? null);
+            return hit ? { code, password: code } : null;
+          } });
+        const freshOrder = db.prepare('SELECT * FROM public_voucher_orders WHERE id = ?').get(orderId);
+        if (freshOrder) { Object.assign(order, freshOrder);
+          orderInfo = moneyPolicy.voucherOrderStatusInfo(order.status, order.updated_at); }
+      } catch (e) { logger.warn('[Resend WA] Pemulihan fulfilling gagal: ' + e.message); }
+    }
+    if (orderInfo.isFulfilling) {
+      return res.status(409).json({ ok: false, status: 'fulfilling',
+        fulfilling_stale: orderInfo.fulfillingStale,
+        error: orderInfo.message + ' Pemulihan sudah dicoba dan masuk Money Review; WA belum dikirim.' });
+    }
+    if (!['paid', 'fulfilled'].includes(orderInfo.status)) {
+      return res.status(409).json({ ok: false, error: 'Pesanan belum terbukti lunas (status ' + orderInfo.statusLabel + '); voucher tidak dikirim ulang.' });
+    }
     if (!order.buyer_phone) return res.status(400).json({ ok: false, error: 'Nomor WhatsApp pembeli tidak tercatat' });
     if (!order.voucher_code) return res.status(400).json({ ok: false, error: 'Kode voucher belum digenerate untuk pesanan ini' });
+    if (!order.voucher_password) return res.status(409).json({ ok: false, error: 'Password voucher belum terbaca; WA tidak dikirim dengan tebakan.' });
+    const orderPrice = moneyPolicy.parsePositiveIntMoney(order.price);
+    if (orderPrice === null) return res.status(409).json({ ok: false, error: 'Harga voucher belum terbaca utuh; WA tidak dikirim.' });
 
     const { sendWA, whatsappStatus } = await import('../services/whatsappBot.mjs');
     if (whatsappStatus.connection !== 'open') {
       return res.status(400).json({ ok: false, error: 'Bot WhatsApp sedang tidak terhubung' });
     }
+    // Dedupe klik dobel 10 menit per pesanan; kirim ulang sah
+    // sesudah jendela itu tetap bisa.
+    const resendScope = 'web-voucher-order-resend:' + orderId + ':' +
+      (moneyPolicy.idempotencyKeyOf(req) || ('auto-' + Math.floor(Date.now() / 600000)));
+    const resendClaim = moneyIdemStore.claim(resendScope, String(order.buyer_phone));
+    if (resendClaim.state === 'done') {
+      return res.json({ ...resendClaim.result, duplicate: true });
+    }
+    if (resendClaim.state === 'pending') {
+      return res.status(409).json({ ok: false, error: 'Kirim ulang voucher ini sedang diproses. Tunggu, jangan klik lagi.' });
+    }
+    if (resendClaim.state === 'conflict') {
+      return res.status(409).json({ ok: false, error: 'Data pesanan berubah. Muat ulang lalu coba lagi.' });
+    }
+    moneyIdemStore.beginEffect(resendScope);
 
     const gateway = (order.payment_gateway || 'QRIS').toUpperCase();
-    const msg =
-      `🎫 *KIRIM ULANG VOUCHER HOTSPOT*\n\n` +
-      `✅ Pembayaran diterima via *${gateway}*\n` +
-      `📦 Paket: *${order.profile_name}* (${formatVoucherValidity(order.validity)})\n` +
-      `💰 Harga: Rp ${Number(order.price || 0).toLocaleString('id-ID')}\n\n` +
-      `👤 User: *${order.voucher_code}*\n` +
-      `🔑 Pass: *${order.voucher_password || order.voucher_code}*\n\n` +
-      `Terima kasih telah menggunakan layanan kami.`;
+    const msg = require('../services/moneyAudit33Service').renderVoucherBuyerMessage({
+      renderFn: whatsappService.renderCustomerTemplateMessage,
+      paket: order.profile_name || '-', masaAktif: formatVoucherValidity(order.validity),
+      kode: order.voucher_code, password: order.voucher_password,
+      harga: `Rp ${orderPrice.toLocaleString('id-ID')}`,
+      rincian: `✅ Pembayaran diterima via *${gateway}* (kirim ulang voucher)` });
 
-    await sendWA(order.buyer_phone, msg);
+    const sent = await sendWA(order.buyer_phone, msg, { category: 'payment', recipientRole: 'customer', customerName: '', customerContext: 'voucher' });
+    if (sent !== true) {
+      moneyIdemStore.releaseProvenNoEffect(resendScope, 'WA terbukti belum terkirim/terantre');
+      db.prepare(`UPDATE public_voucher_orders
+        SET wa_sent = 0, wa_error = ?, updated_at = (NOW_LOCAL()) WHERE id = ?`)
+        .run('WA belum terkirim; periksa koneksi WhatsApp server.', orderId);
+      return res.status(502).json({ ok: false, waSent: false,
+        error: 'Voucher BELUM terkirim ke WhatsApp pembeli. Periksa koneksi WhatsApp server lalu coba lagi.' });
+    }
 
     db.prepare(`
       UPDATE public_voucher_orders
@@ -3774,10 +4868,300 @@ router.post('/api/vouchers/orders/:id/resend-wa', requireAdminSession, async (re
       WHERE id = ?
     `).run(orderId);
 
-    res.json({ ok: true, message: 'Voucher berhasil dikirim ulang ke WhatsApp' });
+    const resendPayload = { ok: true, waSent: true, orderId, message: 'Voucher berhasil dikirim ulang ke WhatsApp' };
+    moneyIdemStore.complete(resendScope, resendPayload);
+    res.json(resendPayload);
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
+});
+
+
+// Halaman Money Review (Admin saja): UI untuk endpoint di bawah.
+router.get('/money-review', requireAdminSession, restrictToAdmin,
+  requireSidebarMenuAccess('money_review'), (req, res) => {
+  res.render('admin/money_review', {
+    title: 'Review Pembayaran', company: company(),
+    activePage: 'money_review', msg: flashMsg(req)
+  });
+});
+
+// ─── Audit32: verifikasi manual + antrean review pembayaran ───
+// UI: tombol Approve/Reject per baris pending (agent_topup,
+// customer_topup, invoice proof, voucher proof) + daftar review.
+router.get('/api/money-review', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const core = require('../services/moneyAudit32Service');
+    const money33 = require('../services/moneyAudit33Service');
+    core.ensureMoneyAudit32Schema(db);
+    // Audit33 T3: pending manual/bukti (approvable) dipisah dari
+    // pending gateway (approvable=false, tanpa tombol approve di
+    // UI). Nama seller/pelanggan + periode/paket dikirim untuk UI.
+    const m34 = require('../services/moneyAudit34Service');
+    const decorateTopup = (rows, nameKey) => rows.map((r) => {
+      const lane = money33.classifyTopupLane(r);
+      const { payment_payload, ...safe } = r; // S20: payload mentah tak dikirim
+      let facts = {};
+      try { facts = JSON.parse(payment_payload || '{}'); } catch (_) {}
+      // Audit36 integrasi: nominal null/rusak tetap null
+      // (UI: nominal belum terbaca), bukan Rp0 palsu server.
+      const amt36 = (v) => (v === null || v === undefined ||
+        typeof v === 'boolean' || (typeof v === 'string' && !v.trim()) ||
+        !Number.isFinite(Number(v))) ? null : Number(v);
+      const base36 = amt36(r.amount);
+      const uniq36 = amt36(r.qris_unique_code ?? facts.uniqueCode) || 0;
+      const total36 = amt36(r.qris_amount_unique);
+      return { ...safe, lane: lane.lane, approvable: lane.approvable,
+        approveBlockedReason: lane.approvable ? null : lane.reason,
+        ownerName: r[nameKey] || '',
+        baseAmount: base36,
+        uniqueCode: uniq36,
+        totalTransfer: total36 !== null && total36 > 0 ? total36
+          : (base36 !== null ? base36 + uniq36 : null),
+        method: r.payment_gateway || facts.method || '', at: r.created_at };
+    });
+    // S20: query per lane agar gateway tidak menutup manual.
+    const gwList34 = money33.GATEWAY_NAMES.map((g) => `'${g}'`).join(',');
+    const topupLaneRows = (table, join, cols) => [
+      ...db.prepare(`SELECT ${cols} FROM ${table} t ${join}
+        WHERE LOWER(TRIM(COALESCE(t.status,'')))='pending'
+          AND LOWER(TRIM(COALESCE(t.payment_gateway,''))) NOT IN (${gwList34})
+        ORDER BY t.id DESC LIMIT 200`).all(),
+      ...db.prepare(`SELECT ${cols} FROM ${table} t ${join}
+        WHERE LOWER(TRIM(COALESCE(t.status,'')))='pending'
+          AND LOWER(TRIM(COALESCE(t.payment_gateway,''))) IN (${gwList34})
+        ORDER BY t.id DESC LIMIT 200`).all()];
+    const agentTopupsAll = decorateTopup(topupLaneRows('agent_topup_requests',
+      'LEFT JOIN agents a ON a.id=t.agent_id',
+      `t.id, t.agent_id, t.amount, t.payment_gateway, t.payment_order_id,
+       t.payment_payload, t.proof_url, t.proof_status, t.created_at,
+       NULL AS qris_unique_code, NULL AS qris_amount_unique,
+       a.name AS seller_name, a.username AS seller_username`), 'seller_name');
+    const customerTopupsAll = decorateTopup(topupLaneRows('customer_topup_requests',
+      'LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN packages p ON p.id=c.package_id',
+      `t.id, t.customer_id, t.amount, t.payment_gateway, t.payment_order_id,
+       t.payment_payload, t.proof_url, t.proof_status, t.created_at,
+       t.qris_unique_code, t.qris_amount_unique,
+       c.name AS customer_name, p.name AS package_name`), 'customer_name');
+    const pending = {
+      agentTopups: agentTopupsAll.filter((r) => r.approvable),
+      customerTopups: customerTopupsAll.filter((r) => r.approvable),
+      gatewayPending: {
+        agentTopups: agentTopupsAll.filter((r) => !r.approvable),
+        customerTopups: customerTopupsAll.filter((r) => !r.approvable),
+      },
+      invoiceProofs: (() => { try { return db.prepare(`SELECT i.id, i.customer_id, i.amount, i.proof_url, i.proof_status,
+          i.period_month, i.period_year, i.created_at, i.qris_unique_code,
+          i.qris_amount_unique, i.payment_gateway,
+          c.name AS customer_name, p.name AS package_name
+        FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id
+        LEFT JOIN packages p ON p.id=c.package_id
+        WHERE LOWER(TRIM(COALESCE(i.status,'')))='unpaid'
+          AND LOWER(TRIM(COALESCE(i.proof_status,''))) IN ('pending','submitted')
+          AND COALESCE(i.proof_url,'')<>'' ORDER BY i.id DESC LIMIT 200`).all()
+          .map((r) => { const a36 = (v) => (v === null || v === undefined ||
+              typeof v === 'boolean' || (typeof v === 'string' && !v.trim()) ||
+              !Number.isFinite(Number(v))) ? null : Number(v);
+            const b36 = a36(r.amount), u36 = a36(r.qris_unique_code) || 0,
+              t36 = a36(r.qris_amount_unique);
+            return { ...r, approvable: true, ownerName: r.customer_name || '',
+            baseAmount: b36,
+            uniqueCode: u36,
+            totalTransfer: t36 !== null && t36 > 0 ? t36
+              : (b36 !== null ? b36 + u36 : null),
+            method: r.payment_gateway || '', at: r.created_at,
+            periodLabel: money33.periodLabel(r.period_month, r.period_year) }; }); } catch (_) { return []; } })(),
+      voucherProofs: (() => { try { return db.prepare(`SELECT id, profile_name, price, proof_url, proof_status,
+          buyer_phone, created_at, qris_unique_code, qris_amount_unique, payment_gateway
+        FROM public_voucher_orders WHERE LOWER(TRIM(COALESCE(status,'')))='pending'
+          AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted')
+          AND COALESCE(proof_url,'')<>'' ORDER BY id DESC LIMIT 200`).all()
+          .map((r) => { const { buyer_phone, buyer_name, ...safe } = r;
+            const rawName = String(buyer_name || '').trim();
+            const maskedName = rawName
+              ? (rawName.split(/\s+/).length > 1
+                ? rawName.split(/\s+/)[0] + ' ***' : rawName.slice(0, 2) + '***')
+              : 'Pembeli voucher';
+            return { ...safe, approvable: true,
+            packageName: r.profile_name || '', ownerName: maskedName,
+            buyerNameMasked: maskedName,
+            buyerPhoneMasked: m34.maskPhone(buyer_phone), at: r.created_at,
+            baseAmount: (r.price === null || r.price === undefined ||
+              !Number.isFinite(Number(r.price))) ? null : Number(r.price),
+            uniqueCode: Number(r.qris_unique_code || 0) || 0,
+            totalTransfer: (Number(r.qris_amount_unique) > 0
+              ? Number(r.qris_amount_unique)
+              : (r.price === null || r.price === undefined ||
+                 !Number.isFinite(Number(r.price))) ? null
+                : Number(r.price) + (Number(r.qris_unique_code || 0) || 0)),
+            method: r.payment_gateway || '' }; }); } catch (_) { return []; } })(),
+      reviewQueue: db.prepare(`SELECT * FROM money_review_queue WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending' ORDER BY id DESC LIMIT 200`).all()
+        .map((r) => ({ ...m34.sanitizeReviewFacts(r), dedupe_key: r.dedupe_key || '' })),
+      // Nama pemilik hutang (seller/pelanggan) untuk UI; owner_id
+      // teks, dicocokkan persis per jenis pemilik.
+      debts: (() => { try { return db.prepare(`SELECT d.*,
+          COALESCE(a.name, c.name, '') AS ownerName,
+          COALESCE(a.name, c.name, '') AS owner_name
+        FROM money_debts d
+        LEFT JOIN agents a ON LOWER(TRIM(COALESCE(d.owner_type,''))) IN ('agent','agents','seller','sellers')
+          AND CAST(a.id AS TEXT) = CAST(d.owner_id AS TEXT)
+        LEFT JOIN customers c ON LOWER(TRIM(COALESCE(d.owner_type,''))) IN ('customer','customers','pelanggan')
+          AND CAST(c.id AS TEXT) = CAST(d.owner_id AS TEXT)
+        WHERE LOWER(TRIM(COALESCE(d.status,'')))='open' ORDER BY d.id DESC LIMIT 200`).all(); }
+        catch (_) { return db.prepare(`SELECT * FROM money_debts WHERE LOWER(TRIM(COALESCE(status,'')))='open' ORDER BY id DESC LIMIT 200`).all()
+          .map((r) => ({ ...r, ownerName: '', owner_name: '' })); } })(),
+      // Audit33 S5: piutang batch fisik belum setor untuk UI.
+      batchReceivables: money33.batchReceivables(db),
+    };
+    // Total baris SEBENARNYA per kelompok (daftar dibatasi 200):
+    // UI menampilkan "menampilkan X dari Y", bukan tebakan.
+    // Topup dihitung per jalur approvable/gateway dengan
+    // klasifikasi yang sama seperti barisnya.
+    const countLane = (table) => {
+      try {
+        const rows = db.prepare(`SELECT payment_gateway, payment_order_id,
+          payment_payload, proof_url, proof_status FROM ${table}
+          WHERE LOWER(TRIM(COALESCE(status,'')))='pending'`).all();
+        let approvable = 0;
+        for (const r of rows) if (money33.classifyTopupLane(r).approvable) approvable++;
+        return { approvable, gateway: rows.length - approvable };
+      } catch (_) { return null; }
+    };
+    const countSql = (sql, fallback) => {
+      try { return Number(db.prepare(sql).get().c) || 0; }
+      catch (_) { return fallback; }
+    };
+    const agentLane = countLane('agent_topup_requests');
+    const customerLane = countLane('customer_topup_requests');
+    pending.totalCounts = {
+      agentTopups: agentLane ? agentLane.approvable : pending.agentTopups.length,
+      customerTopups: customerLane ? customerLane.approvable : pending.customerTopups.length,
+      gatewayPending: (agentLane ? agentLane.gateway : pending.gatewayPending.agentTopups.length) +
+        (customerLane ? customerLane.gateway : pending.gatewayPending.customerTopups.length),
+      invoiceProofs: countSql(`SELECT COUNT(*) c FROM invoices
+        WHERE LOWER(TRIM(COALESCE(status,'')))='unpaid'
+          AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted')
+          AND COALESCE(proof_url,'')<>''`, pending.invoiceProofs.length),
+      voucherProofs: countSql(`SELECT COUNT(*) c FROM public_voucher_orders
+        WHERE LOWER(TRIM(COALESCE(status,'')))='pending'
+          AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted')
+          AND COALESCE(proof_url,'')<>''`, pending.voucherProofs.length),
+      reviewQueue: countSql(`SELECT COUNT(*) c FROM money_review_queue WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending'`,
+        pending.reviewQueue.length),
+      debts: countSql(`SELECT COUNT(*) c FROM money_debts WHERE LOWER(TRIM(COALESCE(status,'')))='open'`,
+        pending.debts.length),
+      batchReceivables: pending.batchReceivables.totalCount,
+    };
+    pending.totals = pending.totalCounts;
+    // S20: total piutang UI data (semua baris, bukan 200 tampil).
+    pending.receivablesTotal = Number(pending.batchReceivables.totalAmount || 0) +
+      Number(db.prepare(`SELECT COALESCE(SUM(amount),0) t FROM money_debts WHERE LOWER(TRIM(COALESCE(status,'')))='open'`).get()?.t || 0);
+    res.json({ ok: true, pending });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+// Audit33 S5: aksi setor piutang batch fisik, tercatat audit.
+router.post('/api/money-review/batch/:id/settle', requireAdminSession, restrictToAdmin, express.json(), (req, res) => {
+  try {
+    // Audit35 T6: kunci idempotensi dialog wajib agar retry
+    // setor parsial tidak dobel; dialog baru = kunci baru.
+    const idemKey35 = String(req.body?.idempotency_key || req.body?.idempotencyKey ||
+      req.body?.clientRequestId || req.headers['idempotency-key'] || '').trim();
+    if (!idemKey35)
+      return res.status(400).json({ ok: false,
+        error: 'Setor batch wajib idempotency_key dari dialog (satu kunci per dialog setor) agar retry tidak dobel.' });
+    // Audit37 #1: dialog Money Review mengirim nominal+metode
+    // eksplisit; tanpa keduanya setor tidak ditebak penuh.
+    if (req.body?.amount === undefined || req.body?.amount === null ||
+        req.body?.amount === '' || !String(req.body?.method || '').trim())
+      return res.status(400).json({ ok: false,
+        error: 'Setor piutang wajib amount + method (tunai/transfer/qris) dari dialog Money Review.' });
+    const result = require('../services/moneyAudit33Service').settleBatch(db, {
+      batchId: req.params.id, // Audit44 #7 ID ketat
+      actor: { type: 'admin', name: req.session.adminUser || 'Admin' },
+      amount: req.body?.amount, method: req.body?.method,
+      note: String(req.body?.note || ''),
+      idempotencyKey: idemKey35 });
+    res.json({ ok: true, ...result });
+  } catch (e) { res.status(e.statusCode || 500).json({ ok: false, error: e.message, alreadyDecided: Boolean(e.alreadyDecided) }); }
+});
+// Audit33 R4: pelunasan hutang tercatat.
+router.post('/api/money-review/debts/:id/settle', requireAdminSession, restrictToAdmin, express.json(), (req, res) => {
+  try {
+    // Audit35 T6: nominal+metode wajib; dibayar vs diikhlaskan jelas.
+    if (req.body?.amount === undefined || !String(req.body?.method || '').trim())
+      return res.status(400).json({ ok: false,
+        error: 'Pelunasan hutang wajib amount + method (tunai/transfer/qris/saldo/ikhlas). Hutang tidak dilunasi tanpa nominal+metode.' });
+    // Audit37 #4: kunci dialog wajib agar retry pelunasan
+    // sebagian (hasil tak pasti) tidak mengurangi hutang dobel.
+    const idemKey37 = String(req.body?.idempotency_key || req.body?.idempotencyKey ||
+      req.body?.clientRequestId || req.headers['idempotency-key'] || '').trim();
+    if (!idemKey37)
+      return res.status(400).json({ ok: false,
+        error: 'Pelunasan hutang wajib idempotency_key dari dialog (satu kunci per dialog pelunasan) agar retry tidak dobel.' });
+    const result = require('../services/moneyAudit35Service').settleDebt35(db, {
+      debtId: req.params.id, // Audit44 #7
+      actor: { type: 'admin', name: req.session.adminUser || 'Admin' },
+      note: String(req.body?.note || ''), amount: req.body.amount,
+      method: req.body.method, idempotencyKey: idemKey37,
+      forgiven: ['1','true','yes'].includes(String(req.body?.forgiven || '').toLowerCase()) });
+    res.json({ ok: true, ...result });
+  } catch (e) { res.status(e.statusCode || 500).json({ ok: false, error: e.message, alreadyDecided: Boolean(e.alreadyDecided) }); }
+});
+router.post('/api/money-review/:entityType/:id/:decision', requireAdminSession, restrictToAdmin, express.json(), async (req, res) => {
+  try {
+    const entityType = String(req.params.entityType || '');
+    const decision = String(req.params.decision || '');
+    if (!['agent_topup', 'customer_topup', 'invoice', 'voucher_order'].includes(entityType))
+      return res.status(400).json({ ok: false, error: 'Jenis verifikasi tidak dikenal.' });
+    if (!['approve', 'reject'].includes(decision))
+      return res.status(400).json({ ok: false, error: 'Keputusan wajib approve/reject.' });
+    const result = require('../services/moneyReversalService').decideManualPayment(db, {
+      entityType, entityId: req.params.id, decision, // Audit44 #7
+      actor: { type: 'admin', name: req.session.adminUser || 'Admin' },
+      reason: String(req.body?.reason || '')
+    });
+    // Voucher approve: fulfillment MikroTik jalur existing.
+    let fulfillment = null;
+    if (result.needsFulfillment) {
+      try {
+        const voucherPaymentSvc = require('../services/voucherPaymentService');
+        if (typeof voucherPaymentSvc.fulfillPaidVoucherOrder === 'function') {
+          fulfillment = await voucherPaymentSvc.fulfillPaidVoucherOrder(result.entityId);
+        } else {
+          require('../services/moneyAudit32Service').queueReviewAndAlert(db, {
+            kind: 'voucher_fulfill_manual', entityType: 'voucher_order', entityId: result.entityId,
+            amount: result.amount, reason: 'Bukti bayar voucher disetujui; fulfillment MikroTik perlu dijalankan.',
+            dedupeKey: 'manual-voucher-fulfill:' + result.entityId });
+          fulfillment = { queued: true };
+        }
+      } catch (e) {
+        require('../services/moneyAudit32Service').queueReviewAndAlert(db, {
+          kind: 'voucher_fulfill_failed', entityType: 'voucher_order', entityId: result.entityId,
+          amount: result.amount, reason: 'Fulfillment voucher sesudah approve manual gagal: ' + e.message,
+          dedupeKey: 'manual-voucher-fulfill-fail:' + result.entityId });
+        fulfillment = { error: e.message };
+      }
+    }
+    const { row, ...safe } = result;
+    res.json({ ok: true, ...safe, fulfillment });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ ok: false, error: e.message, alreadyDecided: Boolean(e.alreadyDecided) });
+  }
+});
+router.post('/api/money-review/queue/:id/resolve', requireAdminSession, restrictToAdmin, express.json(), (req, res) => {
+  try {
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 3) return res.status(400).json({ ok: false, error: 'Alasan penyelesaian review wajib diisi.' });
+    // Audit35 R20: resolve + audit trail ID/pelaku/alasan satu transaksi.
+    try {
+      require('../services/moneyAudit35Service').resolveMoneyReview(db, {
+        id: req.params.id, // Audit44 #7
+        actor: { type: 'admin', name: req.session.adminUser || 'Admin' }, reason });
+    } catch (e) {
+      return res.status(e.statusCode || 409).json({ ok: false, error: e.message });
+    }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
 // ─── BILLING ───────────────────────────────────────────────────────────────
@@ -3810,6 +5194,7 @@ router.get('/billing/:id/print', requireAdminSession, (req, res) => {
   const settings = getSettings();
   res.render('admin/print_invoice', {
     invoice: inv,
+    isPaidInvoice: moneyPolicy.isPaidInvoiceStatus(inv.status),
     customer,
     company: settings.company_header || 'GOBESNET',
     settings
@@ -3874,23 +5259,44 @@ router.post('/billing/:id/send-pdf-wa', requireAdminSession, async (req, res) =>
     const pdfBuffer = await pdfSvc.generateInvoicePdfBuffer(inv, customer, settings);
 
     const mns = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des'];
-    const periodStr = `${mns[(inv.period_month || 1) - 1]} ${inv.period_year}`;
+    const periodStr = moneyPolicy.periodLabel(inv.period_month, inv.period_year);
     const safeName = (customer.name || 'Pelanggan').replace(/[^a-zA-Z0-9]/g, '_');
     const filename = `Invoice_${inv.id}_${safeName}.pdf`;
-    const statusText = billingSvc.isPaidInvoiceStatus(inv.status) ? 'LUNAS' : 'BELUM BAYAR';
+    const invStatusText = String(inv.status || '').trim().toLowerCase();
+    const statusText = billingSvc.isPaidInvoiceStatus(inv.status) ? 'LUNAS'
+      : invStatusText === 'unpaid' ? 'BELUM BAYAR' : 'STATUS BELUM TERBACA';
     
-    const caption = `📄 *INVOICE PEMBAYARAN INTERNET*\n\nYth. *${customer.name}*,\nBerikut kami lampirkan dokumen resmi Invoice Pembayaran Internet untuk periode *${periodStr}*.\n\n💰 *Total Tagihan:* Rp ${Number(inv.amount || 0).toLocaleString('id-ID')}\n📌 *Status:* *${statusText}*\n\nTerima kasih telah menggunakan layanan *${settings.company_header || 'GOBESNET'}*!`;
+    const caption = `📄 *INVOICE PEMBAYARAN INTERNET*\n\nYth. *${customer.name}*,\nBerikut kami lampirkan dokumen resmi Invoice Pembayaran Internet untuk periode *${periodStr}*.\n\n💰 *Total Tagihan:* ${moneyPolicy.moneyLabel(inv.amount)}\n📌 *Status:* *${statusText}*\n\nTerima kasih telah menggunakan layanan *${settings.company_header || 'GOBESNET'}*!`;
 
-    const { sendWADocument, whatsappStatus } = await import('../services/whatsappBot.mjs');
+    const { sendWADocumentDetailed, whatsappStatus } = await import('../services/whatsappBot.mjs');
     if (whatsappStatus.connection !== 'open') {
       return res.json({ success: false, message: 'Bot WhatsApp belum terhubung' });
     }
 
-    const sent = await sendWADocument(customer.phone, pdfBuffer, filename, caption);
-    if (sent) {
-      return res.json({ success: true, message: `Invoice PDF berhasil dikirim ke WhatsApp ${customer.name} (${customer.phone})` });
-    } else {
+    const pdfScope = 'web-invoice-pdf-wa:' + inv.id + ':' +
+      (moneyPolicy.idempotencyKeyOf(req) || ('auto-' + Math.floor(Date.now() / 600000)));
+    const pdfClaim = moneyIdemStore.claim(pdfScope, String(customer.phone) + ':' + invStatusText);
+    if (pdfClaim.state === 'done') return res.json({ ...pdfClaim.result, duplicate: true });
+    if (pdfClaim.state === 'pending') {
+      return res.json({ success: false, message: 'Pengiriman PDF tagihan ini sedang diproses. Tunggu, jangan kirim lagi.' });
+    }
+    if (pdfClaim.state === 'conflict') {
+      return res.json({ success: false, message: 'Data tagihan berubah. Muat ulang lalu coba lagi.' });
+    }
+    moneyIdemStore.beginEffect(pdfScope);
+    const docRes = await sendWADocumentDetailed(customer.phone, pdfBuffer, filename, caption, 'application/pdf', { category: 'manual', recipientRole: 'customer', customerName: customer.name || '', customerContext: 'billing', dedupeKey: 'invoice-pdf:' + inv.id });
+    if (docRes.sent) {
+      const pdfPayload = { success: true, message: `Invoice PDF berhasil dikirim ke WhatsApp ${customer.name} (${customer.phone})` };
+      moneyIdemStore.complete(pdfScope, pdfPayload);
+      return res.json(pdfPayload);
+    } else if (docRes.provenFailed) {
+      moneyIdemStore.releaseProvenNoEffect(pdfScope, 'PDF WA terbukti belum terkirim/terantre');
       return res.json({ success: false, message: 'Gagal mengirim dokumen PDF ke WhatsApp' });
+    } else {
+      // Uncertain: kunci idempotensi TIDAK dilepas, retry tidak
+      // mengirim PDF dobel; admin memeriksa chat pelanggan dulu.
+      return res.json({ success: false, uncertain: true,
+        message: 'Status kirim PDF belum terbukti. Jangan kirim ulang dulu; periksa chat WhatsApp pelanggan.' });
     }
   } catch (err) {
     logger.error(`[Send PDF WA] Error: ${err.message}`);
@@ -3901,7 +5307,7 @@ router.post('/billing/:id/send-pdf-wa', requireAdminSession, async (req, res) =>
 router.post('/billing/generate', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { month, year } = req.body;
-    const count = billingSvc.generateMonthlyInvoices(parseInt(month), parseInt(year));
+    const count = billingSvc.generateMonthlyInvoices(month, year); // Audit32: parse ketat di service (12abc ditolak)
     req.session._msg = { type: 'success', text: `${count} tagihan baru berhasil digenerate untuk periode ${month}/${year}.` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal generate: ' + e.message };
@@ -3939,44 +5345,96 @@ router.get('/api/customers/:id/billing-year', requireAdmin, (req, res) => {
 });
 
 router.post('/billing/pay-bulk', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+  let bulkScope41 = null;
+  let bulkEffect41 = false;
   try {
     const { invoice_ids, paid_by_name, notes } = req.body;
-    const ids = Array.isArray(invoice_ids) ? invoice_ids : [invoice_ids];
+    // Dedupe ID: tagihan yang sama dipilih dua kali hanya dibayar
+    // dan di-WA sekali. Guard atomik markAsPaid (status persis
+    // unpaid + nominal sah di transaksi) membuat klik dobel aman
+    // walau form lama tidak membawa kunci idempotency.
+    const ids = moneyPolicy.dedupePositiveIds(
+      Array.isArray(invoice_ids) ? invoice_ids : [invoice_ids]);
     const paidBy = resolvePaidByName(req, paid_by_name);
-    
-    if (!ids || ids.length === 0) throw new Error('Tidak ada tagihan yang dipilih');
+    if (!ids.length) throw new Error('Tidak ada tagihan yang dipilih');
+    if (isCashierOnlySession(req)) {
+      const byCustomer = new Map();
+      for (const id of ids) {
+        const inv = billingSvc.getInvoiceById(id);
+        if (!inv) throw new Error('Tagihan #' + id + ' tidak ditemukan. Tidak ada yang dibayar.');
+        if (!byCustomer.has(Number(inv.customer_id))) byCustomer.set(Number(inv.customer_id), []);
+        byCustomer.get(Number(inv.customer_id)).push(Number(inv.id));
+      }
+      for (const [cid, sel] of byCustomer) assertCashierOldestFirst(req, cid, sel);
+    }
 
+    // Audit32: idempotency + pravalidasi SEMUA sebelum satu pun
+    // dilunasi (tidak setengah jalan).
+    const bulkIdemKey = moneyPolicy.idempotencyKeyOf(req);
+    const bulkScope = bulkIdemKey ? 'web-pay-bulk:' + bulkIdemKey : null;
+    bulkScope41 = bulkScope;
+    if (bulkScope) {
+      const claim = moneyIdemStore.claim(bulkScope, ids.join(',') + ':' + paidBy);
+      if (claim.state === 'done' || claim.state === 'pending') {
+        req.session._msg = { type: 'warning', text: 'Pembayaran massal ini sudah/sedang diproses; tidak dibayar ulang.' };
+        return res.redirect(safeBackRedirect(req, '/admin'));
+      }
+      if (claim.state === 'conflict') throw new Error('Form pembayaran massal berubah. Muat ulang.');
+      moneyIdemStore.beginEffect(bulkScope);
+    }
+    for (const id of ids) {
+      const inv0 = billingSvc.getInvoiceById(id);
+      if (!inv0) throw new Error('Tagihan #' + id + ' tidak ditemukan. Tidak ada yang dibayar.');
+      const g0 = moneyPolicy.invoicePayableGuard(inv0, { expectedCustomerId: inv0.customer_id });
+      if (!g0.ok && !g0.alreadyPaid) throw new Error('Tagihan #' + id + ': ' + g0.message + ' Tidak ada yang dibayar.');
+    }
     const paidByCustomer = new Map();
     const touchedCustomerIds = new Set();
-    let processed = 0;
+    const failedIds = [];
+    const alreadyPaidIds = [];
+    let paidCount = 0;
+    let paidTotal = 0;
     for (const id of ids) {
       const inv = billingSvc.getInvoiceById(id);
-      if (inv) {
-        processed++;
+      if (!inv) { failedIds.push(id); continue; }
+      const result = billingSvc.markAsPaid(id, paidBy, notes, {
+        type: sessionRole(req) || 'admin', name: paidBy,
+        expectedCustomerId: inv.customer_id,
+        expectedAmount: moneyPolicy.parsePositiveIntMoney(inv.amount) ?? undefined
+      });
+      if (result.changes === 1) {
+        bulkEffect41 = true;
+        paidCount++;
+        paidTotal += Number(result.invoice?.amount || inv.amount || 0);
         const customerId = Number(inv.customer_id || 0);
-        if (Number.isFinite(customerId) && customerId > 0) touchedCustomerIds.add(customerId);
-        const wasPaid = String(inv.status || '').toLowerCase() === 'paid';
-        billingSvc.markAsPaid(id, paidBy, notes);
-        if (!wasPaid) {
-          if (!paidByCustomer.has(customerId)) paidByCustomer.set(customerId, []);
-          paidByCustomer.get(customerId).push({
-            id: inv.id,
-            amount: Number(inv.amount || 0),
-            period_month: inv.period_month,
-            period_year: inv.period_year
-          });
-        }
+        if (customerId > 0) touchedCustomerIds.add(customerId);
+        if (!paidByCustomer.has(customerId)) paidByCustomer.set(customerId, []);
+        paidByCustomer.get(customerId).push({
+          id: inv.id,
+          amount: Number(result.invoice?.amount || inv.amount || 0),
+          period_month: inv.period_month,
+          period_year: inv.period_year
+        });
+      } else if (result.alreadyPaid || billingSvc.isPaidInvoiceStatus(inv.status)) {
+        alreadyPaidIds.push(id);
+      } else {
+        failedIds.push(id);
       }
     }
 
     const customersSnapshot = customerSvc.getAllCustomers();
+    let actFail42 = 0;
     for (const customerId of touchedCustomerIds) {
       const freshCustomer = customersSnapshot.find(c => Number(c.id) === Number(customerId));
-      if (freshCustomer && freshCustomer.status === 'suspended' && Number(freshCustomer.unpaid_count || 0) === 0) {
-        await customerSvc.activateCustomer(customerId);
+      if (freshCustomer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(freshCustomer.status) && Number(freshCustomer.unpaid_count || 0) === 0) { // Audit44 integrasi
+        const act42 = require('../utils/activateResult')
+          .interpretActivateResult(
+            await customerSvc.activateCustomer(customerId));
+        if (!act42.ok) actFail42++;
       }
     }
 
+    // WA hanya untuk baris yang benar-benar berubah pada request ini.
     for (const [customerId, paidInvoices] of paidByCustomer.entries()) {
       if (!paidInvoices || paidInvoices.length === 0) continue;
       const customer = customerSvc.getCustomerById(customerId);
@@ -4004,57 +5462,105 @@ router.post('/billing/pay-bulk', requireAdminSession, express.urlencoded({ exten
       }
     }
 
-    req.session._msg = { type: 'success', text: `${processed} tagihan berhasil diproses.` };
+    if (bulkScope) { try { moneyIdemStore.complete(bulkScope, { paidCount, paidTotal }); } catch (_) {} }
+    const parts = [`${paidCount} tagihan dilunasi (total Rp ${paidTotal.toLocaleString('id-ID')}).`];
+    if (alreadyPaidIds.length) parts.push(`${alreadyPaidIds.length} sudah lunas sebelumnya (#${alreadyPaidIds.join(', #')}), WA tidak dikirim ulang.`);
+    if (failedIds.length) parts.push(`Gagal: #${failedIds.join(', #')}.`);
+    if (actFail42) parts.push(`Buka isolir ${actFail42} pelanggan belum terbukti di MikroTik/maintenance; periksa Money Review.`);
+    req.session._msg = { type: (failedIds.length || actFail42) ? 'warning' : 'success', text: parts.join(' ') };
   } catch (e) {
+    // Audit41: pravalidasi/penolakan sebelum satu pun lunas =
+    // terbukti tanpa efek, kunci dilepas untuk retry form sama.
+    // Sudah ada yang lunas = kunci dipertahankan (tidak dobel).
+    if (bulkScope41 && !bulkEffect41) {
+      try { moneyIdemStore.releaseProvenNoEffect(bulkScope41,
+        'pay-bulk terbukti tanpa efek: ' + e.message); } catch (_) {}
+    }
     req.session._msg = { type: 'error', text: 'Gagal bayar massal: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/billing/delete-bulk', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
     const { invoice_ids } = req.body;
-    const ids = Array.isArray(invoice_ids) ? invoice_ids : [invoice_ids];
-    const clean = ids
-      .map(x => Number(x))
-      .filter(n => Number.isFinite(n) && n > 0);
-    if (!clean || clean.length === 0) throw new Error('Tidak ada tagihan yang dipilih');
-
+    const clean = moneyPolicy.dedupePositiveIds(
+      Array.isArray(invoice_ids) ? invoice_ids : [invoice_ids]);
+    if (!clean.length) throw new Error('Tidak ada tagihan yang dipilih');
+    const reason = String(req.body.reason || '').trim();
+    if (reason.length < 3) {
+      throw new Error('Alasan hapus massal wajib diisi (minimal 3 karakter). Tidak ada tagihan yang dihapus.');
+    }
+    const actor = invoiceAdminActor(req);
+    // Hitung perubahan NYATA saja: tagihan lunas/tidak ditemukan/
+    // status belum terbaca dilewati dan dilaporkan per ID,
+    // bukan dihitung berhasil (audit31).
     let deleted = 0;
+    const skipped = [];
     for (const id of clean) {
       try {
-        billingSvc.deleteInvoice(id);
-        deleted++;
-      } catch {}
+        const result = billingSvc.deleteInvoice(id, actor, reason);
+        if (result && result.changes === 1) deleted++;
+        else skipped.push('#' + id + ' (tidak berubah)');
+      } catch (e) {
+        skipped.push('#' + id + ' (' + e.message + ')');
+      }
     }
-
-    req.session._msg = { type: 'success', text: `${deleted} tagihan berhasil dihapus.` };
+    const parts = [`${deleted} tagihan berhasil dihapus.`];
+    if (skipped.length) {
+      parts.push(`${skipped.length} dilewati: ${skipped.slice(0, 10).join('; ')}` +
+        (skipped.length > 10 ? `; +${skipped.length - 10} lainnya` : '') + '.');
+    }
+    req.session._msg = {
+      type: deleted === 0 ? 'error' : (skipped.length ? 'warning' : 'success'),
+      text: parts.join(' '),
+    };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal hapus massal: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/billing/:id/pay', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+  let payScope = null;
   try {
     const inv = billingSvc.getInvoiceById(req.params.id);
     if (!inv) throw new Error('Tagihan tidak ditemukan');
-
     const paidBy = resolvePaidByName(req, req.body.paid_by_name);
-    const wasPaid = String(inv.status || '').toLowerCase() === 'paid';
-    if (!wasPaid) {
-      billingSvc.markAsPaid(req.params.id, paidBy, req.body.notes);
+    const wasPaid = billingSvc.isPaidInvoiceStatus(inv.status);
+    if (!wasPaid) assertCashierOldestFirst(req, inv.customer_id, [inv.id]);
+    // Idempotency form web (satu kunci per dialog).
+    const payKey = moneyPolicy.idempotencyKeyOf(req);
+    if (payKey && !wasPaid) {
+      payScope = 'web-pay:' + payKey;
+      const claim = moneyIdemStore.claim(payScope, inv.id + ':' + paidBy);
+      if (claim.state === 'done' || claim.state === 'pending') {
+        req.session._msg = { type: 'warning', text: 'Pembayaran ini sudah/sedang diproses; tidak dibayar ulang.' };
+        return res.redirect(safeBackRedirect(req, '/admin'));
+      }
+      if (claim.state === 'conflict') throw new Error('Form pembayaran berubah. Muat ulang.');
+      moneyIdemStore.beginEffect(payScope);
     }
-    
-    // Check if customer is currently suspended and has no more unpaid invoices
+    // Guard atomik markAsPaid: klik dobel hanya satu yang berubah,
+    // WA hanya bila request ini yang melunasi.
+    const result = wasPaid ? { changes: 0, alreadyPaid: true }
+      : billingSvc.markAsPaid(req.params.id, paidBy, req.body.notes, {
+          type: sessionRole(req) || 'admin', name: paidBy,
+          expectedCustomerId: inv.customer_id,
+          expectedAmount: moneyPolicy.parsePositiveIntMoney(inv.amount) ?? undefined
+        });
+    if (!result.changes && !result.alreadyPaid) {
+      if (payScope) moneyIdemStore.releaseProvenNoEffect(payScope, 'markAsPaid tanpa perubahan');
+      throw new Error(result.error || 'Tagihan berubah/status belum terbaca; tidak dilunasi.');
+    }
     const customer = customerSvc.getCustomerById(inv.customer_id);
-    if (!wasPaid && customer && customer.phone) {
+    if (result.changes === 1 && customer && customer.phone) {
       const pkg = customer.package_id ? customerSvc.getPackageById(customer.package_id) : null;
       await sendPaymentSuccessWA(
         customer.phone,
         customer.name,
         `${inv.period_month}/${inv.period_year}`,
-        Number(inv.amount || 0).toLocaleString('id-ID'),
+        Number(result.invoice?.amount || inv.amount || 0).toLocaleString('id-ID'),
         paidBy,
         {
           customerId: customer.id,
@@ -4065,43 +5571,54 @@ router.post('/billing/:id/pay', requireAdminSession, express.urlencoded({ extend
         }
       );
     }
-    if (customer && customer.status === 'suspended') {
-      const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND status='unpaid'").get(inv.customer_id)?.cnt || 0;
+    let actWarn42 = '';
+    if (customer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status)) { // Audit44 integrasi
+      const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'").get(inv.customer_id)?.cnt || 0;
       if (unpaidCount === 0) {
-        await customerSvc.activateCustomer(inv.customer_id);
+        actWarn42 = require('../utils/activateResult')
+          .activateWarningText(await customerSvc.activateCustomer(inv.customer_id));
       }
     }
-
-    req.session._msg = { type: 'success', text: wasPaid ? 'Tagihan ini memang sudah lunas sebelumnya.' : 'Tagihan berhasil ditandai lunas.' };
+    if (payScope) moneyIdemStore.complete(payScope, { ok: true, changes: result.changes });
+    req.session._msg = { type: actWarn42 ? 'warning' : 'success', text: (result.changes === 1
+      ? 'Tagihan berhasil ditandai lunas.'
+      : 'Tagihan ini memang sudah lunas sebelumnya. WA tidak dikirim ulang.') + actWarn42 };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
-router.post('/billing/:id/unpay', requireAdminSession, (req, res) => {
+router.post('/billing/:id/unpay', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    billingSvc.markAsUnpaid(req.params.id);
-    req.session._msg = { type: 'success', text: 'Status tagihan direset ke Belum Bayar.' };
+    const result = billingSvc.markAsUnpaid(
+      req.params.id, invoiceAdminActor(req), String(req.body?.reason || ''));
+    req.session._msg = { type: 'success', text: 'Lunas tagihan dibatalkan, status kembali Belum Bayar.' +
+      (result && result.reversal
+        ? ` Saldo Seller ${result.reversal.agentName || ('#' + result.reversal.agentId)} dikembalikan Rp ${Number(result.reversal.amount).toLocaleString('id-ID')} (ledger reversal #${result.reversal.txId}).`
+        : '') };
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+    req.session._msg = { type: 'error', text: 'Gagal batal lunas: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/billing/:id/qris-assign', requireAdminSession, (req, res) => {
   try {
-    const invId = Number(req.params.id);
+    // Audit39 #2: kode QRIS tidak diubah selama maintenance.
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'pembuatan kode QRIS tagihan');
+    const invId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
     if (!Number.isFinite(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
 
     const force = String(req.query.force || '') === '1';
     const inv = db.prepare('SELECT id, status, amount, qris_amount_unique, customer_id FROM invoices WHERE id=?').get(invId);
     if (!inv) throw new Error('Tagihan tidak ditemukan');
-    if (String(inv.status) !== 'unpaid') throw new Error('Hanya tagihan BELUM BAYAR yang bisa dibuat kode QRIS.');
+    if (String(inv.status || '').trim().toLowerCase() !== 'unpaid') throw new Error('Hanya tagihan BELUM BAYAR yang bisa dibuat kode QRIS.');
 
     if (!force && inv.qris_amount_unique) {
       req.session._msg = { type: 'success', text: 'Kode QRIS sudah ada untuk tagihan ini.' };
-      return res.redirect('back');
+      return res.redirect(safeBackRedirect(req, '/admin'));
     }
 
     const { uniqueCode, amountUnique } = uniqueCodeService.ensureInvoiceQrisUnique(inv, force);
@@ -4109,29 +5626,42 @@ router.post('/billing/:id/qris-assign', requireAdminSession, (req, res) => {
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal membuat kode QRIS: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/billing/:id/qris-clear', requireAdminSession, (req, res) => {
   try {
-    const invId = Number(req.params.id);
-    if (!Number.isFinite(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
-    db.prepare(`
+    // Audit39 #2: kode QRIS tidak dihapus selama maintenance.
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'penghapusan kode QRIS tagihan');
+    const invId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
+    if (!Number.isSafeInteger(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
+    const inv = db.prepare('SELECT id, status, qris_amount_unique FROM invoices WHERE id=?').get(invId);
+    if (!inv) throw new Error('Tagihan tidak ditemukan.');
+    if (String(inv.status || '').trim().toLowerCase() !== 'unpaid')
+      throw new Error('Kode QRIS hanya bisa dihapus dari tagihan belum bayar (status: ' + inv.status + ').');
+    if (!inv.qris_amount_unique) throw new Error('Tagihan ini tidak punya kode QRIS; tidak ada yang dihapus.');
+    const r = db.prepare(`
       UPDATE invoices
       SET qris_unique_code=NULL, qris_amount_unique=NULL, qris_assigned_at=NULL
-      WHERE id=?
+      WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND qris_amount_unique IS NOT NULL
     `).run(invId);
+    if (r.changes !== 1) throw new Error('Tagihan berubah saat kode QRIS dihapus.');
+    try { require('../services/auditTrailService').logAuditTrail({
+      action: 'QRIS_CLEAR', entity_type: 'invoice', entity_id: String(invId),
+      actor_type: sessionRole(req) || 'admin', actor_name: resolvePaidByName(req, 'Admin'),
+      details: { previousAmountUnique: inv.qris_amount_unique } }); } catch (_) {}
     req.session._msg = { type: 'success', text: 'Kode QRIS dihapus dari tagihan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menghapus kode QRIS: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
   try {
-    const waEnabled = getSetting('whatsapp_enabled', false);
-    const billingEnabled = getSetting('whatsapp_billing_to_customer_enabled', true);
+    const waEnabled = require('../utils/backupSchedule').parseBooleanSetting(getSetting('whatsapp_enabled', false), false);
+    const billingEnabled = require('../utils/backupSchedule').parseBooleanSetting(getSetting('whatsapp_billing_to_customer_enabled', true), true);
     if (!waEnabled) throw new Error('Notifikasi WhatsApp sedang dinonaktifkan di Pengaturan.');
     if (!billingEnabled) throw new Error('Notifikasi tagihan WhatsApp ke pelanggan sedang dinonaktifkan.');
 
@@ -4141,7 +5671,7 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
     const customer = customerSvc.getCustomerById(inv.customer_id);
     if (!customer || !customer.phone) throw new Error('Nomor WhatsApp pelanggan tidak ditemukan');
 
-    const { sendWA, sendWAImage, whatsappStatus } = await import('../services/whatsappBot.mjs');
+    const { sendWA, sendWAImageDetailed, whatsappStatus } = await import('../services/whatsappBot.mjs');
     
     if (whatsappStatus.connection !== 'open') {
       throw new Error('Bot WhatsApp belum terhubung. Silakan cek status WhatsApp di menu Admin.');
@@ -4160,12 +5690,12 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
     const qrisQrUrl = String(getSetting('qris_static_qr_url', '') || '').trim();
     const qrisPayloadSetting = String(getSetting('qris_static_payload', '') || '');
     const qrisEnabledRaw = getSetting('qris_static_enabled', true);
-    const qrisEnabled = !(qrisEnabledRaw === false || qrisEnabledRaw === 'false' || qrisEnabledRaw === 0 || qrisEnabledRaw === '0');
+    const qrisEnabled = require('../utils/backupSchedule').parseBooleanSetting(qrisEnabledRaw, true); // Audit44 #2
     const hasStaticQris = qrisEnabled && (!!qrisQrUrl || !!String(qrisPayloadSetting || '').trim());
 
     const baseAmount = totalTagihan > 0 ? totalTagihan : Number(inv.amount || 0);
 
-    if (hasStaticQris && String(inv.status) === 'unpaid' && (!qrisAmountUnique || !qrisCode || (qrisAmountUnique - qrisCode !== baseAmount))) {
+    if (hasStaticQris && String(inv.status || '').trim().toLowerCase() === 'unpaid' && (!qrisAmountUnique || !qrisCode || (qrisAmountUnique - qrisCode !== baseAmount))) {
       try {
         const ensured = uniqueCodeService.ensureInvoiceQrisUnique(inv, false);
         qrisAmountUnique = ensured.amountUnique;
@@ -4312,9 +5842,9 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
     const qrisJpgLink = `${baseUrl}/customer/qris.jpg?amount=${qrisAmountUnique}`;
 
     const comp = company();
-    const defaultAutoBilling = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Ini adalah|Berikut} pengingat {sebelum tanggal jatuh tempo|pembayaran tagihan internet} Anda.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📅 *Periode:* {{rincian}}\n\n{Mohon|Silakan} {segera lakukan|lakukan} pembayaran melalui portal pelanggan: {{link}}\n\n{Terima kasih atas perhatian dan kerja samanya.|Terima kasih.}\nSalam,\nAdmin ${comp}`;
+    const defaultAutoBilling = `{{sapaan}}\n\n👤 *Pelanggan:* {{nama}},\n\n{Ini adalah|Berikut} pengingat {sebelum tanggal jatuh tempo|pembayaran tagihan internet} Anda.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📅 *Periode:* {{rincian}}\n\n{Mohon|Silakan} {segera lakukan|lakukan} pembayaran melalui portal pelanggan: {{link}}\n\n{Terima kasih atas perhatian dan kerja samanya.|Terima kasih.}\nSalam,\nAdmin ${comp}`;
     
-    const defaultQris = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan manual + Kode Bayar QRIS Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
+    const defaultQris = `{{sapaan}}\n\n👤 *Pelanggan:* {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan manual + Kode Bayar QRIS Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
 
     const templateQris = whatsappService.normalizeQrisManualTemplate(db.getAppSetting('whatsapp_billing_qris_message', defaultQris));
     const template = whatsappService.normalizeReminderTemplate(db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBilling));
@@ -4328,48 +5858,59 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
       ? `${rincianBulan}\n\n${rincianDetail}`.trim()
       : rincianBulan;
 
+    // Audit38 integrasi: nilai fakta (nama/rincian/paket)
+    // berisi {{...}}/{A|B}/$& bukan placeholder template.
+    const fact38 = (v) => require('../utils/ticketGreeting')
+      .protectFactBraces(v ?? '');
     const qrisJpgCaption = isQrisCase
       ? templateQris
-          .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
-          .replace(/{{rincian_detail}}/gi, rincianDetail)
-          .replace(/{{periode}}/gi, displayPeriode)
-          .replace(/{{rincian}}/gi, displayPeriode)
-          .replace(/{{paket}}/gi, inv.package_name || customer.package_name || '-')
-          .replace(/{{qris_nominal}}/gi, finalNominalStr)
-          .replace(/{{tagihan}}/gi, totalTagihanStr)
-          .replace(/{{qris_kode}}/gi, String(qrisCode).padStart(3, '0'))
-          .replace(/{{qris_qr}}/gi, 'Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.')
-          .replace(/{{link_portal}}/gi, loginLink)
-          .replace(/{{link}}/gi, loginLink)
+          .replace(/\{\{sapaan\}\}|\{sapaan\}/gi, () => fact38(require('../utils/ticketGreeting').sapaanPelanggan(customer.name || '')))
+          .replace(/\{\{waktu_sapaan\}\}|\{waktu_sapaan\}/gi, () => require('../utils/ticketGreeting').waktuSapaan())
+          .replace(/{{nama}}/gi, () => fact38(customer.name || 'Pelanggan'))
+          .replace(/{{rincian_detail}}/gi, () => fact38(rincianDetail))
+          .replace(/{{periode}}/gi, () => fact38(displayPeriode))
+          .replace(/{{rincian}}/gi, () => fact38(displayPeriode))
+          .replace(/{{paket}}/gi, () => fact38(inv.package_name || customer.package_name || '-'))
+          .replace(/{{qris_nominal}}/gi, () => finalNominalStr)
+          .replace(/{{tagihan}}/gi, () => totalTagihanStr)
+          .replace(/{{qris_kode}}/gi, () => String(qrisCode).padStart(3, '0'))
+          .replace(/{{qris_qr}}/gi, () => 'Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.')
+          .replace(/{{link_portal}}/gi, () => loginLink)
+          .replace(/{{link}}/gi, () => loginLink)
       : '';
 
     const formattedMsg = isQrisCase
       ? templateQris
-          .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
-          .replace(/{{rincian_detail}}/gi, rincianDetail)
-          .replace(/{{periode}}/gi, displayPeriode)
-          .replace(/{{rincian}}/gi, displayPeriode)
-          .replace(/{{paket}}/gi, inv.package_name || customer.package_name || '-')
-          .replace(/{{qris_nominal}}/gi, finalNominalStr)
-          .replace(/{{tagihan}}/gi, totalTagihanStr)
-          .replace(/{{qris_kode}}/gi, String(qrisCode).padStart(3, '0'))
-          .replace(/{{qris_qr}}/gi, `🔗 Link QRIS JPG: ${qrisJpgLink}`)
-          .replace(/{{link_portal}}/gi, loginLink)
-          .replace(/{{link}}/gi, loginLink)
+          .replace(/\{\{sapaan\}\}|\{sapaan\}/gi, () => fact38(require('../utils/ticketGreeting').sapaanPelanggan(customer.name || '')))
+          .replace(/\{\{waktu_sapaan\}\}|\{waktu_sapaan\}/gi, () => require('../utils/ticketGreeting').waktuSapaan())
+          .replace(/{{nama}}/gi, () => fact38(customer.name || 'Pelanggan'))
+          .replace(/{{rincian_detail}}/gi, () => fact38(rincianDetail))
+          .replace(/{{periode}}/gi, () => fact38(displayPeriode))
+          .replace(/{{rincian}}/gi, () => fact38(displayPeriode))
+          .replace(/{{paket}}/gi, () => fact38(inv.package_name || customer.package_name || '-'))
+          .replace(/{{qris_nominal}}/gi, () => finalNominalStr)
+          .replace(/{{tagihan}}/gi, () => totalTagihanStr)
+          .replace(/{{qris_kode}}/gi, () => String(qrisCode).padStart(3, '0'))
+          .replace(/{{qris_qr}}/gi, () => `🔗 Link QRIS JPG: ${qrisJpgLink}`)
+          .replace(/{{link_portal}}/gi, () => loginLink)
+          .replace(/{{link}}/gi, () => loginLink)
       : template
-          .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
-          .replace(/{{tagihan}}/gi, totalTagihanStr)
-          .replace(/{{qris_nominal}}/gi, finalNominalStr)
-          .replace(/{{rincian_detail}}/gi, rincianDetail)
-          .replace(/{{periode}}/gi, displayPeriode)
-          .replace(/{{rincian}}/gi, displayPeriode)
-          .replace(/{{paket}}/gi, inv.package_name || customer.package_name || '-')
-          .replace(/{{qris_kode}}/gi, String(qrisCode || 0).padStart(3, '0'))
-          .replace(/{{qris_qr}}/gi, 'QRIS tersedia di portal pelanggan di bawah ini.')
-          .replace(/{{link_portal}}/gi, loginLink)
-          .replace(/{{link}}/gi, loginLink);
+          .replace(/\{\{sapaan\}\}|\{sapaan\}/gi, () => fact38(require('../utils/ticketGreeting').sapaanPelanggan(customer.name || '')))
+          .replace(/\{\{waktu_sapaan\}\}|\{waktu_sapaan\}/gi, () => require('../utils/ticketGreeting').waktuSapaan())
+          .replace(/{{nama}}/gi, () => fact38(customer.name || 'Pelanggan'))
+          .replace(/{{tagihan}}/gi, () => totalTagihanStr)
+          .replace(/{{qris_nominal}}/gi, () => finalNominalStr)
+          .replace(/{{rincian_detail}}/gi, () => fact38(rincianDetail))
+          .replace(/{{periode}}/gi, () => fact38(displayPeriode))
+          .replace(/{{rincian}}/gi, () => fact38(displayPeriode))
+          .replace(/{{paket}}/gi, () => fact38(inv.package_name || customer.package_name || '-'))
+          .replace(/{{qris_kode}}/gi, () => String(qrisCode || 0).padStart(3, '0'))
+          .replace(/{{qris_qr}}/gi, () => 'QRIS tersedia di portal pelanggan di bawah ini.')
+          .replace(/{{link_portal}}/gi, () => loginLink)
+          .replace(/{{link}}/gi, () => loginLink);
 
     let sent = false;
+    let uncertain = false;
     if (isQrisCase) {
       try {
         const payloadNorm = await resolveQrisStaticPayload();
@@ -4379,32 +5920,39 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
             invoiceNumber: inv.invoice_number,
             packageName: inv.package_name || customer.package_name || '-'
           });
-          sent = await sendWAImage(customer.phone, jpg, qrisJpgCaption);
+          const imgRes = await sendWAImageDetailed(customer.phone, jpg, qrisJpgCaption, { category: 'manual', recipientRole: 'customer', customerName: customer.name || '', customerContext: 'billing', dedupeKey: 'billing-wa:' + inv.id });
+          sent = imgRes.sent;
+          uncertain = !imgRes.sent && !imgRes.provenFailed;
         }
       } catch (e) {
+        // Audit 26 #2: gambar uncertain (lempar kode) tidak
+        // boleh jatuh ke fallback teks (dobel).
         sent = false;
+        uncertain = !!(e && (e.code === 'WA_SEND_UNCERTAIN' || e.uncertain === true));
       }
     }
-    if (!sent) {
-      sent = await sendWA(customer.phone, formattedMsg);
+    if (!sent && !uncertain) {
+      sent = await sendWA(customer.phone, formattedMsg, { category: 'manual', recipientRole: 'customer', customerName: customer.name || '', customerContext: 'billing', dedupeKey: 'billing-wa:' + inv.id });
     }
+    if (uncertain) throw new Error('Status kirim gambar QRIS belum terbukti; fallback teks dibatalkan agar tidak dobel. Periksa chat pelanggan sebelum kirim ulang.');
     if (!sent) throw new Error('Gagal mengirim pesan melalui WhatsApp Bot.');
 
     req.session._msg = { type: 'success', text: `Tagihan WhatsApp berhasil dikirim ke ${customer.name}.` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal kirim WA: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
-router.post('/billing/:id/delete', requireAdminSession, (req, res) => {
+router.post('/billing/:id/delete', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    billingSvc.deleteInvoice(req.params.id);
-    req.session._msg = { type: 'success', text: 'Tagihan berhasil dihapus.' };
+    billingSvc.deleteInvoice(
+      req.params.id, invoiceAdminActor(req), String(req.body?.reason || ''));
+    req.session._msg = { type: 'success', text: 'Tagihan berhasil dihapus. Snapshot + alasan tercatat di Log Aktivitas.' };
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+    req.session._msg = { type: 'error', text: 'Gagal hapus tagihan: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 // ─── TICKETS ───────────────────────────────────────────────────────────────
@@ -4586,10 +6134,32 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
        String(message).trim() !== String(oldTicket.message || '').trim());
     if (contentChanged && !String(edit_reason || '').trim()) {
       req.session._msg = { type: 'error', text: 'Alasan mengubah subjek/pesan keluhan wajib diisi.' };
-      return res.redirect('back');
+      return res.redirect(safeBackRedirect(req, '/admin'));
     }
     
-    const techId = (technician_id && parseInt(technician_id, 10) > 0) ? parseInt(technician_id, 10) : null;
+    if (!String(status || '').trim()) {
+      req.session._msg = { type: 'error', text: 'Status tiket wajib dipilih. Status lama tidak diubah.' };
+      return res.redirect(safeBackRedirect(req, '/admin'));
+    }
+    const cashierOnly = isCashierOnlySession(req);
+    if (cashierOnly) {
+      if (['resolved', 'closed'].includes(String(status).trim().toLowerCase())) {
+        req.session._msg = { type: 'error', text: 'Kasir tidak boleh menyelesaikan/menutup tiket. Minta Admin/teknisi.' };
+        return res.redirect(safeBackRedirect(req, '/admin'));
+      }
+      if (technician_id !== undefined && String(technician_id || '') !== String(oldTicket.technician_id || '')) {
+        req.session._msg = { type: 'error', text: 'Kasir tidak boleh mengubah penugasan teknisi.' };
+        return res.redirect(safeBackRedirect(req, '/admin'));
+      }
+      if (contentChanged) {
+        req.session._msg = { type: 'error', text: 'Kasir tidak boleh mengubah subjek/pesan keluhan.' };
+        return res.redirect(safeBackRedirect(req, '/admin'));
+      }
+    }
+    // technician_id tidak dikirim = penugasan tetap; kosong eksplisit
+    // dari admin = lepas penugasan.
+    const techId = technician_id === undefined ? undefined
+      : ((technician_id && parseInt(technician_id, 10) > 0) ? parseInt(technician_id, 10) : null);
     if (['resolved', 'closed'].includes(String(status || '').toLowerCase()) && oldTicket &&
         (oldTicket.technician_id || techId) &&
         !['resolved', 'closed'].includes(String(oldTicket.status || '').toLowerCase())) {
@@ -4612,15 +6182,20 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
 
     // Penugasan teknisi (Imam 23 Des): WA admin + WA pelanggan +
     // Telegram + aplikasi.
-    if (techId && (!oldTicket || Number(oldTicket.technician_id) !== techId)) {
+    if (techId && techId !== undefined && (!oldTicket || Number(oldTicket.technician_id) !== techId)) {
       try {
         const techSvc = require('../services/techService');
         const newTech = techSvc.getTechById(techId);
         const updatedTicket = ticketSvc.getTicketById(ticketId);
         if (newTech && updatedTicket) {
+          // Audit36 #7: satu versi penugasan untuk popup/
+          // Telegram/WA; A->B->A versi baru, retry sama dedupe.
+          const assignVersion36 = require('../services/techWaNotifyService')
+            .claimAssignmentVersion(updatedTicket.id,
+              oldTicket ? oldTicket.technician_id : null, techId);
           require('../services/adminNotifyService').notify({
-            dedupeKey: `ticket:assigned:${updatedTicket.id}:${techId}`,
-            telegramDedupeKey: `ticket:assigned:${updatedTicket.id}:${techId}`,
+            dedupeKey: `ticket:assigned:${updatedTicket.id}:${techId}:v${assignVersion36}`,
+            telegramDedupeKey: `ticket:assigned:${updatedTicket.id}:${techId}:v${assignVersion36}`,
             type: 'ticket_assigned', severity: 'info', immediate: true,
             title: `📌 Tiket #${updatedTicket.id} ditugaskan ke ${newTech.name}`,
             body: `${updatedTicket.customer_name || 'Pelanggan'}: ${updatedTicket.subject || ''}`,
@@ -4639,7 +6214,10 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
           });
           try {
             require('../services/techWaNotifyService').notifyTicketAssigned({
-              ticketId: Number(updatedTicket.id), technicianId: techId, techName: newTech.name });
+              ticketId: Number(updatedTicket.id), technicianId: techId,
+              techName: newTech.name,
+              previousTechnicianId: oldTicket ? oldTicket.technician_id : null,
+              assignmentVersion: assignVersion36 });
           } catch (_) {}
         }
       } catch (tgErr) {
@@ -4655,6 +6233,8 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
       try {
         const ticket = ticketSvc.getTicketById(ticketId);
         if (ticket) {
+          // Audit 23 #5: goodsConfirmation dimuat techWaNotify
+          // dari event tiket tersimpan (jalur admin tanpa input barang).
           require('../services/techWaNotifyService').notifyTicketCompleted({
             ticket, techName: ticket.technician_name || 'Admin', extra: {}
           });
@@ -4667,7 +6247,7 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal update keluhan: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/tickets/:id/delete', requireAdminSession, (req, res) => {
@@ -4677,7 +6257,7 @@ router.post('/tickets/:id/delete', requireAdminSession, (req, res) => {
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal hapus keluhan: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 async function currentVoucherOmzetForReport() {
@@ -4727,6 +6307,8 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
   let voucherOmzetPartialLabels = [];
   const currentVoucherOmzet = await currentVoucherOmzetForReport();
   let donationYear = 0;
+  let customerTopupYear = 0;
+  let qrisUniqueYear = 0;
 
   for (let m = 1; m <= 12; m++) {
     const loopMStr = String(m).padStart(2, '0');
@@ -4735,65 +6317,31 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     const invPeriod = db.prepare(`
       SELECT 
         COUNT(*) as total_invoices,
-        SUM(CASE WHEN status IN ('paid','lunas') THEN 1 ELSE 0 END) as paid_count,
-        SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
-        SUM(CASE WHEN status IN ('paid','lunas') THEN amount ELSE 0 END) as invoice_revenue,
-        SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
-        SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
-        SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') THEN 1 ELSE 0 END) as paid_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,'')))='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') THEN amount ELSE 0 END) as invoice_revenue,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,'')))='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
         SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
     `).get(filterYear, m);
 
-    // Kas masuk riil bulan berjalan:
-    // 1. Tagihan langsung (bukan lewat saldo agen) yang dibayar pada bulan m
-    const dirPaid = db.prepare(`
-      SELECT SUM(amount) as t 
-      FROM invoices 
-      WHERE LOWER(COALESCE(status,'')) IN ('paid','lunas') 
-        AND strftime('%Y', paid_at) = ? 
-        AND strftime('%m', paid_at) = ? 
-        AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')
-    `).get(yStr, loopMStr)?.t || 0;
-
-    // 2. Deposit / topup saldo agen pada bulan m
-    const agTopup = db.prepare(`
-      SELECT SUM(amount_buy) as t 
-      FROM agent_transactions 
-      WHERE type='topup' 
-        AND strftime('%Y', created_at) = ? 
-        AND strftime('%m', created_at) = ?
-    `).get(yStr, loopMStr)?.t || 0;
-
-    // 3. Voucher hotspot online berbayar
-    const vPaid = db.prepare(`
-      SELECT SUM(price) as t 
-      FROM public_voucher_orders 
-      WHERE status IN ('paid','fulfilled') 
-        AND strftime('%Y', COALESCE(paid_at, fulfilled_at, created_at)) = ? 
-        AND strftime('%m', COALESCE(paid_at, fulfilled_at, created_at)) = ?
-    `).get(yStr, loopMStr)?.t || 0;
-
-    // 4. Donasi publik online
+    // Kas Masuk Riil: SATU definisi bersama web/print/CSV/
+    // mingguan (utils/cashInReport), termasuk topup saldo
+    // pelanggan + kode unik QRIS statis terbukti (audit31).
+    const _range = cashInReport.monthRange(filterYear, m);
+    const _cash = cashInReport.cashInComponents(db, _range.start, _range.end);
+    const dirPaid = _cash.direct;
+    const agTopup = _cash.agent_topup;
+    const custTopup = _cash.customer_topup;
+    const vPaid = _cash.voucher;
     const voucherOmzet = voucherOmzetForReportMonth(filterYear, m, currentVoucherOmzet);
-    const donPaid = db.prepare(`
-      SELECT SUM(COALESCE(qris_amount_unique, amount)) as t 
-      FROM public_donation_orders 
-      WHERE status='paid' 
-        AND strftime('%Y', COALESCE(paid_at, created_at)) = ? 
-        AND strftime('%m', COALESCE(paid_at, created_at)) = ?
-    `).get(yStr, loopMStr)?.t || 0;
-
-    // 5. Kas masuk manual
-    const cIn = db.prepare(`
-      SELECT SUM(amount) as t 
-      FROM cash_in 
-      WHERE strftime('%Y', date) = ? 
-        AND strftime('%m', date) = ?
-    `).get(yStr, loopMStr)?.t || 0;
-
-    const mIncome = dirPaid + agTopup + vPaid + donPaid + cIn;
+    const donPaid = _cash.donation;
+    const cIn = _cash.manual;
+    const qrisUnique = _cash.qris_unique;
+    const mIncome = _cash.total;
 
     // Pengeluaran operasional & gaji pada bulan m
     const expReg = db.prepare(`
@@ -4807,8 +6355,8 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     const digiCost = db.prepare(`
       SELECT SUM(digi_price) as t 
       FROM agent_transactions 
-      WHERE type='pulsa' 
-        AND digi_status='sukses' 
+      WHERE LOWER(TRIM(COALESCE(type,'')))='pulsa'
+        AND LOWER(TRIM(COALESCE(digi_status,'')))='sukses' 
         AND strftime('%Y', created_at) = ? 
         AND strftime('%m', created_at) = ?
     `).get(yStr, loopMStr)?.t || 0;
@@ -4825,6 +6373,8 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     voucherOmzetYear += voucherOmzet.amount;
     if (voucherOmzet.partialLabel) voucherOmzetPartialLabels.push(voucherOmzet.partialLabel);
     donationYear += donPaid;
+    customerTopupYear += custTopup;
+    qrisUniqueYear += qrisUnique;
 
     monthlyData.push({
       month: m,
@@ -4837,7 +6387,8 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
       other_amount: Number(invPeriod?.other_amount || 0),
       total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
-      cash_components: { direct: dirPaid, agent_topup: agTopup, voucher: vPaid, donation: donPaid, manual: cIn },
+      // Audit38 #4: semua komponen total, bukan 7 lama saja.
+      cash_components: cashInReport.cashComponentsObject(_cash),
       voucher_omzet: voucherOmzet,
       expense: mExpense,
       net_profit: mNetProfit
@@ -4846,7 +6397,7 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
 
   // Total invoice billing revenue for whole year
   const revenueYearAllRow = db.prepare(
-    "SELECT SUM(amount) as t FROM invoices WHERE status IN ('paid','lunas') AND period_year = ?"
+    "SELECT SUM(amount) as t FROM invoices WHERE LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') AND period_year = ?"
   ).get(filterYear);
   const totalRevenue = Number(revenueYearAllRow?.t || 0) + voucherOmzetYear + donationYear + customCashInYear;
 
@@ -4869,12 +6420,12 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
   const pendingFutureCount = _split.futureCount;
   const pendingAllAmount = _split.allAmount;
   const pendingAllCount = _split.allCount;
-  const pendingPeriodRow = db.prepare("SELECT SUM(amount) as t, COUNT(*) as c FROM invoices WHERE status='unpaid' AND period_month = ? AND period_year = ?").get(filterMonth, filterYear);
+  const pendingPeriodRow = db.prepare("SELECT SUM(amount) as t, COUNT(*) as c FROM invoices WHERE LOWER(TRIM(COALESCE(status,'')))='unpaid' AND period_month = ? AND period_year = ?").get(filterMonth, filterYear);
   const pendingPeriodAmount = Number(pendingPeriodRow?.t || 0);
   const pendingPeriodCount = Number(pendingPeriodRow?.c || 0);
 
   const expensesByCategory = db.prepare("SELECT COALESCE(NULLIF(TRIM(category),''),'Tanpa Kategori') as category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY 1").all(yStr);
-  const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
+  const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,'')))='pulsa' AND LOWER(TRIM(COALESCE(digi_status,'')))='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
   if (digiflazzCostYear > 0) {
     expensesByCategory.push({ category: 'Modal Produk Digital (riwayat)', total: digiflazzCostYear });
   }
@@ -4903,8 +6454,16 @@ router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'),
     voucherOmzetYear,
     voucherOmzetPartialLabel: [...new Set(voucherOmzetPartialLabels)].join('; ') || null,
     donationYear,
-    cashComponentsYear: { direct: revenueYearDirect, agent_topup: agentDepositYear, voucher: voucherYear, donation: donationYear, manual: customCashInYear },
-    cashComponentsMonth: selectedMonthObj.cash_components || { direct: 0, agent_topup: 0, voucher: 0, donation: 0, manual: 0 },
+    // Audit38 #4: tahun = jumlah komponen bulanan (semua
+    // komponen), bulan = komponen bulan terpilih; keduanya
+    // menjumlah ke cashInYear/cashInThisMonth persis.
+    cashComponentsYear: monthlyData.reduce((acc, m) => {
+      for (const c of cashInReport.CASH_COMPONENTS)
+        acc[c.key] = (acc[c.key] || 0) + Number(m.cash_components?.[c.key] || 0);
+      return acc;
+    }, {}),
+    cashComponentsMonth: selectedMonthObj.cash_components ||
+      cashInReport.cashComponentsObject({}),
     weeklyReport: anomalyHealthSvc.getWeeklyReport(getCurrentDateInTimezone()),
     cashInYear,
     cashInThisMonth,
@@ -4936,59 +6495,30 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
     const invPeriod = db.prepare(`
       SELECT 
         COUNT(*) as total_invoices,
-        SUM(CASE WHEN status IN ('paid','lunas') THEN 1 ELSE 0 END) as paid_count,
-        SUM(CASE WHEN status='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
-        SUM(CASE WHEN status IN ('paid','lunas') THEN amount ELSE 0 END) as invoice_revenue,
-        SUM(CASE WHEN status='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
-        SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
-        SUM(CASE WHEN LOWER(COALESCE(status,'')) NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') THEN 1 ELSE 0 END) as paid_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,'')))='unpaid' THEN 1 ELSE 0 END) as unpaid_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') THEN amount ELSE 0 END) as invoice_revenue,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,'')))='unpaid' THEN amount ELSE 0 END) as unpaid_amount,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) as other_count,
+        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END) as other_amount,
         SUM(amount) as total_amount
       FROM invoices 
       WHERE period_year = ? AND period_month = ?
     `).get(filterYear, m);
 
-    const dirPaid = db.prepare(`
-      SELECT SUM(amount) as t 
-      FROM invoices 
-      WHERE LOWER(COALESCE(status,'')) IN ('paid','lunas') 
-        AND strftime('%Y', paid_at) = ? 
-        AND strftime('%m', paid_at) = ? 
-        AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')
-    `).get(yStr, loopMStr)?.t || 0;
-
-    const agTopup = db.prepare(`
-      SELECT SUM(amount_buy) as t 
-      FROM agent_transactions 
-      WHERE type='topup' 
-        AND strftime('%Y', created_at) = ? 
-        AND strftime('%m', created_at) = ?
-    `).get(yStr, loopMStr)?.t || 0;
-
-    const vPaid = db.prepare(`
-      SELECT SUM(price) as t 
-      FROM public_voucher_orders 
-      WHERE status IN ('paid','fulfilled') 
-        AND strftime('%Y', COALESCE(paid_at, fulfilled_at, created_at)) = ? 
-        AND strftime('%m', COALESCE(paid_at, created_at)) = ?
-    `).get(yStr, loopMStr)?.t || 0;
-
+    // Kas Masuk Riil: definisi bersama yang sama dengan web/
+    // CSV/mingguan (utils/cashInReport, audit31).
+    const _range = cashInReport.monthRange(filterYear, m);
+    const _cash = cashInReport.cashInComponents(db, _range.start, _range.end);
+    const dirPaid = _cash.direct;
+    const agTopup = _cash.agent_topup;
+    const custTopup = _cash.customer_topup;
+    const vPaid = _cash.voucher;
     const voucherOmzet = voucherOmzetForReportMonth(filterYear, m, currentVoucherOmzet);
-    const donPaid = db.prepare(`
-      SELECT SUM(COALESCE(qris_amount_unique, amount)) as t 
-      FROM public_donation_orders 
-      WHERE status='paid' 
-        AND strftime('%Y', COALESCE(paid_at, created_at)) = ? 
-        AND strftime('%m', COALESCE(paid_at, created_at)) = ?
-    `).get(yStr, loopMStr)?.t || 0;
-
-    const cIn = db.prepare(`
-      SELECT SUM(amount) as t 
-      FROM cash_in 
-      WHERE strftime('%Y', date) = ? 
-        AND strftime('%m', date) = ?
-    `).get(yStr, loopMStr)?.t || 0;
-
-    const mIncome = dirPaid + agTopup + vPaid + donPaid + cIn;
+    const donPaid = _cash.donation;
+    const cIn = _cash.manual;
+    const qrisUnique = _cash.qris_unique;
+    const mIncome = _cash.total;
 
     const expReg = db.prepare(`
       SELECT SUM(amount) as t 
@@ -5000,8 +6530,8 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
     const digiCost = db.prepare(`
       SELECT SUM(digi_price) as t 
       FROM agent_transactions 
-      WHERE type='pulsa' 
-        AND digi_status='sukses' 
+      WHERE LOWER(TRIM(COALESCE(type,'')))='pulsa'
+        AND LOWER(TRIM(COALESCE(digi_status,'')))='sukses' 
         AND strftime('%Y', created_at) = ? 
         AND strftime('%m', created_at) = ?
     `).get(yStr, loopMStr)?.t || 0;
@@ -5025,7 +6555,7 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
       other_amount: Number(invPeriod?.other_amount || 0),
       total_amount: Number(invPeriod?.total_amount || 0),
       income: mIncome,
-      cash_components: { direct: dirPaid, agent_topup: agTopup, voucher: vPaid, donation: donPaid, manual: cIn },
+      cash_components: cashInReport.cashComponentsObject(_cash),
       voucher_omzet: voucherOmzet,
       expense: mExpense,
       net_profit: mNetProfit
@@ -5033,12 +6563,12 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
   }
 
   const netProfitYear = cashInYear - expensesYear;
+  // Audit38 #4: cetak menjumlah semua komponen pusat.
   const cashComponentsYear = monthlyData.reduce((acc, m) => {
-    const c = m.cash_components || {};
-    acc.direct += Number(c.direct || 0); acc.agent_topup += Number(c.agent_topup || 0);
-    acc.voucher += Number(c.voucher || 0); acc.donation += Number(c.donation || 0);
-    acc.manual += Number(c.manual || 0); return acc;
-  }, { direct: 0, agent_topup: 0, voucher: 0, donation: 0, manual: 0 });
+    for (const c of cashInReport.CASH_COMPONENTS)
+      acc[c.key] = (acc[c.key] || 0) + Number(m.cash_components?.[c.key] || 0);
+    return acc;
+  }, {});
 
   // Piutang tertagih = periode berjalan & sebelumnya, sama persis dengan
   // kartu di layar laporan; periode depan dicetak terpisah.
@@ -5051,7 +6581,7 @@ router.get('/reports/print', requireAdminSession, requireSidebarMenuAccess('repo
   const pendingAllCount = _splitPrint.allCount;
 
   const expensesByCategory = db.prepare("SELECT COALESCE(NULLIF(TRIM(category),''),'Tanpa Kategori') as category, SUM(amount) as total FROM expenses WHERE strftime('%Y', date) = ? GROUP BY 1").all(yStr);
-  const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
+  const digiflazzCostYear = Number(db.prepare("SELECT SUM(digi_price) as t FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,'')))='pulsa' AND LOWER(TRIM(COALESCE(digi_status,'')))='sukses' AND strftime('%Y', created_at) = ?").get(yStr)?.t || 0);
   if (digiflazzCostYear > 0) {
     expensesByCategory.push({ category: 'Modal Produk Digital (riwayat)', total: digiflazzCostYear });
   }
@@ -5092,34 +6622,49 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   // Ambil data detail pengeluaran & pemasukan
   const expenses = db.prepare("SELECT date, category, amount, description FROM expenses WHERE substr(date, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
   const cashIn = db.prepare("SELECT date, category, amount, description FROM cash_in WHERE substr(date, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
-  const voucherOrders = db.prepare("SELECT COALESCE(paid_at, fulfilled_at, created_at) as date, profile_name AS plan_name, price, buyer_phone FROM public_voucher_orders WHERE status IN ('paid','fulfilled') AND substr(COALESCE(paid_at, fulfilled_at, created_at), 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
-  const sellerVoucherSales = db.prepare("SELECT created_at as date, profile_name AS plan_name, amount_sell AS price, agent_id FROM agent_transactions WHERE type='voucher_sale' AND substr(created_at, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
+  // Audit40 #1: detail CSV sama definisi omzet tercatat —
+  // order refunded tetap baris penjualan periode asalnya,
+  // refund baris negatif harga dasar periode reversal (kode
+  // unik QRIS bukan omzet), reversal seller negatif. Total
+  // detail = omzet tercatat bersih, bukan bruto.
+  const voucherOrders = db.prepare("SELECT COALESCE(paid_at, fulfilled_at, created_at) as date, profile_name AS plan_name, price, buyer_phone FROM public_voucher_orders WHERE LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas','success','fulfilling','fulfilled','refunded') /* Audit46 #5 */ AND substr(COALESCE(paid_at, fulfilled_at, created_at), 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
+  let voucherRefunds40 = [];
+  try {
+    voucherRefunds40 = db.prepare(`SELECT r.created_at AS date,
+        o.profile_name AS plan_name,
+        MIN(r.amount, COALESCE(o.price, r.amount)) AS price,
+        o.buyer_phone AS buyer_phone
+      FROM (SELECT entity_id, MAX(amount) AS amount, MIN(created_at) AS created_at
+        FROM money_reversals
+        WHERE LOWER(TRIM(COALESCE(kind,'')))='gateway_refund' AND LOWER(TRIM(COALESCE(entity_type,'')))='voucher_order'
+          AND LOWER(TRIM(COALESCE(status,'')))='done'
+        GROUP BY entity_id) r
+      LEFT JOIN public_voucher_orders o ON o.id = CAST(r.entity_id AS INTEGER)
+      WHERE substr(r.created_at, 1, ?) = ? ORDER BY r.created_at ASC`)
+      .all(periodLen, yStr);
+  } catch (_) { voucherRefunds40 = []; }
+  const sellerVoucherSales = db.prepare("SELECT created_at as date, profile_name AS plan_name, CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -amount_sell ELSE amount_sell END AS price, agent_id FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,''))) IN ('voucher_sale','voucher_sale_reversal') AND substr(created_at, 1, ?) = ? ORDER BY date ASC").all(periodLen, yStr);
   const currentVoucherOmzet = await currentVoucherOmzetForReport();
   const voucherMonths = filterMonth ? [filterMonth] : [1,2,3,4,5,6,7,8,9,10,11,12];
   const voucherOmzetRows = voucherMonths.map(m => ({ month: m, ...voucherOmzetForReportMonth(filterYear, m, currentVoucherOmzet) }));
   const voucherOmzetTotal = voucherOmzetRows.reduce((a, r) => a + Number(r.amount || 0), 0);
   const voucherOmzetPartial = [...new Set(voucherOmzetRows.map(r => r.partialLabel).filter(Boolean))].join('; ');
 
-  // Sel CSV aman: kutip di-escape, awalan = + - @ dinetralkan (formula injection).
-  const csvCell = (v) => {
-    let t = String(v ?? '');
-    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-    return '"' + t.replace(/"/g, '""') + '"';
-  };
-  let csvContent = `Laporan Keuangan ${company()} - Periode ${yStr}\n`;
+  let csvContent = csvCell(`Laporan Keuangan ${company()} - Periode ${yStr}`) + '\n';
   csvContent += 'Catatan: Omzet voucher = Seller tercatat + publik tercatat + aktivasi Mikhmon belum tercatat (bulan berjalan). Kas riil tidak menambah penjualan Seller/aktivasi fisik lagi agar tidak dobel dengan topup/setoran.\n\n';
-  // Ringkasan 5 komponen Kas Masuk Riil (definisi sama dengan Laporan):
-  const _sumYear = (sql) => Number(db.prepare(sql).get(periodLen, yStr)?.t || 0);
-  const _comp = {
-    direct: _sumYear("SELECT SUM(amount) as t FROM invoices WHERE LOWER(COALESCE(status,'')) IN ('paid','lunas') AND substr(paid_at, 1, ?) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')"),
-    agent_topup: _sumYear("SELECT SUM(amount_buy) as t FROM agent_transactions WHERE type='topup' AND substr(created_at, 1, ?) = ?"),
-    voucher: _sumYear("SELECT SUM(price) as t FROM public_voucher_orders WHERE status IN ('paid','fulfilled') AND substr(COALESCE(paid_at, fulfilled_at, created_at), 1, ?) = ?"),
-    donation: _sumYear("SELECT SUM(COALESCE(qris_amount_unique, amount)) as t FROM public_donation_orders WHERE status='paid' AND substr(COALESCE(paid_at, created_at), 1, ?) = ?"),
-    manual: _sumYear("SELECT SUM(amount) as t FROM cash_in WHERE substr(date, 1, ?) = ?"),
-  };
+  // Ringkasan Kas Masuk Riil: definisi bersama yang sama
+  // dengan web/print/mingguan (utils/cashInReport, audit31),
+  // termasuk topup saldo pelanggan + kode unik QRIS statis
+  // terbukti.
+  const _cashRange = filterMonth
+    ? cashInReport.monthRange(filterYear, filterMonth)
+    : cashInReport.yearRange(filterYear);
+  const _comp = cashInReport.cashInComponents(db, _cashRange.start, _cashRange.end);
   csvContent += '=== RINGKASAN KAS MASUK RIIL ===\nKomponen,Nominal\n';
-  csvContent += `Tagihan langsung,${_comp.direct}\nTopup saldo Seller Voucher,${_comp.agent_topup}\nVoucher publik (kas),${_comp.voucher}\nDonasi online,${_comp.donation}\nKas manual lain-lain,${_comp.manual}\n`;
-  csvContent += `TOTAL KAS MASUK RIIL,${_comp.direct + _comp.agent_topup + _comp.voucher + _comp.donation + _comp.manual}\n\n`;
+  // Audit38 #4: CSV memuat semua komponen; jumlahnya = total.
+  for (const row38 of cashInReport.cashComponentRows(_comp))
+    csvContent += `${csvCell(row38.label)},${row38.amount}\n`;
+  csvContent += `TOTAL KAS MASUK RIIL,${_comp.total}\n\n`;
   csvContent += '=== REKONSILIASI OMZET VOUCHER (bukan tambahan kas) ===\nBulan,Omzet voucher,Seller tercatat,Publik tercatat,Aktivasi Mikhmon belum tercatat,Catatan\n';
   voucherOmzetRows.forEach(r => {
     csvContent += `${filterYear}-${String(r.month).padStart(2, '0')},${r.amount},${r.sellerRecorded?.amount || 0},${r.publicRecorded?.amount || 0},${r.activationUnrecorded?.amount === null || r.activationUnrecorded?.amount === undefined ? 'belum terbaca' : r.activationUnrecorded.amount},${csvCell(r.partialLabel || r.source || '')}\n`;
@@ -5142,7 +6687,7 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
   });
   csvContent += `,TOTAL KAS MASUK MANUAL,${csvCashTotal},\n`;
 
-  if (voucherOrders.length > 0 || sellerVoucherSales.length > 0) {
+  if (voucherOrders.length > 0 || sellerVoucherSales.length > 0 || voucherRefunds40.length > 0) {
     csvContent += "\n=== DATA PENJUALAN VOUCHER TERCATAT ===\nTanggal,Sumber,Paket,Nominal,Keterangan\n";
     let csvVchTotal = 0;
     voucherOrders.forEach(v => {
@@ -5152,6 +6697,10 @@ router.get('/reports/export-csv', requireAdminSession, requireSidebarMenuAccess(
     sellerVoucherSales.forEach(v => {
       csvVchTotal += Number(v.price) || 0;
       csvContent += `${csvCell(v.date)},Seller Voucher,${csvCell(v.plan_name || '-')},${Number(v.price) || 0},${csvCell('Seller #' + (v.agent_id || '-'))}\n`;
+    });
+    voucherRefunds40.forEach(v => {
+      csvVchTotal -= Number(v.price) || 0;
+      csvContent += `${csvCell(v.date)},Publik (refund),${csvCell(v.plan_name || '-')},${-(Number(v.price) || 0)},${csvCell(v.buyer_phone || '')}\n`;
     });
     csvContent += `,TOTAL VOUCHER TERCATAT,,${csvVchTotal},Aktivasi Mikhmon belum tercatat ada di rekonsiliasi omzet di atas\n`;
   }
@@ -5232,6 +6781,29 @@ router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenu
   // pilihan Aktif/Nonaktif di form sama dengan yang dijalankan server.
   settings.auto_backup_enabled = backupSvc.parseBooleanSetting(rawSettings.auto_backup_enabled, true);
   settings.telegram_enabled = backupSvc.parseBooleanSetting(rawSettings.telegram_enabled, false);
+  // Audit46 #2: form settings boolean legacy satu definisi
+  // server: WA/Telegram grup/welcome/briefing, gateway,
+  // QRIS statis/donasi. 'ya'/'aktif'/'1' tampil Aktif,
+  // 'tidak'/'false'/'0' tampil Nonaktif (bukan truthy/===true).
+  for (const [key46, def46] of [
+    ['whatsapp_enabled', false], ['telegram_group_ai_enabled', true],
+    ['telegram_welcome_enabled', true], ['morning_briefing_enabled', true],
+    ['tripay_enabled', false], ['midtrans_enabled', false],
+    ['xendit_enabled', false], ['duitku_enabled', false],
+    ['qris_static_enabled', true], ['login_otp_enabled', false],
+    ['portal_banner_enabled', false], ['security_auto_block_enabled', true],
+    ['use_builtin_acs', false], ['attendance_geofencing', true],
+    ['hourly_report_enabled', true], ['tech_daily_admin_report_enabled', true],
+  ]) settings[key46] = backupSvc.parseBooleanSetting(rawSettings[key46], def46);
+  settings.donation_qris_enabled =
+    String(rawSettings.donation_qris_enabled ?? '').trim().toLowerCase() === 'disabled' ||
+    !backupSvc.parseBooleanSetting(rawSettings.donation_qris_enabled, true)
+      ? 'disabled' : true;
+  settings.whatsapp_ai_enabled =
+    String(rawSettings.whatsapp_ai_enabled ?? '').trim().toLowerCase() === 'admin_only' ||
+    rawSettings.whatsapp_ai_enabled === undefined || rawSettings.whatsapp_ai_enabled === null
+      ? 'admin_only'
+      : backupSvc.parseBooleanSetting(rawSettings.whatsapp_ai_enabled, false);
   settings.auto_backup_schedule = String(rawSettings.auto_backup_schedule || backupSvc.DEFAULT_AUTO_BACKUP_SCHEDULE);
   settings.whatsapp_broadcast_delay = getBroadcastDelaySeconds();
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
@@ -5249,6 +6821,7 @@ router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenu
       genieacs_password: String(rawSettings.genieacs_password || ''),
       mikrotik_password: String(rawSettings.mikrotik_password || '')
     },
+    secretSaved: secretSavedFlags(rawSettings),
     qrisStaticPayloadSaved: Boolean(String(rawSettings.qris_static_payload || '').trim()),
     donationQrisPayloadSaved: Boolean(String(rawSettings.donation_qris_payload || '').trim())
   });
@@ -5303,7 +6876,8 @@ router.get('/api/settings/macro-webhook-url', requireAdminSession, restrictToAdm
 });
 
 router.get('/ewallet-logs', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('ewallet_logs'), (req, res) => {
-  const settings = settingsForRender(getSettings());
+  const rawSettings = getSettings();
+  const settings = settingsForRender(rawSettings);
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
@@ -5311,82 +6885,114 @@ router.get('/ewallet-logs', requireAdminSession, restrictToAdmin, requireSidebar
   res.render('admin/settings', {
     title: 'Log Notifikasi E-Wallet', company: company(), activePage: 'ewallet_logs',
     settings, msg: flashMsg(req),
+    secretSaved: secretSavedFlags(rawSettings),
     paymentWebhookUrl,
     viewMode: 'ewallet_logs'
   });
 });
 
 router.post('/settings/qris-upload', requireAdminSession, restrictToAdmin, qrisUpload.single('qris_file'), async (req, res) => {
+  let writtenPath = '';
   try {
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'upload QRIS');
+    // Audit34 S23: upload QRIS wajib konfirmasi tujuan pembayaran
+    // sebelum file/settings berubah apa pun.
+    if (!['1', 'true', 'on', 'yes'].includes(String(req.body?.confirm_money_settings || '').trim().toLowerCase()))
+      throw new Error('Upload QRIS wajib konfirmasi tujuan pembayaran: centang konfirmasi pengaturan pembayaran lalu upload lagi. QRIS lama tidak diubah.');
     const f = req.file;
     if (!f || !f.buffer || !f.originalname) throw new Error('File QRIS tidak ditemukan');
-
-    const ext = String(path.extname(f.originalname || '') || '').toLowerCase();
-    const allowedExt = new Set(['.png', '.jpg', '.jpeg', '.webp']);
-    const allowedMime = new Set(['image/png', 'image/jpeg', 'image/webp']);
-    if (!allowedExt.has(ext) || !allowedMime.has(String(f.mimetype || '').toLowerCase())) {
-      throw new Error('Format file tidak didukung. Gunakan PNG/JPG/WebP');
+    // Isi gambar diverifikasi magic bytes + decode, bukan ekstensi/mime klaim.
+    const detected = detectUploadedImage(f.buffer);
+    if (!detected) throw new Error('Isi file bukan gambar PNG/JPG/WebP yang valid. File tidak disimpan.');
+    try { await Jimp.read(f.buffer); } catch (_) {
+      throw new Error('Gambar QRIS tidak terbaca utuh. File tidak disimpan.');
     }
-
+    // Payload divalidasi SEBELUM file ditulis ke publik.
+    const payloadFromClient = String(req.body?.qris_payload || '').trim();
+    let payload = '';
+    if (payloadFromClient) {
+      payload = validQrisPayload(payloadFromClient);
+      if (!payload) throw new Error('Payload QRIS dari form tidak sah (TLV/CRC). File tidak disimpan, QRIS lama tetap.');
+      const decodedCheck = await extractQrTextFromImageBuffer(f.buffer).catch(() => '');
+      const decodedPayload = decodedCheck ? validQrisPayload(decodedCheck) : '';
+      if (!decodedPayload || decodedPayload !== payload)
+        throw new Error('Payload form tidak sama dengan QR pada gambar; upload ditolak, QRIS lama tetap.');
+    } else {
+      const decoded = await extractQrTextFromImageBuffer(f.buffer).catch(() => '');
+      if (decoded) {
+        payload = validQrisPayload(decoded);
+        if (!payload) throw new Error('QR pada gambar terbaca tetapi bukan payload QRIS sah (TLV/CRC). File tidak disimpan, QRIS lama tetap.');
+      }
+    }
+    if (payload && /Boku Labs|ID1026517082354|tipzy/i.test(payload)) {
+      throw new Error('Payload QRIS ini terdeteksi sebagai QRIS penyerang / tidak diizinkan. File tidak disimpan.');
+    }
     const dir = path.join(__dirname, '../public/uploads/qris');
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-    const name = `qris-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
-    const fullPath = path.join(dir, name);
-    fs.writeFileSync(fullPath, f.buffer);
-
+    const name = `qris-${Date.now()}-${crypto.randomBytes(16).toString('hex')}${detected.ext}`;
+    writtenPath = path.join(dir, name);
+    fs.writeFileSync(writtenPath, f.buffer);
     const url = `/uploads/qris/${name}`;
-    let payload = '';
-    const payloadFromClient = String(req.body?.qris_payload || '').trim();
-    try {
-      if (payloadFromClient) {
-        payload = payloadFromClient.replace(/[\r\n\t]+/g, '').trim();
-      } else {
-        payload = await extractQrTextFromImageBuffer(f.buffer);
-      }
-      if (!payload.startsWith('000201')) payload = '';
-      if (payload.includes('Boku Labs') || payload.includes('ID1026517082354') || payload.toLowerCase().includes('tipzy')) {
-        throw new Error('Payload QRIS ini terdeteksi sebagai QRIS penyerang / tidak diizinkan.');
-      }
-    } catch (e) {
-      if (e.message && e.message.includes('terdeteksi sebagai QRIS penyerang')) throw e;
-      payload = '';
-    }
-
-    const ok = saveSettings({ qris_static_qr_url: url, qris_static_enabled: true, ...(payload ? { qris_static_payload: payload } : {}) });
+    // Audit32: payload tidak terbaca = upload DITOLAK, gambar baru
+    // tidak diaktifkan dengan payload lama (merchant bisa beda).
+    if (!payload) throw new Error('Payload QRIS pada gambar tidak terbaca; upload ditolak dan QRIS lama tetap aktif. Gunakan gambar QRIS yang jelas.');
+    const ok = saveSettings({ qris_static_qr_url: url, qris_static_enabled: true, qris_static_payload: payload });
     if (!ok) throw new Error('Gagal menyimpan pengaturan QRIS');
-
-    if (payload) {
-      req.session._msg = { type: 'success', text: 'QRIS berhasil di-upload. Payload QRIS berhasil terbaca otomatis.' };
-    } else {
-      req.session._msg = { type: 'success', text: 'QRIS berhasil di-upload, tetapi payload QRIS tidak terbaca otomatis. Silakan isi QRIS Static Payload (String) secara manual.' };
-    }
+    try { require('../services/auditTrailService').logAuditTrail({
+      action: 'QRIS_UPLOAD', entity_type: 'settings', entity_id: 'qris_static',
+      actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
+      details: { url } }); } catch (_) {}
+    req.session._msg = { type: 'success', text: 'QRIS berhasil di-upload. Payload QRIS terbukti sah dan tersimpan.' };
   } catch (e) {
+    if (writtenPath) { try { fs.unlinkSync(writtenPath); } catch (_) {} }
     req.session._msg = { type: 'error', text: 'Gagal upload QRIS: ' + (e?.message || e) };
   }
   res.redirect('/admin/settings');
 });
 
 router.post('/settings/logo-upload', requireAdminSession, restrictToAdmin, qrisUpload.single('logo_file'), async (req, res) => {
+  const written = [];
+  const backups = new Map(); // path -> Buffer lama | null (belum ada)
   try {
     const f = req.file;
     if (!f || !f.buffer || !f.originalname) throw new Error('File logo tidak ditemukan');
-
-    const ext = String(path.extname(f.originalname || '') || '').toLowerCase();
-    const allowedExt = new Set(['.png', '.jpg', '.jpeg', '.webp']);
-    const allowedMime = new Set(['image/png', 'image/jpeg', 'image/webp']);
-    if (!allowedExt.has(ext) || !allowedMime.has(String(f.mimetype || '').toLowerCase())) {
-      throw new Error('Format file tidak didukung. Gunakan PNG/JPG/WebP');
+    const detected = detectUploadedImage(f.buffer);
+    if (!detected) throw new Error('Isi file bukan gambar PNG/JPG/WebP yang valid. Logo lama tetap.');
+    let img;
+    try { img = await Jimp.read(f.buffer); } catch (_) {
+      throw new Error('Gambar logo tidak terbaca utuh. Logo lama tetap.');
     }
-
     const dir = path.join(__dirname, '../public/img');
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-    const fullPath = path.join(dir, 'logo.png');
-    fs.writeFileSync(fullPath, f.buffer);
-
-    req.session._msg = { type: 'success', text: 'Logo aplikasi berhasil diperbarui!' };
+    // Simpan sesuai format terdeteksi + salinan PNG untuk cetakan
+    // lama yang menunjuk logo.png.
+    const mainPath = path.join(dir, 'logo' + detected.ext);
+    const pngPath = path.join(dir, 'logo.png');
+    // Salinan PNG dibuat dulu; logo lama dicadangkan di memori
+    // sebelum satu pun file ditimpa.
+    const pngBuf = detected.ext !== '.png'
+      ? await img.getBuffer('image/png') : null;
+    for (const pth of [mainPath, pngPath]) {
+      if (!backups.has(pth)) {
+        backups.set(pth, fs.existsSync(pth) ? fs.readFileSync(pth) : null);
+      }
+    }
+    fs.writeFileSync(mainPath, f.buffer); written.push(mainPath);
+    if (pngBuf) { fs.writeFileSync(pngPath, pngBuf); written.push(pngPath); }
+    const ok = saveSettings({ company_logo: '/img/logo' + detected.ext });
+    if (!ok) throw new Error('Gagal menyimpan pengaturan logo');
+    req.session._msg = { type: 'success', text: 'Logo aplikasi berhasil diperbarui (' + detected.mime + ')!' };
   } catch (e) {
+    // Gagal sesudah tulis: pulihkan logo lama persis, atau hapus
+    // file baru bila sebelumnya memang belum ada.
+    for (const pth of written) {
+      try {
+        const old = backups.get(pth);
+        if (old) fs.writeFileSync(pth, old);
+        else fs.unlinkSync(pth);
+      } catch (_) {}
+    }
     req.session._msg = { type: 'error', text: 'Gagal upload logo: ' + (e?.message || e) };
   }
   res.redirect('/admin/settings');
@@ -5532,31 +7138,94 @@ router.post('/api/telegram/sync', requireAdminSession, async (req, res) => {
   }
 });
 
+const SETTINGS_FORM_ALLOWLIST = new Set([
+  'admin_api_key', 'admin_password', 'admin_username', 'ai_provider', 'attendance_geofencing', 'attendance_radius', 'auto_backup_enabled', 'auto_backup_schedule', 'bank_account_holder', 'bank_account_number', 'bank_name', 'company_address', 'company_email', 'company_header', 'company_manager', 'company_phone', 'custom_ai_api_key', 'custom_ai_base_url', 'custom_ai_model', 'deepseek_api_key', 'deepseek_model', 'default_gateway', 'default_router_id', 'donation_qris_enabled', 'donation_qris_payload', 'donation_qris_qr_url', 'duitku_api_key', 'duitku_enabled', 'duitku_merchant_code', 'duitku_mode', 'footer_info', 'fonnte_webhook_secret', 'gemini_api_key', 'genieacs_password', 'genieacs_url', 'genieacs_username', 'groq_api_key', 'groq_model', 'hotspot_dns', 'login_otp_enabled', 'midtrans_enabled', 'midtrans_mode', 'meta_app_secret', 'midtrans_server_key', 'mikrotik_host', 'mikrotik_password', 'mikrotik_port', 'mikrotik_user', 'morning_briefing_enabled', 'hourly_report_enabled', 'webhook_secret', 'digiflazz_webhook_secret', 'meta_verify_token', 'meta_access_token', 'fonnte_token', 'multi_router_mode', 'noc_capacity_rx_mbps', 'noc_capacity_tx_mbps', 'noc_tv_ips', 'office_lat', 'office_lng', 'openai_api_key', 'openai_model', 'openrouter_api_key', 'openrouter_model', 'operational_hours', 'portal_banner_enabled', 'portal_banner_text', 'portal_banner_type', 'portal_hero_badge', 'portal_hero_subtitle', 'portal_hero_title', 'portal_network_status', 'portal_network_status_text', 'portal_stat_1_label', 'portal_stat_1_val', 'portal_stat_2_label', 'portal_stat_2_val', 'portal_stat_3_label', 'portal_stat_3_val', 'portal_stat_4_label', 'portal_stat_4_val', 'public_base_url', 'qris_static_enabled', 'qris_static_payload', 'qris_static_qr_url', 'security_admin_threshold', 'security_auto_block_enabled', 'security_hotspot_threshold', 'server_port', 'social_facebook', 'social_instagram', 'social_maps_url', 'social_tiktok', 'tech_daily_admin_report_enabled', 'tech_daily_admin_report_time', 'telegram_admin_id', 'telegram_bot_token', 'telegram_enabled', 'telegram_group_ai_enabled', 'telegram_notify_bruteforce_enabled', 'telegram_notify_outage_enabled', 'telegram_welcome_enabled', 'telegram_welcome_msg', 'timezone', 'tripay_api_key', 'tripay_enabled', 'tripay_merchant_code', 'tripay_mode', 'tripay_private_key', 'use_builtin_acs', 'whatsapp_admin_numbers', 'whatsapp_ai_enabled', 'whatsapp_broadcast_delay', 'whatsapp_enabled', 'xendit_api_key', 'xendit_callback_token', 'xendit_enabled'
+]);
 router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    const newSettings = stripEmptySecrets({ ...req.body }, SECRET_SETTING_KEYS);
-    if (newSettings.whatsapp_enabled === 'true') newSettings.whatsapp_enabled = true;
-    else if (newSettings.whatsapp_enabled === 'false') newSettings.whatsapp_enabled = false;
+    // Audit36 #8: POST settings ditahan selama maintenance
+    // restore, secret/token/nomor admin tidak berubah di tengah.
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'perubahan pengaturan');
+    // Allowlist: field tak dikenal dibuang, field absen tidak
+    // disentuh (nilai lama dipertahankan oleh saveSettings).
+    const rawBody = { ...(req.body || {}) };
+    const droppedSettingKeys = Object.keys(rawBody)
+      .filter(k => k !== 'confirm_money_settings' &&
+        !SETTINGS_FORM_ALLOWLIST.has(k));
+    for (const k of droppedSettingKeys) delete rawBody[k];
+    const newSettings = stripEmptySecrets(rawBody, SECRET_SETTING_KEYS);
+    // Password admin baru selalu disimpan ter-hash; kosong/__HAPUS__
+    // tidak boleh mengunci Imam keluar.
+    if (newSettings.admin_password !== undefined) {
+      const pw = String(newSettings.admin_password || '');
+      if (!pw) delete newSettings.admin_password;
+      else if (!moneyPolicy.isHashedPassword(pw)) {
+        newSettings.admin_password = moneyPolicy.hashPasswordScrypt(pw);
+      }
+    }
+    if (newSettings.admin_username !== undefined &&
+        !String(newSettings.admin_username || '').trim()) {
+      delete newSettings.admin_username;
+    }
+    // Payload QRIS hanya jalur sah + validasi EMV/CRC; tidak sah =
+    // ditolak, pengaturan lama tidak diubah sama sekali.
+    for (const payloadKey of ['qris_static_payload', 'donation_qris_payload']) {
+      if (newSettings[payloadKey]) {
+        const valid = validQrisPayload(newSettings[payloadKey]);
+        if (!valid) throw new Error(payloadKey + ' tidak terbaca sebagai payload QRIS sah (TLV/CRC). Pengaturan lama tidak diubah.');
+        newSettings[payloadKey] = valid;
+      }
+    }
+    if (newSettings.server_port !== undefined && String(newSettings.server_port).trim() !== '') {
+      const port = Number(newSettings.server_port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error('server_port harus angka 1-65535. Pengaturan lama tidak diubah.');
+      }
+    }
+    if (newSettings.genieacs_url !== undefined &&
+        String(newSettings.genieacs_url || '').trim() !== '') {
+      const acsUrl = String(newSettings.genieacs_url).trim();
+      // "local" bukan ACS eksternal dan tidak menghidupkan bawaan;
+      // bawaan diatur toggle use_builtin_acs (audit putaran 21).
+      if (!/^https?:\/\//i.test(acsUrl)) {
+        throw new Error('genieacs_url harus URL http:// atau https:// ACS eksternal (nilai "local" ditolak; ACS bawaan diatur toggle use_builtin_acs). Pengaturan lama tidak diubah.');
+      }
+      newSettings.genieacs_url = acsUrl;
+    }
+    if (newSettings.whatsapp_enabled !== undefined) {
+      newSettings.whatsapp_enabled = requireSettingBool('whatsapp_enabled', newSettings.whatsapp_enabled);
+    }
 
-    if (newSettings.qris_static_enabled === 'true') newSettings.qris_static_enabled = true;
-    else if (newSettings.qris_static_enabled === 'false') newSettings.qris_static_enabled = false;
-    if (newSettings.donation_qris_enabled === 'true') newSettings.donation_qris_enabled = true;
-    else if (newSettings.donation_qris_enabled === 'disabled') newSettings.donation_qris_enabled = 'disabled';
-    else if (newSettings.donation_qris_enabled === 'false') newSettings.donation_qris_enabled = false;
+    if (newSettings.qris_static_enabled !== undefined) {
+      newSettings.qris_static_enabled = requireSettingBool('qris_static_enabled', newSettings.qris_static_enabled);
+    }
+    if (newSettings.donation_qris_enabled !== undefined) {
+      newSettings.donation_qris_enabled = requireSettingBool(
+        'donation_qris_enabled', newSettings.donation_qris_enabled);
+    }
     
-    if (newSettings.tripay_enabled === 'true') newSettings.tripay_enabled = true;
-    else if (newSettings.tripay_enabled === 'false') newSettings.tripay_enabled = false;
+    if (newSettings.tripay_enabled !== undefined) {
+      newSettings.tripay_enabled = requireSettingBool('tripay_enabled', newSettings.tripay_enabled);
+    }
     
-    if (newSettings.midtrans_enabled === 'true') newSettings.midtrans_enabled = true;
-    else if (newSettings.midtrans_enabled === 'false') newSettings.midtrans_enabled = false;
+    if (newSettings.midtrans_enabled !== undefined) {
+      newSettings.midtrans_enabled = requireSettingBool('midtrans_enabled', newSettings.midtrans_enabled);
+    }
 
-    if (newSettings.xendit_enabled === 'true') newSettings.xendit_enabled = true;
-    else if (newSettings.xendit_enabled === 'false') newSettings.xendit_enabled = false;
+    if (newSettings.xendit_enabled !== undefined) {
+      newSettings.xendit_enabled = requireSettingBool('xendit_enabled', newSettings.xendit_enabled);
+    }
 
-    if (newSettings.duitku_enabled === 'true') newSettings.duitku_enabled = true;
-    else if (newSettings.duitku_enabled === 'false') newSettings.duitku_enabled = false;
+    if (newSettings.duitku_enabled !== undefined) {
+      newSettings.duitku_enabled = requireSettingBool('duitku_enabled', newSettings.duitku_enabled);
+    }
 
-    if (newSettings.default_gateway) newSettings.default_gateway = newSettings.default_gateway.toLowerCase();
+    if (newSettings.default_gateway !== undefined) {
+      newSettings.default_gateway = String(newSettings.default_gateway || '').trim().toLowerCase();
+      if (!['qris_static', 'tripay', 'midtrans', 'xendit', 'duitku'].includes(newSettings.default_gateway))
+        throw new Error('default_gateway tidak dikenal: ' + newSettings.default_gateway + '. Pengaturan lama tidak diubah.');
+    }
 
     if (typeof newSettings.whatsapp_admin_numbers === 'string') {
       newSettings.whatsapp_admin_numbers = newSettings.whatsapp_admin_numbers.split(',').map(n => n.trim()).filter(Boolean);
@@ -5576,39 +7245,72 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
           ? Math.min(100000, Math.round(capacityValue)) : '';
       }
     }
+    if (newSettings.noc_tv_ips !== undefined) {
+      // Allowlist IP TV NOC: IP persis saja (tanpa CIDR/range),
+      // disimpan string koma. Kosong = preset TV Imam + loopback.
+      const rawTvIps = Array.isArray(newSettings.noc_tv_ips)
+        ? newSettings.noc_tv_ips : String(newSettings.noc_tv_ips || '').split(/[\s,;]+/);
+      const tvIps = [];
+      for (const item of rawTvIps) {
+        const ip = String(item || '').trim().toLowerCase().replace(/^::ffff:/, '');
+        const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+        if (m && m.slice(1).every((n) => Number(n) <= 255) && !tvIps.includes(ip)) tvIps.push(ip);
+      }
+      newSettings.noc_tv_ips = tvIps.join(', ');
+    }
     if (newSettings.whatsapp_broadcast_delay !== undefined && newSettings.whatsapp_broadcast_delay !== '')
       newSettings.whatsapp_broadcast_delay = normalizeBroadcastDelaySeconds(newSettings.whatsapp_broadcast_delay);
     
-    newSettings.login_otp_enabled = (newSettings.login_otp_enabled === 'true');
-    newSettings.telegram_enabled = backupSvc.parseBooleanSetting(newSettings.telegram_enabled, false);
-    newSettings.telegram_group_ai_enabled = (newSettings.telegram_group_ai_enabled === 'true');
-    newSettings.telegram_welcome_enabled = (newSettings.telegram_welcome_enabled === 'true');
-    newSettings.telegram_notify_outage_enabled = (newSettings.telegram_notify_outage_enabled === 'true');
-    newSettings.telegram_notify_bruteforce_enabled = (newSettings.telegram_notify_bruteforce_enabled === 'true');
-    newSettings.morning_briefing_enabled = (newSettings.morning_briefing_enabled === 'true');
+    // Boolean absen dipertahankan lama, tidak dipaksa false.
+    // Audit33 integrasi: kunci SECRET (webhook_secret, token Meta/
+    // Fonnte, dll) TIDAK boleh ikut daftar boolean ini — nilainya
+    // string rahasia, mengonversinya jadi true/false merusak secret.
+    for (const boolKey of ['login_otp_enabled', 'telegram_group_ai_enabled',
+      'telegram_welcome_enabled', 'telegram_notify_outage_enabled',
+      'telegram_notify_bruteforce_enabled', 'morning_briefing_enabled',
+      'hourly_report_enabled',
+      'security_auto_block_enabled', 'use_builtin_acs', 'portal_banner_enabled']) {
+      if (newSettings[boolKey] !== undefined) {
+        newSettings[boolKey] = requireSettingBool(boolKey, newSettings[boolKey]);
+      }
+    }
+    if (newSettings.telegram_enabled !== undefined) {
+      newSettings.telegram_enabled = requireSettingBool(
+        'telegram_enabled', newSettings.telegram_enabled);
+    }
     if (newSettings.tech_daily_admin_report_enabled !== undefined) {
-      newSettings.tech_daily_admin_report_enabled =
-        (newSettings.tech_daily_admin_report_enabled === 'true' || newSettings.tech_daily_admin_report_enabled === true);
+      newSettings.tech_daily_admin_report_enabled = requireSettingBool(
+        'tech_daily_admin_report_enabled',
+        newSettings.tech_daily_admin_report_enabled);
+    }
+    if (newSettings.attendance_geofencing !== undefined) {
+      newSettings.attendance_geofencing = requireSettingBool(
+        'attendance_geofencing', newSettings.attendance_geofencing);
     }
     if (newSettings.tech_daily_admin_report_time !== undefined &&
         !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(newSettings.tech_daily_admin_report_time))) {
       newSettings.tech_daily_admin_report_time = '17:10';
     }
-    newSettings.security_auto_block_enabled = (newSettings.security_auto_block_enabled === 'true');
     if (newSettings.security_admin_threshold !== undefined) {
       newSettings.security_admin_threshold = Math.max(parseInt(newSettings.security_admin_threshold, 10) || 5, 2);
     }
     if (newSettings.security_hotspot_threshold !== undefined) {
       newSettings.security_hotspot_threshold = Math.max(parseInt(newSettings.security_hotspot_threshold, 10) || 5, 2);
     }
-    if (newSettings.whatsapp_ai_enabled === 'admin_only') {
-      newSettings.whatsapp_ai_enabled = 'admin_only';
-    } else if (newSettings.whatsapp_ai_enabled === 'true' || newSettings.whatsapp_ai_enabled === true) {
-      newSettings.whatsapp_ai_enabled = true;
-    } else {
-      newSettings.whatsapp_ai_enabled = false;
+    if (newSettings.whatsapp_ai_enabled !== undefined) {
+      newSettings.whatsapp_ai_enabled = requireSettingBool(
+        'whatsapp_ai_enabled', newSettings.whatsapp_ai_enabled);
     }
-    if (newSettings.auto_backup_enabled !== undefined) newSettings.auto_backup_enabled = backupSvc.parseBooleanSetting(newSettings.auto_backup_enabled, true);
+    if (newSettings.timezone !== undefined) {
+      // Audit41: timezone tidak valid ditolak (sama API), bukan
+      // tersimpan lalu menggeser jam isolir/broadcast/backup.
+      const tz41 = String(newSettings.timezone || '').trim();
+      if (!tz41) throw new Error('timezone wajib diisi. Pengaturan lama tidak diubah.');
+      try { new Intl.DateTimeFormat('en-US', { timeZone: tz41 }).format(new Date()); }
+      catch (_) { throw new Error('timezone tidak valid: ' + tz41 + '. Pengaturan lama tidak diubah.'); }
+      newSettings.timezone = tz41;
+    }
+    if (newSettings.auto_backup_enabled !== undefined) newSettings.auto_backup_enabled = requireSettingBool('auto_backup_enabled', newSettings.auto_backup_enabled);
     let backupScheduleWarning = '';
     if (newSettings.auto_backup_schedule !== undefined) {
       const wantedSchedule = String(newSettings.auto_backup_schedule || '').trim();
@@ -5621,8 +7323,6 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
         backupScheduleWarning = ` Jadwal backup "${wantedSchedule || '(kosong)'}" tidak valid, tetap memakai ${newSettings.auto_backup_schedule} (${backupSvc.describeCronSchedule(newSettings.auto_backup_schedule)}).`;
       }
     }
-    newSettings.use_builtin_acs = (newSettings.use_builtin_acs === 'true' || newSettings.use_builtin_acs === true);
-    newSettings.portal_banner_enabled = (newSettings.portal_banner_enabled === 'true' || newSettings.portal_banner_enabled === true);
 
     // AI Provider & API Settings
     if (newSettings.ai_provider) newSettings.ai_provider = String(newSettings.ai_provider).trim().toLowerCase();
@@ -5639,13 +7339,37 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
     if (newSettings.custom_ai_base_url) newSettings.custom_ai_base_url = String(newSettings.custom_ai_base_url).trim();
     if (newSettings.custom_ai_model) newSettings.custom_ai_model = String(newSettings.custom_ai_model).trim();
 
-    // Multi-Router Mode settings
-    if (!newSettings.multi_router_mode) newSettings.multi_router_mode = 'disabled';
-    if (newSettings.default_router_id) newSettings.default_router_id = parseInt(newSettings.default_router_id) || null;
+    // Multi-Router Mode settings (Audit43 #6: asing ditolak,
+    // bukan tersimpan lalu dibaca bukan-active diam-diam)
+    if (newSettings.multi_router_mode !== undefined) {
+      newSettings.multi_router_mode = requireSettingBool(
+        'multi_router_mode', newSettings.multi_router_mode);
+    }
+    if (newSettings.default_router_id !== undefined) {
+      // Audit44 #3: default router hantu/rusak ditolak, tidak
+      // dipotong parseInt lalu di-auto-assign ke pelanggan.
+      const rawDefault44 = newSettings.default_router_id;
+      if (rawDefault44 === null || rawDefault44 === '' || rawDefault44 === 0 || rawDefault44 === '0') {
+        newSettings.default_router_id = null;
+      } else {
+        const parsedDefault44 = customerSvc.strictPositiveId(rawDefault44);
+        if (parsedDefault44 === null ||
+            !db.prepare('SELECT id FROM routers WHERE id=?').get(parsedDefault44)) {
+          throw new Error('Router default tidak ditemukan. Pilih router yang ada; pengaturan lama tidak diubah.');
+        }
+        newSettings.default_router_id = parsedDefault44;
+      }
+    }
 
     // ✅ NEW: Jika switching dari disabled ke active, auto-assign default router ke pelanggan NULL
-    const oldMode = getSetting('multi_router_mode', 'disabled');
-    if (oldMode === 'disabled' && newSettings.multi_router_mode === 'active') {
+    const oldMode = require('../utils/moneyStatus')
+      .normalizeBooleanSetting('multi_router_mode',
+        getSetting('multi_router_mode', 'disabled')).value;
+    // Audit34 S23: auto-assign multi-router TIDAK dijalankan
+    // sebelum konfirmasi; hanya ditandai, dieksekusi sesudah
+    // konfirmasi + saveSettings sukses di bawah.
+    const pendingMultiRouterAssign = oldMode === 'disabled' && newSettings.multi_router_mode === 'active';
+    if (false && pendingMultiRouterAssign) {
       const defaultRouterId = newSettings.default_router_id;
       if (defaultRouterId && defaultRouterId > 0) {
         // Auto-assign default router to customers with NULL router_id
@@ -5655,7 +7379,7 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
         logger.info(`[Settings] Auto-assigned router ${defaultRouterId} to ${result.changes} customers with NULL router_id`);
       } else {
         // Jika tidak ada default router, cari router pertama yang aktif
-        const router = db.prepare('SELECT id FROM routers WHERE is_active = 1 ORDER BY id ASC LIMIT 1').get();
+        const router = db.prepare(`SELECT id FROM routers WHERE ${moneyStatus42.moneyBooleanSql('is_active')} ORDER BY id ASC LIMIT 1`).get();
         if (router) {
           const result = db.prepare(
             "UPDATE customers SET router_id = ? WHERE router_id IS NULL AND (pppoe_username != '' OR hotspot_username != '' OR static_ip != '')"
@@ -5665,16 +7389,73 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
       }
     }
 
+    // Audit32: perubahan gateway/QRIS/bank wajib konfirmasi +
+    // audit (nama kunci saja, nilai rahasia tidak dicatat).
+    // Audit33 S6: secret gateway/webhook ikut wajib konfirmasi.
+    const moneySettingKeys = ['default_gateway', 'qris_static_enabled', 'qris_static_payload',
+      'qris_static_qr_url', 'donation_qris_enabled', 'donation_qris_payload', 'donation_qris_qr_url',
+      'tripay_enabled', 'tripay_merchant_code', 'tripay_mode', 'midtrans_enabled', 'midtrans_mode',
+      'xendit_enabled', 'duitku_enabled', 'duitku_merchant_code', 'duitku_mode',
+      'bank_name', 'bank_account_number', 'bank_account_holder',
+      'multi_router_mode', 'default_router_id',
+      ...require('../services/moneyAudit35Service').SENSITIVE_SETTING_KEYS35];
+    const changedMoneyKeys = [...new Set(moneySettingKeys)].filter(k =>
+      newSettings[k] !== undefined &&
+      require('../services/moneyAudit35Service').changedSensitiveSettings35(
+        { [k]: newSettings[k] }, { [k]: getSetting(k, '') }).length > 0 ||
+      (newSettings[k] !== undefined && !require('../services/moneyAudit35Service')
+        .SENSITIVE_SETTING_KEYS35.includes(k) &&
+        String(newSettings[k]) !== String(getSetting(k, ''))));
+    if (changedMoneyKeys.length &&
+        !['1', 'true', 'on', 'yes'].includes(String(req.body.confirm_money_settings || '').trim().toLowerCase())) {
+      throw new Error('Perubahan pengaturan pembayaran (' + changedMoneyKeys.join(', ') +
+        ') wajib konfirmasi: centang konfirmasi pengaturan pembayaran lalu simpan lagi. Pengaturan lama tidak diubah.');
+    }
     const success = saveSettings(newSettings);
+    if (success && pendingMultiRouterAssign) {
+      const defaultRouterId = newSettings.default_router_id ||
+        (db.prepare(`SELECT id FROM routers WHERE ${moneyStatus42.moneyBooleanSql('is_active')} ORDER BY id ASC LIMIT 1`).get() || {}).id;
+      if (defaultRouterId && defaultRouterId > 0) {
+        const result = db.prepare(
+          "UPDATE customers SET router_id = ? WHERE router_id IS NULL AND (pppoe_username != '' OR hotspot_username != '' OR static_ip != '')"
+        ).run(defaultRouterId);
+        logger.info(`[Settings] Auto-assigned router ${defaultRouterId} to ${result.changes} customers (sesudah konfirmasi)`);
+      }
+    }
+    if (success && changedMoneyKeys.length) {
+      try { require('../services/auditTrailService').logAuditTrail({
+        action: 'MONEY_SETTINGS_CHANGE', entity_type: 'settings', entity_id: 'payment',
+        actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
+        details: { changedKeys: changedMoneyKeys } }); } catch (_) {}
+    }
     if (success) {
+      // Ganti password/username admin mencabut sesi admin LAIN
+      // (sidiknya beda di guard); sesi yang baru saja mengganti
+      // dicap ulang agar tidak menendang dirinya sendiri (audit19).
+      if (newSettings.admin_password !== undefined ||
+          newSettings.admin_username !== undefined) {
+        if (newSettings.admin_username !== undefined) {
+          req.session.adminUser = String(newSettings.admin_username).trim();
+        }
+        stampSessionCredential(req.session, 'admin');
+      }
       // Re-init services if needed
-      if (newSettings.telegram_enabled) {
+      if (newSettings.telegram_enabled !== undefined) {
         require('../services/telegramBot').initTelegram();
-      } else {
-        require('../services/telegramBot').initTelegram(); // This will stop it if it was running
       }
       try { backupSvc.scheduleAutoBackup(); } catch (e) { logger.warn('[Backup] pasang ulang jadwal: ' + e.message); }
-      req.session._msg = { type: backupScheduleWarning ? 'warning' : 'success', text: 'Pengaturan berhasil disimpan.' + backupScheduleWarning };
+      // Mematikan ACS bawaan membatalkan task pending-nya saat itu
+      // juga, agar tidak terkirim belakangan (audit putaran 21).
+      let acsCancelNote = '';
+      if (newSettings.use_builtin_acs === false) {
+        try {
+          const cancelled = require('../services/acsServerService').cancelPendingBuiltinTasks();
+          if (cancelled) acsCancelNote = ` ${cancelled} task ACS bawaan pending dibatalkan.`;
+        } catch (e) { logger.warn('[ACS] batalkan task saat bawaan mati gagal: ' + e.message); }
+      }
+      req.session._msg = { type: backupScheduleWarning ? 'warning' : 'success',
+        text: 'Pengaturan berhasil disimpan.' + backupScheduleWarning + acsCancelNote +
+          (droppedSettingKeys.length ? ' Field tak dikenal dibuang: ' + droppedSettingKeys.join(', ') + '.' : '') };
     } else {
       req.session._msg = { type: 'error', text: 'Gagal menyimpan pengaturan' };
     }
@@ -5702,6 +7483,9 @@ router.get('/backup', requireAdminSession, restrictToAdmin, requireSidebarMenuAc
     lastBackup: result.lastBackup || null,
     lastDatabaseBackup: result.lastDatabaseBackup || null,
     autoBackup: backupSvc.getAutoBackupStatus(),
+    maintenance: (() => { try {
+      return require('../services/moneyAudit34Service').maintenanceState(db);
+    } catch (_) { return { active: false }; } })(),
     getSetting
   });
 });
@@ -5734,8 +7518,9 @@ router.get('/backup/download/:fileName', requireAdminSession, restrictToAdmin, r
     const backupDir = path.join(__dirname, '../backups');
     const filePath = path.join(backupDir, fileName);
 
-    if (!fs.existsSync(filePath)) {
-      req.session._msg = { type: 'error', text: 'File backup tidak ditemukan.' };
+    if (!backupSvc.classifyBackupFile(fileName) || !fs.existsSync(filePath) ||
+        !fs.statSync(filePath).isFile()) {
+      req.session._msg = { type: 'error', text: 'File backup tidak ditemukan atau bukan file backup terklasifikasi.' };
       return res.redirect('/admin/backup');
     }
 
@@ -5783,6 +7568,23 @@ router.post('/backup/create', requireAdminSession, restrictToAdmin, requireSideb
   res.redirect('/admin/backup');
 });
 
+// Ringkasan hasil restore settings: field yang benar-benar
+// berubah + field yang tidak diambil dari backup (terlindungi/
+// sensitif/tak dikenal), nama field saja tanpa nilai.
+function restoreSettingsSummary(result) {
+  const list = (keys) => {
+    const arr = [...new Set(keys || [])];
+    return arr.length > 60
+      ? arr.slice(0, 60).join(', ') + `, dan ${arr.length - 60} lainnya`
+      : arr.join(', ');
+  };
+  const changed = result.changedKeys || [];
+  const dropped = [...(result.droppedProtectedKeys || []),
+    ...(result.droppedSensitiveKeys || []), ...(result.droppedUnknownKeys || [])];
+  return (changed.length ? ` Field berubah: ${list(changed)}.` : ' Tidak ada field yang berubah.') +
+    (dropped.length ? ` Field terlindungi/sensitif/tak dikenal tidak diambil dari backup: ${list(dropped)}.` : '');
+}
+
 router.post('/backup/restore', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { fileName, type } = req.body;
@@ -5803,7 +7605,8 @@ router.post('/backup/restore', requireAdminSession, restrictToAdmin, requireSide
       const reloadInfo = type === 'uploads'
         ? ` ${result.restored || 0} file uploads dipulihkan; ${result.skippedProtected || 0} file payment/qris sengaja tidak ditimpa.`
         : (result.isPm2 ? ' Layanan aplikasi sedang dimuat ulang oleh PM2...' : ' Silakan restart aplikasi jika perlu.');
-      req.session._msg = { type: 'success', text: `Restore berhasil dari: ${fileName}.${reloadInfo}` };
+      req.session._msg = { type: 'success', text: `Restore berhasil dari: ${fileName}.${reloadInfo}` +
+        (type === 'settings' ? restoreSettingsSummary(result) : '') };
     } else {
       req.session._msg = { type: 'error', text: `Gagal restore: ${result?.error || 'Error tidak diketahui'}` };
     }
@@ -5831,33 +7634,48 @@ router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requ
 
     let result;
     let savedFileName = '';
+    let savedPath = '';
 
     if (originalName.toLowerCase().endsWith('.tar.gz') ||
         originalName.toLowerCase().endsWith('.tgz') || ext === '.tar') {
+      const isGzip = file.buffer[0] === 0x1f && file.buffer[1] === 0x8b;
+      const isTar = file.buffer.length > 262 &&
+        file.buffer.toString('ascii', 257, 262) === 'ustar';
+      if ((originalName.toLowerCase().endsWith('.tar.gz') ||
+           originalName.toLowerCase().endsWith('.tgz')) && !isGzip) {
+        throw new Error('Isi file bukan arsip gzip yang valid. Restore dibatalkan.');
+      }
+      if (ext === '.tar' && !isTar) {
+        throw new Error('Isi file bukan arsip tar yang valid. Restore dibatalkan.');
+      }
       savedFileName = `uploaded_uploads_${timestamp}_${originalName}`;
-      const savePath = path.join(backupDir, savedFileName);
-      fs.writeFileSync(savePath, file.buffer);
+      savedPath = path.join(backupDir, savedFileName);
+      fs.writeFileSync(savedPath, file.buffer);
       // Hanya public/uploads yang dipulihkan dari tar; database,
       // settings, sesi WA, payment_proofs, dan qris tidak disentuh.
       result = backupSvc.restoreUploadsFromTar(savedFileName);
-    } else if (ext === '.db' || ext === '.sqlite' || originalName.includes('billing_db')) {
+    } else if (ext === '.db' || ext === '.sqlite') {
+      if (file.buffer.toString('utf8', 0, 16) !== 'SQLite format 3\0') {
+        throw new Error('Isi file bukan database SQLite yang valid. Restore dibatalkan.');
+      }
       savedFileName = `uploaded_db_${timestamp}_${originalName}`;
-      const savePath = path.join(backupDir, savedFileName);
-      fs.writeFileSync(savePath, file.buffer);
+      savedPath = path.join(backupDir, savedFileName);
+      fs.writeFileSync(savedPath, file.buffer);
       result = await backupSvc.restoreDatabase(savedFileName);
-    } else if (ext === '.json' || originalName.includes('settings')) {
-      savedFileName = `uploaded_settings_${timestamp}_${originalName}`;
-      const savePath = path.join(backupDir, savedFileName);
-      fs.writeFileSync(savePath, file.buffer);
-
-      // Verify JSON validity before restoring settings
+    } else if (ext === '.json') {
+      // JSON diverifikasi sebelum file ditulis.
+      let parsedSettings;
       try {
-        JSON.parse(file.buffer.toString('utf8'));
+        parsedSettings = JSON.parse(file.buffer.toString('utf8'));
       } catch (jsonErr) {
-        fs.unlinkSync(savePath);
         throw new Error('Format JSON file settings tidak valid: ' + jsonErr.message);
       }
-
+      if (!parsedSettings || typeof parsedSettings !== 'object' || Array.isArray(parsedSettings)) {
+        throw new Error('File settings harus objek JSON. Restore dibatalkan.');
+      }
+      savedFileName = `uploaded_settings_${timestamp}_${originalName}`;
+      savedPath = path.join(backupDir, savedFileName);
+      fs.writeFileSync(savedPath, file.buffer);
       result = backupSvc.restoreSettings(savedFileName);
     } else {
       throw new Error('Format file tidak didukung. Harap upload file .db (database), .json (settings), atau .tar.gz (uploads).');
@@ -5869,10 +7687,12 @@ router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requ
         type: 'success',
         text: result.restored !== undefined
           ? `File backup "${originalName}" berhasil di-upload: ${result.restored} file uploads dipulihkan, ${result.skippedProtected || 0} file payment/qris sengaja tidak ditimpa. Database/settings tidak disentuh.`
-          : `File backup "${originalName}" berhasil di-upload dan di-restore! Backup keselamatan sebelum restore telah dibuat (${result.preRestoreBackup || '-'}).${reloadInfo}`
+          : `File backup "${originalName}" berhasil di-upload dan di-restore! Backup keselamatan sebelum restore telah dibuat (${result.preRestoreBackup || '-'}).${reloadInfo}` +
+            (result.changedKeys ? restoreSettingsSummary(result) : '')
       };
     } else {
-      req.session._msg = { type: 'error', text: `Gagal restore: ${result ? result.error : 'Error tidak diketahui'}` };
+      if (savedPath) { try { fs.unlinkSync(savedPath); } catch (_) {} }
+      req.session._msg = { type: 'error', text: `Gagal restore: ${result ? result.error : 'Error tidak diketahui'} File upload yang gagal tidak disimpan.` };
     }
   } catch (e) {
     logger.error('[Backup] Upload & restore error:', e);
@@ -5956,7 +7776,7 @@ router.get('/inventory', requireAdminSession, requireSidebarMenuAccess('inventor
 
   let technicians = [];
   try {
-    technicians = db.prepare('SELECT id, name, phone FROM technicians WHERE is_active = 1 ORDER BY name ASC').all() || [];
+    technicians = db.prepare("SELECT id, name, phone FROM technicians WHERE LOWER(TRIM(COALESCE(is_active,'1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t') ORDER BY name ASC").all() || []; // Audit45 #4
   } catch (e) {
     technicians = [];
   }
@@ -5981,7 +7801,7 @@ router.get('/inventory', requireAdminSession, requireSidebarMenuAccess('inventor
 });
 
 // JSON API Detail Barang untuk Modal & Kartu Stok
-router.get('/api/inventory/item/:id', requireAdminSession, (req, res) => {
+router.get('/api/inventory/item/:id', requireAdminSession, restrictToAdmin, (req, res) => {
   try {
     const detail = inventorySvc.getItemDetail(req.params.id);
     if (!detail) return res.status(404).json({ success: false, message: 'Barang tidak ditemukan' });
@@ -5992,7 +7812,7 @@ router.get('/api/inventory/item/:id', requireAdminSession, (req, res) => {
 });
 
 // JSON API List Serial Number Available untuk Dropdown Modal
-router.get('/api/inventory/serials/:itemId', requireAdminSession, (req, res) => {
+router.get('/api/inventory/serials/:itemId', requireAdminSession, restrictToAdmin, (req, res) => {
   try {
     const serials = inventorySvc.getAvailableSerialNumbers(req.params.itemId);
     res.json({ success: true, data: serials });
@@ -6196,6 +8016,26 @@ router.post('/inventory/tech-stock-transfers/:id/cancel', requireAdminSession, r
     const transfer = techStockTransfers.decideTransfer(req.params.id, {
       decision: 'cancelled', isAdmin: true, note: String(req.body.note || '').trim()
     });
+    // Audit39 #2: pembatalan Admin juga memberi tahu pengirim
+    // + penerima (payload aman sama jalur teknisi); retry
+    // idempoten tidak notify ulang.
+    if (!transfer.duplicate) {
+      try {
+        const itemsText = (transfer.items || [])
+          .map(i => `${i.item_name || 'Barang'} x${i.quantity} ${i.unit || 'pcs'}`).join(', ');
+        require('../services/adminNotifyService').notify({
+          dedupeKey: `stock_transfer:${transfer.id}:cancelled`,
+          type: 'stock_transfer', severity: 'info',
+          title: '🚫 Serah terima stok dibatalkan',
+          body: `${transfer.from_technician_name || 'Teknisi'} -> ${transfer.to_technician_name || 'Teknisi'}: ${itemsText}.` +
+            (transfer.decision_note ? ` Catatan: ${transfer.decision_note}` : ''),
+          speech: 'Serah terima stok dibatalkan.',
+          payload: { stockTransferId: transfer.id,
+            fromTechnicianId: transfer.from_technician_id,
+            toTechnicianId: transfer.to_technician_id }
+        });
+      } catch (_) {}
+    }
     req.session._msg = { type: 'success',
       text: `Serah terima #${transfer.id} dibatalkan; stok tetap bawaan ${transfer.from_technician_name || 'pengirim'}.` };
     logAdminActivity(req, 'cancel_tech_stock_transfer', 'inventory', actor,
@@ -6207,12 +8047,13 @@ router.post('/inventory/tech-stock-transfers/:id/cancel', requireAdminSession, r
 });
 
 router.get('/audit-logs', requireAdminSession, requireSidebarMenuAccess('audit_logs'), restrictToAdmin, (req, res) => {
+  const { page, pageSize, offset } = moneyPolicy.parsePageParams(req.query, { defaultPageSize: 50, maxPageSize: 200 });
   const filters = {
     action: req.query.action || null,
     entity_type: req.query.entity_type || null,
-    limit: 50, offset: Math.max(0,(parseInt(req.query.page)||1)-1)*50
+    limit: pageSize, offset
   };
-  const page=Math.max(1,parseInt(req.query.page)||1); const totalFiltered=auditSvc.countAuditTrail?auditSvc.countAuditTrail(filters):0;
+  const totalFiltered=auditSvc.countAuditTrail?auditSvc.countAuditTrail(filters):0;
   const logs = auditSvc.getAuditTrail(filters);
   const stats = auditSvc.getAuditStats();
 
@@ -6222,7 +8063,10 @@ router.get('/audit-logs', requireAdminSession, requireSidebarMenuAccess('audit_l
     activePage: 'audit_logs',
     logs,
     stats,
-    filters, page, totalFiltered, totalPages: Math.max(1,Math.ceil(totalFiltered/50))
+    filters, page, pageSize, totalFiltered,
+    totalPages: Math.max(1,Math.ceil(totalFiltered/pageSize)),
+    meta: { ...moneyPolicy.paginationMeta(totalFiltered, logs.length),
+      page, pageSize, totalPages: Math.max(1,Math.ceil(totalFiltered/pageSize)) }
   });
 });
 
@@ -6292,26 +8136,45 @@ router.get('/api/security/status', requireAdminSession, async (req, res) => {
       }
     });
   } catch (err) {
-    res.json({ success: true, data: ({}) });
+    // Audit36 #1: status tidak terbaca jujur partial/unknown,
+    // bukan sukses kosong yang terlihat aman.
+    res.status(503).json({ success: false, partial: true,
+      message: 'Status keamanan belum terbaca: ' + err.message,
+      data: { status: 'unknown', partial: true, complete: false,
+        appBlockedIps: [], mikrotikBlockedIps: [], mikrotikBlockedMacs: [] } });
   }
 });
 
 router.post('/api/security/unblock', requireAdminSession, restrictToAdmin, async (req, res) => {
   try {
     const target = String(req.body.target || req.body.ip || '').trim();
-    const routerId = req.body.routerId ? parseInt(req.body.routerId, 10) : null;
+    // Audit44 integrasi: routerId '1abc'/true tidak terpotong
+    // jadi router 1 (salah router = blokir dibuka di tempat lain).
+    const routerIdRaw44 = req.body.routerId;
+    const routerId = (routerIdRaw44 === undefined ||
+      routerIdRaw44 === null || String(routerIdRaw44).trim() === '')
+      ? null
+      : require('../utils/moneyStatus').strictPositiveId44(routerIdRaw44);
+    if (routerIdRaw44 !== undefined && routerIdRaw44 !== null &&
+        String(routerIdRaw44).trim() !== '' && routerId === null) {
+      return res.status(400).json({ success: false,
+        message: 'Router tujuan tidak sah; blokir tidak dibuka.' });
+    }
     if (!target) return res.status(400).json({ success: false, message: 'IP atau MAC diperlukan' });
 
-    const appRemoved = securityWatchdog.unblockIp(target);
     const mtRes = await securityWatchdog.unblockMikrotikTarget({ target, routerId });
-
     if (mtRes && mtRes.success) {
-      return res.json({ success: true, message: mtRes.message || `Blokir ${target} berhasil dibuka di MikroTik & Portal`, details: mtRes.unblockedDetails || [] });
+      return res.json({ success: true, found: Boolean(mtRes.found),
+        message: mtRes.message || 'Blokir berhasil dibuka di MikroTik & Portal',
+        details: mtRes.unblockedDetails || [] });
     }
-    if (appRemoved) {
-      return res.json({ success: true, message: `IP ${target} berhasil dibuka blokirnya dari Portal Aplikasi` });
-    }
-    res.json({ success: false, message: (mtRes && mtRes.message) || `Target ${target} tidak ditemukan dalam daftar blokir aktif.` });
+    // MikroTik gagal/tertahan: jangan mengaku berhasil hanya
+    // karena blokir portal aplikasi ikut terbuka (parsial).
+    res.status(503).json({ success: false, partial: Boolean(mtRes && mtRes.partial),
+      held: Boolean(mtRes && mtRes.held),
+      message: (mtRes && mtRes.message) || 'Buka blokir gagal di MikroTik; belum terbuka penuh.',
+      details: (mtRes && mtRes.unblockedDetails) || [],
+      failedRouters: (mtRes && mtRes.failedRouters) || [] });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Gagal membuka blokir: ' + err.message });
   }
@@ -6806,11 +8669,11 @@ router.get('/api/device/:tag', requireAdmin, async (req, res) => {
 });
 
 router.post('/api/device/:tag/ssid', requireAdmin, express.json(), async (req, res) => {
-  const { ssid } = req.body;
+  const ssid = String(req.body.ssid || '').trim();
   if (!ssid) return res.status(400).json({ error: 'SSID required' });
-  const ok = await customerDevice.updateSSID(req.params.tag, ssid);
-  // Kirim notifikasi WhatsApp ke pelanggan
-  if (ok) {
+  const result = await customerDevice.updateSSID(req.params.tag, ssid);
+  const ok = result.ok === true;
+  if (ok || result.partial) {
     try {
       const tag = req.params.tag;
       const cust = customerSvc.findCustomerByAny(tag);
@@ -6822,20 +8685,23 @@ router.post('/api/device/:tag/ssid', requireAdmin, express.json(), async (req, r
           `SSID WiFi Anda sudah diperbarui menjadi:\n` +
           `📡 *${ssid}*\n\n` +
           `Silakan pilih SSID baru di perangkat Anda untuk terhubung.\n` +
-          `⚠️ Jangan bagikan info ini ke orang lain.`;
-        await trySendWhatsappPayment(cust.phone, msg);
+          (result.ssid5g ? `Nama WiFi 5GHz: *${result.ssid5g}*\n` : '') +
+          `⚠️ Jangan bagikan info ini ke orang lain.` +
+          customerDevice.wifiPartialNote(result);
+        await trySendWhatsapp(cust.phone, msg, { category: 'notification', dedupeKey: customerDevice.wifiChangeDedupeKey('ssid', cust.id, ssid, result.partial ? 'partial:' + result.failedBands.join(',') : 'full') });
       }
     } catch (e) { logger.error('[Admin] Gagal kirim notif SSID via WA: ' + (e.message || e)); }
   }
-  res.json({ success: ok });
+  res.json({ success: ok, partial: result.partial === true, ssid5g: result.ssid5g, appliedBands: result.appliedBands, failedBands: result.failedBands, message: result.message });
 });
 
 router.post('/api/device/:tag/password', requireAdmin, express.json(), async (req, res) => {
-  const { password } = req.body;
-  if (!password || password.length < 8) return res.status(400).json({ error: 'Password minimal 8 karakter' });
-  const ok = await customerDevice.updatePassword(req.params.tag, password);
-  // Kirim notifikasi WhatsApp ke pelanggan
-  if (ok) {
+  // Audit 29 #7: kanonis dulu, baru validasi/modem/WA.
+  const password = customerDevice.normalizeWifiPassword(req.body.password);
+  if (password.length < 8 || password.length > 63) return res.status(400).json({ error: 'Password wajib 8-63 karakter (spasi di awal/akhir tidak dihitung)' });
+  const result = await customerDevice.updatePassword(req.params.tag, password);
+  const ok = result.ok === true;
+  if (ok || result.partial) {
     try {
       const tag = req.params.tag;
       const cust = customerSvc.findCustomerByAny(tag);
@@ -6847,12 +8713,13 @@ router.post('/api/device/:tag/password', requireAdmin, express.json(), async (re
           `Password WiFi Anda sudah diperbarui menjadi:\n` +
           `🔐 *${password}*\n\n` +
           `Silakan gunakan password baru untuk terhubung.\n` +
-          `⚠️ Jangan bagikan password ini ke orang lain.`;
-        await trySendWhatsappPayment(cust.phone, msg);
+          `⚠️ Jangan bagikan password ini ke orang lain.` +
+          customerDevice.wifiPartialNote(result);
+        await trySendWhatsapp(cust.phone, msg, { category: 'alert', dedupeKey: customerDevice.wifiChangeDedupeKey('password', cust.id, password, result.partial ? 'partial:' + result.failedBands.join(',') : 'full') });
       }
     } catch (e) { logger.error('[Admin] Gagal kirim notif Password via WA: ' + (e.message || e)); }
   }
-  res.json({ success: ok });
+  res.json({ success: ok, partial: result.partial === true, appliedBands: result.appliedBands, failedBands: result.failedBands, message: result.message });
 });
 
 router.post('/api/device/:tag/reboot', requireAdmin, async (req, res) => {
@@ -6861,15 +8728,16 @@ router.post('/api/device/:tag/reboot', requireAdmin, async (req, res) => {
 });
 
 router.post('/api/bulk/ssid', requireAdmin, express.json(), async (req, res) => {
-  const { tags, ssid } = req.body;
+  const { tags } = req.body;
+  const ssid = customerDevice.normalizeWifiSsid(req.body.ssid);
   if (!Array.isArray(tags) || !ssid) return res.status(400).json({ error: 'Tags and SSID required' });
   const results = [];
   for (const tag of tags) {
     try {
-      const success = await customerDevice.updateSSID(tag, ssid);
-      results.push({ tag, success });
-      // Kirim notifikasi WhatsApp ke pelanggan
-      if (success) {
+      const result = await customerDevice.updateSSID(tag, ssid);
+      const success = result.ok === true;
+      results.push({ tag, success, partial: result.partial === true, ssid5g: result.ssid5g, appliedBands: result.appliedBands, failedBands: result.failedBands, message: result.message });
+      if (success || result.partial) {
         try {
           const cust = customerSvc.findCustomerByAny(tag);
           if (cust && cust.phone) {
@@ -6880,15 +8748,17 @@ router.post('/api/bulk/ssid', requireAdmin, express.json(), async (req, res) => 
               `SSID WiFi Anda sudah diperbarui menjadi:\n` +
               `📡 *${ssid}*\n\n` +
               `Silakan pilih SSID baru di perangkat Anda untuk terhubung.\n` +
-              `⚠️ Jangan bagikan info ini ke orang lain.`;
-            await trySendWhatsappPayment(cust.phone, msg);
+              (result.ssid5g ? `Nama WiFi 5GHz: *${result.ssid5g}*\n` : '') +
+              `⚠️ Jangan bagikan info ini ke orang lain.` +
+              customerDevice.wifiPartialNote(result);
+            await trySendWhatsapp(cust.phone, msg, { category: 'broadcast', dedupeKey: customerDevice.wifiChangeDedupeKey('ssid', cust.id, ssid, result.partial ? 'partial:' + result.failedBands.join(',') : 'full') });
           }
         } catch (e) { /* ignore per-customer WA notification errors */ }
       }
     }
     catch (e) { results.push({ tag, success: false, error: e.message }); }
   }
-  res.json({ results, total: tags.length, success: results.filter(r => r.success).length });
+  res.json({ results, total: tags.length, success: results.filter(r => r.success).length, partial: results.filter(r => r.partial).length });
 });
 
 router.get('/api/mikrotik/profiles', requireAdmin, async (req, res) => {
@@ -7067,7 +8937,7 @@ router.get('/vouchers', requireAdminSession, requireSidebarMenuAccess('vouchers'
   let voucherSellers = [];
   try {
     voucherSellers = db.prepare(
-      'SELECT id, name, username FROM agents WHERE COALESCE(is_active, 1) = 1 ORDER BY name ASC'
+      `SELECT id, name, username FROM agents WHERE ${moneyStatus42.moneyBooleanSql('is_active', { nullAs: true })} ORDER BY name ASC` /* Audit45 #2 */
     ).all();
   } catch (_) {}
   // QR contoh pratinjau cetak: payload sama seperti cetak asli
@@ -7107,11 +8977,11 @@ const DEFAULT_VOUCHER_TEMPLATE = {
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 22px;min-height:110px;position:relative;break-inside:avoid}
+.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 32px;min-height:110px;position:relative;break-inside:avoid}
 .hd{font-weight:800;font-size:11px}
-.code{font-weight:900;font-size:22px;letter-spacing:2px;margin-top:6px;font-family:Consolas,monospace}
-.meta{font-size:10px;color:#334155;margin-top:4px}
-.wa{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}
+.code{font-weight:900;font-size:22px;letter-spacing:1px;margin-top:6px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}
+.meta{font-size:10px;color:#334155;margin-top:4px;overflow-wrap:anywhere}
+.wa{position:absolute;left:8px;right:8px;bottom:6px;text-align:center;font-size:8.5px;color:#334155;line-height:1.3;overflow-wrap:anywhere}
 .rowflex{display:flex;gap:8px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:70px;text-align:center}.qrcol img{display:block;width:64px;height:64px;margin:0 auto}.host{font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}
 </style>
 <div class="grid">`,
@@ -7122,7 +8992,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   <div class="meta">%password%</div>
   <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div>
   </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>
-  <div class="wa">WA: %phone%</div>
+  <div class="wa">WA: %phone% • Created by Cyber 004</div>
 </div>`,
   footer: `</div>`
 };
@@ -7231,15 +9101,60 @@ router.get('/api/webhook/payment-notif/logs', requireAdminSession, (req, res) =>
 
 router.post('/api/webhook/payment-notif/clear', requireAdminSession, restrictToAdmin, express.json(), (req, res) => {
   try {
-    db.prepare('DELETE FROM webhook_payment_notifs').run();
-    res.json({ ok: true });
+    // Audit41: hapus log e-wallet wajib konfirmasi + maintenance
+    // lolos + audit. Baris yang menjadi BUKTI pembayaran (matched
+    // atau dirujuk qris_paid_notif_id) TIDAK dihapus: menghapusnya
+    // membuat kas kode unik periode lama turun retroaktif.
+    if (!['1', 'true', 'on', 'yes'].includes(
+        String(req.body?.confirm_money_settings || '').trim().toLowerCase())) {
+      return res.status(409).json({ ok: false, confirmRequired: true,
+        error: 'Hapus log e-wallet wajib konfirmasi (confirm_money_settings=1). Log lama tidak diubah.' });
+    }
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'hapus log e-wallet');
+    const cols41 = (t) => {
+      try { return db.prepare(`PRAGMA table_info(${t})`).all().map((r) => r.name); }
+      catch (_) { return []; }
+    };
+    const proofRefs41 = [];
+    for (const t of ['invoices', 'customer_topup_requests',
+        'public_voucher_orders', 'public_donation_orders',
+        'agent_topup_requests']) {
+      if (cols41(t).includes('qris_paid_notif_id'))
+        proofRefs41.push(`id IN (SELECT qris_paid_notif_id FROM ${t} WHERE qris_paid_notif_id IS NOT NULL)`);
+    }
+    const notifCols41 = cols41('webhook_payment_notifs');
+    for (const c of ['matched_invoice_id', 'matched_voucher_order_id',
+        'matched_donation_order_id', 'matched_topup_request_id']) {
+      if (notifCols41.includes(c)) proofRefs41.push(`${c} IS NOT NULL`);
+    }
+    const keepSql41 = proofRefs41.length
+      ? ' WHERE NOT (' + proofRefs41.join(' OR ') + ')' : '';
+    let deleted41 = 0; let kept41 = 0;
+    db.transaction(() => {
+      kept41 = proofRefs41.length
+        ? Number(db.prepare('SELECT COUNT(*) c FROM webhook_payment_notifs WHERE (' +
+            proofRefs41.join(' OR ') + ')').get()?.c || 0) : 0;
+      deleted41 = db.prepare('DELETE FROM webhook_payment_notifs' + keepSql41).run().changes;
+      const logged = require('../services/moneyAudit35Service').logMoneyAudit(db, {
+        action: 'EWALLET_LOG_CLEAR', entity_type: 'webhook_payment_notifs',
+        entity_id: 'all', actor_type: 'admin',
+        actor_name: req.session.adminUser || 'Admin',
+        details: { deleted: deleted41, keptProof: kept41 } });
+      if (!logged) throw new Error('Audit hapus log e-wallet gagal; penghapusan dibatalkan.');
+    })();
+    res.json({ ok: true, deleted: deleted41, keptProof: kept41,
+      message: kept41
+        ? deleted41 + ' log dihapus; ' + kept41 + ' log bukti pembayaran dipertahankan agar kas lama tidak berubah.'
+        : deleted41 + ' log dihapus.' });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    res.status(e.maintenance ? 503 : 500)
+      .json({ ok: false, maintenance: Boolean(e.maintenance), error: e.message });
   }
 });
 
-router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMenuAccess('vouchers'), async (req, res) => {
-  const batchId = Number(req.params.id);
+router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('vouchers'), async (req, res) => {
+  const batchId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
   const batch = db.prepare(`
     SELECT b.*, r.name AS router_name
     FROM voucher_batches b
@@ -7247,13 +9162,30 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMen
     WHERE b.id = ?
   `).get(batchId);
   if (!batch) return res.status(404).send('Batch tidak ditemukan');
+  // Audit final v162: halaman berkode voucher tidak disimpan
+  // cache browser/proxy; URL cetak tidak membawa token.
+  res.setHeader('Cache-Control', 'private, no-store');
+  // Harga batch hilang/Rp0 tidak dicetak sebagai voucher gratis.
+  if (!moneyPolicy.parsePositiveIntMoney(batch.price)) {
+    return res.status(409).send('Harga batch belum terbaca atau Rp0; cetak ditolak agar voucher tidak tercetak gratis. Periksa Paket Voucher/batch ini.');
+  }
 
-  const vouchers = db.prepare(`
-    SELECT code, password, profile_name, comment, used_at
+  const allVouchers = db.prepare(`
+    SELECT code, password, profile_name, comment, status, used_at
     FROM vouchers
     WHERE batch_id = ?
     ORDER BY code ASC
   `).all(batchId);
+  // Cetak hanya kode valid siap pakai; terpakai/gagal/pending/missing
+  // tidak ikut tercetak dan jumlah yang disaring dinyatakan jujur.
+  const printFilter = moneyPolicy.filterPrintableVouchers(
+    allVouchers.map(v => ({ ...v, username: v.code })));
+  const vouchers = printFilter.printable;
+  if (!vouchers.length) {
+    return res.status(409).send('Tidak ada kode voucher valid siap cetak di batch ini (' +
+      printFilter.skipped + ' kode disaring karena terpakai/gagal/belum terverifikasi). Sinkronkan batch dulu.');
+  }
+  res.setHeader('X-Voucher-Print-Skipped', String(printFilter.skipped));
 
   const settings = getSettings();
   const requestedStyle = String(req.query.style || '').trim().toLowerCase();
@@ -7271,13 +9203,10 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, requireSidebarMen
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-  const stripUnsafe = (html) => {
-    let out = String(html || '');
-    out = out.replace(/<\?(?:php)?[\s\S]*?\?>/gi, '');
-    out = out.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
-    out = out.replace(/\son\w+\s*=\s*(['"]).*?\1/gi, '');
-    return out;
-  };
+  // Allowlist tag/atribut (utils/mikhmonPrintTemplate): handler
+  // tanpa kutip, svg/math/iframe/form/base/meta refresh, dan URL
+  // javascript:/data:text/html tidak lolos ke render mentah cetak.
+  const stripUnsafe = stripUnsafeVoucherTemplate;
 
   const applyVars = (tpl, vars) => {
     let out = String(tpl || '');
@@ -7337,14 +9266,14 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .vp{position:absolute;top:8px;right:8px;font-size:10.5px;font-weight:800;background:rgba(16,185,129,.16);border:1px solid rgba(16,185,129,.35);padding:2px 7px;border-radius:999px}
 .vm{font-size:10px;color:#334155;margin-top:6px}
 .vu{font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace;line-height:1.15}
-.vf{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}
+.vf{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:8.5px;color:#334155;white-space:nowrap}
 </style>`;
       const html = rows.map(r => `<div class="vc">
   <div class="vh">${r.company}</div>
   <div class="vp">${r.currency} ${r.priceText}</div>
   <div class="vm">${r.profile} • ${r.validityText}</div>
   <div class="vu">${r.credential}</div>
-  <div class="vf">WA: ${r.phone}</div>
+  <div class="vf">WA: ${r.phone} • Created by Cyber 004</div>
 </div>`).join('\n');
       return `${css}<div class="v-grid">\n${html}\n</div>`;
     }
@@ -7355,21 +9284,20 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 22px;min-height:110px;position:relative;break-inside:avoid}
+.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 32px;min-height:110px;position:relative;break-inside:avoid}
 .hd{font-weight:800;font-size:11px}
-.code{font-weight:900;font-size:22px;letter-spacing:2px;margin-top:6px;font-family:Consolas,monospace}
-.meta{font-size:10px;color:#334155;margin-top:4px}
-.wa{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}
+.code{font-weight:900;font-size:22px;letter-spacing:1px;margin-top:6px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}
+.meta{font-size:10px;color:#334155;margin-top:4px;overflow-wrap:anywhere}
+.wa{position:absolute;left:8px;right:8px;bottom:6px;text-align:center;font-size:8.5px;color:#334155;line-height:1.3;overflow-wrap:anywhere}
 .rowflex{display:flex;gap:8px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:70px;text-align:center}.qrcol img{display:block;width:64px;height:64px;margin:0 auto}.host{font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}
 </style>`;
       const html = rows.map(r => `<div class="card"><div class="rowflex"><div class="txt">
   <div class="hd">${r.company}</div>
   <div class="meta">${r.profile} • ${r.validityText} • ${r.currency} ${r.priceText}</div>
-  <div class="code">${r.username}</div>
-  <div class="meta">${r.password}</div>
+  <div class="code">${r.credential}</div>
   <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div>
   </div><div class="qrcol">${r.qr ? `<img src="${r.qr}" alt="QR login">` : ''}<div class="host">${r.host}</div></div></div>
-  <div class="wa">WA: ${r.phone}</div>
+  <div class="wa">WA: ${r.phone} • Created by Cyber 004</div>
 </div>`).join('\n');
       return `${css}<div class="grid">\n${html}\n</div>`;
     }
@@ -7380,20 +9308,20 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.c{border:1px dashed #334155;border-radius:8px;padding:6px 6px 18px;min-height:84px;position:relative;break-inside:avoid}
-.t{font-weight:900;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.m{font-size:9.5px;color:#334155;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.k{font-weight:950;font-size:18px;letter-spacing:2px;margin-top:8px;font-family:Consolas,monospace}
-.w{position:absolute;left:6px;right:6px;bottom:5px;font-size:9px;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c{border:1px dashed #334155;border-radius:8px;padding:6px 6px 30px;min-height:84px;position:relative;break-inside:avoid}
+.t{font-weight:900;font-size:10px;overflow-wrap:anywhere;line-height:1.25}
+.m{font-size:9.5px;color:#334155;margin-top:4px;overflow-wrap:anywhere;line-height:1.25}
+.k{font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}
+.w{position:absolute;left:6px;right:6px;bottom:5px;font-size:7.5px;color:#334155;line-height:1.3;overflow-wrap:anywhere}
 .rowflex{display:flex;gap:6px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:54px;text-align:center}.qrcol img{display:block;width:48px;height:48px;margin:0 auto}.host{font-size:7px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}
 </style>`;
       const html = rows.map(r => `<div class="c"><div class="rowflex"><div class="txt">
   <div class="t">${r.company}</div>
   <div class="m">${r.profile}</div>
-  <div class="k">${r.username}</div>
+  <div class="k">${r.credential}</div>
   <div class="m" style="white-space:normal">Simpan voucher, jika hilang tidak ada garansi. Scan QR langsung login.</div>
   </div><div class="qrcol">${r.qr ? `<img src="${r.qr}" alt="QR login">` : ''}<div class="host">${r.host}</div></div></div>
-  <div class="w">${r.validityText} • ${r.currency} ${r.priceText} • ${r.phone}</div>
+  <div class="w">${r.validityText} • ${r.currency} ${r.priceText} • ${r.phone} • Created by Cyber 004</div>
 </div>`).join('\n');
       return `${css}<div class="g">\n${html}\n</div>`;
     }
@@ -7402,7 +9330,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   };
 
   if (style === 'mks') {
-    renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: '/img/logo-voucher-gobesnet.svg?v=20261222b', qrByCode, hotspotHost: hotspot.host || '' });
+    renderedHtml = renderMikhmonPrint({ vouchers, batch, logo: '/img/logo-voucher-gobesnet.svg?v=20261222b', qrByCode, hotspotHost: hotspot.host || '', phone: settings.company_phone || '' });
   } else if (style === 'simple' || style === 'minimal') {
     renderedHtml = builtinTemplate(style);
   } else if (style === 'template') {
@@ -7508,8 +9436,8 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   });
 });
 
-router.get('/vouchers/batches/:id/export.csv', requireAdminSession, requireSidebarMenuAccess('vouchers'), (req, res) => {
-  const batchId = Number(req.params.id);
+router.get('/vouchers/batches/:id/export.csv', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('vouchers'), (req, res) => {
+  const batchId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
   const batch = db.prepare(`
     SELECT b.*, r.name AS router_name
     FROM voucher_batches b
@@ -7518,6 +9446,7 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, requireSideb
   `).get(batchId);
   if (!batch) return res.status(404).send('Batch tidak ditemukan');
 
+  res.setHeader('Cache-Control', 'private, no-store');
   const vouchers = db.prepare(`
     SELECT code, password, profile_name, used_at
     FROM vouchers
@@ -7526,10 +9455,10 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, requireSideb
   `).all(batchId);
 
   const lines = [];
-  lines.push(['code', 'password', 'profile', 'validity', 'price', 'router', 'batch_id', 'created_at', 'used_at'].join(','));
+  lines.push(['code', 'password', 'profile', 'validity', 'price', 'router', 'batch_id', 'created_at', 'used_at'].map(csvCell).join(','));
   const createdAt = batch.created_at || '';
   const validity = batch.validity || '';
-  const price = Number(batch.price || 0);
+  const price = moneyPolicy.parsePositiveIntMoney(batch.price) ?? '';
   const routerName = batch.router_name || '';
   for (const v of vouchers) {
     const row = [
@@ -7542,7 +9471,7 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, requireSideb
       batchId,
       createdAt,
       v.used_at || ''
-    ].map(x => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',');
+    ].map(csvCell).join(',');
     lines.push(row);
   }
 
@@ -7552,6 +9481,7 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, requireSideb
 });
 
 router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
+  resumeCreatingVoucherBatches();
   // Filter router tertentu hanya router itu. Batch legacy tanpa
   // router dihitung terpisah, tidak masuk stok router mana pun.
   const rawRouterId = String(req.query.routerId ?? '').trim();
@@ -7573,7 +9503,7 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
       COUNT(v.id) AS vouchers_filtered,
       SUM(CASE WHEN v.used_at IS NOT NULL OR v.status='used' THEN 1 ELSE 0 END) AS used_filtered,
       SUM(CASE WHEN b.router_id IS NOT NULL
-        AND v.used_at IS NULL AND COALESCE(v.status,'') IN ('created','ready','seen')
+        AND v.used_at IS NULL AND COALESCE(v.status,'') IN ('created','ready','seen','unused')
         THEN 1 ELSE 0 END) AS ready_filtered,
       SUM(CASE WHEN COALESCE(v.status,'') IN ('missing','failed','pending')
         THEN 1 ELSE 0 END) AS unverified_filtered
@@ -7593,7 +9523,7 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
         AND (v.used_at IS NOT NULL OR v.status='used')) AS used_count,
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
         AND b.router_id IS NOT NULL AND v.used_at IS NULL
-        AND COALESCE(v.status,'') IN ('created','ready','seen')) AS ready_count,
+        AND COALESCE(v.status,'') IN ('created','ready','seen','unused')) AS ready_count,
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
         AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count
     FROM voucher_batches b
@@ -7625,6 +9555,8 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
   res.json({
     rows: rows.map(r => ({
       ...r,
+      // Sama APK: pembuat/seller batch tidak bocor ke kasir.
+      created_by: isCashierOnlySession(req) ? null : r.created_by,
       router_name: r.router_name || 'Router tidak tercatat',
       legacy: r.router_id === null || r.router_id === undefined,
       status_label: voucherBatchStatusLabel(r),
@@ -7645,15 +9577,18 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
     usedFiltered: Number(filtered.used_filtered || 0),
     readyFiltered: Number(filtered.ready_filtered || 0),
     unverifiedFiltered: Number(filtered.unverified_filtered || 0),
-    voucherSource,
+    voucherSource: maskVoucherSourceForCashier(req, voucherSource),
     stockRouterId,
     voucherRouters: mikrotikService.voucherRouterInfo().voucherRouters,
-    truncated: Number(filtered.batches_filtered || 0) > rows.length
+    truncated: Number(filtered.batches_filtered || 0) > rows.length,
+    meta: { ...moneyPolicy.paginationMeta(Number(filtered.batches_filtered || 0), rows.length),
+      page: safePage, pageSize, totalPages }
   });
 });
 
 router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
-  const batchId = Number(req.params.id);
+  const batchId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
+  resumeCreatingVoucherBatches();
   const batch = db.prepare(`
     SELECT
       b.*,
@@ -7663,7 +9598,7 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
         AND (v.used_at IS NOT NULL OR v.status='used')) AS used_count,
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
         AND b.router_id IS NOT NULL AND v.used_at IS NULL
-        AND COALESCE(v.status,'') IN ('created','ready','seen')) AS ready_count,
+        AND COALESCE(v.status,'') IN ('created','ready','seen','unused')) AS ready_count,
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
         AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count
     FROM voucher_batches b
@@ -7671,6 +9606,7 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
     WHERE b.id = ?
   `).get(batchId);
   if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
+  res.setHeader('Cache-Control', 'private, no-store');
 
   const vouchers = db.prepare(`
     SELECT id, code, password, profile_name, status, used_at, last_seen_comment, last_seen_uptime, last_seen_at
@@ -7690,12 +9626,14 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
     },
     vouchers: vouchers.map(v => ({ ...v, status_label: voucherStatusLabel(v.status), used_at_display: v.used_at ? formatDateWib(v.used_at) : '-', last_seen_at_display: v.last_seen_at ? formatDateWib(v.last_seen_at) : '-' })),
     vouchersTotal: Number(batch.vouchers_count || 0),
-    truncated: Number(batch.vouchers_count || 0) > vouchers.length
+    truncated: Number(batch.vouchers_count || 0) > vouchers.length,
+    meta: moneyPolicy.paginationMeta(Number(batch.vouchers_count || 0), vouchers.length)
   });
 });
 
 router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, res) => {
   try {
+    require('../services/moneyAudit34Service').assertNotMaintenance(db, 'pembuatan voucher batch');
     // Batch baru diarahkan ke MikroTik Voucher mana pun yang dipilih
     // (query/body routerId); kosong/all = Voucher utama. PPPoE hanya
     // dengan konfirmasi jelas sesudah peringatan.
@@ -7707,15 +9645,43 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       return res.status(400).json({ error: e.message, code: e.code || null });
     }
     const profileName = String(req.body.profile || '').trim();
-    const qty = Math.max(1, Math.min(5000, Number(req.body.qty) || 0));
+    const qty = Number(req.body.qty);
     const priceInput = req.body.price;
     if (!profileName) return res.status(400).json({ error: 'Profile wajib diisi' });
-    if (!qty) return res.status(400).json({ error: 'Jumlah voucher wajib diisi' });
+    if (!Number.isInteger(qty) || qty < 1 || qty > 5000) {
+      return res.status(400).json({ error: 'Jumlah voucher wajib angka bulat 1-5000. Isian tidak diubah diam-diam.' });
+    }
+    const idemKey = moneyPolicy.idempotencyKeyOf(req);
+    if (!idemKey) {
+      return res.status(400).json({ error: 'Form batch kedaluwarsa. Muat ulang halaman lalu coba lagi.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
+    }
+    const idemScope = 'web-voucher-batch:' + idemKey;
+    if (idemScope) {
+      const claim = moneyIdemStore.claim(idemScope,
+        [req.query.routerId || req.body.routerId || '', profileName, qty, req.body.sellerId || '',
+         req.body.prefix || '', req.body.codeLength || '', req.body.charset || '',
+         req.body.mode || '', req.body.price || '',
+         req.body.confirmWeakVoucherCode ? 'weak-ok' : ''].join(':'));
+      if (claim.state === 'done') {
+        const dupBatchId = Number(claim.result?.batchId || claim.result?.data?.batchId || 0);
+        if (dupBatchId) createVoucherBatchAsync(dupBatchId).catch(() => {});
+        return res.json({ ...claim.result, duplicate: true });
+      }
+      if (claim.state === 'pending') {
+        resumeCreatingVoucherBatches();
+        return res.status(409).json({ error: 'Batch ini sedang dibuat / hasilnya belum pasti. Tunggu dan periksa daftar batch, jangan buat lagi (timeout tidak membuat batch dobel).' });
+      }
+      if (claim.state === 'conflict') {
+        return res.status(409).json({ error: 'Form batch berubah. Muat ulang halaman lalu coba lagi.' });
+      }
+    }
+    req._voucherBatchIdemScope = idemScope;
+    req._voucherBatchEffectDone = false;
 
     const profiles = await mikrotikService.getHotspotUserProfiles(routerId);
     const matchingProfiles = (Array.isArray(profiles) ? profiles : [])
       .filter(p => String((p && p.name) || '').trim() === profileName);
-    if (!matchingProfiles.length) return res.status(400).json({ error: 'Profile Hotspot tidak ditemukan di MikroTik' });
+    if (!matchingProfiles.length) { if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'validasi batch gagal sebelum batch dibuat'); return res.status(400).json({ error: 'Profile Hotspot tidak ditemukan di router tujuan. Pilih profile dari router itu.' }); }
 
     // Metadata efektif satu sumber dengan tampilan/Paket Voucher:
     // on-login MikroTik bila sah, Paket Voucher router+profile yang
@@ -7729,40 +9695,80 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
         WHERE router_id = ? AND profile_name = ?
       `).get(routerId, profileName) || null;
     } catch (_) {}
-    if (pkg && !pkg.is_active) return res.status(400).json({ error: 'Paket voucher nonaktif tidak bisa digenerate. Aktifkan paket dulu bila memang akan dijual.' });
+    if (pkg && !moneyStatus42.isMoneyBooleanTrue(pkg.is_active)) { /* Audit45 #2 */ if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'validasi batch gagal sebelum batch dibuat'); return res.status(400).json({ error: 'Paket voucher nonaktif tidak bisa digenerate. Aktifkan paket dulu bila memang akan dijual.' }); }
     let profile = matchingProfiles[0];
     let meta = null;
     for (const candidate of matchingProfiles) {
       const resolved = resolveVoucherProfileMetadata(candidate, pkg);
       if (resolved) { profile = candidate; meta = resolved; break; }
     }
-    if (!meta || !meta.validity) return res.status(400).json({ error: 'Profile belum memiliki metadata harga/durasi di MikroTik maupun Paket Voucher. Sinkronkan Paket Voucher dari MikroTik lalu coba lagi.' });
-    const has = (key) => req.body[key] !== undefined && req.body[key] !== null
-      && String(req.body[key]).trim() !== '';
-    const prefix = has('prefix') ? String(req.body.prefix).trim()
-      : String((pkg && pkg.prefix) || '').trim();
-    const codeLength = Math.max(4, Math.min(16,
-      Number(has('codeLength') ? req.body.codeLength : (pkg && pkg.code_length)) || 8));
+    if (!meta || !meta.validity) { if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'validasi batch gagal sebelum batch dibuat'); return res.status(400).json({ error: 'Profile belum memiliki metadata harga/durasi di MikroTik maupun Paket Voucher. Sinkronkan Paket Voucher dari MikroTik lalu coba lagi.' }); }
     const mode = String(req.body.mode || 'voucher').trim().toLowerCase();
-    const charset = String(has('charset') ? req.body.charset
-      : ((pkg && pkg.charset) || 'numbers')).trim().toLowerCase();
     if (!['voucher', 'member'].includes(mode)) {
-      return res.status(400).json({ error: 'Mode voucher tidak valid' });
+      if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'validasi batch gagal sebelum batch dibuat'); return res.status(400).json({ error: 'Mode voucher tidak valid' });
     }
-    if (!['numbers', 'letters', 'mixed'].includes(charset)) {
-      return res.status(400).json({ error: 'Karakter kode tidak valid' });
+    // Panjang/prefix/charset SATU sumber dengan API
+    // (resolveVoucherCodeOptions): total kode tepat codeLength,
+    // charset APK alphanumeric_* juga diterima, prefix >= panjang
+    // ditolak. Hanya Angka panjang 8 = 8 digit penuh; awalan paket
+    // lama 7h tidak dipaksakan.
+    let codeOpts;
+    try {
+      codeOpts = resolveVoucherCodeOptions(req.body, pkg);
+    } catch (codeOptErr) {
+      if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'opsi kode ditolak sebelum batch dibuat');
+      return res.status(codeOptErr.statusCode || 400).json({ error: codeOptErr.message });
     }
-    // Hanya Angka panjang 8 berarti 8 digit penuh; awalan paket lama
-    // 7h tidak dipaksakan. Awalan yang cocok karakter tetap dipakai.
-    const cleanPrefix = sanitizeVoucherPrefix(prefix, charset);
-    if (prefix.length >= codeLength) return res.status(400).json({ error: 'Prefix terlalu panjang' });
+    const cleanPrefix = codeOpts.prefix;
+    const codeLength = codeOpts.codeLength;
+    const charset = codeOpts.charset;
+    // Batch admin berinti di bawah minimum: peringatan + konfirmasi
+    // eksplisit wajib, tidak diam-diam dibuatkan kode mudah ditebak
+    // dan tidak diam-diam diperpanjang.
+    // Fingerprint terikat opsi EFEKTIF (sama API/APK audit15):
+    // flag konfirmasi lama tidak mengonfirmasi opsi berbeda.
+    const weakFingerprint = crypto.createHash('sha256')
+      .update(JSON.stringify([
+        String(routerId ?? ''), profileName,
+        String(codeOpts.prefix || ''), Number(codeOpts.codeLength) || 0,
+        String(codeOpts.charset || ''), Number(codeOpts.coreLength) || 0,
+        Number(codeOpts.minCoreLength) || 0, ''
+      ]), 'utf8').digest('hex').slice(0, 32);
+    const weakFlag = req.body.confirmWeakVoucherCode === true ||
+      req.body.confirmWeakVoucherCode === 'true' ||
+      req.body.confirmWeakVoucherCode === 1 ||
+      req.body.confirmWeakVoucherCode === '1';
+    const weakConfirmed = weakFlag &&
+      String(req.body.confirmWeakVoucherFingerprint || '') === weakFingerprint;
+    if (codeOpts.weakCore && !weakConfirmed) {
+      if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'batch inti lemah belum dikonfirmasi, belum ada efek');
+      return res.status(409).json({
+        error: `Peringatan: inti acak kode hanya ${codeOpts.coreLength} karakter (minimum aman ${codeOpts.minCoreLength} untuk charset ini) sehingga mudah ditebak. Perpanjang kode/kurangi prefix, atau kirim ulang dengan konfirmasi yang sama bila memang disengaja.`,
+        code: 'WEAK_VOUCHER_CODE_CONFIRM_REQUIRED',
+        confirmFingerprint: weakFingerprint,
+        coreLength: codeOpts.coreLength,
+        minCoreLength: codeOpts.minCoreLength
+      });
+    }
 
     const createdBy = req.session?.isAdmin ? (req.session.adminUser || 'admin') : (req.session.cashierName || 'kasir');
     let price = Number(meta.price || 0);
     if (priceInput !== undefined && priceInput !== null && String(priceInput).trim() !== '') {
       const p = Number(priceInput);
-      if (!Number.isFinite(p) || p < 0) return res.status(400).json({ error: 'Harga tidak valid' });
-      price = Math.floor(p);
+      if (!Number.isInteger(p) || p <= 0 || p > 100000000) {
+        if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'harga batch tidak valid');
+        return res.status(400).json({ error: 'Harga voucher wajib angka bulat Rp1..100.000.000.' });
+      }
+      // Audit32: override harga client beda paket wajib alasan.
+      if (p !== price && String(req.body.price_override_reason || '').trim().length < 3) {
+        if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'override harga tanpa alasan');
+        return res.status(400).json({ error: 'Harga beda dari paket wajib alasan override (price_override_reason).' });
+      }
+      price = p;
+    }
+    if (!Number.isInteger(price) || price <= 0) {
+      if (req._voucherBatchIdemScope) moneyIdemStore.release(req._voucherBatchIdemScope);
+      return res.status(400).json({ error: 'Harga profile/paket voucher belum terbaca atau Rp0. Batch tidak dibuat; periksa Paket Voucher.' });
     }
 
     // Batch fisik untuk seller: comment adalah ciri omzetnya.
@@ -7771,20 +9777,31 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     // vc-9-12.22.26-Adhar 7h (filter Mikhmon: 7-Jam [5]). Tanpa seller, pemiliknya
     // admin pembuat, tetap terbaca filter Comment Mikhmon.
     let commentOwner = createdBy;
-    const sellerId = Number(req.body.sellerId) || 0;
+    const sellerId = (req.body.sellerId === undefined || req.body.sellerId === null ||
+      req.body.sellerId === '' || req.body.sellerId === 0 || req.body.sellerId === '0')
+      ? 0 : (moneyStatus42.strictPositiveId44(req.body.sellerId) ?? -1); // Audit46 #7
+    if (sellerId < 0) { if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'ID seller tidak valid'); return res.status(400).json({ error: 'ID seller tidak valid' }); }
     if (sellerId > 0) {
       const seller = db.prepare(
-        'SELECT id, name, username FROM agents WHERE id = ? AND COALESCE(is_active, 1) = 1'
+        `SELECT id, name, username FROM agents WHERE id = ? AND ${moneyStatus42.moneyBooleanSql('is_active', { nullAs: true })}` /* Audit45 #2 */
       ).get(sellerId);
-      if (!seller) return res.status(400).json({ error: 'Seller fisik tidak ditemukan / nonaktif' });
+      if (!seller) { if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'validasi batch gagal sebelum batch dibuat'); return res.status(400).json({ error: 'Seller fisik tidak ditemukan / nonaktif' }); }
       commentOwner = String(seller.name || seller.username || '').trim();
     }
 
+    if (req._voucherBatchIdemScope) moneyIdemStore.beginEffect(req._voucherBatchIdemScope);
     const insertBatch = db.prepare(`
       INSERT INTO voucher_batches (router_id, profile_name, qty_total, qty_created, qty_failed, price, validity, prefix, code_length, status, created_by, mode, charset)
       VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?, 'creating', ?, ?, ?)
     `);
     const batchRes = insertBatch.run(routerId, profileName, qty, price, meta.validity || '', cleanPrefix, codeLength, createdBy, mode, charset);
+    // Audit32: batch atas nama seller = fisik/manual BELUM setor,
+    // bukan omzet lunas; saldo seller tidak didebit diam-diam.
+    try {
+      require('../services/moneyAudit32Service').ensureMoneyAudit32Schema(db);
+      db.prepare('UPDATE voucher_batches SET settlement_status=?, created_by_agent_id=? WHERE id=?')
+        .run(sellerId > 0 ? 'physical_unsettled' : 'admin_stock', sellerId > 0 ? sellerId : null, batchRes.lastInsertRowid);
+    } catch (_) {}
     const batchId = Number(batchRes.lastInsertRowid);
     const comment = buildMikhmonVoucherComment({
       batchId, owner: commentOwner, validity: meta.validity
@@ -7798,7 +9815,7 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     const exists = db.prepare('SELECT 1 FROM vouchers WHERE router_id IS ? AND code = ? LIMIT 1');
     const codes = new Set();
     const makeCode = () => {
-      const coreLen = Math.max(4, Math.min(16, codeLength - cleanPrefix.length));
+      const coreLen = codeLength - cleanPrefix.length; // total tepat codeLength
       const userCode = cleanPrefix + genCode(coreLen, charset);
       let passCode = userCode;
       if (mode === 'member') {
@@ -7807,13 +9824,18 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       return { userCode, passCode };
     };
 
-    const initialVouchers = [];
-    while (initialVouchers.length < qty) {
-      const generated = makeCode();
-      if (codes.has(generated.userCode)) continue;
-      if (exists.get(routerId, generated.userCode)) continue;
-      codes.add(generated.userCode);
-      initialVouchers.push(generated);
+    // Batas percobaan: ruang kode habis = ditolak jujur (400),
+    // batch kosong dibuang + kunci idempotency dilepas catch.
+    let initialVouchers;
+    try {
+      initialVouchers = generateUniqueVoucherCodes({
+        qty, makeCode,
+        exists: (code) => Boolean(exists.get(routerId, code))
+      });
+    } catch (codeErr) {
+      try { db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId); } catch (_) {}
+      if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'ruang kode habis, batch kosong dibuang, belum ada user MikroTik');
+      return res.status(codeErr.statusCode || 400).json({ error: codeErr.message });
     }
 
     const tx = db.transaction((items) => {
@@ -7821,25 +9843,48 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
         insertVoucher.run(batchId, routerId, c.userCode, c.passCode, profileName, comment);
       }
     });
-    tx(initialVouchers);
+    try {
+      tx(initialVouchers);
+    } catch (txErr) {
+      try { db.prepare('DELETE FROM vouchers WHERE batch_id = ?').run(batchId); } catch (_) {}
+      try { db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId); } catch (_) {}
+      if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'transaksi voucher rollback dan batch dibuang, belum ada user MikroTik');
+      throw txErr;
+    }
+    req._voucherBatchEffectDone = true;
+    if (req._voucherBatchIdemScope) moneyIdemStore.complete(req._voucherBatchIdemScope,
+      { success: true, batchId, routerId, comment });
 
     setImmediate(() => {
       createVoucherBatchAsync(batchId).catch(e => logger.error('[VoucherBatch] Error: ' + (e?.message || e)));
     });
 
     const destRouter = db.prepare('SELECT id, name FROM routers WHERE id = ?').get(routerId);
-    res.json({
+    const payload = {
       success: true, batchId, routerId,
       routerName: destRouter ? destRouter.name : null, comment
-    });
+    };
+    if (req._voucherBatchIdemScope) moneyIdemStore.complete(req._voucherBatchIdemScope, payload);
+    res.json(payload);
   } catch (e) {
+    if (req._voucherBatchEffectDone) {
+      return res.json({ success: true, message: 'Batch sudah tersimpan dan sedang disinkronkan. Jangan buat lagi; periksa daftar batch.' });
+    }
+    if (req._voucherBatchIdemScope && definiteNoEffectError(e)) {
+      moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'penolakan sebelum efek: ' + e.message);
+    }
     res.status(500).json({ error: e.message });
   }
 });
 
 router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => {
   try {
-    const batchId = Number(req.params.id);
+    // Audit41: sync mengubah status used/missing (= omzet) dan
+    // comment MikroTik; ditahan selama maintenance restore.
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'sinkron batch voucher');
+    const batchId = customerSvc.strictPositiveId(req.params.id);
+    if (batchId === null) return res.status(400).json({ error: 'Batch ID wajib angka bulat positif' });
     const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
     if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
 
@@ -7909,9 +9954,12 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       }
     }
 
-    const updSeen = db.prepare("UPDATE vouchers SET last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=?");
-    const markUsed = db.prepare("UPDATE vouchers SET used_at=(NOW_LOCAL()), status='used', last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=?");
-    const markMissing = db.prepare("UPDATE vouchers SET status='missing', last_seen_at=(NOW_LOCAL()) WHERE id=? AND used_at IS NULL AND COALESCE(status,'') <> 'used'");
+    // Audit41: update hanya baris batch ini + status ternormalisasi;
+    // voucher yang berubah/terhapus selama fetch MikroTik tidak
+    // ditimpa buta (used lama tidak turun, batch lain tidak kena).
+    const updSeen = db.prepare("UPDATE vouchers SET last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=?");
+    const markUsed = db.prepare("UPDATE vouchers SET used_at=(NOW_LOCAL()), status='used', last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=? AND used_at IS NULL AND LOWER(TRIM(COALESCE(status,''))) <> 'used'");
+    const markMissing = db.prepare("UPDATE vouchers SET status='missing', last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=? AND used_at IS NULL AND LOWER(TRIM(COALESCE(status,''))) <> 'used'");
 
     if ((counts.seen + counts.usedNew) > 0
         && String(batch.router_id ?? '') !== String(routerId)) {
@@ -7922,13 +9970,21 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     }
     const tx = db.transaction(() => {
       for (const a of actions) {
-        if (a.action === 'used') markUsed.run(a.comment, a.uptime, a.id);
-        else if (a.action === 'missing') markMissing.run(a.id);
-        else if (a.action === 'seen') updSeen.run(a.comment, a.uptime, a.id);
+        if (a.action === 'used') markUsed.run(a.comment, a.uptime, a.id, batchId);
+        else if (a.action === 'missing') markMissing.run(a.id, batchId);
+        else if (a.action === 'seen') updSeen.run(a.comment, a.uptime, a.id, batchId);
         // 'keep': status & used_at dibiarkan apa adanya.
       }
     });
     tx();
+    try { require('../services/auditTrailService').logAuditTrail({
+      action: 'VOUCHER_BATCH_SYNC', entity_type: 'voucher_batch',
+      entity_id: String(batchId), actor_type: 'admin',
+      actor_name: req.session?.adminUser || 'Admin',
+      details: { routerId, total: counts.total, usedNew: counts.usedNew,
+        missing: counts.missing, profileMismatch: counts.profileMismatch,
+        disabled: counts.disabled, duplicates: counts.duplicates,
+        keptUsed: counts.keptUsed, commentRepaired, commentRepairFailed } }); } catch (_) {}
 
     res.json({
       success: true, routerId,
@@ -7942,12 +9998,12 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
   }
 });
 
-router.post('/api/vouchers/batches/:id/delete', requireAdmin, async (req, res) => {
+router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), async (req, res) => {
   try {
-    const batchId = Number(req.params.id);
-    if (!batchId) return res.status(400).json({ error: 'Batch ID tidak valid' });
+    const batchId = customerSvc.strictPositiveId(req.params.id);
+    if (batchId === null) return res.status(400).json({ success: false, error: 'Batch ID wajib angka bulat positif' });
 
-    const batch = db.prepare('SELECT id, status, router_id, profile_name FROM voucher_batches WHERE id = ?').get(batchId);
+    const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
     if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
     if (String(batch.status) === 'creating') {
       return res.status(400).json({ error: 'Batch sedang diproses (creating). Silakan tunggu hingga selesai.' });
@@ -7956,9 +10012,44 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, async (req, res) =
     const stats = db.prepare(`
       SELECT
         (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = ?) AS total,
-        (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = ? AND v.used_at IS NOT NULL) AS used
+        (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = ? AND (v.used_at IS NOT NULL OR v.status='used')) AS used
     `).get(batchId, batchId);
-    const vouchers = db.prepare('SELECT id, code FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
+    // Audit32: hapus batch wajib alasan; ada voucher terpakai =
+    // riwayat omzet ikut hilang, wajib konfirmasi eksplisit.
+    const deleteReason = String(req.body?.reason || req.query.reason || '').trim();
+    if (deleteReason.length < 3)
+      return res.status(400).json({ error: 'Alasan hapus batch wajib diisi (minimal 3 karakter).' });
+    if (Number(stats?.used || 0) > 0 &&
+        !['1', 'true', 'yes'].includes(String(req.body?.confirm_used || '').trim().toLowerCase())) {
+      return res.status(409).json({ error: `Batch punya ${stats.used} voucher TERPAKAI; menghapusnya menghapus riwayat omzet. Kirim confirm_used=1 + alasan bila memang disengaja.`,
+        code: 'BATCH_USED_CONFIRM_REQUIRED', usedCount: stats.used });
+    }
+    require('../services/moneyAudit34Service').assertNotMaintenance(db, 'hapus batch voucher');
+    const m35del = require('../services/moneyAudit35Service');
+    const receivableDue35 = m35del.batchReceivableDue(db, batch);
+    const recvDec35 = m35del.batchDeleteReceivableDecision({
+      receivableDue: receivableDue35,
+      confirmReceivableWriteOff: ['1','true','yes'].includes(
+        String(req.body?.confirm_receivable_writeoff || '').toLowerCase()) });
+    if (!recvDec35.ok)
+      return res.status(409).json({ error: recvDec35.message, receivableDue: receivableDue35 });
+    const vouchers = db.prepare('SELECT id, code, comment, profile_name, router_id, status, used_at FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
+    // Audit34 S25: sinkron/cek MikroTik dulu; terpakai di MikroTik
+    // walau DB masih 'created' wajib konfirmasi risiko.
+    try {
+      const users34 = await mikrotikService.getHotspotUsers(batch.router_id ?? null);
+      const { classifyBatchSync } = require('../utils/voucherBatchSync');
+      const sync34 = classifyBatchSync(vouchers, users34, batch.profile_name);
+      const usedMikrotik = sync34.counts.usedNew + sync34.counts.keptUsed;
+      const decision34 = require('../services/moneyAudit34Service').batchDeleteDecision({
+        mikrotikSynced: true, usedCount: usedMikrotik,
+        confirmRisk: ['1', 'true', 'yes'].includes(String(req.body?.confirm_used || '').trim().toLowerCase()) });
+      if (!decision34.ok) return res.status(409).json({ error: decision34.message,
+        code: 'BATCH_USED_MIKROTIK_CONFIRM_REQUIRED', usedCount: usedMikrotik });
+    } catch (e) {
+      if (e && e.code === 'BATCH_USED_MIKROTIK_CONFIRM_REQUIRED') throw e;
+      return res.status(502).json({ error: 'Status MikroTik batch belum tersinkron (' + e.message + '); hapus berhenti, coba lagi sesudah MikroTik terbaca.' });
+    }
 
     // User hotspot MikroTik tujuan dihapus + diverifikasi hilang
     // dulu. Gagal/ambigu/masih tersisa: batch Billing TIDAK
@@ -7981,9 +10072,20 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, async (req, res) =
       });
     }
 
+    if (receivableDue35 > 0) {
+      m35del.recordBatchReceivableWriteOff(db, { batch,
+        actor: { type: sessionRole(req) || 'admin', name: resolvePaidByName(req, 'Admin') },
+        reason: deleteReason });
+    }
     db.transaction(() => {
+      try { require('../services/auditTrailService').logAuditTrail({
+        action: 'DELETE_VOUCHER_BATCH', entity_type: 'voucher_batch', entity_id: String(batchId),
+        actor_type: sessionRole(req) || 'admin', actor_name: resolvePaidByName(req, 'Admin'),
+        details: { reason: deleteReason, profile: batch.profile_name, routerId: batch.router_id,
+          total: stats?.total || 0, used: stats?.used || 0 } }); } catch (_) {}
       db.prepare('DELETE FROM vouchers WHERE batch_id = ?').run(batchId);
-      db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId);
+      const del = db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId);
+      if (del.changes !== 1) throw new Error('Batch berubah saat dihapus.');
     })();
 
     res.json({
@@ -8246,6 +10348,7 @@ global.broadcastStatus = {
   total: 0,
   sent: 0,
   failed: 0,
+  skipped: 0,
   startTime: null,
   paused: false,
   stopped: false,
@@ -8258,14 +10361,14 @@ global.broadcastStatus = {
 function getRandomDelay(baseDelayMs, varianceMs = 3000) {
   const minDelay = Math.max(baseDelayMs - varianceMs, 2000);
   const maxDelay = baseDelayMs + varianceMs;
-  return Math.floor(Math.random() * (maxDelay - minDelay + 1)) + minDelay;
+  return crypto.randomInt(minDelay, maxDelay + 1);
 }
 
 // Helper: Exponential backoff untuk error handling
 function getBackoffDelay(attemptCount, baseDelayMs = 2000) {
   const maxDelay = 30000;
   const delay = Math.min(baseDelayMs * Math.pow(2, attemptCount), maxDelay);
-  return delay + Math.floor(Math.random() * 1000);
+  return delay + crypto.randomInt(1000);
 }
 
 // Helper: Message variation untuk menghindari spam detection
@@ -8384,6 +10487,25 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
     fonnte_api_url: getSetting('fonnte_api_url', 'https://api.fonnte.com/send'),
     fonnte_country_code: getSetting('fonnte_country_code', '62')
   };
+  // Status secret webhook untuk peringatan UI: boolean saja,
+  // nilai secret tidak pernah dikirim ke halaman.
+  let metaWebhookSecretStatus = { appSecretConfigured: false, verifyTokenConfigured: false };
+  try {
+    metaWebhookSecretStatus = require('../services/metaWhatsappService').webhookSecretStatus();
+  } catch (_) {}
+  const fonnteWebhookSecretConfigured = Boolean(
+    String(getSetting('fonnte_webhook_secret', '') || '').trim());
+  // Audit35 integrasi: flag boolean saja (nilai tidak dikirim)
+  // agar peringatan webhook Fonnte (secret ATAU token) dan
+  // penanda tersimpan Fonnte/Meta benar-benar tampil benar.
+  const fonnteTokenConfigured = Boolean(
+    String(getSetting('fonnte_token', '') || '').trim());
+  const waSecretSaved35 = secretSavedFlags(getSettings());
+  if (metaWebhookSecretStatus &&
+      metaWebhookSecretStatus.accessTokenConfigured === undefined) {
+    metaWebhookSecretStatus.accessTokenConfigured =
+      waSecretSaved35.meta_access_token === true;
+  }
 
   const whatsappAiMode = getSetting('whatsapp_ai_enabled', 'admin_only');
 
@@ -8396,9 +10518,13 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
     metaSettings,
     waConnectedPhone,
     fonnteSettings,
+    metaWebhookSecretStatus,
+    fonnteWebhookSecretConfigured,
+    fonnteTokenConfigured,
+    secretSaved: waSecretSaved35,
     whatsappAiMode,
     waConnection: await whatsappConnectionSnapshot(),
-    waGuardPaused: (() => { try { const v = db.getAppSetting('wa_guard_paused', 0); return v === 1 || v === '1' || v === true; } catch (_) { return false; } })(),
+    waGuardPaused: (() => { try { return require('../utils/backupSchedule').parseBooleanSetting(db.getAppSetting('wa_guard_paused', 0), false); } catch (_) { return false; } })(), // Audit44 #1 token boolean sama guard
     telegramNotifyStatus: (() => { try { return require('../utils/telegramGuard').status(); } catch (_) { return null; } })(),
     isAdmin: !!req.session?.isAdmin,
     host: req.get('host') || 'localhost:3001'
@@ -8407,29 +10533,90 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
 
 router.post('/whatsapp/gateway-settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
+    // Audit38 #2: perubahan gateway WA ditahan selama
+    // maintenance restore, sama pengaturan pembayaran lain.
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'perubahan gateway WA');
     const {
       wa_gateway_type,
       meta_phone_number_id,
       meta_waba_id,
       meta_access_token,
       meta_verify_token,
+      meta_app_secret,
       meta_business_phone,
       fonnte_token,
+      fonnte_webhook_secret,
       fonnte_api_url,
       fonnte_country_code
     } = req.body;
 
+    const gatewayType = String(wa_gateway_type || 'baileys').trim().toLowerCase();
+    if (!['baileys', 'fonnte', 'meta'].includes(gatewayType)) {
+      throw new Error('Jenis WhatsApp Gateway tidak dikenal.');
+    }
+    // URL API Fonnte divalidasi SAAT SIMPAN (bukan hanya saat kirim):
+    // token tidak boleh terkirim ke URL rusak/kredensial/fragment.
+    const fonnteSvc = require('../services/fonnteWhatsappService');
+    let fonnteUrlClean;
+    try {
+      fonnteUrlClean = fonnteSvc.validateFonnteApiUrl(
+        String(fonnte_api_url || 'https://api.fonnte.com/send').trim());
+    } catch (e) {
+      throw new Error('URL API Fonnte tidak valid: ' + e.message + ' Pengaturan lama tidak diubah.');
+    }
+    const fonnteCountry = String(fonnte_country_code || '62').trim();
+    if (!/^\d{1,4}$/.test(fonnteCountry)) {
+      throw new Error('Kode negara Fonnte harus 1-4 digit angka. Pengaturan lama tidak diubah.');
+    }
+    // Audit33 S6: ganti secret webhook/gateway WA wajib
+    // konfirmasi (confirm_money_settings) + audit nama kunci saja.
+    const waSecretInput = stripEmptySecrets({
+      meta_access_token: String(meta_access_token || '').trim(),
+      meta_verify_token: String(meta_verify_token || '').trim(),
+      meta_app_secret: String(meta_app_secret || '').trim(),
+      fonnte_token: String(fonnte_token || '').trim(),
+      fonnte_webhook_secret: String(fonnte_webhook_secret || '').trim()
+    }, ['meta_access_token', 'meta_verify_token', 'meta_app_secret',
+      'fonnte_token', 'fonnte_webhook_secret']);
+    const changedWaSecrets = require('../services/moneyAudit34Service')
+      .changedSensitiveSettings34({
+        ...waSecretInput, wa_gateway_type: gatewayType,
+        fonnte_api_url: fonnteUrlClean,
+        // Audit38 #2: kode negara Fonnte ikut wajib konfirmasi +
+        // audit (dulu berubah diam-diam tanpa keduanya).
+        fonnte_country_code: fonnteCountry,
+        meta_phone_number_id: String(meta_phone_number_id || '').trim(),
+        meta_waba_id: String(meta_waba_id || '').trim(),
+        meta_business_phone: String(meta_business_phone || '').trim(),
+      }, (k) => getSetting(k, ''));
+    if (changedWaSecrets.length &&
+        !['1', 'true', 'on', 'yes'].includes(String(req.body.confirm_money_settings || '').trim().toLowerCase())) {
+      throw new Error('Perubahan gateway WA (' + changedWaSecrets.join(', ') +
+        ') wajib konfirmasi: centang konfirmasi pengaturan pembayaran lalu simpan lagi. Pengaturan lama tidak diubah.');
+    }
+    // Secret kosong = pertahankan tersimpan (stripEmptySecrets);
+    // TIDAK ada token verify/secret bawaan yang ditulis saat kosong.
     saveSettings(stripEmptySecrets({
-      wa_gateway_type: wa_gateway_type || 'baileys',
+      wa_gateway_type: gatewayType,
       meta_phone_number_id: String(meta_phone_number_id || '').trim(),
       meta_waba_id: String(meta_waba_id || '').trim(),
       meta_access_token: String(meta_access_token || '').trim(),
-      meta_verify_token: String(meta_verify_token || '').trim() || 'antigravity_meta_wa_secret',
+      meta_verify_token: String(meta_verify_token || '').trim(),
+      meta_app_secret: String(meta_app_secret || '').trim(),
       meta_business_phone: String(meta_business_phone || '').trim(),
       fonnte_token: String(fonnte_token || '').trim(),
-      fonnte_api_url: String(fonnte_api_url || 'https://api.fonnte.com/send').trim(),
-      fonnte_country_code: String(fonnte_country_code || '62').trim()
-    }, ['meta_access_token', 'meta_verify_token', 'fonnte_token']));
+      fonnte_webhook_secret: String(fonnte_webhook_secret || '').trim(),
+      fonnte_api_url: fonnteUrlClean,
+      fonnte_country_code: fonnteCountry
+    }, ['meta_access_token', 'meta_verify_token', 'meta_app_secret',
+      'fonnte_token', 'fonnte_webhook_secret']));
+    if (changedWaSecrets.length) {
+      try { require('../services/auditTrailService').logAuditTrail({
+        action: 'MONEY_SETTINGS_CHANGE', entity_type: 'settings', entity_id: 'wa_gateway_secret',
+        actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
+        details: { changedKeys: changedWaSecrets } }); } catch (_) {}
+    }
 
     // Simpan pengaturan tidak memaksa bot/QR jalan; bot mulai dari
     // startup/Refresh admin saja (anti loop QR & risiko banned).
@@ -8448,6 +10635,9 @@ router.post('/whatsapp/guard-pause', requireAdminSession, restrictToAdmin, requi
     const raw = String((req.body && req.body.paused) ?? '');
     if (!['0', '1'].includes(raw)) throw new Error('Nilai pause tidak valid.');
     const paused = raw === '1';
+    // Audit34 S23: pause WA wajib konfirmasi sebelum disimpan.
+    if (!['1', 'true', 'on', 'yes'].includes(String(req.body?.confirm_money_settings || '').trim().toLowerCase()))
+      throw new Error('Pause WA wajib konfirmasi: kirim confirm_money_settings=1. Status pause lama tidak diubah.');
     if (!db.saveAppSetting('wa_guard_paused', paused ? 1 : 0)) {
       throw new Error('Gagal menyimpan status pause WA.');
     }
@@ -8478,8 +10668,11 @@ router.post('/whatsapp/ai-settings', requireAdminSession, restrictToAdmin, requi
   try {
     const { whatsapp_ai_enabled } = req.body;
     let mode = 'admin_only';
-    if (whatsapp_ai_enabled === 'true') mode = true;
-    else if (whatsapp_ai_enabled === 'false') mode = false;
+    // Audit44 integrasi: token legacy sama definisi boolean.
+    const aiBool44 = require('../utils/moneyStatus')
+      .parseMoneyBoolean(whatsapp_ai_enabled);
+    if (aiBool44 === true) mode = true;
+    else if (aiBool44 === false) mode = false;
     else mode = 'admin_only';
 
     saveSettings({ whatsapp_ai_enabled: mode });
@@ -8510,7 +10703,7 @@ router.post('/whatsapp/test-fonnte', requireAdminSession, restrictToAdmin, requi
 });
 
 // LIVE CHAT ROUTES
-router.get('/whatsapp/live-chat', requireAdminSession, requireSidebarMenuAccess('whatsapp_live_chat'), async (req, res) => {
+router.get('/whatsapp/live-chat', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp_live_chat'), async (req, res) => {
   const waGatewayType = getSetting('wa_gateway_type', 'baileys');
   const customers = customerSvc.getAllCustomers();
   res.render('admin/whatsapp_live_chat', {
@@ -8523,7 +10716,7 @@ router.get('/whatsapp/live-chat', requireAdminSession, requireSidebarMenuAccess(
   });
 });
 
-router.get('/api/whatsapp/conversations', requireAdminSession, requireSidebarMenuAccess('whatsapp_live_chat'), (req, res) => {
+router.get('/api/whatsapp/conversations', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp_live_chat'), (req, res) => {
   try {
     const list = waSvc.getRecentConversations(50);
     res.json({ ok: true, conversations: list });
@@ -8532,7 +10725,7 @@ router.get('/api/whatsapp/conversations', requireAdminSession, requireSidebarMen
   }
 });
 
-router.get('/api/whatsapp/messages', requireAdminSession, requireSidebarMenuAccess('whatsapp_live_chat'), (req, res) => {
+router.get('/api/whatsapp/messages', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp_live_chat'), (req, res) => {
   try {
     const phone = req.query.phone || '';
     const list = waSvc.getChatHistory(phone, 100);
@@ -8542,23 +10735,159 @@ router.get('/api/whatsapp/messages', requireAdminSession, requireSidebarMenuAcce
   }
 });
 
-router.post('/api/whatsapp/send-direct', requireAdminSession, requireSidebarMenuAccess('whatsapp_live_chat'), express.json(), async (req, res) => {
+router.post('/api/whatsapp/send-direct', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp_live_chat'), express.json(), async (req, res) => {
+  // Teks bebas live-chat HANYA Admin utama (audit27): kasir
+  // terhalang guard /api/whatsapp + restrictToAdmin di atas.
+  // Tetap dedupe/batas per aktor/nomor + audit aktor, karena
+  // kategori 'manual' waGuard lolos jam tenang/pause/batas.
+  const waManualGuard = require('../utils/waManualSendGuard');
+  const actorId = String(
+    (typeof req.session?.adminUser === 'string'
+      ? req.session.adminUser
+      : req.session?.adminUser?.username || req.session?.adminUser?.name) ||
+    'admin');
+  const actorKey = 'admin:' + actorId;
+  let idemScope = '';
+  let claimId = null;
+  let normalizedPhone = '';
+  const auditWa = (result) => {
+    try {
+      auditSvc.logAuditTrail({
+        action: 'WA_MANUAL_SEND',
+        entity_type: 'whatsapp',
+        entity_id: null,
+        actor_type: 'admin',
+        actor_id: actorId,
+        actor_name: actorId,
+        details: { result, templateKey: '', customerId: null,
+          phone: normalizedPhone
+            ? moneyPolicy.maskIdForLog(normalizedPhone) : '',
+          source: 'live_chat_web' },
+        ip_address: req.ip || '',
+        user_agent: req.headers['user-agent'] || '',
+      });
+    } catch (_) {}
+  };
   try {
-    const { phone, message } = req.body;
+    const { phone, message } = req.body || {};
     const digits = String(phone || '').replace(/\D/g, '');
-    const normalizedPhone = digits.startsWith('0') ? '62' + digits.slice(1) : digits;
-    if (!/^62\d{8,13}$/.test(normalizedPhone) || !String(message || '').trim()) {
+    normalizedPhone = digits.startsWith('0') ? '62' + digits.slice(1)
+      : digits.startsWith('8') ? '62' + digits : digits;
+    const text = String(message || '').trim();
+    if (!/^62\d{8,13}$/.test(normalizedPhone) || !text) {
       return res.status(400).json({ success: false, error: 'Nomor WhatsApp atau pesan tidak valid' });
     }
-    if (String(message).length > 4000) {
+    if (text.length > 4000) {
       return res.status(400).json({ success: false, error: 'Pesan terlalu panjang (maksimal 4000 karakter)' });
     }
 
-    await waSvc.sendWhatsAppMessage(normalizedPhone, String(message).trim());
-    res.json({ success: true, message: 'Pesan WhatsApp terkirim' });
+    const dedupeKey = actorKey + ':' + normalizedPhone + ':manual:' +
+      waManualGuard.hashText(text);
+    const idemKey = moneyPolicy.idempotencyKeyOf(req);
+    if (idemKey) {
+      idemScope = 'web-wa-send:' + actorKey + ':' + idemKey;
+      const claim = moneyIdemStore.claim(idemScope, dedupeKey);
+      if (claim.state === 'done') {
+        return res.json({ ...claim.result, duplicate: true });
+      }
+      if (claim.state === 'pending') {
+        return res.status(409).json({ success: false, uncertain: true,
+          error: 'Pesan ini sedang dikirim. Jangan kirim lagi.' });
+      }
+      if (claim.state === 'conflict') {
+        return res.status(409).json({ success: false,
+          error: 'Isi kiriman berubah dari kunci anti-dobel sebelumnya. Muat ulang lalu coba lagi.' });
+      }
+    }
+    const guardClaim = waManualGuard.claimWaManualSend(db, {
+      actorKey, actorRole: 'admin', actorId,
+      phone: normalizedPhone, dedupeKey,
+    });
+    if (!guardClaim.ok && guardClaim.duplicate) {
+      const payload = { success: true, duplicate: true, waSent: false,
+        message: 'Pesan yang sama baru saja terkirim/sedang dikirim ke nomor ini; tidak dikirim ulang agar tidak spam.' };
+      if (idemScope) moneyIdemStore.complete(idemScope, payload);
+      auditWa('duplicate');
+      return res.json(payload);
+    }
+    if (!guardClaim.ok) {
+      if (idemScope) {
+        moneyIdemStore.releaseProvenNoEffect(idemScope,
+          'batas kirim WA per aktor/nomor tercapai, belum ada efek');
+      }
+      auditWa('rate_limited');
+      res.setHeader('Retry-After', String(guardClaim.retryAfterSec || 60));
+      return res.status(429).json({ success: false,
+        code: 'WA_SEND_RATE_LIMITED',
+        retryAfterSec: guardClaim.retryAfterSec || 60,
+        error: guardClaim.reason });
+    }
+    claimId = guardClaim.id;
+    if (idemScope) moneyIdemStore.beginEffect(idemScope);
+
+    let heldReason = '';
+    try {
+      const sent = await waSvc.sendWhatsAppMessage(normalizedPhone, text, {
+        category: 'manual', recipientRole: 'customer',
+        dedupeKey: 'wa-manual:' + dedupeKey,
+        onHeld: (reason) => { heldReason = String(reason || ''); },
+      });
+      if (!sent || sent.sent !== true) {
+        throw new Error('WhatsApp belum terbukti terkirim');
+      }
+    } catch (sendErr) {
+      const uncertain = sendErr &&
+        (sendErr.uncertain === true ||
+         sendErr.code === 'WA_SEND_UNCERTAIN' ||
+         /WA_SEND_UNCERTAIN/.test(String(sendErr.message || '')));
+      if (uncertain) {
+        waManualGuard.settleWaManualSend(db, claimId, 'uncertain');
+        const payload = { success: false, uncertain: true, waSent: false,
+          error: 'Status kirim WhatsApp belum terbukti (mungkin sudah terkirim). Jangan kirim ulang dulu; periksa chat pelanggan.' };
+        if (idemScope) moneyIdemStore.complete(idemScope, payload);
+        auditWa('uncertain');
+        return res.status(502).json(payload);
+      }
+      waManualGuard.settleWaManualSend(db, claimId, 'failed');
+      claimId = null;
+      if (idemScope) {
+        moneyIdemStore.releaseProvenNoEffect(idemScope,
+          'kirim WA terbukti belum berangkat: ' +
+            String(sendErr.message || '').slice(0, 120));
+        idemScope = '';
+      }
+      const held = heldReason || (sendErr && sendErr.heldReason) || '';
+      auditWa(held ? 'held' : 'failed');
+      return res.status(held ? 429 : 502).json({ success: false,
+        waSent: false,
+        error: held
+          ? 'Pesan ditahan penjaga anti-spam WhatsApp (' + held + ').'
+          : moneyPolicy.redactSensitiveText(
+              String(sendErr.message || sendErr)) });
+    }
+
+    waManualGuard.settleWaManualSend(db, claimId, 'sent');
+    claimId = null;
+    const payload = { success: true, duplicate: false, waSent: true,
+      message: 'Pesan WhatsApp terkirim' };
+    if (idemScope) moneyIdemStore.complete(idemScope, payload);
+    auditWa('sent');
+    return res.json(payload);
   } catch (e) {
-    const errorText = e?.message || (typeof e === 'string' ? e : JSON.stringify(e));
-    res.status(500).json({ success: false, error: errorText });
+    if (claimId) {
+      waManualGuard.settleWaManualSend(db, claimId, 'uncertain');
+      auditWa('uncertain');
+      return res.status(502).json({ success: false, uncertain: true,
+        error: 'Status kirim WhatsApp belum terbukti. Jangan kirim ulang dulu; periksa chat pelanggan.' });
+    }
+    if (idemScope) {
+      try {
+        moneyIdemStore.releaseProvenNoEffect(idemScope,
+          'penolakan sebelum efek kirim WA: ' + e.message);
+      } catch (_) {}
+    }
+    return res.status(500).json({ success: false,
+      error: moneyPolicy.redactSensitiveText(String(e.message || e)) });
   }
 });
 
@@ -8576,96 +10905,197 @@ router.get('/voice-assistant', requireAdminSession, requireSidebarMenuAccess('vo
 });
 
 function requireAdminOrVoiceToken(req, res, next) {
-  if (req.session?.isAdmin || req.session?.isCashier) return next();
-  const token = req.headers['x-api-token'] || req.query?.token || req.body?.apiToken || (req.headers['authorization'] ? req.headers['authorization'].replace(/^Bearer\s+/i, '') : null);
-  const configuredToken = String(getSetting('voice_api_token', '') || '').trim();
-  if (configuredToken && token && String(token).trim() === configuredToken) {
-    req.voiceAiAuthorized = true; req.voiceAiName = 'GobesNet Voice AI';
+  // Peran Cindy HANYA dari identitas terbukti: sesi web admin/kasir
+  // atau token aplikasi (Bearer) yang terverifikasi + akun aktif.
+  // Token voice bersama saja = layanan terbatas, BUKAN admin, dan
+  // field role/isAdmin kiriman client tidak pernah dipercaya.
+  revokeStaleSessionRoles(req.session, ['admin', 'cashier']);
+  if (req.session?.isAdmin) {
+    req.voiceRole = 'admin';
+    req.voiceAccountId = 'admin:' + String(
+      (typeof req.session.adminUser === 'string' ? req.session.adminUser
+        : req.session.adminUser?.username || req.session.adminUser?.name) || 'admin');
     return next();
+  }
+  if (req.session?.isCashier) {
+    req.voiceRole = 'cashier';
+    req.voiceAccountId = 'cashier:' + String(req.session.cashierId || req.session.cashierUsername || 'kasir');
+    return next();
+  }
+  try {
+    const auth = require('./customerAPI').__voiceAuth;
+    const payload = auth && auth.verifyApiToken(req.headers.authorization || '');
+    if (payload && ['admin', 'root', 'cashier', 'tech'].includes(payload.role) &&
+        !payload.scope && !auth.validateStaffPayload(payload)) {
+      req.voiceRole = payload.role === 'root' ? 'admin' : payload.role;
+      req.voiceAccountId = req.voiceRole + ':' + String(
+        payload.techId || payload.cashierId || payload.adminId || payload.id || payload.username || '');
+      req.voiceAiName = typeof payload.name === 'string' ? payload.name : '';
+      return next();
+    }
+  } catch (_) {}
+  const token = typeof req.headers['x-api-token'] === 'string'
+    ? req.headers['x-api-token'].trim() : '';
+  const configuredToken = String(getSetting('voice_api_token', '') || '').trim();
+  const tokenOk = configuredToken && token &&
+    Buffer.byteLength(token) === Buffer.byteLength(configuredToken) &&
+    require('crypto').timingSafeEqual(Buffer.from(token), Buffer.from(configuredToken));
+  if (tokenOk) {
+    req.voiceAiAuthorized = true; req.voiceAiName = 'GobesNet Voice AI';
+    req.voiceRole = 'voice_service'; req.voiceAccountId = 'voice_service';
+    return next();
+  }
+  if (String(req.path || '').includes('/api/')) {
+    return res.status(401).json({ ok: false, error: 'Sesi Cindy tidak terbukti. Login ulang di aplikasi lalu coba lagi.' });
   }
   return res.redirect('/admin/login');
 }
+function requireVoiceMenuAccess(req, res, next) {
+  // Token aplikasi terbukti (teknisi/admin/kasir) memakai permukaan
+  // aplikasi, bukan sidebar web; sesi web tetap lewat guard menu.
+  if (req.voiceRole && !req.session?.isAdmin && !req.session?.isCashier) return next();
+  return requireSidebarMenuAccess('voice_assistant')(req, res, next);
+}
 
-router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, requireSidebarMenuAccess('voice_assistant'), express.json(), async (req, res) => {
+router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, requireVoiceMenuAccess, express.json({ limit: '16kb' }), async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  let dedupe = null;
   try {
-    const rawQuestion = String(req.body.message || '').trim();
+    const rawQuestion = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     if (!rawQuestion) {
       return res.status(400).json({ ok: false, error: 'Pesan suara atau teks tidak boleh kosong.' });
     }
-
-    const senderName = (typeof req.session?.adminUser === 'string' ? req.session.adminUser : req.session?.adminUser?.name) || req.voiceAiName || 'Admin';
+    if (rawQuestion.length > 2000) {
+      return res.status(413).json({ ok: false, error: 'Pesan terlalu panjang, maksimal 2000 karakter.' });
+    }
+    const senderName = (typeof req.session?.adminUser === 'string' ? req.session.adminUser : req.session?.adminUser?.name) || req.voiceAiName || 'Pengguna Cindy';
+    const voiceRole = req.voiceRole || 'voice_service';
+    dedupe = moneyPolicy.claimAiQuestion({
+      clientRequestId: typeof req.body?.clientRequestId === 'string' ? req.body.clientRequestId : '',
+      scope: [voiceRole, req.voiceAccountId || senderName].join('|'),
+      question: rawQuestion
+    });
+    if (dedupe.state === 'done') return res.json({ ...dedupe.result, duplicate: true });
+    if (dedupe.state === 'pending') {
+      // Audit 20: penanda pending eksplisit agar APK menunggu/
+      // poll jawaban clientRequestId yang sama, bukan error dan
+      // bukan memproses ulang.
+      return res.status(409).json({ ok: false, pending: true,
+        code: 'CINDY_PENDING',
+        clientRequestId: typeof req.body?.clientRequestId === 'string' ? req.body.clientRequestId : '',
+        error: 'Pertanyaan yang sama sedang diproses. Tunggu jawabannya, jangan kirim lagi.' });
+    }
+    if (dedupe.state === 'conflict') {
+      return res.status(409).json({ ok: false, code: 'CINDY_CONFLICT', error: 'clientRequestId sudah dipakai untuk pertanyaan lain.' });
+    }
     const answer = await telegramAi.askAi({
       question: rawQuestion,
       senderName,
-      isAdmin: !!(req.session?.isAdmin || req.voiceAiAuthorized),
+      isAdmin: voiceRole === 'admin',
       extraContext: {
-        phone: req.session.adminUser?.phone || '',
+        phone: req.session?.adminUser?.phone || '',
         adminName: senderName,
+        role: voiceRole,
+        accountId: req.voiceAccountId || '',
         contextSource: 'admin_portal',
+        restrictDangerousTools: voiceRole !== 'admin',
         req
       }
     });
-
     const cleanDisplay = typeof telegramAi.cleanAiResponse === 'function' ? telegramAi.cleanAiResponse(answer) : answer;
     const speechText = voiceTts.cleanTextForSpeech(cleanDisplay);
-
-    res.json({
-      ok: true,
-      text: cleanDisplay,
-      speechText
-    });
+    const payload = { ok: true, text: cleanDisplay, speechText };
+    if (dedupe.complete) dedupe.complete(payload);
+    res.json(payload);
   } catch (err) {
-    logger.error('[VoiceAssistant] Error: ' + err.message);
-    res.status(500).json({ ok: false, error: err.message || 'Gagal memproses AI' });
+    // Semua throw sesudah claim melepaskan dedupe pending.
+    try { if (dedupe && dedupe.fail) dedupe.fail(); } catch (_) {}
+    logger.error('[VoiceAssistant] Error: ' + moneyPolicy.redactSensitiveText(err.message || err));
+    res.status(500).json({ ok: false, error: 'Gagal memproses AI. Coba lagi sebentar.' });
   }
 });
 
-router.get('/api/voice-assistant/tts', requireAdminOrVoiceToken, requireSidebarMenuAccess('voice_assistant'), async (req, res) => {
+async function handleVoiceTts(req, res) {
   try {
-    const text = String(req.query.text || '').trim();
-    if (!text) {
-      return res.status(400).send('Teks kosong');
+    const rawText = typeof (req.body?.text ?? req.query?.text) === 'string'
+      ? (req.body?.text ?? req.query?.text).trim() : '';
+    if (!rawText) return res.status(400).send('Teks kosong');
+    const blocked = nocAiChat.classifyBlocked(rawText);
+    if (blocked.blocked && ['secret', 'injection', 'wrongdoing', 'internal'].includes(blocked.category)) {
+      return res.status(403).json({ ok: false, error: 'Teks itu tidak bisa dibacakan.' });
     }
-
+    const text = nocAiChat.redactSensitiveOutput(rawText);
+    if (text.length > nocAiChat.LIMITS.ttsTextMax) {
+      return res.status(413).json({
+        ok: false,
+        error: `Teks suara terlalu panjang, maksimal ${nocAiChat.LIMITS.ttsTextMax} karakter.`
+      });
+    }
     const audioBuffer = await voiceTts.generateIndonesianSpeech(text);
-    if (!audioBuffer) {
-      return res.status(500).send('Gagal membuat audio');
-    }
-
+    if (!audioBuffer) return res.status(500).send('Gagal membuat audio');
     res.set({
       'Content-Type': 'audio/mpeg',
       'Content-Length': audioBuffer.length,
-      'Cache-Control': 'public, max-age=86400'
+      'Cache-Control': 'private, no-store'
     });
     res.send(audioBuffer);
   } catch (err) {
-    logger.error('[VoiceTTS Route] Error: ' + err.message);
-    res.status(500).send('Error generate TTS: ' + err.message);
+    logger.error('[VoiceTTS Route] Error: ' + moneyPolicy.redactSensitiveText(err.message || err));
+    res.status(500).send('Error generate TTS');
   }
-});
+}
+// POST utama (teks tidak masuk URL/log); GET dipertahankan kompatibilitas.
+router.post('/api/voice-assistant/tts', requireAdminOrVoiceToken, requireVoiceMenuAccess, express.json({ limit: '16kb' }), handleVoiceTts);
+router.get('/api/voice-assistant/tts', requireAdminOrVoiceToken, requireVoiceMenuAccess, handleVoiceTts);
 
 router.get('/api/soundbox/poll', requireAdminSession, (req, res) => {
   try {
     const soundboxSvc = require('../services/soundboxService');
     const afterId = Number(req.query.afterId || 0);
-    const events = soundboxSvc.getLatestEvents(afterId, 15, req.session?.isCashier ? 'cashier' : 'admin');
-    res.json({ success: true, events });
+    const role = req.session?.isCashier ? 'cashier' : 'admin';
+    const events = soundboxSvc.getLatestEvents(afterId, 15, role);
+    // latestId eksplisit (0 = belum ada event peran ini): client
+    // baseline dari sini dan baseline ulang bila cursor > latest.
+    const latestId = soundboxSvc.getLatestEventId(role);
+    res.json({ success: true, events, latestId });
   } catch (err) {
     logger.error('[Soundbox Route] Poll error: ' + err.message);
     res.status(500).json({ success: false, message: err.message, events: [] });
   }
 });
 
+// Audit 26 #4: tes soundbox teks TETAP server (speechText dan
+// amount kiriman diabaikan — kasir tidak bisa mengumumkan
+// pembayaran palsu/teks bebas ke speaker admin), dibatasi
+// 5x/menit per akun+IP. Tombol tes kasir/admin sah tetap jalan
+// (UI hanya mengirim amount tetap, kini tidak dipakai).
+const soundboxTestHits = new Map();
 router.post('/api/soundbox/test', requireAdminSession, (req, res) => {
   try {
+    const now = Date.now();
+    const who = req.session?.isAdmin ? 'admin'
+      : 'cashier:' + String(req.session?.cashierId || req.session?.cashierUsername || '');
+    const key = who + '|' + String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const hits = (soundboxTestHits.get(key) || []).filter(t => now - t < 60000);
+    if (hits.length >= 5) {
+      soundboxTestHits.set(key, hits);
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({ success: false,
+        message: 'Terlalu sering tes soundbox. Tunggu 1 menit lalu coba lagi.' });
+    }
+    hits.push(now);
+    soundboxTestHits.set(key, hits);
+    if (soundboxTestHits.size > 5000) {
+      for (const [k, v] of soundboxTestHits.entries()) {
+        if (!v.some(t => now - t < 60000)) soundboxTestHits.delete(k);
+      }
+    }
     const soundboxSvc = require('../services/soundboxService');
-    const customText = req.body?.speechText;
-    const amount = Number(req.body?.amount || 50000);
     const id = soundboxSvc.queueSoundboxEvent({
       type: 'test',
       title: 'Uji Suara Kasir',
-      speechText: customText || ('Uji coba speaker kasir berhasil. Pembayaran sebesar ' + soundboxSvc.formatRupiahSpoken(amount) + ' diterima.'),
-      amount,
+      speechText: 'Uji coba speaker kasir berhasil.',
+      amount: 0,
       customerName: 'Admin Soundbox'
     });
     res.json({ success: true, eventId: id });
@@ -8675,11 +11105,11 @@ router.post('/api/soundbox/test', requireAdminSession, (req, res) => {
   }
 });
 
-router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess('whatsapp_templates'), async (req, res) => {
+router.get('/whatsapp/templates', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp_templates'), async (req, res) => {
   const comp = company();
-  const defaultAutoBilling = `Yth. Pelanggan {{nama}},\n\nIni adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin ${comp}`;
+  const defaultAutoBilling = `{{sapaan}}\n\n👤 *Pelanggan:* {{nama}}\n\nIni adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin ${comp}`;
   
-  const defaultQris = `Yth. Pelanggan {{nama}},\n\nBerikut rincian tagihan manual + Kode Bayar QRIS Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
+  const defaultQris = `{{sapaan}}\n\n👤 *Pelanggan:* {{nama}}\n\nBerikut rincian tagihan manual + Kode Bayar QRIS Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
 
   const defaultSuccess = whatsappService.DEFAULT_PAYMENT_SUCCESS_TEMPLATE;
 
@@ -8690,7 +11120,26 @@ router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess(
     whatsapp_billing_qris_message: whatsappService.normalizeQrisManualTemplate(db.getAppSetting('whatsapp_billing_qris_message', defaultQris)),
     whatsapp_payment_success_message: whatsappService.normalizePaymentSuccessTemplate(db.getAppSetting('whatsapp_payment_success_message', defaultSuccess)),
     whatsapp_broadcast_paid_message: whatsappService.normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', '')),
-    whatsapp_isolir_message: whatsappService.normalizeIsolirTemplate(db.getAppSetting('whatsapp_isolir_message', defaultIsolir))
+    whatsapp_isolir_message: whatsappService.normalizeIsolirTemplate(db.getAppSetting('whatsapp_isolir_message', defaultIsolir)),
+    whatsapp_ticket_new_message: db.getAppSetting('whatsapp_ticket_new_message', '') ||
+      require('../utils/ticketGreeting').DEFAULT_TICKET_TEMPLATES.whatsapp_ticket_new_message,
+    whatsapp_ticket_assigned_message: db.getAppSetting('whatsapp_ticket_assigned_message', '') ||
+      require('../utils/ticketGreeting').DEFAULT_TICKET_TEMPLATES.whatsapp_ticket_assigned_message,
+    whatsapp_ticket_status_message: db.getAppSetting('whatsapp_ticket_status_message', '') ||
+      require('../utils/ticketGreeting').DEFAULT_TICKET_TEMPLATES.whatsapp_ticket_status_message,
+    whatsapp_ticket_completed_message: db.getAppSetting('whatsapp_ticket_completed_message', '') ||
+      require('../utils/ticketGreeting').DEFAULT_TICKET_TEMPLATES.whatsapp_ticket_completed_message,
+    whatsapp_gangguan_message: whatsappService.normalizeCustomerTemplate('whatsapp_gangguan_message', db.getAppSetting('whatsapp_gangguan_message', '')),
+    whatsapp_broadcast_message: whatsappService.normalizeCustomerTemplate('whatsapp_broadcast_message', db.getAppSetting('whatsapp_broadcast_message', '')),
+    whatsapp_voucher_message: whatsappService.normalizeCustomerTemplate('whatsapp_voucher_message', db.getAppSetting('whatsapp_voucher_message', '')),
+    whatsapp_topup_message: whatsappService.normalizeCustomerTemplate('whatsapp_topup_message', db.getAppSetting('whatsapp_topup_message', '')),
+    whatsapp_registration_message: whatsappService.normalizeCustomerTemplate('whatsapp_registration_message', db.getAppSetting('whatsapp_registration_message', '')),
+    whatsapp_otp_message: whatsappService.normalizeCustomerTemplate('whatsapp_otp_message', db.getAppSetting('whatsapp_otp_message', '')),
+    whatsapp_birthday_message: whatsappService.normalizeCustomerTemplate('whatsapp_birthday_message', db.getAppSetting('whatsapp_birthday_message', '')),
+    whatsapp_briefing_message: whatsappService.normalizeCustomerTemplate('whatsapp_briefing_message', db.getAppSetting('whatsapp_briefing_message', '')),
+    whatsapp_briefing_admin_message: whatsappService.normalizeCustomerTemplate('whatsapp_briefing_admin_message', db.getAppSetting('whatsapp_briefing_admin_message', '')),
+    whatsapp_briefing_teknisi_message: whatsappService.normalizeCustomerTemplate('whatsapp_briefing_teknisi_message', db.getAppSetting('whatsapp_briefing_teknisi_message', '')),
+    whatsapp_briefing_seller_message: whatsappService.normalizeCustomerTemplate('whatsapp_briefing_seller_message', db.getAppSetting('whatsapp_briefing_seller_message', ''))
   };
 
   res.render('admin/whatsapp_templates', {
@@ -8702,14 +11151,29 @@ router.get('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess(
   });
 });
 
-router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess('whatsapp_templates'), express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/whatsapp/templates', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp_templates'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const {
       whatsapp_auto_billing_message,
       whatsapp_billing_qris_message,
       whatsapp_payment_success_message,
       whatsapp_broadcast_paid_message,
-      whatsapp_isolir_message
+      whatsapp_isolir_message,
+      whatsapp_ticket_new_message,
+      whatsapp_ticket_assigned_message,
+      whatsapp_ticket_status_message,
+      whatsapp_ticket_completed_message,
+      whatsapp_gangguan_message,
+      whatsapp_broadcast_message,
+      whatsapp_voucher_message,
+      whatsapp_topup_message,
+      whatsapp_registration_message,
+      whatsapp_otp_message,
+      whatsapp_birthday_message,
+      whatsapp_briefing_message,
+      whatsapp_briefing_admin_message,
+      whatsapp_briefing_teknisi_message,
+      whatsapp_briefing_seller_message
     } = req.body;
 
     db.saveAppSetting('whatsapp_auto_billing_message', whatsappService.normalizeReminderTemplate(whatsapp_auto_billing_message || ''));
@@ -8717,6 +11181,24 @@ router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess
     db.saveAppSetting('whatsapp_payment_success_message', whatsappService.normalizePaymentSuccessTemplate(whatsapp_payment_success_message || ''));
     db.saveAppSetting('whatsapp_broadcast_paid_message', whatsappService.normalizeBroadcastPaidTemplate(whatsapp_broadcast_paid_message || ''));
     db.saveAppSetting('whatsapp_isolir_message', whatsappService.normalizeIsolirTemplate(whatsapp_isolir_message || ''));
+    for (const [key, value] of Object.entries({
+      whatsapp_ticket_new_message, whatsapp_ticket_assigned_message,
+      whatsapp_ticket_status_message, whatsapp_ticket_completed_message
+    })) {
+      db.saveAppSetting(key, String(value || '').trim().slice(0, 4000));
+    }
+    for (const [key, value] of Object.entries({
+      whatsapp_gangguan_message, whatsapp_broadcast_message,
+      whatsapp_voucher_message, whatsapp_topup_message,
+      whatsapp_registration_message, whatsapp_otp_message,
+      whatsapp_birthday_message, whatsapp_briefing_message,
+      whatsapp_briefing_admin_message,
+      whatsapp_briefing_teknisi_message,
+      whatsapp_briefing_seller_message
+    })) {
+      db.saveAppSetting(key, whatsappService
+        .normalizeCustomerTemplate(key, value || ''));
+    }
 
     req.session._msg = { type: 'success', text: 'Template WhatsApp berhasil disimpan ke database.' };
   } catch (e) {
@@ -8726,7 +11208,7 @@ router.post('/whatsapp/templates', requireAdminSession, requireSidebarMenuAccess
 });
 
 async function whatsappConnectionSnapshot() {
-  if (!getSetting('whatsapp_enabled', true)) return { connection: 'close', connected: false, reason: 'WhatsApp dimatikan di pengaturan.' };
+  if (!require('../utils/backupSchedule').parseBooleanSetting(getSetting('whatsapp_enabled', true), true)) return { connection: 'close', connected: false, reason: 'WhatsApp dimatikan di pengaturan.' };
   const gatewayType = getSetting('wa_gateway_type', 'baileys');
   if (gatewayType === 'fonnte') {
     const ok = !!getSetting('fonnte_token', '');
@@ -8745,10 +11227,10 @@ async function whatsappConnectionSnapshot() {
   }
 }
 
-router.get('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess('broadcast'), async (req, res) => {
+router.get('/whatsapp/broadcast', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('broadcast'), async (req, res) => {
   const comp = company();
   const defaultAutoBillingMsg =
-    `Yth. Pelanggan {{nama}},\n\n` +
+    `{{sapaan}}\n\n👤 *Pelanggan:* {{nama}}\n\n` +
     `Ini adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n` +
     `📦 *Paket:* {{paket}}\n` +
     `💰 *Total Tagihan:* Rp {{tagihan}}\n` +
@@ -8759,65 +11241,167 @@ router.get('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess(
     `Salam,\nAdmin ${comp}`;
   const autoBillingMsg = whatsappService.normalizeReminderTemplate(db.getAppSetting('whatsapp_auto_billing_message', defaultAutoBillingMsg));
   const broadcastPaidMsg = whatsappService.normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', ''));
+  const gangguanMsg = whatsappService.normalizeCustomerTemplate('whatsapp_gangguan_message', db.getAppSetting('whatsapp_gangguan_message', ''));
+  const broadcastGeneralMsg = whatsappService.normalizeCustomerTemplate('whatsapp_broadcast_message', db.getAppSetting('whatsapp_broadcast_message', ''));
 
   res.render('admin/broadcast', {
     title: 'Kirim Massal WhatsApp', waTab: 'broadcast', company: comp, activePage: 'broadcast', msg: flashMsg(req),
-    broadcastStatus: global.broadcastStatus, getSetting, broadcastDelay: getBroadcastDelaySeconds(), autoBillingMsg, broadcastPaidMsg, waConnection: await whatsappConnectionSnapshot()
+    broadcastStatus: global.broadcastStatus, waGuardPaused: broadcastStatusPayload().waGuardPaused, getSetting, broadcastDelay: getBroadcastDelaySeconds(), autoBillingMsg, broadcastPaidMsg, gangguanMsg, broadcastGeneralMsg, waConnection: await whatsappConnectionSnapshot()
   });
 });
 
-router.get('/api/whatsapp/broadcast-status', requireAdminSession, requireSidebarMenuAccess('broadcast'), (req, res) => {
-  res.json(global.broadcastStatus);
+// Audit35 integrasi: status broadcast jujur + Pause Darurat WA
+// agar banner/tombol UI baru sinkron dari polling (bukan hanya
+// render awal). remaining dihitung dari angka nyata.
+function broadcastStatusPayload() {
+  const st = global.broadcastStatus || {};
+  let waGuardPaused = false;
+  try {
+    const v = db.getAppSetting('wa_guard_paused', 0);
+    waGuardPaused = require('../utils/backupSchedule').parseBooleanSetting(v, false); // Audit44 #1
+  } catch (_) {}
+  const total = Number(st.total) || 0;
+  const sent = Number(st.sent) || 0;
+  const failed = Number(st.failed) || 0;
+  // Audit38 #3: klaim lama (sudah pernah dikirim campaign sama)
+  // dihitung dilewati, BUKAN terkirim pada proses ini.
+  const skipped = Number(st.skipped) || 0;
+  // Audit36 integrasi: nama field server = UI persis
+  // (stopping/stopRequested), bukan hanya state turunan.
+  const stopping36 = Boolean(st.active && st.stopped);
+  return { ...st, skipped, waGuardPaused, wa_guard_paused: waGuardPaused,
+    stopping: stopping36, stopRequested: stopping36,
+    stop_requested: stopping36,
+    remaining: Math.max(0, total - sent - failed - skipped),
+    state: st.active ? (st.stopped ? 'stopping' : st.paused ? 'paused' : 'active')
+      : (st.stopped && total > 0 ? 'stopped' : total > 0 ? 'finished' : 'idle') };
+}
+router.get('/api/whatsapp/broadcast-status', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('broadcast'), async (req, res) => {
+  // Audit38 S2: status koneksi WA ikut polling agar banner +
+  // tombol kirim broadcast mengikuti WA putus/nyambung tanpa
+  // muat ulang halaman.
+  res.json({ ...broadcastStatusPayload(),
+    waConnection: await whatsappConnectionSnapshot() });
 });
 
 // API: Pause Broadcast
-router.post('/api/whatsapp/broadcast-pause', requireAdminSession, requireSidebarMenuAccess('broadcast'), (req, res) => {
+router.post('/api/whatsapp/broadcast-pause', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('broadcast'), express.json(), (req, res) => {
+  if (!['1', 'true', 'on', 'yes'].includes(String(req.body?.confirm_money_settings || req.query?.confirm_money_settings || '').trim().toLowerCase()))
+    return res.status(409).json({ ok: false, error: 'Pause broadcast wajib konfirmasi (confirm_money_settings=1); status lama tidak diubah.' });
   if (!global.broadcastStatus.active) {
-    return res.json({ ok: false, error: 'Tidak ada broadcast yang sedang berjalan.' });
+    return res.status(409).json({ ok: false, error: 'Tidak ada broadcast yang sedang berjalan.', status: broadcastStatusPayload() });
   }
+  if (global.broadcastStatus.stopped) {
+    return res.status(409).json({ ok: false, error: 'Broadcast sedang berhenti; tidak bisa dijeda.', status: broadcastStatusPayload() });
+  }
+  const wasPaused = global.broadcastStatus.paused === true;
   global.broadcastStatus.paused = true;
   logger.info('[Broadcast] Broadcast dipause oleh admin.');
-  res.json({ ok: true, message: 'Broadcast berhasil dipause.' });
+  res.json({ ok: true, alreadyPaused: wasPaused,
+    message: wasPaused ? 'Broadcast sudah dalam keadaan jeda.' : 'Broadcast berhasil dijeda.',
+    status: broadcastStatusPayload() });
 });
 
 // API: Resume Broadcast
-router.post('/api/whatsapp/broadcast-resume', requireAdminSession, requireSidebarMenuAccess('broadcast'), (req, res) => {
-  if (!global.broadcastStatus.active) {
-    return res.json({ ok: false, error: 'Tidak ada broadcast yang sedang berjalan.' });
+router.post('/api/whatsapp/broadcast-resume', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('broadcast'), express.json(), (req, res) => {
+  // Audit38 #2: melanjutkan broadcast manual juga ditahan
+  // selama maintenance restore (pause/stop tetap boleh).
+  try {
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'broadcast manual');
+  } catch (e) {
+    return res.status(503).json({ ok: false, maintenance: true, error: e.message,
+      status: broadcastStatusPayload() });
   }
+  if (!global.broadcastStatus.active) {
+    return res.status(409).json({ ok: false, error: 'Tidak ada broadcast yang sedang berjalan.', status: broadcastStatusPayload() });
+  }
+  if (global.broadcastStatus.stopped) {
+    return res.status(409).json({ ok: false, error: 'Broadcast sudah diminta berhenti; tidak bisa dilanjutkan.', status: broadcastStatusPayload() });
+  }
+  const wasPaused = global.broadcastStatus.paused === true;
   global.broadcastStatus.paused = false;
   logger.info('[Broadcast] Broadcast dilanjutkan oleh admin.');
-  res.json({ ok: true, message: 'Broadcast berhasil dilanjutkan.' });
+  res.json({ ok: true, wasPaused,
+    message: wasPaused ? 'Broadcast dilanjutkan.' : 'Broadcast memang sedang berjalan (tidak dalam jeda).',
+    status: broadcastStatusPayload() });
 });
 
 // API: Stop Broadcast
-router.post('/api/whatsapp/broadcast-stop', requireAdminSession, requireSidebarMenuAccess('broadcast'), (req, res) => {
+router.post('/api/whatsapp/broadcast-stop', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('broadcast'), express.json(), (req, res) => {
   if (!global.broadcastStatus.active) {
-    return res.json({ ok: false, error: 'Tidak ada broadcast yang sedang berjalan.' });
+    return res.status(409).json({ ok: false, error: 'Tidak ada broadcast yang sedang berjalan.', status: broadcastStatusPayload() });
   }
+  const alreadyStopping = global.broadcastStatus.stopped === true;
   global.broadcastStatus.stopped = true;
   global.broadcastStatus.paused = false;
   logger.info('[Broadcast] Broadcast dihentikan oleh admin.');
-  res.json({ ok: true, message: 'Broadcast berhasil dihentikan.' });
+  // Jujur: loop berhenti di penerima berikutnya; pesan yang
+  // sedang dikirim bisa tetap terkirim. Status polling yang
+  // membuktikan berhenti penuh (active=false).
+  res.json({ ok: true, alreadyStopping,
+    message: alreadyStopping
+      ? 'Permintaan henti sudah diterima sebelumnya; menunggu loop broadcast berhenti.'
+      : 'Permintaan henti diterima; broadcast berhenti sebelum penerima berikutnya (pesan yang sedang dikirim bisa tetap terkirim).',
+    status: broadcastStatusPayload() });
 });
 
-router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess('broadcast'), express.urlencoded({ extended: true }), async (req, res) => {
+router.post('/whatsapp/broadcast', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('broadcast'), express.urlencoded({ extended: true }), async (req, res) => {
   try {
+    // Audit38 #2: broadcast manual ditahan selama maintenance
+    // restore, sebelum delay disimpan/pesan apa pun dikirim.
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'broadcast manual');
     const { target, message, delay: customDelay, batchSize: customBatchSize, hourlyLimit: customHourlyLimit } = req.body;
     if (!message) throw new Error('Pesan tidak boleh kosong');
+    // Audit33 F6 preset: isi gangguan/promo kolom terpisah
+    // (preset_type + preset_content/isi_gangguan/isi_promo untuk
+    // UI kelompok tampilan). {{rincian}} preset TIDAK diisi
+    // periode tagihan/strip; isi kosong = tolak kirim.
+    const presetType = String(req.body.preset_type || req.body.presetType || '').trim().toLowerCase();
+    // Isi dipilih SESUAI preset aktif: form mengirim kedua kolom
+    // (gangguan+promo), isi lama kolom lain yang tersembunyi tidak
+    // boleh menang atas isi preset yang sedang dipilih.
+    const presetContent = String(
+      presetType === 'gangguan'
+        ? (req.body.isi_gangguan || req.body.preset_content || req.body.presetContent || '')
+        : presetType === 'promo'
+          ? (req.body.isi_promo || req.body.preset_content || req.body.presetContent || '')
+          : (req.body.preset_content || req.body.presetContent ||
+             req.body.isi_gangguan || req.body.isi_promo || req.body.rincian_isi || '')).trim();
+    const looksGangguanPreset = /info gangguan|gangguan \/ pemeliharaan/i.test(message) &&
+      /\{\{rincian\}\}/i.test(message);
+    const looksPromoPreset = presetType === 'promo';
+    if ((presetType === 'gangguan' || looksGangguanPreset) && !presetContent)
+      throw new Error('Isi gangguan wajib diisi dulu (kolom isi gangguan) sebelum broadcast preset gangguan dikirim. Periode tagihan tidak dipakai sebagai isi gangguan.');
+    if (looksPromoPreset && !presetContent)
+      throw new Error('Isi promo wajib diisi dulu (kolom isi promo) sebelum broadcast preset promo dikirim. Periode tagihan tidak dipakai sebagai isi promo.');
+    const isPreset = ['gangguan', 'promo'].includes(presetType) || looksGangguanPreset;
     const waConnection = await whatsappConnectionSnapshot();
     if (!waConnection.connected) throw new Error(waConnection.reason || 'WhatsApp belum terhubung. Broadcast tidak dijalankan.');
     
     // Smart Rate Limit Settings
-    const baseDelayMs = normalizeBroadcastDelaySeconds(
-      customDelay !== undefined && customDelay !== '' ? customDelay : getBroadcastDelaySeconds()) * 1000;
-    const batchSize = parseInt(customBatchSize) || 15; // Default 15 pesan per batch (lebih aman)
+    // Audit40 #5: jeda broadcast manual adalah pengaturan
+    // sensitif yang sama dengan Pengaturan/auto-billing.
+    // Nilainya TIDAK disimpan di sini: dulu tersimpan sebelum
+    // cek broadcast aktif/penerima, jadi broadcast yang gagal
+    // tetap mengubah jeda permanen tanpa konfirmasi/audit.
+    const currentDelay40 = getBroadcastDelaySeconds();
+    const hasCustomDelay40 = customDelay !== undefined && customDelay !== '';
+    const newDelay40 = hasCustomDelay40
+      ? normalizeBroadcastDelaySeconds(customDelay) : currentDelay40;
+    const delayChanged40 = hasCustomDelay40 && newDelay40 !== currentDelay40;
+    const baseDelayMs = newDelay40 * 1000;
+    // Audit41: batchSize/hourlyLimit berbatas keras; naik di atas
+    // aman 15/80 wajib konfirmasi (dicek sesudah penerima valid
+    // di bawah bersama jeda), nilai rusak ditolak bukan ditebak.
+    const rate41 = require('../services/moneyAudit35Service')
+      .broadcastRateDecision41({ batchSize: customBatchSize,
+        hourlyLimit: customHourlyLimit, confirm: true });
+    if (!rate41.ok && !rate41.confirmRequired) throw new Error(rate41.message);
+    const batchSize = rate41.batchSize;
     const batchPauseMs = 120000; // Pause 2 menit setelah setiap batch (lebih aman)
-    const hourlyLimit = parseInt(customHourlyLimit) || 80; // Default 80 pesan per jam (lebih aman)
-    
-    if (customDelay !== undefined && customDelay !== '') {
-      saveBroadcastDelaySeconds(customDelay);
-    }
+    const hourlyLimit = rate41.hourlyLimit;
 
     if (global.broadcastStatus.active) {
       throw new Error('Ada proses broadcast yang sedang berjalan. Silakan tunggu hingga selesai.');
@@ -8829,37 +11413,76 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
     if (target === 'all') {
       customers = allCust;
     } else if (target === 'active') {
-      customers = allCust.filter(c => c.status === 'active');
+      customers = allCust.filter(c =>
+        require('../utils/moneyStatus').isCustomerActiveStatus(c.status));
     } else if (target === 'suspended') {
-      customers = allCust.filter(c => c.status === 'suspended');
+      // Audit41 integrasi: target "Terisolir" mencakup ejaan
+      // legacy isolated/isolir, sama definisi pusat status.
+      customers = allCust.filter(c =>
+        require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(c.status));
     } else if (target === 'unpaid') {
-      customers = allCust.filter(c => c.unpaid_count > 0);
+      // Audit34 S22: target tertagih saja (periode depan/Rp0 keluar).
+      const money33due = require('../services/moneyAudit33Service');
+      const nowWib = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }));
+      customers = allCust.filter(c =>
+        money33due.dueSummaryForCustomer(c,
+          billingSvc.getUnpaidInvoicesByCustomerId(c.id) || [], nowWib).total > 0);
     }
 
-    // Ambil pelanggan unik berdasarkan nomor HP ternormalisasi
-    // (08.. dan 628.. adalah orang yang sama, jangan kirim dobel).
-    const uniqueCustomers = [];
-    const seenPhones = new Set();
-    for (const c of customers) {
-      let digits = String(c.phone || '').replace(/\D/g, '');
-      if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-      else if (digits.startsWith('8')) digits = '62' + digits;
-      if (digits.length >= 10 && !seenPhones.has(digits)) {
-        uniqueCustomers.push(c);
-        seenPhones.add(digits);
-      }
-    }
+    // Audit33 F6: kelompokkan per nomor (08..=628..). Satu nomor
+    // banyak pelanggan: sapaan Kak + rincian nama, bukan nama
+    // pelanggan pertama saja.
+    const money33bc = require('../services/moneyAudit33Service');
+    const uniqueCustomers = money33bc.groupRecipientsByPhone(customers)
+      .map((g) => ({ ...g.customers[0], _groupCustomers: g.customers,
+        _groupNames: g.names, _greetingName: g.greetingName }));
 
     if (uniqueCustomers.length === 0) {
       throw new Error('Tidak ada nomor pelanggan yang valid untuk target tersebut.');
     }
+
+    // Audit40 #5: sesudah cek broadcast aktif + penerima valid,
+    // perubahan jeda wajib konfirmasi; tanpa konfirmasi tidak
+    // ada jeda tersimpan dan tidak ada pesan terkirim.
+    const rateConfirm41 = require('../services/moneyAudit35Service')
+      .broadcastRateDecision41({ batchSize: customBatchSize,
+        hourlyLimit: customHourlyLimit,
+        confirm: req.body.confirm_money_settings });
+    if (!rateConfirm41.ok) throw new Error(rateConfirm41.message);
+    if (delayChanged40 && !['1', 'true', 'on', 'yes'].includes(
+        String(req.body.confirm_money_settings || '').trim().toLowerCase())) {
+      throw new Error('Perubahan jeda broadcast (' + currentDelay40 +
+        ' -> ' + newDelay40 + ' detik) wajib konfirmasi: centang ' +
+        'konfirmasi pengaturan pembayaran lalu kirim lagi. ' +
+        'Jeda lama tidak diubah dan broadcast tidak dijalankan.');
+    }
+    if (delayChanged40) {
+      saveBroadcastDelaySeconds(newDelay40);
+      try { require('../services/auditTrailService').logAuditTrail({
+        action: 'MONEY_SETTINGS_CHANGE', entity_type: 'settings',
+        entity_id: 'whatsapp_broadcast',
+        actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
+        details: { changedKeys: ['whatsapp_broadcast_delay'],
+          oldDelay: currentDelay40, newDelay: newDelay40,
+          source: 'broadcast_manual' } }); } catch (_) {}
+    }
     
+    if (rateConfirm41.raised) {
+      try { require('../services/auditTrailService').logAuditTrail({
+        action: 'BROADCAST_RATE_RAISED', entity_type: 'settings',
+        entity_id: 'whatsapp_broadcast', actor_type: 'admin',
+        actor_name: req.session.adminUser || 'Admin',
+        details: { batchSize, hourlyLimit,
+          defaults: rateConfirm41.defaults, target: String(target || ''),
+          recipients: uniqueCustomers.length } }); } catch (_) {}
+    }
     // Initialize Tracker dengan Smart Rate Limit
     global.broadcastStatus = {
       active: true,
       total: uniqueCustomers.length,
       sent: 0,
       failed: 0,
+      skipped: 0,
       startTime: new Date(),
       paused: false,
       stopped: false,
@@ -8905,6 +11528,7 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
         }
 
         const cust = uniqueCustomers[i];
+        let bcClaims34 = null;
         let attemptCount = 0;
         const maxAttempts = 3;
 
@@ -8915,21 +11539,72 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
             await new Promise(r => setTimeout(r, randomDelay));
 
             // Format Pesan dengan Spintax
-            let formattedMsg = message.replace(/{{nama}}/gi, cust.name || 'Pelanggan')
-              .replace(/{{tagihan}}/gi, Number(cust.unpaid_amount || cust.total_unpaid || 0).toLocaleString('id-ID'))
-              .replace(/{{rincian}}/gi, cust.unpaid_periods || cust.period_text || '-')
-              .replace(/{{paket}}/gi, cust.package_name || '-')
-              .replace(/{{periode}}/gi, cust.unpaid_periods || cust.period_text || '-')
-              .replace(/{{rincian_detail}}/gi, '')
-              .replace(/{{link_portal}}/gi, (getSetting('public_base_url', '') || 'https://www.gobes.my.id') + '/customer/login')
-              .replace(/{{link}}/gi, (getSetting('public_base_url', '') || 'https://www.gobes.my.id') + '/customer/login');
+            const bcGreeting = require('../utils/ticketGreeting');
+            const groupCust = cust._groupCustomers && cust._groupCustomers.length
+              ? cust._groupCustomers : [cust];
+            const duePerCust = groupCust.map((gc) => money33bc.dueSummaryForCustomer(
+              gc, billingSvc.getUnpaidInvoicesByCustomerId(gc.id) || [],
+              new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }))));
+            const groupTotal = duePerCust.reduce((sum, d) => sum + d.total, 0);
+            const rincianPerNama = groupCust.length > 1
+              ? duePerCust.map((d) => `• *${d.name || 'Pelanggan'}*: ` +
+                  `${d.periodText || 'tidak ada tunggakan tertagih'}` +
+                  ` (Rp ${d.total.toLocaleString('id-ID')})`).join('\n')
+              : (duePerCust[0]?.periodText || '-');
+            // Audit38 integrasi: nilai fakta pelanggan ditandai
+            // kurungnya; isi preset admin tetap template (spintax
+            // sah diurai parseSpintax di bawah), replacer fungsi
+            // mencegah $& di fakta/preset merusak pesan.
+            const bcFact = (v) => bcGreeting.protectFactBraces(v ?? '');
+            let formattedMsg = message
+              .replace(/\{\{sapaan\}\}|\{sapaan\}/gi,
+                () => bcFact(bcGreeting.sapaanPelanggan(cust._greetingName || '')))
+              .replace(/\{\{waktu_sapaan\}\}|\{waktu_sapaan\}/gi,
+                () => bcGreeting.waktuSapaan())
+              .replace(/{{nama}}/gi, () => bcFact((cust._groupNames && cust._groupNames.join(', ')) || cust.name || 'Pelanggan'))
+              .replace(/{{tagihan}}/gi, () => groupTotal.toLocaleString('id-ID'))
+              .replace(/{{rincian}}/gi, () => isPreset ? presetContent : bcFact(rincianPerNama))
+              .replace(/{{paket}}/gi, () => bcFact(cust.package_name || '-'))
+              .replace(/{{periode}}/gi, () => bcFact(rincianPerNama))
+              .replace(/{{rincian_detail}}/gi, () => bcFact(groupCust.length > 1 ? rincianPerNama : ''))
+              .replace(/{{link_portal}}/gi, () => (getSetting('public_base_url', '') || 'https://www.gobes.my.id') + '/customer/login')
+              .replace(/{{link}}/gi, () => (getSetting('public_base_url', '') || 'https://www.gobes.my.id') + '/customer/login');
 
             const { parseSpintax } = await import('../services/whatsappBot.mjs');
             formattedMsg = parseSpintax(formattedMsg);
             formattedMsg = addMessageVariation(formattedMsg, i);
 
-            const bcOk = await waSvc.sendWhatsAppMessage(cust.phone, formattedMsg, { category: 'broadcast' });
-            if (!bcOk) throw new Error('Gagal kirim pesan broadcast');
+            // Audit34 S22: claim persisten per pelanggan+nomor sama
+            // broadcast28; retry/klik ulang tidak dobel.
+            if (!bcClaims34) {
+              // Audit38 #3: kunci campaign memuat target + preset
+              // (jenis + isi) selain pesan+tanggal. Pesan template
+              // sama untuk target/preset berbeda bukan campaign
+              // sama, penerimanya tidak boleh terblokir klaim lama.
+              const bcCampaign = 'broadcast-manual:' +
+                require('../services/moneyAudit34Service').wibDateString(new Date()) + ':' +
+                require('../services/moneyAudit32Service').fingerprint([
+                  String(target || ''), presetType || 'manual',
+                  presetContent || '', message]).slice(0, 16);
+              bcClaims34 = groupCust.map((gc) =>
+                require('../services/moneyAudit34Service').claimBroadcastRecipient(db, {
+                  campaign: bcCampaign, customerId: gc.id, phone: gc.phone || cust.phone }));
+              if (!bcClaims34.some((cl) => cl.claimed)) {
+                // Klaim lama = sudah dikirim campaign yang sama
+                // sebelumnya; status proses ini jujur dilewati,
+                // tidak dihitung terkirim lagi.
+                global.broadcastStatus.skipped =
+                  (Number(global.broadcastStatus.skipped) || 0) + 1;
+                break;
+              }
+            }
+            const bcClaims = bcClaims34;
+            // Audit akhir WA: preset gangguan/promo memakai
+            // konteksnya sendiri agar unsur sopan wajib
+            // (mohon maaf gangguan) dipastikan corong sapaan,
+            // bukan konteks broadcast umum.
+            const bcOk = await waSvc.sendWhatsAppMessage(cust.phone, formattedMsg, { category: 'broadcast', dedupeKey: bcClaims[0].key, recipientRole: 'customer', customerName: cust._greetingName || '', customerContext: presetType === 'gangguan' || looksGangguanPreset ? 'gangguan' : presetType === 'promo' ? 'promo' : 'broadcast' });
+            if (!bcOk || bcOk.sent !== true) throw new Error('Gagal kirim pesan broadcast');
             global.broadcastStatus.sent++;
             messagesInCurrentHour++;
             global.broadcastStatus.messagesPerHour = messagesInCurrentHour;
@@ -8951,28 +11626,46 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
             if (/WA_GUARD_HELD/.test(errorMsg)) {
               // Ditahan penjaga anti-spam: berhenti, jangan retry dan
               // jangan lanjut membanjiri antrean ke pelanggan berikutnya.
-              logger.warn(`[Broadcast] Berhenti: ${errorMsg}`);
+              logger.warn(`[Broadcast] Berhenti: ${moneyPolicy.redactSensitiveText(errorMsg)}`);
               guardHeld = true;
+              // Terbukti belum terkirim: lepas claim agar kirim
+              // ulang sah sesudah penjaga pulih tidak terblokir.
+              if (bcClaims34) for (const cl of bcClaims34) {
+                if (cl.claimed) { try {
+                  require('../services/moneyAudit34Service')
+                    .releaseBroadcastClaim(db, cl.key);
+                } catch (_) {} }
+              }
               global.broadcastStatus.failed++;
               break;
             }
             // Cek apakah error permanent (tidak perlu retry)
             if (isPermanentError(errorMsg)) {
-              logger.warn(`[Broadcast] SKIP: Error permanent untuk ${cust.phone} - ${errorMsg}`);
+              logger.warn(`[Broadcast] SKIP: Error permanent untuk ${moneyPolicy.maskIdForLog(cust.phone)} - ${moneyPolicy.redactSensitiveText(errorMsg)}`);
+              // Audit38 #3: gagal permanen = terbukti tidak
+              // terkirim; klaim dilepas agar sesudah nomor/data
+              // diperbaiki kirim ulang sah tidak terblokir klaim
+              // campaign ini selamanya.
+              if (bcClaims34) for (const cl of bcClaims34) {
+                if (cl.claimed) { try {
+                  require('../services/moneyAudit34Service')
+                    .releaseBroadcastClaim(db, cl.key);
+                } catch (_) {} }
+              }
               global.broadcastStatus.failed++;
               break; // Skip retry langsung ke pelanggan berikutnya
             }
             
             // Error temporary, bisa retry
-            logger.error(`[Broadcast] Gagal kirim ke ${cust.phone} (attempt ${attemptCount}/${maxAttempts}): ${errorMsg}`);
+            logger.error(`[Broadcast] Gagal kirim ke ${moneyPolicy.maskIdForLog(cust.phone)} (attempt ${attemptCount}/${maxAttempts}): ${moneyPolicy.redactSensitiveText(errorMsg)}`);
             
             if (attemptCount >= maxAttempts) {
-              logger.warn(`[Broadcast] Max attempts tercapai untuk ${cust.phone}`);
+              logger.warn(`[Broadcast] Max attempts tercapai untuk ${moneyPolicy.maskIdForLog(cust.phone)}`);
               global.broadcastStatus.failed++;
             } else {
               // Exponential backoff untuk retry
               const backoffDelay = getBackoffDelay(attemptCount);
-              logger.info(`[Broadcast] Retry ke ${cust.phone} dalam ${Math.floor(backoffDelay / 1000)} detik...`);
+              logger.info(`[Broadcast] Retry ke ${moneyPolicy.maskIdForLog(cust.phone)} dalam ${Math.floor(backoffDelay / 1000)} detik...`);
               await new Promise(r => setTimeout(r, backoffDelay));
             }
           }
@@ -8980,7 +11673,7 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
       }
       
       global.broadcastStatus.active = false;
-      logger.info(`[Broadcast] Selesai. Terkirim: ${global.broadcastStatus.sent}, Gagal: ${global.broadcastStatus.failed}`);
+      logger.info(`[Broadcast] Selesai. Terkirim: ${global.broadcastStatus.sent}, Gagal: ${global.broadcastStatus.failed}, Dilewati klaim lama: ${Number(global.broadcastStatus.skipped) || 0}`);
     };
     
     sendMessageAsync(); 
@@ -8992,8 +11685,13 @@ router.post('/whatsapp/broadcast', requireAdminSession, requireSidebarMenuAccess
   res.redirect('/admin/whatsapp/broadcast');
 });
 
-router.post('/whatsapp/auto-billing', requireAdminSession, requireSidebarMenuAccess('broadcast'), express.urlencoded({ extended: true }), (req, res) => {
+router.post('/whatsapp/auto-billing', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('broadcast'), express.urlencoded({ extended: true }), (req, res) => {
   try {
+    // Audit39 #3: sama POST /settings — ditahan selama
+    // maintenance, perubahan sensitif wajib konfirmasi
+    // (confirm_money_settings) + audit nama kunci saja.
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'perubahan broadcast tagihan otomatis');
     const enabled = req.body && req.body.enabled ? true : false;
     const billingEnabled = req.body && req.body.billing_enabled ? true : false;
     const next = { whatsapp_auto_billing_enabled: enabled, whatsapp_billing_to_customer_enabled: billingEnabled };
@@ -9002,14 +11700,47 @@ router.post('/whatsapp/auto-billing', requireAdminSession, requireSidebarMenuAcc
     }
     const msg = req.body && typeof req.body.message === 'string' ? req.body.message.trim() : '';
     if (msg) {
-      db.saveAppSetting('whatsapp_auto_billing_message', whatsappService.normalizeReminderTemplate(msg));
+      next.whatsapp_auto_billing_message =
+        whatsappService.normalizeReminderTemplate(msg);
     }
     const paidMsg = req.body && typeof req.body.paid_message === 'string' ? req.body.paid_message.trim() : '';
     if (paidMsg) {
-      db.saveAppSetting('whatsapp_broadcast_paid_message',
-        whatsappService.normalizeBroadcastPaidTemplate(paidMsg));
+      next.whatsapp_broadcast_paid_message =
+        whatsappService.normalizeBroadcastPaidTemplate(paidMsg);
+    }
+    const currentAutoBilling = {
+      whatsapp_auto_billing_enabled: getSetting('whatsapp_auto_billing_enabled', false),
+      whatsapp_billing_to_customer_enabled: getSetting('whatsapp_billing_to_customer_enabled', true),
+      whatsapp_broadcast_delay: getBroadcastDelaySeconds(),
+      // Templat tersimpan dibandingkan sesudah normalisasi yang
+      // sama agar simpan ulang tanpa ubah tidak palsu berubah.
+      whatsapp_auto_billing_message: whatsappService.normalizeReminderTemplate(
+        db.getAppSetting('whatsapp_auto_billing_message', '')),
+      whatsapp_broadcast_paid_message: whatsappService.normalizeBroadcastPaidTemplate(
+        db.getAppSetting('whatsapp_broadcast_paid_message', '')),
+    };
+    const changedAutoBillingKeys = require('../services/moneyAudit35Service')
+      .changedSensitiveSettings35(next, currentAutoBilling);
+    if (changedAutoBillingKeys.length &&
+        !['1', 'true', 'on', 'yes'].includes(String(req.body.confirm_money_settings || '').trim().toLowerCase())) {
+      throw new Error('Perubahan broadcast tagihan otomatis (' + changedAutoBillingKeys.join(', ') +
+        ') wajib konfirmasi: centang konfirmasi pengaturan pembayaran lalu simpan lagi. Pengaturan lama tidak diubah.');
+    }
+    // Templat tetap di app_settings DB (pembaca memakai
+    // getAppSetting); saklar/jeda di settings.json. Keduanya
+    // hanya ditulis sesudah lolos maintenance + konfirmasi.
+    const templateNext = {};
+    for (const k of ['whatsapp_auto_billing_message', 'whatsapp_broadcast_paid_message']) {
+      if (next[k] !== undefined) { templateNext[k] = next[k]; delete next[k]; }
     }
     saveSettings(next);
+    for (const [k, v] of Object.entries(templateNext)) db.saveAppSetting(k, v);
+    if (changedAutoBillingKeys.length) {
+      try { require('../services/auditTrailService').logAuditTrail({
+        action: 'MONEY_SETTINGS_CHANGE', entity_type: 'settings', entity_id: 'whatsapp_auto_billing',
+        actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
+        details: { changedKeys: changedAutoBillingKeys } }); } catch (_) {}
+    }
     req.session._msg = { type: 'success', text: `Broadcast tagihan otomatis tanggal 28 ${enabled ? 'diaktifkan' : 'dimatikan'}. Notifikasi tagihan ke pelanggan ${billingEnabled ? 'diaktifkan' : 'dimatikan'}.` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menyimpan pengaturan: ' + e.message };
@@ -9019,7 +11750,7 @@ router.post('/whatsapp/auto-billing', requireAdminSession, requireSidebarMenuAcc
 
 router.get('/api/whatsapp/status', requireAdmin, async (req, res) => {
     try {
-      if (!getSetting('whatsapp_enabled', true)) {
+      if (!require('../utils/backupSchedule').parseBooleanSetting(getSetting('whatsapp_enabled', true), true)) {
         return res.json({ connection: 'close', gateway: getSetting('wa_gateway_type', 'baileys'), enabled: false, message: 'WhatsApp dimatikan di pengaturan.' });
       }
       const gatewayType = getSetting('wa_gateway_type', 'baileys');
@@ -9038,7 +11769,7 @@ router.get('/api/whatsapp/status', requireAdmin, async (req, res) => {
       } else {
         const { getWhatsappStatusSnapshot, startWhatsAppBot, isBotRunning } = await import('../services/whatsappBot.mjs');
         let snapshot = getWhatsappStatusSnapshot();
-        if (getSetting('whatsapp_enabled', true) && !isBotRunning() && snapshot.connection !== 'open' && snapshot.connection !== 'qr' && !snapshot.nextReconnectAt) {
+        if (require('../utils/backupSchedule').parseBooleanSetting(getSetting('whatsapp_enabled', true), true) && !isBotRunning() && snapshot.connection !== 'open' && snapshot.connection !== 'qr' && !snapshot.nextReconnectAt) {
           startWhatsAppBot().catch(err => logger.error('Auto start Baileys error: ' + err.message));
           snapshot = getWhatsappStatusSnapshot();
         }
@@ -9053,7 +11784,7 @@ router.post('/whatsapp/test-notification', requireAdminSession, restrictToAdmin,
   try {
     // Tombol uji tidak boleh aktif/mengirim saat sesi putus: server
     // memeriksa ulang, bukan percaya tombol UI saja.
-    if (!getSetting('whatsapp_enabled', true)) throw new Error('WhatsApp dimatikan di pengaturan.');
+    if (!require('../utils/backupSchedule').parseBooleanSetting(getSetting('whatsapp_enabled', true), true)) throw new Error('WhatsApp dimatikan di pengaturan.');
     const gatewayType = getSetting('wa_gateway_type', 'baileys');
     if (gatewayType === 'baileys') {
       const { getWhatsappStatusSnapshot } = await import('../services/whatsappBot.mjs');
@@ -9078,15 +11809,15 @@ router.post('/whatsapp/test-notification', requireAdminSession, restrictToAdmin,
       throw new Error('Nomor WhatsApp admin belum dikonfigurasi di Pengaturan WhatsApp / Perusahaan.');
     }
 
-    logger.info(`[WA Test] Mengirim test notifikasi ke nomor admin: ${adminPhone}`);
+    logger.info('[WA Test] Mengirim test notifikasi ke nomor admin.');
     const msg =
       `🧪 *TEST NOTIFIKASI WHATSAPP*\n\n` +
       `✅ Jika pesan ini masuk, berarti notifikasi WhatsApp dari Billing System sudah berfungsi dengan baik.\n` +
       `📅 Waktu: ${getNowLocal()}`;
-    const ok = await waSvc.sendWhatsAppMessage(adminPhone, msg);
-    if (!ok) throw new Error('Gagal mengirim pesan test WhatsApp.');
-    logger.info(`[WA Test] Test notifikasi sukses terkirim ke ${adminPhone}`);
-    req.session._msg = { type: 'success', text: 'Test notifikasi WhatsApp berhasil dikirim ke ' + adminPhone };
+    const ok = await waSvc.sendWhatsAppMessage(adminPhone, msg, { category: 'manual' });
+    if (!ok || ok.sent !== true) throw new Error('Gagal mengirim pesan test WhatsApp.');
+    logger.info('[WA Test] Test notifikasi sukses terkirim ke admin.');
+    req.session._msg = { type: 'success', text: 'Test notifikasi WhatsApp berhasil dikirim ke nomor admin.' };
   } catch (e) {
     logger.error(`[WA Test] Gagal mengirim test notifikasi: ${e.message}`);
     req.session._msg = { type: 'error', text: 'Gagal kirim test WhatsApp: ' + e.message };
@@ -9097,11 +11828,19 @@ router.post('/whatsapp/test-notification', requireAdminSession, restrictToAdmin,
 router.post('/whatsapp/reset', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('whatsapp'), (req, res) => {
   try {
     const authFolder = getSetting('whatsapp_auth_folder', 'auth_info_baileys');
-    const folderPath = path.resolve(__dirname, '..', authFolder);
+    // Pagar audit20: hanya subfolder sesi sah di dalam aplikasi
+    // yang boleh dihapus rekursif. Nilai '.'/'database'/keluar
+    // aplikasi (mis. dari restore backup) ditolak, tidak dihapus.
+    const folderPath = resolveWaAuthFolder(path.join(__dirname, '..'), authFolder);
+    if (!folderPath) {
+      logger.error('[WA] Reset sesi ditolak: whatsapp_auth_folder tidak sah.');
+      req.session._msg = { text: 'Reset sesi dibatalkan: folder sesi WhatsApp di pengaturan tidak sah, tidak ada yang dihapus. Periksa whatsapp_auth_folder (bawaan: auth_info_baileys).', type: 'danger' };
+      return res.redirect('/admin/whatsapp');
+    }
     
     if (fs.existsSync(folderPath)) {
       fs.rmSync(folderPath, { recursive: true, force: true });
-      logger.info(`[WA] Session reset by admin. Folder ${authFolder} deleted.`);
+      logger.info(`[WA] Session reset by admin. Folder ${path.basename(folderPath)} deleted.`);
       
       // Trigger restart bot secara asinkron
       import('../services/whatsappBot.mjs').then(m => m.restartWhatsAppBot()).catch(e => {
@@ -9169,7 +11908,7 @@ router.get('/promo-slides', requireAdminSession, requireSidebarMenuAccess('promo
     }));
     
     res.render('admin/promo_slides', {
-      title: 'Manajemen Promo Slides',
+      title: 'Manajemen Gambar Promo',
       company: company(),
       activePage: 'promo_slides',
       slides: slides || [],
@@ -9184,7 +11923,7 @@ router.get('/promo-slides', requireAdminSession, requireSidebarMenuAccess('promo
 router.get('/api/promo-slides/:id', requireAdminSession, requireSidebarMenuAccess('promo_slides'), (req, res) => {
   try {
     const slide = db.prepare('SELECT * FROM promo_slides WHERE id = ?').get(Number(req.params.id));
-    if (!slide) return res.status(404).json({ error: 'Slide tidak ditemukan' });
+    if (!slide) return res.status(404).json({ error: 'Gambar promo tidak ditemukan' });
     res.json({ ...slide, image_exists: slide.image_path ? uploadExists(slide.image_path) : false });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -9195,14 +11934,20 @@ function validatePromoInput(body) {
   const title = String(body.title || '').trim();
   if (!title) throw new Error('Judul promo wajib diisi');
   const url = String(body.url || '').trim();
-  if (url && !/^https?:\/\//i.test(url) && !url.startsWith('/')) {
-    throw new Error('Link promo harus diawali http://, https://, atau /');
+  if (url && !/^https?:\/\//i.test(url) &&
+      !(url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\'))) {
+    throw new Error('Tautan promo harus diawali http://, https://, atau jalur lokal /');
   }
   const sd = String(body.start_date || ''), ed = String(body.end_date || '');
   const okDate = (v) => !v || (/^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + 'T00:00:00').getTime()));
   if (!okDate(sd) || !okDate(ed)) throw new Error('Tanggal promo tidak valid');
   if (sd && ed && sd > ed) throw new Error('Tanggal mulai tidak boleh sesudah tanggal akhir');
-  return { title, url, start_date: sd || null, end_date: ed || null };
+  const sortRaw = String(body.sort_order ?? '').trim();
+  const sortOrder = sortRaw === '' ? 0 : Number(sortRaw);
+  if (!Number.isSafeInteger(sortOrder) || Math.abs(sortOrder) > 100000) {
+    throw new Error('Urutan promo harus bilangan bulat.');
+  }
+  return { title, url, start_date: sd || null, end_date: ed || null, sort_order: sortOrder };
 }
 function promoImageFilePath(imagePath) {
   // Hanya file di folder promo yang boleh dihapus dari disk.
@@ -9211,12 +11956,12 @@ function promoImageFilePath(imagePath) {
   return full.startsWith(base + path.sep) ? full : null;
 }
 
-router.post('/promo-slides', requireAdminSession, requireSidebarMenuAccess('promo_slides'), promoUpload.single('image'), (req, res) => {
+router.post('/promo-slides', requireAdminSession, requireSidebarMenuAccess('promo_slides'), verifiedAdminImage(promoUpload.single('image'), ['.jpg', '.png', '.gif', '.webp'], () => '/admin/promo-slides', 'Gambar promo'), (req, res) => {
   try {
-    const { description, open_in_new_tab, sort_order, is_active } = req.body;
-    const { title, url, start_date, end_date } = validatePromoInput(req.body);
+    const { description, open_in_new_tab, is_active } = req.body;
+    const { title, url, start_date, end_date, sort_order } = validatePromoInput(req.body);
 
-    if (!req.file) throw new Error('Gambar harus diupload');
+    if (!req.file) throw new Error('Gambar wajib diunggah');
     
     const imagePath = `/uploads/promo_slides/${req.file.filename}`;
     
@@ -9228,28 +11973,29 @@ router.post('/promo-slides', requireAdminSession, requireSidebarMenuAccess('prom
       String(description || '').trim(),
       imagePath,
       url,
-      open_in_new_tab === 'on' ? 1 : 0,
-      Number(sort_order) || 0,
+      parseSettingBool(open_in_new_tab) === true ? 1 : 0,
+      sort_order,
       start_date,
       end_date,
-      is_active === 'on' ? 1 : 0
+      parseSettingBool(is_active) === true ? 1 : 0
     );
     
-    req.session._msg = { type: 'success', text: 'Promo slide berhasil ditambahkan' };
+    req.session._msg = { type: 'success', text: 'Gambar promo berhasil ditambahkan' };
   } catch (e) {
+    removeUploadedFile(req);
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect('/admin/promo-slides');
 });
 
-router.post('/promo-slides/:id/update', requireAdminSession, requireSidebarMenuAccess('promo_slides'), promoUpload.single('image'), (req, res) => {
+router.post('/promo-slides/:id/update', requireAdminSession, requireSidebarMenuAccess('promo_slides'), verifiedAdminImage(promoUpload.single('image'), ['.jpg', '.png', '.gif', '.webp'], () => '/admin/promo-slides', 'Gambar promo'), (req, res) => {
   try {
-    const { description, open_in_new_tab, sort_order, is_active } = req.body;
-    const { title, url, start_date, end_date } = validatePromoInput(req.body);
+    const { description, open_in_new_tab, is_active } = req.body;
+    const { title, url, start_date, end_date, sort_order } = validatePromoInput(req.body);
     const slideId = Number(req.params.id);
     
     const slide = db.prepare('SELECT * FROM promo_slides WHERE id = ?').get(slideId);
-    if (!slide) throw new Error('Slide tidak ditemukan');
+    if (!slide) throw new Error('Gambar promo tidak ditemukan');
     
     let imagePath = slide.image_path;
     let oldImagePath = null;
@@ -9270,11 +12016,11 @@ router.post('/promo-slides/:id/update', requireAdminSession, requireSidebarMenuA
       String(description || '').trim(),
       imagePath,
       url,
-      open_in_new_tab === 'on' ? 1 : 0,
-      Number(sort_order) || 0,
+      parseSettingBool(open_in_new_tab) === true ? 1 : 0,
+      sort_order,
       start_date,
       end_date,
-      is_active === 'on' ? 1 : 0,
+      parseSettingBool(is_active) === true ? 1 : 0,
       slideId
     );
     
@@ -9292,8 +12038,9 @@ router.post('/promo-slides/:id/update', requireAdminSession, requireSidebarMenuA
       }
     }
     
-    req.session._msg = { type: 'success', text: 'Promo slide berhasil diperbarui' };
+    req.session._msg = { type: 'success', text: 'Gambar promo berhasil diperbarui' };
   } catch (e) {
+    removeUploadedFile(req); // gambar baru yatim dibersihkan, gambar lama utuh
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect('/admin/promo-slides');
@@ -9323,7 +12070,7 @@ router.post('/promo-slides/:id/delete', requireAdminSession, requireSidebarMenuA
       }
     }
     
-    req.session._msg = { type: 'success', text: 'Promo slide berhasil dihapus' };
+    req.session._msg = { type: 'success', text: 'Gambar promo berhasil dihapus' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
@@ -9495,7 +12242,10 @@ router.post('/api/routers/:id/setup-firewall', requireAdmin, async (req, res) =>
   }
 });
 
-router.get('/api/isolir-portal-script', requireAdmin, async (req, res) => {
+// Skrip firewall/dstnat MikroTik siap paste: Admin utama saja
+// (audit28). requireAdmin menerima kasir, jadi restrictToAdmin
+// wajib menyertai; guard kasir terpusat juga menjangkau rute ini.
+router.get('/api/isolir-portal-script', requireAdmin, restrictToAdmin, async (req, res) => {
   try {
     const data = await mikrotikService.generateIsolirPortalScript();
     res.json({ success: true, ...data });
@@ -9612,30 +12362,21 @@ router.get('/api/attendance/summary/:type/:id/:year/:month', requireAdminSession
 router.post('/attendance/:id/update', requireAdminSession, express.json(), (req, res) => {
   try {
     const { id } = req.params;
-    const { check_in_time, check_in_note, check_out_time, check_out_note } = req.body;
-    
-    // Calculate duration if both times provided
-    let duration = 0;
-    if (check_in_time && check_out_time) {
-      const checkIn = parseDateInTimezone(check_in_time);
-      const checkOut = parseDateInTimezone(check_out_time);
-      if (checkIn && checkOut) {
-        duration = Math.floor((checkOut - checkIn) / 1000 / 60);
-      }
-    }
-    
-    attendanceSvc.updateAttendance(parseInt(id), {
+    const { check_in_time, check_in_note, check_out_time, check_out_note } = req.body || {};
+    // Audit36 #1: validasi+status/durasi sinkron di service;
+    // ID tidak ada 404, pulang<masuk 400, bukan sukses palsu.
+    const result = attendanceSvc.updateAttendance(parseInt(id, 10), {
       check_in_time,
       check_in_note: check_in_note || '',
       check_out_time: check_out_time || null,
-      check_out_note: check_out_note || '',
-      work_duration_minutes: duration
+      check_out_note: check_out_note || ''
     });
-    
     auditSvc.log('admin', req.session.username || 'admin', 'update_attendance', `Updated attendance #${id}`);
-    res.json({ success: true, message: 'Absensi berhasil diperbarui' });
+    res.json({ success: true, message: 'Absensi berhasil diperbarui',
+      data: result.attendance || null });
   } catch (e) {
-    res.json({ success: false, message: 'Gagal update absensi: ' + e.message });
+    res.status(e.statusCode || 500).json({ success: false,
+      message: e.statusCode ? e.message : 'Gagal update absensi: ' + e.message });
   }
 });
 
@@ -9643,7 +12384,7 @@ router.post('/attendance/:id/update', requireAdminSession, express.json(), (req,
 router.post('/attendance/:id/delete', requireAdminSession, (req, res) => {
   try {
     const { id } = req.params;
-    attendanceSvc.deleteAttendance(parseInt(id));
+    attendanceSvc.deleteAttendance(id); // Audit41 #11: ID persis, 404 bila tidak ada
     auditSvc.log('admin', req.session.username || 'admin', 'delete_attendance', `Deleted attendance #${id}`);
     req.session._msg = { type: 'success', text: 'Absensi berhasil dihapus' };
     res.redirect('/admin/attendance');
@@ -9701,8 +12442,15 @@ router.get('/attendance/export', requireAdminSession, (req, res) => {
 
 router.get('/payroll', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   const now = new Date();
-  const month = parseInt(req.query.month) || (now.getMonth() + 1);
-  const year = parseInt(req.query.year) || now.getFullYear();
+  // Audit42 #12: periode query tidak sah kembali ke bulan ini,
+  // bukan halaman error / periode mustahil.
+  let month = now.getMonth() + 1;
+  let year = now.getFullYear();
+  try {
+    ({ month, year } = payrollSvc.validatePayrollPeriod(
+      req.query.month === undefined ? month : req.query.month,
+      req.query.year === undefined ? year : req.query.year));
+  } catch (_) { /* tetap bulan/tahun berjalan */ }
 
   const employees = payrollSvc.getAllEmployees();
   const slips = payrollSvc.getSlipsByPeriod(month, year);
@@ -9732,14 +12480,15 @@ router.post('/payroll/settings', requireAdmin, restrictToAdmin, requireSidebarMe
 });
 
 router.post('/payroll/generate', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
-  const month = parseInt(req.body.month);
-  const year = parseInt(req.body.year);
-  if (!month || !year) {
-    req.session._msg = { type: 'error', text: 'Bulan dan tahun diperlukan' };
+  let month; let year; let result;
+  try {
+    ({ month, year } = payrollSvc.validatePayrollPeriod(
+      req.body.month, req.body.year));
+    result = payrollSvc.generateAllSlips(month, year);
+  } catch (e) {
+    req.session._msg = { type: 'error', text: e.message };
     return res.redirect('/admin/payroll');
   }
-
-  const result = payrollSvc.generateAllSlips(month, year);
   req.session._msg = { 
     type: 'success', 
     text: `Generate selesai: ${result.generated} berhasil, ${result.skipped} dilewati, ${result.errors.length} error.` 
@@ -9764,7 +12513,7 @@ router.post('/payroll/slip/:id/approve', requireAdmin, restrictToAdmin, requireS
   } catch (e) {
     req.session._msg = { type: 'error', text: e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/payroll/slip/:id/paid', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
@@ -9774,7 +12523,7 @@ router.post('/payroll/slip/:id/paid', requireAdmin, restrictToAdmin, requireSide
   } catch (e) {
     req.session._msg = { type: 'error', text: e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/payroll/slip/:id/delete', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
@@ -9784,37 +12533,37 @@ router.post('/payroll/slip/:id/delete', requireAdmin, restrictToAdmin, requireSi
   } catch (e) {
     req.session._msg = { type: 'error', text: e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/payroll/bulk-approve', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
-    payrollSvc.bulkApprove(parseInt(req.body.month), parseInt(req.body.year));
+    payrollSvc.bulkApprove(req.body.month, req.body.year);
     req.session._msg = { type: 'success', text: 'Semua slip draft berhasil di-approve.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/payroll/bulk-paid', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
-    payrollSvc.bulkMarkPaid(parseInt(req.body.month), parseInt(req.body.year));
+    payrollSvc.bulkMarkPaid(req.body.month, req.body.year);
     req.session._msg = { type: 'success', text: 'Semua slip approved ditandai lunas.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/payroll/delete-drafts', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
   try {
-    payrollSvc.deleteSlipsByPeriod(parseInt(req.body.month), parseInt(req.body.year));
+    payrollSvc.deleteSlipsByPeriod(req.body.month, req.body.year);
     req.session._msg = { type: 'success', text: 'Semua slip draft dihapus.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.post('/payroll/slip/:id/update', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), express.urlencoded({ extended: true }), (req, res) => {
@@ -9824,7 +12573,7 @@ router.post('/payroll/slip/:id/update', requireAdmin, restrictToAdmin, requireSi
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal memperbarui slip: ' + e.message };
   }
-  res.redirect('back');
+  res.redirect(safeBackRedirect(req, '/admin'));
 });
 
 router.get('/payroll/slip/:id/json', requireAdmin, restrictToAdmin, requireSidebarMenuAccess('payroll'), (req, res) => {
@@ -9859,14 +12608,14 @@ router.post('/payroll/slip/:id/send-wa', requireAdmin, restrictToAdmin, requireS
 
     const { getSettingsWithCache } = require('../config/settingsManager');
     const settings = getSettingsWithCache();
-    if (!settings.whatsapp_enabled) throw new Error('WhatsApp bot tidak aktif di pengaturan');
+    if (!require('../utils/backupSchedule').parseBooleanSetting(settings.whatsapp_enabled, false)) throw new Error('WhatsApp bot tidak aktif di pengaturan');
 
     const waSvc = require('../services/whatsappService');
     const monthNames = ['','Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
     
     const msg = `🧾 *SLIP GAJI KARYAWAN*\n\n` +
       `👤 *Nama:* ${slip.employee_name}\n` +
-      `📅 *Periode:* ${monthNames[slip.period_month]} ${slip.period_year}\n` +
+      `📅 *Periode:* ${moneyPolicy.periodLabel(slip.period_month, slip.period_year)}\n` +
       `🏢 *Status:* ${slip.status.toUpperCase()}\n\n` +
       `*PENDAPATAN:*\n` +
       `- Gaji Pokok: Rp ${slip.base_salary.toLocaleString('id-ID')}\n` +
@@ -9886,8 +12635,8 @@ router.post('/payroll/slip/:id/send-wa', requireAdmin, restrictToAdmin, requireS
       `💰 *GAJI BERSIH: Rp ${slip.net_salary.toLocaleString('id-ID')}*\n\n` +
       `Terima kasih atas kerja keras Anda! 🙏`;
 
-    const ok = await waSvc.sendWhatsAppMessage(phone, msg);
-    if (!ok) throw new Error('Gagal mengirim WhatsApp. Periksa gateway WhatsApp.');
+    const ok = await waSvc.sendWhatsAppMessage(phone, msg, { category: 'manual', dedupeKey: 'payroll-slip:' + slip.id });
+    if (!ok || ok.sent !== true) throw new Error('Gagal mengirim WhatsApp. Periksa gateway WhatsApp.');
     res.json({ success: true, message: 'Terkirim' });
   } catch (e) {
     res.json({ success: false, message: e.message });
@@ -10293,6 +13042,11 @@ router.post('/radius-settings', requireAdminSession, restrictToAdmin, requireSid
       radius_framed_pool
     } = req.body;
 
+    // Audit34 S23: secret RADIUS konfirmasi setara walau belum dipakai.
+    if (String(radius_secret || '').trim() &&
+        String(radius_secret).trim() !== String(getSetting('radius_secret', '') || '') &&
+        !['1', 'true', 'on', 'yes'].includes(String(req.body.confirm_money_settings || '').trim().toLowerCase()))
+      throw new Error('Perubahan secret RADIUS wajib konfirmasi pengaturan pembayaran. Pengaturan lama tidak diubah.');
     saveSettings({
       radius_enabled: radius_enabled === '1' ? '1' : '0',
       ...(String(radius_secret || '').trim() ? { radius_secret: String(radius_secret).trim() } : {}), // kosong = secret tersimpan tetap
@@ -10458,4 +13212,7 @@ router.post('/radius/nas/delete', requireAdminSession, restrictToAdmin, requireS
   res.redirect('/admin/radius-settings');
 });
 
+router._csvCell = csvCell;
+router._cashierAdminOnlyGuard = cashierAdminOnlyGuard;
+router._CASHIER_ADMIN_ONLY = CASHIER_ADMIN_ONLY;
 module.exports = router;

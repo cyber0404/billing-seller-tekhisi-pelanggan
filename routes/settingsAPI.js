@@ -144,7 +144,16 @@ router.put('/:field', requireSuperAdmin, (req, res) => {
       });
     }
 
-    const settings = { [field]: value };
+    // Audit43 #6: PUT satu field tidak boleh melewati validasi
+    // boolean (dulu boolean asing tersimpan apa adanya).
+    const norm43 = require('../utils/moneyStatus')
+      .normalizeBooleanSetting(field, value);
+    if (!norm43.ok) {
+      return res.status(400).json({
+        error: `${field} harus berupa boolean (true/false); nilai tidak dikenal ditolak, pengaturan lama tidak diubah.`
+      });
+    }
+    const settings = { [field]: norm43.value };
     const actor = req.session?.username || 'unknown';
     const metadata = {
       ip: req.ip,

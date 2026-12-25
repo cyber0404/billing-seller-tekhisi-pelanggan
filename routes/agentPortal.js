@@ -15,12 +15,14 @@ const { formatVoucherValidity } = require('../utils/mikhmonParser');
 const { pickPrintPhone } = require('../utils/voucherSourceSummary');
 const mikrotikService = require('../services/mikrotikService');
 const { resolveHotspotHost, qrPayload } = require('../utils/hotspotLoginQr');
-const { logoutRoles } = require('../utils/roleSession');
+const moneyPolicy = require('../utils/moneyRolePolicy');
+const uniqueCodeService = require('../services/uniqueCodeService');
+const { logoutRoles, preservedRoleData, stampSessionCredential,
+  revokeStaleSessionRoles } = require('../utils/roleSession');
 
 function isEnabledFlag(val) {
-  if (val === true || val === 1) return true;
-  const s = String(val || '').trim().toLowerCase();
-  return s === '1' || s === 'true' || s === 'yes' || s === 'on';
+  // Audit44 #2: satu definisi boolean legacy (ya/aktif/on/1).
+  return require('../utils/backupSchedule').parseBooleanSetting(val, false);
 }
 
 function isGatewayConfigured(settings, gateway) {
@@ -42,8 +44,8 @@ function isGatewayConfigured(settings, gateway) {
   }
   if (g === 'qris_static') {
     return (
-      isEnabledFlag(settings.qris_static_enabled) &&
-      Boolean(String(settings.qris_static_payload || settings.qris_static_qr_url || '').trim())
+      require('../utils/backupSchedule').parseBooleanSetting(settings.qris_static_enabled, true) &&
+      Boolean(String(settings.qris_static_payload || settings.qris_string || settings.qris_payload || settings.qris_static_qr_url || '').trim())
     );
   }
   if (g === 'duitku') {
@@ -93,7 +95,61 @@ function tripayMethodCandidatesForAmount(tripayChannels, amount) {
   return Array.from(new Set(candidates));
 }
 
+
+// ── Topup seller web: jalur gateway vs manual tegas (audit17) ──
+// Method manual (transfer bank/QRIS manual) TIDAK pernah masuk
+// transaksi gateway: dulu method manual saat gateway online
+// membuat transaksi gateway sebesar amount, tetapi callback
+// mengkredit total_amount = amount + kode unik yang tidak
+// dibayar. Sekarang:
+// - gateway online (tripay/midtrans/xendit/duitku): method wajib
+//   saluran aktif gateway itu, kode unik 0, nominal transaksi
+//   gateway = total_amount = kredit callback (sama persis).
+// - manual (tanpa gateway / QRIS statis): method manual/QRIS,
+//   total = amount + kode unik dari allocator bersama (ikut
+//   registry invoice/voucher/topup pelanggan/donasi/seller),
+//   payment_gateway='manual', verifikasi manual admin eksplisit
+//   di payload/status; tidak ada kredit callback otomatis dan
+//   tidak ditambah kandidat payment-notif seller.
+const AGENT_TOPUP_MANUAL_METHODS = ['MANUAL_BANK', 'QRIS_MANUAL'];
+const AGENT_TOPUP_GATEWAY_METHODS = {
+  midtrans: ['SNAP', 'QRIS', 'BCAVA', 'BNIVA', 'BRIVA', 'PERMATAVA', 'MANDIRIVA'],
+  xendit: ['XENDIT', 'QRIS', 'BCAVA', 'BNIVA', 'BRIVA', 'PERMATAVA', 'MANDIRIVA'],
+  duitku: ['DUITKU', 'QRIS', 'BCAVA', 'BNIVA', 'BRIVA', 'PERMATAVA', 'MANDIRIVA'],
+};
+function agentTopupLane(gateway, method, tripayCandidates) {
+  const m = String(method || '').trim().toUpperCase();
+  const g = String(gateway || '').trim().toLowerCase();
+  if (!g || g === 'qris_static') {
+    if (m === 'QRIS' || AGENT_TOPUP_MANUAL_METHODS.includes(m)) {
+      return { ok: true, lane: 'manual', method: m, gateway: 'manual' };
+    }
+    return { ok: false, message: 'Metode pembayaran tidak aktif. Pilih QRIS atau Transfer Bank manual.' };
+  }
+  if (AGENT_TOPUP_MANUAL_METHODS.includes(m)) {
+    return { ok: false, message: 'Transfer manual tidak tersedia saat pembayaran online aktif. Pilih metode pembayaran online yang tampil.' };
+  }
+  if (g === 'tripay') {
+    const allowed = (Array.isArray(tripayCandidates) ? tripayCandidates : [])
+      .map((c) => String(c || '').toUpperCase()).filter(Boolean);
+    if (!allowed.length) {
+      return { ok: false, message: 'Saluran pembayaran online belum terbaca. Coba lagi sebentar; top-up belum dibuat.' };
+    }
+    if (!allowed.includes(m)) {
+      return { ok: false, message: 'Metode pembayaran tidak aktif untuk nominal ini. Muat ulang lalu pilih metode yang tampil.' };
+    }
+    return { ok: true, lane: 'gateway', method: m, gateway: g };
+  }
+  const allowed = AGENT_TOPUP_GATEWAY_METHODS[g];
+  if (!allowed) return { ok: false, message: 'Pembayaran online belum terkonfigurasi. Hubungi Admin.' };
+  if (!allowed.includes(m)) {
+    return { ok: false, message: 'Metode pembayaran tidak aktif. Muat ulang lalu pilih metode yang tampil.' };
+  }
+  return { ok: true, lane: 'gateway', method: m, gateway: g };
+}
+
 function requireAgentSession(req, res, next) {
+  revokeStaleSessionRoles(req.session, ['agent']);
   if (req.session && req.session.isAgent && req.session.agentId) return next();
   return res.redirect('/agent/login');
 }
@@ -115,29 +171,64 @@ function popReceipt(req) {
 // Token idempotency per render dashboard: klik dobel / submit ulang
 // form yang sama tidak memotong saldo dua kali. Transaksi baru yang
 // disengaja memakai token baru dari render berikutnya.
-const sellerIdempotency = new Map(); // agent:action:key -> entry
-function sellerIdemClaim(agentId, action, rawKey) {
+// Persisten tabel DB (sama jalur API): restart server / lewat
+// 15 menit tidak membuat submit ulang memotong saldo dua kali.
+const sellerIdemStore = moneyPolicy.createDbIdempotencyStore(db);
+function sellerIdemClaim(agentId, action, rawKey, fingerprint) {
   const key = String(rawKey || '').trim().slice(0, 128);
-  if (!key) return { duplicate: false, finish() {} };
-  const now = Date.now();
-  for (const [k, v] of sellerIdempotency) {
-    if (now - v.ts > 15 * 60 * 1000) sellerIdempotency.delete(k);
+  // Kunci wajib: dashboard resmi menyertakan formToken per render.
+  if (key.length < 8) {
+    return { duplicate: true, missingKey: true,
+      wait: Promise.resolve({}),
+      beginEffect() {}, forceRelease() {}, releaseProven() {}, finish() {} };
   }
-  const scoped = `${agentId}:${action}:${key}`;
-  const existing = sellerIdempotency.get(scoped);
-  if (existing) return { duplicate: true, wait: existing.wait, finish() {} };
-  let resolveWait;
-  const entry = { ts: now, wait: new Promise(r => { resolveWait = r; }) };
-  sellerIdempotency.set(scoped, entry);
-  return {
-    duplicate: false,
-    finish(receipt, msg) {
-      resolveWait({ receipt: receipt || null, msg: msg || null });
-      // Gagal = saldo tidak terpotong: token dilepas agar percobaan
-      // ulang form yang sama boleh jalan. Sukses ditahan 15 menit.
-      if (!msg || msg.type === 'error') sellerIdempotency.delete(scoped);
+  const scoped = `web-seller:${agentId}:${action}:${key}`;
+  const fp = String(fingerprint || action);
+  const claim = sellerIdemStore.claim(scoped, fp);
+  if (claim.state === 'new') {
+    return {
+      duplicate: false,
+      beginEffect() { sellerIdemStore.beginEffect(scoped); },
+      forceRelease() { /* lama: no-op, pakai releaseProven */ },
+      releaseProven(proof) { sellerIdemStore.releaseProvenNoEffect(scoped, proof); },
+      finish(receipt, msg, effectDone = false) {
+        // Sesudah efek sukses token TIDAK pernah dilepas walau
+        // struk/WA/pesan sesudahnya gagal. Sebelum efek, penolakan
+        // pasti boleh dilepas agar form yang sama bisa diperbaiki.
+        if (effectDone) {
+          sellerIdemStore.complete(scoped,
+            { receipt: receipt || null, msg: msg || null });
+        } else if (!msg || msg.type === 'error') {
+          // beginEffect sudah menandai uncertain bila service
+          // sempat dipanggil; release biasa menjadi no-op di sana.
+          sellerIdemStore.release(scoped);
+        } else {
+          sellerIdemStore.complete(scoped,
+            { receipt: receipt || null, msg: msg || null });
+        }
+      }
+    };
+  }
+  // done/conflict/pending: duplikat. Pending ditunggu sebentar
+  // (poll tabel) agar struk pemenang bisa ditampilkan; conflict
+  // (form berubah, kunci sama) tidak menjalankan aksi kedua.
+  const wait = (async () => {
+    if (claim.state === 'done') return claim.result || {};
+    if (claim.state === 'conflict') return {};
+    for (let i = 0; i < 50; i++) {
+      await new Promise(r => setTimeout(r, 200));
+      const again = sellerIdemStore.claim(scoped, fp);
+      if (again.state === 'done') return again.result || {};
+      if (again.state === 'new') {
+        // Pemenang gagal & melepas token: jangan jalankan aksi di
+        // sini (form duplikat), lepas lagi agar retry sah bisa.
+        sellerIdemStore.release(scoped);
+        return {};
+      }
     }
-  };
+    return {};
+  })();
+  return { duplicate: true, wait, beginEffect() {}, forceRelease() {}, releaseProven() {}, finish() {} };
 }
 
 /**
@@ -146,33 +237,40 @@ function sellerIdemClaim(agentId, action, rawKey) {
  * waGuard). Status struk jujur dari hasil kirim sebenarnya.
  */
 async function sendSellerBuyerWa({ phone, msg, eventType }) {
-  if (!getSetting('whatsapp_enabled', false) || !phone) {
+  const enabled = require('../utils/backupSchedule')
+    .parseBooleanSetting(getSetting('whatsapp_enabled', false), false);
+  if (!enabled || !phone) {
     return { waSent: false, waStatus: 'not_sent',
       waStatusLabel: 'Tidak terkirim (WA nonaktif / nomor kosong)' };
   }
   let heldReason = '';
   try {
-    const { sendWA } = await import('../services/whatsappBot.mjs');
-    const ok = await sendWA(phone, msg, {
+    // Satu pintu + kontrak satu bentuk yang sama dengan jalur WA lain.
+    const waSvc = require('../services/whatsappService');
+    const res = await waSvc.sendWhatsAppMessage(phone, msg, {
       category: 'payment', eventType, recipientRole: 'customer',
+      customerContext: /voucher/.test(String(eventType || ''))
+        ? 'voucher' : 'payment_success',
       onHeld: (reason) => { heldReason = String(reason || ''); }
     });
-    if (ok) return { waSent: true, waStatus: 'sent', waStatusLabel: 'Terkirim' };
-    if (/jam tenang/i.test(heldReason)) {
+    if (res && res.sent === true) {
+      return { waSent: true, waStatus: 'sent', waStatusLabel: 'Terkirim' };
+    }
+    return { waSent: false, waStatus: 'failed', waStatusLabel: 'Gagal terkirim' };
+  } catch (e) {
+    const reason = String((e && e.heldReason) || heldReason || '');
+    if (/jam tenang/i.test(reason)) {
       return { waSent: false, waStatus: 'queued_quiet',
         waStatusLabel: 'Antre jam tenang (dikirim pagi)' };
     }
-    if (heldReason) {
+    if (reason) {
       return { waSent: false, waStatus: 'queued',
         waStatusLabel: 'Antre (ditahan penjaga anti-spam)' };
     }
-    return { waSent: false, waStatus: 'failed', waStatusLabel: 'Gagal terkirim' };
-  } catch (_) {
     return { waSent: false, waStatus: 'failed',
       waStatusLabel: 'Gagal terkirim (WA belum terhubung)' };
   }
 }
-
 function company() {
   return getSetting('company_header', 'GobesNet');
 }
@@ -194,6 +292,7 @@ try {
 } catch (e) {}
 
 router.get('/login', (req, res) => {
+  revokeStaleSessionRoles(req.session, ['agent']);
   if (req.session && req.session.isAgent) return res.redirect('/agent');
   res.render('agent/login', { title: 'Login Agent', company: company(), error: null });
 });
@@ -213,9 +312,17 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
   const agent = agentSvc.authenticate(username, password);
   if (agent) {
     await securityWatchdog.recordAppLoginAttempt({ type: 'agent', username, ip, success: true });
+    const preserved = preservedRoleData(req.session, ['agent']);
+    await new Promise((resolve) => {
+      if (req.session && typeof req.session.regenerate === 'function') {
+        req.session.regenerate(() => resolve());
+      } else resolve();
+    });
+    Object.assign(req.session, preserved);
     req.session.isAgent = true;
     req.session.agentId = agent.id;
     req.session.agentName = agent.name;
+    stampSessionCredential(req.session, 'agent', agent.id);
     return res.redirect('/agent');
   }
 
@@ -229,7 +336,8 @@ router.post('/login', loginRateLimiter, express.urlencoded({ extended: true }), 
   return res.render('agent/login', { title: 'Login Agent', company: company(), error: 'Username atau password salah!' });
 });
 
-router.get('/logout', (req, res) => {
+// POST saja + CSRF Origin/Referer global (audit putaran 24).
+router.post('/logout', (req, res) => {
   logoutRoles(req, res, ['agent'], '/agent/login');
 });
 
@@ -245,11 +353,13 @@ router.get('/', requireAgentSession, async (req, res, next) => {
     const q = String(req.query.q || '').trim();
 
     const invoices = q ? billingSvc.getInvoicesByAny(q) : [];
-    const visibleInvoices = Array.isArray(invoices) ? invoices : [];
+    // Seller hanya field minimum: tanpa alamat/IP/MAC/WA/tag/router.
+    const visibleInvoices = (Array.isArray(invoices) ? invoices : [])
+      .map(r => moneyPolicy.sellerSearchSafe(r));
 
     const prices = agentSvc
       .getAgentPrices(agentId)
-      .filter(p => p && p.is_active)
+      .filter(p => p && require('../utils/moneyStatus').isMoneyBooleanTrue(p.is_active)) /* Audit45 #2 */
       .sort((a, b) => {
         const as = Number(a.sell_price || 0);
         const bs = Number(b.sell_price || 0);
@@ -261,7 +371,8 @@ router.get('/', requireAgentSession, async (req, res, next) => {
         const bp = String(b.profile_name || '');
         return ap.localeCompare(bp);
       });
-    const txs = agentSvc.listAgentTransactions({ agentId, limit: 40 });
+    const txs = (agentSvc.listAgentTransactions({ agentId, limit: 40 }) || [])
+      .map(t => ({ ...t, ...moneyPolicy.sellerTxDelta(t), status_label: moneyPolicy.txStatusLabel(t.status) }));
 
     // Fetch payment channels
     let paymentChannels = [];
@@ -316,10 +427,10 @@ router.get('/', requireAgentSession, async (req, res, next) => {
     }
 
     let activeTopup = null;
-    const topupId = Number(req.query.topup_id || 0);
+    const topupId = require('../utils/moneyStatus').strictPositiveId44(req.query.topup_id) ?? 0; // Audit46 #7
     if (topupId > 0) {
       const treq = db.prepare('SELECT * FROM agent_topup_requests WHERE id = ? AND agent_id = ?').get(topupId, agent.id);
-      if (treq && treq.status === 'pending') {
+      if (treq && String(treq.status || '').trim().toLowerCase() === 'pending') {
         try {
           treq.payloadObj = treq.payment_payload ? JSON.parse(treq.payment_payload) : {};
         } catch (_) {
@@ -350,55 +461,142 @@ router.get('/', requireAgentSession, async (req, res, next) => {
 });
 
 router.post('/topup/create', requireAgentSession, express.urlencoded({ extended: true }), async (req, res) => {
+  // Audit35 integrasi: topup seller ditolak selama maintenance
+  // restore, sebelum baris pending/gateway dibuat.
+  try {
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'pembuatan topup seller');
+  } catch (maintErr) {
+    req.session._msg = { type: 'error', text: maintErr.message };
+    return res.redirect('/agent');
+  }
   const settings = getSettings();
   const agentId = req.session.agentId;
   const agent = agentSvc.getAgentById(agentId);
   if (!agent) return res.redirect('/agent/login');
 
-  const amount = parseInt(req.body.amount || '0');
-  let method = String(req.body.method || 'QRIS').toUpperCase();
-  if (!amount || amount < 10000) {
-    req.session._msg = { type: 'error', text: 'Minimal top-up Rp 10.000' };
+  const amount = moneyPolicy.parsePositiveIntMoney(req.body.amount);
+  let method = String(req.body.method || 'QRIS').trim().toUpperCase();
+  if (amount === null || amount < 10000) {
+    req.session._msg = { type: 'error', text: 'Nominal top-up wajib angka bulat, minimal Rp 10.000' };
+    return res.redirect('/agent');
+  }
+  if (amount > 25000000) {
+    req.session._msg = { type: 'error', text: 'Maksimal top-up Rp 25.000.000 per transaksi. Hubungi Admin untuk nominal lebih besar.' };
     return res.redirect('/agent');
   }
 
-  try {
-    const uniqueCode = (((agent.id * 31 + Date.now()) % 899) + 100);
-    const gateway = resolveConfiguredGateway(settings);
-    const totalAmount = amount + (method === 'MANUAL_BANK' || method === 'QRIS_MANUAL' || !gateway ? uniqueCode : 0);
+  // Validasi method aktif SEBELUM baris pending dibuat (audit17).
+  const gateway = resolveConfiguredGateway(settings);
+  let tripayChannels = null;
+  let tripayCandidates = null;
+  if (gateway === 'tripay' && !AGENT_TOPUP_MANUAL_METHODS.includes(method)) {
+    try {
+      tripayChannels = await paymentSvc.getTripayChannels();
+      tripayCandidates = tripayMethodCandidatesForAmount(tripayChannels, amount);
+    } catch (_) {
+      tripayChannels = null;
+      tripayCandidates = null;
+    }
+  }
+  const laneInfo = agentTopupLane(gateway, method, tripayCandidates);
+  if (!laneInfo.ok) {
+    req.session._msg = { type: 'error', text: laneInfo.message };
+    return res.redirect('/agent');
+  }
+  method = laneInfo.method;
+  const manualLane = laneInfo.lane === 'manual';
 
-    const ins = db.prepare(`INSERT INTO agent_topup_requests (agent_id, amount, status) VALUES (?, ?, 'pending')`).run(agentId, amount);
+  // Pending lama kedaluwarsa jujur + batas pending aktif +
+  // submit dobel nominal+method sama memakai pending yang sama
+  // (form topup web belum membawa kunci per dialog). Pending
+  // nominal sama tetapi method/jalur beda tidak dipakai diam-diam.
+  {
+    // Audit32: expiry zona tegas; error DB tidak ditelan;
+    // topup nominal+method sama boleh dua (kode unik beda).
+    const pendRows = db.prepare(`SELECT id, payment_expires_at, created_at
+      FROM agent_topup_requests WHERE agent_id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending'`).all(agentId);
+    for (const pr of pendRows) {
+      let expMs = null;
+      if (pr.payment_expires_at) {
+        const rawExp = String(pr.payment_expires_at);
+        expMs = new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(rawExp) ? rawExp : rawExp.replace(' ', 'T') + '+07:00').getTime();
+      }
+      const createdMs = new Date(String(pr.created_at || '').replace(' ', 'T') + '+07:00').getTime();
+      if ((expMs && expMs <= Date.now()) || (!expMs && createdMs && Date.now() - createdMs > 7 * 86400000)) {
+        db.prepare(`UPDATE agent_topup_requests SET status='expired', updated_at=(NOW_LOCAL())
+          WHERE id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending'`).run(pr.id);
+      }
+    }
+    const pendingCount = Number(db.prepare(`SELECT COUNT(*) AS c
+      FROM agent_topup_requests WHERE agent_id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending'`)
+      .get(agentId)?.c || 0);
+    if (pendingCount >= 3) {
+      req.session._msg = { type: 'error', text: 'Sudah ada 3 top-up menunggu pembayaran. Selesaikan/batalkan dulu sebelum membuat baru.' };
+      return res.redirect('/agent');
+    }
+  }
+
+  let topupReqId = null;
+  let topupCompleted = false;
+  try {
+    // Alokasi + insert reservasi dalam satu blok sinkron (tanpa
+    // await di antaranya): total pending langsung terlihat
+    // allocator entitas lain, tidak ada jendela tabrakan.
+    // Gateway: kode unik 0, total = amount.
+    // Manual: kode unik allocator bersama, total = amount + kode.
+    let uniqueCode = 0;
+    let totalAmount = amount;
+    if (manualLane) {
+      const alloc = uniqueCodeService.allocateUniqueCode(amount, { randomize: true });
+      uniqueCode = alloc.uniqueCode;
+      totalAmount = alloc.amountUnique;
+    }
+    const reservation = {
+      unique_code: uniqueCode,
+      total_amount: totalAmount,
+      credit_amount: totalAmount,
+      method,
+      manual_verification: manualLane,
+      verification: manualLane ? 'manual_admin' : 'gateway_callback',
+    };
+    try { require('../services/moneyAudit32Service').ensureMoneyAudit32Schema(db); } catch (_) {}
+    let topupExpiresAt = paymentSvc.resolvePaymentExpiresAt(manualLane ? 'manual' : gateway, null);
+    let ins;
+    try { require('../services/moneyAudit32Service').ensureMoneyAudit32Schema(db); } catch (_) {}
+    try {
+      ins = db.prepare(`INSERT INTO agent_topup_requests
+        (agent_id, amount, status, payment_gateway, payment_order_id, payment_payload, qris_unique_code, qris_amount_unique, qris_assigned_at, payment_expires_at)
+        VALUES (?, ?, 'pending', ?, '', ?, ?, ?, (NOW_LOCAL()), ?)`)
+        .run(agentId, amount, manualLane ? 'manual' : gateway, JSON.stringify(reservation),
+          uniqueCode || null, manualLane ? totalAmount : null, topupExpiresAt);
+    } catch (e) {
+      if (!/no such column|has no column/i.test(String(e.message || e))) throw e;
+      ins = db.prepare(`INSERT INTO agent_topup_requests
+        (agent_id, amount, status, payment_gateway, payment_order_id, payment_payload)
+        VALUES (?, ?, 'pending', ?, '', ?)`)
+        .run(agentId, amount, manualLane ? 'manual' : gateway, JSON.stringify(reservation));
+    }
     const reqId = Number(ins.lastInsertRowid);
+    topupReqId = reqId;
+    db.prepare('UPDATE agent_topup_requests SET payment_order_id=? WHERE id=?')
+      .run(`AGTOP${reqId}`, reqId);
 
     const protocol = req.headers['x-forwarded-proto'] || req.protocol;
     const appUrl = settings.app_url || `${protocol}://${req.get('host')}`;
-    let tripayChannels = null;
-    let tripayCandidates = null;
-    if (gateway === 'tripay') {
-      try {
-        tripayChannels = await paymentSvc.getTripayChannels();
-        const allowedList = (tripayChannels || []).map(c => String(c?.code || '').toUpperCase()).filter(Boolean);
-        tripayCandidates = tripayMethodCandidatesForAmount(tripayChannels, amount);
-        if (!tripayCandidates || tripayCandidates.length === 0) tripayCandidates = allowedList;
-        const allowed = new Set(tripayCandidates);
-        if (!allowed.has(method)) method = tripayCandidates[0] || 'QRIS';
-      } catch {
-        method = 'QRIS';
-      }
-    }
-
-    const invoiceLike = { id: `AGTOP${reqId}`, amount, item_name: `Top-Up Deposit Agent ${agent.name}`, sku: `AGTOP-${reqId}` };
+    // Nominal transaksi gateway = total = kredit callback.
+    const invoiceLike = { id: `AGTOP${reqId}`, amount: totalAmount, item_name: `Top-Up Deposit Agent ${agent.name}`, sku: `AGTOP-${reqId}` };
     const buyer = { name: agent.name, phone: agent.phone || '', email: '' };
     const returnPath = `/agent?topup_id=${reqId}&info=topup_pending`;
 
     let result = { success: true, link: `${appUrl}/agent?topup_id=${reqId}`, order_id: `AGTOP${reqId}`, reference: `AGTOP${reqId}` };
-    if (gateway === 'midtrans') {
+    if (!manualLane && gateway === 'midtrans') {
       result = await paymentSvc.createMidtransTransaction(invoiceLike, buyer, method === 'SNAP' ? 'snap' : method, appUrl, { returnPath, orderPrefix: 'AGTOP', itemName: invoiceLike.item_name });
-    } else if (gateway === 'xendit') {
+    } else if (!manualLane && gateway === 'xendit') {
       result = await paymentSvc.createXenditTransaction(invoiceLike, buyer, method === 'XENDIT' ? 'xendit' : method, appUrl, { returnPath, orderPrefix: 'AGTOP', description: invoiceLike.item_name });
-    } else if (gateway === 'duitku') {
+    } else if (!manualLane && gateway === 'duitku') {
       result = await paymentSvc.createDuitkuTransaction(invoiceLike, buyer, method === 'DUITKU' ? 'duitku' : method, appUrl, { returnPath, orderPrefix: 'AGTOP', itemName: invoiceLike.item_name });
-    } else if (gateway === 'tripay') {
+    } else if (!manualLane && gateway === 'tripay') {
       try {
         result = await paymentSvc.createTripayTransaction(invoiceLike, buyer, method, appUrl, { returnPath, orderPrefix: 'AGTOP', itemName: invoiceLike.item_name, sku: invoiceLike.sku, callbackPath: '/customer/payment/callback' });
       } catch (e) {
@@ -420,46 +618,104 @@ router.post('/topup/create', requireAgentSession, express.urlencoded({ extended:
       }
     }
 
+    if (!manualLane && result && result.success === false) {
+      throw paymentSvc.gatewayNoTransactionError(
+        result.message || 'Gagal membuat transaksi');
+    }
+    if (!manualLane && !(result && result.link)) {
+      throw new Error('Gateway menerima permintaan tetapi link pembayaran tidak terbaca; status transaksi belum pasti.');
+    }
+
     let qrImageBase64 = '';
-    let qrString = result?.qr_string || result?.payload?.qr_string || '';
-    const staticPayload = String(settings.qris_static_payload || settings.qris_payload || '').trim();
-    if (!qrString && staticPayload) {
+    let qrString = manualLane ? '' : (result?.qr_string || result?.payload?.qr_string || '');
+    let qrAmountEmbedded = Boolean(qrString);
+    const staticPayload = isGatewayConfigured(settings, 'qris_static')
+      ? String(settings.qris_static_payload || settings.qris_string || settings.qris_payload || '').trim() : '';
+    // QRIS statis hanya jalur manual: jalur gateway tidak dicampur
+    // QR manual bernominal sama tanpa kode unik/callback.
+    if (manualLane && !qrString && staticPayload) {
       try {
         qrString = qrisUtil.convertStaticQrisToDynamic(staticPayload, totalAmount);
+        qrAmountEmbedded = true;
       } catch (_) {
         qrString = staticPayload;
+        qrAmountEmbedded = false;
       }
     }
+    const qrInfo = moneyPolicy.qrTopupLabel({
+      qrString, paymentLink: result?.link || '', amountEmbedded: qrAmountEmbedded, total: totalAmount
+    });
+    const manualWarning = manualLane
+      ? 'Pembayaran manual: bayar persis total termasuk kode unik, lalu saldo masuk sesudah verifikasi manual admin (tidak otomatis).'
+      : null;
 
     if (qrString) {
       try {
         qrImageBase64 = await QRCode.toDataURL(qrString, { width: 500, margin: 2 });
       } catch (_) {}
-    } else if (result?.link) {
+    } else if (result?.link && !manualLane) {
       try {
         qrImageBase64 = await QRCode.toDataURL(result.link, { width: 500, margin: 2 });
       } catch (_) {}
     }
 
     const payloadObj = {
-      ...(result.payload || {}),
+      ...(manualLane ? {} : (result.payload || {})),
       unique_code: uniqueCode,
       total_amount: totalAmount,
+      credit_amount: totalAmount,
       method,
+      manual_verification: manualLane,
+      verification: manualLane ? 'manual_admin' : 'gateway_callback',
       qr_string: qrString,
       qr_image: qrImageBase64,
-      va_number: result.va_number || result.payload?.pay_code || '',
+      qr_kind: qrInfo.kind, qr_label: qrInfo.label,
+      qr_warning: manualWarning
+        ? (qrInfo.warning ? qrInfo.warning + ' ' + manualWarning : manualWarning)
+        : qrInfo.warning,
+      va_number: manualLane ? '' : (result.va_number || result.payload?.pay_code || ''),
       bank_name: settings.bank_name || 'BCA',
       bank_account: settings.bank_account_number || '',
       bank_holder: settings.bank_account_holder || ''
     };
 
-    db.prepare(`UPDATE agent_topup_requests SET payment_gateway=?, payment_order_id=?, payment_link=?, payment_reference=?, payment_payload=?, updated_at=(NOW_LOCAL()) WHERE id=?`)
-      .run(gateway || 'manual', result.order_id || `AGTOP${reqId}`, result.link || '', result.reference || '', JSON.stringify(payloadObj), reqId);
+    if (!manualLane) topupExpiresAt = paymentSvc.resolvePaymentExpiresAt(gateway, result);
+    db.prepare(`UPDATE agent_topup_requests SET payment_gateway=?, payment_order_id=?, payment_link=?, payment_reference=?, payment_payload=?, payment_expires_at=?, updated_at=(NOW_LOCAL()) WHERE id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending'`)
+      .run(manualLane ? 'manual' : gateway, result.order_id || `AGTOP${reqId}`,
+        manualLane ? '' : (result.link || ''), result.reference || '',
+        JSON.stringify(payloadObj), topupExpiresAt, reqId);
+    if (!manualLane) {
+      try { require('../services/moneyAudit32Service').recordPaymentLink(db, {
+        entityType: 'agent_topup', entityId: reqId, orderId: result.order_id,
+        gateway, method, link: result.link, expiresAt: topupExpiresAt }); } catch (_) {}
+    }
+    topupCompleted = true;
 
     return res.redirect(`/agent?topup_id=${reqId}`);
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+    // Pending yatim (audit25): gagal terbukti tanpa transaksi
+    // gateway (atau jalur manual lokal, belum ada cara bayar
+    // yang tampil) meng-expire pending agar tidak mengunci
+    // nominal sama/batas 3 pending dan retry bisa. Gagal belum
+    // pasti (timeout/5xx/link hilang) pending dipertahankan
+    // karena callback mungkin datang.
+    const provenNoTransaction = !topupCompleted && topupReqId &&
+      (manualLane || paymentSvc.isGatewayNoTransactionError(e));
+    let expired = false;
+    if (provenNoTransaction) {
+      try {
+        expired = db.prepare(`UPDATE agent_topup_requests
+          SET status = 'expired', updated_at = (NOW_LOCAL())
+          WHERE id = ? AND agent_id = ? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending'`)
+          .run(topupReqId, agentId).changes === 1;
+      } catch (_) { expired = false; }
+    }
+    req.session._msg = { type: 'error',
+      text: 'Gagal: ' + e.message + (expired
+        ? ' Silakan coba lagi.'
+        : topupReqId && !topupCompleted
+          ? ' Status belum pasti; periksa top-up pending dan jangan buat top-up baru dulu.'
+          : '') };
     return res.redirect('/agent');
   }
 });
@@ -467,7 +723,8 @@ router.post('/topup/create', requireAgentSession, express.urlencoded({ extended:
 // Cek Status Topup Saldo Agent (AJAX / Polling)
 router.get('/topup/status/:id', requireAgentSession, (req, res) => {
   try {
-    const reqId = Number(req.params.id || 0);
+    const reqId = require('../utils/moneyStatus').strictPositiveId44(req.params.id); // Audit45 integrasi ID ketat
+    if (reqId === null) return res.status(404).json({ success: false, message: 'Request tidak ditemukan' });
     const treq = db.prepare('SELECT * FROM agent_topup_requests WHERE id = ? AND agent_id = ?').get(reqId, req.session.agentId);
     if (!treq) return res.status(404).json({ success: false, message: 'Request tidak ditemukan' });
 
@@ -477,15 +734,24 @@ router.get('/topup/status/:id', requireAgentSession, (req, res) => {
     } catch (_) {}
     const uniqueCode = Number(pObj.unique_code || 0);
     const totalAmount = Number(pObj.total_amount || (Number(treq.amount || 0) + uniqueCode));
+    const manualVerification = pObj.manual_verification === true ||
+      ['manual', 'qris_static'].includes(String(treq.payment_gateway || '').toLowerCase());
 
     const freshAgent = agentSvc.getAgentById(req.session.agentId);
     res.json({
       success: true,
-      status: treq.status || 'pending',
+      status: require('../utils/moneyStatus').canonicalPaidStatus46(treq.status || 'pending'), // Audit46 #4
       amount: Number(treq.amount || 0),
       uniqueCode: uniqueCode,
       totalAmount: totalAmount,
-      currentBalance: Number(freshAgent?.balance || 0)
+      method: pObj.method || null,
+      paymentGateway: treq.payment_gateway || null,
+      manualVerification,
+      verification: manualVerification ? 'manual_admin' : 'gateway_callback',
+      verificationLabel: manualVerification
+        ? 'Menunggu verifikasi manual admin — saldo tidak masuk otomatis.'
+        : 'Saldo masuk otomatis sesudah pembayaran online terkonfirmasi.',
+      currentBalance: freshAgent?.balance === null || freshAgent?.balance === undefined ? null : Number(freshAgent.balance)
     });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
@@ -493,18 +759,24 @@ router.get('/topup/status/:id', requireAgentSession, (req, res) => {
 });
 
 router.post('/pay-invoice', requireAgentSession, express.urlencoded({ extended: true }), async (req, res) => {
-  const claim = sellerIdemClaim(req.session.agentId, 'pay-invoice', req.body.idempotency_key);
+  const claim = sellerIdemClaim(req.session.agentId, 'pay-invoice', req.body.idempotency_key,
+    'invoice:' + String(req.body.invoice_id || '') + ':' + String(req.body.note || '').trim());
   if (claim.duplicate) {
     const done = await claim.wait;
     if (done && done.receipt) req.session._agentReceipt = done.receipt;
-    req.session._msg = { type: 'warning', text: 'Klik dobel ditahan: pembayaran ini sudah diproses, saldo tidak dipotong lagi.' };
+    req.session._msg = claim.missingKey
+      ? { type: 'error', text: 'Form kedaluwarsa (kunci anti-dobel tidak ada). Muat ulang dashboard lalu coba lagi.' }
+      : { type: 'warning', text: 'Klik dobel ditahan: pembayaran ini sudah diproses, saldo tidak dipotong lagi.' };
     return res.redirect('/agent');
   }
+  let idemEffectDone = false;
   try {
-    const invoiceId = Number(req.body.invoice_id || 0);
+    const invoiceId = require('../utils/moneyStatus').strictPositiveId44(req.body.invoice_id) ?? 0; // Audit46 #7
     if (!invoiceId) throw new Error('Invoice ID tidak valid');
     const note = String(req.body.note || '').trim();
-    const result = await agentSvc.payInvoiceAsAgent(req.session.agentId, invoiceId, note);
+    claim.beginEffect();
+    const result = await agentSvc.payInvoiceAsAgent(req.session.agentId, invoiceId, note, { type: 'agent', id: req.session.agentId, name: req.session.agentName || 'Seller' });
+    idemEffectDone = true;
 
     const customer = customerSvc.getCustomerById(result.invoice.customer_id);
 
@@ -549,7 +821,7 @@ router.post('/pay-invoice', requireAgentSession, express.urlencoded({ extended: 
       invoice_id: result.invoice.id,
       customer_name: customer?.name || '',
       customer_phone: customer?.phone || '',
-      period: `${result.invoice.period_month}/${result.invoice.period_year}`,
+      period: `${moneyPolicy.periodLabel(result.invoice.period_month, result.invoice.period_year)}`,
       amount: Number(result.invoice.amount || 0),
       cost: Number(result.tx.cost || 0),
       fee: Number(result.tx.fee || 0),
@@ -560,39 +832,46 @@ router.post('/pay-invoice', requireAgentSession, express.urlencoded({ extended: 
 
     req.session._msg = { type: 'success', text: 'Pembayaran berhasil diproses.' };
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+    if (!idemEffectDone && e.definiteNoEffect === true) claim.releaseProven('payInvoiceAsAgent transaksi atomik rollback: ' + e.message);
+    req.session._msg = idemEffectDone
+      ? { type: 'warning', text: 'Pembayaran sudah diproses dan saldo sudah terpotong. Jangan ulangi; periksa riwayat transaksi. Detail tampilan: ' + e.message }
+      : { type: 'error', text: 'Gagal: ' + e.message };
   }
-  claim.finish(req.session._agentReceipt, req.session._msg);
+  claim.finish(req.session._agentReceipt, req.session._msg, idemEffectDone);
   res.redirect('/agent');
 });
 
 router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended: true }), async (req, res) => {
-  const claim = sellerIdemClaim(req.session.agentId, 'sell-voucher', req.body.idempotency_key);
+  const claim = sellerIdemClaim(req.session.agentId, 'sell-voucher', req.body.idempotency_key,
+    'price:' + String(req.body.price_key || req.body.price_id || '') + ':' + String(req.body.buyer_phone || '').trim());
   if (claim.duplicate) {
     const done = await claim.wait;
     if (done && done.receipt) req.session._agentReceipt = done.receipt;
-    req.session._msg = { type: 'warning', text: 'Klik dobel ditahan: voucher ini sudah dibuat, saldo tidak dipotong lagi.' };
+    req.session._msg = claim.missingKey
+      ? { type: 'error', text: 'Form kedaluwarsa (kunci anti-dobel tidak ada). Muat ulang dashboard lalu coba lagi.' }
+      : { type: 'warning', text: 'Klik dobel ditahan: voucher ini sudah dibuat, saldo tidak dipotong lagi.' };
     return res.redirect('/agent');
   }
+  let idemEffectDone = false;
   try {
-    const priceId = Number(req.body.price_id || 0);
-    if (!priceId) throw new Error('Harga voucher tidak valid');
+    const priceId = String(req.body.price_key || req.body.price_id || '').trim();
+    if (!priceId) throw new Error('Harga voucher tidak valid. Muat ulang daftar harga.');
     const buyerPhone = String(req.body.buyer_phone || '').trim();
+    claim.beginEffect();
     const result = await agentSvc.sellVoucherAsAgent(req.session.agentId, priceId, {});
+    idemEffectDone = true;
 
     let waResult = { waSent: false, waStatus: 'not_sent',
       waStatusLabel: 'Tidak terkirim (nomor pembeli kosong)' };
     if (buyerPhone) {
       try {
         {
-          const msg =
-            `🎫 *VOUCHER HOTSPOT*\n\n` +
-            `📦 *Paket:* ${result.receipt.profile}\n` +
-            `${result.receipt.validity ? `⏱️ *Masa Aktif:* ${formatVoucherValidity(result.receipt.validity)}\n` : ''}` +
-            `👤 *User:* ${result.receipt.code}\n` +
-            `🔑 *Pass:* ${result.receipt.password}\n` +
-            `💰 *Harga:* Rp ${Number(result.receipt.sell_price || 0).toLocaleString('id-ID')}\n\n` +
-            `Simpan voucher ini.`;
+          const msg = require('../services/moneyAudit33Service').renderVoucherBuyerMessage({
+            renderFn: whatsappService.renderCustomerTemplateMessage,
+            paket: result.receipt.profile || '-',
+            masaAktif: result.receipt.validity ? formatVoucherValidity(result.receipt.validity) : '',
+            kode: result.receipt.code, password: result.receipt.password,
+            harga: `Rp ${Number(result.receipt.sell_price || 0).toLocaleString('id-ID')}` });
           waResult = await sendSellerBuyerWa({
             phone: buyerPhone, msg, eventType: 'seller_voucher_buyer' });
         }
@@ -620,9 +899,12 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
 
     req.session._msg = { type: 'success', text: 'Voucher berhasil dibuat.' };
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+    if (!idemEffectDone && e.definiteNoEffect === true) claim.releaseProven('sellVoucherAsAgent penolakan sebelum efek: ' + e.message);
+    req.session._msg = idemEffectDone
+      ? { type: 'warning', text: 'Voucher sudah dibuat dan saldo sudah terpotong. Jangan buat lagi; periksa riwayat transaksi. Detail tampilan: ' + e.message }
+      : { type: 'error', text: 'Gagal: ' + e.message };
   }
-  claim.finish(req.session._agentReceipt, req.session._msg);
+  claim.finish(req.session._agentReceipt, req.session._msg, idemEffectDone);
   res.redirect('/agent');
 });
 
@@ -638,7 +920,7 @@ router.post('/receipt/clear', requireAgentSession, (req, res) => {
 
 router.get('/print/tx/:id', requireAgentSession, async (req, res) => {
   try {
-    const txId = Number(req.params.id || 0);
+    const txId = require('../utils/moneyStatus').strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
     if (!txId) return res.status(400).send('ID transaksi tidak valid');
 
     const tx = agentSvc.getAgentTransactionById(req.session.agentId, txId);
@@ -689,5 +971,5 @@ router.get('/print/tx/:id', requireAgentSession, async (req, res) => {
   }
 });
 
-router._internals = { sellerIdemClaim, sendSellerBuyerWa };
+router._internals = { sellerIdemClaim, sendSellerBuyerWa, agentTopupLane };
 module.exports = router;
