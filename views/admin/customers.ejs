@@ -946,7 +946,7 @@
           <div class="fg">
             <label class="fl"><%= t('admin.billing.year', 'Tahun') %></label>
             <select class="fs" name="year" required>
-              <% for(let y=new Date().getFullYear()+2; y>=new Date().getFullYear()-3; y--){ %>
+              <% const _cy=new Date().getFullYear(); for(let y=Math.max(2040,_cy+14); y>=_cy-3; y--){ %>
               <option value="<%= y %>" <%= y===new Date().getFullYear() ? 'selected' : '' %>><%= y %></option>
               <% } %>
             </select>
@@ -994,7 +994,7 @@
           <div class="fg">
             <label class="fl"><%= t('admin.billing.year', 'Tahun') %></label>
             <select class="fs" name="year" id="payInvoiceYear" required>
-              <% for(let y=new Date().getFullYear()+2; y>=new Date().getFullYear()-3; y--){ %>
+              <% const _cy2=new Date().getFullYear(); for(let y=Math.max(2040,_cy2+14); y>=_cy2-3; y--){ %>
               <option value="<%= y %>" <%= y===new Date().getFullYear() ? 'selected' : '' %>><%= y %></option>
               <% } %>
             </select>

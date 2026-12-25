@@ -3277,6 +3277,10 @@ app.get(['/noc', '/display/noc'], (req, res) => {
     routers: (routers || []).map((r) => ({ id: r.id, name: r.name, role: r.role || null })),
     settings: {},
     nocApiUrl: '/api/noc/data',
+    // Suara+popup notifikasi (termasuk nama+nominal pembayaran)
+    // hanya untuk sesi admin/kasir. NOC publik/TV LAN tanpa login
+    // tidak memuat skripnya sama sekali: nominal tidak bocor.
+    nocNotifyEnabled: Boolean(req.session?.isAdmin || req.session?.isCashier),
     isPublicNoc: !(req.session?.isAdmin || req.session?.isCashier) && !nocService.isLanTvRequest(req.ip, req.headers),
     lang: req.session?.lang || 'id'
   });
@@ -3577,12 +3581,18 @@ app.get('/api/web-notifications', (req, res) => {
   if (!actor) return res.status(401).json({ success: false, message: 'Belum login.' });
   try {
     const adminNotify = require('./services/adminNotifyService');
+    // Khusus web+NOC: pembayaran admin popup+bunyi seperti APK
+    // (matriks APK badge-saja karena APK bunyi lewat soundbox-nya;
+    // web dulu tidak bunyi sama sekali). Jam tenang tetap berlaku.
+    const matrix = require('./utils/notificationMatrix');
+    const forWeb = (list) => (Array.isArray(list) ? list : [])
+      .map((n) => matrix.adjustWebPresented(actor.role, n));
     res.set('Cache-Control', 'no-store');
     if (req.query.afterId === undefined) {
       // Baseline halaman dibuka: riwayat + badge, tanpa popup lama.
       return res.json({
         success: true, role: actor.role,
-        history: adminNotify.listNotificationHistory(30, actor.role, actor.actorId),
+        history: forWeb(adminNotify.listNotificationHistory(30, actor.role, actor.actorId)),
         badge: adminNotify.badgeCount(actor.role, actor.actorId),
         lastReadId: adminNotify.lastReadId(actor.role, actor.actorId),
         latestNotificationId: adminNotify.latestNotificationId()
@@ -3591,7 +3601,7 @@ app.get('/api/web-notifications', (req, res) => {
     const page = adminNotify.listNotificationsPage(
       Number(req.query.afterId) || 0, 50, actor.role, actor.actorId);
     return res.json({
-      success: true, role: actor.role, data: page.data,
+      success: true, role: actor.role, data: forWeb(page.data),
       cursor: page.cursor, badge: page.badge,
       lastReadId: adminNotify.lastReadId(actor.role, actor.actorId),
       latestNotificationId: page.latestNotificationId

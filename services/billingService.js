@@ -299,7 +299,7 @@ function assertValidMonthYear(month, year) {
   const m = parseStrictGenerateInt(month);
   const y = parseStrictGenerateInt(year);
   if (!Number.isInteger(m) || m < 1 || m > 12) throw new Error('Bulan tidak valid (wajib 1-12)');
-  if (!Number.isInteger(y) || y < 2020 || y > new Date().getFullYear() + 2) {
+  if (!Number.isInteger(y) || y < 2020 || y > Math.max(2040, new Date().getFullYear() + 14)) {
     throw new Error('Tahun tidak valid');
   }
   return { month: m, year: y };

@@ -843,7 +843,7 @@ function resolveToolProposal(toolName, args) {
     const y = a.year === undefined || a.year === null || a.year === ''
       ? new Date().getFullYear() : Number(a.year);
     if (!Number.isSafeInteger(m) || m < 1 || m > 12 ||
-        !Number.isSafeInteger(y) || y < 2020 || y > new Date().getFullYear() + 2) {
+        !Number.isSafeInteger(y) || y < 2020 || y > Math.max(2040, new Date().getFullYear() + 14)) {
       return { error: 'Periode generate tagihan tidak valid (bulan 1-12).' };
     }
     return { args: { ...a, month: m, year: y },

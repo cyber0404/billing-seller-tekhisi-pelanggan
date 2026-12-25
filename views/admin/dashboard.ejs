@@ -113,7 +113,7 @@
     <div class="tb-title">
       <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-speedometer2"></i>
-      <span id="page-title"><%= t('admin.nav.dashboard', 'Dashboard') %></span>
+      <span id="page-title"><%= t('admin.nav.dashboard', 'Dasbor') %></span>
     </div>
     <div class="tb-right">
       <% if (!_isCashierOnly) { %><a href="/noc" target="_blank" rel="noopener" class="btn btn-g btn-sm" title="Mode TV NOC Wallboard"><i class="bi bi-tv"></i> Mode TV</a><% } %>
@@ -143,7 +143,7 @@
     <div id="dashboard-section">
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px">
         <div id="snapshot-label" role="status" style="flex:1 1 240px;font-size:12.5px;color:var(--muted)">Terakhir diperbarui: memuat…</div>
-        <button type="button" id="btn-snapshot-refresh" class="btn btn-g btn-sm" style="min-height:44px" onclick="refreshSnapshotManual()"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+        <button type="button" id="btn-snapshot-refresh" class="btn btn-g btn-sm" style="min-height:44px" onclick="refreshSnapshotManual()"><i class="bi bi-arrow-clockwise"></i> Perbarui</button>
       </div>
 
       <% if (!_isCashierOnly) { %><!-- ONU Stats -->
@@ -1256,6 +1256,9 @@ let snapshotGeneratedAt = null;
 let snapshotServerOffsetMs = 0;
 let snapshotMetaLast = null;
 let snapshotBusy = false;
+let snapshotLoadedOnce = false;
+let snapshotNote = null;
+let snapshotNoteUntil = 0;
 function snapAgeText(sec) {
   if (!Number.isFinite(sec) || sec < 0) return 'belum terbaca';
   if (sec < 60) return Math.round(sec) + ' detik lalu';
@@ -1265,8 +1268,20 @@ function snapAgeText(sec) {
 function renderSnapshotLabel(note) {
   const el = document.getElementById('snapshot-label');
   if (!el) return;
+  // Catatan (throttle/gagal) bertahan beberapa detik; interval
+  // umur 1 detik tidak menghapusnya. Belum pernah selesai
+  // memuat = memuat…, bukan belum terbaca.
+  if (note) {
+    snapshotNote = note;
+    snapshotNoteUntil = Date.now() + 10000;
+  }
+  const activeNote = snapshotNote && Date.now() < snapshotNoteUntil
+    ? snapshotNote : null;
   if (!snapshotGeneratedAt) {
-    el.textContent = 'Terakhir diperbarui: belum terbaca';
+    el.textContent = (snapshotLoadedOnce
+      ? 'Terakhir diperbarui: belum terbaca'
+      : 'Terakhir diperbarui: memuat…') +
+      (activeNote ? ' • ' + activeNote : '');
     return;
   }
   const serverNow = Date.now() + snapshotServerOffsetMs;
@@ -1288,7 +1303,7 @@ function renderSnapshotLabel(note) {
     srcAge('ACS', m.acs && m.acs.lastSuccessAt, null);
     srcAge('OLT', m.olt && m.olt.cachedAt, null);
   }
-  if (note) text += ' • ' + note;
+  if (activeNote) text += ' • ' + activeNote;
   el.textContent = text;
 }
 function snapSet(id, text) {
@@ -1441,6 +1456,7 @@ async function fetchSnapshot(force) {
         ? gobesErrorText(data && data.error, 'Snapshot belum terbaca')
         : 'Snapshot belum terbaca'));
     }
+    snapshotLoadedOnce = true;
     applySnapshotData(data.data);
     if (force && data.data.refresh && data.data.refresh.throttled) {
       renderSnapshotLabel('baru saja diperbarui, coba lagi sebentar');
@@ -1448,6 +1464,7 @@ async function fetchSnapshot(force) {
     // Kartu ONU ACS/OLT ikut dimuat ulang dari server (bukan kasir).
     if (document.getElementById('stat-total')) loadStats();
   } catch (e) {
+    snapshotLoadedOnce = true;
     renderSnapshotLabel('pembaruan terakhir belum berhasil: ' +
       (typeof gobesErrorText === 'function'
         ? gobesErrorText(e, 'belum terbaca') : 'belum terbaca'));
@@ -1455,7 +1472,7 @@ async function fetchSnapshot(force) {
     snapshotBusy = false;
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Refresh';
+      btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Perbarui';
     }
   }
 }

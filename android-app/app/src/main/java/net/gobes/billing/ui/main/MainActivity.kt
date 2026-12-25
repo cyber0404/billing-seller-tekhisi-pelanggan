@@ -1080,7 +1080,7 @@ class MainActivity : AppCompatActivity() {
                 binding.navIcon1.setImageResource(net.gobes.billing.R.drawable.ic_nav_dashboard)
                 binding.navText1.text = "SPK Tugas"
                 binding.navIcon2.setImageResource(net.gobes.billing.R.drawable.ic_nav_add)
-                binding.navText2.text = "Monitoring"
+                binding.navText2.text = "Pemantauan"
                 binding.navIcon3.setImageResource(net.gobes.billing.R.drawable.ic_nav_users)
                 binding.navText3.text = "MikroTik"
                 binding.navIcon4.setImageResource(net.gobes.billing.R.drawable.ic_nav_help)
@@ -1598,7 +1598,14 @@ class MainActivity : AppCompatActivity() {
         val current = supportFragmentManager.findFragmentById(binding.fragmentContainer.id)
         if (idx == currentTabIdx && key == currentTabKey && current != null &&
             supportFragmentManager.backStackEntryCount == 0) {
-            highlightTab(idx); return
+            highlightTab(idx)
+            // Tab Saldo seller diketuk ulang: buka lagi isi saldo
+            // (dialog yang sudah ditutup tidak macet tertutup).
+            if (fragment.arguments?.getBoolean("open_topup", false) == true &&
+                current is AgentHomeFragment) {
+                current.openTopupDialog()
+            }
+            return
         }
         binding.fragmentContainer.visibility = View.VISIBLE
         binding.swipeRefresh.visibility = View.GONE

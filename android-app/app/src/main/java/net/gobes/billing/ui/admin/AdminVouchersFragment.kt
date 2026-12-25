@@ -51,6 +51,13 @@ import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.DialogInputs
+import net.gobes.billing.util.SubmitOutcome
+import net.gobes.billing.util.SubmitOutcomeClassifier
+import net.gobes.billing.util.dpPx
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 class AdminVouchersFragment : Fragment() {
 
@@ -69,17 +76,38 @@ class AdminVouchersFragment : Fragment() {
     private val colorBlue = Color.parseColor("#3B82F6")
 
     private val batchesList = mutableListOf<JSONObject>()
-    private var totalVouchersCount = 0
-    private var unsoldVouchersCount = 0
+    private var totalVouchersCount = -1
+    private var unsoldVouchersCount = -1
+    // Terjual/terpakai dari server (data.sold), BUKAN total-sisa
+    // (selisih itu ikut menghitung belum-terverifikasi/legacy).
+    private var soldVouchersCount = -1
+    private var batchSkipped = 0
+    private var batchPageNote: String? = null
+    private var stockSourceNote: String? = null
+    private var loadSeq = 0
+    private var optionsSeq = 0
+
+    /** String server KETAT: hanya String asli; angka/boolean/objek
+     * bukan teks karangan, "null"/"undefined" = kosong. */
+    private fun cleanServer(obj: JSONObject?, key: String): String =
+        net.gobes.billing.util.JsonRows.clean(obj, key)
+    /** Kode/password ketat tetapi "-" sah sebagai kredensial. */
+    private fun strictCred(obj: JSONObject?, key: String): String {
+        val t = (obj?.opt(key) as? String)?.trim() ?: return ""
+        return if (t.equals("null", true) || t.equals("undefined", true)) "" else t
+    }
+    private fun validityText(obj: JSONObject?): String =
+        cleanServer(obj, "validity_label").ifBlank { cleanServer(obj, "validity") }
 
     // Options cache
     private var cachedRouters = JSONArray()
     private var cachedSellers = JSONArray()
     private var cachedProfiles = JSONArray()
-    private var cachedCompanyName = "ISP NETWORK"
+    // Tanpa karangan: belum terbaca = kosong, label jujur di UI.
+    private var cachedCompanyName = ""
     private var cachedCompanyPhone = ""
     private var cachedHotspotDns = ""
-    private var cachedDefaultComment = "vc-admin"
+    private var cachedDefaultComment = ""
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -104,6 +132,7 @@ class AdminVouchersFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        MaintenanceBanner.attach(this)
 
         binding.swipeRefresh.setColorSchemeColors(colorAccent, colorBlue, colorGreen)
         binding.swipeRefresh.setProgressBackgroundColorSchemeColor(colorCardDark)
@@ -112,6 +141,11 @@ class AdminVouchersFragment : Fragment() {
             loadVouchers()
         }
 
+        // Kasir TANPA bikin voucher (keputusan Imam): tombol
+        // disembunyikan dan dialog dijaga, kasir hanya lihat stok.
+        binding.btnCreateVoucher.visibility =
+            if (net.gobes.billing.util.RoleGuard.isCashier())
+                View.GONE else View.VISIBLE
         binding.btnCreateVoucher.setOnClickListener {
             showCreateVoucherDialog()
         }
@@ -122,6 +156,7 @@ class AdminVouchersFragment : Fragment() {
     private fun loadVouchers() {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val ctx = context ?: return
+        val seq = ++loadSeq
         binding.swipeRefresh.isRefreshing = true
 
         val container = binding.contentContainer
@@ -133,7 +168,7 @@ class AdminVouchersFragment : Fragment() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                setMargins(0, 80, 0, 80)
+                setMarginsDp(0, 80, 0, 80)
             }
         }
         container.addView(pb)
@@ -146,29 +181,60 @@ class AdminVouchersFragment : Fragment() {
                         .url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .build()
-                    val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string()
+                    }
                 } catch (e: Exception) {
                     null
                 }
             }
 
+            if (seq != loadSeq || _binding == null || view == null) return@launch
             binding.swipeRefresh.isRefreshing = false
             container.removeView(pb)
 
-            if (responseStr != null) {
+            if (responseStr?.second != null) {
                 try {
-                    val json = JSONObject(responseStr)
+                    val json = JSONObject(responseStr.second!!)
+                    if (!net.gobes.billing.util.JsonRows.httpSuccess(responseStr.first, json))
+                        throw Exception("daftar voucher ditolak server")
                     val data = json.optJSONObject("data")
                     if (data != null) {
-                        totalVouchersCount = data.optInt("totalVouchers", 0)
-                        unsoldVouchersCount = data.optInt("unsold", 0)
+                        totalVouchersCount = net.gobes.billing.util.JsonRows.strictCountInt(data, "totalVouchers") ?: -1
+                        unsoldVouchersCount = net.gobes.billing.util.JsonRows.strictCountInt(data, "unsold") ?: -1
+                        soldVouchersCount = net.gobes.billing.util.JsonRows.strictCountInt(data, "sold")
+                            ?: net.gobes.billing.util.JsonRows.strictCountInt(
+                                data.optJSONObject("recordedStock"), "sold") ?: -1
+                        // Sumber stok dibedakan tegas: angka ringkasan
+                        // = batch tercatat database Billing; stok
+                        // MikroTik (termasuk generate Mikhmon langsung)
+                        // terpisah dan bisa belum terbaca.
+                        val mt = data.optJSONObject("mikrotikStock")
+                        val mtAvail = net.gobes.billing.util.JsonRows
+                            .strictCountInt(mt, "availableStock")
+                        val mtTotal = net.gobes.billing.util.JsonRows
+                            .strictCountInt(mt, "total")
+                        stockSourceNote = "Angka di atas: batch tercatat di basis data Billing. " +
+                            when {
+                                mt == null -> "Stok MikroTik Voucher belum terbaca."
+                                mtAvail != null && mtTotal != null ->
+                                    "Stok MikroTik Voucher (sumber terpisah): sisa siap $mtAvail dari total $mtTotal user hotspot."
+                                else -> cleanServer(mt, "partialLabel")
+                                    .ifBlank { "Stok MikroTik Voucher belum terbaca." }
+                                    .replaceFirstChar { it.uppercase() } + "."
+                            }
 
-                        val bArr = data.optJSONArray("batches") ?: JSONArray()
-                        batchesList.clear()
-                        for (i in 0 until bArr.length()) {
-                            batchesList.add(bArr.getJSONObject(i))
-                        }
+                        val bArr = data.optJSONArray("batches")
+                            ?: throw Exception("daftar batch voucher belum terbaca")
+                        val (rows, skipped) = AdminCrud.objects(bArr)
+                        batchesList.clear(); batchesList.addAll(rows)
+                        batchSkipped = skipped
+                        // Server membatasi 50 batch terbaru.
+                        batchPageNote = net.gobes.billing.util.JsonRows.pageLabel(
+                            rows.size,
+                            net.gobes.billing.util.JsonRows.pageMeta(json, data),
+                            knownLimit = 50)
+                        AdminCrud.warnSkipped(context, skipped, "batch voucher")
 
                         renderVouchers()
                         return@launch
@@ -190,10 +256,10 @@ class AdminVouchersFragment : Fragment() {
         val container = binding.contentContainer
         container.removeAllViews()
 
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
         fmt.maximumFractionDigits = 0
 
-        val soldCount = (totalVouchersCount - unsoldVouchersCount).coerceAtLeast(0)
+        val soldCount = soldVouchersCount
 
         // 1. Summary Card
         val summaryCard = CardView(ctx).apply {
@@ -201,16 +267,16 @@ class AdminVouchersFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 0, 0, 20)
+                setMarginsDp(0, 0, 0, 20)
             }
-            radius = 24f
-            cardElevation = 4f
+            radius = dpPxF(24f)
+            cardElevation = dpPxF(4f)
             setCardBackgroundColor(colorCardDark)
         }
 
         val summaryLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPaddingDp(24, 28, 24, 28)
         }
 
         val tvTitle = TextView(ctx).apply {
@@ -218,7 +284,7 @@ class AdminVouchersFragment : Fragment() {
             setTextColor(colorTextWhite)
             textSize = 17f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, 16)
+            setPaddingDp(0, 0, 0, 16)
         }
         summaryLayout.addView(tvTitle)
 
@@ -227,55 +293,98 @@ class AdminVouchersFragment : Fragment() {
             weightSum = 3f
         }
 
-        statsRow.addView(createStatBox(ctx, "Total Cetak", "$totalVouchersCount", colorAccent, Color.parseColor("#1538BDF8"), 0, 4))
-        statsRow.addView(createStatBox(ctx, "Terjual", "$soldCount", colorGreen, Color.parseColor("#154ADE80"), 4, 4))
-        statsRow.addView(createStatBox(ctx, "Sisa Stok", "$unsoldVouchersCount", colorYellow, Color.parseColor("#15FACC15"), 4, 0))
+        statsRow.addView(createStatBox(ctx, "Total Batch (DB)", if (totalVouchersCount >= 0) "$totalVouchersCount" else "belum terbaca", colorAccent, Color.parseColor("#1538BDF8"), 0, 4))
+        statsRow.addView(createStatBox(ctx, "Terpakai (DB)", if (soldCount >= 0) "$soldCount" else "belum terbaca", colorGreen, Color.parseColor("#154ADE80"), 4, 4))
+        statsRow.addView(createStatBox(ctx, "Sisa Siap (DB)", if (unsoldVouchersCount >= 0) "$unsoldVouchersCount" else "belum terbaca", colorYellow, Color.parseColor("#15FACC15"), 4, 0))
 
         summaryLayout.addView(statsRow)
+        stockSourceNote?.let { note ->
+            summaryLayout.addView(TextView(ctx).apply {
+                text = note
+                setTextColor(colorTextMuted); textSize = 11.5f
+                setPaddingDp(0, 10, 0, 0)
+            })
+        }
         summaryCard.addView(summaryLayout)
         container.addView(summaryCard)
 
+        if (net.gobes.billing.util.RoleGuard.isCashier()) {
+            container.addView(TextView(ctx).apply {
+                text = "Kasir hanya melihat stok voucher. " +
+                    "Membuat voucher (satuan maupun batch), kode batch, cetak batch, seller, dan hapus batch khusus admin."
+                setTextColor(colorTextMuted); textSize = 13f; setPaddingDp(8, 6, 8, 14)
+            })
+            return
+        }
+
         // Section Title
         val tvSection = TextView(ctx).apply {
-            text = "📦 Daftar Batch Voucher (${batchesList.size})"
+            text = "📦 Daftar Batch Voucher (${batchesList.size} dimuat" +
+                (if (batchPageNote != null) ", sebagian" else "") + ")"
             setTextColor(colorTextWhite)
             textSize = 16f
             setTypeface(null, Typeface.BOLD)
-            setPadding(8, 6, 0, 14)
+            setPaddingDp(8, 6, 0, 14)
         }
         container.addView(tvSection)
+        val batchNotes = listOfNotNull(batchPageNote,
+            if (batchSkipped > 0)
+                "⚠️ $batchSkipped baris batch voucher belum terbaca dan tidak ditampilkan."
+            else null)
+        if (batchNotes.isNotEmpty()) container.addView(TextView(ctx).apply {
+            text = batchNotes.joinToString("\n")
+            setTextColor(colorYellow); textSize = 12f
+            setTypeface(null, Typeface.BOLD); setPaddingDp(8, 0, 8, 12)
+        })
 
         if (batchesList.isEmpty()) {
-            renderEmptyState("Belum ada batch voucher yang dicetak. Tekan tombol \"➕ Buat Voucher\" di atas untuk memulai.")
+            renderEmptyState(
+                if (batchSkipped > 0)
+                    "⚠️ Semua baris batch voucher belum terbaca ($batchSkipped baris rusak) — ini BUKAN berarti belum ada batch. Tarik untuk muat ulang."
+                else "Belum ada batch voucher yang dicetak. Tekan tombol \"➕ Buat Voucher\" di atas untuk memulai.")
             return
         }
 
         // List Batches
         for (batch in batchesList) {
-            val batchId = batch.optInt("batch_id", 0)
-            val profileName = batch.optString("profile_name", "Voucher Hotspot")
-            val price = batch.optDouble("price", 0.0)
-            val priceFormatted = fmt.format(price)
-            val validity = batch.optString("validity", "-")
-            val totalCount = batch.optInt("total_count", 0)
-            val batchSoldCount = batch.optInt("sold_count", 0)
-            val createdAt = batch.optString("created_at", "-")
+            val batchId = net.gobes.billing.util.JsonRows.strictId(batch, "batch_id")
+                ?: net.gobes.billing.util.JsonRows.strictId(batch, "id") ?: 0
+            val profileName = net.gobes.billing.util.JsonRows.clean(batch, "profile_name")
+                .ifBlank { "profil belum terbaca" }
+            val priceFormatted = AdminCrud.moneyText(batch, "price", fmt)
+            val validity = net.gobes.billing.util.JsonRows.clean(batch, "validity")
+                .ifBlank { "masa aktif belum terbaca" }
+            val totalCount = net.gobes.billing.util.JsonRows.strictCount(batch, "total_count")
+            val batchSoldCount = net.gobes.billing.util.JsonRows.strictCount(batch, "sold_count")
+            val createdAt = net.gobes.billing.util.JsonRows.clean(batch, "created_at")
+            // Status batch wajib tampil; aksi cetak/salin hanya
+            // siap/sebagian, hapus tidak saat sedang sinkron.
+            val batchStatus = net.gobes.billing.util.JsonRows.clean(batch, "status").lowercase()
+            val batchStatusLabel = when (batchStatus) {
+                "creating", "pending", "processing" -> "sedang sinkron ke MikroTik"
+                "completed", "ready", "success", "done" -> "siap"
+                "partial" -> "sebagian berhasil"
+                "failed" -> "gagal"
+                else -> "status belum terbaca"
+            }
+            val batchPrintable = batchId > 0 && batchStatus in
+                setOf("completed", "ready", "success", "done", "partial")
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    setMargins(0, 0, 0, 18)
+                    setMarginsDp(0, 0, 0, 18)
                 }
-                radius = 20f
-                cardElevation = 3f
+                radius = dpPxF(20f)
+                cardElevation = dpPxF(3f)
                 setCardBackgroundColor(colorCardDark)
             }
 
             val cardLayout = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(26, 20, 26, 20)
+                setPaddingDp(24, 20, 24, 20)
             }
 
             // Top Row: Profile Name & Batch ID Badge
@@ -294,16 +403,16 @@ class AdminVouchersFragment : Fragment() {
 
             val batchBadgeDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 14f
+                cornerRadius = dpPxF(14f)
                 setColor(Color.parseColor("#2238BDF8"))
             }
 
             val tvBatchBadge = TextView(ctx).apply {
-                text = "Batch #$batchId"
+                text = if (batchId > 0) "Batch #$batchId" else "Batch belum terbaca"
                 setTextColor(colorAccent)
                 textSize = 11f
                 setTypeface(null, Typeface.BOLD)
-                setPadding(16, 6, 16, 6)
+                setPaddingDp(16, 6, 16, 6)
                 background = batchBadgeDrawable
             }
 
@@ -315,7 +424,7 @@ class AdminVouchersFragment : Fragment() {
             val priceRow = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 8, 0, 8)
+                setPaddingDp(0, 8, 0, 8)
             }
 
             val tvPrice = TextView(ctx).apply {
@@ -329,7 +438,7 @@ class AdminVouchersFragment : Fragment() {
                 text = " • ⏱️ $validity"
                 setTextColor(colorTextMuted)
                 textSize = 12f
-                setPadding(4, 0, 0, 0)
+                setPaddingDp(4, 0, 0, 0)
             }
 
             priceRow.addView(tvPrice)
@@ -337,9 +446,13 @@ class AdminVouchersFragment : Fragment() {
             cardLayout.addView(priceRow)
 
             // Progress Bar
-            val percent = if (totalCount > 0) ((batchSoldCount.toDouble() / totalCount) * 100).toInt() else 0
+            val percent = if (totalCount != null && batchSoldCount != null &&
+                totalCount > 0 && batchSoldCount <= totalCount)
+                ((batchSoldCount.toDouble() / totalCount) * 100).toInt() else null
             val tvProgress = TextView(ctx).apply {
-                text = "Terjual: $batchSoldCount / $totalCount voucher ($percent%)"
+                text = "Status batch: $batchStatusLabel\n" +
+                    if (percent != null) "Terjual: $batchSoldCount / $totalCount voucher ($percent%)"
+                    else "Terjual: belum terbaca"
                 setTextColor(colorTextMuted)
                 textSize = 11.5f
             }
@@ -348,10 +461,10 @@ class AdminVouchersFragment : Fragment() {
 
             // Footer Created At
             val tvDate = TextView(ctx).apply {
-                text = "📅 Dibuat: $createdAt"
+                text = "📅 Dibuat: " + net.gobes.billing.util.formatTanggalId(createdAt)
                 setTextColor(colorTextMuted)
                 textSize = 11f
-                setPadding(0, 2, 0, 12)
+                setPaddingDp(0, 2, 0, 12)
             }
             cardLayout.addView(tvDate)
 
@@ -359,77 +472,85 @@ class AdminVouchersFragment : Fragment() {
             val actionRow = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 4, 0, 0)
+                setPaddingDp(0, 4, 0, 0)
             }
 
             // 1. Button Cetak / PDF A4
             val btnPrintA4 = Button(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 76, 1f).apply {
-                    setMargins(0, 0, 6, 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMarginsDp(0, 0, 6, 0)
                 }
-                text = "📄 PDF A4"
+                text = if (batchId > 0) "📄 PDF A4" else "📄 PDF A4 (ID belum terbaca)"
                 textSize = 11f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(colorTextWhite)
                 background = GradientDrawable().apply {
-                    cornerRadius = 14f
+                    cornerRadius = dpPxF(14f)
                     setColor(Color.parseColor("#2563EB"))
                 }
+                isEnabled = batchPrintable
                 setOnClickListener {
-                    printBatchA4(batchId)
+                    if (batchPrintable) printBatchA4(batchId)
+                    else Toast.makeText(ctx, "Batch $batchStatusLabel; cetak A4 belum aman.", Toast.LENGTH_LONG).show()
                 }
             }
 
             // 2. Button Cetak Bluetooth Bersambung
             val btnPrintThermal = Button(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 76, 1f).apply {
-                    setMargins(3, 0, 3, 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMarginsDp(3, 0, 3, 0)
                 }
-                text = "🖨️ Thermal"
+                text = if (batchId > 0) "🖨️ Thermal" else "🖨️ Thermal (ID belum terbaca)"
                 textSize = 11f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(colorTextWhite)
                 background = GradientDrawable().apply {
-                    cornerRadius = 14f
+                    cornerRadius = dpPxF(14f)
                     setColor(Color.parseColor("#059669"))
                 }
+                isEnabled = batchPrintable
                 setOnClickListener {
-                    showPrintBatchThermalDialog(batchId, profileName, priceFormatted, validity)
+                    if (batchPrintable) showPrintBatchThermalDialog(batchId, profileName, priceFormatted, validity)
+                    else Toast.makeText(ctx, "Batch $batchStatusLabel; cetak thermal belum aman.", Toast.LENGTH_LONG).show()
                 }
             }
 
             // 3. Button Salin Kode
             val btnCopy = Button(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 76, 0.8f).apply {
-                    setMargins(3, 0, 3, 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f).apply {
+                    setMarginsDp(3, 0, 3, 0)
                 }
-                text = "📋 Salin"
+                text = if (batchId > 0) "📋 Salin" else "📋 Salin (ID belum terbaca)"
                 textSize = 11f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(colorTextWhite)
                 background = GradientDrawable().apply {
-                    cornerRadius = 14f
+                    cornerRadius = dpPxF(14f)
                     setColor(Color.parseColor("#475569"))
                 }
+                isEnabled = batchPrintable
                 setOnClickListener {
-                    copyBatchCodes(batchId)
+                    if (batchPrintable) copyBatchCodes(batchId)
+                    else Toast.makeText(ctx, "Batch $batchStatusLabel; salin kode belum aman.", Toast.LENGTH_LONG).show()
                 }
             }
 
             // 4. Button Hapus Batch
             val btnDelete = Button(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(0, 76, 0.7f).apply {
-                    setMargins(6, 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f).apply {
+                    setMarginsDp(6, 0, 0, 0)
                 }
-                text = "🗑️"
+                text = if (batchId > 0) "🗑️ Hapus" else "🗑️ Hapus (ID belum terbaca)"
                 textSize = 13f
                 setTextColor(colorRed)
                 background = GradientDrawable().apply {
-                    cornerRadius = 14f
+                    cornerRadius = dpPxF(14f)
                     setColor(Color.parseColor("#25EF4444"))
                 }
+                isEnabled = batchId > 0 && batchStatus !in
+                    setOf("creating", "pending", "processing")
                 setOnClickListener {
-                    confirmDeleteBatch(batchId, profileName)
+                    if (batchId > 0) confirmDeleteBatch(batchId, profileName)
                 }
             }
 
@@ -447,15 +568,20 @@ class AdminVouchersFragment : Fragment() {
 
     // ─── CREATE VOUCHER DIALOG (SINGLE & BATCH) ─────────────────────────────
     private fun showCreateVoucherDialog() {
+        if (net.gobes.billing.util.RoleGuard.isCashier()) {
+            Toast.makeText(context,
+                "Kasir hanya melihat stok voucher; membuat voucher khusus admin.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
         val ctx = context ?: return
+        val optSeq = ++optionsSeq
 
         val loadingDialog = AlertDialog.Builder(ctx)
-            .setMessage("Mengambil profile MikroTik...")
+            .setMessage("Mengambil profil MikroTik...")
             .setCancelable(false)
             .create()
-        loadingDialog.setOnShowListener {
-            loadingDialog.window?.setBackgroundDrawable(createDialogBackground())
-            loadingDialog.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.WHITE)
+        loadingDialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(loadingDialog);
         }
         loadingDialog.show()
 
@@ -475,6 +601,7 @@ class AdminVouchersFragment : Fragment() {
             }
 
             loadingDialog.dismiss()
+            if (optSeq != optionsSeq || view == null) return@launch
 
             if (responseStr == null) {
                 Toast.makeText(ctx, "Gagal mengambil data dari server", Toast.LENGTH_SHORT).show()
@@ -483,15 +610,24 @@ class AdminVouchersFragment : Fragment() {
 
             try {
                 val json = JSONObject(responseStr)
-                val data = json.optJSONObject("data")
+                val data = if (net.gobes.billing.util.JsonRows.successTrue(json))
+                    json.optJSONObject("data") else null
                 if (data == null) {
-                    Toast.makeText(ctx, "Respon server tidak valid", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Respon server tidak valid/belum terbaca. Muat ulang dulu.", Toast.LENGTH_SHORT).show()
                     return@launch
                 }
 
-                cachedRouters = data.optJSONArray("routers") ?: JSONArray()
-                cachedSellers = data.optJSONArray("sellers")
-                    ?: data.optJSONArray("agents") ?: JSONArray()
+                // Elemen non-objek dibuang di sumber agar indeks
+                // spinner profile/router/seller tetap sejajar dengan
+                // data yang dipilih (tidak salah router/seller).
+                fun onlyObjects(arr: org.json.JSONArray?, label: String): org.json.JSONArray {
+                    val (rows, skipped) = AdminCrud.objects(arr)
+                    AdminCrud.warnSkipped(ctx, skipped, label)
+                    return org.json.JSONArray(rows)
+                }
+                cachedRouters = onlyObjects(data.optJSONArray("routers"), "router")
+                cachedSellers = onlyObjects(
+                    data.optJSONArray("sellers") ?: data.optJSONArray("agents"), "seller")
                 if (cachedSellers.length() == 0) {
                     // Options server tidak mengirim sellers; ambil dari
                     // endpoint agents (seller aktif saja) agar spinner
@@ -511,10 +647,9 @@ class AdminVouchersFragment : Fragment() {
                                     val active = JSONArray()
                                     for (i in 0 until all.length()) {
                                         val a = all.optJSONObject(i) ?: continue
-                                        val on = if (a.has("is_active"))
-                                            a.optInt("is_active", 1) != 0 &&
-                                                a.optBoolean("is_active", true)
-                                        else true
+                                        // Hanya seller yang TERBUKTI aktif;
+                                        // status hilang/rusak tidak dipilih.
+                                        val on = net.gobes.billing.util.JsonRows.activeFlag(a) == true
                                         if (on) active.put(a)
                                     }
                                     active
@@ -523,29 +658,33 @@ class AdminVouchersFragment : Fragment() {
                         } catch (_: Exception) { JSONArray() }
                     }
                 }
-                cachedProfiles = data.optJSONArray("profiles") ?: JSONArray()
-                cachedCompanyName = data.optString("companyName", "ISP NETWORK")
-                cachedCompanyPhone = data.optString("companyPhone", "")
-                cachedHotspotDns = data.optString("hotspotDns", "").trim().let { if (it == "wifi.id") "" else it }
-                cachedDefaultComment = data.optString("defaultComment", "vc-admin")
+                cachedProfiles = onlyObjects(data.optJSONArray("profiles"), "profil hotspot")
+                cachedCompanyName = cleanServer(data, "companyName")
+                cachedCompanyPhone = cleanServer(data, "companyPhone")
+                cachedHotspotDns = cleanServer(data, "hotspotDns")
+                    .let { if (it.equals("wifi.id", true)) "" else it }
+                cachedDefaultComment = cleanServer(data, "defaultComment")
 
                 if (cachedProfiles.length() == 0) {
-                    Toast.makeText(ctx, "Tidak ada User Profile Hotspot di MikroTik", Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, if (data.optJSONArray("profiles") == null)
+                        "Daftar profil hotspot belum terbaca dari server. Muat ulang dulu."
+                        else "Tidak ada Profil Pengguna Hotspot di MikroTik", Toast.LENGTH_LONG).show()
                     return@launch
                 }
 
                 renderCreateVoucherModal()
-            } catch (e: Exception) {
-                Toast.makeText(ctx, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(ctx, "Data voucher belum terbaca dari server. Tarik untuk muat ulang.", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     private fun renderCreateVoucherModal() {
+        if (net.gobes.billing.util.RoleGuard.isCashier()) return
         val ctx = context ?: return
 
         val scroll = ScrollView(ctx).apply {
-            setPadding(32, 20, 32, 16)
+            setPaddingDp(24, 20, 24, 16)
         }
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -572,15 +711,15 @@ class AdminVouchersFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 4, 0, 14)
+                setMarginsDp(0, 4, 0, 14)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 16f
+                cornerRadius = dpPxF(16f)
                 setColor(Color.parseColor("#0F172A"))
-                setStroke(2, Color.parseColor("#334155"))
+                setStroke(dpPx(2), Color.parseColor("#334155"))
             }
-            setPadding(6, 6, 6, 6)
+            setPaddingDp(6, 6, 6, 6)
         }
 
         val btnTabSingle = TextView(ctx).apply {
@@ -588,7 +727,7 @@ class AdminVouchersFragment : Fragment() {
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(16, 22, 16, 22)
+            setPaddingDp(16, 22, 16, 22)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -597,7 +736,7 @@ class AdminVouchersFragment : Fragment() {
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(16, 22, 16, 22)
+            setPaddingDp(16, 22, 16, 22)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -606,7 +745,7 @@ class AdminVouchersFragment : Fragment() {
                 btnTabSingle.setTextColor(Color.WHITE)
                 btnTabSingle.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 12f
+                    cornerRadius = dpPxF(12f)
                     setColor(Color.parseColor("#2563EB"))
                 }
                 btnTabBatch.setTextColor(Color.parseColor("#94A3B8"))
@@ -618,7 +757,7 @@ class AdminVouchersFragment : Fragment() {
                 btnTabBatch.setTextColor(Color.WHITE)
                 btnTabBatch.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 12f
+                    cornerRadius = dpPxF(12f)
                     setColor(Color.parseColor("#2563EB"))
                 }
                 btnTabSingle.setTextColor(Color.parseColor("#94A3B8"))
@@ -649,22 +788,22 @@ class AdminVouchersFragment : Fragment() {
         updateModeTabs()
 
         // Profile MikroTik Selector
-        layout.addView(createFieldLabel(ctx, "Pilih Hotspot Profile (MikroTik):"))
+        layout.addView(createFieldLabel(ctx, "Pilih Profil Hotspot (MikroTik):"))
 
         val profileNames = mutableListOf<String>()
         for (i in 0 until cachedProfiles.length()) {
-            val p = cachedProfiles.getJSONObject(i)
-            val name = p.optString("name", "")
-            val price = p.optDouble("price", 0.0)
-            val valText = p.optString("validity_label", "").trim().takeUnless { it.equals("null", true) }?.ifBlank { p.optString("validity", "") } ?: p.optString("validity", "")
-            val priceStr = if (price > 0) " - Rp " + NumberFormat.getNumberInstance(Locale("id", "ID")).format(price) else ""
+            val p = cachedProfiles.optJSONObject(i)
+            val name = cleanServer(p, "name").ifBlank { "profil belum terbaca" }
+            val price = p?.let { AdminCrud.moneyOrNull(it, "price") }
+            val valText = validityText(p)
+            val priceStr = if (price != null && price > 0) " - Rp " + NumberFormat.getNumberInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }.format(price) else ""
             val durStr = if (valText.isNotEmpty()) " ($valText)" else ""
             profileNames.add("$name$priceStr$durStr")
         }
 
         val spProfile = Spinner(ctx).apply {
             background = createInputBackground()
-            setPadding(16, 16, 16, 16)
+            setPaddingDp(16, 16, 16, 16)
             adapter = createDarkSpinnerAdapter(ctx, profileNames)
         }
         layout.addView(spProfile)
@@ -674,46 +813,52 @@ class AdminVouchersFragment : Fragment() {
         val routerNames = mutableListOf<String>()
         var defaultRouterIdx = 0
         for (i in 0 until cachedRouters.length()) {
-            val r = cachedRouters.optJSONObject(i) ?: continue
+            val r = cachedRouters.optJSONObject(i)
             val rName = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(
-                r.optString("name")).ifBlank { "Router ${r.optInt("id")}" }
+                cleanServer(r, "name")).ifBlank { "Router ${net.gobes.billing.util.JsonRows.strictId(r, "id") ?: "belum terbaca"}" }
             val rRole = listOf("role", "type", "kind", "purpose")
-                .firstNotNullOfOrNull { k -> r.optString(k).takeIf { it.isNotBlank() } } ?: ""
-            routerNames.add(if (rRole.isNotBlank()) "$rName ($rRole)" else rName)
+                .firstNotNullOfOrNull { k -> cleanServer(r, k).takeIf { it.isNotBlank() } } ?: ""
+            val rRoleLabel = when (rRole.lowercase()) {
+                "voucher", "hotspot" -> "Router Voucher"
+                "pppoe" -> "Router PPPoE"
+                "" -> ""
+                else -> "peran router belum terbaca"
+            }
+            routerNames.add(if (rRoleLabel.isNotBlank()) "$rName ($rRoleLabel)" else rName)
             val hay = (rName + " " + rRole).lowercase()
             if (hay.contains("voucher") || hay.contains("hotspot")) defaultRouterIdx = routerNames.lastIndex
         }
         if (routerNames.isEmpty()) routerNames.add("Router belum terbaca")
         val spRouter = Spinner(ctx).apply {
             background = createInputBackground()
-            setPadding(16, 16, 16, 16)
+            setPaddingDp(16, 16, 16, 16)
             adapter = createDarkSpinnerAdapter(ctx, routerNames)
             setSelection(defaultRouterIdx)
         }
         layout.addView(spRouter)
         fun selectedRouterId(): Int =
-            cachedRouters.optJSONObject(spRouter.selectedItemPosition)?.optInt("id", 0) ?: 0
+            net.gobes.billing.util.JsonRows.strictId(cachedRouters.optJSONObject(spRouter.selectedItemPosition), "id") ?: 0
 
         // Seller pemilik batch (omzet seller): kosong = admin sendiri.
         layout.addView(createFieldLabel(ctx, "Seller:"))
         val sellerNames = mutableListOf("Tanpa seller (admin)")
         for (i in 0 until cachedSellers.length()) {
-            val a = cachedSellers.optJSONObject(i) ?: continue
+            val a = cachedSellers.optJSONObject(i)
             sellerNames.add(
                 net.gobes.billing.data.pref.SessionManager.cleanDisplayName(
-                    a.optString("name", a.optString("username")))
-                    .ifBlank { "Seller ${a.optInt("id")}" })
+                    cleanServer(a, "name").ifBlank { cleanServer(a, "username") })
+                    .ifBlank { "Seller ${net.gobes.billing.util.JsonRows.strictId(a, "id") ?: "belum terbaca"}" })
         }
         val spSeller = Spinner(ctx).apply {
             background = createInputBackground()
-            setPadding(16, 16, 16, 16)
+            setPaddingDp(16, 16, 16, 16)
             adapter = createDarkSpinnerAdapter(ctx, sellerNames)
             setSelection(0)
         }
         layout.addView(spSeller)
         fun selectedSellerId(): Int {
             val idx = spSeller.selectedItemPosition - 1
-            return if (idx >= 0) cachedSellers.optJSONObject(idx)?.optInt("id", 0) ?: 0 else 0
+            return if (idx >= 0) net.gobes.billing.util.JsonRows.strictId(cachedSellers.optJSONObject(idx), "id") ?: 0 else 0
         }
 
         // Price & Validity inputs
@@ -723,19 +868,30 @@ class AdminVouchersFragment : Fragment() {
             background = createInputBackground()
             setTextColor(colorTextWhite)
             inputType = InputType.TYPE_CLASS_NUMBER
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
             hint = "Contoh: 5000"
             setHintTextColor(Color.parseColor("#64748B"))
             textSize = 13.5f
         }
         layout.addView(etPrice)
 
+        layout.addView(createFieldLabel(ctx, "Alasan Harga Beda Paket:"))
+        val etPriceOverrideReason = EditText(ctx).apply {
+            background = createInputBackground()
+            setTextColor(colorTextWhite)
+            setPaddingDp(24, 20, 24, 20)
+            hint = "Wajib bila harga diubah dari harga paket"
+            setHintTextColor(Color.parseColor("#64748B"))
+            textSize = 13.5f
+        }
+        layout.addView(etPriceOverrideReason)
+
         layout.addView(createFieldLabel(ctx, "Masa Aktif / Limit Waktu (Contoh: 2h, 1d, 30d):"))
 
         val etValidity = EditText(ctx).apply {
             background = createInputBackground()
             setTextColor(colorTextWhite)
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
             hint = "Contoh: 1d atau 2h"
             setHintTextColor(Color.parseColor("#64748B"))
             textSize = 13.5f
@@ -748,7 +904,7 @@ class AdminVouchersFragment : Fragment() {
         val etComment = EditText(ctx).apply {
             background = createInputBackground()
             setTextColor(colorTextWhite)
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
             setText(cachedDefaultComment)
             hint = "Contoh: vc-admin-12.09.26"
             setHintTextColor(Color.parseColor("#64748B"))
@@ -760,10 +916,10 @@ class AdminVouchersFragment : Fragment() {
         spProfile.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (position in 0 until cachedProfiles.length()) {
-                    val p = cachedProfiles.getJSONObject(position)
-                    val pr = p.optDouble("price", 0.0)
-                    val valText = p.optString("validity_label", "").trim().takeUnless { it.equals("null", true) }?.ifBlank { p.optString("validity", "") } ?: p.optString("validity", "")
-                    if (pr > 0) etPrice.setText(pr.toInt().toString())
+                    val p = cachedProfiles.optJSONObject(position) ?: return
+                    val pr = AdminCrud.moneyOrNull(p, "price")
+                    val valText = validityText(p)
+                    if (pr != null && pr > 0) etPrice.setText(pr.toInt().toString()) else etPrice.setText("")
                     if (valText.isNotEmpty()) etValidity.setText(valText)
                 }
             }
@@ -781,15 +937,15 @@ class AdminVouchersFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 4, 0, 10)
+                setMarginsDp(0, 4, 0, 10)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 14f
+                cornerRadius = dpPxF(14f)
                 setColor(Color.parseColor("#0F172A"))
-                setStroke(2, Color.parseColor("#334155"))
+                setStroke(dpPx(2), Color.parseColor("#334155"))
             }
-            setPadding(5, 5, 5, 5)
+            setPaddingDp(5, 5, 5, 5)
         }
 
         val btnTabAuto = TextView(ctx).apply {
@@ -797,16 +953,16 @@ class AdminVouchersFragment : Fragment() {
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(12, 18, 12, 18)
+            setPaddingDp(12, 18, 12, 18)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val btnTabManual = TextView(ctx).apply {
-            text = "✏️ Manual (User & Pass)"
+            text = "✏️ Manual (Pengguna & Kata sandi)"
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(12, 18, 12, 18)
+            setPaddingDp(12, 18, 12, 18)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -816,21 +972,21 @@ class AdminVouchersFragment : Fragment() {
             visibility = View.GONE
         }
 
-        val tvUserLabel = createFieldLabel(ctx, "Username / Kode Voucher:")
+        val tvUserLabel = createFieldLabel(ctx, "Nama pengguna / Kode Voucher:")
         val etUser = EditText(ctx).apply {
             background = createInputBackground()
             setTextColor(colorTextWhite)
-            setPadding(24, 20, 24, 20)
-            hint = "Masukkan username voucher"
+            setPaddingDp(24, 20, 24, 20)
+            hint = "Masukkan nama pengguna voucher"
             setHintTextColor(Color.parseColor("#64748B"))
             textSize = 13.5f
         }
-        val tvPassLabel = createFieldLabel(ctx, "Password (Opsional, kosongkan jika = username):")
+        val tvPassLabel = createFieldLabel(ctx, "Kata sandi (Opsional, kosongkan jika = nama pengguna):")
         val etPass = EditText(ctx).apply {
             background = createInputBackground()
             setTextColor(colorTextWhite)
-            setPadding(24, 20, 24, 20)
-            hint = "Sama dengan username jika kosong"
+            setPaddingDp(24, 20, 24, 20)
+            hint = "Sama dengan nama pengguna jika kosong"
             setHintTextColor(Color.parseColor("#64748B"))
             textSize = 13.5f
         }
@@ -844,7 +1000,7 @@ class AdminVouchersFragment : Fragment() {
                 btnTabAuto.setTextColor(Color.WHITE)
                 btnTabAuto.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 10f
+                    cornerRadius = dpPxF(10f)
                     setColor(Color.parseColor("#0284C7"))
                 }
                 btnTabManual.setTextColor(Color.parseColor("#94A3B8"))
@@ -854,7 +1010,7 @@ class AdminVouchersFragment : Fragment() {
                 btnTabManual.setTextColor(Color.WHITE)
                 btnTabManual.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 10f
+                    cornerRadius = dpPxF(10f)
                     setColor(Color.parseColor("#0284C7"))
                 }
                 btnTabAuto.setTextColor(Color.parseColor("#94A3B8"))
@@ -890,7 +1046,7 @@ class AdminVouchersFragment : Fragment() {
             background = createInputBackground()
             setTextColor(colorTextWhite)
             inputType = InputType.TYPE_CLASS_PHONE
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
             hint = "Contoh: 081234567890"
             setHintTextColor(Color.parseColor("#64748B"))
             textSize = 13.5f
@@ -901,12 +1057,12 @@ class AdminVouchersFragment : Fragment() {
         layout.addView(singleContainer)
 
         // ── POPULATE BATCH MODE FIELDS ──────────────────────────────
-        val tvQtyLabel = createFieldLabel(ctx, "Jumlah Voucher (Qty):")
+        val tvQtyLabel = createFieldLabel(ctx, "Jumlah Voucher:")
         val etQty = EditText(ctx).apply {
             background = createInputBackground()
             setTextColor(colorTextWhite)
             inputType = InputType.TYPE_CLASS_NUMBER
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
             setText("50")
             textSize = 13.5f
         }
@@ -917,7 +1073,7 @@ class AdminVouchersFragment : Fragment() {
         val etPrefix = EditText(ctx).apply {
             background = createInputBackground()
             setTextColor(colorTextWhite)
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
             hint = "Contoh: VC"
             setHintTextColor(Color.parseColor("#64748B"))
             textSize = 13.5f
@@ -928,7 +1084,7 @@ class AdminVouchersFragment : Fragment() {
         val tvCodeLenLabel = createFieldLabel(ctx, "Panjang Karakter Kode:")
         val spCodeLen = Spinner(ctx).apply {
             background = createInputBackground()
-            setPadding(16, 16, 16, 16)
+            setPaddingDp(16, 16, 16, 16)
             adapter = createDarkSpinnerAdapter(ctx, listOf("4 Karakter", "5 Karakter", "6 Karakter", "7 Karakter", "8 Karakter"))
             setSelection(4) // 8 karakter default
         }
@@ -938,18 +1094,18 @@ class AdminVouchersFragment : Fragment() {
         val tvCharsetLabel = createFieldLabel(ctx, "Kombinasi Karakter:")
         val spCharset = Spinner(ctx).apply {
             background = createInputBackground()
-            setPadding(16, 16, 16, 16)
+            setPaddingDp(16, 16, 16, 16)
             adapter = createDarkSpinnerAdapter(ctx, listOf("Angka Saja (123456)", "Huruf Kecil & Angka (ab12cd)", "Huruf Besar & Angka (AB12CD)"))
             setSelection(0)
         }
         batchContainer.addView(tvCharsetLabel)
         batchContainer.addView(spCharset)
 
-        val tvBatchMode = createFieldLabel(ctx, "Format Login:")
+        val tvBatchMode = createFieldLabel(ctx, "Format Masuk:")
         val spMode = Spinner(ctx).apply {
             background = createInputBackground()
-            setPadding(16, 16, 16, 16)
-            adapter = createDarkSpinnerAdapter(ctx, listOf("Username = Password (Voucher)", "Username & Password Berbeda (Member)"))
+            setPaddingDp(16, 16, 16, 16)
+            adapter = createDarkSpinnerAdapter(ctx, listOf("Nama pengguna = Kata sandi (Voucher)", "Nama pengguna & Kata sandi Berbeda (Anggota)"))
             setSelection(0)
         }
         batchContainer.addView(tvBatchMode)
@@ -959,13 +1115,19 @@ class AdminVouchersFragment : Fragment() {
 
         // Trigger initial profile selection filling
         if (cachedProfiles.length() > 0) {
-            val p0 = cachedProfiles.getJSONObject(0)
-            val pr = p0.optDouble("price", 0.0)
-            val vt = p0.optString("validity_label", "").trim().takeUnless { it.equals("null", true) }?.ifBlank { p0.optString("validity", "") } ?: p0.optString("validity", "")
-            if (pr > 0) etPrice.setText(pr.toInt().toString())
+            val p0 = cachedProfiles.optJSONObject(0) ?: org.json.JSONObject()
+            val pr = AdminCrud.moneyOrNull(p0, "price")
+            val vt = validityText(p0)
+            if (pr != null && pr > 0) etPrice.setText(pr.toInt().toString()) else etPrice.setText("")
             if (vt.isNotEmpty()) etValidity.setText(vt)
         }
 
+        // Kunci idempotency STABIL per dialog (satuan & batch
+        // terpisah): retry/timeout dialog yang sama memakai kunci
+        // yang sama, voucher tidak dobel. Dialog menunggu hasil:
+        // tidak ditutup sebelum server menjawab.
+        val singleScope = "voucher-single"
+        val batchScope = "voucher-batch"
         val dialog = AlertDialog.Builder(ctx)
             .setCustomTitle(createCustomDialogHeader(ctx, "➕ Buat Voucher Hotspot"))
             .setView(scroll)
@@ -973,18 +1135,38 @@ class AdminVouchersFragment : Fragment() {
             .setNegativeButton("Batal", null)
             .create()
 
-        dialog.setOnShowListener {
+        dialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(dialog);
             styleDialog(dialog, positiveColor = colorAccent, negativeColor = colorTextMuted)
             val btnPositive = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val btnNegative = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
             btnPositive.setOnClickListener {
                 val selProfileIdx = spProfile.selectedItemPosition
                 if (selProfileIdx < 0 || selProfileIdx >= cachedProfiles.length()) {
-                    Toast.makeText(ctx, "Pilih profile terlebih dahulu", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Pilih profil terlebih dahulu", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                val selectedProfile = cachedProfiles.getJSONObject(selProfileIdx).optString("name", "")
+                val selectedProfile = cleanServer(
+                    cachedProfiles.optJSONObject(selProfileIdx), "name")
+                if (selectedProfile.isBlank()) {
+                    Toast.makeText(ctx, "Profil belum terbaca. Muat ulang daftar profil dulu.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 val priceVal = etPrice.text.toString().trim().toDoubleOrNull() ?: 0.0
                 val validityVal = etValidity.text.toString().trim()
+                val priceOverrideReason =
+                    etPriceOverrideReason.text.toString().trim()
+                val profilePrice = AdminCrud.moneyOrNull(
+                    cachedProfiles.optJSONObject(selProfileIdx), "price")
+                if (!net.gobes.billing.util.RoleGuard.isCashier() &&
+                    profilePrice != null && profilePrice > 0 &&
+                    priceVal != profilePrice &&
+                    priceOverrideReason.length < 3) {
+                    Toast.makeText(ctx,
+                        "Harga berbeda dari harga paket; alasan harga beda paket wajib diisi.",
+                        Toast.LENGTH_LONG).show()
+                    etPriceOverrideReason.requestFocus()
+                    return@setOnClickListener
+                }
 
                 if (!isBatchMode) {
                     // Single voucher creation
@@ -993,13 +1175,40 @@ class AdminVouchersFragment : Fragment() {
                     val buyerPhone = etBuyerPhone.text.toString().trim()
 
                     if (isSingleManual && u.isEmpty()) {
-                        Toast.makeText(ctx, "Username manual wajib diisi", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, "Nama pengguna manual wajib diisi", Toast.LENGTH_SHORT).show()
                         return@setOnClickListener
                     }
 
                     val commentVal = etComment.text.toString().trim()
-                    dialog.dismiss()
-                    executeCreateSingleVoucher(selectedProfile, priceVal, validityVal, u, p, buyerPhone, commentVal, selectedRouterId(), selectedSellerId())
+                    // Dialog tunggu hasil: kunci tombol+isian,
+                    // tidak bisa ditutup selama proses. Gagal =
+                    // dialog tetap, isian terkunci, coba lagi
+                    // memakai kunci idempotency yang sama.
+                    val singleIdempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
+                        singleScope,
+                        "$selectedProfile:$priceVal:$priceOverrideReason:$validityVal:$u:$p:$buyerPhone:$commentVal:${selectedRouterId()}:${selectedSellerId()}",
+                        "apk-voucher-single-")
+                    if (singleIdempotencyKey == null) {
+                        Toast.makeText(ctx, net.gobes.billing.util.PendingSubmit.BLOCKED_HINT,
+                            Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    dialog.setCancelable(false)
+                    dialog.setCanceledOnTouchOutside(false)
+                    btnPositive.isEnabled = false; btnNegative.isEnabled = false
+                    btnPositive.text = "Membuat…"
+                    DialogInputs.lock(layout)
+                    executeCreateSingleVoucher(selectedProfile, priceVal, validityVal, u, p, buyerPhone, commentVal, selectedRouterId(), selectedSellerId(), singleIdempotencyKey, priceOverrideReason = priceOverrideReason) { outcome ->
+                        net.gobes.billing.util.PendingSubmit.clear(singleScope, outcome)
+                        if (outcome == SubmitOutcome.SUCCESS) { if (dialog.isShowing) dialog.dismiss() }
+                        else {
+                            if (outcome == SubmitOutcome.REJECTED) DialogInputs.unlock(layout)
+                            dialog.setCancelable(true)
+                            dialog.setCanceledOnTouchOutside(true)
+                            btnPositive.isEnabled = true; btnNegative.isEnabled = true
+                            btnPositive.text = "Coba Lagi"
+                        }
+                    }
                 } else {
                     // Batch voucher creation
                     val qty = etQty.text.toString().trim().toIntOrNull() ?: 0
@@ -1019,13 +1228,68 @@ class AdminVouchersFragment : Fragment() {
                     val mode = if (spMode.selectedItemPosition == 1) "member" else "voucher"
                     val commentVal = etComment.text.toString().trim()
 
-                    dialog.dismiss()
-                    executeCreateBatchVouchers(selectedProfile, qty, prefix, len, charset, mode, priceVal, validityVal, commentVal, selectedRouterId(), selectedSellerId())
+                    val batchIdempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
+                        batchScope,
+                        "$selectedProfile:$qty:$prefix:$len:$charset:$mode:$priceVal:$priceOverrideReason:$validityVal:$commentVal:${selectedRouterId()}:${selectedSellerId()}",
+                        "apk-voucher-batch-")
+                    if (batchIdempotencyKey == null) {
+                        Toast.makeText(ctx, net.gobes.billing.util.PendingSubmit.BLOCKED_HINT,
+                            Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    dialog.setCancelable(false)
+                    dialog.setCanceledOnTouchOutside(false)
+                    btnPositive.isEnabled = false; btnNegative.isEnabled = false
+                    btnPositive.text = "Membuat…"
+                    DialogInputs.lock(layout)
+                    executeCreateBatchVouchers(selectedProfile, qty, prefix, len, charset, mode, priceVal, validityVal, commentVal, selectedRouterId(), selectedSellerId(), batchIdempotencyKey, priceOverrideReason = priceOverrideReason) { outcome ->
+                        net.gobes.billing.util.PendingSubmit.clear(batchScope, outcome)
+                        if (outcome == SubmitOutcome.SUCCESS) { if (dialog.isShowing) dialog.dismiss() }
+                        else {
+                            if (outcome == SubmitOutcome.REJECTED) DialogInputs.unlock(layout)
+                            dialog.setCancelable(true)
+                            dialog.setCanceledOnTouchOutside(true)
+                            btnPositive.isEnabled = true; btnNegative.isEnabled = true
+                            btnPositive.text = "Coba Lagi"
+                        }
+                    }
                 }
             }
         }
 
         dialog.show()
+    }
+
+    /**
+     * Dialog konfirmasi 409 server (inti kode lemah / router
+     * PPPoE): server BELUM membuat voucher. "Tetap Buat" mengirim
+     * ulang isian + kunci idempotency yang SAMA dengan flag
+     * konfirmasi; "Batal" tidak membuat apa pun dan membuka lagi
+     * isian dialog asal. Tidak pernah dikonfirmasi otomatis.
+     */
+    private fun showVoucherConfirmDialog(
+        title: String,
+        message: String,
+        onConfirm: () -> Unit,
+        onCancel: () -> Unit
+    ) {
+        val ctx = context ?: run { onCancel(); return }
+        val confirmDialog = AlertDialog.Builder(ctx)
+            .setCustomTitle(createCustomDialogHeader(ctx, title))
+            .setMessage(message)
+            .setCancelable(false)
+            .setPositiveButton("Tetap Buat") { _, _ -> onConfirm() }
+            .setNegativeButton("Batal") { _, _ -> onCancel() }
+            .create()
+        confirmDialog.setOnShowListener {
+            net.gobes.billing.util.ThemeManager.styleDialog(confirmDialog)
+            styleDialog(confirmDialog,
+                positiveColor = Color.parseColor("#F59E0B"),
+                negativeColor = colorTextMuted)
+            confirmDialog.findViewById<TextView>(android.R.id.message)
+                ?.setTextColor(Color.parseColor("#E2E8F0"))
+        }
+        confirmDialog.show()
     }
 
     private fun executeCreateSingleVoucher(
@@ -1037,29 +1301,32 @@ class AdminVouchersFragment : Fragment() {
         buyerPhone: String,
         comment: String = "",
         routerId: Int = 0,
-        sellerId: Int = 0
+        sellerId: Int = 0,
+        idempotencyKey: String,
+        priceOverrideReason: String = "",
+        confirmWeakVoucherCode: Boolean = false,
+        confirmWeakVoucherFingerprint: String = "",
+        confirmPppoeRouterForRouterId: Int = 0,
+        onResult: (SubmitOutcome) -> Unit = {}
     ) {
-        val ctx = context ?: return
-        val progress = AlertDialog.Builder(ctx)
-            .setMessage("Membuat voucher & mendaftarkan ke MikroTik...")
-            .setCancelable(false)
-            .create()
-        progress.setOnShowListener {
-            progress.window?.setBackgroundDrawable(createDialogBackground())
-            progress.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.WHITE)
-        }
-        progress.show()
+        val ctx = context ?: run { onResult(SubmitOutcome.REJECTED); return }
 
         lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/vouchers/create-single"
             val payload = JSONObject().apply {
                 put("profile", profile)
-                put("price", price)
-                put("validity", validity)
-                if (username.isNotEmpty()) put("username", username)
-                if (password.isNotEmpty()) put("password", password)
+                put("idempotency_key", idempotencyKey)
+                if (!net.gobes.billing.util.RoleGuard.isCashier()) {
+                    put("price", price)
+                    if (priceOverrideReason.isNotBlank()) {
+                        put("price_override_reason", priceOverrideReason)
+                    }
+                    put("validity", validity)
+                    if (username.isNotEmpty()) put("username", username)
+                    if (password.isNotEmpty()) put("password", password)
+                    if (comment.isNotEmpty()) put("comment", comment)
+                }
                 if (buyerPhone.isNotEmpty()) put("buyerPhone", buyerPhone)
-                if (comment.isNotEmpty()) put("comment", comment)
                 // Generate otomatis satuan: default 8 karakter angka saja.
                 if (username.isEmpty()) {
                     put("codeLength", 8)
@@ -1067,9 +1334,21 @@ class AdminVouchersFragment : Fragment() {
                 }
                 if (routerId > 0) put("routerId", routerId)
                 if (sellerId > 0) put("sellerId", sellerId)
+                if (confirmWeakVoucherCode) {
+                    put("confirmWeakVoucherCode", true)
+                    if (confirmWeakVoucherFingerprint.isNotBlank()) {
+                        put("confirmWeakVoucherFingerprint",
+                            confirmWeakVoucherFingerprint)
+                    }
+                }
+                if (confirmPppoeRouterForRouterId > 0) {
+                    put("confirmPppoeRouter", true)
+                    put("confirmPppoeRouterForRouterId",
+                        confirmPppoeRouterForRouterId)
+                }
             }
 
-            val resultStr = withContext(Dispatchers.IO) {
+            val (httpCode, resultStr) = withContext(Dispatchers.IO) {
                 try {
                     val mediaType = "application/json; charset=utf-8".toMediaType()
                     val body = payload.toString().toRequestBody(mediaType)
@@ -1079,28 +1358,131 @@ class AdminVouchersFragment : Fragment() {
                         .post(body)
                         .build()
                     val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
+                    Pair(resp.code, resp.body?.string())
                 } catch (e: Exception) {
-                    null
+                    Pair(null, null)
                 }
             }
-
-            progress.dismiss()
 
             if (resultStr != null) {
                 try {
                     val json = JSONObject(resultStr)
-                    if (json.optBoolean("success", false)) {
+                    if (httpCode != null &&
+                        net.gobes.billing.util.JsonRows.httpSuccess(httpCode, json)) {
                         val vData = json.optJSONObject("data")
-                        loadVouchers() // Refresh list in background
-                        if (vData != null) {
-                            showSingleVoucherSuccessDialog(vData)
-                        } else {
-                            Toast.makeText(ctx, json.optString("message", "Voucher berhasil dibuat!"), Toast.LENGTH_LONG).show()
+                        fun vc(k: String) = net.gobes.billing.util.JsonRows.clean(vData, k)
+                        val expectedPrice = price.takeIf { it > 0 && it == Math.floor(it) }?.toLong()
+                        val voucherMatches = vData != null &&
+                            vc("code").isNotBlank() && vc("password").isNotBlank() &&
+                            vc("profile").equals(profile.trim(), true) &&
+                            vc("status").equals("completed", true) &&
+                            (username.isEmpty() || vc("code") == username) &&
+                            (password.isEmpty() || vc("password") == password) &&
+                            (net.gobes.billing.util.RoleGuard.isCashier() ||
+                                (expectedPrice != null &&
+                                    net.gobes.billing.util.JsonRows.strictMoney(vData, "price") == expectedPrice &&
+                                    vc("validity").equals(validity.trim(), true))) &&
+                            (routerId <= 0 ||
+                                net.gobes.billing.util.JsonRows.strictId(vData, "routerId") == routerId) &&
+                            (buyerPhone.isEmpty() ||
+                                vc("buyerPhone").replace(Regex("[^0-9]"), "")
+                                    .endsWith(buyerPhone.replace(Regex("[^0-9]"), "").takeLast(9)))
+                        loadVouchers()
+                        if (!voucherMatches) {
+                            Toast.makeText(ctx,
+                                "Voucher dilaporkan berhasil tetapi rinciannya belum terbaca cocok; jangan buat lagi, periksa daftar voucher dulu.",
+                                Toast.LENGTH_LONG).show()
+                            onResult(SubmitOutcome.UNKNOWN)
+                            return@launch
                         }
+                        onResult(SubmitOutcome.SUCCESS)
+                        showSingleVoucherSuccessDialog(vData!!)
+                        return@launch
+                    } else if (httpCode == 409 &&
+                        cleanServer(json, "code") ==
+                            "WEAK_VOUCHER_CODE_CONFIRM_REQUIRED" &&
+                        !confirmWeakVoucherCode &&
+                        !net.gobes.billing.util.RoleGuard.isCashier()) {
+                        // Inti lemah: belum ada voucher. Konfirmasi
+                        // eksplisit, kirim ulang kunci yang sama.
+                        showVoucherConfirmDialog(
+                            "⚠️ Inti Kode Mudah Ditebak",
+                            cleanServer(json, "message").ifBlank {
+                                "Inti acak kode voucher terlalu pendek " +
+                                    "sehingga mudah ditebak."
+                            } + "\n\nTetap buat voucher dengan kode " +
+                                "yang mudah ditebak ini? Pilih Batal " +
+                                "untuk memperpanjang kode (lebih aman). " +
+                                "Batal tidak membuat voucher.",
+                            onConfirm = {
+                                executeCreateSingleVoucher(profile, price,
+                                    validity, username, password, buyerPhone,
+                                    comment, routerId, sellerId,
+                                    idempotencyKey,
+                                    priceOverrideReason = priceOverrideReason,
+                                    confirmWeakVoucherCode = true,
+                                    confirmWeakVoucherFingerprint =
+                                        cleanServer(json, "confirmFingerprint"),
+                                    confirmPppoeRouterForRouterId =
+                                        confirmPppoeRouterForRouterId,
+                                    onResult = onResult)
+                            },
+                            onCancel = { onResult(SubmitOutcome.REJECTED) })
+                        return@launch
+                    } else if (httpCode == 409 &&
+                        cleanServer(json, "code") ==
+                            "VOUCHER_ROUTER_CONFIRM_REQUIRED" &&
+                        confirmPppoeRouterForRouterId <= 0) {
+                        // Router PPPoE/belum teridentifikasi: belum
+                        // ada voucher. Kasir tidak boleh mengonfirmasi
+                        // (server menolak); admin konfirmasi terikat
+                        // routerId persis, kunci yang sama.
+                        val confirmRouterId =
+                            net.gobes.billing.util.JsonRows.strictId(
+                                json, "routerId") ?: routerId
+                        if (net.gobes.billing.util.RoleGuard.isCashier() ||
+                            confirmRouterId <= 0) {
+                            Toast.makeText(ctx,
+                                cleanServer(json, "message").ifBlank {
+                                    "Tujuan bukan MikroTik Voucher."
+                                } + " Voucher tidak dibuat; pilih " +
+                                    "MikroTik Voucher sebagai Router Tujuan.",
+                                Toast.LENGTH_LONG).show()
+                            onResult(SubmitOutcome.REJECTED)
+                            return@launch
+                        }
+                        showVoucherConfirmDialog(
+                            "⚠️ Tujuan Bukan MikroTik Voucher",
+                            cleanServer(json, "message").ifBlank {
+                                "Tujuan terpilih bukan MikroTik Voucher."
+                            } + "\n\nTetap buat voucher di router itu? " +
+                                "Voucher di sana tidak akan bisa dipakai " +
+                                "di jaringan voucher. Batal tidak " +
+                                "membuat voucher.",
+                            onConfirm = {
+                                executeCreateSingleVoucher(profile, price,
+                                    validity, username, password, buyerPhone,
+                                    comment, routerId, sellerId,
+                                    idempotencyKey,
+                                    priceOverrideReason = priceOverrideReason,
+                                    confirmWeakVoucherCode =
+                                        confirmWeakVoucherCode,
+                                    confirmWeakVoucherFingerprint =
+                                        confirmWeakVoucherFingerprint,
+                                    confirmPppoeRouterForRouterId =
+                                        confirmRouterId,
+                                    onResult = onResult)
+                            },
+                            onCancel = { onResult(SubmitOutcome.REJECTED) })
                         return@launch
                     } else {
-                        Toast.makeText(ctx, json.optString("message", "Gagal membuat voucher"), Toast.LENGTH_LONG).show()
+                        val outcome = SubmitOutcomeClassifier.classify(httpCode,
+                            net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
+                        Toast.makeText(ctx, cleanServer(json, "message")
+                            .ifBlank { "Gagal membuat voucher" } +
+                            if (outcome == SubmitOutcome.UNKNOWN) " " + SubmitOutcomeClassifier.UNKNOWN_HINT else "",
+                            Toast.LENGTH_LONG).show()
+                        onResult(outcome)
                         return@launch
                     }
                 } catch (e: Exception) {
@@ -1108,45 +1490,55 @@ class AdminVouchersFragment : Fragment() {
                 }
             }
 
-            Toast.makeText(ctx, "Gagal menghubungi server MikroTik", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, SubmitOutcomeClassifier.UNKNOWN_HINT, Toast.LENGTH_LONG).show()
+            onResult(SubmitOutcome.UNKNOWN)
         }
     }
 
     private fun showSingleVoucherSuccessDialog(vData: JSONObject) {
         val ctx = context ?: return
 
-        val code = vData.optString("code", "")
-        val pass = vData.optString("password", code)
-        val profile = vData.optString("profile", "")
-        val priceFormatted = vData.optString("priceFormatted", "")
-        val validity = vData.optString("validity", "-")
-        val buyerPhone = vData.optString("buyerPhone", "")
-        val companyName = vData.optString("companyName", cachedCompanyName)
-        val companyPhone = vData.optString("companyPhone", cachedCompanyPhone)
-        val hotspotDns = vData.optString("hotspotDns", cachedHotspotDns).trim().let { if (it == "wifi.id") "" else it }
+        val code = strictCred(vData, "code")
+        // Password hilang = belum terbaca, TIDAK ditebak = kode.
+        val pass = strictCred(vData, "password")
+        val credValid = code.isNotEmpty() && pass.isNotEmpty()
+        val profile = cleanServer(vData, "profile").ifBlank { "profil belum terbaca" }
+        val priceFormatted = cleanServer(vData, "priceFormatted")
+            .ifBlank { "harga belum terbaca" }
+        val validity = cleanServer(vData, "validity")
+            .ifBlank { "masa aktif belum terbaca" }
+        val buyerPhone = cleanServer(vData, "buyerPhone")
+        val companyName = cleanServer(vData, "companyName")
+            .ifBlank { cachedCompanyName }
+            .ifBlank { "nama perusahaan belum terbaca" }
+        val companyPhone = cleanServer(vData, "companyPhone")
+            .ifBlank { cachedCompanyPhone }
+        val hotspotDns = cleanServer(vData, "hotspotDns")
+            .ifBlank { cachedHotspotDns }
+            .let { if (it.equals("wifi.id", true)) "" else it }
 
-        val isSame = code == pass
+        val isSame = credValid && code == pass
 
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 20, 32, 20)
+            setPaddingDp(24, 20, 24, 20)
         }
 
         // Voucher Preview Card
         val previewCard = CardView(ctx).apply {
-            radius = 16f
+            radius = dpPxF(16f)
             setCardBackgroundColor(colorCardDark)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 0, 0, 20)
+                setMarginsDp(0, 0, 0, 20)
             }
         }
 
         val cardLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
         }
 
         val tvComp = TextView(ctx).apply {
@@ -1162,14 +1554,14 @@ class AdminVouchersFragment : Fragment() {
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(0, 4, 0, 0)
+            setPaddingDp(0, 4, 0, 0)
         }
         val tvVal = TextView(ctx).apply {
             text = "Masa Aktif: $validity"
             setTextColor(colorTextMuted)
             textSize = 12f
             gravity = Gravity.CENTER
-            setPadding(0, 2, 0, 12)
+            setPaddingDp(0, 2, 0, 12)
         }
 
         val codeBox = LinearLayout(ctx).apply {
@@ -1177,10 +1569,10 @@ class AdminVouchersFragment : Fragment() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 12f
+                cornerRadius = dpPxF(12f)
                 setColor(colorCardInner)
             }
-            setPadding(20, 16, 20, 16)
+            setPaddingDp(20, 16, 20, 16)
         }
 
         if (isSame) {
@@ -1196,23 +1588,23 @@ class AdminVouchersFragment : Fragment() {
                 textSize = 24f
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setPadding(0, 4, 0, 0)
+                setPaddingDp(0, 4, 0, 0)
             }
             codeBox.addView(tvCodePrompt)
             codeBox.addView(tvCodeVal)
         } else {
             val tvU = TextView(ctx).apply {
-                text = "Username: $code"
+                text = "Nama pengguna: $code"
                 setTextColor(colorAccent)
                 textSize = 17f
                 setTypeface(null, Typeface.BOLD)
             }
             val tvP = TextView(ctx).apply {
-                text = "Password: $pass"
+                text = if (pass.isEmpty()) "Kata sandi: belum terbaca" else "Kata sandi: $pass"
                 setTextColor(colorYellow)
                 textSize = 17f
                 setTypeface(null, Typeface.BOLD)
-                setPadding(0, 4, 0, 0)
+                setPaddingDp(0, 4, 0, 0)
             }
             codeBox.addView(tvU)
             codeBox.addView(tvP)
@@ -1226,11 +1618,11 @@ class AdminVouchersFragment : Fragment() {
         val hasDns = hotspotDns.isNotEmpty() && hotspotDns != "wifi.id"
         if (hasDns) {
             val tvLoginUrl = TextView(ctx).apply {
-                text = "🌐 Login: http://$hotspotDns"
+                text = "🌐 Masuk: http://$hotspotDns"
                 setTextColor(colorTextMuted)
                 textSize = 11.5f
                 gravity = Gravity.CENTER
-                setPadding(0, 12, 0, 0)
+                setPaddingDp(0, 12, 0, 0)
             }
             cardLayout.addView(tvLoginUrl)
         }
@@ -1242,20 +1634,22 @@ class AdminVouchersFragment : Fragment() {
         val btnPrintBT = Button(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                88
+                dpPx(48)
             ).apply {
-                setMargins(0, 0, 0, 10)
+                setMarginsDp(0, 0, 0, 10)
             }
             text = "🖨️ Cetak Struk Bluetooth"
             setTextColor(colorTextWhite)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             background = GradientDrawable().apply {
-                cornerRadius = 14f
+                cornerRadius = dpPxF(14f)
                 setColor(Color.parseColor("#059669"))
             }
             setOnClickListener {
-                printSingleVoucherBT(companyName, profile, code, pass, priceFormatted, validity, companyPhone, hotspotDns)
+                if (!credValid) {
+                    Toast.makeText(ctx, "Kode/kata sandi voucher belum terbaca — cetak dibatalkan agar tidak mencetak kredensial tebakan.", Toast.LENGTH_LONG).show()
+                } else printSingleVoucherBT(companyName, profile, code, pass, priceFormatted, validity, companyPhone, hotspotDns)
             }
         }
         layout.addView(btnPrintBT)
@@ -1263,20 +1657,24 @@ class AdminVouchersFragment : Fragment() {
         val btnSendWA = Button(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                88
+                dpPx(48)
             ).apply {
-                setMargins(0, 0, 0, 10)
+                setMarginsDp(0, 0, 0, 10)
             }
             text = if (buyerPhone.isNotEmpty()) "💬 Kirim WhatsApp ($buyerPhone)" else "💬 Kirim via WhatsApp"
             setTextColor(colorTextWhite)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             background = GradientDrawable().apply {
-                cornerRadius = 14f
+                cornerRadius = dpPxF(14f)
                 setColor(Color.parseColor("#2563EB"))
             }
             setOnClickListener {
-                promptSendWhatsApp(code, pass, profile, validity, priceFormatted, buyerPhone, companyName, hotspotDns, companyPhone)
+                if (!credValid) {
+                    Toast.makeText(ctx, "Kode/kata sandi voucher belum terbaca — WA tidak dikirim agar tidak mengirim kredensial tebakan.", Toast.LENGTH_LONG).show()
+                } else promptSendWhatsApp(code, pass, profile, validity, priceFormatted, buyerPhone, companyName, hotspotDns, companyPhone,
+                    batchId = net.gobes.billing.util.JsonRows.strictId(vData, "batchId") ?: 0,
+                    routerId = net.gobes.billing.util.JsonRows.strictId(vData, "routerId") ?: 0)
             }
         }
         layout.addView(btnSendWA)
@@ -1284,17 +1682,21 @@ class AdminVouchersFragment : Fragment() {
         val btnCopy = Button(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                80
+                dpPx(48)
             )
             text = "📋 Salin Teks Voucher"
             setTextColor(colorTextWhite)
             textSize = 12f
             background = GradientDrawable().apply {
-                cornerRadius = 14f
+                cornerRadius = dpPxF(14f)
                 setColor(Color.parseColor("#334155"))
             }
             setOnClickListener {
-                val clip = if (isSame) "Kode: $code | Paket: $profile | Harga: $priceFormatted" else "User: $code | Pass: $pass | Paket: $profile | Harga: $priceFormatted"
+                if (!credValid) {
+                    Toast.makeText(ctx, "Kode/kata sandi voucher belum terbaca — tidak disalin agar tidak menyalin kredensial tebakan.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val clip = if (isSame) "Kode: $code | Paket: $profile | Harga: $priceFormatted" else "Pengguna: $code | Kata sandi: $pass | Paket: $profile | Harga: $priceFormatted"
                 val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("Voucher", clip))
                 Toast.makeText(ctx, "Teks voucher disalin ke clipboard!", Toast.LENGTH_SHORT).show()
@@ -1308,7 +1710,7 @@ class AdminVouchersFragment : Fragment() {
             .setPositiveButton("Selesai", null)
             .create()
 
-        succDialog.setOnShowListener {
+        succDialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(succDialog);
             styleDialog(succDialog, positiveColor = colorAccent)
         }
         succDialog.show()
@@ -1343,7 +1745,7 @@ class AdminVouchersFragment : Fragment() {
                 .setNegativeButton("Batal", null)
                 .create()
 
-            printerDialog.setOnShowListener {
+            printerDialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(printerDialog);
                 styleDialog(printerDialog)
             }
             printerDialog.show()
@@ -1381,7 +1783,7 @@ class AdminVouchersFragment : Fragment() {
             if (res.isSuccess) {
                 Toast.makeText(ctx, "Struk voucher berhasil dicetak!", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(ctx, "Gagal cetak: ${res.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, "Gagal mencetak voucher. Periksa printer Bluetooth lalu coba lagi.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1397,36 +1799,49 @@ class AdminVouchersFragment : Fragment() {
         validity: String,
         comment: String = "",
         routerId: Int = 0,
-        sellerId: Int = 0
+        sellerId: Int = 0,
+        idempotencyKey: String,
+        priceOverrideReason: String = "",
+        confirmWeakVoucherCode: Boolean = false,
+        confirmWeakVoucherFingerprint: String = "",
+        confirmPppoeRouterForRouterId: Int = 0,
+        onResult: (SubmitOutcome) -> Unit = {}
     ) {
-        val ctx = context ?: return
-        val progress = AlertDialog.Builder(ctx)
-            .setMessage("Membuat batch $qty voucher hotspot...")
-            .setCancelable(false)
-            .create()
-        progress.setOnShowListener {
-            progress.window?.setBackgroundDrawable(createDialogBackground())
-            progress.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.WHITE)
-        }
-        progress.show()
+        val ctx = context ?: run { onResult(SubmitOutcome.REJECTED); return }
 
         lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/vouchers/create-batch"
             val payload = JSONObject().apply {
                 put("profile", profile)
+                put("idempotency_key", idempotencyKey)
                 put("qty", qty)
                 put("prefix", prefix)
                 put("codeLength", codeLength)
                 put("charset", charset)
                 put("mode", mode)
                 put("price", price)
+                if (priceOverrideReason.isNotBlank()) {
+                    put("price_override_reason", priceOverrideReason)
+                }
                 put("validity", validity)
                 if (comment.isNotEmpty()) put("comment", comment)
                 if (routerId > 0) put("routerId", routerId)
                 if (sellerId > 0) put("sellerId", sellerId)
+                if (confirmWeakVoucherCode) {
+                    put("confirmWeakVoucherCode", true)
+                    if (confirmWeakVoucherFingerprint.isNotBlank()) {
+                        put("confirmWeakVoucherFingerprint",
+                            confirmWeakVoucherFingerprint)
+                    }
+                }
+                if (confirmPppoeRouterForRouterId > 0) {
+                    put("confirmPppoeRouter", true)
+                    put("confirmPppoeRouterForRouterId",
+                        confirmPppoeRouterForRouterId)
+                }
             }
 
-            val resultStr = withContext(Dispatchers.IO) {
+            val (httpCode, resultStr) = withContext(Dispatchers.IO) {
                 try {
                     val mediaType = "application/json; charset=utf-8".toMediaType()
                     val body = payload.toString().toRequestBody(mediaType)
@@ -1436,46 +1851,131 @@ class AdminVouchersFragment : Fragment() {
                         .post(body)
                         .build()
                     val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
+                    Pair(resp.code, resp.body?.string())
                 } catch (e: Exception) {
-                    null
+                    Pair(null, null)
                 }
             }
-
-            progress.dismiss()
 
             if (resultStr != null) {
                 try {
                     val json = JSONObject(resultStr)
-                    if (json.optBoolean("success", false)) {
+                    if (net.gobes.billing.util.JsonRows.successTrue(json)) {
                         val batchData = json.optJSONObject("data")
-                        val newBatchId = batchData?.optInt("batchId", 0) ?: 0
+                        val newBatchId = net.gobes.billing.util.JsonRows.strictId(batchData, "batchId") ?: 0
+                        val newBatchStatus = net.gobes.billing.util.JsonRows.clean(batchData, "status").lowercase()
                         loadVouchers() // Reload list
 
+                        val newBatchStatusLabel = when (newBatchStatus) {
+                            "completed", "ready", "success", "done" -> "siap"
+                            "partial" -> "sebagian berhasil"
+                            "failed" -> "gagal"
+                            "creating", "pending", "processing" -> "sedang sinkron ke MikroTik"
+                            else -> "status belum terbaca"
+                        }
                         val batchSuccessDialog = AlertDialog.Builder(ctx)
-                            .setCustomTitle(createCustomDialogHeader(ctx, "🎉 Batch Berhasil Dibuat!"))
-                            .setMessage("Batch #$newBatchId sebanyak $qty voucher berhasil disimpan dan sedang disinkronkan ke MikroTik.\n\nApakah ingin langsung cetak sekarang?")
-                            .setPositiveButton("📄 Cetak A4 PDF") { _, _ ->
-                                if (newBatchId > 0) printBatchA4(newBatchId)
+                            .setCustomTitle(createCustomDialogHeader(ctx, "Batch Tersimpan — Sinkron MikroTik"))
+                            .setMessage("Batch " + (if (newBatchId > 0) "#$newBatchId" else "belum terbaca") +
+                                " sebanyak $qty voucher tersimpan" +
+                                if (newBatchStatus in setOf("completed", "ready", "success", "done", "partial"))
+                                    " dan statusnya $newBatchStatusLabel."
+                                else " dan statusnya $newBatchStatusLabel. Periksa status batch (siap / sebagian berhasil / gagal) sebelum mencetak/menjual.")
+                            .setPositiveButton(
+                                if (newBatchStatus in setOf("completed", "ready", "success", "done", "partial"))
+                                    "📄 Cetak A4 PDF" else "Periksa Status Batch") { _, _ ->
+                                if (newBatchStatus in setOf("completed", "ready", "success", "done", "partial")) {
+                                    if (newBatchId > 0) printBatchA4(newBatchId)
+                                } else loadVouchers()
                             }
-                            .setNeutralButton("🖨️ Thermal Bersambung") { _, _ ->
-                                if (newBatchId > 0) {
-                                    val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
-                                    fmt.maximumFractionDigits = 0
-                                    showPrintBatchThermalDialog(newBatchId, profile, fmt.format(price), validity)
-                                }
-                            }
+                            .setNeutralButton("Muat Ulang Daftar") { _, _ -> loadVouchers() }
                             .setNegativeButton("Nanti", null)
                             .create()
 
-                        batchSuccessDialog.setOnShowListener {
+                        batchSuccessDialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(batchSuccessDialog);
                             styleDialog(batchSuccessDialog, positiveColor = Color.parseColor("#38BDF8"), neutralColor = Color.parseColor("#4ADE80"), negativeColor = colorTextMuted)
                             batchSuccessDialog.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.parseColor("#E2E8F0"))
                         }
+                        onResult(SubmitOutcome.SUCCESS)
                         batchSuccessDialog.show()
                         return@launch
+                    } else if (httpCode == 409 &&
+                        cleanServer(json, "code") ==
+                            "WEAK_VOUCHER_CODE_CONFIRM_REQUIRED" &&
+                        !confirmWeakVoucherCode) {
+                        showVoucherConfirmDialog(
+                            "⚠️ Inti Kode Mudah Ditebak",
+                            cleanServer(json, "message").ifBlank {
+                                "Inti acak kode voucher terlalu pendek " +
+                                    "sehingga mudah ditebak."
+                            } + "\n\nTetap buat batch dengan kode yang " +
+                                "mudah ditebak ini? Pilih Batal untuk " +
+                                "memperpanjang kode atau mengurangi " +
+                                "prefix (lebih aman). Batal tidak " +
+                                "membuat batch.",
+                            onConfirm = {
+                                executeCreateBatchVouchers(profile, qty,
+                                    prefix, codeLength, charset, mode,
+                                    price, validity, comment, routerId,
+                                    sellerId, idempotencyKey,
+                                    priceOverrideReason = priceOverrideReason,
+                                    confirmWeakVoucherCode = true,
+                                    confirmWeakVoucherFingerprint =
+                                        cleanServer(json, "confirmFingerprint"),
+                                    confirmPppoeRouterForRouterId =
+                                        confirmPppoeRouterForRouterId,
+                                    onResult = onResult)
+                            },
+                            onCancel = { onResult(SubmitOutcome.REJECTED) })
+                        return@launch
+                    } else if (httpCode == 409 &&
+                        cleanServer(json, "code") ==
+                            "VOUCHER_ROUTER_CONFIRM_REQUIRED" &&
+                        confirmPppoeRouterForRouterId <= 0) {
+                        val confirmRouterId =
+                            net.gobes.billing.util.JsonRows.strictId(
+                                json, "routerId") ?: routerId
+                        if (confirmRouterId <= 0) {
+                            Toast.makeText(ctx,
+                                cleanServer(json, "message").ifBlank {
+                                    "Tujuan bukan MikroTik Voucher."
+                                } + " Batch tidak dibuat; pilih " +
+                                    "MikroTik Voucher sebagai Router Tujuan.",
+                                Toast.LENGTH_LONG).show()
+                            onResult(SubmitOutcome.REJECTED)
+                            return@launch
+                        }
+                        showVoucherConfirmDialog(
+                            "⚠️ Tujuan Bukan MikroTik Voucher",
+                            cleanServer(json, "message").ifBlank {
+                                "Tujuan terpilih bukan MikroTik Voucher."
+                            } + "\n\nTetap buat batch di router itu? " +
+                                "Voucher di sana tidak akan bisa dipakai " +
+                                "di jaringan voucher. Batal tidak " +
+                                "membuat batch.",
+                            onConfirm = {
+                                executeCreateBatchVouchers(profile, qty,
+                                    prefix, codeLength, charset, mode,
+                                    price, validity, comment, routerId,
+                                    sellerId, idempotencyKey,
+                                    priceOverrideReason = priceOverrideReason,
+                                    confirmWeakVoucherCode =
+                                        confirmWeakVoucherCode,
+                                    confirmWeakVoucherFingerprint =
+                                        confirmWeakVoucherFingerprint,
+                                    confirmPppoeRouterForRouterId =
+                                        confirmRouterId,
+                                    onResult = onResult)
+                            },
+                            onCancel = { onResult(SubmitOutcome.REJECTED) })
+                        return@launch
                     } else {
-                        Toast.makeText(ctx, json.optString("message", "Gagal membuat batch"), Toast.LENGTH_LONG).show()
+                        val outcome = SubmitOutcomeClassifier.classify(httpCode,
+                            net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
+                        Toast.makeText(ctx, cleanServer(json, "message")
+                            .ifBlank { "Gagal membuat batch" } +
+                            if (outcome == SubmitOutcome.UNKNOWN) " " + SubmitOutcomeClassifier.UNKNOWN_HINT else "",
+                            Toast.LENGTH_LONG).show()
+                        onResult(outcome)
                         return@launch
                     }
                 } catch (e: Exception) {
@@ -1483,63 +1983,142 @@ class AdminVouchersFragment : Fragment() {
                 }
             }
 
-            Toast.makeText(ctx, "Gagal menghubungi server", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, SubmitOutcomeClassifier.UNKNOWN_HINT, Toast.LENGTH_LONG).show()
+            onResult(SubmitOutcome.UNKNOWN)
         }
     }
 
     // ─── PRINT BATCH A4 VIA ANDROID PRINTMANAGER ────────────────────────────
     @SuppressLint("SetJavaScriptEnabled")
+    private fun printA4Html(ctx: Context, batchId: Int, html: String) {
+        val webView = WebView(ctx)
+        webView.settings.javaScriptEnabled = false
+        webView.settings.allowFileAccess = false
+        webView.settings.allowContentAccess = false
+        @Suppress("DEPRECATION")
+        webView.settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        webView.settings.allowUniversalAccessFromFileURLs = false
+        webView.settings.mixedContentMode =
+            android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        webView.settings.setSupportMultipleWindows(false)
+        try { webView.removeJavascriptInterface("AndroidPrinter") } catch (_: Exception) {}
+        android.webkit.CookieManager.getInstance()
+            .setAcceptThirdPartyCookies(webView, false)
+        var printed = false
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?, request: android.webkit.WebResourceRequest?
+            ): Boolean = true
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (printed) return
+                printed = true
+                try {
+                    val printManager = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                    val jobName = "Voucher-Hotspot-Batch-$batchId"
+                    val printAdapter = webView.createPrintDocumentAdapter(jobName)
+                    val printAttributes = PrintAttributes.Builder()
+                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                        .build()
+                    printManager?.print(jobName, printAdapter, printAttributes)
+                } catch (e: Exception) {
+                    Toast.makeText(ctx, "Gagal membuka print dialog.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            override fun onReceivedError(view: WebView?,
+                request: android.webkit.WebResourceRequest?,
+                error: android.webkit.WebResourceError?) {
+                Toast.makeText(ctx, "Dokumen A4 gagal dimuat; tidak dicetak.", Toast.LENGTH_LONG).show()
+            }
+        }
+        webView.loadDataWithBaseURL(getBaseUrl() + "/", html,
+            "text/html", "UTF-8", null)
+    }
+
     private fun printBatchA4(batchId: Int) {
         val ctx = context ?: return
-        val printUrl = "${getBaseUrl()}/api/customer/app/admin/vouchers/batch/$batchId/print?token=${getToken()}"
+        // Token tidak boleh di URL cetak; HTML diambil dengan header
+        // Authorization lalu dimuat ke WebView untuk dicetak.
+        val printUrl = "${getBaseUrl()}/api/customer/app/admin/vouchers/batch/$batchId/print"
 
         val options = arrayOf("🖨️ Cetak / Simpan PDF A4 (Ala Mikhmon)", "🌐 Buka di Browser HP")
         val a4Dialog = AlertDialog.Builder(ctx)
-            .setCustomTitle(createCustomDialogHeader(ctx, "Cetak / Export PDF A4"))
+            .setCustomTitle(createCustomDialogHeader(ctx, "Cetak / Ekspor PDF A4"))
             .setItems(options) { _, which ->
                 if (which == 0) {
                     val progress = AlertDialog.Builder(ctx)
                         .setMessage("Menyiapkan dokumen A4...")
                         .setCancelable(false)
                         .create()
-                    progress.setOnShowListener {
-                        progress.window?.setBackgroundDrawable(createDialogBackground())
-                        progress.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.WHITE)
+                    progress.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(progress);
                     }
                     progress.show()
 
-                    val webView = WebView(ctx)
-                    webView.settings.javaScriptEnabled = true
-                    webView.webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            progress.dismiss()
+                    if (batchId <= 0) {
+                        progress.dismiss()
+                        Toast.makeText(ctx, "ID batch belum terbaca; A4 tidak dicetak.", Toast.LENGTH_LONG).show()
+                        return@setItems
+                    }
+                    lifecycleScope.launch {
+                        data class A4Doc(val code: Int?, val html: String?,
+                            val batchHeader: String?, val printable: Int?,
+                            val skipped: Int?, val contentType: String?)
+                        val doc = withContext(Dispatchers.IO) {
                             try {
-                                val printManager = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-                                val jobName = "Voucher-Hotspot-Batch-$batchId"
-                                val printAdapter = webView.createPrintDocumentAdapter(jobName)
-                                val printAttributes = PrintAttributes.Builder()
-                                    .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                val req = Request.Builder().url(printUrl)
+                                    .addHeader("Authorization", "Bearer ${getToken()}")
                                     .build()
-                                printManager?.print(jobName, printAdapter, printAttributes)
-                            } catch (e: Exception) {
-                                Toast.makeText(ctx, "Gagal membuka print dialog: ${e.message}", Toast.LENGTH_SHORT).show()
+                                httpClient().newCall(req).execute().use { resp ->
+                                    A4Doc(resp.code, resp.body?.string(),
+                                        resp.header("X-Batch-Id"),
+                                        resp.header("X-Printable-Count")?.toIntOrNull(),
+                                        resp.header("X-Skipped-Count")?.toIntOrNull(),
+                                        resp.header("Content-Type"))
+                                }
+                            } catch (_: Exception) {
+                                A4Doc(null, null, null, null, null, null)
                             }
                         }
+                        val code = doc.code; val html = doc.html
+                        val a4Ok = code != null && code in 200..299 &&
+                            !html.isNullOrBlank() &&
+                            doc.contentType?.contains("text/html", true) == true &&
+                            doc.batchHeader?.toIntOrNull() == batchId &&
+                            (doc.printable ?: 0) > 0 && doc.skipped != null &&
+                            html.contains("Vouchers #$batchId")
+                        if (!a4Ok || html == null) {
+                            progress.dismiss()
+                            Toast.makeText(ctx,
+                                "Dokumen A4 belum terbaca/terverifikasi dari server (HTTP ${code ?: "tidak diketahui"}). Halaman error/masuk tidak dicetak; muat ulang daftar batch.",
+                                Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
+                        if ((doc.skipped ?: 0) > 0) {
+                            progress.dismiss()
+                            val liveCtx = context ?: return@launch
+                            AlertDialog.Builder(liveCtx)
+                                .setTitle("Sebagian voucher dilewati")
+                                .setMessage("${doc.printable} voucher siap dicetak, ${doc.skipped} dilewati (kode/kata sandi/status belum siap). Cetak yang siap saja?")
+                                .setPositiveButton("Cetak yang siap") { _, _ ->
+                                    printA4Html(liveCtx, batchId, html)
+                                }
+                                .setNegativeButton("Batal", null)
+                                .show()
+                                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+                            return@launch
+                        }
+                        progress.dismiss()
+                        printA4Html(ctx, batchId, html)
                     }
-                    webView.loadUrl(printUrl)
                 } else {
-                    try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(printUrl))
-                        startActivity(intent)
-                    } catch (e: Exception) {
-                        Toast.makeText(ctx, "Gagal membuka browser", Toast.LENGTH_SHORT).show()
-                    }
+                    Toast.makeText(ctx, "Cetak batch hanya dari aplikasi agar token tidak masuk URL browser.", Toast.LENGTH_LONG).show()
                 }
             }
             .setNegativeButton("Batal", null)
             .create()
 
-        a4Dialog.setOnShowListener {
+        a4Dialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(a4Dialog);
             styleDialog(a4Dialog)
         }
         a4Dialog.show()
@@ -1564,9 +2143,7 @@ class AdminVouchersFragment : Fragment() {
             .setMessage("Mengambil data voucher batch #$batchId...")
             .setCancelable(false)
             .create()
-        progress.setOnShowListener {
-            progress.window?.setBackgroundDrawable(createDialogBackground())
-            progress.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.WHITE)
+        progress.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(progress);
         }
         progress.show()
 
@@ -1594,11 +2171,44 @@ class AdminVouchersFragment : Fragment() {
 
             try {
                 val json = JSONObject(responseStr)
+                if (!net.gobes.billing.util.JsonRows.successTrue(json)) {
+                    Toast.makeText(ctx, "Daftar voucher batch ditolak/belum terbaca dari server; tidak dicetak.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
                 val data = json.optJSONObject("data")
-                val vArr = data?.optJSONArray("vouchers") ?: JSONArray()
-                val companyName = data?.optString("companyName", cachedCompanyName) ?: cachedCompanyName
-                val companyPhone = data?.optString("companyPhone", cachedCompanyPhone) ?: cachedCompanyPhone
-                val hotspotDns = (data?.optString("hotspotDns", cachedHotspotDns) ?: cachedHotspotDns).trim().let { if (it == "wifi.id") "" else it }
+                val vArr = data?.optJSONArray("vouchers") ?: run {
+                    Toast.makeText(ctx, "Daftar voucher batch belum terbaca dari server. Ini bukan berarti batch kosong.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                val batchObj = data?.optJSONObject("batch")
+                val respBatchId = net.gobes.billing.util.JsonRows.strictId(batchObj, "id")
+                    ?: net.gobes.billing.util.JsonRows.strictId(batchObj, "batch_id")
+                if (respBatchId != batchId) {
+                    Toast.makeText(ctx, "Data batch yang diterima bukan batch ini/belum terbaca; cetak dibatalkan.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                val respPrice = net.gobes.billing.util.JsonRows
+                    .strictMoney(batchObj, "price")?.let {
+                        NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }.format(it)
+                    }
+                val respProfile = net.gobes.billing.util.JsonRows.clean(batchObj, "profile_name")
+                val respValidity = net.gobes.billing.util.JsonRows.clean(batchObj, "validity")
+                val companyName = net.gobes.billing.util.JsonRows.clean(data, "companyName")
+                    .ifBlank { cachedCompanyName }
+                    .ifBlank { "nama perusahaan belum terbaca" }
+                val companyPhone = net.gobes.billing.util.JsonRows.clean(data, "companyPhone")
+                    .ifBlank { cachedCompanyPhone }
+                // Host dari response batch ini; cache lama tidak
+                // dipakai diam-diam bila response kosong.
+                val hotspotDns = net.gobes.billing.util.JsonRows.clean(data, "hotspotDns")
+                    .let { if (it.equals("wifi.id", true)) "" else it }
+                if (hotspotDns.isBlank()) {
+                    // QR tanpa host benar bisa scan ke tujuan salah.
+                    Toast.makeText(ctx,
+                        "Host hotspot belum terbaca: cetak QR dibatalkan agar pindai-masuk tidak salah. Periksa pengaturan hotspot dulu.",
+                        Toast.LENGTH_LONG).show()
+                    return@launch
+                }
 
                 if (vArr.length() == 0) {
                     Toast.makeText(ctx, "Tidak ada voucher pada batch ini", Toast.LENGTH_SHORT).show()
@@ -1608,28 +2218,47 @@ class AdminVouchersFragment : Fragment() {
                 val allVouchers = mutableListOf<Pair<String, String>>()
                 val unusedVouchers = mutableListOf<Pair<String, String>>()
 
-                for (i in 0 until vArr.length()) {
-                    val v = vArr.getJSONObject(i)
-                    val c = v.optString("code", "")
-                    val p = v.optString("password", c)
-                    val st = v.optString("status", "")
+                val (voucherRows, voucherSkipped) = AdminCrud.objects(vArr)
+                AdminCrud.warnSkipped(ctx, voucherSkipped, "voucher batch")
+                var credSkipped = 0
+                var statusSkipped = 0
+                for (v in voucherRows) {
+                    val c = strictCred(v, "code")
+                    val p = strictCred(v, "password")
+                    // Password hilang: voucher dilewati, tidak dicetak
+                    // dengan password tebakan = kode.
+                    if (c.isEmpty() || p.isEmpty()) { credSkipped++; continue }
+                    val st = net.gobes.billing.util.JsonRows.clean(v, "status").lowercase()
+                    val usedAt = net.gobes.billing.util.JsonRows.clean(v, "used_at")
+                    // Printable hanya status siap dikenal & belum
+                    // terpakai; missing/failed/pending/asing disaring.
+                    if (st !in setOf("created", "ready", "seen", "unused") ||
+                        usedAt.isNotBlank()) { statusSkipped++; continue }
                     val pair = Pair(c, p)
-                    allVouchers.add(pair)
-                    if (st != "used") {
-                        unusedVouchers.add(pair)
+                    if (allVouchers.any { it.first == c }) {
+                        credSkipped++; continue
                     }
+                    allVouchers.add(pair)
+                    unusedVouchers.add(pair)
                 }
 
+                if (credSkipped > 0 || statusSkipped > 0) Toast.makeText(ctx,
+                    "${credSkipped + statusSkipped} voucher dilewati (kode/kata sandi/status belum siap).",
+                    Toast.LENGTH_LONG).show()
+                if (allVouchers.isEmpty()) {
+                    Toast.makeText(ctx, "Tidak ada voucher berkode+kata sandi lengkap untuk dicetak.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
                 // Render Print Dialog Options
                 val printOptionsLayout = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(32, 20, 32, 16)
+                    setPaddingDp(24, 20, 24, 16)
                 }
 
                 val printerNames = printers.map { "${it.name} (${it.address})" }
                 val spPrinter = Spinner(ctx).apply {
                     background = createInputBackground()
-                    setPadding(16, 16, 16, 16)
+                    setPaddingDp(16, 16, 16, 16)
                     adapter = createDarkSpinnerAdapter(ctx, printerNames)
                 }
                 printOptionsLayout.addView(createFieldLabel(ctx, "Pilih Printer Bluetooth:"))
@@ -1643,7 +2272,7 @@ class AdminVouchersFragment : Fragment() {
                 )
                 val spTarget = Spinner(ctx).apply {
                     background = createInputBackground()
-                    setPadding(16, 16, 16, 16)
+                    setPaddingDp(16, 16, 16, 16)
                     adapter = createDarkSpinnerAdapter(ctx, targetOptions)
                 }
                 printOptionsLayout.addView(createFieldLabel(ctx, "Voucher yang Dicetak:"))
@@ -1651,7 +2280,7 @@ class AdminVouchersFragment : Fragment() {
 
                 val spPaper = Spinner(ctx).apply {
                     background = createInputBackground()
-                    setPadding(16, 16, 16, 16)
+                    setPaddingDp(16, 16, 16, 16)
                     adapter = createDarkSpinnerAdapter(ctx, listOf("58mm (Standar Portabel)", "80mm (Printer Kasir Besar)"))
                 }
                 printOptionsLayout.addView(createFieldLabel(ctx, "Lebar Kertas Printer:"))
@@ -1661,7 +2290,11 @@ class AdminVouchersFragment : Fragment() {
                     .setCustomTitle(createCustomDialogHeader(ctx, "🖨️ Cetak Bluetooth Bersambung"))
                     .setView(printOptionsLayout)
                     .setPositiveButton("Mulai Cetak") { _, _ ->
-                        val selPrinter = printers[spPrinter.selectedItemPosition]
+                        val selPrinter = printers.getOrNull(spPrinter.selectedItemPosition)
+                            ?: run {
+                                Toast.makeText(ctx, "Printer belum terbaca; pilih ulang printer.", Toast.LENGTH_LONG).show()
+                                return@setPositiveButton
+                            }
                         val is80mm = spPaper.selectedItemPosition == 1
                         val selectedList = when (spTarget.selectedItemPosition) {
                             1 -> unusedVouchers
@@ -1680,9 +2313,9 @@ class AdminVouchersFragment : Fragment() {
                             is80mm = is80mm,
                             vouchers = selectedList,
                             companyName = companyName,
-                            profileName = profileName,
-                            priceFormatted = priceFormatted,
-                            validity = validity,
+                            profileName = respProfile.ifBlank { profileName },
+                            priceFormatted = respPrice ?: priceFormatted,
+                            validity = respValidity.ifBlank { validity },
                             contact = companyPhone,
                             hotspotDns = hotspotDns
                         )
@@ -1690,13 +2323,13 @@ class AdminVouchersFragment : Fragment() {
                     .setNegativeButton("Batal", null)
                     .create()
 
-                printDialog.setOnShowListener {
+                printDialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(printDialog);
                     styleDialog(printDialog, positiveColor = Color.parseColor("#059669"))
                 }
                 printDialog.show()
 
-            } catch (e: Exception) {
-                Toast.makeText(ctx, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(ctx, "Data voucher belum terbaca dari server. Tarik untuk muat ulang.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1716,7 +2349,7 @@ class AdminVouchersFragment : Fragment() {
 
         val progressView = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 30, 40, 30)
+            setPaddingDp(24, 30, 24, 30)
             gravity = Gravity.CENTER
         }
         val pb = ProgressBar(ctx)
@@ -1724,7 +2357,7 @@ class AdminVouchersFragment : Fragment() {
             text = "Menghubungkan ke ${printer.name}..."
             setTextColor(colorTextWhite)
             textSize = 14f
-            setPadding(0, 16, 0, 0)
+            setPaddingDp(0, 16, 0, 0)
             gravity = Gravity.CENTER
         }
         progressView.addView(pb)
@@ -1735,8 +2368,7 @@ class AdminVouchersFragment : Fragment() {
             .setView(progressView)
             .setCancelable(false)
             .create()
-        progressDialog.setOnShowListener {
-            progressDialog.window?.setBackgroundDrawable(createDialogBackground())
+        progressDialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(progressDialog);
         }
         progressDialog.show()
 
@@ -1762,14 +2394,15 @@ class AdminVouchersFragment : Fragment() {
 
             if (res.isSuccess) {
                 val printedCount = res.getOrDefault(vouchers.size)
-                Toast.makeText(ctx, "✅ Berhasil mencetak $printedCount voucher bersambung!", Toast.LENGTH_LONG).show()
+                    .coerceIn(0, vouchers.size)
+                Toast.makeText(ctx, "✅ Berhasil mencetak $printedCount dari ${vouchers.size} voucher bersambung!", Toast.LENGTH_LONG).show()
             } else {
                 val errDialog = AlertDialog.Builder(ctx)
                     .setCustomTitle(createCustomDialogHeader(ctx, "Gagal Cetak Bluetooth"))
-                    .setMessage(res.exceptionOrNull()?.message ?: "Terjadi kesalahan koneksi printer Bluetooth.")
+                    .setMessage("Koneksi printer Bluetooth gagal. Periksa printer menyala dan terpasang, lalu coba lagi.")
                     .setPositiveButton("Tutup", null)
                     .create()
-                errDialog.setOnShowListener {
+                errDialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(errDialog);
                     styleDialog(errDialog, positiveColor = colorRed)
                     errDialog.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.parseColor("#E2E8F0"))
                 }
@@ -1800,28 +2433,51 @@ class AdminVouchersFragment : Fragment() {
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
+                    if (!net.gobes.billing.util.JsonRows.successTrue(json))
+                        throw Exception("daftar voucher ditolak server")
                     val data = json.optJSONObject("data")
-                    val vArr = data?.optJSONArray("vouchers") ?: JSONArray()
+                    val vArr = data?.optJSONArray("vouchers")
+                        ?: throw Exception("daftar voucher belum terbaca")
                     val batch = data?.optJSONObject("batch")
-                    val profile = batch?.optString("profile_name", "Hotspot") ?: "Hotspot"
+                    val respBatchId = net.gobes.billing.util.JsonRows.strictId(batch, "id")
+                        ?: net.gobes.billing.util.JsonRows.strictId(batch, "batch_id")
+                    if (respBatchId != batchId)
+                        throw Exception("batch tidak cocok/belum terbaca")
+                    val profile = net.gobes.billing.util.JsonRows.clean(batch, "profile_name")
+                        .ifBlank { "profil belum terbaca" }
 
                     val sb = StringBuilder()
                     sb.append("🎫 DAFTAR VOUCHER BATCH #$batchId ($profile)\n\n")
 
-                    for (i in 0 until vArr.length()) {
-                        val v = vArr.getJSONObject(i)
-                        val code = v.optString("code", "")
-                        val pass = v.optString("password", code)
+                    val (voucherRows, voucherSkipped) = AdminCrud.objects(vArr)
+                    AdminCrud.warnSkipped(ctx, voucherSkipped, "voucher batch")
+                    var copied = 0
+                    var credSkipped = 0
+                    var statusSkipped = 0
+                    for (v in voucherRows) {
+                        val code = strictCred(v, "code")
+                        val pass = strictCred(v, "password")
+                        if (code.isEmpty() || pass.isEmpty()) { credSkipped++; continue }
+                        val vst = net.gobes.billing.util.JsonRows.clean(v, "status").lowercase()
+                        if (vst !in setOf("created", "ready", "seen", "unused") ||
+                            net.gobes.billing.util.JsonRows.clean(v, "used_at").isNotBlank()) {
+                            statusSkipped++; continue
+                        }
+                        copied++
                         if (code == pass) {
-                            sb.append("${i + 1}. Kode: $code\n")
+                            sb.append("$copied. Kode: $code\n")
                         } else {
-                            sb.append("${i + 1}. User: $code | Pass: $pass\n")
+                            sb.append("$copied. Pengguna: $code | Kata sandi: $pass\n")
                         }
                     }
+                    if (copied == 0) throw Exception("kode/kata sandi voucher belum terbaca")
 
                     val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Vouchers Batch #$batchId", sb.toString()))
-                    Toast.makeText(ctx, "✅ ${vArr.length()} kode voucher disalin ke clipboard!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, "✅ $copied voucher disalin" +
+                        if (credSkipped + statusSkipped > 0)
+                            "; ${credSkipped + statusSkipped} dilewati (kode/kata sandi/status belum siap)." else ".",
+                        Toast.LENGTH_LONG).show()
                     return@launch
                 } catch (e: Exception) {
                     // Fallthrough
@@ -1845,7 +2501,7 @@ class AdminVouchersFragment : Fragment() {
             }
             .setNegativeButton("Batal", null)
             .create()
-        delDialog.setOnShowListener {
+        delDialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(delDialog);
             styleDialog(delDialog, positiveColor = colorRed, negativeColor = colorTextMuted)
             delDialog.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.parseColor("#E2E8F0"))
         }
@@ -1858,9 +2514,7 @@ class AdminVouchersFragment : Fragment() {
             .setMessage("Menghapus batch voucher...")
             .setCancelable(false)
             .create()
-        progress.setOnShowListener {
-            progress.window?.setBackgroundDrawable(createDialogBackground())
-            progress.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.WHITE)
+        progress.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(progress);
         }
         progress.show()
 
@@ -1873,8 +2527,9 @@ class AdminVouchersFragment : Fragment() {
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .delete()
                         .build()
-                    val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string()
+                    }
                 } catch (e: Exception) {
                     null
                 }
@@ -1882,11 +2537,26 @@ class AdminVouchersFragment : Fragment() {
 
             progress.dismiss()
 
-            if (responseStr != null) {
-                Toast.makeText(ctx, "Batch #$batchId berhasil dihapus", Toast.LENGTH_SHORT).show()
+            val deleteJson = responseStr?.second?.let {
+                try { JSONObject(it) } catch (_: Exception) { null } }
+            val data = deleteJson?.optJSONObject("data") ?: deleteJson
+            fun count(k: String) = net.gobes.billing.util.JsonRows.strictCount(data, k)
+            val deletedCount = count("deletedVouchers") ?: count("deletedMikrotikUsers")
+            val verified = count("verifiedMissingMikrotikUsers")
+            val deleteOk = responseStr != null &&
+                net.gobes.billing.util.JsonRows.httpSuccess(responseStr.first, deleteJson) &&
+                net.gobes.billing.util.JsonRows.strictId(data, "deletedBatchId") == batchId &&
+                deletedCount != null && verified != null &&
+                (count("deletedVouchers") == null || verified == count("deletedVouchers"))
+            if (deleteOk) {
+                Toast.makeText(ctx, "Batch #$batchId berhasil dihapus dan terverifikasi hilang dari MikroTik", Toast.LENGTH_SHORT).show()
                 loadVouchers()
             } else {
-                Toast.makeText(ctx, "Gagal menghapus batch", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx,
+                    net.gobes.billing.util.JsonRows.clean(deleteJson, "message")
+                        .ifBlank { "Hasil hapus batch belum terbaca cocok; muat ulang daftar sebelum mencoba lagi." },
+                    Toast.LENGTH_LONG).show()
+                loadVouchers()
             }
         }
     }
@@ -1901,20 +2571,25 @@ class AdminVouchersFragment : Fragment() {
         initialPhone: String,
         companyName: String,
         hotspotDns: String,
-        companyPhone: String
+        companyPhone: String,
+        batchId: Int = 0,
+        routerId: Int = 0
     ) {
+        // Satu kunci per dialog: klik dobel/retry dialog yang sama
+        // tidak mengirim WA dua kali.
+        val sendWaIdempotencyKey = "apk-voucher-send-wa-" + java.util.UUID.randomUUID().toString()
         val ctx = context ?: return
 
         val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 24, 40, 24)
+            setPaddingDp(24, 24, 24, 24)
         }
 
         val tvDesc = TextView(ctx).apply {
             text = "Kirim voucher ke pembeli menggunakan Gateway WhatsApp server (otomatis) atau buka aplikasi WhatsApp di perangkat ini."
             setTextColor(colorTextMuted)
             textSize = 12f
-            setPadding(0, 0, 0, 16)
+            setPaddingDp(0, 0, 0, 16)
         }
         container.addView(tvDesc)
 
@@ -1923,7 +2598,7 @@ class AdminVouchersFragment : Fragment() {
             setTextColor(colorTextWhite)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, 8)
+            setPaddingDp(0, 0, 0, 8)
         }
         container.addView(tvLabel)
 
@@ -1934,7 +2609,7 @@ class AdminVouchersFragment : Fragment() {
             setTextColor(colorTextWhite)
             setHintTextColor(Color.parseColor("#64748B"))
             textSize = 14f
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
             if (initialPhone.isNotEmpty()) {
                 setText(initialPhone)
             }
@@ -1942,7 +2617,7 @@ class AdminVouchersFragment : Fragment() {
         container.addView(etPhone)
 
         val spacer = View(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 24)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpPx(12))
         }
         container.addView(spacer)
 
@@ -1950,16 +2625,16 @@ class AdminVouchersFragment : Fragment() {
         val btnServerGateway = Button(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                88
+                dpPx(48)
             ).apply {
-                setMargins(0, 0, 0, 12)
+                setMarginsDp(0, 0, 0, 12)
             }
             text = "🚀 Kirim via Gateway WhatsApp"
             setTextColor(colorTextWhite)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             background = GradientDrawable().apply {
-                cornerRadius = 14f
+                cornerRadius = dpPxF(14f)
                 setColor(Color.parseColor("#059669")) // Emerald green
             }
         }
@@ -1968,16 +2643,16 @@ class AdminVouchersFragment : Fragment() {
         val btnLocalWA = Button(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                88
+                dpPx(48)
             ).apply {
-                setMargins(0, 0, 0, 4)
+                setMarginsDp(0, 0, 0, 4)
             }
             text = "💬 Buka Aplikasi WhatsApp HP"
             setTextColor(colorTextWhite)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             background = GradientDrawable().apply {
-                cornerRadius = 14f
+                cornerRadius = dpPxF(14f)
                 setColor(Color.parseColor("#2563EB")) // Blue
             }
         }
@@ -1989,7 +2664,7 @@ class AdminVouchersFragment : Fragment() {
             .setNegativeButton("Tutup", null)
             .create()
 
-        dialog.setOnShowListener {
+        dialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(dialog);
             styleDialog(dialog, negativeColor = colorTextMuted)
         }
 
@@ -2003,7 +2678,8 @@ class AdminVouchersFragment : Fragment() {
             btnServerGateway.isEnabled = false
             btnServerGateway.text = "Mengirim via Server..."
 
-            sendVoucherViaServerGateway(phone, code, pass, profile, validity, price) { ok, msg ->
+            sendVoucherViaServerGateway(phone, code, pass, profile, validity, price,
+                batchId, routerId, sendWaIdempotencyKey) { ok, msg ->
                 if (!isAdded) return@sendVoucherViaServerGateway
                 btnServerGateway.isEnabled = true
                 btnServerGateway.text = "🚀 Kirim via Gateway WhatsApp"
@@ -2017,6 +2693,7 @@ class AdminVouchersFragment : Fragment() {
                         .setMessage(msg)
                         .setPositiveButton("OK", null)
                         .show()
+                        .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
                 }
             }
         }
@@ -2041,6 +2718,9 @@ class AdminVouchersFragment : Fragment() {
         profile: String,
         validity: String,
         price: String,
+        batchId: Int = 0,
+        routerId: Int = 0,
+        idempotencyKey: String = "",
         onComplete: (Boolean, String) -> Unit
     ) {
         lifecycleScope.launch {
@@ -2054,6 +2734,11 @@ class AdminVouchersFragment : Fragment() {
                         put("profile", profile)
                         put("validity", validity)
                         put("price", price)
+                        // Baris terpilih persis: kode sama di batch/router
+                        // lain tidak boleh tertukar di server.
+                        if (batchId > 0) put("batchId", batchId)
+                        if (routerId > 0) put("routerId", routerId)
+                        if (idempotencyKey.isNotBlank()) put("idempotency_key", idempotencyKey)
                     }
                     val reqBody = bodyJson.toString().toRequestBody("application/json".toMediaType())
                     val req = Request.Builder()
@@ -2063,12 +2748,21 @@ class AdminVouchersFragment : Fragment() {
                         .build()
                     val resp = httpClient().newCall(req).execute()
                     val respStr = resp.body?.string() ?: ""
-                    val json = JSONObject(respStr)
-                    val ok = json.optBoolean("success", false)
-                    val msg = json.optString("message", if (ok) "Voucher berhasil dikirim" else "Gagal mengirim WhatsApp")
+                    val json = try { JSONObject(respStr) } catch (_: Exception) { null }
+                    val data = json?.optJSONObject("data")
+                    val expectedPhone = phone.replace(Regex("[^0-9]"), "")
+                        .let { if (it.startsWith("0")) "62" + it.drop(1) else it }
+                    val ok = net.gobes.billing.util.JsonRows.httpSuccess(resp.code, json) &&
+                        net.gobes.billing.util.JsonRows.strictBoolean(json, "waSent") == true &&
+                        net.gobes.billing.util.JsonRows.clean(data, "code") == code &&
+                        net.gobes.billing.util.JsonRows.clean(data, "phone") == expectedPhone &&
+                        (batchId <= 0 || net.gobes.billing.util.JsonRows.strictId(data, "batchId") == batchId) &&
+                        (routerId <= 0 || net.gobes.billing.util.JsonRows.strictId(data, "routerId") == routerId)
+                    val msg = net.gobes.billing.util.JsonRows.clean(json, "message")
+                        .ifBlank { if (ok) "Voucher berhasil dikirim" else "Voucher belum terkirim; periksa koneksi WhatsApp server." }
                     Pair(ok, msg)
-                } catch (e: Exception) {
-                    Pair(false, e.message ?: "Kesalahan koneksi ke server")
+                } catch (_: Exception) {
+                    Pair(false, "Koneksi ke server gagal; voucher belum terkirim.")
                 }
             }
             onComplete(res.first, res.second)
@@ -2100,23 +2794,23 @@ class AdminVouchersFragment : Fragment() {
                 append("💰 *Tarif:* $price\n\n")
 
                 if (code == pass) {
-                    append("👤 *Kode Login:* `$code`\n\n")
+                    append("👤 *Kode Masuk:* `$code`\n\n")
                 } else {
-                    append("👤 *Username:* `$code`\n")
-                    append("🔑 *Password:* `$pass`\n\n")
+                    append("👤 *Nama pengguna:* `$code`\n")
+                    append("🔑 *Kata sandi:* `$pass`\n\n")
                 }
 
                 if (hotspotDns.isNotEmpty() && hotspotDns != "wifi.id") {
-                    append("🌐 *Login URL:* http://$hotspotDns\n")
+                    append("🌐 *Masuk URL:* http://$hotspotDns\n")
                 }
                 if (companyPhone.isNotEmpty()) {
                     append("📞 *Bantuan / CS:* $companyPhone\n")
                 }
                 append("--------------------------------\n")
-                append("Sambungkan perangkat ke WiFi, masukkan kode login di atas. Terima kasih!")
+                append("Sambungkan perangkat ke WiFi, masukkan kode masuk di atas. Terima kasih!")
             }.toString()
 
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$p?text=${Uri.encode(msg)}"))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$p?text=${Uri.encode(net.gobes.billing.util.SapaanPelanggan.ensure("", msg, "voucher"))}"))
             startActivity(intent)
         } catch (_: Exception) {
             Toast.makeText(context, "Aplikasi WhatsApp tidak ditemukan", Toast.LENGTH_SHORT).show()
@@ -2127,25 +2821,16 @@ class AdminVouchersFragment : Fragment() {
     private fun createInputBackground(): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 14f
+            cornerRadius = dpPxF(14f)
             setColor(Color.parseColor("#0F172A"))
-            setStroke(2, Color.parseColor("#334155"))
-        }
-    }
-
-    private fun createDialogBackground(): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 28f
-            setColor(Color.parseColor("#1E293B"))
-            setStroke(2, Color.parseColor("#334155"))
+            setStroke(dpPx(2), Color.parseColor("#334155"))
         }
     }
 
     private fun createCustomDialogHeader(ctx: Context, title: String): View {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 36, 40, 16)
+            setPaddingDp(24, 32, 24, 16)
             addView(TextView(ctx).apply {
                 text = title
                 textSize = 17.5f
@@ -2161,12 +2846,12 @@ class AdminVouchersFragment : Fragment() {
             setTextColor(Color.parseColor("#E2E8F0")) // Slate 200
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 14, 0, 6)
+            setPaddingDp(0, 14, 0, 6)
         }
     }
 
     private fun styleRadioButton(rb: RadioButton) {
-        rb.setTextColor(Color.WHITE)
+        rb.setTextColor(net.gobes.billing.util.ThemeManager.palette(rb.context).text)
         rb.textSize = 13.5f
         rb.buttonTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
     }
@@ -2176,7 +2861,7 @@ class AdminVouchersFragment : Fragment() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = super.getView(position, convertView, parent)
                 (v as? TextView)?.apply {
-                    setTextColor(Color.WHITE)
+                    setTextColor(net.gobes.billing.util.ThemeManager.palette(ctx).text)
                     textSize = 13.5f
                     setTypeface(null, Typeface.BOLD)
                 }
@@ -2186,10 +2871,11 @@ class AdminVouchersFragment : Fragment() {
             override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = super.getDropDownView(position, convertView, parent)
                 (v as? TextView)?.apply {
-                    setTextColor(Color.WHITE)
+                    val pal = net.gobes.billing.util.ThemeManager.palette(ctx)
+                    setTextColor(pal.text)
                     textSize = 13.5f
-                    setBackgroundColor(Color.parseColor("#1E293B"))
-                    setPadding(32, 28, 32, 28)
+                    setBackgroundColor(pal.bg2)
+                    setPaddingDp(24, 28, 24, 28)
                 }
                 return v
             }
@@ -2198,13 +2884,14 @@ class AdminVouchersFragment : Fragment() {
         }
     }
 
+    /** Warna tombol pilihan dialog saja; latar + pemetaan tema
+     * terakhir selalu ThemeManager (satu jalur, anti gelap-di-gelap). */
     private fun styleDialog(
         dialog: AlertDialog,
         positiveColor: Int = Color.parseColor("#38BDF8"),
         negativeColor: Int = Color.parseColor("#94A3B8"),
         neutralColor: Int = Color.parseColor("#4ADE80")
     ) {
-        dialog.window?.setBackgroundDrawable(createDialogBackground())
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
             setTextColor(positiveColor)
             textSize = 13.5f
@@ -2218,6 +2905,7 @@ class AdminVouchersFragment : Fragment() {
             setTextColor(neutralColor)
             textSize = 13.5f
         }
+        net.gobes.billing.util.ThemeManager.styleDialog(dialog)
     }
 
     private fun createStatBox(
@@ -2231,16 +2919,16 @@ class AdminVouchersFragment : Fragment() {
     ): LinearLayout {
         return LinearLayout(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(marginLeft, 0, marginRight, 0)
+                setMarginsDp(marginLeft, 0, marginRight, 0)
             }
             orientation = LinearLayout.VERTICAL
             val bgDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 14f
+                cornerRadius = dpPxF(14f)
                 setColor(bgColor)
             }
             background = bgDrawable
-            setPadding(14, 16, 14, 16)
+            setPaddingDp(14, 16, 14, 16)
 
             val tvTitle = TextView(ctx).apply {
                 text = title
@@ -2253,7 +2941,7 @@ class AdminVouchersFragment : Fragment() {
                 setTextColor(textColor)
                 textSize = 16f
                 setTypeface(null, Typeface.BOLD)
-                setPadding(0, 4, 0, 0)
+                setPaddingDp(0, 4, 0, 0)
             }
 
             addView(tvTitle)
@@ -2261,31 +2949,35 @@ class AdminVouchersFragment : Fragment() {
         }
     }
 
-    private fun createProgressBar(context: Context, percent: Int, progressColor: Int): View {
-        val safePercent = percent.coerceIn(0, 100)
+    private fun createProgressBar(context: Context, percent: Int?, progressColor: Int): View {
+        // Belum terbaca BUKAN 0%: rel netral TANPA isian penuh; label teks
+        // "Terjual: belum terbaca" membedakannya dari 0%.
+        val safePercent = percent?.coerceIn(0, 100) ?: 0
         val bg = LinearLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                14
+                dpPx(7)
             ).apply {
-                setMargins(0, 8, 0, 8)
+                setMarginsDp(0, 8, 0, 8)
             }
             val bgDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 7f
+                cornerRadius = dpPxF(7f)
                 setColor(Color.parseColor("#334155"))
             }
             background = bgDrawable
             orientation = LinearLayout.HORIZONTAL
             weightSum = 100f
+            contentDescription = percent?.let { "$it persen terjual" }
+                ?: "Persentase terjual belum terbaca"
         }
 
         val fill = View(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, safePercent.toFloat())
             val fillDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 7f
-                setColor(progressColor)
+                cornerRadius = dpPxF(7f)
+                setColor(if (percent == null) Color.parseColor("#475569") else progressColor)
             }
             background = fillDrawable
         }
@@ -2308,16 +3000,16 @@ class AdminVouchersFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 40, 0, 0)
+                setMarginsDp(0, 40, 0, 0)
             }
-            radius = 24f
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCardDark)
         }
 
         val emptyLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(40, 60, 40, 60)
+            setPaddingDp(24, 32, 24, 32)
         }
 
         val tvIcon = TextView(ctx).apply {
@@ -2331,7 +3023,7 @@ class AdminVouchersFragment : Fragment() {
             setTextColor(colorTextMuted)
             textSize = 13f
             gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 0)
+            setPaddingDp(0, 16, 0, 0)
         }
 
         emptyLayout.addView(tvIcon)

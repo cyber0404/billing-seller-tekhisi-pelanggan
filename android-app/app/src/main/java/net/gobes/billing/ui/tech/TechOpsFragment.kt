@@ -173,8 +173,8 @@ class TechOpsFragment : Fragment() {
     data class GoodsConfirm(val name: String, val qty: Int, val condition: String, val received: Boolean)
     private val goodsConfirm = mutableListOf<GoodsConfirm>()
     private var goodsNameDraft = ""
-    private var goodsQtyDraft = "1"
-    private var goodsConditionDraft = "baik"
+    private var goodsQtyDraft = ""
+    private var goodsConditionDraft = ""
     private var goodsReceivedDraft = false
     private var noGoodsDraft = false
     private var receiverNameDraft = ""
@@ -182,8 +182,8 @@ class TechOpsFragment : Fragment() {
     // Formulir pengerjaan: satu layar satu langkah.
     private var formStep = 0
     private val formStepNames = listOf("Barang", "Checklist", "Stok", "Selesai")
-    private var toolsLeftDraft = "tidak ada"
-    private var warrantyDaysDraft = "30"
+    private var toolsLeftDraft = ""
+    private var warrantyDaysDraft = ""
     private var lastRxDbm: Double? = null
     private var lastSpeedDown: Double? = null
     private var lastSpeedUp: Double? = null
@@ -593,6 +593,12 @@ class TechOpsFragment : Fragment() {
         tvStepTitleBottom?.text = label
         val prevEnabled = !showAllSteps && currentStep > 0
         val nextEnabled = !showAllSteps && currentStep < stepBoxes.lastIndex
+        // Semua langkah tampil: tombol Sebelumnya/Berikutnya
+        // nonaktif dihilangkan, bukan tampil mati membingungkan.
+        listOf(btnStepPrev, btnStepPrevBottom, btnStepNext, btnStepNextBottom)
+            .forEach { b ->
+                b?.visibility = if (showAllSteps) View.GONE else View.VISIBLE
+            }
         listOf(btnStepPrev, btnStepPrevBottom).forEach { b ->
             b?.isEnabled = prevEnabled
             b?.alpha = 1f
@@ -1616,8 +1622,8 @@ class TechOpsFragment : Fragment() {
     /** Draft barang konteks lama tidak boleh ikut ke tiket/pelanggan lain. */
     private fun resetGoodsDraftFields() {
         goodsConfirm.clear(); noGoodsDraft = false
-        goodsNameDraft = ""; goodsQtyDraft = "1"
-        goodsConditionDraft = "baik"; goodsReceivedDraft = false
+        goodsNameDraft = ""; goodsQtyDraft = ""
+        goodsConditionDraft = ""; goodsReceivedDraft = false
     }
 
     private fun selectTask(task: JSONObject) {
@@ -1656,8 +1662,8 @@ class TechOpsFragment : Fragment() {
             workAcceptedDraft =
                 store.draft(draftKey("accepted", taskId)) == "1"
             formStep = 0
-            toolsLeftDraft = store.draft(draftKey("tools", taskId)).ifEmpty { "tidak ada" }
-            warrantyDaysDraft = store.draft(draftKey("warranty", taskId)).ifEmpty { "30" }
+            toolsLeftDraft = store.draft(draftKey("tools", taskId))
+            warrantyDaysDraft = store.draft(draftKey("warranty", taskId))
             resetGoodsDraftFields()
             loadGoodsDraft(taskId)
             loadStockDraft(taskId)
@@ -1684,7 +1690,7 @@ class TechOpsFragment : Fragment() {
             notesDraft = ""; receiverNameDraft = ""
             resetGoodsDraftFields()
             workAcceptedDraft = false; formStep = 0
-            toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
+            toolsLeftDraft = ""; warrantyDaysDraft = ""
             materialQty.clear(); stockUsageDraft = null; stockReportClientId = ""; noMaterialReasonDraft = ""
             checklistStates.fill(false)
         }
@@ -2189,7 +2195,7 @@ class TechOpsFragment : Fragment() {
             qty?.keys()?.forEach { k ->
                 (qty.opt(k) as? String)?.let { materialQty[k] = it } }
             goodsNameDraft = obj.sStr("goodsName")
-            goodsQtyDraft = obj.sStr("goodsQty").ifBlank { "1" }
+            goodsQtyDraft = obj.sStr("goodsQty")
             goodsConditionDraft = obj.sStr("goodsCondition")
                 .takeIf { it == "baik" || it == "rusak" } ?: "baik"
             goodsReceivedDraft =
@@ -2291,8 +2297,8 @@ class TechOpsFragment : Fragment() {
     private fun loadGoodsDraft(taskId: Int) {
         goodsConfirm.clear()
         if (taskId <= 0) return
-        goodsNameDraft = ""; goodsQtyDraft = "1"
-        goodsConditionDraft = "baik"; goodsReceivedDraft = false
+        goodsNameDraft = ""; goodsQtyDraft = ""
+        goodsConditionDraft = ""; goodsReceivedDraft = false
         noGoodsDraft = store.draft(draftKey("nogoods", taskId)) == "1"
         try {
             val arr = JSONArray(store.draft(draftKey("goods", taskId)).ifEmpty { "[]" })
@@ -2557,7 +2563,7 @@ class TechOpsFragment : Fragment() {
             override fun afterTextChanged(s: Editable?) {}
         })
         box.addView(etGoodsName)
-        val etGoodsQty = input("Jumlah", numeric = true)
+        val etGoodsQty = input("Jumlah barang (isi sendiri, cth: 1)", numeric = true)
         etGoodsQty.setText(goodsQtyDraft)
         etGoodsQty.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -2588,11 +2594,13 @@ class TechOpsFragment : Fragment() {
                 goodsQtyDraft.trim().toIntOrNull() ?: 0 else 0
             when {
                 nm.isEmpty() -> toast("Isi nama barang dulu")
-                q < 1 || q > 100000 -> toast("Jumlah barang harus angka bulat positif")
+                q < 1 || q > 100000 -> toast("Jumlah barang wajib diisi angka bulat positif")
+                goodsConditionDraft !in setOf("baik", "rusak") ->
+                    toast("Pilih kondisi barang dulu: Baik atau Rusak")
                 !goodsReceivedDraft -> toast("Centang Barang diterima dulu")
                 else -> {
                     goodsConfirm.add(GoodsConfirm(nm, q, goodsConditionDraft, true))
-                    goodsNameDraft = ""; goodsQtyDraft = "1"; goodsConditionDraft = "baik"
+                    goodsNameDraft = ""; goodsQtyDraft = ""; goodsConditionDraft = ""
                     goodsReceivedDraft = false
                     noGoodsDraft = false; saveGoodsDraft(); renderWorkspacePreservingScroll()
                 }
@@ -2869,7 +2877,7 @@ class TechOpsFragment : Fragment() {
             box.addView(tv("Konfirmasi barang belum diisi, kembali ke langkah Barang.",
                 12f, Color.parseColor("#FDE68A"), bold = true).apply { setPaddingDp(0, 6, 0, 4) })
         }
-        val etTools = input("Alat tertinggal (wajib dinyatakan, cth: tidak ada)")
+        val etTools = input("Alat tertinggal — tulis sendiri, cth: tidak ada")
         etTools.setText(toolsLeftDraft)
         etTools.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -2881,7 +2889,7 @@ class TechOpsFragment : Fragment() {
             override fun afterTextChanged(s: Editable?) {}
         })
         box.addView(etTools)
-        val etWarranty = input("Garansi pekerjaan (hari)", numeric = true)
+        val etWarranty = input("Garansi pekerjaan (hari) — isi sendiri, cth: 30", numeric = true)
         etWarranty.setText(warrantyDaysDraft)
         etWarranty.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -3390,19 +3398,11 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun confirmComplete() {
-        // Bawaan simpel: yang kosong diisi wajar, teknisi tidak
-        // dipaksa mengisi hal yang sama berulang-ulang.
-        if (goodsConfirm.isEmpty()) noGoodsDraft = true
-        if (receiverNameDraft.isBlank()) receiverNameDraft = selectedName()
-        if (toolsLeftDraft.isBlank()) toolsLeftDraft = "tidak ada"
-        if (stockUsageDraft == null &&
-            materialQty.values.none { (it.toIntOrNull() ?: 0) > 0 }) {
-            stockUsageDraft = "none"
-            if (noMaterialReasonDraft.trim().length < 10)
-                noMaterialReasonDraft = "Tidak memakai bahan, hanya perbaikan/setting"
-        }
-        if (stockUsageDraft == "none" && noMaterialReasonDraft.trim().length < 10)
-            noMaterialReasonDraft = "Tidak memakai bahan, hanya perbaikan/setting"
+        // Konfirmasi eksplisit simpel: barang/penerima/alat/stok
+        // TIDAK diisi otomatis mengarang (nama penerima bukan
+        // ditebak dari nama pelanggan, stok kosong bukan berarti
+        // tidak pakai bahan). Yang belum dinyatakan teknisi
+        // sendiri masuk daftar masalah di bawah.
         val taskId = (net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) ?: 0
         val problems = mutableListOf<String>()
         if (taskId == 0) problems.add("tiket kunjungan belum dibuat")
@@ -3568,7 +3568,7 @@ class TechOpsFragment : Fragment() {
         }
         notesDraft = ""; receiverNameDraft = ""; workAcceptedDraft = false; formStep = 0
         goodsConfirm.clear(); noGoodsDraft = false
-        toolsLeftDraft = "tidak ada"; warrantyDaysDraft = "30"
+        toolsLeftDraft = ""; warrantyDaysDraft = ""
         checklistStates.fill(false)
         ((net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) ?: 0).takeIf { it > 0 }
             ?.let { store.clearDraft(draftKey("checklist", it)) }
