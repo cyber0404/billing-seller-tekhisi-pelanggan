@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.142514",
-  "notes": "speedometer NOC unduh besar unggah kecil berdampingan jelas tidak terpotong",
+  "version": "2026.12.25.144222",
+  "notes": "NOC rombak profesional satu layar speedometer skala lengkap tanpa scroll",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1559,8 +1559,8 @@
     },
     {
       "path": "scripts/test-audit-175901.js",
-      "sha256": "64f4f66ff8ebd10fee06ac337e4ab9d48a2e7c50166afc64fd2480d3820822bf",
-      "size": 5887
+      "sha256": "e5933d6a1541173eb041aa4df0ec957dd5ad60dea550505a1dba38c69f778061",
+      "size": 5959
     },
     {
       "path": "scripts/test-audit-182903-noc.js",
@@ -1569,8 +1569,8 @@
     },
     {
       "path": "scripts/test-audit-183826.js",
-      "sha256": "1a6d04b303682490088ee8d8476efce654bbc8cbe22d24e56c53cfbcd5a13952",
-      "size": 3395
+      "sha256": "a5a45ae0aa9e2c40db2843d9aebd0b5e2e49b72584b709c95137a3f03d730bff",
+      "size": 3406
     },
     {
       "path": "scripts/test-audit-185903-noc-dom.js",
@@ -2239,8 +2239,8 @@
     },
     {
       "path": "scripts/test-noc-anti-tumpang-tindih-170216.js",
-      "sha256": "178ee0e374d86762e8634de79fb849f1b05942a6f14b3c0b6b99f7a2c14936d1",
-      "size": 1754
+      "sha256": "c7ee17ea2aba2d83604da312c657d1f47398ad7af248ef91f481b0a85b87f1da",
+      "size": 1745
     },
     {
       "path": "scripts/test-noc-audit-074414.js",
@@ -2264,8 +2264,8 @@
     },
     {
       "path": "scripts/test-noc-audit-20261223.js",
-      "sha256": "a9447bb6ed3ef5ae1c450239833cd396cfcd902df89e20d01d2e2397cdf977f7",
-      "size": 19642
+      "sha256": "a13468c4ed9331cbbc67abce4acbadd1a050cca8a656b06c4642786ab927336b",
+      "size": 19633
     },
     {
       "path": "scripts/test-noc-display.js",
@@ -2289,13 +2289,18 @@
     },
     {
       "path": "scripts/test-noc-rapi-171554.js",
-      "sha256": "005eb726b7e2474e9de26bb807f0a5c780095bbe8fdacd8f032a39d210f6fdd2",
-      "size": 2418
+      "sha256": "096a8e34be6823098be425dff9a368fc93db64f941333d887234b6fe1a58cc55",
+      "size": 2409
     },
     {
       "path": "scripts/test-noc-responsif-20261223.js",
       "sha256": "8450fb6a8ed43a5cd46d4da427771c1c6fc4b3891227fb5729268a1372181ab9",
       "size": 1176
+    },
+    {
+      "path": "scripts/test-noc-rombak-satu-layar-20261225.js",
+      "sha256": "c8f774bc17c78754b029b69a3f284ae0186ddade12477f17007d077d31e7fce3",
+      "size": 3550
     },
     {
       "path": "scripts/test-noc-satu-layar-164750.js",
@@ -3534,8 +3539,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "a3ef8a6d4bdaffe98391eb800a5d7b814fa6f0fab3215fed6053aaeed8c0eb74",
-      "size": 392502
+      "sha256": "abd34179af62a94576ca74b0323cbd87487ef30a5270a6ab8ef0fa84b4f61627",
+      "size": 415452
     },
     {
       "path": "views/admin/money_review.ejs",
