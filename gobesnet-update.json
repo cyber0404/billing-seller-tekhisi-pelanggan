@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.193220",
-  "notes": "backup Telegram 00.00 rotasi lokal ketat 3 pasang",
+  "version": "2026.12.25.193928",
+  "notes": "balas BUKA brute-force diperbaiki parser format asli",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2083,6 +2083,11 @@
       "size": 1013
     },
     {
+      "path": "scripts/test-buka-bruteforce-format-asli.js",
+      "sha256": "0aaf1278cc007f2606913879aac2f6e98edba041a1dd4367f4d44717a77d9c6c",
+      "size": 5150
+    },
+    {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
       "sha256": "0a2f9158ee841e1acf06d3b7ca75ade989c513f85b415a536426bb070adfb4be",
       "size": 4759
@@ -2764,8 +2769,8 @@
     },
     {
       "path": "services/bruteUnblockService.js",
-      "sha256": "3738168f1612a22749c96c0b92b6ad82d846fcf7421a3553bd5ba00827700154",
-      "size": 29446
+      "sha256": "c92de5388156a340aa17946793fec33745db0b2f7094f4728ae70ecbd056d3b1",
+      "size": 31807
     },
     {
       "path": "services/cindyCommandService.js",
@@ -3084,8 +3089,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "bebdcd85055c807f61287586e47ece65c5cda3c4dc021d72c9ae7a2b14d576c8",
-      "size": 239104
+      "sha256": "018301ac7e2dc2c57a2b4b2ac6b4b7c87b538289b6955f5adfbfc7d7a70b3e59",
+      "size": 239816
     },
     {
       "path": "services/whatsappService.js",
