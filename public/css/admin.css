@@ -1308,3 +1308,106 @@ html[data-theme="dim"] .bn-item.active i{
  thead{display:table-header-group!important}
  tr{break-inside:avoid!important}
 }
+
+/* ══ Audit47 tampilan web: lonceng/sidebar/teks/pagination/berkas ══
+   - Menu sidebar (termasuk Keluhan Pelanggan) + nav bawah: ikon,
+     label, dan badge Kunci tidak bertabrakan/terpotong; label
+     panjang membungkus di kolomnya sendiri.
+   - Teks umum tidak terpotong: judul tabel, tombol, badge, kartu
+     statistik, kode/OID/nama berkas panjang membungkus (voucher,
+     inventaris, peta, kas masuk, laporan omzet, templat WA,
+     cadangan, OID). Tabel lebar tetap geser di .tbl-wrap.
+   - Pagination server/klien seragam rapi di HP dan desktop.
+   - Pemilih berkas buatan gobes-ui.js: tombol "Pilih Berkas",
+     bukan "Choose File" bawaan browser. */
+@media screen{
+ /* Sidebar + nav bawah */
+ .sb-section{position:static}
+ .sb-item{gap:10px;min-width:0}
+ .sb-item>i{flex:0 0 18px}
+ .sb-item>span:not(.sb-locked-badge){flex:1 1 auto;min-width:0;white-space:normal;
+   overflow:visible;text-overflow:clip;overflow-wrap:break-word;word-break:normal;line-height:1.3}
+ .sb-item>.sb-locked-badge{flex:0 0 auto;margin-left:auto;white-space:nowrap}
+ .bn-item{min-width:0;white-space:normal;overflow:visible;text-overflow:clip}
+ .bn-item>span{max-width:100%;white-space:normal;overflow:visible;text-overflow:clip;
+   overflow-wrap:break-word;word-break:normal;text-align:center;line-height:1.15}
+ html.gobes-dock .sb-item>span,html.gobes-dock .sb-item>.sb-locked-badge{display:none!important}
+ @media(max-width:992px){
+  html.gobes-dock .sb-item>span:not(.sb-locked-badge){display:block!important}
+  html.gobes-dock .sb-item>.sb-locked-badge{display:inline-block!important}
+ }
+ /* Topbar menampung lonceng di samping Keluar tanpa menimpa aksi */
+ .tb-right{flex-wrap:wrap;min-width:0}
+ .tb-right>*{min-width:0}
+ #gobesNotifBell{flex:0 0 auto}
+ /* Teks umum membungkus, tidak ellipsis/terpotong */
+ .dtbl th{white-space:normal;overflow-wrap:break-word;line-height:1.35}
+ .dtbl td,.table td,.table th{min-width:0;overflow-wrap:break-word}
+ .page code,.page .mono,#oid-info-container code,#oid-info-container td{
+   overflow-wrap:anywhere;word-break:break-word}
+ #oid-info-container table{table-layout:fixed;width:100%}
+ #oid-info-container td:first-child,#oid-info-container th:first-child{width:42%}
+ .btn,a.btn,button.btn{white-space:normal;text-align:center;min-width:0;
+   overflow-wrap:break-word;line-height:1.3}
+ .badge,.adm-badge,.pill,.chip,.stock-badge,.log-badge,.brand-badge{
+   white-space:normal;text-align:center;overflow-wrap:break-word;line-height:1.3}
+ .sc{min-width:0}
+ .sc-label,.sc-sub{overflow-wrap:break-word}
+ .sc-val{overflow-wrap:anywhere;line-height:1.15}
+ .card-hd{flex-wrap:wrap;gap:8px}
+ .card-hd h6,.card-hd h4{min-width:0;overflow-wrap:anywhere}
+ .hint,.fl,.form-label{overflow-wrap:break-word}
+ .alert{min-width:0;overflow-wrap:anywhere}
+ .filter-bar>*,.srow>*,.form-row>*,.form-row2>*,.form-row3>*,
+ .settings-grid>*,.stat-grid>*{min-width:0}
+ select,input,textarea{max-width:100%;min-width:0}
+ /* Halaman yang disebut audit: kartu/grid halamannya sendiri */
+ html body .inv-stat-info{overflow:visible;min-width:0}
+ html body .inv-stat-val,html body .inv-stat-lbl{overflow-wrap:anywhere}
+ html body .omzet-card,html body .val-box,html body .source-box{min-width:0}
+ html body .omzet-card .value,html body .val-num,html body .source-box .value{
+   overflow-wrap:anywhere;line-height:1.15}
+ html body .omzet-card .label,html body .omzet-card .sub,
+ html body .val-text,html body .source-box .label,html body .source-box .sub{
+   overflow-wrap:break-word}
+ html body .template-grid>*{min-width:0}
+ html body .tmpl-preview{overflow-wrap:anywhere}
+ html body .wa-tabs,html body .mtabs{flex-wrap:wrap;white-space:normal;overflow-x:visible}
+ html body .wa-tab,html body .mtab{flex:1 1 auto;min-width:0;white-space:normal;
+   overflow-wrap:break-word;text-align:center;justify-content:center}
+ /* Peta: daftar/popup/judul panel membungkus (label penanda di
+    map.ejs/ap_voucher.ejs/map_mobile.ejs diatur di halamannya) */
+ html body .ms-item-meta,html body .cp-meta-item span,
+ html body .topo-panel-title,html body .topo-panel-hint{
+   white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+ html body .map-summary-strip span{white-space:normal;overflow-wrap:break-word}
+ /* Pagination rapi: info kiri, kontrol kanan; HP bertumpuk rapi */
+ .pagination,.gobes-pagination{display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+   justify-content:space-between;padding:10px 4px;font-size:13px;color:var(--muted)}
+ .pagination .hint,.pagination .gp-info,.gobes-pagination .gp-info{
+   font-weight:600;overflow-wrap:break-word;min-width:0}
+ .pagination .btn,.gobes-pagination .btn{min-height:44px}
+ #pagination-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+ #pagination-controls .btn{min-width:44px;min-height:44px;justify-content:center}
+ #pagination-info{min-width:0;overflow-wrap:break-word}
+ @media(max-width:640px){
+  .pagination,.gobes-pagination{justify-content:stretch}
+  .pagination .hint{flex:1 1 100%}
+  .pagination .btn{flex:1 1 0;justify-content:center}
+  /* Sel tanggal/nominal inline nowrap tidak memaksa geser samping */
+  .dtbl td[style*="nowrap"],.dtbl td[style*="nowrap;"]{white-space:normal!important}
+ }
+ /* Pemilih berkas "Pilih Berkas" (gobes-ui.js) */
+ .gobes-filepick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;max-width:100%}
+ .gobes-filepick-btn{flex:0 0 auto;min-height:44px}
+ .gobes-filepick-name{flex:1 1 140px;min-width:0;font-size:13px;color:var(--muted);
+   overflow-wrap:anywhere;line-height:1.35}
+ .gobes-filepick-name.is-empty{color:var(--danger-text)}
+ .gobes-filepick input[type="file"]{position:absolute!important;width:1px!important;
+   height:1px!important;opacity:0!important;overflow:hidden!important;
+   clip:rect(0 0 0 0);white-space:nowrap}
+}
+@media print{
+ #gobesNotifBell,#gobesNotifPanel,#gobesNotifToasts,.gobes-pager,
+ .pagination,#pagination-controls{display:none!important}
+}

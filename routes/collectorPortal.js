@@ -14,7 +14,7 @@ const attendanceSvc = require('../services/attendanceService');
 const pdfSvc = require('../services/pdfInvoiceService');
 const whatsappService = require('../services/whatsappService');
 const { uploadAttendance, verifyAttendanceImageFile, removeAttendanceFile, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
-const { validateAttendanceGps } = require('../utils/attendanceRules');
+const { validateAttendanceGps, formatAttendanceDuration } = require('../utils/attendanceRules');
 const { logoutRoles, preservedRoleData, stampSessionCredential,
   revokeStaleSessionRoles } = require('../utils/roleSession');
 const attendanceSelfie = require('../utils/attendanceSelfie');
@@ -78,6 +78,7 @@ router.use((req, res, next) => {
   res.locals.formatDateLocal = formatDateLocal;
   res.locals.formatTimeLocal = formatTimeLocal;
   res.locals.parseDateInTimezone = parseDateInTimezone;
+  res.locals.formatAttendanceDuration = formatAttendanceDuration;
   res.locals.getNowLocal = getNowLocal;
   next();
 });

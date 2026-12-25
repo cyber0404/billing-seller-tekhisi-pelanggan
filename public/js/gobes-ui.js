@@ -7,7 +7,7 @@ var PALETTES=[['gobes','Gobes Biru','#38bdf8'],['samudra','Samudra','#2dd4bf'],[
 function get(k,d){try{return localStorage.getItem(k)||d}catch(e){return d}}
 function set(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 var lastAppliedTheme=null;
-function applyTheme(t){var auto=t==='auto'||themeMode()==='auto';if(auto)t=themeForHourWib();if(THEMES.indexOf(t)<0)t='dim';var themeChanged=lastAppliedTheme!==null&&lastAppliedTheme!==t;lastAppliedTheme=t;document.documentElement.dataset.theme=t;var _tc={light:'#f4f1e8',dim:'#1c2739',dark:'#0b1220'}[t];var _metas=document.querySelectorAll('meta[name="theme-color"]');if(!_metas.length&&document.head){var _m=document.createElement('meta');_m.setAttribute('name','theme-color');document.head.appendChild(_m);_metas=[_m];}Array.prototype.forEach.call(_metas,function(m){m.removeAttribute('media');m.setAttribute('content',_tc);});document.documentElement.classList.toggle('light-theme',t==='light');if(document.body)document.body.classList.toggle('light-theme',t==='light');set('app-theme',t);try{localStorage.removeItem('gobesnet_portal_theme');}catch(e){}var label=auto?'Otomatis ('+LABELS[t]+')':LABELS[t];document.querySelectorAll('.gobes-theme-label').forEach(function(e){e.textContent=label});document.querySelectorAll('.theme-toggle-btn').forEach(function(b){b.title='Tema: '+label+' — Terang 06–16, Redup 16–19, Gelap 19–06 WIB bila Otomatis (pencet ganti)'});var i=document.querySelector('.theme-toggle-icon');if(i)i.className='bi '+(auto?'bi-clock-history':t==='light'?'bi-sun-fill':t==='dim'?'bi-cloud-moon-fill':'bi-moon-stars-fill')+' theme-toggle-icon';if(themeChanged){try{window.dispatchEvent(new CustomEvent('gobes-theme-change',{detail:{theme:t}}));}catch(e){}}}
+function applyTheme(t){var auto=t==='auto'||themeMode()==='auto';if(auto)t=themeForHourWib();if(THEMES.indexOf(t)<0)t='dim';var themeChanged=lastAppliedTheme!==null&&lastAppliedTheme!==t;lastAppliedTheme=t;document.documentElement.dataset.theme=t;var _tc={light:'#f4f1e8',dim:'#1c2739',dark:'#0b1220'}[t];var _metas=document.querySelectorAll('meta[name="theme-color"]');if(!_metas.length&&document.head){var _m=document.createElement('meta');_m.setAttribute('name','theme-color');document.head.appendChild(_m);_metas=[_m];}Array.prototype.forEach.call(_metas,function(m){m.removeAttribute('media');m.setAttribute('content',_tc);});document.documentElement.classList.toggle('light-theme',t==='light');if(document.body)document.body.classList.toggle('light-theme',t==='light');set('app-theme',t);try{localStorage.removeItem('gobesnet_portal_theme');}catch(e){}var SCHED={light:'06.00–16.00',dim:'16.00–19.00',dark:'19.00–06.00'};var label=auto?'Otomatis · '+LABELS[t]+' '+SCHED[t]+' WIB':LABELS[t]+' (manual)';document.querySelectorAll('.gobes-theme-label').forEach(function(e){e.textContent=label});document.querySelectorAll('.theme-toggle-btn').forEach(function(b){b.title='Tema sekarang: '+label+'. Jadwal Otomatis: Terang 06.00–16.00, Redup 16.00–19.00, Gelap 19.00–06.00 WIB (pencet untuk ganti)';b.setAttribute('aria-label','Tema sekarang '+label+'. Jadwal otomatis Terang 06.00 sampai 16.00, Redup 16.00 sampai 19.00, Gelap 19.00 sampai 06.00 WIB. Pencet untuk ganti tema')});var i=document.querySelector('.theme-toggle-icon');if(i)i.className='bi '+(auto?'bi-clock-history':t==='light'?'bi-sun-fill':t==='dim'?'bi-cloud-moon-fill':'bi-moon-stars-fill')+' theme-toggle-icon';if(themeChanged){try{window.dispatchEvent(new CustomEvent('gobes-theme-change',{detail:{theme:t}}));}catch(e){}}}
 function applyPalette(p){if(!PALETTES.some(function(x){return x[0]===p}))p='gobes';document.documentElement.dataset.palette=p;set('gobes-palette',p);document.querySelectorAll('.gobes-swatch').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.palette===p?'true':'false')});}
 function applyDock(on){
  on=!!on;document.documentElement.classList.toggle('gobes-dock',on);set('gobes-dock-v2',on?'1':'0');
@@ -257,14 +257,17 @@ function injectStyle(){
  if(document.getElementById('gobes-pager-style'))return;
  var st=document.createElement('style');st.id='gobes-pager-style';
  st.textContent=[
- '.gobes-pager{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 4px;font-size:13px;color:var(--muted,#9fb0c3)}',
- '.gobes-pager .gp-left,.gobes-pager .gp-right{display:flex;flex-wrap:wrap;gap:8px;align-items:center}',
- '.gobes-pager input[type="search"]{min-height:44px;padding:7px 10px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit;min-width:min(260px,100%)}',
+ '.gobes-pager{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 4px;font-size:13px;color:var(--muted,#9fb0c3)}',
+ '.gobes-pager .gp-left{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1 1 280px;min-width:0}',
+ '.gobes-pager .gp-right{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;flex:0 1 auto;min-width:0;margin-left:auto}',
+ '.gobes-pager input[type="search"]{min-height:44px;padding:7px 10px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit;flex:1 1 200px;min-width:min(200px,100%);max-width:340px}',
  '.gobes-pager select{min-height:44px;padding:7px 8px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit}',
- '.gobes-pager button{min-height:44px;padding:7px 14px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit;font-weight:700;cursor:pointer}',
+ '.gobes-pager button{min-height:44px;padding:7px 14px;border-radius:9px;border:1px solid var(--border,rgba(191,219,254,.25));background:var(--bg3,rgba(148,197,255,.08));color:var(--text,#eef4fb);font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}',
  /* Audit45 R1: pager nonaktif pekat kontras, bukan opacity .38. */
  '.gobes-pager button:disabled{opacity:1;background:#475569;color:#ffffff;border-color:#475569;cursor:not-allowed}',
- '.gobes-pager .gp-info{font-weight:600}',
+ '.gobes-pager .gp-info{font-weight:600;overflow-wrap:break-word;min-width:0}',
+ '.gobes-pager .gp-page{min-width:104px;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}',
+ '@media(max-width:640px){.gobes-pager{gap:8px}.gobes-pager .gp-left{flex:1 1 100%}.gobes-pager input[type="search"]{max-width:none}.gobes-pager .gp-right{flex:1 1 100%;margin-left:0}.gobes-pager .gp-right select{flex:0 1 auto;min-width:0}.gobes-pager .gp-right button{flex:1 1 0;padding:7px 8px}.gobes-pager .gp-page{min-width:0;flex:1 1 auto}}',
  '@media print{.gobes-pager{display:none!important}tr[data-gobes-pager-hidden="1"]{display:table-row!important}}'
  ].join('\n');
  document.head.appendChild(st);
@@ -289,9 +292,9 @@ function initPager(tbody){
  var sizeSel=document.createElement('select');
  sizeSel.setAttribute('aria-label','Jumlah '+label+' per halaman');
  [25,50].forEach(function(n){var o=document.createElement('option');o.value=String(n);o.textContent=n+' / halaman';sizeSel.appendChild(o);});
- var prev=document.createElement('button');prev.type='button';prev.textContent='‹ Sebelumnya';
- var next=document.createElement('button');next.type='button';next.textContent='Berikutnya ›';
- var pageInfo=document.createElement('span');pageInfo.className='gp-info';
+ var prev=document.createElement('button');prev.type='button';prev.textContent='‹ Sebelumnya';prev.setAttribute('aria-label','Halaman sebelumnya');
+ var next=document.createElement('button');next.type='button';next.textContent='Berikutnya ›';next.setAttribute('aria-label','Halaman berikutnya');
+ var pageInfo=document.createElement('span');pageInfo.className='gp-info gp-page';pageInfo.setAttribute('aria-live','polite');
  var searchSel=tbody.getAttribute('data-gobes-pager-search');
  var search=searchSel?document.querySelector(searchSel):null;
  if(!search){
@@ -1010,4 +1013,73 @@ function initGobesAlerts(){
  });
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initGobesAlerts);else initGobesAlerts();
+})();
+
+/* Pemilih berkas Bahasa Indonesia: tombol bawaan browser berbunyi
+   "Choose File / No file chosen" mengikuti bahasa browser, tidak
+   bisa diganti CSS. Input berkas yang terlihat dibungkus tombol
+   "Pilih Berkas" + nama berkas; input asli tetap di form (nama,
+   accept, required, kiriman tidak berubah). Input tersembunyi
+   (foto absensi berkamera sendiri) tidak disentuh. */
+(function(){
+'use strict';
+function enhance(input){
+ if(!input||input.dataset.gobesFilepick==='1')return;
+ if(input.getAttribute('data-gobes-filepick')==='off')return;
+ var cs=window.getComputedStyle?getComputedStyle(input):null;
+ if(cs&&(cs.display==='none'||cs.visibility==='hidden'))return;
+ if(input.type!=='file')return;
+ input.dataset.gobesFilepick='1';
+ var wrap=document.createElement('span');wrap.className='gobes-filepick';
+ var btn=document.createElement('button');btn.type='button';
+ btn.className='btn btn-g gobes-filepick-btn';btn.textContent='Pilih Berkas';
+ var name=document.createElement('span');name.className='gobes-filepick-name';
+ name.id='gobes-filepick-'+Math.random().toString(36).slice(2,9);
+ btn.setAttribute('aria-describedby',name.id);
+ input.parentNode.insertBefore(wrap,input);
+ wrap.appendChild(btn);wrap.appendChild(name);wrap.appendChild(input);
+ function sync(){
+  var files=input.files;
+  name.classList.remove('is-empty');
+  if(!files||!files.length){name.textContent='Belum ada berkas dipilih';return;}
+  name.textContent=files.length===1?files[0].name:(files.length+' berkas dipilih');
+ }
+ btn.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();input.click();});
+ input.addEventListener('change',sync);
+ input.addEventListener('focus',function(){btn.focus();});
+ var form=input.form;
+ if(form&&!form.dataset.gobesFilepickGuard){
+  form.dataset.gobesFilepickGuard='1';
+  form.addEventListener('submit',function(ev){
+   var bad=null;
+   form.querySelectorAll('input[type="file"][data-gobes-filepick="1"][required]')
+    .forEach(function(f){if(!bad&&(!f.files||!f.files.length))bad=f;});
+   if(!bad)return;
+   /* Input asli tersembunyi visual: validasi bawaan tidak bisa
+      difokuskan browser, jadi tahan kirim + tunjuk tombolnya. */
+   ev.preventDefault();ev.stopPropagation();
+   var w=bad.closest('.gobes-filepick');
+   var n=w?w.querySelector('.gobes-filepick-name'):null;
+   var b=w?w.querySelector('.gobes-filepick-btn'):null;
+   if(n){n.textContent='Pilih berkas dulu sebelum melanjutkan';n.classList.add('is-empty');}
+   if(b)b.focus();
+  },true);
+ }
+ sync();
+}
+function initAll(root){
+ (root||document).querySelectorAll('input[type="file"]').forEach(enhance);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){initAll();});
+else initAll();
+new MutationObserver(function(muts){
+ muts.forEach(function(m){
+  m.addedNodes.forEach(function(n){
+   if(n.nodeType!==1)return;
+   if(n.matches&&n.matches('input[type="file"]'))enhance(n);
+   else if(n.querySelectorAll)initAll(n);
+  });
+ });
+}).observe(document.documentElement,{childList:true,subtree:true});
+window.gobesInitFilepick=initAll;
 })();

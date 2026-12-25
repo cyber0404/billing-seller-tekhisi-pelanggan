@@ -13,39 +13,51 @@
   var history = [];
   var seenToast = {};
   var audioCtx = null;
+  var polling = false;
 
   var style = document.createElement('style');
   style.textContent =
-    '#gobesNotifBell{position:fixed;top:14px;right:14px;z-index:2147482000;' +
-    'width:48px;height:48px;border-radius:50%;border:1px solid rgba(148,163,184,.4);' +
-    'background:#1e293b;color:#f8fafc;font-size:21px;cursor:pointer;' +
-    'box-shadow:0 8px 24px rgba(2,6,23,.45);display:grid;place-items:center}' +
+    /* Lonceng TIDAK melayang di kanan atas (dulu menimpa Keluar/aksi
+       topbar): ia duduk di baris topbar di samping Keluar. Kelas
+       .gobes-notif-floating hanya cadangan halaman tanpa topbar,
+       di kanan bawah di atas nav bawah. */
+    '#gobesNotifBell{position:relative;flex:0 0 auto;width:44px;height:44px;' +
+    'min-width:44px;min-height:44px;border-radius:50%;border:1px solid rgba(148,163,184,.4);' +
+    'background:#1e293b;color:#f8fafc;font-size:20px;cursor:pointer;padding:0;' +
+    'box-shadow:0 4px 14px rgba(2,6,23,.35);display:grid;place-items:center}' +
+    '#gobesNotifBell.gobes-notif-floating{position:fixed;right:14px;' +
+    'bottom:calc(86px + env(safe-area-inset-bottom));z-index:2147482000;width:48px;height:48px}' +
     '#gobesNotifBadge{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;' +
     'padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;' +
     'font-weight:800;display:none;place-items:center;line-height:22px;text-align:center}' +
-    '#gobesNotifPanel{position:fixed;top:70px;right:14px;z-index:2147482000;' +
+    '#gobesNotifPanel{position:fixed;top:70px;right:14px;z-index:2147482001;' +
     'width:min(92vw,380px);max-height:min(70vh,560px);overflow:auto;border-radius:16px;' +
     'background:#0f172a;color:#f8fafc;border:1px solid rgba(148,163,184,.35);' +
     'box-shadow:0 24px 60px rgba(2,6,23,.55);display:none}' +
     '.gobes-notif-item{display:block;padding:12px 14px;border-bottom:1px solid rgba(148,163,184,.16);' +
     'color:inherit;text-decoration:none}' +
-    '.gobes-notif-item b{display:block;font-size:14px;line-height:1.35}' +
-    '.gobes-notif-item span{display:block;font-size:12.5px;opacity:.82;line-height:1.45;margin-top:2px}' +
+    '.gobes-notif-item b{display:block;font-size:14px;line-height:1.35;overflow-wrap:anywhere}' +
+    '.gobes-notif-item span{display:block;font-size:12.5px;opacity:.82;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}' +
     '.gobes-notif-item time{display:block;font-size:11px;opacity:.6;margin-top:4px}' +
-    '#gobesNotifToasts{position:fixed;right:14px;bottom:86px;z-index:2147482000;' +
-    'display:flex;flex-direction:column;gap:10px;width:min(92vw,360px)}' +
-    '.gobes-notif-toast{background:#1e293b;color:#f8fafc;border:1px solid rgba(56,189,248,.5);' +
+    '#gobesNotifToasts{position:fixed;right:14px;bottom:calc(86px + env(safe-area-inset-bottom));' +
+    'z-index:2147482000;display:flex;flex-direction:column;gap:10px;' +
+    'width:min(92vw,360px);pointer-events:none}' +
+    '.gobes-notif-toast{pointer-events:auto;overflow-wrap:anywhere;background:#1e293b;color:#f8fafc;border:1px solid rgba(56,189,248,.5);' +
     'border-left:5px solid #38bdf8;border-radius:14px;padding:13px 15px;cursor:pointer;' +
     'box-shadow:0 18px 44px rgba(2,6,23,.5)}' +
     '.gobes-notif-toast.kritis{border-left-color:#dc2626;border-color:rgba(220,38,38,.6)}' +
     '.gobes-notif-toast b{display:block;font-size:14.5px;line-height:1.35}' +
-    '.gobes-notif-toast span{display:block;font-size:13px;opacity:.88;line-height:1.45;margin-top:3px}';
+    '.gobes-notif-toast span{display:block;font-size:13px;opacity:.88;line-height:1.45;margin-top:3px}' +
+    '@media print{#gobesNotifBell,#gobesNotifPanel,#gobesNotifToasts{display:none!important}}';
   document.head.appendChild(style);
 
   var bell = document.createElement('button');
   bell.id = 'gobesNotifBell';
   bell.type = 'button';
   bell.setAttribute('aria-label', 'Notifikasi');
+  bell.setAttribute('aria-haspopup', 'dialog');
+  bell.setAttribute('aria-expanded', 'false');
+  bell.setAttribute('aria-controls', 'gobesNotifPanel');
   bell.title = 'Notifikasi';
   bell.innerHTML = '🔔<span id="gobesNotifBadge"></span>';
   var panel = document.createElement('div');
@@ -55,13 +67,40 @@
   var toasts = document.createElement('div');
   toasts.id = 'gobesNotifToasts';
   function mount() {
-    if (!document.body) return;
-    document.body.appendChild(bell);
+    if (!document.body || bell.isConnected) return;
+    /* Badge/lonceng duplikat: buang sisa node lama (mis. skrip
+       terpasang dua kali dengan versi cache berbeda) sebelum pasang. */
+    document.querySelectorAll('#gobesNotifBell,#gobesNotifPanel,#gobesNotifToasts')
+      .forEach(function (el) { el.remove(); });
+    /* Duduk di topbar tepat sebelum Keluar agar tidak menimpa
+       Keluar/aksi lain; halaman tanpa Keluar/topbar memakai
+       cadangan melayang kanan bawah. */
+    var logoutForm = null;
+    document.querySelectorAll('form[action$="/logout"]').forEach(function (f) {
+      if (!logoutForm && !f.closest('.sidebar,.bottom-nav,.mo,.modal')) logoutForm = f;
+    });
+    var host = document.querySelector('.tb-right,.top-nav-actions');
+    if (logoutForm && logoutForm.parentNode) {
+      logoutForm.parentNode.insertBefore(bell, logoutForm);
+    } else if (host) {
+      host.appendChild(bell);
+    } else {
+      bell.classList.add('gobes-notif-floating');
+      document.body.appendChild(bell);
+    }
     document.body.appendChild(panel);
     document.body.appendChild(toasts);
+    /* Satu badge saja di dalam lonceng. */
+    bell.querySelectorAll('#gobesNotifBadge').forEach(function (el, i) {
+      if (i > 0) el.remove();
+    });
   }
-  if (document.body) mount();
-  else document.addEventListener('DOMContentLoaded', mount);
+  /* Skrip ini dimuat dari sidebar SEBELUM topbar terparse: tunggu
+     DOM siap agar Keluar/topbar ketemu, jangan jatuh ke cadangan
+     melayang. Halaman defer/akhir-body langsung mount. */
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mount);
+  } else mount();
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -150,19 +189,60 @@
       if (j && j.success) { badge = Number(j.badge) || 0; renderBadge(); }
     }).catch(function () {});
   }
+  function placePanel() {
+    /* Panel menempel di bawah lonceng, dijepit ke dalam layar. */
+    var r = bell.getBoundingClientRect();
+    var w = Math.min(window.innerWidth * 0.92, 380);
+    var left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+    panel.style.width = w + 'px';
+    panel.style.left = left + 'px';
+    panel.style.right = 'auto';
+    var top = r.bottom + 8;
+    if (top + 180 > window.innerHeight && r.top > 220) {
+      panel.style.top = 'auto';
+      panel.style.bottom = (window.innerHeight - r.top + 8) + 'px';
+      panel.style.maxHeight = Math.min(window.innerHeight * 0.7, r.top - 16) + 'px';
+    } else {
+      panel.style.bottom = 'auto';
+      panel.style.top = top + 'px';
+      panel.style.maxHeight = Math.min(window.innerHeight * 0.7,
+        Math.max(180, window.innerHeight - top - 12)) + 'px';
+    }
+  }
+  function closePanel(refocus) {
+    if (panel.style.display !== 'block') return;
+    panel.style.display = 'none';
+    bell.setAttribute('aria-expanded', 'false');
+    if (refocus) bell.focus();
+  }
   bell.addEventListener('click', function () {
     var open = panel.style.display !== 'block';
-    panel.style.display = open ? 'block' : 'none';
-    if (open) { renderPanel(); markRead(); }
+    if (!open) { closePanel(false); return; }
+    panel.style.display = 'block';
+    bell.setAttribute('aria-expanded', 'true');
+    placePanel();
+    renderPanel();
+    markRead();
   });
   document.addEventListener('click', function (e) {
     if (panel.style.display === 'block' &&
         !panel.contains(e.target) && !bell.contains(e.target)) {
-      panel.style.display = 'none';
+      closePanel(false);
     }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && panel.style.display === 'block') {
+      e.stopPropagation();
+      closePanel(true);
+    }
+  }, true);
+  window.addEventListener('resize', function () {
+    if (panel.style.display === 'block') placePanel();
   });
 
   function poll() {
+    if (polling) return;
+    polling = true;
     var url = cursor === null
       ? '/api/web-notifications'
       : '/api/web-notifications?afterId=' + encodeURIComponent(cursor);
@@ -178,13 +258,23 @@
         if (cursor === null) {
           // Baseline: riwayat + badge saja, notifikasi lama
           // tidak dibunyikan/dipopup ulang saat halaman dibuka.
-          history = Array.isArray(j.history) ? j.history : [];
+          var seenBase = {};
+          history = (Array.isArray(j.history) ? j.history : []).filter(function (n) {
+            var k = 'id:' + n.id;
+            if (seenBase[k]) return false;
+            seenBase[k] = 1;
+            return true;
+          });
           cursor = Number(j.latestNotificationId) || 0;
           renderPanel();
           return;
         }
         var data = Array.isArray(j.data) ? j.data : [];
+        var known = {};
+        history.forEach(function (n) { known['id:' + n.id] = 1; });
         data.forEach(function (n) {
+          if (known['id:' + n.id]) return;
+          known['id:' + n.id] = 1;
           history.unshift(n);
           if (n.popup && n.popup.show && !n.historyOnly) toast(n);
         });
@@ -192,7 +282,8 @@
         if (typeof j.cursor === 'number') cursor = Math.max(cursor, j.cursor);
         if (panel.style.display === 'block') renderPanel();
       })
-      .catch(function () {});
+      .catch(function () {})
+      .then(function () { polling = false; });
   }
   poll();
   setInterval(poll, 15000);

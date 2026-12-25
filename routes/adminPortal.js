@@ -416,7 +416,7 @@ const { MultiFormatReader, BarcodeFormat, DecodeHintType, BinaryBitmap, HybridBi
 const QRCode = require('qrcode');
 const acsPortal = require('./acsPortal');
 const { uploadAttendance, verifyAttendanceImageFile, removeAttendanceFile, uploadExists, annotateAttendancePhotos } = require('../middleware/attendanceUpload');
-const { validateAttendanceGps } = require('../utils/attendanceRules');
+const { validateAttendanceGps, formatAttendanceDuration } = require('../utils/attendanceRules');
 const telegramAi = require('../services/telegramAiService');
 const gobesnetUpdate = require('../services/gobesnetUpdateService');
 const voiceTts = require('../services/voiceTtsService');
@@ -1104,6 +1104,7 @@ router.use((req, res, next) => {
   res.locals.formatDateWib = formatDateWib;
   res.locals.formatTimeLocal = formatTimeLocal;
   res.locals.parseDateInTimezone = parseDateInTimezone;
+  res.locals.formatAttendanceDuration = formatAttendanceDuration;
   res.locals.getNowLocal = getNowLocal;
   res.locals.getCurrentTimeInfo = getCurrentTimeInfo;
   next();
