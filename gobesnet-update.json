@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.185620",
-  "notes": "NOC angka gabungan puncak pemakaian, rekonsiliasi voucher, laporan kasir, overlay teks rapi",
+  "version": "2026.12.25.193220",
+  "notes": "backup Telegram 00.00 rotasi lokal ketat 3 pasang",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1344,8 +1344,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "6ee49347c1cdef2cb1e38fcb46e29eef5d3ebb1120da67451fefe5be76f7ea9c",
-      "size": 665057
+      "sha256": "8257f842d1ea425e29db1214ca5b575824dba24398c68755da9fac51e88146fb",
+      "size": 665561
     },
     {
       "path": "routes/agentPortal.js",
@@ -2058,9 +2058,14 @@
       "size": 10503
     },
     {
+      "path": "scripts/test-backup-telegram-rotasi-ketat.js",
+      "sha256": "167ce72f8ee8309b80e99ca59b85628cb6659fed7bc76010c8390c7bbbb57f81",
+      "size": 2025
+    },
+    {
       "path": "scripts/test-backup-voucher-mismatch.js",
-      "sha256": "2fa86f6de236923163b30a5bdf116567c765fe008c0b1f792fad55412083324a",
-      "size": 11675
+      "sha256": "3e1aeafb2a3cc5f6d9ebae634141fe9d6759857a62611942f9324422648e2e3e",
+      "size": 11676
     },
     {
       "path": "scripts/test-baterai-teknisi.js",
@@ -2659,8 +2664,8 @@
     },
     {
       "path": "scripts/test-voucher-seller-isolir-backup.js",
-      "sha256": "3b3c82dd04f80b7ab26c3c99b221c8cfdb0528452b4060a5a87fe8a4bb0a6fdb",
-      "size": 8496
+      "sha256": "6f41cd17c113682a9da64563b5576b08e6a0f898c00f982942e3b1cb5822c6d2",
+      "size": 8524
     },
     {
       "path": "scripts/test-wa-absen-tiket-laporan-pendaftaran-monitoring-20261223.js",
@@ -2724,8 +2729,8 @@
     },
     {
       "path": "services/anomalyHealthService.js",
-      "sha256": "e89e6d45ddb8bef3639c1527888f40039c90fa85fd67579297f90c7b6e39a3b1",
-      "size": 26611
+      "sha256": "86407df8585c5127be507a3e73e5974be5cfa7ac299ac5ff390e64b2935d7562",
+      "size": 26590
     },
     {
       "path": "services/apVoucherService.js",
@@ -2749,8 +2754,8 @@
     },
     {
       "path": "services/backupService.js",
-      "sha256": "58882aac3ef744874a77b13c1db66e2d2480e56d323129e2c73ce1a437dd4089",
-      "size": 60189
+      "sha256": "4d1906a270f7d17f4465bd249c096684fe034d7b7b255259cd78cd4f4e748b84",
+      "size": 65463
     },
     {
       "path": "services/billingService.js",
@@ -2804,13 +2809,13 @@
     },
     {
       "path": "services/gobesnetUpdateHelper.js",
-      "sha256": "7eb69d73d88338a5ff4a09aaca8f77b47d3888cbcf2b8be098f3a7b6d69c6ba4",
-      "size": 12022
+      "sha256": "ed6e85718ca378193eb6dab374550ab36af23813e7e4055fc04f0557d3325cb1",
+      "size": 12245
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "4b6dbf5943b4d09f8fca276470e33f9378ad6b149d4c41995e75722e64c2d48c",
-      "size": 84885
+      "sha256": "9f267f8e0164cec349823793b3dadd6416916bc1b4d2a203883c0e49ff6ba9c4",
+      "size": 84929
     },
     {
       "path": "services/hourlyReportService.js",
@@ -3089,7 +3094,7 @@
     },
     {
       "path": "settings.example.json",
-      "sha256": "df76156caffd0215ee606cfdbfa89077f7a0077f2227d949204ba4a1440a06f0",
+      "sha256": "c9988f1e9b408040459fc2be7b9055a8ce84a2b31989f91696377384dc567130",
       "size": 3249
     },
     {
@@ -3139,8 +3144,8 @@
     },
     {
       "path": "utils/backupSchedule.js",
-      "sha256": "794fcf4abfba546022ed99fe36b9df59f0202a4b1e8a9c278c7d3b134e247d82",
-      "size": 7883
+      "sha256": "49a0874c9a972e27e4dab2d11cdf80e6504a2e1fa94dd961e6ab7d066c743195",
+      "size": 8233
     },
     {
       "path": "utils/birthDate.js",
@@ -3469,8 +3474,8 @@
     },
     {
       "path": "views/admin/backup.ejs",
-      "sha256": "3ea85e6c8b86440a0673ac970d1dd614a2c6f28716c9231210d1de15063f15c0",
-      "size": 19302
+      "sha256": "e1b936cdc3bf2f0cd41cc13a02184bb5670be77e7e6e349a21578117e2f31185",
+      "size": 19328
     },
     {
       "path": "views/admin/billing.ejs",
@@ -3664,8 +3669,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "a80f97f74dcd48e17f1baaddacdf361d3fed9bb0bfa631e541befb90d640962f",
-      "size": 143650
+      "sha256": "64cd5dcf05f056984dd3d2599ff8789f15039185d32458e1e81095b2333c4c0e",
+      "size": 143844
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
