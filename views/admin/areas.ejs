@@ -20,7 +20,7 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-geo-alt"></i>
       <span>Area / Wilayah</span>
     </div>
@@ -81,9 +81,9 @@
                   </td>
                   <td>
                     <div class="d-flex gap-2">
-                      <button class="btn btn-g btn-icon btn-sm" onclick="editArea(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Edit Area"><i class="bi bi-pencil"></i></button>
-                      <form action="/admin/areas/<%= a.id %>/delete" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus area \u201c"+a.name+"\u201d?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                        <button type="submit" class="btn btn-d btn-icon btn-sm" title="Hapus Area"><i class="bi bi-trash"></i></button>
+                      <button aria-label="Ubah Area" class="btn btn-g btn-icon btn-sm" onclick="editArea(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)).replace(/'/g, '%27') %>')))" title="Ubah Area"><i class="bi bi-pencil"></i></button>
+                      <form action="/admin/areas/<%= a.id %>/delete" method="POST" data-confirm-msg="<%- JSON.stringify("Hapus area \u201c"+a.name+"\u201d?").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))">
+                        <button aria-label="Hapus Area" type="submit" class="btn btn-d btn-icon btn-sm" title="Hapus Area"><i class="bi bi-trash"></i></button>
                       </form>
                     </div>
                   </td>
@@ -93,7 +93,7 @@
                 <tr>
                   <td>-</td>
                   <td>
-                    <strong style="color:#f59e0b;font-size:14px"><i class="bi bi-exclamation-triangle me-1"></i>Tanpa Area / Belum Terpetakan</strong>
+                    <strong style="color:var(--warning-text);font-size:14px"><i class="bi bi-exclamation-triangle me-1"></i>Tanpa Area / Belum Terpetakan</strong>
                     <div style="font-size:11px;color:var(--muted)">Pelanggan: <%= areaSummary.customersEmptyArea %> belum diisi area, <%= areaSummary.customersUnknownArea %> areanya tidak ada di master. Kolektor tanpa area = Semua Area/Bebas.</div>
                   </td>
                   <td><span class="text-muted">Lengkapi area pelanggan lewat menu Pelanggan; kolektor bebas memang tanpa area tugas khusus.</span></td>
@@ -118,7 +118,7 @@
 <div class="mo" id="addAreaModal">
   <div class="mb">
     <form action="/admin/areas" method="POST">
-      <div class="mh"><span class="mt"><i class="bi bi-geo-alt-fill"></i> Tambah Area Baru</span><button type="button" class="mc" onclick="closeModal('addAreaModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><i class="bi bi-geo-alt-fill"></i> Tambah Area Baru</span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('addAreaModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg">
           <label class="fl">Nama Area / Wilayah *</label>
@@ -137,11 +137,11 @@
   </div>
 </div>
 
-<!-- Modal Edit Area -->
+<!-- Modal Ubah Area -->
 <div class="mo" id="editAreaModal">
   <div class="mb">
     <form id="editAreaForm" method="POST">
-      <div class="mh"><span class="mt"><i class="bi bi-pencil-square"></i> Edit Data Area</span><button type="button" class="mc" onclick="closeModal('editAreaModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><i class="bi bi-pencil-square"></i> Ubah Data Area</span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('editAreaModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg">
           <label class="fl">Nama Area / Wilayah *</label>

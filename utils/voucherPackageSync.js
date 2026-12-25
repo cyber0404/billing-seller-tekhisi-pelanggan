@@ -143,4 +143,104 @@ function syncVoucherPackagesFromProfiles(db, routerId, profiles) {
   return result;
 }
 
-module.exports = { syncVoucherPackagesFromProfiles };
+/**
+ * Status konfigurasi paket voucher publik untuk SATU router+profile
+ * (audit19). Baris voucher_packages yang ada adalah keputusan
+ * admin: is_active=0 berarti paket itu TIDAK dijual publik untuk
+ * router tersebut — harga batch/MikroTik tidak boleh menghidupkan
+ * lagi penjualan yang sudah dimatikan. Fallback harga batch hanya
+ * sah bila profile itu belum pernah dikonfigurasi sama sekali
+ * (tidak ada barisnya) untuk router tersebut.
+ * Error DB dilempar ke pemanggil (gagal tertutup), bukan dianggap
+ * belum dikonfigurasi.
+ */
+function publicVoucherPackageState(db, routerId, profileName) {
+  const name = String(profileName || '').trim();
+  const rid = (routerId === undefined || routerId === '') ? null : routerId;
+  if (!name) return { configured: false, active: false, inactive: false, row: null };
+  const row = db.prepare(
+    'SELECT * FROM voucher_packages WHERE router_id IS ? AND profile_name = ? LIMIT 1'
+  ).get(rid, name) || null;
+  if (!row) return { configured: false, active: false, inactive: false, row: null };
+  const active = row.is_active === 1 || row.is_active === '1' || row.is_active === true;
+  return { configured: true, active, inactive: !active, row };
+}
+
+/**
+ * Guard bersama paket voucher Nonaktif (audit putaran 30): SATU
+ * pintu untuk semua saluran buat voucher admin — Cindy
+ * (adminAiTools), Telegram (telegramBot), WA admin
+ * (whatsappBot) — menyamai web/API/seller/portal publik yang
+ * sudah menolak. Baris voucher_packages router+profile yang
+ * is_active != 1 adalah keputusan admin mematikan paket itu
+ * (mis. 30-Hari): voucher TIDAK dibuat di saluran mana pun.
+ * Profile yang belum terdaftar di Paket Voucher (Mikhmon saja)
+ * tetap boleh, sama seperti batch web/API. Status yang tidak
+ * terbaca (error DB) gagal tertutup: tidak dibuat, bukan
+ * dianggap aktif.
+ */
+function voucherPackageInactiveError(profileName) {
+  const e = new Error(
+    `Paket voucher "${String(profileName || '').trim()}" nonaktif dan tidak bisa dibuat/dijual. `
+    + 'Aktifkan paket dulu di Paket Voucher bila memang akan dijual.');
+  e.code = 'VOUCHER_PACKAGE_INACTIVE';
+  e.statusCode = 400;
+  return e;
+}
+
+function assertVoucherPackageSellable(db, routerId, profileName) {
+  const name = String(profileName || '').trim();
+  let state;
+  try {
+    state = publicVoucherPackageState(db, routerId, name);
+  } catch (_) {
+    const e = new Error(
+      `Status paket voucher "${name}" belum dapat diverifikasi; voucher tidak dibuat. Coba lagi sebentar.`);
+    e.code = 'VOUCHER_PACKAGE_UNVERIFIED';
+    e.statusCode = 503;
+    throw e;
+  }
+  if (state.inactive) throw voucherPackageInactiveError(name);
+  return state;
+}
+
+/** Label status jujur untuk ringkasan Cindy: tidak mengklaim
+ * aktif untuk profile yang belum terdaftar di Paket Voucher. */
+function voucherPackageStatusLabel(state) {
+  if (!state || !state.configured) return 'belum terdaftar di Paket Voucher';
+  return state.active ? 'aktif' : 'nonaktif';
+}
+
+/**
+ * Saring daftar profile MikroTik untuk menu pilihan (Telegram):
+ * profile yang paketnya Nonaktif di router itu tidak ditawarkan
+ * sebagai tombol buat voucher. Error DB dilempar (gagal
+ * tertutup) agar menu tidak menawarkan paket yang belum
+ * terverifikasi statusnya.
+ */
+function filterSellableVoucherProfiles(db, routerId, profiles) {
+  return (Array.isArray(profiles) ? profiles : []).filter((p) => {
+    const name = String((p && p.name) || '').trim();
+    if (!name) return false;
+    let state;
+    try {
+      state = publicVoucherPackageState(db, routerId, name);
+    } catch (_) {
+      const e = new Error(
+        `Status paket voucher "${name}" belum dapat diverifikasi; daftar paket tidak ditampilkan. Coba lagi sebentar.`);
+      e.code = 'VOUCHER_PACKAGE_UNVERIFIED';
+      e.statusCode = 503;
+      throw e;
+    }
+    return !state.inactive;
+  });
+}
+
+module.exports = {
+  syncVoucherPackagesFromProfiles,
+  publicVoucherPackageState,
+  voucherPackageInactiveError,
+  assertVoucherPackageSellable,
+  voucherPackageStatusLabel,
+  filterSellableVoucherProfiles
+};

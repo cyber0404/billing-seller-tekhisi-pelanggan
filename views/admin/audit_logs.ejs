@@ -14,20 +14,20 @@
   <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
   <style>
     .badge-action { padding: 3px 8px; border-radius: 4px; font-weight: 600; font-size: 10px; }
-    .badge-CREATE { background: var(--sdim); color: var(--success); }
-    .badge-UPDATE { background: var(--wdim); color: var(--warning); }
-    .badge-DELETE { background: var(--ddim); color: var(--danger); }
-    .badge-LOGIN { background: var(--pdim); color: var(--primary); }
-    .badge-LOGIN_FAILED { background: var(--ddim); color: var(--danger); }
-    .badge-BRUTE_FORCE_BLOCKED { background: var(--ddim); color: var(--danger); }
+    .badge-CREATE { background: var(--sdim); color: var(--success-text); }
+    .badge-UPDATE { background: var(--wdim); color: var(--warning-text); }
+    .badge-DELETE { background: var(--ddim); color: var(--danger-text); }
+    .badge-LOGIN { background: color-mix(in srgb, var(--gobes-accent) 18%, var(--bg2)); color: var(--accent-text); }
+    .badge-LOGIN_FAILED { background: var(--ddim); color: var(--danger-text); }
+    .badge-BRUTE_FORCE_BLOCKED { background: var(--ddim); color: var(--danger-text); }
     .badge-LOGOUT { background: var(--bg3); color: var(--muted); }
-    .badge-MASS_OUTAGE_DETECTED,.badge-MASS_OUTAGE_WORSENED,.badge-HOTSPOT_BRUTE_FORCE_BLOCKED,.badge-ROUTER_BRUTE_FORCE_BLOCKED { background: var(--ddim); color: var(--danger); }
-    .badge-HOTSPOT_BRUTE_FORCE_DETECTED,.badge-ROUTER_BRUTE_FORCE_DETECTED,.badge-REVEAL_SELLER_PASSWORD_FAILED { background: var(--wdim); color: var(--warning); }
-    .badge-MASS_OUTAGE_RECOVERED,.badge-SECURITY_TARGET_UNBLOCKED { background: var(--sdim); color: var(--success); }
-    .badge-MARK_INVOICE_PAID,.badge-UPDATE_SSID,.badge-UPDATE_PASSWORD,.badge-REFRESH_DEVICE,.badge-REBOOT_DEVICE,.badge-REVEAL_SELLER_PASSWORD,.badge-DELETE_INVOICE { background: var(--pdim); color: var(--primary); }
+    .badge-MASS_OUTAGE_DETECTED,.badge-MASS_OUTAGE_WORSENED,.badge-HOTSPOT_BRUTE_FORCE_BLOCKED,.badge-ROUTER_BRUTE_FORCE_BLOCKED { background: var(--ddim); color: var(--danger-text); }
+    .badge-HOTSPOT_BRUTE_FORCE_DETECTED,.badge-ROUTER_BRUTE_FORCE_DETECTED,.badge-REVEAL_SELLER_PASSWORD_FAILED { background: var(--wdim); color: var(--warning-text); }
+    .badge-MASS_OUTAGE_RECOVERED,.badge-SECURITY_TARGET_UNBLOCKED { background: var(--sdim); color: var(--success-text); }
+    .badge-MARK_INVOICE_PAID,.badge-UPDATE_SSID,.badge-UPDATE_PASSWORD,.badge-REFRESH_DEVICE,.badge-REBOOT_DEVICE,.badge-REVEAL_SELLER_PASSWORD,.badge-DELETE_INVOICE { background: color-mix(in srgb, var(--gobes-accent) 18%, var(--bg2)); color: var(--accent-text); }
     .audit-retention{padding:10px 14px 0;font-size:12px;color:var(--muted)}
     .audit-ua{margin-top:2px;overflow-wrap:anywhere}
-    .stat-grid-4 { grid-template-columns: repeat(4, 1fr); }
+    .stat-grid-4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
     .audit-filters{flex-wrap:wrap}.audit-filters .fs{flex:1 1 170px;min-width:0}
     .audit-tbl{min-width:1040px}.audit-tbl th,.audit-tbl td{padding:9px 10px;vertical-align:top}
     .audit-tbl .badge,.audit-tbl .badge-action{white-space:nowrap}
@@ -40,12 +40,12 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-shield-lock"></i>
       <span><%= title %></span>
     </div>
     <div class="tb-right">
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -73,7 +73,7 @@
     <div class="stat-grid stat-grid-4">
       <div class="sc p"><div class="sc-label">Total Log</div><div class="sc-val"><%= Number(stats.total||0).toLocaleString('id-ID') %></div></div>
       <div class="sc s"><div class="sc-label">Aktivitas 24 Jam</div><div class="sc-val"><%= Number(stats.recent_24h||0).toLocaleString('id-ID') %></div></div>
-      <div class="sc w"><div class="sc-label">Update Data</div><div class="sc-val"><%= stats.by_action.filter(a => /UPDATE/.test(a.action)).reduce((n,a)=>n+Number(a.count||0),0).toLocaleString('id-ID') %></div></div>
+      <div class="sc w"><div class="sc-label">Perbarui Data</div><div class="sc-val"><%= stats.by_action.filter(a => /UPDATE/.test(a.action)).reduce((n,a)=>n+Number(a.count||0),0).toLocaleString('id-ID') %></div></div>
       <div class="sc d"><div class="sc-label">Penghapusan</div><div class="sc-val"><%= stats.by_action.filter(a => /DELETE/.test(a.action)).reduce((n,a)=>n+Number(a.count||0),0).toLocaleString('id-ID') %></div></div>
     </div>
     <div class="card">

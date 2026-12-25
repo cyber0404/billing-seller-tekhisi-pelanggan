@@ -21,10 +21,19 @@
       text-transform: uppercase;
       letter-spacing: 0.5px;
     }
-    .type-technician { background: rgba(59, 130, 246, 0.15); color: #3b82f6; }
-    .type-admin { background: rgba(168, 85, 247, 0.15); color: #a855f7; }
-    .type-cashier { background: rgba(34, 197, 94, 0.15); color: #22c55e; }
-    .type-collector { background: rgba(249, 115, 22, 0.15); color: #f97316; }
+    .type-technician { background: rgba(59, 130, 246, 0.15); color: var(--accent-text); }
+    .type-admin { background: rgba(168, 85, 247, 0.15); color: var(--violet-text); }
+    .type-cashier { background: rgba(34, 197, 94, 0.15); color: var(--success-text); }
+    .type-collector { background: rgba(249, 115, 22, 0.15); color: var(--warning-text); }
+    /* Tema terang: warna badge/kartu status digelapkan agar
+       terbaca di panel terang. */
+    html[data-theme="light"] .type-technician { color: #1d4ed8; }
+    html[data-theme="light"] .type-admin { color: #7e22ce; }
+    html[data-theme="light"] .type-cashier { color: #15803d; }
+    html[data-theme="light"] .type-collector { color: #c2410c; }
+    html[data-theme="light"] .late-badge { color: #b91c1c; }
+    html[data-theme="light"] .sc-sub [style*="color:var(--success-text)"] { color: #15803d !important; }
+    html[data-theme="light"] .sc-sub [style*="color:var(--accent-text)"] { color: #1d4ed8 !important; }
     
     .time-info {
       font-size: 12px;
@@ -44,7 +53,7 @@
     }
     .late-badge {
       background: rgba(239, 68, 68, 0.15);
-      color: #ef4444;
+      color: var(--danger-text);
       padding: 2px 8px;
       border-radius: 10px;
       font-size: 11px;
@@ -93,7 +102,7 @@
   <!-- TOPBAR -->
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-calendar-check"></i> <%= title %>
     </div>
     <div class="tb-right">
@@ -101,7 +110,7 @@
         <i class="bi bi-person-fill"></i> 
         <%= (typeof session !== 'undefined' && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %>
       </span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -119,7 +128,7 @@
         <i class="bi bi-funnel"></i> Filter
       </button>
       <button class="btn btn-s btn-sm" onclick="exportData()">
-        <i class="bi bi-file-earmark-excel"></i> Export Excel
+        <i class="bi bi-file-earmark-excel"></i> Ekspor Excel
       </button>
     </div>
 
@@ -136,7 +145,7 @@
       const typeLabel = { technician: 'Teknisi', admin: 'Admin', cashier: 'Kasir', collector: 'Kolektor' };
     %>
 
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
+    <div class="stat-grid">
       <div class="sc p">
         <i class="bi bi-people sc-icon"></i>
         <div class="sc-label">Total Absensi</div>
@@ -147,13 +156,13 @@
         <i class="bi bi-check-circle sc-icon"></i>
         <div class="sc-label">Sedang Bekerja</div>
         <div class="sc-val"><%= checkedInAll %></div>
-        <div class="sc-sub">Check-in</div>
+        <div class="sc-sub">Masuk</div>
       </div>
       <div class="sc p">
         <i class="bi bi-door-open sc-icon"></i>
         <div class="sc-label">Sudah Pulang</div>
         <div class="sc-val"><%= checkedOutAll %></div>
-        <div class="sc-sub">Check-out</div>
+        <div class="sc-sub">Pulang</div>
       </div>
       <div class="sc d">
         <i class="bi bi-clock-history sc-icon"></i>
@@ -164,37 +173,37 @@
     </div>
 
     <!-- Breakdown by Type -->
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr);margin-top:16px">
+    <div class="stat-grid" style="margin-top:16px">
       <div class="sc" style="border-left:3px solid #3b82f6">
         <div class="sc-label">👷 Teknisi</div>
         <div class="sc-val"><%= techStats.total || 0 %></div>
         <div class="sc-sub">
-          <span style="color:#22c55e"><%= techStats.checked_in || 0 %> aktif</span> • 
-          <span style="color:#3b82f6"><%= techStats.checked_out || 0 %> selesai</span>
+          <span style="color:var(--success-text)"><%= techStats.checked_in || 0 %> aktif</span> • 
+          <span style="color:var(--accent-text)"><%= techStats.checked_out || 0 %> selesai</span>
         </div>
       </div>
       <div class="sc" style="border-left:3px solid #a855f7">
         <div class="sc-label">👨‍💼 Admin</div>
         <div class="sc-val"><%= adminStats.total || 0 %></div>
         <div class="sc-sub">
-          <span style="color:#22c55e"><%= adminStats.checked_in || 0 %> aktif</span> • 
-          <span style="color:#3b82f6"><%= adminStats.checked_out || 0 %> selesai</span>
+          <span style="color:var(--success-text)"><%= adminStats.checked_in || 0 %> aktif</span> • 
+          <span style="color:var(--accent-text)"><%= adminStats.checked_out || 0 %> selesai</span>
         </div>
       </div>
       <div class="sc" style="border-left:3px solid #22c55e">
         <div class="sc-label">💰 Kasir</div>
         <div class="sc-val"><%= cashierStats.total || 0 %></div>
         <div class="sc-sub">
-          <span style="color:#22c55e"><%= cashierStats.checked_in || 0 %> aktif</span> • 
-          <span style="color:#3b82f6"><%= cashierStats.checked_out || 0 %> selesai</span>
+          <span style="color:var(--success-text)"><%= cashierStats.checked_in || 0 %> aktif</span> • 
+          <span style="color:var(--accent-text)"><%= cashierStats.checked_out || 0 %> selesai</span>
         </div>
       </div>
       <div class="sc" style="border-left:3px solid #f97316">
         <div class="sc-label">🚶 Kolektor</div>
         <div class="sc-val"><%= collectorStats.total || 0 %></div>
         <div class="sc-sub">
-          <span style="color:#22c55e"><%= collectorStats.checked_in || 0 %> aktif</span> • 
-          <span style="color:#3b82f6"><%= collectorStats.checked_out || 0 %> selesai</span>
+          <span style="color:var(--success-text)"><%= collectorStats.checked_in || 0 %> aktif</span> • 
+          <span style="color:var(--accent-text)"><%= collectorStats.checked_out || 0 %> selesai</span>
         </div>
       </div>
     </div>
@@ -203,7 +212,7 @@
     <% if (lateCheckIns.length > 0) { %>
     <div class="card" style="margin-top:20px;border-left:3px solid #ef4444">
       <div class="card-hd">
-        <h6><i class="bi bi-exclamation-triangle"></i> Terlambat Check-in (<%= lateCheckIns.length %>)</h6>
+        <h6><i class="bi bi-exclamation-triangle"></i> Terlambat Masuk (<%= lateCheckIns.length %>)</h6>
       </div>
       <div class="tbl-wrap">
         <table class="dtbl">
@@ -211,7 +220,7 @@
             <tr>
               <th>Nama</th>
               <th>Tipe</th>
-              <th>Waktu Check-in</th>
+              <th>Waktu Masuk</th>
               <th>Terlambat</th>
             </tr>
           </thead>
@@ -224,7 +233,7 @@
             %>
             <tr>
               <td class="fw6"><%= att.employee_name || '-' %></td>
-              <td><span class="type-badge type-<%= att.employee_type %>"><%= typeLabel[att.employee_type] || att.employee_type || '-' %></span></td>
+              <td><span class="type-badge type-<%= typeLabel[att.employee_type] ? att.employee_type : 'unknown' %>"><%= typeLabel[att.employee_type] || 'Jabatan belum terbaca' %></span></td>
               <td><%= formatTimeLocal(att.check_in_time) %></td>
               <td><span class="late-badge"><%= lateMinutes %> menit</span></td>
             </tr>
@@ -239,7 +248,7 @@
     <% if (notCheckedOut.length > 0) { %>
     <div class="card" style="margin-top:20px;border-left:3px solid #f59e0b">
       <div class="card-hd">
-        <h6><i class="bi bi-bell"></i> Belum Check-out (<%= notCheckedOut.length %>)</h6>
+        <h6><i class="bi bi-bell"></i> Belum Pulang (<%= notCheckedOut.length %>)</h6>
       </div>
       <div class="tbl-wrap">
         <table class="dtbl">
@@ -247,7 +256,7 @@
             <tr>
               <th>Nama</th>
               <th>Tipe</th>
-              <th>Check-in</th>
+              <th>Masuk</th>
               <th>Durasi</th>
             </tr>
           </thead>
@@ -262,7 +271,7 @@
             %>
             <tr>
               <td class="fw6"><%= att.employee_name || '-' %></td>
-              <td><span class="type-badge type-<%= att.employee_type %>"><%= typeLabel[att.employee_type] || att.employee_type || '-' %></span></td>
+              <td><span class="type-badge type-<%= typeLabel[att.employee_type] ? att.employee_type : 'unknown' %>"><%= typeLabel[att.employee_type] || 'Jabatan belum terbaca' %></span></td>
               <td><%= formatTimeLocal(att.check_in_time) %></td>
               <td><%= isToday ? (hours + ' jam ' + minutes + ' menit') : 'Belum check-out' %></td>
             </tr>
@@ -286,8 +295,8 @@
             <tr>
               <th>Nama</th>
               <th>Tipe</th>
-              <th>Check-in</th>
-              <th>Check-out</th>
+              <th>Masuk</th>
+              <th>Pulang</th>
               <th>Durasi</th>
               <th>Status</th>
               <th>Lokasi</th>
@@ -299,7 +308,7 @@
             <% attendances.forEach(att => { %>
             <tr>
               <td class="fw6"><%= att.employee_name || '-' %></td>
-              <td><span class="type-badge type-<%= att.employee_type %>"><%= typeLabel[att.employee_type] || att.employee_type || '-' %></span></td>
+              <td><span class="type-badge type-<%= typeLabel[att.employee_type] ? att.employee_type : 'unknown' %>"><%= typeLabel[att.employee_type] || 'Jabatan belum terbaca' %></span></td>
               <td>
                 <%= formatTimeLocal(att.check_in_time) %>
                 <% if (att.check_in_note) { %>
@@ -329,14 +338,14 @@
                 <% } else if (att.status === 'checked_out') { %>
                   <span class="badge badge-p">Selesai</span>
                 <% } else { %>
-                  <span class="badge"><%= att.status || 'Tidak diketahui' %></span>
+                  <span class="badge"><%= ({present:'Hadir',absent:'Tidak Hadir',late:'Terlambat',leave:'Izin',sick:'Sakit',checked_in:'Aktif',checked_out:'Selesai'})[String(att.status || '').trim().toLowerCase()] || 'Status belum terbaca' %></span>
                 <% } %>
               </td>
               <td>
                 <% if (att.check_in_lat && att.check_in_lng) { %>
                   <a href="https://www.google.com/maps?q=<%= att.check_in_lat %>,<%= att.check_in_lng %>" 
                      target="_blank" class="location-link">
-                    <i class="bi bi-geo-alt-fill"></i> Lihat Map
+                    <i class="bi bi-geo-alt-fill"></i> Lihat Peta
                   </a>
                 <% } else { %>
                   <span class="text-muted">-</span>
@@ -351,7 +360,7 @@
                         <span class="photo-item text-muted">Foto tidak tersedia</span>
                       <% } else { %>
                       <a href="<%= att.check_in_photo %>" target="_blank" class="photo-item">
-                        <img src="<%= att.check_in_photo %>" alt="Foto check-in" class="photo-thumb" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'">
+                        <img alt="Foto masuk" src="<%= att.check_in_photo %>" class="photo-thumb" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'">
                         In
                       </a>
                       <% } %>
@@ -361,7 +370,7 @@
                         <span class="photo-item text-muted">Foto tidak tersedia</span>
                       <% } else { %>
                       <a href="<%= att.check_out_photo %>" target="_blank" class="photo-item">
-                        <img src="<%= att.check_out_photo %>" alt="Foto check-out" class="photo-thumb" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'">
+                        <img alt="Foto pulang" src="<%= att.check_out_photo %>" class="photo-thumb" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'">
                         Out
                       </a>
                       <% } %>
@@ -373,12 +382,12 @@
               </td>
               <td>
                 <div style="display:flex;gap:6px">
-                  <button class="btn btn-g btn-icon btn-sm" title="Ubah absensi" onclick="openEditAttendance(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify({id:att.id,name:att.employee_name,check_in_time:att.check_in_time,check_out_time:att.check_out_time,check_in_note:att.check_in_note,check_out_note:att.check_out_note})) %>')))">
+                  <button aria-label="Ubah absensi" class="btn btn-g btn-icon btn-sm" title="Ubah absensi" onclick="openEditAttendance(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify({id:att.id,name:att.employee_name,check_in_time:att.check_in_time,check_out_time:att.check_out_time,check_in_note:att.check_in_note,check_out_note:att.check_out_note})).replace(/'/g, '%27') %>')))">
                     <i class="bi bi-pencil"></i>
                   </button>
                   <form method="POST" action="/admin/attendance/<%= att.id %>/delete" style="display:inline" 
-                        data-confirm-msg=<%- JSON.stringify("Hapus absensi "+(att.employee_name||"-")+" tanggal "+(att.date||att.attendance_date||"")+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                    <button type="submit" class="btn btn-d btn-sm">
+                        data-confirm-msg="<%- JSON.stringify("Hapus absensi "+(att.employee_name||"-")+" tanggal "+(att.date||att.attendance_date||"")+"?").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))">
+                    <button aria-label="Hapus absensi" type="submit" class="btn btn-d btn-sm">
                       <i class="bi bi-trash"></i>
                     </button>
                   </form>
@@ -404,14 +413,14 @@
 <!-- Modal Ubah Absensi: form terisi data lama, jam pulang/catatan tidak hilang -->
 <div class="mo" id="editAttendanceModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Absensi</span><button type="button" class="mc" onclick="closeAttendanceModal()">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Absensi</span><button aria-label="Tutup" type="button" class="mc" onclick="closeAttendanceModal()">&times;</button></div>
     <form id="editAttendanceForm">
       <div class="mbody">
         <div class="fg"><label class="fl">Nama</label><input class="fc" id="ea-name" readonly></div>
         <div class="form-row">
-          <div class="fg"><label class="fl">Waktu Masuk (Check-in) <span class="text-danger">*</span></label>
+          <div class="fg"><label class="fl">Waktu Masuk <span class="text-danger">*</span></label>
             <input type="datetime-local" class="fc" id="ea-check-in" required></div>
-          <div class="fg"><label class="fl">Waktu Pulang (Check-out)</label>
+          <div class="fg"><label class="fl">Waktu Pulang</label>
             <input type="datetime-local" class="fc" id="ea-check-out">
             <div class="hint" style="font-size:12px;color:var(--muted);margin-top:4px">Kosongkan hanya bila memang belum pulang.</div></div>
         </div>
@@ -484,12 +493,15 @@
         check_out_note: document.getElementById('ea-check-out-note').value
       })
     })
-    .then(res => res.json())
+    .then(async res => { const _d = await res.json().catch(() => ({})); if (_d && typeof _d === 'object') { _d.ok = res.ok; if (!res.ok) _d.success = false; } return _d; })
     .then(data => {
-      if (data.success) { closeAttendanceModal(); window.location.reload(); }
-      else alert('Gagal: ' + data.message);
+      // Audit36 #1: res hanya ada di .then sebelumnya; dulu
+      // res.ok di sini ReferenceError = koreksi selalu "gagal"
+      // walau server sudah menyimpan.
+      if (data && data.ok && data.success === true) { closeAttendanceModal(); window.location.reload(); }
+      else alert('Gagal: ' + gobesErrorText(data && (data.message || data.error), 'Gagal memperbarui absensi.'));
     })
-    .catch(err => alert('Gagal update: ' + err.message));
+    .catch(err => alert('Gagal update: ' + gobesErrorText(err)));
   });
 
   // Muat ulang otomatis 5 menit HANYA bila tidak ada form/dialog

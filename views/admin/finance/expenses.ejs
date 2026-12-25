@@ -3,7 +3,9 @@
 <head>
   <meta name="color-scheme" content="dark light">
   <style id="gobes-critical-bg">html{background:#1c2739;color-scheme:dark}html[data-theme="dark"]{background:#0b1220}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
-  <script>/* Tema sebelum CSS eksternal: refresh langsung gelap, tanpa blank putih */(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0)t='dim';var d=document.documentElement;if(!d)return;d.setAttribute('data-theme',t);d.setAttribute('data-palette',localStorage.getItem('gobes-palette')||'gobes');d.classList.toggle('light-theme',t==='light');d.classList.toggle('gobes-dock',localStorage.getItem('gobes-dock-v2')==='1');}catch(e){try{document.documentElement.setAttribute('data-theme','dim');}catch(_){}}})();</script>
+  
+
+<script>/* Tema sebelum CSS eksternal: refresh langsung gelap, tanpa blank putih */(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0)t='dim';var d=document.documentElement;if(!d)return;d.setAttribute('data-theme',t);d.setAttribute('data-palette',localStorage.getItem('gobes-palette')||'gobes');d.classList.toggle('light-theme',t==='light');d.classList.toggle('gobes-dock',localStorage.getItem('gobes-dock-v2')==='1');}catch(e){try{document.documentElement.setAttribute('data-theme','dim');}catch(_){}}})();</script>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
@@ -24,16 +26,16 @@
 <%- include('../partials/sidebar', { activePage: 'expenses', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-wallet2"></i> Pengeluaran</div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-wallet2"></i> Pengeluaran</div>
     <div class="tb-right">
-      <span class="adm-badge" style="font-size:12px;opacity:0.7;"><%= company %></span>
+      <span class="adm-badge" style="font-size:12px;"><%= company %></span>
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? 'Kasir' : 'Admin' %></span>
       <button class="btn btn-p btn-sm" onclick="openModal('addModal')"><i class="bi bi-plus-lg"></i> Catat Pengeluaran</button>
     </div>
   </div>
   <div class="page">
     <% if (msg) { %>
-    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>">
+    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>" data-flash="1" role="alert">
       <i class="bi bi-<%= msg.type==='success'?'check-circle':'exclamation-circle' %>"></i> <%= msg.text %>
     </div>
     <% } %>
@@ -51,9 +53,9 @@
     <% if (typeof suspectCount !== 'undefined' && Number(suspectCount) > 0) { %>
     <div class="alert alert-w"><i class="bi bi-exclamation-triangle-fill"></i> Ada <strong><%= Number(suspectCount) %> pengeluaran mencurigakan</strong> (nominal di bawah Rp1.000 atau deskripsi kosong) — periksa baris berlabel <span class="badge bw">periksa</span> di bawah. Data lama tidak diubah otomatis.</div>
     <% } %>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px,1fr));gap:16px;margin-bottom:20px">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(min(100%,280px),1fr));gap:16px;margin-bottom:20px">
       <div class="val-box">
-        <div class="val-icon" style="background:rgba(239, 68, 68, 0.1);color:#ef4444"><i class="bi bi-graph-down-arrow"></i></div>
+        <div class="val-icon" style="background:rgba(239, 68, 68, 0.1);color:var(--danger-text)"><i class="bi bi-graph-down-arrow"></i></div>
         <div>
           <div class="val-text">Pengeluaran Bulan Ini</div>
           <div class="val-num" style="overflow-wrap:anywhere">Rp <%= _totalThisMonth.toLocaleString('id-ID') %></div>
@@ -106,13 +108,11 @@
               <td>
                 <span class="badge bm"><%= _metode(item.payment_method) %></span>
               </td>
-              <td class="num fw6" style="color:#ef4444">- Rp <%= Number(item.amount||0).toLocaleString('id-ID') %><% if (Number(item.amount||0) < 1000 || !String(item.description||'').trim()) { %> <span class="badge bw" title="Nominal sangat kecil atau deskripsi kosong">periksa</span><% } %></td>
+              <td class="num fw6" style="color:var(--danger-text)">- Rp <%= Number(item.amount||0).toLocaleString('id-ID') %><% if (Number(item.amount||0) < 1000 || !String(item.description||'').trim()) { %> <span class="badge bw" title="Nominal sangat kecil atau deskripsi kosong">periksa</span><% } %></td>
               <td style="font-size:12px"><%= item.recorded_by_name || 'Admin' %></td>
               <td style="white-space:nowrap">
-                <button type="button" class="btn btn-g btn-icon btn-sm" title="Ubah" onclick="openEditModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(item)) %>')))"><i class="bi bi-pencil"></i></button>
-                <% if (_isAdmin) { %><form method="POST" action="/admin/finance/expenses/<%= item.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus pengeluaran \u201c"+(item.description||item.category||"")+"\u201d Rp"+Number(item.amount||0).toLocaleString("id-ID")+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                  <button class="btn btn-d btn-icon btn-sm" title="Hapus"><i class="bi bi-trash"></i></button>
-                </form><% } %>
+                <button aria-label="Ubah" type="button" class="btn btn-g btn-icon btn-sm" title="Ubah" onclick="openEditModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(item)).replace(/'/g, '%27') %>')))"><i class="bi bi-pencil"></i></button>
+                <% if (_isAdmin) { %><button aria-label="Hapus" type="button" class="btn btn-d btn-icon btn-sm" title="Hapus" data-delete-action="/admin/finance/expenses/<%= item.id %>/delete" data-delete-version="<%= Number(item.row_version || 1) %>" data-delete-label="<%- JSON.stringify("Hapus pengeluaran \u201c"+(item.description||item.category||"")+"\u201d Rp"+Number(item.amount||0).toLocaleString("id-ID")+"?").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onclick="openDeleteModal(this.dataset.deleteAction, this.dataset.deleteLabel, this.dataset.deleteVersion)"><i class="bi bi-trash"></i></button><% } %>
               </td>
             </tr>
           <% }) %>
@@ -126,8 +126,9 @@
 <!-- Modal Add -->
 <div class="mo" id="addModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-plus-circle"></i> Catat Pengeluaran Baru</span><button type="button" class="mc" onclick="closeModal('addModal')">&times;</button></div>
-    <form method="POST" action="/admin/finance/expenses">
+    <div class="mh"><span class="mt"><i class="bi bi-plus-circle"></i> Catat Pengeluaran Baru</span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('addModal')">&times;</button></div>
+    <form method="POST" action="/admin/finance/expenses" id="addForm">
+      <input type="hidden" name="idempotency_key" id="addIdempotencyKey" value="">
       <div class="mbody">
         <div class="form-row">
           <div class="fg">
@@ -189,8 +190,9 @@
 <!-- Modal Ubah: form terisi data lama -->
 <div class="mo" id="editModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Pengeluaran</span><button type="button" class="mc" onclick="closeModal('editModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Pengeluaran</span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('editModal')">&times;</button></div>
     <form method="POST" id="editForm">
+      <input type="hidden" name="row_version" id="ed-row-version" value="">
       <div class="mbody">
         <div class="form-row">
           <div class="fg"><label class="fl">Tanggal Pengeluaran <span class="text-danger">*</span></label>
@@ -219,21 +221,68 @@
             <option value="ewallet">E-Wallet (OVO/Dana/Gopay)</option><option value="credit">Kredit / Paylater</option>
           </select></div>
       </div>
-      <div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('editModal')">Batal</button>
+              <div class="fg"><label class="fl">Alasan Perubahan</label>
+          <input type="text" class="fc" name="reason" id="ed-reason" maxlength="500" placeholder="Wajib bila nominal/tanggal/kategori diubah atau periode lama">
+          <div style="font-size:12px;color:var(--muted);margin-top:4px">Tercatat di Log Aktivitas bersama data lama.</div></div>
+<div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('editModal')">Batal</button>
         <button type="submit" class="btn btn-p"><i class="bi bi-save"></i> Simpan Perubahan</button></div>
     </form>
   </div>
 </div>
 
+<!-- Modal Hapus: alasan wajib tercatat -->
+<div class="mo" id="deleteModal">
+  <div class="mb">
+    <div class="mh"><span class="mt"><i class="bi bi-trash"></i> Hapus Pengeluaran</span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('deleteModal')">&times;</button></div>
+    <form method="POST" id="deleteForm">
+      <input type="hidden" name="row_version" id="deleteRowVersion" value="">
+      <div class="mbody">
+        <p id="deleteLabel" style="font-size:13px;margin-bottom:12px"></p>
+        <div class="fg"><label class="fl">Alasan Hapus <span class="text-danger">*</span></label>
+          <input type="text" class="fc" name="reason" id="deleteReason" required minlength="3" maxlength="500" placeholder="Contoh: salah input, data dobel">
+          <div style="font-size:12px;color:var(--muted);margin-top:4px">Alasan dan data lama tercatat di Log Aktivitas.</div></div>
+      </div>
+      <div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('deleteModal')">Batal</button>
+        <button type="submit" class="btn btn-d"><i class="bi bi-trash"></i> Hapus</button></div>
+    </form>
+  </div>
+</div>
+
 <script>
-function openModal(id){document.getElementById(id).classList.add('show')}
+function openModal(id){
+  // Kunci idempotency stabil per dialog: dibuat sekali saat
+  // dialog tambah dibuka, submit ulang memakai kunci yang sama.
+  if(id==='addModal'){
+    var k=document.getElementById('addIdempotencyKey');
+    if(k && !k.value) k.value='web-finance-'+(window.crypto&&crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''));
+  }
+  document.getElementById(id).classList.add('show');
+}
+// Dialog terkunci saat mengirim: isian+tombol nonaktif, klik
+// dobel/submit ulang tidak bisa jalan (server juga idempotency).
+document.getElementById('addForm').addEventListener('submit',function(){
+  var form=this;
+  // Kunci sesudah data form terkirim agar isian tetap ikut POST.
+  setTimeout(function(){form.querySelectorAll('input,select,textarea,button').forEach(function(el){el.disabled=true;});},0);
+});
 function closeModal(id){document.getElementById(id).classList.remove('show')}
 document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('show')}));
-setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);
+setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.style.display='none'),5000); /* Audit33: error tidak hilang sendiri */
 
 // Format Rupiah Input
+
+function openDeleteModal(action, label, rowVersion){
+  document.getElementById('deleteForm').action = action;
+  document.getElementById('deleteRowVersion').value = rowVersion || '';
+  document.getElementById('deleteLabel').textContent = label;
+  document.getElementById('deleteReason').value = '';
+  openModal('deleteModal');
+  document.getElementById('deleteReason').focus();
+}
 function openEditModal(item){
+  document.getElementById('ed-reason').value = '';
   document.getElementById('editForm').action = '/admin/finance/expenses/' + item.id + '/edit';
+  document.getElementById('ed-row-version').value = item.row_version || '';
   document.getElementById('ed-date').value = String(item.date || '').slice(0,10);
   var cat = document.getElementById('ed-category');
   if (item.category && ![...cat.options].some(o => o.value === item.category)) {

@@ -13,13 +13,14 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
   <style>
-    .mtabs { display: flex; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .mtabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
     .mtab { padding: 8px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); transition: all 0.2s; font-weight: 700; text-decoration: none; }
     .mtab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .mtab.active { background: var(--primary); color: white; }
-    .tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
-    .tab { padding: 8px 16px; border-radius: 8px; cursor: pointer; color: var(--muted); transition: all 0.3s; font-weight: 500; }
-    .tab.active { background: var(--primary); color: white; }
+    .mtab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .tab { padding: 8px 16px; min-height:44px; min-width:0; overflow-wrap:anywhere; border:0; background:none; font:inherit; border-radius: 8px; cursor: pointer; color: var(--muted); transition: all 0.3s; font-weight: 500; }
+    .tab:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+    .tab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; }
     .tab-content { display: none; }
     .tab-content.active { display: block; }
     .status-badge { font-size: 10px; padding: 2px 6px; border-radius: 4px; }
@@ -37,10 +38,10 @@
 %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-router"></i> <%= t('admin.nav.mikrotik_monitoring', 'Monitoring MikroTik') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-router"></i> <%= t('admin.nav.mikrotik_monitoring', 'Monitoring MikroTik') %></div>
     <div class="tb-right" style="display:flex;align-items:center;gap:15px">
       <div class="router-selector" style="display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:10px;">
-        <i class="bi bi-hdd-network small" style="color:#60a5fa;"></i>
+        <i class="bi bi-hdd-network small" style="color:var(--accent-text);"></i>
         <span style="font-size:12px;font-weight:700;color:var(--muted)" title="Dropdown ini memilih router PPPoE. Hotspot/Voucher selalu dari <%= voucherSourceLabel %>.">Router PPPoE:</span>
         <select id="global-router-id" class="fs" style="padding:4px 8px;font-size:13px;border-radius:6px;cursor:pointer;" onchange="changeRouter()" aria-label="Router PPPoE">
           <% routers.forEach(r => { %>
@@ -48,14 +49,14 @@
           <% }) %>
         </select>
       </div>
-      <button id="auto-refresh-toggle" onclick="toggleAutoRefresh()" class="btn btn-sm" style="background:rgba(34,197,94,0.2);color:#22c55e;border:1px solid rgba(34,197,94,0.3)" title="Muat ulang otomatis aktif (10 detik)">
+      <button id="auto-refresh-toggle" onclick="toggleAutoRefresh()" class="btn btn-sm" style="background:rgba(34,197,94,0.2);color:var(--success-text);border:1px solid rgba(34,197,94,0.3)" title="Muat ulang otomatis aktif (10 detik)">
         <i class="bi bi-arrow-clockwise"></i>
         <span id="refresh-status">Auto</span>
       </button>
-      <a href="/noc" target="_blank" class="btn btn-sm" style="background:linear-gradient(135deg, #0284c7, #0369a1);color:#fff;border:none;box-shadow:0 0 10px rgba(2,132,199,0.35)" title="Buka Tampilan Khusus TV / Monitor NOC"><i class="bi bi-display"></i> NOC Display</a>
-      <a href="#" onclick="downloadBackup(event)" class="btn btn-p btn-sm"><i class="bi bi-download"></i> <%= t('admin.mikrotik.backup_rsc', 'Backup RSC') %></a>
+      <a href="/noc" target="_blank" class="btn btn-sm" style="background:linear-gradient(135deg, #0369a1, #075985);color:#fff;border:none;box-shadow:0 0 10px rgba(2,132,199,0.35)" title="Buka Tampilan Khusus TV / Monitor NOC"><i class="bi bi-display"></i> NOC Display</a>
+      <a href="#" onclick="downloadBackup(event)" class="btn btn-p btn-sm"><i class="bi bi-download"></i> <%= t('admin.mikrotik.backup_rsc', 'Cadangan RSC') %></a>
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
@@ -65,7 +66,7 @@
       <a href="/admin/mikrotik" class="mtab <%= mTab==='monitoring' ? 'active' : '' %>"><i class="bi bi-router"></i> Monitoring</a>
       <a href="/admin/vouchers" class="mtab <%= mTab==='vouchers' ? 'active' : '' %>"><i class="bi bi-ticket-perforated"></i> Voucher Hotspot</a>
       <a href="/admin/routers" class="mtab <%= mTab==='routers' ? 'active' : '' %>"><i class="bi bi-hdd-network"></i> Router</a>
-      <a href="/noc" target="_blank" class="mtab" style="margin-left:auto;background:linear-gradient(135deg, rgba(59,130,246,0.15), rgba(0,242,254,0.15));border:1px solid rgba(0,242,254,0.35);color:#38bdf8" title="Buka Halaman Display NOC (Cocok untuk TV Kantor NOC)"><i class="bi bi-display"></i> NOC Live Wallboard <i class="bi bi-box-arrow-up-right small"></i></a>
+      <a href="/noc" target="_blank" class="mtab" style="margin-left:auto;background:linear-gradient(135deg, rgba(59,130,246,0.15), rgba(0,242,254,0.15));border:1px solid rgba(0,242,254,0.35);color:var(--accent-text)" title="Buka Halaman Display NOC (Cocok untuk TV Kantor NOC)"><i class="bi bi-display"></i> Papan NOC Langsung <i class="bi bi-box-arrow-up-right small"></i></a>
     </div>
 
     <div style="display:flex;justify-content:flex-end;min-height:20px;margin-bottom:6px">
@@ -76,29 +77,29 @@
     </div>
 
     <!-- Summary Cards -->
-    <div class="stat-grid" style="grid-template-columns:repeat(5,1fr);margin-bottom:20px;position:relative">
-      <!-- 1. PPPoE Online -->
-      <div class="sc p" onclick="showOnlineUsersModal()" style="cursor:pointer" title="Klik untuk melihat detail pengguna online">
+    <div class="stat-grid stat-grid-5" style="margin-bottom:20px;position:relative">
+      <!-- 1. PPPoE Terhubung -->
+      <div class="sc p" onclick="showOnlineUsersModal()" style="cursor:pointer" title="Klik untuk melihat detail pengguna terhubung">
         <i class="bi bi-ethernet sc-icon"></i>
-        <div class="sc-label">PPPoE Online — <%= pppoeSourceLabel %></div>
-        <div class="sc-val" id="pppoe-online-count">0</div>
+        <div class="sc-label">PPPoE Terhubung — <%= pppoeSourceLabel %></div>
+        <div class="sc-val" id="pppoe-online-count" title="PPPoE belum terbaca">--</div>
       </div>
-      <!-- 2. PPPoE Offline -->
-      <div class="sc w" onclick="showOfflineUsersModal()" style="cursor:pointer" title="Klik untuk melihat detail pengguna offline">
+      <!-- 2. PPPoE Terputus -->
+      <div class="sc w" onclick="showOfflineUsersModal()" style="cursor:pointer" title="Klik untuk melihat detail pengguna terputus">
         <i class="bi bi-plug sc-icon"></i>
-        <div class="sc-label">PPPoE Offline — <%= pppoeSourceLabel %></div>
-        <div class="sc-val" id="pppoe-offline-count">0</div>
+        <div class="sc-label">PPPoE Terputus — <%= pppoeSourceLabel %></div>
+        <div class="sc-val" id="pppoe-offline-count" title="PPPoE belum terbaca">--</div>
       </div>
       <!-- 3. Total Secrets -->
       <div class="sc w" onclick="showAllSecretsModal()" style="cursor:pointer" title="Klik untuk melihat semua PPPoE secrets">
         <i class="bi bi-people sc-icon"></i>
         <div class="sc-label">Total Secrets — <%= pppoeSourceLabel %></div>
-        <div class="sc-val" id="total-secrets-count">0</div>
+        <div class="sc-val" id="total-secrets-count" title="PPPoE belum terbaca">--</div>
       </div>
-      <!-- 4. Hotspot Online -->
+      <!-- 4. Hotspot Terhubung -->
       <div class="sc s" onclick="showHotspotOnlineModal()" style="cursor:pointer" title="Klik untuk melihat detail hotspot online">
         <i class="bi bi-wifi sc-icon"></i>
-        <div class="sc-label">Hotspot Online — <%= voucherSourceLabel %></div>
+        <div class="sc-label">Hotspot Terhubung — <%= voucherSourceLabel %></div>
         <div class="sc-val" id="hotspot-online-count">--</div>
       </div>
       <!-- 5. Total Hotspot -->
@@ -115,15 +116,15 @@
       }
     </style>
 
-    <div class="tabs">
-      <div class="tab active" onclick="showTab(event, 'pppoe')"><%= t('admin.mikrotik.tabs.pppoe_secrets', 'PPPoE Secrets') %></div>
-      <div class="tab" onclick="showTab(event, 'hotspot')"><%= t('admin.mikrotik.tabs.hotspot_users', 'Hotspot Users') %></div>
-      <div class="tab" onclick="showTab(event, 'pppoe-profiles')"><%= t('admin.mikrotik.tabs.pppoe_profiles', 'PPPoE Profiles') %></div>
-      <div class="tab" onclick="showTab(event, 'hotspot-profiles-tab')"><%= t('admin.mikrotik.tabs.hotspot_profiles', 'Hotspot Profiles') %></div>
+    <div class="tabs" role="tablist" aria-label="Data MikroTik">
+      <button type="button" class="tab active" id="tab-pppoe" role="tab" aria-selected="true" aria-controls="pppoe" onclick="showTab(event, 'pppoe')"><%= t('admin.mikrotik.tabs.pppoe_secrets', 'PPPoE Secrets') %></button>
+      <button type="button" class="tab" id="tab-hotspot" role="tab" aria-selected="false" aria-controls="hotspot" tabindex="-1" onclick="showTab(event, 'hotspot')"><%= t('admin.mikrotik.tabs.hotspot_users', 'Pengguna Hotspot') %></button>
+      <button type="button" class="tab" id="tab-pppoe-profiles" role="tab" aria-selected="false" aria-controls="pppoe-profiles" tabindex="-1" onclick="showTab(event, 'pppoe-profiles')"><%= t('admin.mikrotik.tabs.pppoe_profiles', 'Profil PPPoE') %></button>
+      <button type="button" class="tab" id="tab-hotspot-profiles-tab" role="tab" aria-selected="false" aria-controls="hotspot-profiles-tab" tabindex="-1" onclick="showTab(event, 'hotspot-profiles-tab')"><%= t('admin.mikrotik.tabs.hotspot_profiles', 'Profil Hotspot') %></button>
     </div>
 
     <!-- PPPoE Tab -->
-    <div id="pppoe" class="tab-content active">
+    <div id="pppoe" class="tab-content active" role="tabpanel" aria-labelledby="tab-pppoe" tabindex="0">
       <div class="card">
         <div class="card-hd">
           <h6><i class="bi bi-ethernet"></i> Daftar PPPoE Secrets — <%= pppoeSourceLabel %></h6>
@@ -138,7 +139,7 @@
         <div class="tbl-wrap">
           <table class="dtbl">
             <thead>
-              <tr><th>Nama</th><th>Password</th><th>Profil</th><th>Alamat Lokal</th><th>Alamat Jauh</th><th>Uptime</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
+              <tr><th>Nama</th><th>Kata Sandi</th><th>Profil</th><th>Alamat Lokal</th><th>Alamat Jauh</th><th>Waktu Aktif</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
             <tbody id="pppoe-list" data-gobes-pager="PPPoE secret" data-gobes-pager-search="#pppoe-search">
               <tr><td colspan="8" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
@@ -149,7 +150,7 @@
     </div>
 
     <!-- Hotspot Tab -->
-    <div id="hotspot" class="tab-content">
+    <div id="hotspot" class="tab-content" role="tabpanel" aria-labelledby="tab-hotspot" tabindex="0">
       <div class="card">
         <div class="card-hd">
           <h6><i class="bi bi-wifi"></i> Daftar Pengguna Hotspot — <%= voucherSourceLabel %></h6>
@@ -176,7 +177,7 @@
         <div class="tbl-wrap">
           <table class="dtbl">
             <thead>
-              <tr><th>Nama</th><th>Password</th><th>Profil</th><th>Alamat</th><th>Batas Uptime</th><th>Komentar</th><th>Uptime</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
+              <tr><th>Nama</th><th>Kata Sandi</th><th>Profil</th><th>Alamat</th><th>Batas Durasi Aktif</th><th>Komentar</th><th>Waktu Aktif</th><th>Status</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
             <tbody id="hotspot-list">
               <tr><td colspan="9" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
@@ -187,7 +188,7 @@
     </div>
 
     <!-- PPPoE Profiles Tab -->
-    <div id="pppoe-profiles" class="tab-content">
+    <div id="pppoe-profiles" class="tab-content" role="tabpanel" aria-labelledby="tab-pppoe-profiles" tabindex="0">
       <div class="card">
         <div class="card-hd">
           <h6><i class="bi bi-file-earmark-text"></i> <%= t('admin.mikrotik.pppoe_profiles.title', 'Daftar Profil PPPoE') %> — <%= pppoeSourceLabel %></h6>
@@ -207,7 +208,7 @@
     </div>
 
     <!-- Hotspot Profiles Tab -->
-    <div id="hotspot-profiles-tab" class="tab-content">
+    <div id="hotspot-profiles-tab" class="tab-content" role="tabpanel" aria-labelledby="tab-hotspot-profiles-tab" tabindex="0">
       <div class="card">
         <div class="card-hd">
           <h6><i class="bi bi-file-earmark-text"></i> <%= t('admin.mikrotik.hotspot_profiles.title', 'Daftar Profil Pengguna Hotspot') %> — <%= voucherSourceLabel %></h6>
@@ -216,7 +217,7 @@
         <div class="tbl-wrap">
           <table class="dtbl">
             <thead>
-              <tr><th>Nama</th><th><%= t('admin.mikrotik.hotspot_profiles.price', 'Harga') %></th><th><%= t('admin.mikrotik.hotspot_profiles.duration', 'Durasi') %></th><th>Batas Kecepatan</th><th>Pengguna Bersama</th><th>Batas Uptime</th><th><%= t('common.actions', 'Aksi') %></th></tr>
+              <tr><th>Nama</th><th><%= t('admin.mikrotik.hotspot_profiles.price', 'Harga') %></th><th><%= t('admin.mikrotik.hotspot_profiles.duration', 'Durasi') %></th><th>Batas Kecepatan</th><th>Pengguna Bersama</th><th>Batas Durasi Aktif</th><th><%= t('common.actions', 'Aksi') %></th></tr>
             </thead>
             <tbody id="hotspot-profiles-list">
               <tr><td colspan="7" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
@@ -232,17 +233,17 @@
 <!-- Modal Secret -->
 <div class="mo" id="secretModal">
   <div class="mb">
-    <div class="mh"><span class="mt" id="secretModalTitle"><%= t('admin.mikrotik.actions.add_secret', 'Tambah Secret') %></span><button class="mc" onclick="closeModal('secretModal')">&times;</button></div>
+    <div class="mh"><span class="mt" id="secretModalTitle"><%= t('admin.mikrotik.actions.add_secret', 'Tambah Secret') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('secretModal')">&times;</button></div>
     <form id="secretForm">
       <input type="hidden" id="secret_id">
       <div class="mbody">
         <div class="form-row">
-          <div class="fg"><label class="fl">Username</label><input class="fc" id="s_name" required></div>
-          <div class="fg"><label class="fl">Password</label><input class="fc" id="s_password" type="text" autocomplete="off" placeholder="Password secret"></div>
+          <div class="fg"><label class="fl">Nama Pengguna</label><input class="fc" id="s_name" required></div>
+          <div class="fg"><label class="fl">Kata Sandi</label><input class="fc" id="s_password" type="text" autocomplete="off" placeholder="Kata sandi secret"></div>
         </div>
         <div class="form-row">
           <div class="fg">
-            <label class="fl">Service</label>
+            <label class="fl">Layanan</label>
             <select class="fs" id="s_service"><option value="pppoe">pppoe</option><option value="any">any</option></select>
           </div>
           <div class="fg">
@@ -251,8 +252,8 @@
           </div>
         </div>
         <div class="form-row">
-          <div class="fg"><label class="fl">Local Address</label><input class="fc" id="s_local"></div>
-          <div class="fg"><label class="fl">Remote Address</label><input class="fc" id="s_remote"></div>
+          <div class="fg"><label class="fl">Alamat Lokal</label><input class="fc" id="s_local"></div>
+          <div class="fg"><label class="fl">Alamat Jarak Jauh</label><input class="fc" id="s_remote"></div>
         </div>
         <div class="fg"><label class="fl">Komentar</label><input class="fc" id="s_comment"></div>
       </div>
@@ -267,13 +268,13 @@
 <!-- Modal Hotspot -->
 <div class="mo" id="hotspotModal">
   <div class="mb">
-    <div class="mh"><span class="mt" id="hotspotModalTitle"><%= t('admin.mikrotik.actions.add_hotspot_user', 'Tambah Pengguna Hotspot') %></span><button class="mc" onclick="closeModal('hotspotModal')">&times;</button></div>
+    <div class="mh"><span class="mt" id="hotspotModalTitle"><%= t('admin.mikrotik.actions.add_hotspot_user', 'Tambah Pengguna Hotspot') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('hotspotModal')">&times;</button></div>
     <form id="hotspotForm">
       <input type="hidden" id="h_id">
       <div class="mbody">
         <div class="form-row">
           <div class="fg"><label class="fl">Nama</label><input class="fc" id="h_name" required></div>
-          <div class="fg"><label class="fl">Password</label><input class="fc" id="h_password" type="text" autocomplete="off" placeholder="Password hotspot"></div>
+          <div class="fg"><label class="fl">Kata Sandi</label><input class="fc" id="h_password" type="text" autocomplete="off" placeholder="Kata sandi hotspot"></div>
         </div>
         <div class="form-row">
           <div class="fg">
@@ -282,8 +283,8 @@
           </div>
         </div>
         <div class="form-row">
-          <div class="fg"><label class="fl">Limit Uptime (e.g. 1h)</label><input class="fc" id="h_uptime"></div>
-          <div class="fg"><label class="fl">MAC Address</label><input class="fc" id="h_mac"></div>
+          <div class="fg"><label class="fl">Batas Waktu Aktif (contoh: 1h)</label><input class="fc" id="h_uptime"></div>
+          <div class="fg"><label class="fl">Alamat MAC</label><input class="fc" id="h_mac"></div>
         </div>
         <div class="fg"><label class="fl">Komentar</label><input class="fc" id="h_comment"></div>
       </div>
@@ -295,21 +296,21 @@
   </div>
 </div>
 
-<!-- Modal Online Users -->
+<!-- Modal Terhubung Users -->
 <div class="mo" id="onlineUsersModal">
   <div class="mb" style="max-width:900px">
     <div class="mh">
-      <span class="mt"><i class="bi bi-ethernet"></i> Daftar Pengguna PPPoE Online — <%= pppoeSourceLabel %></span>
-      <button class="mc" onclick="closeModal('onlineUsersModal')">&times;</button>
+      <span class="mt"><i class="bi bi-ethernet"></i> Daftar Pengguna PPPoE Terhubung — <%= pppoeSourceLabel %></span>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('onlineUsersModal')">&times;</button>
     </div>
     <div class="mbody" style="max-height:500px;overflow-y:auto">
       <div style="margin-bottom:15px;display:flex;justify-content:space-between;align-items:center">
         <div style="font-size:13px;color:var(--muted)">
-          Total: <span id="online-users-total" style="font-weight:700;color:var(--text)">0</span> pengguna online
+          Total: <span id="online-users-total" style="font-weight:700;color:var(--text)">--</span> pengguna online
         </div>
         <div class="sinput" style="max-width:250px">
           <i class="bi bi-search"></i>
-          <input type="text" class="fc" id="online-search" placeholder="Cari username..." onkeyup="filterModalTable('online-users-list', this.value)">
+          <input type="text" class="fc" id="online-search" placeholder="Cari username..." oninput="filterModalTable('online-users-list', this.value)">
         </div>
       </div>
       <div class="tbl-wrap">
@@ -317,10 +318,10 @@
           <thead>
             <tr>
               <th style="width:50px">#</th>
-              <th>Username</th>
+              <th>Nama Pengguna</th>
               <th>Profil</th>
               <th>Alamat IP</th>
-              <th>Uptime</th>
+              <th>Waktu Aktif</th>
             </tr>
           </thead>
           <tbody id="online-users-list">
@@ -335,21 +336,21 @@
   </div>
 </div>
 
-<!-- Modal Offline Users -->
+<!-- Modal Terputus Users -->
 <div class="mo" id="offlineUsersModal">
   <div class="mb" style="max-width:800px">
     <div class="mh">
-      <span class="mt"><i class="bi bi-plug"></i> Daftar Pengguna PPPoE Offline — <%= pppoeSourceLabel %></span>
-      <button class="mc" onclick="closeModal('offlineUsersModal')">&times;</button>
+      <span class="mt"><i class="bi bi-plug"></i> Daftar Pengguna PPPoE Terputus — <%= pppoeSourceLabel %></span>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('offlineUsersModal')">&times;</button>
     </div>
     <div class="mbody" style="max-height:500px;overflow-y:auto">
       <div style="margin-bottom:15px;display:flex;justify-content:space-between;align-items:center">
         <div style="font-size:13px;color:var(--muted)">
-          Total: <span id="offline-users-total" style="font-weight:700;color:var(--text)">0</span> pengguna offline
+          Total: <span id="offline-users-total" style="font-weight:700;color:var(--text)">--</span> pengguna offline
         </div>
         <div class="sinput" style="max-width:250px">
           <i class="bi bi-search"></i>
-          <input type="text" class="fc" id="offline-search" placeholder="Cari username..." onkeyup="filterModalTable('offline-users-list', this.value)">
+          <input type="text" class="fc" id="offline-search" placeholder="Cari username..." oninput="filterModalTable('offline-users-list', this.value)">
         </div>
       </div>
       <div class="tbl-wrap">
@@ -357,7 +358,7 @@
           <thead>
             <tr>
               <th style="width:50px">#</th>
-              <th>Username</th>
+              <th>Nama Pengguna</th>
               <th>Profil</th>
               <th>Status</th>
             </tr>
@@ -374,21 +375,21 @@
   </div>
 </div>
 
-<!-- Modal Hotspot Online -->
+<!-- Modal Hotspot Terhubung -->
 <div class="mo" id="hotspotOnlineModal">
   <div class="mb" style="max-width:900px">
     <div class="mh">
-      <span class="mt"><i class="bi bi-wifi"></i> Daftar Pengguna Hotspot Voucher Online — <%= voucherSourceLabel %></span>
-      <button class="mc" onclick="closeModal('hotspotOnlineModal')">&times;</button>
+      <span class="mt"><i class="bi bi-wifi"></i> Daftar Pengguna Hotspot Voucher Terhubung — <%= voucherSourceLabel %></span>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('hotspotOnlineModal')">&times;</button>
     </div>
     <div class="mbody" style="max-height:500px;overflow-y:auto">
       <div style="margin-bottom:15px;display:flex;justify-content:space-between;align-items:center">
         <div style="font-size:13px;color:var(--muted)">
-          Total: <span id="hotspot-online-total" style="font-weight:700;color:var(--text)">0</span> pengguna online
+          Total: <span id="hotspot-online-total" style="font-weight:700;color:var(--text)">--</span> pengguna online
         </div>
         <div class="sinput" style="max-width:250px">
           <i class="bi bi-search"></i>
-          <input type="text" class="fc" id="hotspot-online-search" placeholder="Cari username..." onkeyup="filterModalTable('hotspot-online-list', this.value)">
+          <input type="text" class="fc" id="hotspot-online-search" placeholder="Cari username..." oninput="filterModalTable('hotspot-online-list', this.value)">
         </div>
       </div>
       <div class="tbl-wrap">
@@ -396,10 +397,10 @@
           <thead>
             <tr>
               <th style="width:50px">#</th>
-              <th>Username</th>
+              <th>Nama Pengguna</th>
               <th>Alamat IP</th>
               <th>Alamat MAC</th>
-              <th>Uptime</th>
+              <th>Waktu Aktif</th>
             </tr>
           </thead>
           <tbody id="hotspot-online-list">
@@ -419,16 +420,16 @@
   <div class="mb" style="max-width:900px">
     <div class="mh">
       <span class="mt"><i class="bi bi-people"></i> Semua PPPoE Secrets — <%= pppoeSourceLabel %></span>
-      <button class="mc" onclick="closeModal('allSecretsModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('allSecretsModal')">&times;</button>
     </div>
     <div class="mbody" style="max-height:500px;overflow-y:auto">
       <div style="margin-bottom:15px;display:flex;justify-content:space-between;align-items:center">
         <div style="font-size:13px;color:var(--muted)">
-          Total: <span id="all-secrets-total" style="font-weight:700;color:var(--text)">0</span> secrets
+          Total: <span id="all-secrets-total" style="font-weight:700;color:var(--text)">--</span> akun PPPoE
         </div>
         <div class="sinput" style="max-width:250px">
           <i class="bi bi-search"></i>
-          <input type="text" class="fc" id="all-secrets-search" placeholder="Cari username..." onkeyup="filterModalTable('all-secrets-list', this.value)">
+          <input type="text" class="fc" id="all-secrets-search" placeholder="Cari username..." oninput="filterModalTable('all-secrets-list', this.value)">
         </div>
       </div>
       <div class="tbl-wrap">
@@ -436,7 +437,7 @@
           <thead>
             <tr>
               <th style="width:50px">#</th>
-              <th>Username</th>
+              <th>Nama Pengguna</th>
               <th>Profil</th>
               <th>Status</th>
             </tr>
@@ -458,16 +459,16 @@
   <div class="mb" style="max-width:900px">
     <div class="mh">
       <span class="mt"><i class="bi bi-person-badge"></i> Semua Pengguna Hotspot Voucher — <%= voucherSourceLabel %></span>
-      <button class="mc" onclick="closeModal('allHotspotModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('allHotspotModal')">&times;</button>
     </div>
     <div class="mbody" style="max-height:500px;overflow-y:auto">
       <div style="margin-bottom:15px;display:flex;justify-content:space-between;align-items:center">
         <div style="font-size:13px;color:var(--muted)">
-          Total: <span id="all-hotspot-total" style="font-weight:700;color:var(--text)">0</span> users
+          Total: <span id="all-hotspot-total" style="font-weight:700;color:var(--text)">--</span> pengguna
         </div>
         <div class="sinput" style="max-width:250px">
           <i class="bi bi-search"></i>
-          <input type="text" class="fc" id="all-hotspot-search" placeholder="Cari username..." onkeyup="filterModalTable('all-hotspot-list', this.value)">
+          <input type="text" class="fc" id="all-hotspot-search" placeholder="Cari semua username..." aria-label="Cari semua pengguna hotspot" oninput="searchAllHotspotModal(this.value)">
         </div>
       </div>
       <div class="tbl-wrap">
@@ -475,7 +476,7 @@
           <thead>
             <tr>
               <th style="width:50px">#</th>
-              <th>Username</th>
+              <th>Nama Pengguna</th>
               <th>Profil</th>
               <th>Status</th>
             </tr>
@@ -484,6 +485,12 @@
             <tr><td colspan="4" class="text-center text-muted">Memuat data...</td></tr>
           </tbody>
         </table>
+      </div>
+      <div id="all-hotspot-note" class="text-muted" style="font-size:12px;margin-top:8px"></div>
+      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:10px">
+        <button type="button" class="btn btn-g" id="all-hotspot-prev" style="min-height:44px" onclick="changeAllHotspotPage(-1)">← Sebelumnya</button>
+        <span id="all-hotspot-pager-info" style="font-size:13px;color:var(--muted)">Halaman --</span>
+        <button type="button" class="btn btn-g" id="all-hotspot-next" style="min-height:44px" onclick="changeAllHotspotPage(1)">Berikutnya →</button>
       </div>
     </div>
     <div class="mf">
@@ -495,15 +502,15 @@
 <!-- Modal PPPoE Profile -->
 <div class="mo" id="pppoeProfileModal">
   <div class="mb">
-    <div class="mh"><span class="mt" id="pppoeProfileModalTitle"><%= t('admin.mikrotik.actions.add_pppoe_profile', 'Tambah PPPoE Profile') %></span><button class="mc" onclick="closeModal('pppoeProfileModal')">&times;</button></div>
+    <div class="mh"><span class="mt" id="pppoeProfileModalTitle"><%= t('admin.mikrotik.actions.add_pppoe_profile', 'Tambah Profil PPPoE') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('pppoeProfileModal')">&times;</button></div>
     <form id="pppoeProfileForm">
       <input type="hidden" id="pp_id">
       <div class="mbody">
         <div class="fg"><label class="fl">Nama</label><input class="fc" id="pp_name" required></div>
         <div class="form-row">
-          <div class="fg"><label class="fl">Local Address</label><input class="fc" id="pp_local" placeholder="192.168.20.1"></div>
+          <div class="fg"><label class="fl">Alamat Lokal</label><input class="fc" id="pp_local" placeholder="192.168.20.1"></div>
           <div class="fg">
-            <label class="fl">Remote Address</label>
+            <label class="fl">Alamat Jarak Jauh</label>
             <div style="display:flex;gap:8px;align-items:center">
               <select class="fs" id="pp_remote_pool" style="flex:1"><option value="">-</option></select>
               <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap">
@@ -513,7 +520,7 @@
             <input class="fc" id="pp_remote_manual" placeholder="Pilih pool atau isi manual" style="margin-top:8px;display:none">
           </div>
         </div>
-        <div class="fg"><label class="fl">Rate Limit (Rx/Tx e.g. 5M/10M)</label><input class="fc" id="pp_rate"></div>
+        <div class="fg"><label class="fl">Batas Kecepatan (Rx/Tx, contoh: 5M/10M)</label><input class="fc" id="pp_rate"></div>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('pppoeProfileModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -526,7 +533,7 @@
 <!-- Modal Hotspot Profile -->
 <div class="mo" id="hotspotProfileModal">
   <div class="mb">
-    <div class="mh"><span class="mt" id="hotspotProfileModalTitle"><%= t('admin.mikrotik.actions.add_hotspot_profile', 'Tambah Hotspot Profile') %></span><button class="mc" onclick="closeModal('hotspotProfileModal')">&times;</button></div>
+    <div class="mh"><span class="mt" id="hotspotProfileModalTitle"><%= t('admin.mikrotik.actions.add_hotspot_profile', 'Tambah Profil Hotspot') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('hotspotProfileModal')">&times;</button></div>
     <form id="hotspotProfileForm">
       <input type="hidden" id="hp_id">
       <div class="mbody">
@@ -538,10 +545,10 @@
         </div>
         <div class="form-row">
           <div class="fg"><label class="fl">Rate Limit (Rx/Tx)</label><input class="fc" id="hp_rate"></div>
-          <div class="fg"><label class="fl">Shared Users</label><input class="fc" id="hp_shared" type="number" value="1"></div>
+          <div class="fg"><label class="fl">Pengguna Bersama</label><input class="fc" id="hp_shared" type="number" value="1"></div>
         </div>
         <div class="fg">
-          <label class="fl">On Login (Mikhmon)</label>
+          <label class="fl">Skrip Saat Masuk (Mikhmon)</label>
           <textarea class="fc" id="hp_onlogin" rows="5" style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; font-size: 12px;"></textarea>
         </div>
       </div>
@@ -557,30 +564,36 @@
 <script>
   const I18N = {
     addSecret: "<%= t('admin.mikrotik.actions.add_secret', 'Tambah Secret') %>",
-    editSecret: "<%= t('admin.mikrotik.actions.edit_secret', 'Edit Secret') %>",
+    editSecret: "<%= t('admin.mikrotik.actions.edit_secret', 'Ubah Secret') %>",
     addHotspotUser: "<%= t('admin.mikrotik.actions.add_hotspot_user', 'Tambah Pengguna Hotspot') %>",
-    editHotspotUser: "<%= t('admin.mikrotik.actions.edit_hotspot_user', 'Edit User Hotspot') %>",
-    addPppoeProfile: "<%= t('admin.mikrotik.actions.add_pppoe_profile', 'Tambah PPPoE Profile') %>",
-    editPppoeProfile: "<%= t('admin.mikrotik.actions.edit_pppoe_profile', 'Edit PPPoE Profile') %>",
-    addHotspotProfile: "<%= t('admin.mikrotik.actions.add_hotspot_profile', 'Tambah Hotspot Profile') %>",
-    editHotspotProfile: "<%= t('admin.mikrotik.actions.edit_hotspot_profile', 'Edit Hotspot Profile') %>",
+    editHotspotUser: "<%= t('admin.mikrotik.actions.edit_hotspot_user', 'Ubah Pengguna Hotspot') %>",
+    addPppoeProfile: "<%= t('admin.mikrotik.actions.add_pppoe_profile', 'Tambah Profil PPPoE') %>",
+    editPppoeProfile: "<%= t('admin.mikrotik.actions.edit_pppoe_profile', 'Ubah Profil PPPoE') %>",
+    addHotspotProfile: "<%= t('admin.mikrotik.actions.add_hotspot_profile', 'Tambah Profil Hotspot') %>",
+    editHotspotProfile: "<%= t('admin.mikrotik.actions.edit_hotspot_profile', 'Ubah Profil Hotspot') %>",
     saveFailed: "<%= t('admin.mikrotik.errors.save_failed', 'Gagal menyimpan') %>",
     deleteFailed: "<%= t('admin.mikrotik.errors.delete_failed', 'Gagal menghapus') %>",
     deleteSecretConfirm: "<%= t('admin.mikrotik.confirm.delete_secret', 'Hapus secret ini?') %>",
-    deleteHotspotConfirm: "<%= t('admin.mikrotik.confirm.delete_hotspot_user', 'Hapus user hotspot ini?') %>",
-    deleteProfileConfirm: "<%= t('admin.mikrotik.confirm.delete_profile', 'Hapus profile ini?') %>",
+    deleteHotspotConfirm: "<%= t('admin.mikrotik.confirm.delete_hotspot_user', 'Hapus pengguna hotspot ini?') %>",
+    deleteProfileConfirm: "<%= t('admin.mikrotik.confirm.delete_profile', 'Hapus profil ini?') %>",
     emptySecrets: "<%= t('admin.mikrotik.empty.secrets', 'Tidak ada data secret') %>",
     emptyHotspotUsers: "<%= t('admin.mikrotik.empty.hotspot_users', 'Tidak ada data user hotspot') %>",
     loadFailed: "<%= t('admin.mikrotik.errors.load_failed', 'Gagal memuat data') %>",
-    statusOnline: "<%= t('admin.mikrotik.status.online', 'Online') %>",
-    statusOffline: "<%= t('admin.mikrotik.status.offline', 'Offline') %>",
-    statusDisabled: "<%= t('admin.mikrotik.status.disabled', 'Disabled') %>"
+    statusOnline: "<%= t('admin.mikrotik.status.online', 'Terhubung') %>",
+    statusOffline: "<%= t('admin.mikrotik.status.offline', 'Terputus') %>",
+    statusDisabled: "<%= t('admin.mikrotik.status.disabled', 'Nonaktif') %>"
   };
 
   function showTab(e, id) {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => {
+      t.classList.remove('active');
+      t.setAttribute('aria-selected', 'false');
+      t.tabIndex = -1;
+    });
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     e.currentTarget.classList.add('active');
+    e.currentTarget.setAttribute('aria-selected', 'true');
+    e.currentTarget.tabIndex = 0;
     document.getElementById(id).classList.add('active');
     if(id==='pppoe') loadSecrets();
     else if(id==='hotspot') loadHotspotUsers();
@@ -588,33 +601,64 @@
     else if(id==='hotspot-profiles-tab') loadHotspotUserProfiles();
   }
 
+  /* Audit31: panah kiri/kanan/Home/End berpindah tab MikroTik. */
+  document.querySelector('.tabs').addEventListener('keydown', function(e) {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+    const tabs = [...document.querySelectorAll('.tab')];
+    const i = tabs.indexOf(e.target);
+    if (i < 0) return;
+    e.preventDefault();
+    const j = e.key==='ArrowRight' ? (i + 1) % tabs.length
+      : e.key==='ArrowLeft' ? (i - 1 + tabs.length) % tabs.length
+      : e.key==='Home' ? 0 : tabs.length - 1;
+    tabs[j].focus();
+    tabs[j].click();
+  });
+
   function openModal(id){document.getElementById(id).classList.add('show')}
   function closeModal(id){document.getElementById(id).classList.remove('show')}
 
   let filterTimeout;
   function filterTable(id, val) {
     clearTimeout(filterTimeout);
-    filterTimeout = setTimeout(() => {
-      const q = val.toLowerCase();
-      const tbody = document.getElementById(id);
-      if(!tbody) return;
-      const rows = tbody.getElementsByTagName('tr');
-      for (let i = 0; i < rows.length; i++) {
-        const text = rows[i].textContent.toLowerCase();
-        rows[i].style.display = text.includes(q) ? '' : 'none';
-      }
-    }, 200);
+    filterTimeout = setTimeout(() => filterModalTable(id, val), 200);
+  }
+
+  // Baris "tidak ada yang cocok" untuk semua modal filter: pencarian
+  // tanpa hasil tidak lagi menyisakan tabel kosong tanpa penjelasan.
+  function barisKosongModal(tbody, q, terlihat) {
+    let kosong = tbody.querySelector('tr[data-gobes-empty-row]');
+    if (terlihat > 0 || !q) {
+      if (kosong) kosong.remove();
+      return;
+    }
+    if (!kosong) {
+      kosong = document.createElement('tr');
+      kosong.setAttribute('data-gobes-empty-row', '1');
+      const td = document.createElement('td');
+      td.className = 'text-center text-muted';
+      kosong.appendChild(td);
+      tbody.appendChild(kosong);
+    }
+    const tabel = tbody.closest('table');
+    kosong.firstChild.colSpan =
+      (tabel ? tabel.querySelectorAll('thead th').length : 0) || 1;
+    kosong.firstChild.textContent =
+      'Tidak ada data yang cocok dengan pencarian "' + q + '".';
+    kosong.style.display = '';
   }
 
   function filterModalTable(tbodyId, val) {
-    const q = val.toLowerCase();
+    const q = String(val || '').trim().toLowerCase();
     const tbody = document.getElementById(tbodyId);
     if (!tbody) return;
-    const rows = tbody.getElementsByTagName('tr');
-    for (let i = 0; i < rows.length; i++) {
-      const text = rows[i].textContent.toLowerCase();
-      rows[i].style.display = text.includes(q) ? '' : 'none';
-    }
+    let terlihat = 0;
+    tbody.querySelectorAll('tr:not([data-gobes-empty-row])').forEach(row => {
+      const cocok = !q || row.textContent.toLowerCase().includes(q);
+      row.style.display = cocok ? '' : 'none';
+      if (cocok) terlihat++;
+    });
+    barisKosongModal(tbody, q, terlihat);
   }
 
   // Store data globally
@@ -627,8 +671,8 @@
     const totalEl = document.getElementById('online-users-total');
     
     if (!onlineUsersData || onlineUsersData.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Tidak ada pengguna online</td></tr>';
-      if (totalEl) totalEl.textContent = '0';
+      tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">' + (pppoeStatsLoaded ? 'Tidak ada pengguna online' : 'Data PPPoE belum terbaca') + '</td></tr>';
+      if (totalEl) totalEl.textContent = pppoeStatsLoaded ? '0' : '--';
     } else {
       if (totalEl) totalEl.textContent = onlineUsersData.length;
       tbody.innerHTML = onlineUsersData.map((s, i) => {
@@ -655,8 +699,8 @@
     const totalEl = document.getElementById('offline-users-total');
     
     if (!offlineUsersData || offlineUsersData.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Tidak ada pengguna offline</td></tr>';
-      if (totalEl) totalEl.textContent = '0';
+      tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">' + (pppoeStatsLoaded ? 'Tidak ada pengguna offline' : 'Data PPPoE belum terbaca') + '</td></tr>';
+      if (totalEl) totalEl.textContent = pppoeStatsLoaded ? '0' : '--';
     } else {
       if (totalEl) totalEl.textContent = offlineUsersData.length;
       tbody.innerHTML = offlineUsersData.map((s, i) => {
@@ -665,7 +709,7 @@
             <td class="text-center">${i + 1}</td>
             <td class="fw6">${escapeHtmlAttr(s.name || '-')}</td>
             <td><span class="badge bp">${escapeHtmlAttr(s.profile || '-')}</span></td>
-            <td><span class="badge bw">Offline</span></td>
+            <td><span class="badge bw">Terputus</span></td>
           </tr>
         `;
       }).join('');
@@ -683,8 +727,8 @@
     const totalEl = document.getElementById('hotspot-online-total');
     
     if (!hotspotOnlineData || hotspotOnlineData.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Tidak ada hotspot pengguna online</td></tr>';
-      if (totalEl) totalEl.textContent = '0';
+      tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">' + (hotspotStatsLoaded ? 'Tidak ada hotspot pengguna online' : 'Data Hotspot belum terbaca') + '</td></tr>';
+      if (totalEl) totalEl.textContent = hotspotStatsLoaded ? '0' : '--';
     } else {
       if (totalEl) totalEl.textContent = hotspotOnlineData.length;
       tbody.innerHTML = hotspotOnlineData.map((s, i) => {
@@ -711,8 +755,8 @@
     const totalEl = document.getElementById('all-secrets-total');
     
     if (!pppoeData || pppoeData.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Tidak ada PPPoE secrets</td></tr>';
-      if (totalEl) totalEl.textContent = '0';
+      tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">' + (pppoeStatsLoaded ? 'Tidak ada secret PPPoE' : 'Data PPPoE belum terbaca') + '</td></tr>';
+      if (totalEl) totalEl.textContent = pppoeStatsLoaded ? '0' : '--';
     } else {
       if (totalEl) totalEl.textContent = pppoeData.length;
       tbody.innerHTML = pppoeData.map((s, i) => {
@@ -720,11 +764,11 @@
         const isDisabled = s.disabled === true || s.disabled === 'true';
         let statusBadge = '';
         if (isOnline) {
-          statusBadge = '<span class="badge bs">Online</span>';
+          statusBadge = '<span class="badge bs">Terhubung</span>';
         } else if (isDisabled) {
           statusBadge = '<span class="badge bd">Nonaktif</span>';
         } else {
-          statusBadge = '<span class="badge bw">Offline</span>';
+          statusBadge = '<span class="badge bw">Terputus</span>';
         }
         
         return `
@@ -744,49 +788,124 @@
     openModal('allSecretsModal');
   }
 
+  let allHotspotModalSeq = 0;
+  let allHotspotPage = 1;
+  let allHotspotPages = 1;
+  let allHotspotQuery = '';
+  let allHotspotSearchTimer = null;
+  const ALL_HOTSPOT_PAGE_SIZE = 50;
+  function searchAllHotspotModal(value) {
+    clearTimeout(allHotspotSearchTimer);
+    allHotspotSearchTimer = setTimeout(() => {
+      // Cari di server ke SEMUA user, bukan hanya 50 baris yang
+      // sedang tampil; kembali ke halaman 1 tiap kata kunci baru.
+      allHotspotQuery = String(value || '').trim();
+      allHotspotPage = 1;
+      loadAllHotspotModal();
+    }, 300);
+  }
+  function changeAllHotspotPage(delta) {
+    const next = Math.max(1, Math.min(allHotspotPages, allHotspotPage + delta));
+    if (next === allHotspotPage) return;
+    allHotspotPage = next;
+    loadAllHotspotModal();
+  }
   async function showAllHotspotModal() {
+    allHotspotPage = 1;
+    allHotspotQuery = '';
+    const searchInput = document.getElementById('all-hotspot-search');
+    if (searchInput) searchInput.value = '';
+    openModal('allHotspotModal');
+    await loadAllHotspotModal();
+  }
+  async function loadAllHotspotModal() {
     const tbody = document.getElementById('all-hotspot-list');
     const totalEl = document.getElementById('all-hotspot-total');
-    openModal('allHotspotModal');
+    const noteEl = document.getElementById('all-hotspot-note');
+    const pagerEl = document.getElementById('all-hotspot-pager-info');
+    const prevEl = document.getElementById('all-hotspot-prev');
+    const nextEl = document.getElementById('all-hotspot-next');
+    const seq = ++allHotspotModalSeq;
+    // Total lama/0 tidak boleh tampil sebagai data segar: selama
+    // memuat dan bila gagal, total jujur '--' belum terbaca.
+    if (totalEl) totalEl.textContent = '--';
     tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Memuat…</td></tr>';
+    if (noteEl) noteEl.textContent = '';
+    if (pagerEl) pagerEl.textContent = 'Halaman --';
+    if (prevEl) prevEl.disabled = true;
+    if (nextEl) nextEl.disabled = true;
     try {
-      // Jangan tarik/render ribuan user untuk modal: 50 pertama saja,
-      // pencarian semua user ada di tab Hotspot Users (server-side).
+      const params = new URLSearchParams({
+        routerId: '', page: String(allHotspotPage),
+        pageSize: String(ALL_HOTSPOT_PAGE_SIZE), q: allHotspotQuery
+      });
       const [uRes, aRes] = await Promise.all([
-        fetch('/admin/api/mikrotik/hotspot-users?routerId=&page=1&pageSize=50'),
+        fetch('/admin/api/mikrotik/hotspot-users?' + params.toString()),
         fetch('/admin/api/mikrotik/active-hotspot?routerId=')
       ]);
       if (!uRes.ok) throw new Error(await readApiErrorMessage(uRes, I18N.loadFailed));
       const data = await uRes.json();
+      // Sesi aktif gagal dibaca = status online/offline belum
+      // terbaca. Data sesi lama (hotspotOnlineData) TIDAK dipakai
+      // ulang seolah segar.
+      let activeSessions = null;
+      if (aRes.ok) {
+        try {
+          const parsed = await aRes.json();
+          if (Array.isArray(parsed)) activeSessions = parsed;
+        } catch (_) { activeSessions = null; }
+      }
+      if (seq !== allHotspotModalSeq) return;
       const rows = Array.isArray(data.rows) ? data.rows : [];
-      if (aRes.ok) hotspotOnlineData = await aRes.json();
       allHotspotUsersData = rows;
+      if (activeSessions) hotspotOnlineData = activeSessions;
+      allHotspotPage = Number(data.page) || 1;
+      allHotspotPages = Math.max(1, Number(data.pages) || 1);
       if (totalEl) totalEl.textContent = String(data.totalAll ?? data.total ?? rows.length);
+      if (pagerEl) {
+        pagerEl.textContent = 'Halaman ' + allHotspotPage + ' / ' + allHotspotPages +
+          (allHotspotQuery
+            ? ' • ' + (data.total ?? rows.length) + ' cocok dari ' + (data.totalAll ?? rows.length) + ' pengguna'
+            : '');
+      }
+      if (prevEl) prevEl.disabled = allHotspotPage <= 1;
+      if (nextEl) nextEl.disabled = allHotspotPage >= allHotspotPages;
+      if (noteEl) {
+        noteEl.textContent = activeSessions
+          ? ''
+          : 'Status online/offline belum terbaca: data sesi aktif hotspot gagal dimuat, jadi status tidak ditebak dari data lama.';
+      }
       if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Tidak ada hotspot users</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">' +
+          (allHotspotQuery ? 'Tidak ada pengguna hotspot yang cocok dengan pencarian.' : 'Tidak ada pengguna hotspot.') +
+          '</td></tr>';
       } else {
-        const online = new Set((hotspotOnlineData || []).map(a => a.user || a.name));
+        const online = activeSessions
+          ? new Set(activeSessions.map(a => a.user || a.name))
+          : null;
+        const startNo = (allHotspotPage - 1) * ALL_HOTSPOT_PAGE_SIZE;
         tbody.innerHTML = rows.map((u, i) => {
-          const statusBadge = online.has(u.name)
-            ? '<span class="badge bs">Online</span>'
-            : (u.disabled === true || u.disabled === 'true'
-              ? '<span class="badge bd">Nonaktif</span>'
-              : '<span class="badge bw">Offline</span>');
+          const statusBadge = (u.disabled === true || u.disabled === 'true')
+            ? '<span class="badge bd">Nonaktif</span>'
+            : !online
+              ? '<span class="badge bw">Belum terbaca</span>'
+              : online.has(u.name)
+                ? '<span class="badge bs">Terhubung</span>'
+                : '<span class="badge bw">Terputus</span>';
           return `<tr>
-            <td class="text-center">${i + 1}</td>
+            <td class="text-center">${startNo + i + 1}</td>
             <td class="fw6">${escapeHtmlAttr(u.name || '-')}</td>
             <td><span class="badge bp">${escapeHtmlAttr(u.profile || '-')}</span></td>
             <td>${statusBadge}</td>
           </tr>`;
-        }).join('') + ((data.totalAll || 0) > rows.length
-          ? `<tr><td colspan="4" class="text-center text-muted">Menampilkan ${rows.length} pertama dari ${data.totalAll} user — cari semua user di tab Hotspot Users.</td></tr>`
-          : '');
+        }).join('');
       }
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="4" class="text-center text-danger">${escapeHtmlAttr(err.message || I18N.loadFailed)}</td></tr>`;
+      if (seq !== allHotspotModalSeq) return;
+      if (totalEl) totalEl.textContent = '--';
+      if (pagerEl) pagerEl.textContent = 'Halaman --';
+      tbody.innerHTML = `<tr><td colspan="4" class="text-center text-danger">Data pengguna hotspot belum terbaca: ${escapeHtmlAttr(gobesErrorText(err, I18N.loadFailed))}</td></tr>`;
     }
-    const searchInput = document.getElementById('all-hotspot-search');
-    if (searchInput) searchInput.value = '';
   }
 
   let pppoeData = [];
@@ -876,12 +995,10 @@
       const ct = String(res.headers.get('content-type') || '');
       if (ct.includes('application/json')) {
         const j = await res.json();
-        if (j && j.error) return String(j.error);
-        if (j && j.message) return String(j.message);
-        return fallback;
+        return gobesErrorText(j && (j.error || j.message), fallback);
       }
       const t = await res.text();
-      return t ? String(t) : fallback;
+      return gobesErrorText(t, fallback);
     } catch {
       return fallback;
     }
@@ -909,8 +1026,8 @@
           <td>${escapeHtmlAttr(p.remoteAddress || '-')}</td>
           <td>${escapeHtmlAttr(p.rateLimit || '-')}</td>
           <td>
-            <button class="btn btn-g btn-icon btn-sm" onclick="editPppoeProfile(${i})"><i class="bi bi-pencil"></i></button>
-            <button class="btn btn-d btn-icon btn-sm" onclick="deletePppoeProfile('${escapeHtmlAttr(p.id || p.name || '')}','${escapeHtmlAttr(p.name || '')}')"><i class="bi bi-trash"></i></button>
+            <button aria-label="Ubah profil PPPoE" class="btn btn-g btn-icon btn-sm" onclick="editPppoeProfile(${i})"><i class="bi bi-pencil"></i></button>
+            <button aria-label="Hapus profil PPPoE" class="btn btn-d btn-icon btn-sm" onclick="deletePppoeProfile('${escapeHtmlAttr(p.id || p.name || '')}','${escapeHtmlAttr(p.name || '')}')"><i class="bi bi-trash"></i></button>
           </td>
         </tr>
       `).join('');
@@ -935,7 +1052,7 @@
       tbody.innerHTML = hotspotProfilesData.map((p, i) => {
         const meta = parseMikhmonOnLogin(p.onLogin || p['on-login'] || '');
         const price = meta ? `Rp ${Number(meta.price || 0).toLocaleString('id-ID')}` : '-';
-        const validity = meta ? (p.validity_label || meta.validity || '-') : '-';
+        const validity = meta ? escapeHtmlAttr(p.validity_label || meta.validity || '-') : '-';
         return `
         <tr>
           <td class="fw6">${escapeHtmlAttr(p.name || '-')}</td>
@@ -945,8 +1062,8 @@
           <td>${escapeHtmlAttr(p.sharedUsers || '-')}</td>
           <td>${escapeHtmlAttr(p.session_timeout_label || p.sessionTimeout || '-')}</td>
           <td>
-            <button class="btn btn-g btn-icon btn-sm" onclick="editHotspotProfile(${i})"><i class="bi bi-pencil"></i></button>
-            <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspotProfile('${escapeHtmlAttr(p.id || '')}','${escapeHtmlAttr(p.name || '')}')"><i class="bi bi-trash"></i></button>
+            <button aria-label="Ubah profil hotspot" class="btn btn-g btn-icon btn-sm" onclick="editHotspotProfile(${i})"><i class="bi bi-pencil"></i></button>
+            <button aria-label="Hapus profil hotspot" class="btn btn-d btn-icon btn-sm" onclick="deleteHotspotProfile('${escapeHtmlAttr(p.id || '')}','${escapeHtmlAttr(p.name || '')}')"><i class="bi bi-trash"></i></button>
           </td>
         </tr>
       `;
@@ -956,6 +1073,16 @@
 
   // Store offline users data globally
   let offlineUsersData = [];
+
+  let pppoeStatsLoaded = false;
+  let hotspotStatsLoaded = false;
+  function markPppoeUnread(msg) {
+    pppoeStatsLoaded = false;
+    for (const id of ['pppoe-online-count', 'pppoe-offline-count', 'total-secrets-count']) {
+      const el = document.getElementById(id);
+      if (el) { el.innerText = '--'; el.title = 'PPPoE belum terbaca' + (msg ? ': ' + msg : ''); }
+    }
+  }
 
   async function loadSecrets() {
     try {
@@ -969,9 +1096,7 @@
         const msg = await readApiErrorMessage(sRes, I18N.loadFailed);
         pppoeData = [];
         offlineUsersData = [];
-        document.getElementById('pppoe-online-count').innerText = '0';
-        document.getElementById('pppoe-offline-count').innerText = '0';
-        document.getElementById('total-secrets-count').innerText = '0';
+        markPppoeUnread(msg);
         tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger">${escapeHtmlAttr(msg)}</td></tr>`;
         return;
       }
@@ -979,9 +1104,7 @@
         const msg = await readApiErrorMessage(aRes, I18N.loadFailed);
         pppoeData = [];
         offlineUsersData = [];
-        document.getElementById('pppoe-online-count').innerText = '0';
-        document.getElementById('pppoe-offline-count').innerText = '0';
-        document.getElementById('total-secrets-count').innerText = '0';
+        markPppoeUnread(msg);
         tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger">${escapeHtmlAttr(msg)}</td></tr>`;
         return;
       }
@@ -1004,9 +1127,13 @@
         return !isOnline && !isDisabled;
       });
       
+      pppoeStatsLoaded = true;
       document.getElementById('pppoe-online-count').innerText = activeSessions.length;
       document.getElementById('pppoe-offline-count').innerText = offlineUsersData.length;
       document.getElementById('total-secrets-count').innerText = pppoeData.length;
+      for (const id of ['pppoe-online-count', 'pppoe-offline-count', 'total-secrets-count']) {
+        document.getElementById(id).title = '';
+      }
 
       if (!pppoeData.length) {
         tbody.innerHTML = '<tr><td colspan="8" class="text-center">' + I18N.emptySecrets + '</td></tr>';
@@ -1029,14 +1156,15 @@
             <td>${escapeHtmlAttr(active ? (active.uptime || '-') : '-')}</td>
             <td>${statusHtml}</td>
             <td>
-              <button class="btn btn-g btn-icon btn-sm" onclick="editSecret(${i})"><i class="bi bi-pencil"></i></button>
-              <button class="btn btn-d btn-icon btn-sm" onclick="deleteSecret('${escapeHtmlAttr(s.id || '')}','${escapeHtmlAttr(s.name || '')}')"><i class="bi bi-trash"></i></button>
+              <button aria-label="Ubah secret PPPoE" class="btn btn-g btn-icon btn-sm" onclick="editSecret(${i})"><i class="bi bi-pencil"></i></button>
+              <button aria-label="Hapus secret PPPoE" class="btn btn-d btn-icon btn-sm" onclick="deleteSecret('${escapeHtmlAttr(s.id || '')}','${escapeHtmlAttr(s.name || '')}')"><i class="bi bi-trash"></i></button>
             </td>
           </tr>
         `;
       }).join('');
     } catch (err) {
       console.error('Error loadSecrets:', err);
+      markPppoeUnread(gobesErrorText(err, I18N.loadFailed));
       document.getElementById('pppoe-list').innerHTML = '<tr><td colspan="7" class="text-center text-danger">' + I18N.loadFailed + '</td></tr>';
     }
   }
@@ -1100,6 +1228,7 @@
       hotspotData = Array.isArray(data.rows) ? data.rows : [];
       allHotspotUsersData = hotspotData;
       hotspotOnlineData = Array.isArray(activeSessions) ? activeSessions : [];
+      hotspotStatsLoaded = true;
       document.getElementById('hotspot-online-count').innerText = hotspotOnlineData.length;
       document.getElementById('total-hotspot-count').innerText = data.totalAll ?? data.total ?? hotspotData.length;
       updateHotspotPager(data);
@@ -1129,15 +1258,15 @@
             <td>${cell(active ? active.uptime : h.uptime)}</td>
             <td>${statusHtml}</td>
             <td>
-              <button class="btn btn-g btn-icon btn-sm" onclick="editHotspot(${i})"><i class="bi bi-pencil"></i></button>
-              <button class="btn btn-d btn-icon btn-sm" onclick="deleteHotspot('${escapeHtmlAttr(h.id || '')}','${escapeHtmlAttr(h.name || '')}')"><i class="bi bi-trash"></i></button>
+              <button aria-label="Ubah pengguna hotspot" class="btn btn-g btn-icon btn-sm" onclick="editHotspot(${i})"><i class="bi bi-pencil"></i></button>
+              <button aria-label="Hapus pengguna hotspot" class="btn btn-d btn-icon btn-sm" onclick="deleteHotspot('${escapeHtmlAttr(h.id || '')}','${escapeHtmlAttr(h.name || '')}')"><i class="bi bi-trash"></i></button>
             </td>
           </tr>`;
       }).join('');
     } catch (err) {
       if (seq !== hotspotLoadSeq) return;
       console.error('Error loadHotspotUsers:', err);
-      tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">' + escapeHtmlAttr(err.message || I18N.loadFailed) + '</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">' + escapeHtmlAttr(gobesErrorText(err, I18N.loadFailed)) + '</td></tr>';
       const info = document.getElementById('hotspot-pager-info');
       if (info) info.textContent = 'Gagal memuat hotspot user.';
     }
@@ -1225,7 +1354,7 @@
       const msg = await readApiErrorMessage(res, I18N.saveFailed);
       alert(msg);
     } catch (err) {
-      alert(String(err?.message || I18N.saveFailed));
+      alert(gobesErrorText(err, I18N.saveFailed));
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
@@ -1291,7 +1420,7 @@
       const msg = await readApiErrorMessage(res, I18N.saveFailed);
       alert(msg);
     } catch (err) {
-      alert(String(err?.message || I18N.saveFailed));
+      alert(gobesErrorText(err, I18N.saveFailed));
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
@@ -1356,7 +1485,7 @@
       const msg = await readApiErrorMessage(res, I18N.saveFailed);
       alert(msg);
     } catch (err) {
-      alert(String(err?.message || I18N.saveFailed));
+      alert(gobesErrorText(err, I18N.saveFailed));
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
@@ -1469,7 +1598,7 @@
       if (m.toLowerCase().includes('aborted') || m.toLowerCase().includes('abort')) {
         alert('Timeout saat menyimpan Hotspot Profile (lebih dari 10 detik). Cek koneksi API MikroTik / beban router.');
       } else {
-        alert(m || I18N.saveFailed);
+        alert(gobesErrorText(err, I18N.saveFailed));
       }
     } finally {
       if (saveBtn) saveBtn.disabled = false;
@@ -1588,7 +1717,8 @@
       // --, bukan 0 palsu.
       const res = await fetch('/admin/api/mikrotik/hotspot-summary?routerId=');
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.available === false) throw new Error(data.error || I18N.loadFailed);
+      if (!res.ok || data.available === false) throw new Error(gobesErrorText(data && data.error, I18N.loadFailed));
+      hotspotStatsLoaded = true;
       hotspotOnlineData = Array.isArray(data.active) ? data.active : [];
       onlineEl.innerText = data.onlineSessions ?? hotspotOnlineData.length;
       totalEl.innerText = data.total ?? '--';
@@ -1598,7 +1728,7 @@
       console.error('Error loading initial hotspot stats:', err);
       if (!hotspotOnlineData.length) onlineEl.innerText = '--';
       if (!/^\d+$/.test(String(totalEl.innerText || ''))) totalEl.innerText = '--';
-      onlineEl.title = totalEl.title = 'Hotspot belum terbaca: ' + (err.message || I18N.loadFailed);
+      onlineEl.title = totalEl.title = 'Hotspot belum terbaca: ' + (gobesErrorText(err, I18N.loadFailed));
       if (retry) setTimeout(() => loadInitialStats(false), 4000);
     } finally {
       hotspotStatsInFlight = false;
@@ -1628,14 +1758,14 @@
     
     if (isAutoRefreshEnabled) {
       btn.style.background = 'rgba(34,197,94,0.2)';
-      btn.style.color = '#22c55e';
+      btn.style.color = 'var(--success-text)';
       btn.style.borderColor = 'rgba(34,197,94,0.3)';
       btn.title = 'Muat ulang otomatis aktif (10 detik)';
       if (status) status.textContent = 'Auto';
       startAutoRefresh();
     } else {
       btn.style.background = 'rgba(239,68,68,0.2)';
-      btn.style.color = '#ef4444';
+      btn.style.color = 'var(--danger-text)';
       btn.style.borderColor = 'rgba(239,68,68,0.3)';
       btn.title = 'Auto-refresh nonaktif (klik untuk aktifkan)';
       if (status) status.textContent = 'Manual';

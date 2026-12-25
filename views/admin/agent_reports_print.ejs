@@ -7,45 +7,73 @@
 <style>
   body{font-family:Arial,sans-serif;color:#111;margin:24px;font-size:12px}
   h1{font-size:18px;margin:0 0 4px}.sub{color:#555;margin-bottom:14px}
-  table{width:100%;border-collapse:collapse}
+  table{width:100%;border-collapse:collapse;table-layout:auto}
+  th,td{overflow-wrap:anywhere;word-break:break-word}
+  thead{display:table-header-group}
+  tfoot{display:table-row-group}
+  tr{break-inside:avoid;page-break-inside:avoid}
   th,td{border:1px solid #bbb;padding:5px 7px;text-align:left;vertical-align:top}
   th{background:#eee}.num{text-align:right;white-space:nowrap}
   tfoot td{font-weight:700;background:#f5f5f5}
   .no-print{margin-bottom:14px}
-  @media print{.no-print{display:none}body{margin:10mm}}
+  @page{size:A4 landscape;margin:10mm}
+  /* Pratinjau layar HP: tabel 9 kolom digeser samping di dalam
+     wadahnya, halaman tidak meluber. Cetak A4 landscape tetap. */
+  .tbl-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  @media screen and (max-width:760px){
+    body{margin:12px 12px 24px}
+    .tbl-scroll table{width:max-content;min-width:100%}
+    .tbl-scroll th,.tbl-scroll td{white-space:nowrap}
+    .tbl-scroll td{max-width:240px;overflow-wrap:anywhere;white-space:normal}
+    .no-print button{min-height:48px;padding:10px 16px;font-weight:700}
+    h1{font-size:16px;overflow-wrap:anywhere}
+  }
+  @media print{.no-print{display:none}body{margin:0}.tbl-scroll{overflow:visible}}
 </style>
 </head>
 <body>
 <%
-  const rp = (v) => v === null || v === undefined ? 'Belum terbaca' : 'Rp ' + Number(v || 0).toLocaleString('id-ID');
-  const num = (v) => Number(v || 0).toLocaleString('id-ID');
+  /* Audit37 R6: array/objek/string berformat bukan angka sah.
+     Audit41 R5: nominal desimal sah (string "1234.00" dari basis data)
+     terbaca, tampil rupiah bulat tanpa pecahan ,00/,56. */
+  const _angkaSah = (v) => v !== null && v !== undefined && typeof v !== 'boolean' &&
+    typeof v !== 'object' &&
+    (typeof v !== 'string' || /^-?\d+(\.\d+)?$/.test(v.trim())) &&
+    Number.isFinite(Number(v));
+  const rp = (v) => _angkaSah(v) ? 'Rp ' + Number(v).toLocaleString('id-ID', { maximumFractionDigits: 0 }) : 'Belum terbaca';
+  const num = (v) => _angkaSah(v) ? Number(v).toLocaleString('id-ID', { maximumFractionDigits: 0 }) : 'belum terbaca';
   const R = report || {};
-  const periodLabel = (R.day ? R.day + ' ' : '') + monthNames[R.month - 1] + ' ' + R.year;
+  const _bulanSah = Number.isInteger(Number(R.month)) && Number(R.month) >= 1 && Number(R.month) <= 12;
+  const _tahunSah = Number.isInteger(Number(R.year)) && Number(R.year) >= 2000 && Number(R.year) <= 2100;
+  const _hariSah = !R.day || (Number.isInteger(Number(R.day)) && Number(R.day) >= 1 && Number(R.day) <= 31);
+  const periodLabel = (_bulanSah && _tahunSah && _hariSah)
+    ? ((R.day ? Number(R.day) + ' ' : '') + monthNames[Number(R.month) - 1] + ' ' + Number(R.year))
+    : 'periode belum terbaca';
   const rows = R.allFilteredRows || [];
 %>
 <div class="no-print"><button onclick="window.print()">Cetak / Simpan PDF</button></div>
 <h1><%= seller ? 'Laporan Detail Seller — ' + seller.name : ((R.source || R.q) ? 'Laporan Omzet Voucher — Subtotal Sesuai Filter' : 'Laporan Omzet Voucher') %></h1>
 <div class="sub"><%= company %> • <%= periodLabel %>
-  <% if (R.source) { %> • Sumber: <%= (R.sourceLabels || {})[R.source] || R.source %><% } %>
+  <% if (R.source) { %> • Sumber: <%= (R.sourceLabels || {})[R.source] || 'Sumber belum terbaca' %><% } %>
   <% if (R.q) { %> • Cari Kode: <%= R.q %><% } %>
   • <%= num(R.filteredCount) %> transaksi (seluruh hasil filter)
 </div>
 <% if (R.partial) { %><p><b>Belum lengkap:</b> <%= R.partialLabel || 'aktivasi Mikhmon belum terbaca' %>.</p><% } %>
 <% if (!seller && R.reconciliation && R.reconciliation.reportAvailable) { const C = R.reconciliation; %>
-<table style="margin-bottom:16px"><tbody>
+<div class="tbl-scroll"><table style="margin-bottom:16px"><tbody>
   <tr><td>Total Mikhmon</td><td class="num"><%= num(C.mikhmonRawCount) %> transaksi</td><td class="num"><%= rp(C.mikhmonRawAmount) %></td></tr>
   <% if (C.duplicatesReport) { %><tr><td>− Duplikat script persis</td><td class="num"><%= num(C.duplicatesReport) %></td><td class="num">− <%= rp(C.duplicatesReportAmount) %></td></tr><% } %>
-  <tr><td>Selisih harga jual tercatat vs harga profil</td><td class="num"><%= num(C.matchedInPeriodCount) %> pasangan</td><td class="num"><%= C.priceDifference < 0 ? '− ' : '' %><%= rp(Math.abs(C.priceDifference)) %></td></tr>
+  <tr><td>Selisih harga jual tercatat vs harga profil</td><td class="num"><%= num(C.matchedInPeriodCount) %> pasangan</td><td class="num"><%= (Number.isFinite(Number(C.priceDifference)) && C.priceDifference !== null && C.priceDifference !== '' && C.priceDifference < 0) ? '− ' : '' %><%= rp(C.priceDifference === null || C.priceDifference === '' ? null : Math.abs(Number(C.priceDifference))) %></td></tr>
   <tr><td>+ Tercatat belum teraktivasi di periode ini</td><td class="num"><%= num(C.recordedUnmatchedCount) %></td><td class="num">+ <%= rp(C.recordedUnmatchedAmount) %></td></tr>
   <tr><td>− Aktivasi tercatat di luar periode</td><td class="num"><%= num(C.matchedOutsidePeriodCount) %></td><td class="num">− <%= rp(C.matchedOutsidePeriodAmount) %></td></tr>
   <tr><td><b>Total Billing periode</b></td><td class="num"><b><%= num(C.billingCount) %> transaksi</b></td><td class="num"><b><%= rp(C.billingAmount) %></b></td></tr>
   <tr><td>Sisa belum jelas</td><td class="num"></td><td class="num"><b><%= rp(C.residual) %></b></td></tr>
-</tbody></table>
+</tbody></table></div>
 <% } %>
-<table>
+<div class="tbl-scroll"><table>
   <thead><tr>
-    <th>No</th><th>Tanggal</th><th>Jam</th><th>Username</th><th>Profil</th>
-    <th>Seller</th><th>Sumber</th><th>Comment</th><th class="num">Harga</th>
+    <th>No</th><th>Tanggal</th><th>Jam</th><th>Nama Pengguna</th><th>Profil</th>
+    <th>Seller</th><th>Sumber</th><th>Komentar</th><th class="num">Harga</th>
   </tr></thead>
   <tbody>
     <% if (!rows.length) { %><tr><td colspan="9">Tidak ada penjualan voucher pada filter ini.</td></tr><% } %>
@@ -54,7 +82,7 @@
       <td><%= i + 1 %></td><td><%= r.date %></td><td><%= r.time || '-' %></td>
       <td><%= r.username %></td><td><%= r.profile || '-' %></td>
       <td><%= r.agentName || '-' %></td>
-      <td><%= r.source === 'seller-generate' ? (r.recorded ? 'Buat sendiri tercatat (harga jual)' : 'Aktivasi buat sendiri belum tercatat (harga profil Mikhmon)') : ((R.sourceLabels || {})[r.source] || r.source) %></td>
+      <td><%= r.source === 'seller-generate' ? (r.recorded ? 'Buat sendiri tercatat (harga jual)' : 'Aktivasi buat sendiri belum tercatat (harga profil Mikhmon)') : ((R.sourceLabels || {})[r.source] || 'Sumber belum terbaca') %></td>
       <td><%= r.comment || '-' %></td>
       <td class="num"><%= r.amountKnown ? rp(r.amount) : 'Belum terbaca' %></td>
     </tr>
@@ -64,8 +92,8 @@
   <tfoot><tr><td colspan="8" style="text-align:right"><%= (R.source || R.q) ? 'SUBTOTAL SESUAI FILTER' : 'TOTAL SESUAI FILTER' %></td>
     <td class="num"><%= rp(R.filteredTotal.amount) %></td></tr></tfoot>
   <% } %>
-</table>
+</table></div>
 <p style="color:#555">Sumber: penjualan tercatat Billing + aktivasi Mikhmon belum tercatat. Kode tercatat tidak dihitung dobel. Created by Cyber 004.</p>
-<script>window.addEventListener('load',function(){setTimeout(function(){window.print();},300);});</script>
+<script>window.addEventListener('load',function(){if(!window.location.search.includes('noprint'))setTimeout(function(){window.print();},300);});</script>
 </body>
 </html>

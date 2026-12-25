@@ -18,11 +18,11 @@
     .usage-bar { height: 4px; background: var(--bg3); border-radius: 2px; margin: 4px 0; overflow: hidden; width: 100px; }
     .usage-fill { height: 100%; width: var(--p, 0%); background: var(--b, var(--primary)); transition: width 0.3s; }
     #picker-map { height: 400px; width: 100%; border-radius: 8px; margin-bottom: 15px; }
-    .picker-icon { color: #3b82f6; font-size: 32px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); display: block; width: 32px; height: 32px; text-align: center; line-height: 32px; text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff; }
+    .picker-icon { color: var(--accent-text); font-size: 32px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); display: block; width: 32px; height: 32px; text-align: center; line-height: 32px; text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff; }
     
     /* Responsive Mobile CSS */
     @media (max-width: 768px) {
-      .stat-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 10px !important; }
+      .stat-grid { grid-template-columns: repeat(2, minmax(0,1fr)) !important; gap: 10px !important; }
       .card-hd { flex-direction: column !important; align-items: stretch !important; gap: 10px !important; }
       .card-hd > div { flex-wrap: wrap !important; justify-content: stretch !important; }
       .card-hd .btn { flex: 1 1 auto; justify-content: center; }
@@ -41,16 +41,16 @@
 <%- include('partials/sidebar', { activePage: 'customers', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-people"></i> <%= t('admin.customers.manage_title', 'Manajemen Pelanggan') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-people"></i> <%= t('admin.customers.manage_title', 'Manajemen Pelanggan') %></div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
 
     <% if (msg) { %>
-    <div class="alert alert-<%= msg.type === 'success' ? 's' : 'd' %>">
+    <div class="alert alert-<%= msg.type === 'success' ? 's' : 'd' %>" data-flash="1" role="alert">
       <i class="bi bi-<%= msg.type === 'success' ? 'check-circle' : 'exclamation-circle' %>"></i> <%= msg.text %>
     </div>
     <% } %>
@@ -64,14 +64,14 @@
       .sc.w.stat-card-active { border-color: var(--warning) !important; box-shadow: 0 0 12px var(--wdim); }
       .sc.d.stat-card-active { border-color: var(--danger) !important; box-shadow: 0 0 12px var(--ddim); }
     </style>
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
+    <div class="stat-grid">
       <div class="sc p sc-clickable <%= (!filterStatus) ? 'stat-card-active' : '' %>" onclick="filterByStatus('')" title="Klik untuk tampilkan semua pelanggan">
         <i class="bi bi-people sc-icon"></i>
         <div class="sc-label"><%= t('admin.customers.stats.total', 'Total') %></div>
         <div class="sc-val"><%= stats.total %></div>
         <div class="sc-sub">Semua status &amp; router, termasuk nonaktif</div>
         <% if (!filterStatus) { %>
-          <div style="font-size:10px;font-weight:800;color:var(--primary);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
+          <div style="font-size:10px;font-weight:800;color:var(--accent-text);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
         <% } %>
       </div>
       <div class="sc s sc-clickable <%= (filterStatus === 'active') ? 'stat-card-active' : '' %>" onclick="filterByStatus('active')" title="Klik untuk filter pelanggan Aktif">
@@ -80,7 +80,7 @@
         <div class="sc-val"><%= stats.active %></div>
         <div class="sc-sub">Ditangguhkan: <%= stats.ditangguhkan || 0 %> (terpisah dari Aktif)</div>
         <% if (filterStatus === 'active') { %>
-          <div style="font-size:10px;font-weight:800;color:var(--success);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
+          <div style="font-size:10px;font-weight:800;color:var(--success-text);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
         <% } %>
       </div>
       <div class="sc w sc-clickable <%= (filterStatus === 'suspended') ? 'stat-card-active' : '' %>" onclick="filterByStatus('suspended')" title="Klik untuk filter pelanggan Diisolir">
@@ -88,7 +88,7 @@
         <div class="sc-label"><%= t('admin.customers.stats.suspended', 'Diisolir') %></div>
         <div class="sc-val"><%= stats.suspended %></div>
         <% if (filterStatus === 'suspended') { %>
-          <div style="font-size:10px;font-weight:800;color:var(--warning);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
+          <div style="font-size:10px;font-weight:800;color:var(--warning-text);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
         <% } %>
       </div>
       <div class="sc d sc-clickable <%= (filterStatus === 'inactive') ? 'stat-card-active' : '' %>" onclick="filterByStatus('inactive')" title="Klik untuk filter Pendaftar Baru / Nonaktif">
@@ -96,7 +96,7 @@
         <div class="sc-label"><%= t('admin.customers.stats.inactive', 'Pendaftar Baru (Nonaktif)') %></div>
         <div class="sc-val"><%= stats.inactive %></div>
         <% if (filterStatus === 'inactive') { %>
-          <div style="font-size:10px;font-weight:800;color:var(--danger);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
+          <div style="font-size:10px;font-weight:800;color:var(--danger-text);margin-top:4px"><i class="bi bi-funnel-fill"></i> Filter Aktif</div>
         <% } %>
       </div>
     </div>
@@ -106,7 +106,7 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start">
         <div>
           <h2 style="font-size:16pt;font-weight:800;text-transform:uppercase;margin:0"><%= company %></h2>
-          <div style="font-size:10pt;color:#334155"><%= t('admin.customers.manage_title', 'Daftar Data Pelanggan') %> &bull; Status: <%= ({active:'Aktif',suspended:'Isolir',isolated:'Isolir'})[String(filterStatus||'').toLowerCase()] || 'Semua' %></div>
+          <div style="font-size:10pt;color:#334155"><%= t('admin.customers.print_title', 'Daftar Data Pelanggan') %> &bull; Status: <%= ({active:'Aktif',suspended:'Isolir',isolated:'Isolir'})[String(filterStatus||'').toLowerCase()] || 'Semua' %></div>
         </div>
         <div style="text-align:right;font-size:8.5pt;color:#475569">
           <div>Dicetak: <%= getNowLocal() %></div>
@@ -121,9 +121,9 @@
       <div class="card-hd">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <h6 style="margin:0;"><i class="bi bi-people"></i> <%= t('admin.customers.list', 'Daftar Pelanggan') %> (<%= customers.length %> tampil dari <%= stats.total %> total<%= (search || filterStatus || filterArea || selectedRouterId) ? ' — sesuai filter/router terpilih' : '' %>)</h6>
-          <span id="bulkCustCount" class="badge" style="display:none;background:rgba(59,130,246,0.15);color:#3b82f6;border:1px solid rgba(59,130,246,0.3);font-size:11px;padding:4px 8px;">0 dipilih</span>
-          <button type="button" class="btn btn-d btn-sm" id="bulkCustDeleteBtn" style="display:none;" title="Hapus Pelanggan Terpilih">
-            <i class="bi bi-trash"></i> Hapus Terpilih
+          <span id="bulkCustCount" class="badge" style="display:none;background:rgba(59,130,246,0.15);color:var(--accent-text);border:1px solid rgba(59,130,246,0.3);font-size:11px;padding:4px 8px;">0 dipilih</span>
+          <button type="button" class="btn btn-d btn-sm" id="bulkCustDeleteBtn" style="display:none;" title="Nonaktifkan Pelanggan Terpilih">
+            <i class="bi bi-person-dash"></i> Nonaktifkan Terpilih
           </button>
         </div>
         <div style="display:flex;gap:8px">
@@ -164,7 +164,7 @@
           </select>
           <% } %>
           <button class="btn btn-g btn-sm" type="submit"><i class="bi bi-search"></i> <%= t('common.search', 'Cari') %></button>
-          <% if (search || filterStatus || filterArea || selectedRouterId) { %><a href="/admin/customers" class="btn btn-g btn-sm"><i class="bi bi-x"></i> <%= t('common.reset', 'Reset') %></a><% } %>
+          <% if (search || filterStatus || filterArea || selectedRouterId) { %><a href="/admin/customers" class="btn btn-g btn-sm"><i class="bi bi-x"></i> <%= t('common.reset', 'Atur Ulang') %></a><% } %>
         </form>
         <div style="font-size:11px;color:var(--muted);margin-top:6px">Satu kotak cari: ketik untuk menyaring daftar yang tampil, tekan <b>Cari</b>/Enter untuk mencari ke semua pelanggan.</div>
       </div>
@@ -178,7 +178,7 @@
               <th><%= t('admin.customers.table.phone_tag', 'Telepon / Tag ONU') %></th>
               <th><%= t('admin.customers.table.package', 'Paket') %></th>
               <th>Koneksi MikroTik</th>
-              <% if (!_isCashierOnly) { %><th>Password PPPoE</th><% } %>
+              <% if (!_isCashierOnly) { %><th>Kata Sandi PPPoE</th><% } %>
               <th><%= t('admin.customers.table.address', 'Alamat') %></th>
               <th><%= t('admin.customers.table.status', 'Status') %></th>
               <th><%= t('admin.customers.table.unpaid', 'Tagihan Belum Bayar') %></th>
@@ -200,9 +200,9 @@
                   <%= c.name %>
                   <i class="bi bi-info-circle-fill" style="font-size:12px;opacity:0.75;"></i>
                 </a>
-                <% if (!c.birth_date) { %><div style="font-size:11px;font-weight:700;color:#ea580c">🎂 Tanggal lahir belum lengkap</div><% } %>
-                <div style="font-size:11px;font-weight:700;color:#10b981;margin-top:2px;display:flex;align-items:center;gap:4px;" title="Saldo Dompet Pelanggan">
-                  <i class="bi bi-wallet2"></i> Rp <%= Number(c.balance || 0).toLocaleString('id-ID') %>
+                <% if (!c.birth_date) { %><div style="font-size:11px;font-weight:700;color:var(--warning-text)">🎂 Tanggal lahir belum lengkap</div><% } %>
+                <div style="font-size:11px;font-weight:700;color:var(--success-text);margin-top:2px;display:flex;align-items:center;gap:4px;" title="Saldo Dompet Pelanggan">
+                  <i class="bi bi-wallet2"></i> <%= (c.balance === null || c.balance === undefined || c.balance === '' || !Number.isFinite(Number(c.balance))) ? 'Saldo belum terbaca' : 'Rp ' + Number(c.balance).toLocaleString('id-ID') %>
                 </div>
               </td>
               <td>
@@ -212,7 +212,7 @@
               <td>
                 <% if (c.package_name) { %>
                   <div style="font-weight:600;"><%= c.package_name %></div>
-                  <div style="font-size:11px;color:var(--muted)"><%= (c.speed_down/1000).toFixed(0) %>/<%= (c.speed_up/1000).toFixed(0) %> Mbps &bull; Rp <%= c.package_price ? c.package_price.toLocaleString('id-ID') : '-' %></div>
+                  <div style="font-size:11px;color:var(--muted)"><%= c.speed_down == null ? 'belum terbaca' : String(c.speed_down/1000).replace(/\.0+$/,'') %>/<%= c.speed_up == null ? 'belum terbaca' : String(c.speed_up/1000).replace(/\.0+$/,'') %> Mbps &bull; Rp <%= c.package_price ? c.package_price.toLocaleString('id-ID') : '-' %></div>
                   <% if (c.package_billing_type === 'prepaid' || c.expired_at) { %>
                     <% 
                       const expDateStr = c.expired_at ? String(c.expired_at).slice(0, 10) : '-';
@@ -241,12 +241,12 @@
                     const k = 1024;
                     const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
                     const i = Math.floor(Math.log(num) / Math.log(k));
-                    return (num / Math.pow(k, i)).toFixed(1) + ' ' + sizes[i];
+                    return (num / Math.pow(k, i)).toFixed(1).replace('.', ',') + ' ' + sizes[i];
                   }
                 %>
                 <% if (isOnline) { %>
-                  <span class="badge" style="background:rgba(16,185,129,0.18);color:#10b981;border:1px solid rgba(16,185,129,0.35);font-weight:700">
-                    <i class="bi bi-circle-fill" style="font-size:7px;margin-right:4px"></i>ONLINE
+                  <span class="badge" style="background:rgba(16,185,129,0.18);color:var(--success-text);border:1px solid rgba(16,185,129,0.35);font-weight:700">
+                    <i class="bi bi-circle-fill" style="font-size:7px;margin-right:4px"></i>TERHUBUNG
                   </span>
                   <div style="font-size:12px;font-weight:800;color:var(--text);margin-top:3px">
                     <i class="bi bi-clock-history text-success me-1"></i><span class="conn-uptime"><%= session.uptime %></span>
@@ -256,38 +256,41 @@
                   </div>
                 <% } else { %>
                   <span class="badge" style="background:rgba(148,163,184,0.12);color:var(--muted);border:1px solid var(--border)">
-                    <i class="bi bi-circle-fill" style="font-size:7px;margin-right:4px"></i>OFFLINE
+                    <i class="bi bi-circle-fill" style="font-size:7px;margin-right:4px"></i>TERPUTUS
                   </span>
                   <div style="font-size:10px;color:var(--muted);margin-top:3px">Tidak Terhubung</div>
                 <% } %>
                 <div style="font-size:11px;margin-top:4px;display:flex;gap:6px;font-family:monospace;flex-wrap:wrap">
-                  <span style="color:#38bdf8" title="Download (Receive)"><i class="bi bi-arrow-down"></i>RX: <strong class="conn-rx"><%= fmtB(rxBytes) %></strong></span>
-                  <span style="color:#f472b6" title="Upload (Transmit)"><i class="bi bi-arrow-up"></i>TX: <strong class="conn-tx"><%= fmtB(txBytes) %></strong></span>
+                  <span style="color:var(--accent-text)" title="Download (Receive)"><i class="bi bi-arrow-down"></i>RX: <strong class="conn-rx"><%= fmtB(rxBytes) %></strong></span>
+                  <span style="color:var(--pink-text)" title="Upload (Transmit)"><i class="bi bi-arrow-up"></i>TX: <strong class="conn-tx"><%= fmtB(txBytes) %></strong></span>
                 </div>
               </td>
               <% if (!_isCashierOnly) { %>
               <td style="white-space:nowrap">
                 <% if (c.pppoe_username) { %><div style="font-size:11px;color:var(--muted)"><%= c.pppoe_username %></div><% } %>
-                <% if (c.pppoe_password_hashed) { %><span class="text-muted">Ter-hash — reset di Edit</span><% } else { %><%- include('partials/password_full', { value: c.pppoe_password_display, label: 'password PPPoE ' + c.name }) %><% } %>
+                <% if (c.pppoe_password_hashed) { %><span class="text-muted">Ter-hash — reset di Ubah</span><% } else { %><%- include('partials/password_full', { value: c.pppoe_password_display, label: 'password PPPoE ' + c.name }) %><% } %>
                 <% if (c.hotspot_username) { %>
                   <div style="font-size:11px;color:var(--muted);margin-top:3px">Hotspot: <%= c.hotspot_username %></div>
-                  <% if (c.hotspot_password_hashed) { %><span class="text-muted">Ter-hash — reset di Edit</span><% } else { %><%- include('partials/password_full', { value: c.hotspot_password_display, label: 'password hotspot ' + c.name }) %><% } %>
+                  <% if (c.hotspot_password_hashed) { %><span class="text-muted">Ter-hash — reset di Ubah</span><% } else { %><%- include('partials/password_full', { value: c.hotspot_password_display, label: 'password hotspot ' + c.name }) %><% } %>
                 <% } %>
               </td>
               <% } %>
               <td style="max-width:220px;overflow-wrap:anywhere">
                 <div><%= c.address || '-' %></div>
-                <% if (c.area) { %><div style="font-size:11px;color:#818cf8"><i class="bi bi-geo-alt"></i> <%= c.area %></div><% } %>
+                <% if (c.area) { %><div style="font-size:11px;color:var(--violet-text)"><i class="bi bi-geo-alt"></i> <%= c.area %></div><% } %>
               </td>
               <td>
-                <% if (c.status==='active') { %><span class="badge bs"><i class="bi bi-circle-fill" style="font-size:7px"></i><%= t('admin.customers.filter.active', 'Aktif') %></span>
-                <% } else if (['suspended','isolated','isolir'].includes(c.status)) { %><span class="badge bw">Isolir</span>
-                <% } else if (['ditangguhkan','paused'].includes(c.status)) { %><span class="badge bw">Ditangguhkan</span>
-                <% } else { %><span class="badge bm"><%= t('admin.customers.filter.inactive', 'Nonaktif') %></span><% } %>
+                <% const _custStatus = String(c.status || '').trim().toLowerCase(); %>
+                <% if (['active','aktif'].includes(_custStatus)) { %><span class="badge bs"><i class="bi bi-circle-fill" style="font-size:7px"></i><%= t('admin.customers.filter.active', 'Aktif') %></span>
+                <% } else if (['suspended','isolated','isolir','terisolir'].includes(_custStatus)) { %><span class="badge bw">Isolir</span>
+                <% } else if (['ditangguhkan','paused','deferred'].includes(_custStatus)) { %><span class="badge bw">Ditangguhkan</span>
+                <% } else if (['inactive','nonaktif'].includes(_custStatus)) { %><span class="badge bm"><%= t('common.inactive', 'Nonaktif') %></span>
+                <% } else { %><span class="badge bm">Status belum terbaca</span><% } %>
                 <div style="font-size:10px;margin-top:4px">
                   <i class="bi bi-clock-history"></i> <%= t('admin.customers.auto_isolate.label', 'Auto Isolir') %>:
-                  <span class="<%= c.auto_isolate === 0 ? 'text-danger' : 'text-success' %>">
-                    <%= c.auto_isolate === 0 ? t('admin.customers.auto_isolate.off', 'OFF') : t('admin.customers.auto_isolate.date_prefix', 'Tgl ') + (c.isolate_day || 2) %>
+                  <% const _autoIso46 = (c.auto_isolate===true||c.auto_isolate===1||['1','true','on','yes','ya','aktif'].includes(String(c.auto_isolate??'').trim().toLowerCase())) ? 1 : (c.auto_isolate===false||c.auto_isolate===0||['0','false','off','no','tidak','nonaktif'].includes(String(c.auto_isolate??'').trim().toLowerCase())) ? 0 : null; %>
+                  <span class="<%= _autoIso46 === 0 ? 'text-danger' : 'text-success' %>">
+                    <%= _autoIso46 === 0 ? t('admin.customers.auto_isolate.off', 'NONAKTIF') : (_autoIso46 === 1 ? t('admin.customers.auto_isolate.date_prefix', 'Tgl ') + (c.isolate_day >= 1 && c.isolate_day <= 31 ? c.isolate_day : 'belum terbaca') : 'belum terbaca') %>
                   </span>
                 </div>
               </td>
@@ -301,26 +304,26 @@
                 <% } else { %><span class="text-muted" style="font-size:12px"><%= t('admin.customers.paid_label', 'Lunas') %></span><% } %>
               </td>
               <td>
-                <button class="btn btn-g btn-icon btn-sm" title="Lihat Detail & Koneksi MikroTik" onclick="viewCustDetail(<%= i %>)"><i class="bi bi-eye"></i></button>
-                <a href="/admin/customers/<%= c.id %>/sticker-onu" target="_blank" class="btn btn-g btn-icon btn-sm" title="Cetak Stiker Modem / ONU"><i class="bi bi-qr-code"></i></a>
-                <button class="btn btn-s btn-icon btn-sm" title="<%= t('admin.customers.actions.generate_invoice', 'Generate Tagihan') %>" data-idx="<%= i %>" onclick="openGenInvoice(+this.dataset.idx)"><i class="bi bi-lightning-charge"></i></button>
-                <button class="btn btn-p btn-icon btn-sm" title="<%= t('admin.customers.actions.pay_invoice', 'Bayar Tagihan') %>" data-idx="<%= i %>" onclick="openPayInvoice(+this.dataset.idx)"><i class="bi bi-cash-coin"></i></button>
-                <button class="btn btn-g btn-icon btn-sm" title="Kelola / Top-Up Saldo Dompet" data-idx="<%= i %>" onclick="openTopupModal(+this.dataset.idx)" style="color:#10b981;"><i class="bi bi-wallet2"></i></button>
+                <button aria-label="Lihat Detail & Koneksi MikroTik" class="btn btn-g btn-icon btn-sm" title="Lihat Detail & Koneksi MikroTik" onclick="viewCustDetail(<%= i %>)"><i class="bi bi-eye"></i></button>
+                <a aria-label="Cetak Stiker Modem / ONU" href="/admin/customers/<%= c.id %>/sticker-onu" target="_blank" class="btn btn-g btn-icon btn-sm" title="Cetak Stiker Modem / ONU"><i class="bi bi-qr-code"></i></a>
+                <button aria-label="<%= t('admin.customers.actions.generate_invoice', 'Buat Tagihan') %>" class="btn btn-s btn-icon btn-sm" title="<%= t('admin.customers.actions.generate_invoice', 'Buat Tagihan') %>" data-idx="<%= i %>" onclick="openGenInvoice(+this.dataset.idx)"><i class="bi bi-lightning-charge"></i></button>
+                <button aria-label="<%= t('admin.customers.actions.pay_invoice', 'Bayar Tagihan') %>" class="btn btn-p btn-icon btn-sm" title="<%= t('admin.customers.actions.pay_invoice', 'Bayar Tagihan') %>" data-idx="<%= i %>" onclick="openPayInvoice(+this.dataset.idx)"><i class="bi bi-cash-coin"></i></button>
+                <button aria-label="Kelola / Isi Saldo Dompet" class="btn btn-g btn-icon btn-sm" title="Kelola / Isi Saldo Dompet" data-idx="<%= i %>" onclick="openTopupModal(+this.dataset.idx)" style="color:var(--success-text);"><i class="bi bi-wallet2"></i></button>
                 <% if (typeof session !== 'undefined' && session && !session.isCashier) { %>
                 <% if (c.package_id && (c.package_promo_cycles || 0) > 0) { %>
-                <form method="POST" action="/admin/customers/<%= c.id %>/billing/reset-promo-cycles" style="display:inline" data-confirm-msg=<%- JSON.stringify("Reset counter siklus promo pelanggan \u201c"+c.name+"\u201d? Tagihan berikutnya akan memakai harga promo lagi sesuai pengaturan paket.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                  <button type="submit" class="btn btn-g btn-icon btn-sm" title="Reset siklus promo"><i class="bi bi-arrow-counterclockwise"></i></button>
+                <form method="POST" action="/admin/customers/<%= c.id %>/billing/reset-promo-cycles" style="display:inline" data-confirm-msg="<%- JSON.stringify("Reset counter siklus promo pelanggan \u201c"+c.name+"\u201d? Tagihan berikutnya akan memakai harga promo lagi sesuai pengaturan paket.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><input type="hidden" name="confirm_money_settings" value="1">
+                  <button aria-label="Atur ulang siklus promo" type="submit" class="btn btn-g btn-icon btn-sm" title="Atur ulang siklus promo"><i class="bi bi-arrow-counterclockwise"></i></button>
                 </form>
                 <% } %>
                 <% if (c.package_id && c.install_date && c.package_prorate_first_invoice) { %>
-                <form method="POST" action="/admin/customers/<%= c.id %>/billing/install-prorata" style="display:inline" data-confirm-msg=<%- JSON.stringify("Buat tagihan SUSULAN prorata untuk pelanggan \u201c"+c.name+"\u201d bulan tanggal pasang? Hanya jika belum ada tagihan periode itu. Dasar harga: reguler (bukan promo).").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                  <button type="submit" class="btn btn-g btn-icon btn-sm" title="Susulan prorata bulan pasang"><i class="bi bi-calendar2-check"></i></button>
+                <form method="POST" action="/admin/customers/<%= c.id %>/billing/install-prorata" style="display:inline" data-confirm-msg="<%- JSON.stringify("Buat tagihan SUSULAN prorata untuk pelanggan \u201c"+c.name+"\u201d bulan tanggal pasang? Hanya jika belum ada tagihan periode itu. Dasar harga: reguler (bukan promo).").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><input type="hidden" name="confirm_money_settings" value="1">
+                  <button aria-label="Susulan prorata bulan pasang" type="submit" class="btn btn-g btn-icon btn-sm" title="Susulan prorata bulan pasang"><i class="bi bi-calendar2-check"></i></button>
                 </form>
                 <% } %>
                 <% } %>
-                <% if (!_isCashierOnly) { %><button class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Edit') %>" data-idx="<%= i %>" onclick="editCust(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
-                <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify('Hapus pelanggan \u201c'+c.name+'\u201d ('+(c.pppoe_username||c.hotspot_username||'-')+')? Data tagihan pelanggan ini ikut terhapus.').replace(/</g,'\\u003c') %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                  <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
+                <% if (!_isCashierOnly) { %><button aria-label="<%= t('common.edit', 'Ubah') %>" class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Ubah') %>" data-idx="<%= i %>" onclick="editCust(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
+                <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify('Nonaktifkan pelanggan \u201c'+c.name+'\u201d ('+(c.pppoe_username||c.hotspot_username||'-')+')? Tagihan, saldo, dan riwayat pelanggan tetap utuh.').replace(/</g,'\\u003c').replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><input type="hidden" name="confirm_money_settings" value="1">
+                  <button aria-label="Nonaktifkan pelanggan" class="btn btn-d btn-icon btn-sm" title="Nonaktifkan pelanggan"><i class="bi bi-person-dash"></i></button>
                 </form><% } %>
               </td>
             </tr>
@@ -336,8 +339,10 @@
 <!-- Modal Tambah -->
 <div class="mo" id="addModal">
   <div class="mb" style="max-width:720px;">
-    <div class="mh"><span class="mt"><i class="bi bi-person-plus"></i> Tambah Pelanggan Baru</span><button class="mc" onclick="closeModal('addModal')">&times;</button></div>
-    <form method="POST" action="/admin/customers">
+    <div class="mh"><span class="mt"><i class="bi bi-person-plus"></i> Tambah Pelanggan Baru</span><button aria-label="Tutup" class="mc" onclick="closeModal('addModal')">&times;</button></div>
+    <form method="POST" action="/admin/customers" id="addCustomerForm">
+      <input type="hidden" name="idempotency_key" id="customerCreateIdemKey" value="">
+      <script>document.getElementById('customerCreateIdemKey').value='web-customer-create-'+(window.crypto&&crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''));</script>
       <div class="mbody" style="max-height:75vh; overflow-y:auto; padding-right:6px;">
         
         <% const isRadiusActive = (typeof settings !== 'undefined' && settings && String(settings.radius_enabled) === '1'); %>
@@ -368,14 +373,14 @@
           <div class="fw6 mb-2" style="font-size:13px; color:var(--text);"><i class="bi bi-person-vcard text-info me-1"></i> Informasi Pribadi Pelanggan</div>
           <div class="form-row">
             <div class="fg"><label class="fl">Nama Lengkap *</label><input class="fc" name="name" required placeholder="Contoh: John Doe"></div>
-            <div class="fg"><label class="fl">No. Telepon / WA *</label><input class="fc" name="phone" placeholder="Contoh: 08123456789" required></div>
+            <div class="fg"><label class="fl">No. Telepon / WA *</label><input type="tel" inputmode="tel" class="fc" name="phone" placeholder="Contoh: 08123456789" required></div>
           </div>
           <div class="form-row">
             <div class="fg">
               <label class="fl"><i class="bi bi-card-text"></i> NIK / No. KTP (Opsional)</label>
               <input class="fc" name="nik" placeholder="Contoh: 3201xxxxxxxxxxxx">
             </div>
-            <div class="fg"><label class="fl">Email (Notifikasi Billing)</label><input class="fc" name="email" type="email" placeholder="pelanggan@contoh.com"></div>
+            <div class="fg"><label class="fl">Email (Notifikasi Billing)</label><input autocomplete="off" class="fc" name="email" type="email" placeholder="pelanggan@contoh.com"></div>
             <div class="fg"><label class="fl"><i class="bi bi-cake2"></i> Tanggal Lahir</label><input class="fc" name="birth_date" type="date"></div>
           </div>
           <div class="form-row">
@@ -443,7 +448,7 @@
           <div id="add_pppoe_field">
             <div class="form-row" style="background:rgba(59,130,246,0.04); padding:12px 14px; border-radius:10px; border:1px solid rgba(59,130,246,0.15);">
               <div class="fg">
-                <label class="fl" style="font-weight:700; color:var(--primary);"><i class="bi bi-person-fill"></i> PPPoE Username *</label>
+                <label class="fl" style="font-weight:700; color:var(--primary);"><i class="bi bi-person-fill"></i> Nama Pengguna PPPoE *</label>
                 <% if (isRadiusActive) { %>
                 <div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">
                   <label style="margin:0;display:flex;align-items:center;gap:4px;cursor:pointer;font-size:11px;font-weight:600;">
@@ -459,18 +464,18 @@
                   <input type="hidden" name="pppoe_input_mode" value="mikrotik">
                 <% } %>
                 <div id="add_pppoe_mikrotik_input">
-                  <input class="fc" name="pppoe_username" list="add_pppoe_list" placeholder="Pilih / cari username PPPoE MikroTik">
+                  <input autocomplete="off" class="fc" name="pppoe_username" list="add_pppoe_list" placeholder="Pilih / cari username PPPoE MikroTik">
                   <datalist id="add_pppoe_list"></datalist>
                   <div class="hint" id="add_pppoe_hint"></div>
                 </div>
                 <div id="add_pppoe_manual_input" style="display:none">
-                  <input class="fc" id="add_pppoe_username_manual" placeholder="Ketik username PPPoE baru...">
+                  <input autocomplete="off" class="fc" id="add_pppoe_username_manual" placeholder="Ketik username PPPoE baru...">
                 </div>
               </div>
               <div class="fg">
-                <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> <%= isRadiusActive ? 'Password PPPoE / RADIUS *' : 'Password PPPoE *' %></label>
+                <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> <%= isRadiusActive ? 'Kata Sandi PPPoE / RADIUS *' : 'Kata Sandi PPPoE *' %></label>
                 <input class="fc" type="password" autocomplete="new-password" name="pppoe_password" id="add_pppoe_password" placeholder="Masukkan password PPPoE" required>
-                <small class="text-muted" style="font-size:10px;display:block;margin-top:4px"><%= isRadiusActive ? 'Password tersimpan tidak ditampilkan; kosong = tetap. Isi hanya bila ingin mengganti.' : 'Kredensial login modem pelanggan untuk PPPoE MikroTik API.' %></small>
+                <small class="text-muted" style="font-size:10px;display:block;margin-top:4px"><%= isRadiusActive ? 'Kata sandi tersimpan tidak ditampilkan; kosong = tetap. Isi hanya bila ingin mengganti.' : 'Kredensial login modem pelanggan untuk PPPoE MikroTik API.' %></small>
               </div>
             </div>
           </div>
@@ -487,11 +492,11 @@
           <div id="add_hotspot_field" style="display:none">
             <div class="form-row">
               <div class="fg">
-                <label class="fl">Hotspot Username</label>
-                <input class="fc" name="hotspot_username" placeholder="Contoh: pengguna01">
+                <label class="fl">Nama Pengguna Hotspot</label>
+                <input autocomplete="off" class="fc" name="hotspot_username" placeholder="Contoh: pengguna01">
               </div>
               <div class="fg">
-                <label class="fl">Hotspot Password</label>
+                <label class="fl">Kata Sandi Hotspot</label>
                 <input class="fc" type="password" autocomplete="new-password" name="hotspot_password" placeholder="Kosong = sama dengan username">
               </div>
             </div>
@@ -594,7 +599,7 @@
               <label class="fl">Longitude</label>
               <div style="display:flex;gap:4px">
                 <input class="fc" name="lng" id="add_lng" placeholder="106.xxx">
-                <button type="button" class="btn btn-g btn-sm" onclick="openPicker('add')" title="Pilih di Peta"><i class="bi bi-geo-alt"></i></button>
+                <button aria-label="Pilih di Peta" type="button" class="btn btn-g btn-sm" onclick="openPicker('add')" title="Pilih di Peta"><i class="bi bi-geo-alt"></i></button>
               </div>
             </div>
           </div>
@@ -611,23 +616,23 @@
 </div>
 
 <div class="mo" id="pppoeSyncModal"><div class="mb" style="max-width:720px">
-  <div class="mh"><span class="mt"><i class="bi bi-arrow-left-right"></i> Cek Sinkron PPPoE (baca-saja)</span><button class="mc" onclick="closeModal('pppoeSyncModal')">&times;</button></div>
+  <div class="mh"><span class="mt"><i class="bi bi-arrow-left-right"></i> Cek Sinkron PPPoE (baca-saja)</span><button aria-label="Tutup" class="mc" onclick="closeModal('pppoeSyncModal')">&times;</button></div>
   <div class="mbody" id="pppoe-sync-body" style="max-height:75vh;overflow:auto">Memuat…</div>
   <div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('pppoeSyncModal')">Tutup</button></div>
 </div></div>
 <!-- Modal Import -->
 <div class="mo" id="importModal">
   <div class="mb" style="max-width:400px">
-    <div class="mh"><span class="mt"><i class="bi bi-file-earmark-arrow-up"></i> Import Pelanggan</span><button class="mc" onclick="closeModal('importModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-file-earmark-arrow-up"></i> Impor Pelanggan</span><button aria-label="Tutup" class="mc" onclick="closeModal('importModal')">&times;</button></div>
     <form method="POST" action="/admin/customers/import" enctype="multipart/form-data">
       <div class="mbody">
         <p style="font-size:13px;color:var(--muted);margin-bottom:16px">
-          Unggah file Excel (.xlsx). Format sama hasil Ekspor. Kolom PPPoE Password/Hotspot Password boleh ditambah manual; kosong berarti password lama dipertahankan. Ekspor tidak membawa password. Baris ber-ID lama atau username PPPoE sama di router sama diperbarui, tidak dibuat dobel.
+          Unggah berkas Excel (.xlsx). Format sama hasil Ekspor. Kolom Kata Sandi PPPoE/Kata Sandi Hotspot boleh ditambah manual; kosong berarti password lama dipertahankan. Ekspor tidak membawa password. Baris ber-ID lama atau username PPPoE sama di router sama diperbarui, tidak dibuat dobel.
           <br><br>
           <a href="/admin/customers/export" style="color:var(--primary);text-decoration:none"><i class="bi bi-download"></i> Unduh format excel</a>
         </p>
         <div class="fg">
-          <label class="fl">Pilih File Excel</label>
+          <label class="fl">Pilih Berkas Excel</label>
           <input type="file" name="file" class="fc" accept=".xlsx" required aria-label="Pilih berkas">
         </div>
       </div>
@@ -642,7 +647,7 @@
 <!-- Modal Edit -->
 <div class="mo" id="editModal">
   <div class="mb" style="max-width:720px;">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Pelanggan</span><button class="mc" onclick="closeModal('editModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Pelanggan</span><button aria-label="Tutup" class="mc" onclick="closeModal('editModal')">&times;</button></div>
     <form method="POST" id="editForm">
       <div class="mbody" style="max-height:75vh; overflow-y:auto; padding-right:6px;">
         
@@ -673,14 +678,14 @@
           <div class="fw6 mb-2" style="font-size:13px; color:var(--text);"><i class="bi bi-person-vcard text-info me-1"></i> Informasi Pribadi Pelanggan</div>
           <div class="form-row">
             <div class="fg"><label class="fl">Nama Lengkap *</label><input class="fc" name="name" id="e_name" required></div>
-            <div class="fg"><label class="fl">No. Telepon / WA *</label><input class="fc" name="phone" id="e_phone" required></div>
+            <div class="fg"><label class="fl">No. Telepon / WA *</label><input type="tel" inputmode="tel" class="fc" name="phone" id="e_phone" required></div>
           </div>
           <div class="form-row">
             <div class="fg">
               <label class="fl"><i class="bi bi-card-text"></i> NIK / No. KTP (Opsional)</label>
               <input class="fc" name="nik" id="e_nik" placeholder="Contoh: 3201xxxxxxxxxxxx">
             </div>
-            <div class="fg"><label class="fl">Email (Notifikasi Billing)</label><input class="fc" name="email" id="e_email" type="email"></div>
+            <div class="fg"><label class="fl">Email (Notifikasi Billing)</label><input autocomplete="off" class="fc" name="email" id="e_email" type="email"></div>
             <div class="fg"><label class="fl"><i class="bi bi-cake2"></i> Tanggal Lahir</label><input class="fc" name="birth_date" id="e_birth_date" type="date"></div>
           </div>
           <div class="form-row">
@@ -709,8 +714,8 @@
           <div class="form-row">
             <div class="fg">
               <label class="fl">Paket Internet *</label>
-              <select class="fs" name="package_id" id="e_package" required>
-                <option value="">-- Pilih Paket --</option>
+              <select class="fs" name="package_id" id="e_package">
+                <option value="0">Tanpa paket</option>
                 <% packages.forEach(p => { %>
                 <option value="<%= p.id %>"><%= p.name %> — Rp <%= p.price.toLocaleString('id-ID') %></option>
                 <% }) %>
@@ -748,16 +753,16 @@
           <div id="e_pppoe_field">
             <div class="form-row" style="background:rgba(59,130,246,0.04); padding:12px 14px; border-radius:10px; border:1px solid rgba(59,130,246,0.15);">
               <div class="fg">
-                <label class="fl" style="font-weight:700; color:var(--primary);"><i class="bi bi-person-fill"></i> PPPoE Username *</label>
-                <input class="fc" name="pppoe_username" id="e_pppoe" list="e_pppoe_list" placeholder="PPPoE Username" required>
+                <label class="fl" style="font-weight:700; color:var(--primary);"><i class="bi bi-person-fill"></i> Nama Pengguna PPPoE *</label>
+                <input autocomplete="off" class="fc" name="pppoe_username" id="e_pppoe" list="e_pppoe_list" placeholder="Nama Pengguna PPPoE" required>
                 <datalist id="e_pppoe_list"></datalist>
                 <div class="hint" id="e_pppoe_hint"></div>
               </div>
               <div class="fg">
-                <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> Password PPPoE / RADIUS *</label>
-                <input class="fc" type="text" id="e_pppoe_password_display" readonly aria-label="Password PPPoE tersimpan tampil penuh khusus admin">
+                <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> Kata Sandi PPPoE / RADIUS *</label>
+                <input autocomplete="off" class="fc" type="text" id="e_pppoe_password_display" readonly aria-label="Kata Sandi PPPoE tersimpan tampil penuh khusus admin">
                 <input class="fc" type="password" autocomplete="new-password" name="pppoe_password" id="e_pppoe_password" placeholder="Password baru/reset — kosong = tetap pakai yang tersimpan" style="margin-top:6px">
-                <small class="text-muted" style="font-size:10px;display:block;margin-top:4px">Password tersimpan tampil penuh khusus admin, tidak ikut terkirim. Isi kolom bawah hanya bila mengganti.</small>
+                <small class="text-muted" style="font-size:10px;display:block;margin-top:4px">Kata sandi tersimpan tampil penuh khusus admin, tidak ikut terkirim. Isi kolom bawah hanya bila mengganti.</small>
               </div>
             </div>
           </div>
@@ -774,12 +779,12 @@
           <div id="e_hotspot_field" style="display:none">
             <div class="form-row">
               <div class="fg">
-                <label class="fl">Hotspot Username</label>
-                <input class="fc" name="hotspot_username" id="e_hotspot_username" placeholder="Contoh: pengguna01">
+                <label class="fl">Nama Pengguna Hotspot</label>
+                <input autocomplete="off" class="fc" name="hotspot_username" id="e_hotspot_username" placeholder="Contoh: pengguna01">
               </div>
               <div class="fg">
-                <label class="fl">Hotspot Password</label>
-                <input class="fc" type="text" id="e_hotspot_password_display" readonly aria-label="Password hotspot tersimpan tampil penuh khusus admin">
+                <label class="fl">Kata Sandi Hotspot</label>
+                <input autocomplete="off" class="fc" type="text" id="e_hotspot_password_display" readonly aria-label="Password hotspot tersimpan tampil penuh khusus admin">
                 <input class="fc" type="password" autocomplete="new-password" name="hotspot_password" id="e_hotspot_password" placeholder="Password baru/reset — kosong = tetap" style="margin-top:6px">
               </div>
             </div>
@@ -800,9 +805,11 @@
           <div class="form-row">
             <div class="fg">
               <label class="fl">Status Akun</label>
-              <select class="fs" name="status" id="e_status">
+              <select class="fs" name="status" id="e_status" required>
+                <option value="" disabled>Status belum terbaca — pilih status</option>
                 <option value="active">Aktif</option>
                 <option value="suspended">Isolir</option>
+                <option value="ditangguhkan">Ditangguhkan</option>
                 <option value="inactive">Nonaktif</option>
               </select>
             </div>
@@ -812,20 +819,28 @@
             <div class="fg">
               <label class="fl">Isolir Otomatis</label>
               <select class="fs" name="auto_isolate" id="e_auto_isolate">
+                <option value="" disabled>Saklar isolir belum terbaca — pilih</option>
                 <option value="1">Aktif (Auto-Isolir Jatuh Tempo)</option>
                 <option value="0">Bebas Isolir (Tidak Pernah Isolir)</option>
               </select>
             </div>
             <div class="fg">
               <label class="fl">Tanggal Isolir (Pascabayar)</label>
-              <input class="fc" type="number" name="isolate_day" id="e_isolate_day" min="1" max="31">
+              <input class="fc" type="number" name="isolate_day" id="e_isolate_day" min="1" max="31" placeholder="Kosong = tetap">
             </div>
           </div>
+          <div class="form-row"><div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none"><span>Konfirmasi perubahan status/paket/tanggal isolir/saklar isolir otomatis/reset promo/masa aktif (wajib dicentang hanya bila salah satu diubah)</span></label></div></div>
+          <div class="form-row"><div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="reset_promo_cycles" value="1" style="width:20px;height:20px;flex:none"><span>Reset siklus promo pelanggan ini (tagihan berikutnya memakai harga promo lagi; wajib konfirmasi di atas)</span></label></div></div>
           <div class="form-row">
             <div class="fg">
               <label class="fl"><i class="bi bi-hourglass-split text-warning me-1"></i> Masa Aktif / Tanggal Kedaluwarsa (Khusus Prabayar)</label>
               <input class="fc" type="date" name="expired_at" id="e_expired_at">
               <small class="text-muted" style="font-size:10px;display:block;margin-top:2px;">Otomatis dihitung saat pasang/bayar. Bisa disesuaikan manual jika perlu.</small>
+            </div>
+            <div class="fg" id="e_expired_reason_wrap" style="display:none">
+              <label class="fl">Alasan Memperpanjang Masa Aktif <span class="text-danger">*</span></label>
+              <input class="fc" type="text" name="expired_at_reason" id="e_expired_at_reason" maxlength="500" placeholder="Contoh: kompensasi gangguan, sudah bayar tunai">
+              <small class="text-muted" style="font-size:10px;display:block;margin-top:2px;">Wajib bila masa aktif diperpanjang manual; tercatat di Log Aktivitas. Pembayaran normal memperpanjang otomatis.</small>
             </div>
           </div>
           <div class="form-row">
@@ -889,7 +904,7 @@
               <label class="fl">Longitude</label>
               <div style="display:flex;gap:4px">
                 <input class="fc" name="lng" id="e_lng" placeholder="106.xxx">
-                <button type="button" class="btn btn-g btn-sm" onclick="openPicker('edit')" title="Pilih di Peta"><i class="bi bi-geo-alt"></i></button>
+                <button aria-label="Pilih di Peta" type="button" class="btn btn-g btn-sm" onclick="openPicker('edit')" title="Pilih di Peta"><i class="bi bi-geo-alt"></i></button>
               </div>
             </div>
           </div>
@@ -908,7 +923,7 @@
 <!-- Modal Generate Tagihan (Per Pelanggan) -->
 <div class="mo" id="genInvoiceModal">
   <div class="mb" style="max-width:520px">
-    <div class="mh"><span class="mt"><i class="bi bi-lightning-charge"></i> <%= t('admin.customers.generate_invoice_title', 'Generate Tagihan (Pelanggan)') %></span><button class="mc" onclick="closeModal('genInvoiceModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-lightning-charge"></i> <%= t('admin.customers.generate_invoice_title', 'Buat Tagihan (Pelanggan)') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('genInvoiceModal')">&times;</button></div>
     <form method="POST" id="genInvoiceForm">
       <div class="mbody">
         <div class="alert alert-i"><i class="bi bi-info-circle"></i> <%= t('admin.customers.generate_invoice_hint', 'Tagihan hanya dibuat untuk pelanggan yang dipilih. Jika sudah ada, tidak akan dibuat ulang.') %></div>
@@ -940,7 +955,7 @@
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('genInvoiceModal')"><%= t('common.cancel', 'Batal') %></button>
-        <button type="submit" class="btn btn-p"><i class="bi bi-lightning-charge"></i> <%= t('admin.customers.generate_invoice_btn', 'Generate') %></button>
+        <button type="submit" class="btn btn-p"><i class="bi bi-lightning-charge"></i> <%= t('admin.customers.generate_invoice_btn', 'Buat Tagihan') %></button>
       </div>
     </form>
   </div>
@@ -949,8 +964,9 @@
 <!-- Modal Bayar Tagihan (Per Pelanggan) -->
 <div class="mo" id="payInvoiceModal">
   <div class="mb" style="max-width:560px">
-    <div class="mh"><span class="mt"><i class="bi bi-cash-coin"></i> <%= t('admin.customers.pay_invoice_title', 'Bayar Tagihan (Pelanggan)') %></span><button class="mc" onclick="closeModal('payInvoiceModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-cash-coin"></i> <%= t('admin.customers.pay_invoice_title', 'Bayar Tagihan (Pelanggan)') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('payInvoiceModal')">&times;</button></div>
     <form method="POST" id="payInvoiceForm">
+      <input type="hidden" name="idempotency_key" id="payInvoiceIdempotencyKey" value="">
       <div class="mbody">
         <div class="alert alert-i"><i class="bi bi-info-circle"></i> <%= t('admin.customers.pay_invoice_hint', 'Untuk pembayaran di muka: pilih periode. Jika tagihan belum ada, sistem akan membuat tagihan lalu langsung menandai Lunas.') %></div>
         <div id="payInvoicePaidSummary" style="margin:-2px 0 12px 0;color:rgba(148,163,184,1);font-size:12px"></div>
@@ -1009,7 +1025,7 @@
 <!-- Modal Map Picker -->
 <div class="mo" id="mapPickerModal">
   <div class="mb" style="max-width:800px">
-    <div class="mh"><span class="mt"><i class="bi bi-geo-alt"></i> Pilih Lokasi Pelanggan</span><button class="mc" onclick="closeModal('mapPickerModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-geo-alt"></i> Pilih Lokasi Pelanggan</span><button aria-label="Tutup" class="mc" onclick="closeModal('mapPickerModal')">&times;</button></div>
     <div class="mbody">
       <div id="picker-map"></div>
       <div class="alert alert-i" style="margin-bottom:0">
@@ -1027,7 +1043,7 @@
   <div class="mb" style="max-width:700px">
     <div class="mh">
       <span class="mt" id="v_title"><i class="bi bi-eye-fill"></i> Detail & Informasi Koneksi Pelanggan</span>
-      <button type="button" class="mc" onclick="closeModal('viewDetailModal')">&times;</button>
+      <button aria-label="Tutup" type="button" class="mc" onclick="closeModal('viewDetailModal')">&times;</button>
     </div>
     <div class="mbody" style="padding:16px 20px">
       <!-- Status Badge & Quick Info -->
@@ -1037,7 +1053,7 @@
           <span class="text-muted" style="font-size:12px">ID Pelanggan: #<strong id="v_cust_id">-</strong></span>
         </div>
         <div id="v_online_badge">
-          <!-- Badge Online/Offline inserted dynamically -->
+          <!-- Badge Terhubung/Terputus inserted dynamically -->
         </div>
       </div>
 
@@ -1047,32 +1063,32 @@
         <div style="background:var(--panel2);border:1px solid rgba(148,163,184,0.15);border-radius:10px;padding:12px">
           <table class="tbl" style="width:100%;border-collapse:collapse;font-size:12px">
             <tr>
-              <td style="width:38%;color:var(--muted);padding:6px 0">Username PPPoE / Hotspot</td>
+              <td style="width:38%;color:var(--muted);padding:6px 0">Nama Pengguna PPPoE / Hotspot</td>
               <td style="padding:6px 0">
-                <code id="v_username" style="font-weight:700;color:#38bdf8;font-size:13px">-</code>
-                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_username', 'Username')"><i class="bi bi-copy"></i> Salin</button>
+                <code id="v_username" style="font-weight:700;color:var(--accent-text);font-size:13px">-</code>
+                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_username', 'Nama Pengguna')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
             <% if (!_isCashierOnly) { %>
             <tr>
-              <td style="color:var(--muted);padding:6px 0">Password PPPoE / Hotspot</td>
+              <td style="color:var(--muted);padding:6px 0">Kata Sandi PPPoE / Hotspot</td>
               <td style="padding:6px 0">
                 <code id="v_password" data-value="" style="font-weight:700;color:var(--primary);font-size:13px">-</code>
-                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_password', 'Password')"><i class="bi bi-copy"></i> Salin</button>
+                <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_password', 'Kata Sandi')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
             <% } %>
             <tr>
               <td style="color:var(--muted);padding:6px 0">Alamat IP (Sesi / Statis)</td>
               <td style="padding:6px 0">
-                <code id="v_ip" style="font-weight:700;color:#4ade80;font-size:13px">-</code>
+                <code id="v_ip" style="font-weight:700;color:var(--success-text);font-size:13px">-</code>
                 <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_ip', 'Alamat IP')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
             <tr>
               <td style="color:var(--muted);padding:6px 0">Alamat MAC / Caller-ID</td>
               <td style="padding:6px 0">
-                <code id="v_mac" style="font-weight:700;color:#fbbf24;font-size:12px">-</code>
+                <code id="v_mac" style="font-weight:700;color:var(--warning-text);font-size:12px">-</code>
                 <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_mac', 'Alamat MAC')"><i class="bi bi-copy"></i> Salin</button>
               </td>
             </tr>
@@ -1085,7 +1101,7 @@
               <td id="v_conn_type" style="padding:6px 0">-</td>
             </tr>
             <tr>
-              <td style="color:var(--muted);padding:6px 0">Uptime Sesi Aktif</td>
+              <td style="color:var(--muted);padding:6px 0">Durasi Sesi Aktif</td>
               <td style="padding:6px 0"><strong id="v_uptime" style="color:var(--text)">-</strong></td>
             </tr>
           </table>
@@ -1099,14 +1115,14 @@
           <div class="row g-2 text-center mb-2">
             <div class="col-6">
               <div style="background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.2);border-radius:8px;padding:10px">
-                <div style="font-size:11px;color:#38bdf8;font-weight:700"><i class="bi bi-arrow-down-circle me-1"></i>RX (Download)</div>
+                <div style="font-size:11px;color:var(--accent-text);font-weight:700"><i class="bi bi-arrow-down-circle me-1"></i>RX (Unduh)</div>
                 <div id="v_rx_fmt" style="font-size:18px;font-weight:900;color:var(--text);margin-top:2px">-</div>
                 <div id="v_rx_bytes" style="font-size:11px;color:var(--muted)">0 Bytes</div>
               </div>
             </div>
             <div class="col-6">
               <div style="background:rgba(244,114,182,0.1);border:1px solid rgba(244,114,182,0.2);border-radius:8px;padding:10px">
-                <div style="font-size:11px;color:#f472b6;font-weight:700"><i class="bi bi-arrow-up-circle me-1"></i>TX (Upload)</div>
+                <div style="font-size:11px;color:var(--pink-text);font-weight:700"><i class="bi bi-arrow-up-circle me-1"></i>TX (Unggah)</div>
                 <div id="v_tx_fmt" style="font-size:18px;font-weight:900;color:var(--text);margin-top:2px">-</div>
                 <div id="v_tx_bytes" style="font-size:11px;color:var(--muted)">0 Bytes</div>
               </div>
@@ -1153,7 +1169,7 @@
             <tr>
               <td style="color:var(--muted);padding:6px 0">Saldo Dompet Pelanggan</td>
               <td style="padding:6px 0">
-                <span id="v_balance" style="font-weight:700;color:#10b981;font-size:14px">Rp 0</span>
+                <span id="v_balance" style="font-weight:700;color:var(--success-text);font-size:14px">belum terbaca</span>
                 <button type="button" class="btn btn-s btn-sm py-0 px-2 ms-2" onclick="openTopupFromDetail()"><i class="bi bi-wallet2"></i> Kelola Saldo</button>
               </td>
             </tr>
@@ -1174,7 +1190,7 @@
     </div>
     <div class="mf d-flex justify-content-between align-items-center">
       <form id="v_disconnect_form" method="POST" action="" style="display:inline" onsubmit="return confirm(this.dataset.confirmMsg || 'Putus koneksi pelanggan ini?')">
-        <button type="submit" class="btn btn-d btn-sm fw-bold" style="background:#ef4444;color:#fff;border:none;padding:6px 14px">
+        <button type="submit" class="btn btn-d btn-sm fw-bold" style="background:#b91c1c;color:#fff;border:none;padding:6px 14px">
           <i class="bi bi-power me-1"></i> Putus Sesi Aktif MikroTik
         </button>
       </form>
@@ -1183,14 +1199,14 @@
   </div>
 </div>
 
-<!-- Modal Top-Up / Kelola Saldo Pelanggan -->
+<!-- Modal Isi / Kelola Saldo Pelanggan -->
 <div class="mo" id="topupBalanceModal">
   <div class="mb" style="max-width:540px;">
     <div class="mh">
       <span class="mt"><i class="bi bi-wallet2 text-success"></i> Kelola Saldo Dompet Pelanggan</span>
-      <button type="button" class="mc" onclick="closeModal('topupBalanceModal')">&times;</button>
+      <button aria-label="Tutup" type="button" class="mc" onclick="closeModal('topupBalanceModal')">&times;</button>
     </div>
-    <form method="POST" id="topupBalanceForm" action="">
+    <form method="POST" id="topupBalanceForm" action=""><input type="hidden" name="idempotency_key" id="topupIdempotencyKey" value="">
       <div class="mbody" style="padding:16px 20px;">
         <!-- Info Pelanggan & Saldo Sekarang -->
         <div style="background:var(--panel2);border:1px solid rgba(148,163,184,0.15);border-radius:10px;padding:12px;margin-bottom:16px;">
@@ -1201,7 +1217,7 @@
             </div>
             <div class="text-end">
               <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;font-weight:600;">Saldo Saat Ini</div>
-              <div id="topupCurrentBalance" style="font-weight:800;color:#10b981;font-size:16px;margin-top:2px;">Rp 0</div>
+              <div id="topupCurrentBalance" style="font-weight:800;color:var(--success-text);font-size:16px;margin-top:2px;">belum terbaca</div>
             </div>
           </div>
         </div>
@@ -1213,14 +1229,14 @@
             <label style="display:flex;align-items:center;gap:8px;padding:10px 14px;border:1.5px solid rgba(16,185,129,0.4);border-radius:10px;cursor:pointer;background:rgba(16,185,129,0.06);">
               <input type="radio" name="action_type" value="add" checked onchange="updateTopupActionUI()" style="width:16px;height:16px;accent-color:#10b981;">
               <div>
-                <div style="font-weight:700;font-size:13px;color:#10b981;"><i class="bi bi-plus-circle"></i> Tambah / Deposit</div>
+                <div style="font-weight:700;font-size:13px;color:var(--success-text);"><i class="bi bi-plus-circle"></i> Tambah / Deposit</div>
                 <div style="font-size:10px;color:var(--muted);">Setor tunai / penambahan</div>
               </div>
             </label>
             <label style="display:flex;align-items:center;gap:8px;padding:10px 14px;border:1.5px solid rgba(239,68,68,0.3);border-radius:10px;cursor:pointer;background:rgba(239,68,68,0.04);">
               <input type="radio" name="action_type" value="deduct" onchange="updateTopupActionUI()" style="width:16px;height:16px;accent-color:#ef4444;">
               <div>
-                <div style="font-weight:700;font-size:13px;color:#ef4444;"><i class="bi bi-dash-circle"></i> Potong / Koreksi</div>
+                <div style="font-weight:700;font-size:13px;color:var(--danger-text);"><i class="bi bi-dash-circle"></i> Potong / Koreksi</div>
                 <div style="font-size:10px;color:var(--muted);">Penyesuaian / refund</div>
               </div>
             </label>
@@ -1267,7 +1283,7 @@
       </div>
       <div class="mf d-flex justify-content-between">
         <button type="button" class="btn btn-g" onclick="closeModal('topupBalanceModal')">Batal</button>
-        <button type="submit" class="btn btn-s" id="topupSubmitBtn"><i class="bi bi-check-lg"></i> Proses Top-Up</button>
+        <button type="submit" class="btn btn-s" id="topupSubmitBtn"><i class="bi bi-check-lg"></i> Proses Isi Saldo</button>
       </div>
     </form>
   </div>
@@ -1323,7 +1339,7 @@ function formatBytesVal(b) {
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
   const i = Math.floor(Math.log(num) / Math.log(k));
-  return (num / Math.pow(k, i)).toFixed(2) + ' ' + sizes[i];
+  return (num / Math.pow(k, i)).toFixed(2).replace('.', ',') + ' ' + sizes[i];
 }
 
 async function checkPppoeSync(){
@@ -1333,19 +1349,19 @@ async function checkPppoeSync(){
   try{
     const q=new URLSearchParams(location.search); const rid=q.get('routerId')||q.get('router_id')||'';
     const res=await fetch('/admin/api/customers/pppoe-sync-check'+(rid?('?routerId='+encodeURIComponent(rid)):''));
-    const j=await res.json(); if(!j.success)throw new Error(j.message||'Gagal cek');
+    const j=await res.json(); if(!j.success)throw new Error(gobesErrorText(j && j.message, 'Gagal cek'));
     const d=j.data,c=d.counts;
     const esc=x=>String(x==null?'':x).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const list=(title,rows,fmt)=>rows.length?('<h6 style="margin:14px 0 6px">'+title+' ('+rows.length+')</h6><ul style="margin:0;padding-left:18px;font-size:13px">'+rows.slice(0,100).map(r=>'<li>'+fmt(r)+'</li>').join('')+(rows.length>100?'<li>…dan '+(rows.length-100)+' lainnya</li>':'')+'</ul>'):'';
     body.innerHTML='<p style="font-size:13px;color:var(--muted)">'+esc(d.note)+'</p>'+
-      (d.readable?('<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:13px"><span class="badge bs">Cocok '+c.matched+'</span><span class="badge bd">Belum ada secret '+c.missing+'</span><span class="badge bw">Beda profil '+c.profileDiff+'</span><span class="badge bw">Beda disabled '+c.disabledDiff+'</span><span class="badge">Secret tanpa pelanggan tagihan '+c.extra+'</span><span class="badge bd">Duplikat '+c.duplicates+'</span></div>'+
+      (d.readable?('<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:13px"><span class="badge bs">Cocok '+c.matched+'</span><span class="badge bd">Belum ada secret '+c.missing+'</span><span class="badge bw">Beda profil '+c.profileDiff+'</span><span class="badge bw">Beda status aktif '+c.disabledDiff+'</span><span class="badge">Secret tanpa pelanggan tagihan '+c.extra+'</span><span class="badge bd">Duplikat '+c.duplicates+'</span></div>'+
       list('Pelanggan belum ada secret di MikroTik',d.missing,r=>esc(r.name)+' ('+esc(r.username)+')')+
       list('Beda profil',d.profileDiff,r=>esc(r.name)+' ('+esc(r.username)+'): Billing '+esc(r.billingProfile)+' vs MikroTik '+esc(r.mikrotikProfile))+
-      list('Beda disabled/status',d.disabledDiff,r=>esc(r.name)+' ('+esc(r.username)+'): status '+esc(r.status)+', MikroTik '+(r.mikrotikDisabled?'disabled':'enabled'))+
+      list('Beda status aktif',d.disabledDiff,r=>esc(r.name)+' ('+esc(r.username)+'): Billing '+esc(({active:'Aktif',inactive:'Belum Aktif',suspended:'Isolir',isolated:'Isolir',disabled:'Nonaktif',enabled:'Aktif',online:'Terhubung',offline:'Terputus'})[String(r.status||'').trim().toLowerCase()]||'status belum terbaca')+', MikroTik '+(r.mikrotikDisabled?'Nonaktif':'Aktif'))+
       list('Duplikat username di MikroTik',d.duplicates,r=>esc(r.name)+' ('+esc(r.username)+') x'+r.count)+
       list('Secret tanpa pelanggan tagihan (bisa AP voucher)',d.extra,r=>esc(r.username)+' — profil '+esc(r.profile||'-')))
       :'<p><strong>Belum terbaca.</strong> Tidak disimpulkan ada yang hilang.</p>');
-  }catch(e){body.textContent='Cek belum bisa: '+e.message;}
+  }catch(e){body.textContent='Cek belum bisa: '+gobesErrorText(e);}
   finally{if(btn)btn.disabled=false;}
 }
 function copyToClipboard(elementId, label) {
@@ -1368,6 +1384,21 @@ function copyToClipboard(elementId, label) {
   });
 }
 
+function autoIsolateValue46(v) { // Audit46 #6
+  if (v===true||v===1||['1','true','on','yes','ya','aktif'].includes(String(v??'').trim().toLowerCase())) return 1;
+  if (v===false||v===0||['0','false','off','no','tidak','nonaktif'].includes(String(v??'').trim().toLowerCase())) return 0;
+  return null;
+}
+function autoIsolateLabel46(v, day) {
+  const n = autoIsolateValue46(v);
+  return n === 0 ? 'Nonaktif' : n === 1 ? 'Aktif (Tgl ' + (day >= 1 && day <= 31 ? day : 'belum terbaca') + ')' : 'belum terbaca';
+}
+function statusPelangganLabel(v) {
+  return ({active:'Aktif',aktif:'Aktif',suspended:'Isolir',isolated:'Isolir',isolir:'Isolir',terisolir:'Isolir', /* Audit46 #1 */
+    inactive:'Nonaktif',nonaktif:'Nonaktif',ditangguhkan:'Ditangguhkan',
+    deferred:'Ditangguhkan',paused:'Ditangguhkan'})[String(v || '').trim().toLowerCase()]
+    || 'Status belum terbaca';
+}
 function viewCustDetail(idx) {
   try {
     const c = customersData[idx];
@@ -1386,14 +1417,14 @@ function viewCustDetail(idx) {
     if (document.getElementById('v_online_badge')) {
       if (isOnline) {
         document.getElementById('v_online_badge').innerHTML = `
-          <span class="badge" style="background:rgba(16,185,129,0.18);color:#10b981;border:1px solid rgba(16,185,129,0.35);font-size:12px;padding:6px 12px;font-weight:800">
-            <i class="bi bi-circle-fill" style="font-size:8px;margin-right:6px"></i>ONLINE
+          <span class="badge" style="background:rgba(16,185,129,0.18);color:var(--success-text);border:1px solid rgba(16,185,129,0.35);font-size:12px;padding:6px 12px;font-weight:800">
+            <i class="bi bi-circle-fill" style="font-size:8px;margin-right:6px"></i>TERHUBUNG
           </span>
         `;
       } else {
         document.getElementById('v_online_badge').innerHTML = `
           <span class="badge" style="background:rgba(148,163,184,0.12);color:var(--muted);border:1px solid var(--border);font-size:12px;padding:6px 12px">
-            <i class="bi bi-circle-fill" style="font-size:8px;margin-right:6px"></i>OFFLINE
+            <i class="bi bi-circle-fill" style="font-size:8px;margin-right:6px"></i>TERPUTUS
           </span>
         `;
       }
@@ -1402,14 +1433,14 @@ function viewCustDetail(idx) {
     if (document.getElementById('v_username')) document.getElementById('v_username').textContent = c.pppoe_username || c.hotspot_username || '-';
     if (document.getElementById('v_password')) { const _vp=document.getElementById('v_password');
       _vp.dataset.value=c.pppoe_password_display || c.hotspot_password_display || '';
-      _vp.textContent=_vp.dataset.value || ((c.pppoe_password_hashed || c.hotspot_password_hashed) ? 'Ter-hash — reset di Edit' : 'belum diisi'); }
+      _vp.textContent=_vp.dataset.value || ((c.pppoe_password_hashed || c.hotspot_password_hashed) ? 'Ter-hash — reset di Ubah' : 'belum diisi'); }
     if (document.getElementById('v_ip')) document.getElementById('v_ip').textContent = (session && session.ip) ? session.ip : (c.static_ip || '-');
     if (document.getElementById('v_mac')) document.getElementById('v_mac').textContent = (session && session.callerId) ? session.callerId : (c.mac_address || '-');
     
     const routerObj = (routersData || []).find(r => Number(r.id) === Number(c.router_id));
     if (document.getElementById('v_router_name')) document.getElementById('v_router_name').textContent = routerObj ? routerObj.name : (c.router_id ? ('Router #' + c.router_id) : '-');
     if (document.getElementById('v_conn_type')) document.getElementById('v_conn_type').textContent = (c.connection_type || 'pppoe').toUpperCase();
-    if (document.getElementById('v_uptime')) document.getElementById('v_uptime').textContent = session ? (session.uptime || 'Active') : 'Tidak Terhubung (Offline)';
+    if (document.getElementById('v_uptime')) document.getElementById('v_uptime').textContent = session ? (session.uptime || 'Terhubung') : 'Terputus';
 
     const rxBytes = session && session.bytesIn ? session.bytesIn : (c.bytes_in || 0);
     const txBytes = session && session.bytesOut ? session.bytesOut : (c.bytes_out || 0);
@@ -1435,7 +1466,7 @@ function viewCustDetail(idx) {
         const isExp = c.expired_at ? (new Date(c.expired_at) < new Date()) : false;
         document.getElementById('v_expired_at').innerHTML = `
           <span class="badge ${isExp ? 'bd' : 'bs'}" style="font-weight:700;">
-            <i class="bi bi-clock-history"></i> ${expStr} ${isExp ? '(Expired / Terisolir)' : '(Aktif)'}
+            <i class="bi bi-clock-history"></i> ${esc(expStr)} ${isExp ? '(Expired / Terisolir)' : '(Aktif)'}
           </span>
         `;
       } else {
@@ -1443,8 +1474,8 @@ function viewCustDetail(idx) {
       }
     }
     if (document.getElementById('v_genieacs')) document.getElementById('v_genieacs').textContent = c.genieacs_tag || '-';
-    if (document.getElementById('v_status_account')) document.getElementById('v_status_account').textContent = `Status: ${c.status || 'active'} | Auto Isolir: ${c.auto_isolate === 0 ? 'Nonaktif' : 'Aktif (Tgl ' + (c.isolate_day || '-') + ')'}`;
-    if (document.getElementById('v_balance')) document.getElementById('v_balance').textContent = 'Rp ' + Number(c.balance || 0).toLocaleString('id-ID');
+    if (document.getElementById('v_status_account')) document.getElementById('v_status_account').textContent = `Status: ${statusPelangganLabel(c.status)} | Auto Isolir: ${autoIsolateLabel46(c.auto_isolate, c.isolate_day)}`;
+    if (document.getElementById('v_balance')) document.getElementById('v_balance').textContent = (c.balance === null || c.balance === undefined || c.balance === '' || !Number.isFinite(Number(c.balance))) ? 'Saldo belum terbaca' : 'Rp ' + Number(c.balance).toLocaleString('id-ID');
 
     if (document.getElementById('v_disconnect_form')) {
       const _df=document.getElementById('v_disconnect_form');
@@ -1457,7 +1488,7 @@ function viewCustDetail(idx) {
     fetchLiveSessions();
   } catch (err) {
     console.error('Error in viewCustDetail:', err);
-    alert('Terjadi kesalahan saat memuat detail pelanggan: ' + err.message);
+    alert('Terjadi kesalahan saat memuat detail pelanggan: ' + gobesErrorText(err));
   }
 }
 
@@ -1696,6 +1727,17 @@ function toggleConnectionFields(type) {
 
 document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('show')}));
 let currentEditCustomerId = '';
+function syncExpiredReason(){
+  const expEl = document.getElementById('e_expired_at');
+  const wrap = document.getElementById('e_expired_reason_wrap');
+  const reasonEl = document.getElementById('e_expired_at_reason');
+  if (!expEl || !wrap || !reasonEl) return;
+  const extended = !!expEl.value && !!expEl.dataset.original &&
+    expEl.value > expEl.dataset.original;
+  wrap.style.display = extended ? '' : 'none';
+  reasonEl.required = extended;
+}
+document.getElementById('e_expired_at')?.addEventListener('change', syncExpiredReason);
 function editCust(idx) {
   const c = customersData[idx];
   if (!c) return;
@@ -1707,7 +1749,15 @@ function editCust(idx) {
   document.getElementById('e_email').value=c.email||'';
   document.getElementById('e_birth_date').value=c.birth_date||'';
   document.getElementById('e_address').value=c.address||'';
-  document.getElementById('e_package').value=c.package_id||'';
+  (function(){ const sel=document.getElementById('e_package');
+    if (c.package_id && ![...sel.options].some(o=>String(o.value)===String(c.package_id))) {
+      const opt=document.createElement('option');
+      opt.value=c.package_id;
+      opt.textContent=(c.package_name||('Paket #'+c.package_id))+' (paket saat ini)';
+      sel.appendChild(opt);
+    }
+    sel.value=c.package_id||'0'; // tanpa paket tetap Tanpa paket, bukan paket pertama
+  })();
   document.getElementById('e_router_id').value=c.router_id||'';
   document.getElementById('e_connection_type').value=c.connection_type||'pppoe';
   document.getElementById('e_pppoe').value=c.pppoe_username||'';
@@ -1730,15 +1780,22 @@ function editCust(idx) {
   document.getElementById('e_pon_port').value=c.pon_port||'';
   document.getElementById('e_lat').value=c.lat||'';
   document.getElementById('e_lng').value=c.lng||'';
-  document.getElementById('e_isolir_profile').value=c.isolir_profile||'isolir';
-  document.getElementById('e_status').value=c.status||'active';
+  (function(){ const sel=document.getElementById('e_isolir_profile'); const cur=String(c.isolir_profile||'isolir');
+    if (![...sel.options].some(o=>o.value===cur)) { const opt=document.createElement('option'); opt.value=cur; opt.textContent=cur+' (profil saat ini)'; sel.appendChild(opt); }
+    sel.value=cur; })();
+  document.getElementById('e_status').value=({active:'active',suspended:'suspended',isolated:'suspended',isolir:'suspended',ditangguhkan:'ditangguhkan',deferred:'ditangguhkan',paused:'ditangguhkan',inactive:'inactive',nonaktif:'inactive'})[String(c.status || '').trim().toLowerCase()] || '';
   document.getElementById('e_install').value=c.install_date||'';
   if (document.getElementById('e_expired_at')) {
-    document.getElementById('e_expired_at').value = c.expired_at ? String(c.expired_at).slice(0, 10) : '';
+    const expEl = document.getElementById('e_expired_at');
+    expEl.value = c.expired_at ? String(c.expired_at).slice(0, 10) : '';
+    expEl.dataset.original = expEl.value;
+    const reasonEl = document.getElementById('e_expired_at_reason');
+    if (reasonEl) reasonEl.value = '';
+    syncExpiredReason();
   }
   document.getElementById('e_notes').value=c.notes||'';
-  document.getElementById('e_auto_isolate').value=(c.auto_isolate !== undefined ? c.auto_isolate : 1);
-  document.getElementById('e_isolate_day').value=(c.isolate_day || 2);
+  document.getElementById('e_auto_isolate').value=String(autoIsolateValue46(c.auto_isolate) ?? ''); // belum terbaca tidak dianggap Aktif
+  document.getElementById('e_isolate_day').value=(c.isolate_day >= 1 && c.isolate_day <= 31 ? c.isolate_day : ''); // kosong = tanggal lama tetap
   toggleConnectionFields('edit');
   openModal('editModal');
   loadRouterLists('edit', c.router_id || '', c.id || '');
@@ -1752,10 +1809,18 @@ function openGenInvoice(idx) {
   openModal('genInvoiceModal');
 }
 
+document.getElementById('payInvoiceForm')?.addEventListener('submit', function(){
+  const btn = this.querySelector('button[type="submit"]');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Memproses…'; }
+});
 function openPayInvoice(idx) {
   const c = customersData[idx];
   if (!c) return;
   document.getElementById('payInvoiceForm').action = '/admin/customers/' + c.id + '/billing/pay';
+  document.getElementById('payInvoiceIdempotencyKey').value = 'web-customer-pay-' +
+    (window.crypto && crypto.randomUUID ? crypto.randomUUID()
+      : Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          b => b.toString(16).padStart(2, '0')).join(''));
   document.getElementById('payInvoiceCustomer').value = (c.name || '-') + (c.phone ? (' (' + c.phone + ')') : '');
   payCustomerId = c.id;
   payBillingMeta = { packagePrice: 0, invoices: {} };
@@ -1773,8 +1838,11 @@ function openTopupModal(idx) {
   currentTopupCust = c;
   document.getElementById('topupBalanceForm').action = '/admin/customers/' + c.id + '/topup';
   document.getElementById('topupCustomerName').textContent = (c.name || '-') + (c.phone ? (' (' + c.phone + ')') : '');
-  const bal = Number(c.balance || 0);
-  document.getElementById('topupCurrentBalance').textContent = 'Rp ' + bal.toLocaleString('id-ID');
+  const bal = (c.balance === null || c.balance === undefined || c.balance === '' || !Number.isFinite(Number(c.balance))) ? null : Number(c.balance);
+  document.getElementById('topupCurrentBalance').textContent =
+    bal === null ? 'Saldo belum terbaca' : 'Rp ' + bal.toLocaleString('id-ID');
+  document.getElementById('topupIdempotencyKey').value =
+    'web-topup-' + c.id + '-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''));
   document.getElementById('topupAmount').value = '';
   document.getElementById('topupNote').value = '';
   const helpEl = document.getElementById('topupEstimateHelp');
@@ -1804,14 +1872,14 @@ function setTopupNominal(n) {
 
 function updateTopupEstimatedBalance() {
   if (!currentTopupCust) return;
-  const currentBal = Number(currentTopupCust.balance || 0);
+  const currentBal = (currentTopupCust.balance === null || currentTopupCust.balance === undefined || currentTopupCust.balance === '' || !Number.isFinite(Number(currentTopupCust.balance))) ? null : Number(currentTopupCust.balance);
   const amt = Number(document.getElementById('topupAmount')?.value) || 0;
   const isDeduct = document.querySelector('#topupBalanceModal input[name="action_type"]:checked')?.value === 'deduct';
   const helpEl = document.getElementById('topupEstimateHelp');
   if (!helpEl) return;
   
-  if (amt <= 0) {
-    helpEl.textContent = '';
+  if (amt <= 0 || currentBal === null) {
+    helpEl.textContent = currentBal === null && amt > 0 ? 'Saldo sekarang belum terbaca; estimasi tidak ditampilkan.' : '';
     return;
   }
   
@@ -1834,7 +1902,7 @@ function updateTopupActionUI() {
   } else {
     if (submitBtn) {
       submitBtn.className = 'btn btn-s';
-      submitBtn.innerHTML = '<i class="bi bi-check-lg"></i> Proses Top-Up';
+      submitBtn.innerHTML = '<i class="bi bi-check-lg"></i> Proses Isi Saldo';
     }
     if (noteInput && !noteInput.value) {
       noteInput.placeholder = 'Contoh: Setor Tunai di Loket Kasir, Refund, dll.';
@@ -1910,7 +1978,7 @@ async function loadBillingYear() {
       if (m >= 1 && m <= 12) invMap[m] = { status: it.status, amount: it.amount };
     }
     payBillingMeta = { packagePrice: Number(data && data.packagePrice) || (payBillingMeta ? payBillingMeta.packagePrice : 0), invoices: invMap };
-    const paidMonths = Object.keys(invMap).map(n => parseInt(n)).filter(m => invMap[m] && invMap[m].status === 'paid').sort((a, b) => a - b);
+    const paidMonths = Object.keys(invMap).map(n => parseInt(n)).filter(m => invMap[m] && ['paid','lunas'].includes(String(invMap[m].status || '').trim().toLowerCase())).sort((a, b) => a - b);
     const ranges = monthsRangesText(paidMonths);
     if (paidSummaryEl) {
       paidSummaryEl.textContent = paidMonths.length ? (PAY_I18N.paidMonthsLabel + ' ' + ranges) : PAY_I18N.nonePaid;
@@ -1918,7 +1986,7 @@ async function loadBillingYear() {
     checks.forEach(cb => {
       const m = parseInt(cb.value);
       const inv = invMap[m];
-      if (inv && inv.status === 'paid') {
+      if (inv && ['paid','lunas'].includes(String(inv.status || '').trim().toLowerCase())) {
         cb.checked = true;
         cb.disabled = true;
         const label = cb.closest('label');
@@ -1941,7 +2009,7 @@ function buildPppoeList(datalistEl, users) {
   datalistEl.innerHTML = '';
   for (const u of users) {
     if (!u || !u.name) continue;
-    datalistEl.insertAdjacentHTML('beforeend', `<option value="${String(u.name).replace(/"/g, '&quot;')}"></option>`);
+    datalistEl.insertAdjacentHTML('beforeend', `<option value="${esc(u.name)}"></option>`);
   }
 }
 
@@ -1985,7 +2053,7 @@ function buildHotspotProfileList(datalistEl, profiles) {
   for (const p of profiles) {
     const name = p && p.name ? String(p.name).trim() : '';
     if (!name) continue;
-    datalistEl.insertAdjacentHTML('beforeend', `<option value="${name.replace(/"/g, '&quot;')}"></option>`);
+    datalistEl.insertAdjacentHTML('beforeend', `<option value="${esc(name)}"></option>`);
   }
 }
 
@@ -2032,17 +2100,42 @@ async function loadMikrotikProfiles(routerId = '') {
     const profiles = await res.json();
     const selAdd = document.getElementById('add_isolir_select');
     const selEdit = document.getElementById('e_isolir_profile');
-    
-    const defaultOpt = '<option value="isolir">isolir</option>';
-    selAdd.innerHTML = defaultOpt;
-    selEdit.innerHTML = defaultOpt;
-
-    profiles.forEach(p => {
-      if(p.name === 'isolir') return;
-      const opt = `<option value="${p.name}">${p.name}</option>`;
-      selAdd.innerHTML += opt;
-      selEdit.innerHTML += opt;
-    });
+    /* Audit37 integrasi: nilai terpilih saat ini dipertahankan
+       (muat profil async dulu mereset edit custom jadi isolir
+       diam-diam) dan profil paket/default tidak ditawarkan
+       sebagai Profil Isolir; nilai lama pelanggan tetap
+       tampil sebagai pilihan saat ini agar tidak berubah
+       tanpa sadar. */
+    const packageNames = new Set(<%- JSON.stringify((typeof packages !== 'undefined' ? packages : []).map(p => String(p.name || '').trim().toLowerCase())) %>);
+    const keepAdd = selAdd.value || '';
+    const keepEdit = selEdit.value || '';
+    // Audit38 #6: 'isolir' hanya tampil bila benar-benar ada
+    // di router; jangan sisip pilihan palsu. Nilai lama
+    // pelanggan (edit) tetap tampil berlabel saat ini.
+    const build = (keep, isEdit) => {
+      const names = [];
+      (Array.isArray(profiles) ? profiles : []).forEach(p => {
+        const name = String(p && p.name || '').trim();
+        const key = name.toLowerCase();
+        if (!name || key === 'default' ||
+            packageNames.has(key) || names.some(n => n.toLowerCase() === key)) return;
+        names.push(name);
+      });
+      const keepOnRouter = keep &&
+        names.some(n => n.toLowerCase() === keep.toLowerCase());
+      if (isEdit && keep && !keepOnRouter) names.push(keep);
+      if (!names.length) {
+        return '<option value="">Profil isolir belum ada di router</option>';
+      }
+      return names.map(name =>
+        `<option value="${esc(name)}">${esc(name)}${isEdit && name === keep && !keepOnRouter ? ' (saat ini, belum ada di router)' : ''}</option>`).join('');
+    };
+    selAdd.innerHTML = build(keepAdd, false);
+    if (keepAdd && [...selAdd.options].some(o => o.value === keepAdd)) {
+      selAdd.value = keepAdd;
+    }
+    selEdit.innerHTML = build(keepEdit, true);
+    if (keepEdit) selEdit.value = keepEdit;
   } catch (e) {
     console.error('Failed to load MikroTik profiles', e);
   }
@@ -2092,15 +2185,20 @@ document.addEventListener('change', function(e) {
 
 document.getElementById('bulkCustDeleteBtn')?.addEventListener('click', function() {
   const selected = getSelectedCustomers();
-  if (selected.length === 0) return alert('Pilih minimal 1 pelanggan untuk dihapus.');
+  if (selected.length === 0) return alert('Pilih minimal 1 pelanggan untuk dinonaktifkan.');
   
   const names = selected.slice(0,10).map(c=>c.name||('#'+c.id)).join(', ') + (selected.length>10 ? `, dan ${selected.length-10} lainnya` : '');
-  const confirmMsg = `Yakin ingin menghapus ${selected.length} pelanggan terpilih: ${names}?\n\nCATATAN: Data user / secret PPPoE di MikroTik TIDAK akan dihapus (tetap aman).`;
+  const confirmMsg = `Yakin ingin menonaktifkan ${selected.length} pelanggan terpilih: ${names}?\n\nTagihan, saldo, riwayat, dan akun PPPoE di MikroTik tetap utuh.`;
   if (!confirm(confirmMsg)) return;
 
   const form = document.getElementById('bulkDeleteCustForm');
   if (!form) return;
   form.innerHTML = '';
+  const confirmInput = document.createElement('input');
+  confirmInput.type = 'hidden';
+  confirmInput.name = 'confirm_money_settings';
+  confirmInput.value = '1';
+  form.appendChild(confirmInput);
   selected.forEach(cust => {
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -2111,7 +2209,17 @@ document.getElementById('bulkCustDeleteBtn')?.addEventListener('click', function
   form.submit();
 });
 
-setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),4000);
+setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.style.display='none'),5000); /* Audit33: error tidak hilang sendiri */
+</script>
+<script>
+document.getElementById('addCustomerForm')?.addEventListener('submit', function (e) {
+  if (this.dataset.submitted === '1') { e.preventDefault(); return; }
+  this.dataset.submitted = '1';
+  var form = this;
+  setTimeout(function () {
+    form.querySelectorAll('input,select,textarea,button').forEach(function (el) { el.disabled = true; });
+  }, 0);
+});
 </script>
 </body>
 </html>

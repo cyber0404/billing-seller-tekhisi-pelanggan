@@ -49,7 +49,9 @@ function listStaleTickets(db, limit = 200) {
   if (!cols.has('created_at') || !cols.has('status')) return [];
   const opt = (name, fallback) => cols.has(name) ? `t.${name}` : fallback;
   const effectiveStart = cols.has('scheduled_at')
-    ? `CASE WHEN t.scheduled_at IS NOT NULL AND t.scheduled_at > t.created_at
+    ? `CASE WHEN NULLIF(TRIM(t.scheduled_at), '') IS NOT NULL
+              AND datetime(t.scheduled_at) IS NOT NULL
+              AND datetime(t.scheduled_at) > datetime(t.created_at)
          THEN t.scheduled_at ELSE t.created_at END`
     : 't.created_at';
   const rows = db.prepare(`
@@ -67,7 +69,8 @@ function listStaleTickets(db, limit = 200) {
     FROM tickets t
     LEFT JOIN customers c ON c.id = t.customer_id
     LEFT JOIN technicians tech ON tech.id = t.technician_id
-    WHERE LOWER(COALESCE(t.status, 'open')) NOT IN ('resolved', 'closed', 'cancelled', 'canceled', 'batal')
+    WHERE REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status, ''))), '-', '_'), ' ', '_')
+            IN ('open', 'in_progress', 'pending')
       AND ${effectiveStart} IS NOT NULL
       AND ROUND((julianday(NOW_LOCAL()) - julianday(${effectiveStart})) * 24 * 60) >= ${FIRST_REMINDER_HOURS * 60}
     ORDER BY age_minutes DESC
@@ -87,7 +90,14 @@ function listStaleTickets(db, limit = 200) {
 function groupStaleTickets(rows) {
   const groups = new Map();
   for (const r of rows || []) {
-    const isGroup = Number(r.is_emergency) === 1 && String(r.emergency_group_id || '').trim() !== '';
+    // Audit45 #2: is_emergency legacy + priority darurat.
+    const emerg45 = r.is_emergency === true || r.is_emergency === 1 ||
+      ['1','true','yes','ya','on','aktif','darurat','emergency']
+        .includes(String(r.is_emergency ?? '').trim().toLowerCase()) ||
+      ['darurat','emergency','urgent','kritis','critical']
+        .includes(String(r.priority || '').trim().toLowerCase());
+    const gid45 = String(r.emergency_group_id || '').trim();
+    const isGroup = emerg45 && gid45 !== '' && gid45 !== '0' && gid45 !== '-';
     const key = isGroup ? `emergency:${r.emergency_group_id}` : `ticket:${r.id}`;
     if (!groups.has(key)) {
       groups.set(key, {
@@ -102,7 +112,7 @@ function groupStaleTickets(rows) {
         effectiveStart: r.effective_start || r.created_at || '',
         subject: r.subject || '',
         priority: r.priority || 'normal',
-        isEmergency: Number(r.is_emergency) === 1
+        isEmergency: emerg45 // Audit45 #2
       });
     }
     const g = groups.get(key);
@@ -128,7 +138,8 @@ function severityFor(group) {
   // Suara keras hanya peringatan kritis: darurat, prioritas urgent,
   // atau sudah >= 24 jam belum selesai.
   if (group.isEmergency || group.tierHours >= 24 ||
-      String(group.priority || '').toLowerCase() === 'urgent') return 'critical';
+      ['urgent','darurat','emergency','kritis','critical']
+        .includes(String(group.priority || '').trim().toLowerCase())) return 'critical'; // Audit45 #2
   return 'warning';
 }
 

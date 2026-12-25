@@ -27,7 +27,8 @@
     #dashboard-section{display:block}
 
     /* ── NAV TABS ── */
-    .tab-bar{display:flex;gap:4px;background:var(--bg3);padding:4px;border-radius:10px;margin-bottom:20px;width:fit-content}
+    .tab-bar{display:flex;flex-wrap:wrap;gap:4px;background:var(--bg3);padding:4px;border-radius:10px;margin-bottom:20px;width:fit-content;max-width:100%;box-sizing:border-box}
+    @media(max-width:640px){.tab-bar{width:100%}.tab-btn{flex:1 1 0;min-width:0;padding:10px 8px;min-height:44px;overflow-wrap:anywhere}}
     .tab-btn{padding:8px 20px;border-radius:7px;border:none;background:transparent;color:var(--muted);font-size:13px;font-weight:500;cursor:pointer;font-family:inherit;transition:all .2s}
     .tab-btn.active{background:var(--bg2);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.3)}
     .tab-btn i{margin-right:6px}
@@ -39,8 +40,8 @@
     .onu-acs-alert.is-warning{background:rgba(210,153,34,.14);color:var(--warning);border:1px solid rgba(210,153,34,.45)}
 
     /* ── DEVICE STATUS BADGE ── */
-    .ds-on{background:rgba(63,185,80,.15);color:#3fb950;border:1px solid rgba(63,185,80,.3)}
-    .ds-off{background:rgba(248,81,73,.15);color:#f85149;border:1px solid rgba(248,81,73,.3)}
+    .ds-on{background:rgba(63,185,80,.15);color:var(--success-text);border:1px solid rgba(63,185,80,.3)}
+    .ds-off{background:rgba(248,81,73,.15);color:var(--danger-text);border:1px solid rgba(248,81,73,.3)}
 
     /* ── LIVE INDICATOR ── */
     .live-dot{width:8px;height:8px;border-radius:50%;background:var(--success);display:inline-block;animation:pulse 1.5s infinite}
@@ -59,7 +60,7 @@
     .omzet-col{min-width:0;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:14px}
     a.omzet-col{display:flex;flex-direction:column;color:inherit;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:border-color .15s,background .15s}
     a.omzet-col:hover,a.omzet-col:focus-visible{border-color:var(--primary);background:var(--bg2);outline:none}
-    a.omzet-col:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 35%,transparent)}
+    a.omzet-col:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
     .omzet-more{display:inline-flex;align-items:center;gap:4px;margin-top:10px;font-size:11.5px;font-weight:700;color:var(--primary)}
     .omzet-col small{font-size:11.5px;line-height:1.35}
     .omzet-lbl{color:var(--muted);font-weight:700;letter-spacing:.3px}
@@ -70,14 +71,14 @@
     .omzet-rank{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
     .omzet-rank-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:7px;min-height:44px;padding:5px 6px;margin:0 -6px;border-radius:9px;font-size:12px;line-height:1.25;color:inherit;text-decoration:none;-webkit-tap-highlight-color:transparent}
     a.omzet-rank-row:hover,a.omzet-rank-row:focus-visible{background:var(--bg2);outline:none}
-    a.omzet-rank-row:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 35%,transparent)}
+    a.omzet-rank-row:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
     .omzet-rank-no{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--bg2);border:1px solid var(--border);font-weight:700}
-    .omzet-rank li:first-child .omzet-rank-no{background:var(--primary);border-color:var(--primary);color:#fff}
-    .omzet-rank-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;color:var(--text);text-decoration:none}
+    .omzet-rank li:first-child .omzet-rank-no{background:var(--primary-strong);border-color:var(--primary);color:#fff}
+    .omzet-rank-name{min-width:0;overflow-wrap:anywhere;line-height:1.3;font-weight:650;color:var(--text);text-decoration:none}
     .omzet-rank-name:hover{text-decoration:underline}
     .omzet-rank-amount{text-align:right;white-space:nowrap}
-    .omzet-rank-amount small{display:block;color:var(--muted);font-size:10.5px}
-    .omzet-rank-empty,.omzet-rank-note{display:block;margin-top:8px;color:var(--muted);font-size:11px;line-height:1.4}
+    .omzet-rank-amount small{display:block;color:var(--muted);font-size:11.5px}
+    .omzet-rank-empty,.omzet-rank-note{display:block;margin-top:8px;color:var(--muted);font-size:12px;line-height:1.4}
     .omzet-col{display:flex;flex-direction:column}
     .omzet-more{margin-top:auto;padding-top:10px}
     .omzet-big,.omzet-total-big,.omzet-month,.omzet-rank-amount{font-variant-numeric:tabular-nums}
@@ -110,7 +111,7 @@
   <% const _isCashierOnly = typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin; %>
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-speedometer2"></i>
       <span id="page-title"><%= t('admin.nav.dashboard', 'Dashboard') %></span>
     </div>
@@ -121,7 +122,7 @@
         <i class="bi bi-person-fill"></i> 
         <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %>
       </span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i> <%= t('common.logout', 'Logout') %></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i> <%= t('common.logout', 'Keluar') %></button></form>
     </div>
   </div>
 
@@ -141,8 +142,8 @@
     <!-- ═══════════════════════════════════════════════════════ -->
     <div id="dashboard-section">
 
-      <!-- ONU Stats -->
-      <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px">
+      <% if (!_isCashierOnly) { %><!-- ONU Stats -->
+      <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px">
         <i class="bi bi-router"></i> <%= t('admin.dashboard.onu_status_title', 'Status ONU') %>
       </div>
       <div id="onu-acs-alert" class="onu-acs-alert" role="alert"></div>
@@ -155,13 +156,13 @@
         </div>
         <div class="sc s">
           <i class="bi bi-wifi sc-icon"></i>
-          <div class="sc-label"><%= t('admin.dashboard.online', 'Online') %></div>
+          <div class="sc-label"><%= t('admin.dashboard.online', 'Terhubung') %></div>
           <div class="sc-val" id="stat-online"><span class="text-muted" style="font-size:16px">...</span></div>
           <div class="sc-sub" id="onu-online-sub"><%= t('admin.dashboard.active_now', 'Aktif saat ini') %></div>
         </div>
         <div class="sc d">
           <i class="bi bi-wifi-off sc-icon"></i>
-          <div class="sc-label"><%= t('admin.dashboard.offline', 'Offline') %></div>
+          <div class="sc-label"><%= t('admin.dashboard.offline', 'Terputus') %></div>
           <div class="sc-val" id="stat-offline"><span class="text-muted" style="font-size:16px">...</span></div>
           <div class="sc-sub"><%= t('admin.dashboard.no_response', 'Tidak merespons') %></div>
         </div>
@@ -174,19 +175,19 @@
       </div>
       <div id="onu-source" style="font-size:12px;color:var(--muted);margin-top:8px">Memuat data ONU...</div><button type="button" id="onu-retry" class="btn btn-g btn-sm" style="display:none;margin-top:8px;min-height:44px" onclick="retryOnuStats()"><i class="bi bi-arrow-repeat"></i> Coba Lagi Data ONU</button>
 
-      <!-- Billing Stats -->
+      <% } %><!-- Billing Stats -->
       <% if (typeof billing !== 'undefined' && billing) { const _pm = Number(billing.periodMonth || (new Date().getMonth() + 1)); const _py = Number(billing.periodYear || new Date().getFullYear()); const _unpaidHref = '/admin/billing?status=unpaid&month=' + _pm + '&year=' + _py; %>
-      <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin:20px 0 10px">
-        <i class="bi bi-receipt"></i> <%= t('admin.dashboard.billing_summary_month', 'Ringkasan Billing Bulan Ini') %>
+      <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin:20px 0 10px">
+        <i class="bi bi-receipt"></i> <%= t('admin.dashboard.billing_summary_month', 'Ringkasan Billing Periode Ini') %>
       </div>
       <div class="stat-grid">
-        <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/billing'">
+        <% if (!_isCashierOnly) { %><div class="sc s" style="cursor:pointer" onclick="location.href='/admin/billing'">
           <i class="bi bi-cash-stack sc-icon"></i>
           <div class="sc-label">Tagihan Bulan Ini Lunas (Periode) — PPPoE</div>
           <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></div>
           <div class="sc-sub"><%= Number(billing.periodPaidCount || 0) %>/<%= Number(billing.periodCount || 0) %> tagihan periode ini lunas • dari target Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %> • belum termasuk voucher (lihat rincian di bawah)</div>
         </div>
-        <div class="sc p" style="cursor:pointer" onclick="location.href='/admin/customers'">
+        <% } %><div class="sc p" style="cursor:pointer" onclick="location.href='/admin/customers'">
           <i class="bi bi-people sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.active_customers', 'Pelanggan Aktif') %></div>
           <div class="sc-val"><%= custStats ? custStats.active : 0 %></div>
@@ -198,16 +199,16 @@
           <div class="sc-val"><%= Number(billing.periodUnpaidCount ?? Math.max(0, Number(billing.periodCount || 0) - Number(billing.periodPaidCount || 0))) %></div>
           <div class="sc-sub">dari <%= Number(billing.periodCount || 0) %> tagihan periode ini • <%= Number(billing.periodUnpaidCustomers || 0) %> pelanggan unik</div>
         </div>
-        <div class="sc w" style="cursor:pointer" onclick="location.href='/admin/reports'">
+        <% if (!_isCashierOnly) { %><div class="sc w" style="cursor:pointer" onclick="location.href='/admin/reports'">
           <i class="bi bi-bar-chart-line sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.total_receivable', 'Sisa Periode Ini') %></div>
           <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></div>
           <div class="sc-sub">Belum bayar tertagih s.d. periode ini: Rp&nbsp;<%= Number(billing.duePendingAmount ?? billing.allPendingAmount ?? billing.pendingAmount ?? 0).toLocaleString('id-ID') %> (<%= Number(billing.dueUnpaidCount ?? billing.allUnpaidCount ?? billing.unpaidCount ?? 0) %> tagihan • <%= Number(billing.dueUnpaidCustomers || 0) %> pelanggan unik)<% if (Number(billing.futureUnpaidCount || 0) > 0) { %><br>Periode depan (belum tertagih): Rp&nbsp;<%= Number(billing.futurePendingAmount || 0).toLocaleString('id-ID') %> (<%= Number(billing.futureUnpaidCount || 0) %> tagihan • <%= Number(billing.futureUnpaidCustomers || 0) %> pelanggan unik)<% } %></div>
-        </div>
+        </div><% } %>
       </div>
       <% } %>
-      <% if (typeof billing !== 'undefined' && billing) { %><details class="dash-fold" id="dash-fold-omzet"><summary><i class="bi bi-cash-coin"></i> Rincian omzet &amp; target penagihan</summary><div class="dash-fold-body">
-      <% if (typeof dashboardFinance !== 'undefined' && dashboardFinance && dashboardFinance.periodBill && dashboardFinance.received) { const _pb = dashboardFinance.periodBill; const _rc = dashboardFinance.received; const _om = dashboardFinance.omzet || { pppoe: { today: _rc.pppoe.today, month: { amount: _pb.pppoe.amount, count: _pb.pppoe.count, totalCount: _pb.pppoe.totalCount } }, voucher: _rc.voucher, totalMonth: _pb.total }; const _rp = v => 'Rp\u00a0' + Number(v || 0).toLocaleString('id-ID'); const _num = v => Number(v || 0).toLocaleString('id-ID'); const _rank = _om.sellerRankingMonth || { rows: [], partial: true, partialLabel: 'aktivasi Mikhmon belum terbaca' }; const _rankRows = Array.isArray(_rank.rows) ? _rank.rows.slice(0, 5) : []; const _omMonth = Number(_pb.month || billing.periodMonth || (new Date().getMonth() + 1)); const _omYear = Number(_pb.year || billing.periodYear || new Date().getFullYear()); const _pppoeHref = '/admin/billing?status=paid&month=' + _omMonth + '&year=' + _omYear; const _voucherHref = _isCashierOnly ? '/admin/vouchers' : '/admin/agents/reports?month=' + _omMonth + '&year=' + _omYear; const _totalHref = '/admin/reports?month=' + _omMonth + '&year=' + _omYear; const _vs = dashboardFinance.voucherSource || null; const _voucherPartialLabel = (_om.voucher && _om.voucher.partialLabel) || (_vs && _vs.partial ? (_vs.partialLabel || 'aktivasi Mikhmon belum terbaca') : null); %>
+      <% if (!_isCashierOnly && typeof billing !== 'undefined' && billing) { %><details class="dash-fold" id="dash-fold-omzet"><summary><i class="bi bi-cash-coin"></i> Rincian omzet &amp; target penagihan</summary><div class="dash-fold-body">
+      <% if (typeof dashboardFinance !== 'undefined' && dashboardFinance && dashboardFinance.periodBill && dashboardFinance.received) { const _pb = dashboardFinance.periodBill; const _rc = dashboardFinance.received; const _om = dashboardFinance.omzet || { pppoe: { today: _rc.pppoe.today, month: { amount: _pb.pppoe.amount, count: _pb.pppoe.count, totalCount: _pb.pppoe.totalCount } }, voucher: _rc.voucher, totalMonth: _pb.total }; const _sah = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v)); const _rp = v => _sah(v) ? 'Rp\u00a0' + Number(v).toLocaleString('id-ID') : 'Belum terbaca'; const _num = v => _sah(v) ? Number(v).toLocaleString('id-ID') : 'belum terbaca'; const _rank = _om.sellerRankingMonth || { rows: [], partial: true, partialLabel: 'aktivasi Mikhmon belum terbaca' }; const _rankRows = Array.isArray(_rank.rows) ? _rank.rows.slice(0, 5) : []; const _omMonth = Number(_pb.month || billing.periodMonth || (new Date().getMonth() + 1)); const _omYear = Number(_pb.year || billing.periodYear || new Date().getFullYear()); const _pppoeHref = '/admin/billing?status=paid&month=' + _omMonth + '&year=' + _omYear; const _voucherHref = _isCashierOnly ? '/admin/vouchers' : '/admin/agents/reports?month=' + _omMonth + '&year=' + _omYear; const _totalHref = '/admin/reports?month=' + _omMonth + '&year=' + _omYear; const _vs = dashboardFinance.voucherSource || null; const _voucherPartialLabel = (_om.voucher && _om.voucher.partialLabel) || (_vs && _vs.partial ? (_vs.partialLabel || 'aktivasi Mikhmon belum terbaca') : null); %>
       <div class="card omzet-dash" style="margin-top:12px"><div class="card-hd"><h6><i class="bi bi-cash-coin"></i> Omzet PPPoE &amp; Voucher — Sama dengan APK</h6></div>
       <div class="card-bd">
         <div class="omzet-grid<%= _isCashierOnly ? ' omzet-grid-3' : '' %>">
@@ -254,8 +255,8 @@
         <a class="btn btn-g btn-sm" href="/admin/ap-voucher">Buka Peta Voucher</a></div>
         <div class="card-bd"><div class="stat-grid">
           <div class="sc p"><div class="sc-label">Pelanggan Tagihan</div><div class="sc-val" id="cat-billing">--</div><div class="sc-sub" id="cat-billing-sub">Memuat…</div></div>
-          <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/ap-voucher'"><div class="sc-label">AP Voucher Online</div><div class="sc-val" id="cat-ap">--</div><div class="sc-sub" id="cat-ap-sub">Memuat…</div></div>
-          <div class="sc w"><div class="sc-label">User Voucher Online</div><div class="sc-val" id="cat-voucher">--</div><div class="sc-sub">Pengguna hotspot aktif</div></div>
+          <div class="sc s" style="cursor:pointer" onclick="location.href='/admin/ap-voucher'"><div class="sc-label">AP Voucher Terhubung</div><div class="sc-val" id="cat-ap">--</div><div class="sc-sub" id="cat-ap-sub">Memuat…</div></div>
+          <div class="sc w"><div class="sc-label">Pengguna Voucher Terhubung</div><div class="sc-val" id="cat-voucher">--</div><div class="sc-sub">Pengguna hotspot aktif</div></div>
           <div class="sc"><div class="sc-label">Akun PPPoE</div><div class="sc-val" id="cat-secret">--</div><div class="sc-sub" id="cat-secret-sub">Pelanggan + AP voucher</div></div>
         </div></div>
       </div>
@@ -267,14 +268,14 @@
           var set=function(id,v){var e=document.getElementById(id);if(e)e.textContent=v;};
           set('cat-billing',(b.active==null?'--':b.active)+' aktif');
           set('cat-billing-sub','Terisolir '+(b.suspended==null?'--':b.suspended)
-            +(b.isolatedOnline?' ('+b.isolatedOnline+' sesi masih online)':'')
-            +(b.ditangguhkan?' • Ditangguhkan '+b.ditangguhkan+(b.deferredOnline?' ('+b.deferredOnline+' sesi masih online)':''):'')
-            +(b.inactive?' • Nonaktif '+b.inactive+(b.inactiveOnline?' ('+b.inactiveOnline+' sesi masih online)':''):''));
+            +(b.isolatedOnline?' ('+b.isolatedOnline+' sesi masih terhubung)':'')
+            +(b.ditangguhkan?' • Ditangguhkan '+b.ditangguhkan+(b.deferredOnline?' ('+b.deferredOnline+' sesi masih terhubung)':''):'')
+            +(b.inactive?' • Nonaktif '+b.inactive+(b.inactiveOnline?' ('+b.inactiveOnline+' sesi masih terhubung)':''):''));
           set('cat-ap',ap.available?(ap.online+' / '+ap.enabled+' aktif'):'Belum terbaca');
-          set('cat-ap-sub',ap.available?('Offline '+ap.offline+' • Nonaktif '+(ap.disabled==null?'--':ap.disabled)+' • total AP '+ap.total):'MikroTik PPPoE belum terbaca');
+          set('cat-ap-sub',ap.available?('Terputus '+ap.offline+' • Nonaktif '+(ap.disabled==null?'--':ap.disabled)+' • total AP '+ap.total):'MikroTik PPPoE belum terbaca');
           set('cat-voucher',c.voucherUsersOnline==null?'--':c.voucherUsersOnline);
           set('cat-secret',(sec.online==null?'--':sec.online)+' / '+(sec.enabled==null?'--':sec.enabled)+' aktif');
-          set('cat-secret-sub','Offline '+(sec.offline==null?'--':sec.offline)+' • Nonaktif '+(sec.disabled==null?'--':sec.disabled)
+          set('cat-secret-sub','Terputus '+(sec.offline==null?'--':sec.offline)+' • Nonaktif '+(sec.disabled==null?'--':sec.disabled)
             +(sec.disabledActive?' ('+sec.disabledActive+' sesi masih hidup, tidak masuk angka online)':'')
             +(sec.orphanActive?' • '+sec.orphanActive+' sesi tanpa secret':'')
             +' • total secret '+(sec.total==null?'--':sec.total)+' (pelanggan + AP voucher)');
@@ -293,23 +294,23 @@
           <div class="card-hd"><h6><i class="bi bi-pie-chart"></i> <%= t('admin.dashboard.onu_status_title', 'Status ONU') %></h6></div>
           <div class="card-bd" style="display:flex;flex-direction:column;align-items:center;gap:16px">
             <div id="donut-wrap">
-              <canvas id="donutChart"></canvas>
+              <canvas id="donutChart" role="img" aria-label="Grafik donat status ONU terhubung dan terputus"></canvas>
               <div class="donut-center">
                 <div class="donut-num" id="donut-pct">-</div>
-                <div class="donut-lbl" id="donut-lbl"><%= t('admin.dashboard.online', 'Online') %></div>
+                <div class="donut-lbl" id="donut-lbl"><%= t('admin.dashboard.online', 'Terhubung') %></div>
               </div>
             </div>
             <div style="width:100%;display:flex;flex-direction:column;gap:8px">
               <div style="display:flex;justify-content:space-between;font-size:12px">
-                <span><span class="dot dot-on"></span><%= t('admin.dashboard.online', 'Online') %></span>
+                <span><span class="dot dot-on"></span><%= t('admin.dashboard.online', 'Terhubung') %></span>
                 <span id="leg-online" class="fw6" style="color:var(--success)">-</span>
               </div>
               <div style="display:flex;justify-content:space-between;font-size:12px">
-                <span><span class="dot dot-off"></span><%= t('admin.dashboard.offline', 'Offline') %></span>
+                <span><span class="dot dot-off"></span><%= t('admin.dashboard.offline', 'Terputus') %></span>
                 <span id="leg-offline" class="fw6" style="color:var(--danger)">-</span>
               </div>
             </div>
-            <div style="font-size:11px;color:var(--muted);text-align:center" id="last-update-time">—</div>
+            <div style="font-size:12px;color:var(--muted);text-align:center" id="last-update-time">—</div>
           </div>
         </div>
 
@@ -355,10 +356,10 @@
             </div>
           </div>
 
-          <% if (!_isCashierOnly) { %><!-- Top Perangkat Offline -->
+          <% if (!_isCashierOnly) { %><!-- Top Perangkat Terputus -->
           <div class="card" style="flex:1">
             <div class="card-hd">
-              <h6><i class="bi bi-exclamation-circle"></i> <%= t('admin.dashboard.latest_offline', 'ONU Offline Terbaru') %></h6>
+              <h6><i class="bi bi-exclamation-circle"></i> <%= t('admin.dashboard.latest_offline', 'ONU Terputus Terbaru') %></h6>
               <button class="btn btn-g btn-sm" onclick="showTab('monitoring')"><i class="bi bi-arrow-right"></i> <%= t('common.view_all', 'Lihat Semua') %></button>
             </div>
             <div id="offline-list" style="padding:0">
@@ -379,9 +380,9 @@
       <details class="dash-fold" id="dash-fold-monitoring-ringkas"><summary><i class="bi bi-router"></i> Ringkasan ONU (sama dengan Dashboard)</summary><div class="dash-fold-body">
       <div class="stat-grid" style="margin-bottom:18px">
         <div class="sc p"><i class="bi bi-router sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.total_onu', 'Total ONU') %></div><div class="sc-val" id="m-total">-</div></div>
-        <div class="sc s"><i class="bi bi-wifi sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.online', 'Online') %></div><div class="sc-val" id="m-online">-</div></div>
-        <div class="sc d"><i class="bi bi-wifi-off sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.offline', 'Offline') %></div><div class="sc-val" id="m-offline">-</div></div>
-        <div class="sc i"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.uptime', 'Uptime') %></div><div class="sc-val" id="m-pct">-%</div></div>
+        <div class="sc s"><i class="bi bi-wifi sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.online', 'Terhubung') %></div><div class="sc-val" id="m-online">-</div></div>
+        <div class="sc d"><i class="bi bi-wifi-off sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.offline', 'Terputus') %></div><div class="sc-val" id="m-offline">-</div></div>
+        <div class="sc i"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.uptime', 'Waktu Aktif') %></div><div class="sc-val" id="m-pct">-%</div></div>
       </div></div></details>
 
       <!-- Search & Filter -->
@@ -392,17 +393,17 @@
         </div>
         <select class="fs" id="filter-status" style="width:150px" onchange="loadDevices()">
           <option value="all"><%= t('common.all_status', 'Semua Status') %></option>
-          <option value="online"><%= t('admin.dashboard.online', 'Online') %></option>
-          <option value="offline"><%= t('admin.dashboard.offline', 'Offline') %></option>
+          <option value="online"><%= t('admin.dashboard.online', 'Terhubung') %></option>
+          <option value="offline"><%= t('admin.dashboard.offline', 'Terputus') %></option>
         </select>
         <button class="btn btn-g btn-sm" onclick="openGenieACSSettings()" title="Pengaturan ACS">
           <i class="bi bi-gear"></i> ACS
         </button>
         <button class="btn btn-p btn-sm" id="btn-refresh" onclick="refreshAll()">
-          <i class="bi bi-arrow-clockwise"></i> <%= t('common.refresh', 'Refresh') %>
+          <i class="bi bi-arrow-clockwise"></i> <%= t('common.refresh', 'Muat Ulang') %>
         </button>
         <div class="realtime-bar" style="margin-left:auto">
-          <span class="live-dot"></span> <%= t('admin.dashboard.realtime', 'Realtime Monitoring') %>
+          <span class="live-dot"></span> <%= t('admin.dashboard.realtime', 'Pemantauan Real-Time') %>
         </div>
         <div class="realtime-bar">
           <i class="bi bi-arrow-repeat"></i> TR-069 terakhir: <strong id="monitor-sync-time">-</strong>
@@ -415,8 +416,8 @@
               <span id="monSelectedCount">0</span> perangkat terpilih
           </div>
           <div style="display: flex; gap: 8px;">
-              <button class="btn btn-p btn-sm" onclick="bulkMonSummon()" style="background: var(--primary);"><i class="bi bi-lightning-charge"></i> Summon Terpilih</button>
-              <button class="btn btn-d btn-sm" onclick="bulkMonDelete()" style="background: var(--danger);"><i class="bi bi-trash"></i> Hapus Terpilih</button>
+              <button class="btn btn-p btn-sm" onclick="bulkMonSummon()" style="background: var(--primary-strong);"><i class="bi bi-lightning-charge"></i> Panggil Terpilih</button>
+              <button class="btn btn-d btn-sm" onclick="bulkMonDelete()"><i class="bi bi-trash"></i> Hapus Terpilih</button>
           </div>
       </div>
 
@@ -424,7 +425,7 @@
       <div class="card">
         <div class="card-hd">
           <h6><i class="bi bi-list-ul"></i> <%= t('admin.dashboard.onu_device_list', 'Daftar Perangkat ONU') %></h6>
-          <span id="device-count" class="badge bm"><%= t('common.loading_short', 'memuat...') %></span>
+          <span id="device-count" class="badge bm"><%= t('common.loading_short', 'Memuat...') %></span>
         </div>
         <div id="loading-devices" style="text-align:center;padding:32px;display:none">
           <div style="display:inline-block;width:30px;height:30px;border:3px solid var(--border);border-top-color:var(--primary);border-radius:50%;animation:spin .8s linear infinite"></div>
@@ -458,7 +459,7 @@
   <div class="mb" style="max-width:920px">
     <div class="mh">
       <span class="mt"><i class="bi bi-router"></i> <%= t('admin.dashboard.device_detail', 'Detail Perangkat') %></span>
-      <button class="mc" onclick="closeModal('deviceModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('deviceModal')">&times;</button>
     </div>
     <div class="mbody" id="device-detail" style="max-height:72vh;overflow:auto"><div class="text-muted text-center" style="padding:20px"><%= t('common.loading_short', 'Memuat...') %></div></div>
     <div class="mf"><button class="btn btn-g" onclick="closeModal('deviceModal')"><%= t('common.close', 'Tutup') %></button></div>
@@ -468,10 +469,10 @@
 <!-- ── MODAL EDIT SSID ── -->
 <div class="mo" id="ssidModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-wifi"></i> <%= t('admin.dashboard.edit_ssid', 'Ubah SSID') %></span><button class="mc" onclick="closeModal('ssidModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-wifi"></i> <%= t('admin.dashboard.edit_ssid', 'Ubah SSID') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('ssidModal')">&times;</button></div>
     <div class="mbody">
       <input type="hidden" id="edit-tag">
-      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_ssid', 'SSID Baru') %></label><input class="fc" id="new-ssid" placeholder="<%= t('admin.dashboard.new_ssid_placeholder', 'Nama WiFi baru') %>"></div>
+      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_ssid', 'SSID Baru') %></label><input autocomplete="off" class="fc" id="new-ssid" placeholder="<%= t('admin.dashboard.new_ssid_placeholder', 'Nama WiFi baru') %>"></div>
     </div>
     <div class="mf">
       <button class="btn btn-g" onclick="closeModal('ssidModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -486,10 +487,10 @@
 <!-- ── MODAL EDIT PASSWORD ── -->
 <div class="mo" id="passwordModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-key"></i> <%= t('admin.dashboard.edit_wifi_password', 'Ubah Password WiFi') %></span><button class="mc" onclick="closeModal('passwordModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-key"></i> <%= t('admin.dashboard.edit_wifi_password', 'Ubah Kata Sandi WiFi') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('passwordModal')">&times;</button></div>
     <div class="mbody">
       <input type="hidden" id="edit-pass-tag">
-      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_password', 'Password Baru') %></label><input class="fc" id="new-password" type="password" autocomplete="new-password" placeholder="<%= t('admin.dashboard.new_password_placeholder', 'Minimal 8 karakter') %>"></div>
+      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_password', 'Kata Sandi Baru') %></label><input class="fc" id="new-password" type="password" autocomplete="new-password" placeholder="<%= t('admin.dashboard.new_password_placeholder', 'Minimal 8 karakter') %>"></div>
     </div>
     <div class="mf">
       <button class="btn btn-g" onclick="closeModal('passwordModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -506,7 +507,7 @@
   <div class="mb" style="max-width:600px">
     <div class="mh">
       <span class="mt"><i class="bi bi-gear"></i> Pengaturan ACS</span>
-      <button class="mc" onclick="closeModal('genieacsModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('genieacsModal')">&times;</button>
     </div>
     <div class="mbody">
       <form id="genieacsSettingsForm">
@@ -515,7 +516,7 @@
           <input type="number" class="fc" id="genieacs_timeout" name="genieacs_timeout" 
                  value="<%= typeof settings !== 'undefined' && settings.genieacs_timeout ? settings.genieacs_timeout : 30000 %>" 
                  min="5000" max="120000" step="1000">
-          <small class="text-muted" style="font-size:11px;display:block;margin-top:4px">Timeout untuk request ke ACS (5000-120000 ms)</small>
+          <small class="text-muted" style="font-size:12px;display:block;margin-top:4px">Timeout untuk request ke ACS (5000-120000 ms)</small>
         </div>
         
         <div class="fg">
@@ -523,15 +524,15 @@
           <input type="number" class="fc" id="genieacs_rxpower_threshold" name="genieacs_rxpower_threshold" 
                  value="<%= typeof settings !== 'undefined' && settings.genieacs_rxpower_threshold ? settings.genieacs_rxpower_threshold : -27 %>" 
                  min="-40" max="-15" step="0.5">
-          <small class="text-muted" style="font-size:11px;display:block;margin-top:4px">Ambang peringatan redaman terima (RX), -40 sampai -15 dBm</small>
+          <small class="text-muted" style="font-size:12px;display:block;margin-top:4px">Ambang peringatan redaman terima (RX), -40 sampai -15 dBm</small>
         </div>
 
         <div class="fg">
-          <label class="fl">Monitoring Interval (jam)</label>
+          <label class="fl">Interval Pemantauan (jam)</label>
           <input type="number" class="fc" id="genieacs_monitoring_interval" name="genieacs_monitoring_interval" 
                  value="<%= typeof settings !== 'undefined' && settings.genieacs_monitoring_interval ? settings.genieacs_monitoring_interval : 6 %>" 
                  min="1" max="24" step="1">
-          <small class="text-muted" style="font-size:11px;display:block;margin-top:4px">Interval monitoring otomatis (1-24 jam)</small>
+          <small class="text-muted" style="font-size:12px;display:block;margin-top:4px">Interval monitoring otomatis (1-24 jam)</small>
         </div>
         
         <div class="fg">
@@ -551,7 +552,7 @@
     </div>
     <div class="mf">
       <button class="btn btn-g" onclick="testGenieACSConnection()">
-        <i class="bi bi-wifi"></i> Test Koneksi
+        <i class="bi bi-wifi"></i> Tes Koneksi
       </button>
       <button class="btn btn-p" onclick="saveGenieACSSettings()">
         <i class="bi bi-save"></i> Simpan
@@ -592,7 +593,7 @@ let fastRefreshTimer = null;
 let autoRefreshDisabled = true;  // Disable all auto-refresh mechanisms
 let offlineListRendered = false;
 // Fetch dengan batas waktu: tanpa ini, ACS/OLT lambat membuat daftar
-// "ONU Offline Terbaru" macet di "Memuat data..." selamanya.
+// "ONU Terputus Terbaru" macet di "Memuat data..." selamanya.
 async function fetchJsonTimeout(url, ms) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms || 25000);
@@ -613,13 +614,22 @@ function renderOfflineMessage(text, danger) {
 function escHtml(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
+// Daya RX: 'N/A'/kosong/0 bukan angka sinyal, tampil belum terbaca.
+function dayaTextDash(v) {
+  const t = String(v ?? '').trim();
+  if (!t || ['n/a', '-', 'null', 'undefined', 'nan'].includes(t.toLowerCase())) return 'belum terbaca';
+  if (t.toUpperCase() === 'LOS') return 'LOS (sinyal hilang)';
+  const n = Number(t.replace(',', '.').replace(/\s*dBm$/i, ''));
+  if (!Number.isFinite(n) || n === 0) return 'belum terbaca';
+  return /dBm$/i.test(t) ? t : t + ' dBm';
+}
 const I18N = {
   pageDashboard: <%- JSON.stringify(t('admin.nav.dashboard', 'Dashboard')) %>,
-  pageMonitoring: <%- JSON.stringify(t('admin.dashboard.monitoring_onu', 'Monitoring ONU')) %>,
-  online: <%- JSON.stringify(t('admin.dashboard.online', 'Online')) %>,
-  offline: <%- JSON.stringify(t('admin.dashboard.offline', 'Offline')) %>,
+  pageMonitoring: <%- JSON.stringify(t('admin.dashboard.monitoring_onu', 'Pemantauan ONU')) %>,
+  online: <%- JSON.stringify(t('admin.dashboard.online', 'Terhubung')) %>,
+  offline: <%- JSON.stringify(t('admin.dashboard.offline', 'Terputus')) %>,
   allStatus: <%- JSON.stringify(t('common.all_status', 'Semua Status')) %>,
-  refresh: <%- JSON.stringify(t('common.refresh', 'Refresh')) %>,
+  refresh: <%- JSON.stringify(t('common.refresh', 'Muat Ulang')) %>,
   devicesSuffix: ' ' + <%- JSON.stringify(t('admin.dashboard.devices_suffix', 'perangkat')) %>,
   loading: <%- JSON.stringify(t('common.loading_short', 'Memuat...')) %>,
   loadingData: <%- JSON.stringify(t('common.loading', 'Memuat data...')) %>,
@@ -639,25 +649,25 @@ const I18N = {
   errorLoadData: <%- JSON.stringify(t('admin.dashboard.load_failed', 'Gagal memuat data')) %>,
   noDevicesFound: <%- JSON.stringify(t('admin.dashboard.no_devices_found', 'Tidak ada perangkat ditemukan')) %>,
   onuDevice: <%- JSON.stringify(t('admin.dashboard.onu_device_fallback', 'Perangkat ONU')) %>,
-  noIp: <%- JSON.stringify(t('admin.dashboard.no_ip', 'No IP')) %>,
+  noIp: <%- JSON.stringify(t('admin.dashboard.no_ip', 'Tanpa IP')) %>,
   connectedSuffix: <%- JSON.stringify(t('admin.dashboard.connected_suffix', 'dev tersambung')) %>,
   titleDetail: <%- JSON.stringify(t('common.details', 'Detail')) %>,
   titleEditSsid: <%- JSON.stringify(t('admin.dashboard.edit_ssid', 'Ubah SSID')) %>,
-  titleEditPassword: <%- JSON.stringify(t('admin.dashboard.edit_password', 'Ubah Password')) %>,
+  titleEditPassword: <%- JSON.stringify(t('admin.dashboard.edit_password', 'Ubah Kata Sandi')) %>,
   titleReboot: <%- JSON.stringify(t('admin.dashboard.reboot', 'Reboot')) %>,
   ssidRequired: <%- JSON.stringify(t('admin.dashboard.ssid_required', 'SSID tidak boleh kosong')) %>,
   ssidSent: <%- JSON.stringify(t('admin.dashboard.ssid_sent', 'Perubahan SSID telah dikirim ke perangkat.')) %>,
   ssidFailed: <%- JSON.stringify(t('admin.dashboard.ssid_failed', 'Gagal mengubah SSID.')) %>,
-  passwordMin: <%- JSON.stringify(t('admin.dashboard.password_min', 'Password minimal 8 karakter')) %>,
-  passwordSent: <%- JSON.stringify(t('admin.dashboard.password_sent', 'Perubahan Password telah dikirim ke perangkat.')) %>,
+  passwordMin: <%- JSON.stringify(t('admin.dashboard.password_min', 'Kata sandi minimal 8 karakter')) %>,
+  passwordSent: <%- JSON.stringify(t('admin.dashboard.password_sent', 'Perubahan kata sandi telah dikirim ke perangkat.')) %>,
   passwordFailed: <%- JSON.stringify(t('admin.dashboard.password_failed', 'Gagal mengubah password.')) %>,
   connectionError: <%- JSON.stringify(t('admin.dashboard.connection_error', 'Terjadi kesalahan koneksi.')) %>,
   connectedDevicesTitlePrefix: <%- JSON.stringify(t('admin.dashboard.connected_devices', 'Perangkat Terhubung')) %>,
   noConnectedDevices: <%- JSON.stringify(t('admin.dashboard.no_connected_devices', 'Tidak ada perangkat terhubung')) %>,
   detailLoadFailed: <%- JSON.stringify(t('admin.dashboard.detail_load_failed', 'Gagal memuat detail')) %>,
-  offlineBadge: <%- JSON.stringify(t('admin.dashboard.offline', 'Offline')) %>,
-  lastInform: "Last Inform",
-  lastSync: "Last Sync",
+  offlineBadge: <%- JSON.stringify(t('admin.dashboard.offline', 'Terputus')) %>,
+  lastInform: "Inform Terakhir",
+  lastSync: "Sinkron Terakhir",
   syncNow: "Poll TR-069 Sekarang",
   syncRunning: "Sinkronisasi berjalan"
 };
@@ -711,7 +721,7 @@ function renderAcsAlert(d) {
     return false;
   }
   const ageMs = d && d.acsHealth ? d.acsHealth.ageMs : null;
-  el.textContent = '⚠ ' + shown.map(a => a.message).join(' • ') +
+  el.textContent = '⚠ ' + shown.map(a => gobesErrorText(a && a.message, 'Peringatan ACS belum terbaca')).join(' • ') +
     (ageMs !== null && ageMs !== undefined && !shown.some(a => /lalu\)/.test(a.message || ''))
       ? ' (data ACS ' + ageTextStats(Math.round(ageMs / 1000)) + ')' : '');
   el.className = 'onu-acs-alert show ' +
@@ -726,7 +736,7 @@ async function loadStats() {
     // total (502 membawa acsAlerts yang sama dengan NOC).
     const acsAlertShown = renderAcsAlert(d);
     if (!res.ok || d.error || d.total === null || d.total === undefined) {
-      throw new Error(d.error || 'Data ONU belum terbaca');
+      throw new Error(gobesErrorText(d && d.error, 'Data ONU belum terbaca'));
     }
     const total   = Number(d.total) || 0;
     const online  = Number(d.online) || 0;
@@ -749,7 +759,7 @@ async function loadStats() {
     document.getElementById('m-pct').textContent    = pct + '%';
     document.getElementById('donut-pct').textContent  = pct + '%';
     const donutLbl = document.getElementById('donut-lbl');
-    if (donutLbl) donutLbl.textContent = 'Online ' + online + '/' + total;
+    if (donutLbl) donutLbl.textContent = 'Terhubung ' + online + '/' + total;
     document.getElementById('leg-online').textContent  = online;
     document.getElementById('leg-offline').textContent = offline;
     const _totalSub = document.getElementById('onu-total-sub');
@@ -822,17 +832,17 @@ async function loadStats() {
       document.getElementById('m-offline').textContent=offline;
       document.getElementById('m-pct').textContent=pct+'%';
       document.getElementById('donut-pct').textContent=pct+'%';
-      document.getElementById('donut-lbl').textContent='Online '+online+'/'+total;
+      document.getElementById('donut-lbl').textContent='Terhubung '+online+'/'+total;
       document.getElementById('leg-online').textContent=online;
       document.getElementById('leg-offline').textContent=offline;
       updateDonut(online,offline);
-      if(srcEl)srcEl.textContent='Data ONU terakhir terbaca '+ageTextStats(Math.max(0,Math.round((Date.now()-Number(lastKnown.at))/1000)))+' dari '+(lastKnown.source||'ACS')+'. Pembacaan baru belum berhasil: '+(e.message||'belum terbaca')+'. Mencoba lagi otomatis.';
+      if(srcEl)srcEl.textContent='Data ONU terakhir terbaca '+ageTextStats(Math.max(0,Math.round((Date.now()-Number(lastKnown.at))/1000)))+' dari '+(lastKnown.source||'ACS')+'. Pembacaan baru belum berhasil: '+(gobesErrorText(e, 'belum terbaca'))+'. Mencoba lagi otomatis.';
     }else{
       ['stat-total','stat-online','stat-offline','stat-warning','m-total','m-online','m-offline','leg-online','leg-offline']
         .forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = '—'; });
       const pctEl = document.getElementById('donut-pct'); if (pctEl) pctEl.textContent = '—';
       const mPct = document.getElementById('m-pct'); if (mPct) mPct.textContent = '—';
-      if (srcEl) srcEl.textContent = (e.message || 'Data ONU belum terbaca dari ACS maupun OLT') + '. Mencoba lagi otomatis.';
+      if (srcEl) srcEl.textContent = (gobesErrorText(e, 'Data ONU belum terbaca dari ACS maupun OLT')) + '. Mencoba lagi otomatis.';
     }
     if(onuRetryCount<6){
       onuRetryCount++;
@@ -853,10 +863,15 @@ function updateDonut(online, offline) {
   if (typeof Chart === 'undefined') return;
   const ctx = document.getElementById('donutChart');
   if (!ctx) return;
-  if (donutChart) { donutChart.data.datasets[0].data = [online, offline]; donutChart.update(); return; }
+  if (donutChart) {
+    donutChart.data.labels = ['Terhubung', 'Terputus'];
+    donutChart.data.datasets[0].data = [online, offline];
+    donutChart.update(); return;
+  }
   donutChart = new Chart(ctx, {
     type: 'doughnut',
     data: {
+      labels: ['Terhubung', 'Terputus'],
       datasets: [{
         data: [online, offline],
         backgroundColor: ['#3fb950', '#f85149'],
@@ -890,7 +905,7 @@ async function loadDevices() {
     if (qs) url += '?' + qs;
 
     const { data } = await fetchJsonTimeout(url, 30000);
-    if (data && data.error) throw new Error(data.error);
+    if (data && data.error) throw new Error(gobesErrorText(data.error, 'Terjadi kesalahan — coba lagi.'));
     devicesData = data.devices || [];
 
     // SATU sumber kebenaran kartu ONU = loadStats (/api/stats, ACS->OLT).
@@ -923,8 +938,8 @@ async function loadDevices() {
         const lastInformStr = _fmtDt(d.lastInform);
         const lastSyncStr = d.lastSync ? _fmtDt(d.lastSync) : (d.lastSyncLabel || '-');
         const syncBadge = d.syncInProgress
-          ? `<div style="font-size:11px;color:var(--warning);margin-top:4px"><i class="bi bi-arrow-repeat"></i> ${escHtml(I18N.syncRunning)} (${escHtml(d.syncPendingCount || 0)})</div>`
-          : `<div style="font-size:11px;color:var(--muted);margin-top:4px"><i class="bi bi-check2-circle"></i> ${escHtml(d.syncStatusLabel || '-')}</div>`;
+          ? `<div style="font-size:12px;color:var(--warning);margin-top:4px"><i class="bi bi-arrow-repeat"></i> ${escHtml(I18N.syncRunning)} (${escHtml(d.syncPendingCount || 0)})</div>`
+          : `<div style="font-size:12px;color:var(--muted);margin-top:4px"><i class="bi bi-check2-circle"></i> ${escHtml(d.syncStatusLabel || '-')}</div>`;
         return `<tr>
           <td style="text-align: center;">
             <input type="checkbox" class="mon-device-checkbox" data-id="${escHtml(d.id)}" data-acs="${escHtml(d.acs_server_id || 'legacy')}" onchange="updateMonBulkPanel()" ${d.source === 'OLT' ? 'disabled title="Data OLT baca saja"' : ''}>
@@ -932,37 +947,37 @@ async function loadDevices() {
           <td class="text-muted">${i + 1}</td>
           <td>
             <span class="badge bm">${escHtml(tagStr)}</span>
-            <div style="font-size:11px;color:var(--muted);margin-top:4px" title="${escHtml(I18N.lastInform)}"><i class="bi bi-clock"></i> ${escHtml(lastInformStr)}</div>
-            <div style="font-size:11px;color:var(--muted);margin-top:2px" title="${escHtml(I18N.lastSync)}"><i class="bi bi-arrow-repeat"></i> ${escHtml(lastSyncStr)}</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px" title="${escHtml(I18N.lastInform)}"><i class="bi bi-clock"></i> ${escHtml(lastInformStr)}</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px" title="${escHtml(I18N.lastSync)}"><i class="bi bi-arrow-repeat"></i> ${escHtml(lastSyncStr)}</div>
           </td>
           <td>
             <div class="fw6" style="font-size:13px">${escHtml(d.model !== '-' ? d.model : I18N.onuDevice)}</div>
-            <div style="font-size:11px;color:var(--muted)">SN: <code style="color:var(--info);background:transparent;padding:0">${escHtml(d.serialNumber)}</code></div>
-            <div style="font-size:11px;color:var(--muted)">SW: ${escHtml(d.softwareVersion)}</div>
+            <div style="font-size:12px;color:var(--muted)">SN: <code style="color:var(--info);background:transparent;padding:0">${escHtml(d.serialNumber)}</code></div>
+            <div style="font-size:12px;color:var(--muted)">SW: ${escHtml(d.softwareVersion)}</div>
           </td>
           <td>
-            <div style="font-size:12px;margin-bottom:2px" title="IP Address"><i class="bi bi-globe" style="color:var(--primary)"></i> ${escHtml(d.pppoeIP !== '-' ? d.pppoeIP : I18N.noIp)}</div>
-            <div style="font-size:12px;margin-bottom:2px" title="PPPoE Username"><i class="bi bi-person-badge" style="color:var(--warning)"></i> ${d.pppoeUsername && d.pppoeUsername !== 'N/A' ? escHtml(d.pppoeUsername) : '<span class="text-muted">-</span>'}</div>
+            <div style="font-size:12px;margin-bottom:2px" title="Alamat IP"><i class="bi bi-globe" style="color:var(--primary)"></i> ${escHtml(d.pppoeIP !== '-' ? d.pppoeIP : I18N.noIp)}</div>
+            <div style="font-size:12px;margin-bottom:2px" title="Nama Pengguna PPPoE"><i class="bi bi-person-badge" style="color:var(--warning)"></i> ${d.pppoeUsername && d.pppoeUsername !== 'N/A' ? escHtml(d.pppoeUsername) : '<span class="text-muted">-</span>'}</div>
             <div style="font-size:12px;margin-bottom:2px" title="SSID"><i class="bi bi-wifi" style="color:var(--success)"></i> ${escHtml(d.ssid)}</div>
-            <div style="font-size:11px;color:var(--muted)"><i class="bi bi-people"></i> ${escHtml(d.userConnected)} ${escHtml(I18N.connectedSuffix)}</div>
+            <div style="font-size:12px;color:var(--muted)"><i class="bi bi-people"></i> ${escHtml(d.userConnected)} ${escHtml(I18N.connectedSuffix)}</div>
           </td>
           <td>
             <div><span class="badge ${isOn ? 'ds-on' : 'ds-off'}"><span class="dot ${isOn ? 'dot-on' : 'dot-off'}"></span>${escHtml(isOn ? I18N.online : I18N.offline)}</span></div>
-            <div style="font-size:11px;color:var(--muted);margin-top:4px" title="Redaman terima (RX)"><i class="bi bi-activity"></i> ${escHtml(d.rxPower)}</div>
-            <div style="font-size:11px;color:var(--muted)" title="Uptime"><i class="bi bi-clock-history"></i> ${escHtml(d.uptime)}</div>
-            <div style="font-size:11px;color:var(--muted)" title="${I18N.lastSync}"><i class="bi bi-hourglass-split"></i> ${escHtml(d.lastSyncAgo || '-')}</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px" title="Redaman terima (RX)"><i class="bi bi-activity"></i> ${escHtml(dayaTextDash(d.rxPower))}</div>
+            <div style="font-size:12px;color:var(--muted)" title="Uptime"><i class="bi bi-clock-history"></i> ${escHtml(d.uptime)}</div>
+            <div style="font-size:12px;color:var(--muted)" title="${I18N.lastSync}"><i class="bi bi-hourglass-split"></i> ${escHtml(d.lastSyncAgo || '-')}</div>
             ${syncBadge}
           </td>
           <td>
             ${d.source === 'OLT'
               ? '<span class="badge bm" title="Data dari OLT, baca saja">OLT</span>'
               : `<div style="display: flex; gap: 4px; align-items: center;">
-              <button class="btn btn-g btn-icon btn-sm btn-dev-detail" title="${escHtml(I18N.titleDetail)}" data-tag="${escHtml((d.tags && d.tags[0]) || d.id)}"><i class="bi bi-eye"></i></button>
-              <button class="btn btn-p btn-icon btn-sm btn-dev-summon" title="${escHtml(I18N.syncNow)}" data-id="${escHtml(d.id)}" data-acs="${escHtml(d.acs_server_id || 'legacy')}"><i class="bi bi-arrow-repeat"></i></button>
-              <button class="btn btn-p btn-icon btn-sm btn-dev-wifi" title="${escHtml(I18N.titleEditSsid)}" data-tag="${escHtml((d.tags && d.tags[0]) || d.id)}" data-ssid="${escHtml(d.ssid)}"><i class="bi bi-wifi"></i></button>
-              <button class="btn btn-g btn-icon btn-sm btn-dev-pass" title="${escHtml(I18N.titleEditPassword)}" data-tag="${escHtml((d.tags && d.tags[0]) || d.id)}"><i class="bi bi-key"></i></button>
-              <button class="btn btn-d btn-icon btn-sm btn-dev-reboot" title="${escHtml(I18N.titleReboot)}" data-tag="${escHtml((d.tags && d.tags[0]) || d.id)}"><i class="bi bi-power"></i></button>
-              <button class="btn btn-d btn-icon btn-sm btn-dev-delete" title="Hapus Perangkat" data-id="${escHtml(d.id)}" data-acs="${escHtml(d.acs_server_id || 'legacy')}"><i class="bi bi-trash"></i></button>
+              <button aria-label="${escHtml(I18N.titleDetail)}" class="btn btn-g btn-icon btn-sm btn-dev-detail" title="${escHtml(I18N.titleDetail)}" data-tag="${escHtml((d.tags && d.tags[0]) || d.id)}"><i class="bi bi-eye"></i></button>
+              <button aria-label="${escHtml(I18N.syncNow)}" class="btn btn-p btn-icon btn-sm btn-dev-summon" title="${escHtml(I18N.syncNow)}" data-id="${escHtml(d.id)}" data-acs="${escHtml(d.acs_server_id || 'legacy')}"><i class="bi bi-arrow-repeat"></i></button>
+              <button aria-label="${escHtml(I18N.titleEditSsid)}" class="btn btn-p btn-icon btn-sm btn-dev-wifi" title="${escHtml(I18N.titleEditSsid)}" data-tag="${escHtml((d.tags && d.tags[0]) || d.id)}" data-ssid="${escHtml(d.ssid)}"><i class="bi bi-wifi"></i></button>
+              <button aria-label="${escHtml(I18N.titleEditPassword)}" class="btn btn-g btn-icon btn-sm btn-dev-pass" title="${escHtml(I18N.titleEditPassword)}" data-tag="${escHtml((d.tags && d.tags[0]) || d.id)}"><i class="bi bi-key"></i></button>
+              <button aria-label="${escHtml(I18N.titleReboot)}" class="btn btn-d btn-icon btn-sm btn-dev-reboot" title="${escHtml(I18N.titleReboot)}" data-tag="${escHtml((d.tags && d.tags[0]) || d.id)}"><i class="bi bi-power"></i></button>
+              <button aria-label="Hapus Perangkat" class="btn btn-d btn-icon btn-sm btn-dev-delete" title="Hapus Perangkat" data-id="${escHtml(d.id)}" data-acs="${escHtml(d.acs_server_id || 'legacy')}"><i class="bi bi-trash"></i></button>
             </div>`}
           </td>
         </tr>`;
@@ -1022,11 +1037,11 @@ function renderOfflineList(offlineDevices) {
     return `<div style="padding:10px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
       <div>
         <div style="font-size:13px;font-weight:600">${escHtml(label)}</div>
-        <div style="font-size:11px;color:var(--muted)">${escHtml(cleanName(d.serialNumber) || 'Serial belum terbaca')}</div>
+        <div style="font-size:12px;color:var(--muted)">${escHtml(cleanName(d.serialNumber) || 'Serial belum terbaca')}</div>
       </div>
       <div style="text-align:right">
         <span class="badge bd">${I18N.offlineBadge}</span>
-        <div style="font-size:11px;color:var(--muted);margin-top:3px">${escHtml(ago)}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:3px">${escHtml(ago)}</div>
       </div>
     </div>`;
   }).join('');
@@ -1063,9 +1078,9 @@ async function showDetail(tag) {
     const connected = Array.isArray(d.connectedUsers) ? d.connectedUsers : [];
     document.getElementById('device-detail').innerHTML = `
       <div style="padding:14px 16px;border-radius:12px;margin-bottom:16px;font-weight:700;border:1px solid var(--border);background:${isOn ? 'rgba(16,185,129,.10)' : 'rgba(239,68,68,.10)'};color:${isOn ? 'var(--success)' : 'var(--danger)'}">
-        <i class="bi bi-circle-fill" style="font-size:10px"></i>
+        <i class="bi bi-circle-fill" style="font-size:12px"></i>
         ${escHtml(isOn ? I18N.online : I18N.offline)}
-        <span style="color:var(--muted);font-weight:600">— ${escHtml(I18N.lastInform)}: ${escHtml(lastInformText)} | ${escHtml(I18N.lastSync)}: ${escHtml(lastSyncText)} | Queue: ${escHtml(syncStateText)}</span>
+        <span style="color:var(--muted);font-weight:600">— ${escHtml(I18N.lastInform)}: ${escHtml(lastInformText)} | ${escHtml(I18N.lastSync)}: ${escHtml(lastSyncText)} | Antrean: ${escHtml(syncStateText)}</span>
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px">
@@ -1074,22 +1089,22 @@ async function showDetail(tag) {
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Tag</span><span style="font-weight:800">${escHtml(d.phone || '-')}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Model</span><span>${escHtml(d.model || '-')}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Serial</span><code style="color:var(--info)">${escHtml(d.serialNumber || '-')}</code></div>
-          <div style="display:flex;justify-content:space-between;padding:8px 18px"><span style="color:var(--muted)">SW Version</span><span>${escHtml(d.softwareVersion || '-')}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:8px 18px"><span style="color:var(--muted)">Versi Perangkat Lunak</span><span>${escHtml(d.softwareVersion || '-')}</span></div>
         </div>
 
         <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;overflow:hidden">
-          <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-weight:700;color:var(--muted)"><i class="bi bi-diagram-3"></i> Network Info</div>
-          <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">PPPoE User</span><span>${escHtml(d.pppoeUsername || '-')}</span></div>
+          <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-weight:700;color:var(--muted)"><i class="bi bi-diagram-3"></i> Info Jaringan</div>
+          <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Pengguna PPPoE</span><span>${escHtml(d.pppoeUsername || '-')}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">IP</span><code>${escHtml(d.pppoeIP || '-')}</code></div>
-          <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Redaman Terima (RX)</span><span class="badge" style="background:var(--primary);color:white">${escHtml(d.rxPower || '-')}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">Redaman Terima (RX)</span><span class="badge" style="background:var(--primary-strong);color:white">${escHtml(dayaTextDash(d.rxPower))}</span></div>
           <div style="display:flex;justify-content:space-between;padding:8px 18px;border-bottom:1px solid rgba(51,65,85,.10)"><span style="color:var(--muted)">SSID</span><span>${escHtml(d.ssid || '-')}</span></div>
-          <div style="display:flex;justify-content:space-between;padding:8px 18px"><span style="color:var(--muted)">Uptime</span><span>${escHtml(d.uptime || '-')}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:8px 18px"><span style="color:var(--muted)">Lama Menyala</span><span>${escHtml(d.uptime || '-')}</span></div>
         </div>
       </div>
 
       <div style="margin-top:16px;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;overflow:hidden">
         <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-weight:700;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div><i class="bi bi-people"></i> Connected Clients (Live)</div>
+          <div><i class="bi bi-people"></i> Perangkat Terhubung (Langsung)</div>
           <span class="badge bm">${connected.length}</span>
         </div>
         <div style="padding:16px 18px">
@@ -1105,11 +1120,11 @@ async function showDetail(tag) {
                   </div>
                   <div style="flex:1">
                     <div style="font-weight:800">${escHtml(u.hostname || '-')}</div>
-                    <div style="font-size:11px;color:var(--muted)">${escHtml(u.ip || '-')} | ${escHtml(u.mac || '-')}</div>
+                    <div style="font-size:12px;color:var(--muted)">${escHtml(u.ip || '-')} | ${escHtml(u.mac || '-')}</div>
                   </div>
-                  <span class="badge ${isUon ? 'bs' : 'bm'}">${escHtml(u.status || '-')}</span>
+                  <span class="badge ${isUon ? 'bs' : 'bm'}">${escHtml(({online:'Terhubung',offline:'Terputus',connected:'Terhubung',disconnected:'Terputus',active:'Aktif',inactive:'Belum Aktif',unknown:'Belum Terbaca'})[String(u.status || '').trim().toLowerCase()] || 'Status Belum Terbaca')}</span>
                 </div>
-                <div style="font-size:11px;color:var(--muted)">Interface: ${escHtml(iface || '-')}</div>
+                <div style="font-size:12px;color:var(--muted)">Antarmuka: ${escHtml(iface || '-')}</div>
               </div>
             `;
           }).join('') : `<div style="text-align:center;color:var(--muted);padding:10px 0"><i class="bi bi-info-circle"></i> ${I18N.noConnectedDevices}</div>`}
@@ -1127,8 +1142,8 @@ async function rebootDevice(tag) {
   try {
     const res  = await fetch('/admin/api/device/' + encodeURIComponent(tag) + '/reboot', { method: 'POST' });
     const data = await res.json();
-    showToast(data.message || (data.ok ? I18N.rebootSent : I18N.failed), data.ok ? 's' : 'd');
-  } catch(e) { showToast('Error: ' + e.message, 'd'); }
+    showToast(gobesErrorText(data && data.message, (res.ok && data.ok === true ? I18N.rebootSent : I18N.failed)), data.ok ? 's' : 'd');
+  } catch(e) { showToast('Galat: ' + gobesErrorText(e), 'd'); }
 }
 
 document.getElementById('btn-save-ssid').addEventListener('click', async function() {
@@ -1151,12 +1166,12 @@ document.getElementById('btn-save-ssid').addEventListener('click', async functio
       body: JSON.stringify({ ssid }) 
     });
     const data = await res.json();
-    if (data.success) {
+    if (res.ok && data.success === true) {
       showToast(I18N.ssidSent, 's');
       closeModal('ssidModal');
       setTimeout(loadDevices, 2000);
     } else {
-      showToast(data.message || I18N.ssidFailed, 'd');
+      showToast(gobesErrorText(data && data.message, I18N.ssidFailed), 'd');
     }
   } catch(e) {
     showToast(I18N.connectionError, 'd');
@@ -1187,11 +1202,11 @@ document.getElementById('btn-save-password').addEventListener('click', async fun
       body: JSON.stringify({ password: pass }) 
     });
     const data = await res.json();
-    if (data.success) {
+    if (res.ok && data.success === true) {
       showToast(I18N.passwordSent, 's');
       closeModal('passwordModal');
     } else {
-      showToast(data.message || I18N.passwordFailed, 'd');
+      showToast(gobesErrorText(data && data.message, I18N.passwordFailed), 'd');
     }
   } catch(e) {
     showToast(I18N.connectionError, 'd');
@@ -1211,12 +1226,15 @@ if (searchEl) {
 
 // ── TOAST NOTIFICATION ─────────────────────────────────────────
 function showToast(msg, type = 's') {
+  // Pesan server apa pun lewat helper aman: undefined/objek/NaN
+  // tidak pernah tampil mentah di toast.
+  msg = gobesErrorText(msg, type === 's' ? 'Berhasil.' : 'Gagal — coba lagi.');
   const old = document.querySelector('.toast-notif');
   if (old) old.remove();
   
   const t = document.createElement('div');
   t.className = 'toast-notif';
-  t.style.cssText = `position:fixed;bottom:32px;right:32px;z-index:10000;background:var(--bg2);border-left:5px solid var(--${type==='s'?'success':'danger'});border-radius:8px;padding:16px 24px;font-size:14px;display:flex;align-items:center;gap:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);animation:slideInRight .3s ease;color:var(--text);min-width:300px`;
+  t.style.cssText = `position:fixed;bottom:calc(92px + env(safe-area-inset-bottom));left:12px;right:12px;z-index:10000;background:var(--bg2);border-left:5px solid var(--${type==='s'?'success':'danger'});border-radius:8px;padding:14px 16px;font-size:14px;display:flex;align-items:center;gap:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);animation:slideInRight .3s ease;color:var(--text);box-sizing:border-box;width:auto;max-width:min(420px,calc(100vw - 24px));margin-left:auto;overflow-wrap:anywhere`;
   
   const icon = type === 's' ? 'check-circle-fill' : 'exclamation-circle-fill';
   const color = type === 's' ? 'var(--success)' : 'var(--danger)';
@@ -1227,7 +1245,7 @@ function showToast(msg, type = 's') {
       <div style="font-weight:600;margin-bottom:2px">${type === 's' ? I18N.success : I18N.failed}</div>
       <div style="color:var(--muted);font-size:13px">${escHtml(msg)}</div>
     </div>
-    <button onclick="this.parentElement.remove()" style="background:none;border:none;color:var(--muted);cursor:pointer;padding:4px"><i class="bi bi-x-lg"></i></button>
+    <button aria-label="Tutup pemberitahuan" onclick="this.parentElement.remove()" style="background:none;border:none;color:var(--muted);cursor:pointer;padding:4px"><i class="bi bi-x-lg"></i></button>
   `;
   document.body.appendChild(t);
   setTimeout(() => { if(t.parentElement) t.style.animation = 'slideOutRight .3s ease forwards'; setTimeout(() => t.remove(), 300); }, 5000);
@@ -1318,7 +1336,7 @@ async function saveGenieACSSettings() {
 
     const result = await response.json();
     
-    if (result.success) {
+    if (res.ok && result.success === true) {
       showGenieACSMessage(result.message, 'success');
       setTimeout(() => {
         closeModal('genieacsModal');
@@ -1328,7 +1346,7 @@ async function saveGenieACSSettings() {
       showGenieACSMessage(result.message, 'danger');
     }
   } catch (error) {
-    showGenieACSMessage('Error: ' + error.message, 'danger');
+    showGenieACSMessage('Galat: ' + gobesErrorText(error), 'danger');
   }
 }
 
@@ -1339,14 +1357,14 @@ async function testGenieACSConnection() {
     const response = await fetch('/admin/api/genieacs/test');
     const result = await response.json();
     
-    if (result.success) {
+    if (res.ok && result.success === true) {
       const msg = result.message + (result.deviceCount !== undefined ? ' (' + result.deviceCount + ' devices)' : '');
       showGenieACSMessage(msg, 'success');
     } else {
       showGenieACSMessage('Koneksi gagal: ' + result.message, 'danger');
     }
   } catch (error) {
-    showGenieACSMessage('Error: ' + error.message, 'danger');
+    showGenieACSMessage('Galat: ' + gobesErrorText(error), 'danger');
   }
 }
 
@@ -1404,7 +1422,7 @@ function getSelectedMonDevices() {
 async function bulkMonSummon() {
   const devices = getSelectedMonDevices();
   if (devices.length === 0) return;
-  if (!confirm(`Summon / Sinkronisasi ulang ${devices.length} perangkat?`)) return;
+  if (!confirm(`Panggil / sinkronisasi ulang ${devices.length} perangkat?`)) return;
   
   try {
     const res = await fetch('/admin/acs/api/bulk/refresh', {
@@ -1413,10 +1431,10 @@ async function bulkMonSummon() {
       body: JSON.stringify({ devices })
     });
     const d = await res.json();
-    showToast(d.message, d.success ? 's' : 'd');
+    showToast(gobesErrorText(d && d.message, d.success ? 'Berhasil.' : 'Gagal — coba lagi.'), d.success ? 's' : 'd');
     if (d.success) setTimeout(refreshAll, 1500);
   } catch (err) {
-    showToast('Gagal memproses bulk summon: ' + err.message, 'd');
+    showToast('Gagal memanggil perangkat terpilih: ' + gobesErrorText(err), 'd');
   }
 }
 
@@ -1432,15 +1450,15 @@ async function bulkMonDelete() {
       body: JSON.stringify({ devices })
     });
     const d = await res.json();
-    showToast(d.message, d.success ? 's' : 'd');
+    showToast(gobesErrorText(d && d.message, d.success ? 'Berhasil.' : 'Gagal — coba lagi.'), d.success ? 's' : 'd');
     if (d.success) setTimeout(refreshAll, 1500);
   } catch (err) {
-    showToast('Gagal memproses bulk delete: ' + err.message, 'd');
+    showToast('Gagal menghapus perangkat terpilih: ' + gobesErrorText(err), 'd');
   }
 }
 
 async function summonMonDevice(deviceId, acsId) {
-  if (!confirm('Summon / Sinkronisasi ulang perangkat ' + deviceId + '?')) return;
+  if (!confirm('Panggil / sinkronisasi ulang perangkat ' + deviceId + '?')) return;
   try {
     const res = await fetch('/admin/acs/api/refresh/' + encodeURIComponent(deviceId), {
       method: 'POST',
@@ -1448,10 +1466,10 @@ async function summonMonDevice(deviceId, acsId) {
       body: JSON.stringify({ acsId })
     });
     const d = await res.json();
-    showToast(d.message, d.success ? 's' : 'd');
+    showToast(gobesErrorText(d && d.message, d.success ? 'Berhasil.' : 'Gagal — coba lagi.'), d.success ? 's' : 'd');
     if (d.success) setTimeout(refreshAll, 1500);
   } catch (err) {
-    showToast('Gagal mengirim summon: ' + err.message, 'd');
+    showToast('Gagal mengirim panggilan perangkat: ' + gobesErrorText(err), 'd');
   }
 }
 
@@ -1464,10 +1482,10 @@ async function deleteMonDevice(deviceId, acsId) {
       body: JSON.stringify({ acsId })
     });
     const d = await res.json();
-    showToast(d.message, d.success ? 's' : 'd');
+    showToast(gobesErrorText(d && d.message, d.success ? 'Berhasil.' : 'Gagal — coba lagi.'), d.success ? 's' : 'd');
     if (d.success) setTimeout(refreshAll, 1500);
   } catch (err) {
-    showToast('Gagal menghapus perangkat: ' + err.message, 'd');
+    showToast('Gagal menghapus perangkat: ' + gobesErrorText(err), 'd');
   }
 }
 

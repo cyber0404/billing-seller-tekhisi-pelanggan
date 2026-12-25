@@ -74,17 +74,17 @@
     }
 
     .stock-badge { padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
-    .stock-low { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
-    .stock-ok { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
-    .stock-zero { background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; }
+    .stock-low { background: color-mix(in srgb, var(--danger-text) 14%, var(--bg2)); color: var(--danger-text); border: 1px solid var(--danger-text); }
+    .stock-ok { background: color-mix(in srgb, var(--success-text) 14%, var(--bg2)); color: var(--success-text); border: 1px solid var(--success-text); }
+    .stock-zero { background: color-mix(in srgb, var(--muted) 12%, var(--bg2)); color: var(--muted); border: 1px solid var(--border); }
 
     .log-badge { padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
-    .log-badge-in { background: #dcfce7; color: #15803d; }
-    .log-badge-out { background: #fee2e2; color: #b91c1c; }
-    .log-badge-assigned { background: #e0f2fe; color: #0369a1; }
-    .log-badge-adjust { background: #fef3c7; color: #b45309; }
-    .log-badge-return { background: #ffedd5; color: #c2410c; }
-    .log-badge-broken { background: #f3e8ff; color: #7e22ce; }
+    .log-badge-in { background: color-mix(in srgb, var(--success-text) 14%, var(--bg2)); color: var(--success-text); }
+    .log-badge-out { background: color-mix(in srgb, var(--danger-text) 14%, var(--bg2)); color: var(--danger-text); }
+    .log-badge-assigned { background: color-mix(in srgb, var(--info-text) 14%, var(--bg2)); color: var(--info-text); }
+    .log-badge-adjust { background: color-mix(in srgb, var(--warning-text) 14%, var(--bg2)); color: var(--warning-text); }
+    .log-badge-return { background: color-mix(in srgb, var(--warning-text) 14%, var(--bg2)); color: var(--warning-text); }
+    .log-badge-broken { background: color-mix(in srgb, var(--violet-text) 14%, var(--bg2)); color: var(--violet-text); }
 
     .balance-pill {
       background: rgba(0, 0, 0, 0.04);
@@ -101,7 +101,7 @@
     .fs11 { font-size: 11px; }
     .fs12 { font-size: 12px; }
     .flex-1 { flex: 1 1 auto; }
-    .w320 { width: 320px; }
+    .w320 { width: min(320px, 100%); }
   </style>
 </head>
 <body>
@@ -110,16 +110,16 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-boxes"></i>
       <span><%= title %></span>
     </div>
     <div class="tb-right tb-actions">
       <button class="btn btn-p btn-sm" onclick="openAddItem()"><i class="bi bi-plus-lg"></i> Tambah Barang</button>
-      <button class="btn btn-sm" style="background:#10b981; color:#fff;" onclick="openAddStockModal()"><i class="bi bi-box-arrow-in-down"></i> Stok Masuk</button>
-      <button class="btn btn-sm" style="background:#ef4444; color:#fff;" onclick="openIssueStockModal()"><i class="bi bi-box-arrow-up-right"></i> Stok Keluar (OUT)</button>
+      <button class="btn btn-sm" style="background:#047857; color:#fff;" onclick="openAddStockModal()"><i class="bi bi-box-arrow-in-down"></i> Stok Masuk</button>
+      <button class="btn btn-sm" style="background:#b91c1c; color:#fff;" onclick="openIssueStockModal()"><i class="bi bi-box-arrow-up-right"></i> Stok Keluar</button>
       <button class="btn btn-g btn-sm" onclick="openAdjustStockModal()"><i class="bi bi-sliders"></i> Opname / Sesuaikan</button>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -134,37 +134,37 @@
     <!-- SUMMARY DASHBOARD CARDS -->
     <div class="inv-stats-grid">
       <div class="inv-stat-card">
-        <div class="inv-stat-icon" style="background:#eff6ff; color:#2563eb;"><i class="bi bi-boxes"></i></div>
+        <div class="inv-stat-icon" style="background:color-mix(in srgb, var(--accent-text) 14%, var(--bg2)); color:var(--accent-text);"><i class="bi bi-boxes"></i></div>
         <div class="inv-stat-info">
           <div class="inv-stat-val"><%= stats ? stats.total_items : items.length %></div>
           <div class="inv-stat-lbl">Jenis Barang</div>
         </div>
       </div>
       <div class="inv-stat-card">
-        <div class="inv-stat-icon" style="background:#dcfce7; color:#16a34a;"><i class="bi bi-check-circle"></i></div>
+        <div class="inv-stat-icon" style="background:color-mix(in srgb, var(--success-text) 14%, var(--bg2)); color:var(--success-text);"><i class="bi bi-check-circle"></i></div>
         <div class="inv-stat-info">
-          <div class="inv-stat-val" style="color:#16a34a;"><%= stats ? stats.total_stock_available : 0 %></div>
+          <div class="inv-stat-val" style="color:var(--success-text);"><%= stats ? stats.total_stock_available : 0 %></div>
           <div class="inv-stat-lbl">Tersedia di Gudang</div>
         </div>
       </div>
       <div class="inv-stat-card">
-        <div class="inv-stat-icon" style="background:#e0f2fe; color:#0284c7;"><i class="bi bi-person-workspace"></i></div>
+        <div class="inv-stat-icon" style="background:color-mix(in srgb, var(--accent-text) 14%, var(--bg2)); color:var(--accent-text);"><i class="bi bi-person-workspace"></i></div>
         <div class="inv-stat-info">
-          <div class="inv-stat-val" style="color:#0284c7;"><%= stats ? stats.total_stock_assigned : 0 %></div>
+          <div class="inv-stat-val" style="color:var(--accent-text);"><%= stats ? stats.total_stock_assigned : 0 %></div>
           <div class="inv-stat-lbl">Terpasang di Pelanggan</div>
         </div>
       </div>
       <div class="inv-stat-card">
-        <div class="inv-stat-icon" style="background:#fef3c7; color:#d97706;"><i class="bi bi-backpack"></i></div>
+        <div class="inv-stat-icon" style="background:color-mix(in srgb, var(--warning-text) 14%, var(--bg2)); color:var(--warning-text);"><i class="bi bi-backpack"></i></div>
         <div class="inv-stat-info">
-          <div class="inv-stat-val" style="color:#d97706;"><%= stats ? (stats.total_stock_with_technician || 0) : 0 %></div>
+          <div class="inv-stat-val" style="color:var(--warning-text);"><%= stats ? (stats.total_stock_with_technician || 0) : 0 %></div>
           <div class="inv-stat-lbl">Dibawa Teknisi</div>
         </div>
       </div>
       <div class="inv-stat-card">
-        <div class="inv-stat-icon" style="background:#fee2e2; color:#dc2626;"><i class="bi bi-exclamation-triangle"></i></div>
+        <div class="inv-stat-icon" style="background:color-mix(in srgb, var(--danger-text) 14%, var(--bg2)); color:var(--danger-text);"><i class="bi bi-exclamation-triangle"></i></div>
         <div class="inv-stat-info">
-          <div class="inv-stat-val" style="color:<%= (stats && stats.low_stock_count > 0) ? '#dc2626' : 'var(--text)' %>;">
+          <div class="inv-stat-val" style="color:<%= (stats && stats.low_stock_count > 0) ? 'var(--danger-text)' : 'var(--text)' %>;">
             <%= stats ? stats.low_stock_count : 0 %>
           </div>
           <div class="inv-stat-lbl">Stok Menipis / Kritis</div>
@@ -256,7 +256,7 @@
                         <% } %>
                       </span>
                     </td>
-                    <td class="num" style="font-size:12px;<%= (item.stock_with_technician || 0) > 0 ? ' color:#d97706; font-weight:600;' : ' color:var(--muted);' %>">
+                    <td class="num" style="font-size:12px;<%= (item.stock_with_technician || 0) > 0 ? ' color:var(--warning-text); font-weight:600;' : ' color:var(--muted);' %>">
                       <%= item.stock_with_technician || 0 %> <%= item.unit %>
                     </td>
                     <td class="num text-muted" style="font-size:12px;">
@@ -264,7 +264,7 @@
                     </td>
                     <td class="num text-muted" style="font-size:12px;">
                       <% if ((item.stock_broken || 0) > 0) { %>
-                        <span style="color:#ef4444; font-weight:600;"><%= item.stock_broken %> <%= item.unit %></span>
+                        <span style="color:var(--danger-text); font-weight:600;"><%= item.stock_broken %> <%= item.unit %></span>
                       <% } else { %>
                         0 <%= item.unit %>
                       <% } %>
@@ -273,24 +273,24 @@
                     <td>
                       <div class="flex jc-fe gap">
                         <!-- 1. Detail / Kartu Stok -->
-                        <button class="btn btn-g btn-icon" onclick="viewStock(<%= item.id %>, this.getAttribute('data-name'))" data-name="<%= item.name %>" title="Lihat Kartu Stok & Riwayat Mutasi">
+                        <button aria-label="Lihat Kartu Stok & Riwayat Mutasi" class="btn btn-g btn-icon" onclick="viewStock(<%= item.id %>, this.getAttribute('data-name'))" data-name="<%= item.name %>" title="Lihat Kartu Stok & Riwayat Mutasi">
                           <i class="bi bi-eye"></i>
                         </button>
                         <!-- 2. Stok Masuk Cepat -->
-                        <button class="btn btn-g btn-icon text-success" onclick="openAddStockFor(<%= item.id %>, this.getAttribute('data-name'), '<%= item.unit %>')" data-name="<%= item.name %>" title="Tambah Stok Masuk">
+                        <button aria-label="Tambah Stok Masuk" class="btn btn-g btn-icon text-success" onclick="openAddStockFor(<%= item.id %>, this.getAttribute('data-name'), '<%= item.unit %>')" data-name="<%= item.name %>" title="Tambah Stok Masuk">
                           <i class="bi bi-box-arrow-in-down"></i>
                         </button>
                         <!-- 3. Pengeluaran Cepat -->
-                        <button class="btn btn-g btn-icon text-danger" onclick="openIssueStockFor(<%= item.id %>, this.getAttribute('data-name'), <%= item.stock_available || 0 %>, '<%= item.unit %>')" data-name="<%= item.name %>" title="Keluarkan Barang (OUT)">
+                        <button aria-label="Keluarkan Barang" class="btn btn-g btn-icon text-danger" onclick="openIssueStockFor(<%= item.id %>, this.getAttribute('data-name'), <%= item.stock_available || 0 %>, '<%= item.unit %>')" data-name="<%= item.name %>" title="Keluarkan Barang">
                           <i class="bi bi-box-arrow-up-right"></i>
                         </button>
                         <!-- 4. Edit Master Barang -->
-                        <button class="btn btn-g btn-icon" onclick="openEditItemById(<%= item.id %>)" title="Edit Data Barang">
+                        <button aria-label="Ubah Data Barang" class="btn btn-g btn-icon" onclick="openEditItemById(<%= item.id %>)" title="Ubah Data Barang">
                           <i class="bi bi-pencil"></i>
                         </button>
                         <!-- 5. Hapus Barang -->
-                        <form action="/admin/inventory/item/delete/<%= item.id %>" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus barang \u201c"+item.name+"\u201d? Riwayat stok barang ini ikut terhapus dari daftar.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)" style="display:inline;">
-                          <button class="btn btn-g btn-icon text-muted" title="Hapus Barang"><i class="bi bi-trash"></i></button>
+                        <form action="/admin/inventory/item/delete/<%= item.id %>" method="POST" data-confirm-msg="<%- JSON.stringify("Hapus barang \u201c"+item.name+"\u201d? Riwayat stok barang ini ikut terhapus dari daftar.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))" style="display:inline;">
+                          <button aria-label="Hapus Barang" class="btn btn-g btn-icon text-muted" title="Hapus Barang"><i class="bi bi-trash"></i></button>
                         </form>
                       </div>
                     </td>
@@ -327,7 +327,7 @@
             <select class="fc fc-sm" name="log_type" onchange="this.form.submit()" style="width:140px;">
               <option value="">Semua Tipe</option>
               <option value="in" <%= (query && query.log_type === 'in') ? 'selected' : '' %>>Stok Masuk</option>
-              <option value="out" <%= (query && query.log_type === 'out') ? 'selected' : '' %>>Stok Keluar (OUT)</option>
+              <option value="out" <%= (query && query.log_type === 'out') ? 'selected' : '' %>>Stok Keluar</option>
               <option value="assigned" <%= (query && query.log_type === 'assigned') ? 'selected' : '' %>>Terpasang (Pelanggan)</option>
               <option value="adjust" <%= (query && query.log_type === 'adjust') ? 'selected' : '' %>>Opname (Penyesuaian)</option>
               <option value="return" <%= (query && query.log_type === 'return') ? 'selected' : '' %>>Pengembalian (Copotan)</option>
@@ -341,7 +341,7 @@
             </div>
             <button type="submit" class="btn btn-g btn-sm"><i class="bi bi-filter"></i> Filter</button>
             <% if (query && (query.log_q || query.log_type)) { %>
-              <a href="/admin/inventory?tab=logs" class="btn btn-g btn-sm text-danger" title="Atur Ulang Filter"><i class="bi bi-x-lg"></i></a>
+              <a aria-label="Atur Ulang Saringan" href="/admin/inventory?tab=logs" class="btn btn-g btn-sm text-danger" title="Atur Ulang Saringan"><i class="bi bi-x-lg"></i></a>
             <% } %>
           </form>
         </div>
@@ -352,7 +352,7 @@
               <tr>
                 <th>Waktu & Tanggal</th>
                 <th>Nama Barang</th>
-                <th>Serial Number</th>
+                <th>Nomor Seri</th>
                 <th>Jenis Mutasi</th>
                 <th class="num">Perubahan (Qty)</th>
                 <th class="num" style="background:rgba(0,0,0,0.02);">Sisa Stok Akhir</th>
@@ -379,8 +379,9 @@
                     <td>
                       <% 
                         let bClass = 'log-badge-in';
-                        let bLabel = 'Masuk';
-                        if (log.type === 'out') { bClass = 'log-badge-out'; bLabel = 'Keluar'; }
+                        let bLabel = 'Jenis belum terbaca';
+                        if (log.type === 'in') { bLabel = 'Masuk'; }
+                        else if (log.type === 'out') { bClass = 'log-badge-out'; bLabel = 'Keluar'; }
                         else if (log.type === 'assigned') { bClass = 'log-badge-assigned'; bLabel = 'Terpasang'; }
                         else if (log.type === 'adjust') { bClass = 'log-badge-adjust'; bLabel = 'Opname'; }
                         else if (log.type === 'return') { bClass = 'log-badge-return'; bLabel = 'Kembali'; }
@@ -390,7 +391,7 @@
                       %>
                       <span class="log-badge <%= bClass %>"><%= bLabel %></span>
                     </td>
-                    <td class="num fw6" style="font-size:12px; color:<%= log.quantity > 0 ? '#16a34a' : '#dc2626' %>;">
+                    <td class="num fw6" style="font-size:12px; color:<%= log.quantity > 0 ? 'var(--success-text)' : 'var(--danger-text)' %>;">
                       <%= log.quantity > 0 ? ('+' + log.quantity) : log.quantity %> <%= log.item_unit || 'pcs' %>
                     </td>
                     <td class="num" style="background:rgba(0,0,0,0.02);">
@@ -435,7 +436,7 @@
           <div>
             <h6 style="margin:0;"><i class="bi bi-person-check"></i> Laporan Pengeluaran / Penggunaan Stok Teknisi</h6>
             <p style="margin:4px 0 0; font-size:12px; color:var(--muted);">
-              Teknisi wajib melaporkan bahan dengan foto kamera cap waktu + GPS, atau menyatakan tidak pakai bahan beserta alasannya, sebelum tiket selesai.
+              Teknisi wajib konfirmasi barang/laporan stok simpel (barang diterima atau tidak ada barang; bahan terpakai atau tidak pakai bahan beserta alasannya) sebelum tiket selesai. Foto/GPS tugas tidak wajib.
               Stok langsung berkurang saat laporan masuk; admin memeriksa foto dan jumlahnya di sini.
               Menolak laporan mengembalikan stok dari alokasi asal.
             </p>
@@ -462,18 +463,18 @@
             <div style="border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px; background:var(--bg2);">
               <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-start;">
                 <% if (report.photo_path) { %>
-                  <a href="<%= report.photo_path %>" target="_blank" rel="noopener" title="Buka foto bukti laporan stok">
-                    <img src="<%= report.photo_path %>" alt="Foto bukti laporan stok teknisi" style="width:132px; height:96px; object-fit:cover; border-radius:10px; border:1px solid var(--border);">
+                  <a aria-label="Buka foto bukti laporan stok" href="<%= report.photo_path %>" target="_blank" rel="noopener" title="Buka foto bukti laporan stok">
+                    <img alt="Foto bukti laporan stok teknisi" src="<%= report.photo_path %>" style="width:132px; height:96px; object-fit:cover; border-radius:10px; border:1px solid var(--border);">
                   </a>
                 <% } else { %>
                   <div class="text-muted" style="width:132px; min-height:96px; display:flex; align-items:center; justify-content:center; border:1px dashed var(--border); border-radius:10px; font-size:12px; text-align:center; padding:8px;">Foto bukti tidak ada</div>
                 <% } %>
-                <div style="flex:1 1 320px; min-width:240px;">
+                <div style="flex:1 1 min(320px,100%); min-width:min(240px,100%);">
                   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                     <strong>Laporan #<%= report.id %> — <%= report.technician_name || 'Teknisi' %></strong>
-                    <% if (report.status === 'pending') { %><span class="badge" style="background:#fef3c7;color:#92400e;">Menunggu verifikasi</span>
-                    <% } else if (report.status === 'verified') { %><span class="badge" style="background:#dcfce7;color:#166534;">Terverifikasi</span>
-                    <% } else if (report.status === 'rejected') { %><span class="badge" style="background:#fee2e2;color:#991b1b;">Ditolak</span><% } else { %><span class="badge" style="background:var(--bg3);color:var(--text);">Status: <%= report.status || 'tidak diketahui' %></span><% } %>
+                    <% if (report.status === 'pending') { %><span class="badge" style="background:color-mix(in srgb, var(--warning-text) 14%, var(--bg2));color:var(--warning-text);">Menunggu verifikasi</span>
+                    <% } else if (report.status === 'verified') { %><span class="badge" style="background:color-mix(in srgb, var(--success-text) 14%, var(--bg2));color:var(--success-text);">Terverifikasi</span>
+                    <% } else if (report.status === 'rejected') { %><span class="badge" style="background:color-mix(in srgb, var(--danger-text) 14%, var(--bg2));color:var(--danger-text);">Ditolak</span><% } else { %><span class="badge" style="background:var(--bg3);color:var(--text);">Status belum terbaca</span><% } %>
                     <span class="badge" style="background:var(--bg3);color:var(--text);"><%= report.usage_status === 'none' ? 'Tidak pakai bahan' : 'Ada bahan terpakai' %></span>
                   </div>
                   <div class="text-muted fs12" style="margin-top:6px; line-height:1.6;">
@@ -497,14 +498,14 @@
                   <% } %>
                 </div>
                 <% if (report.status === 'pending') { %>
-                  <form method="POST" action="/admin/inventory/tech-stock-reports/<%= report.id %>/verify" style="flex:1 1 260px; min-width:230px;">
+                  <form method="POST" action="/admin/inventory/tech-stock-reports/<%= report.id %>/verify" style="flex:1 1 min(260px,100%); min-width:min(230px,100%);">
                     <label class="fl" for="stock-verify-note-<%= report.id %>">Catatan verifikasi / alasan penolakan</label>
                     <textarea class="fc" id="stock-verify-note-<%= report.id %>" name="note" rows="2" placeholder="Wajib diisi bila menolak"></textarea>
                     <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
-                      <button class="btn btn-sm" name="decision" value="verified" style="background:#16a34a;color:#fff;" data-confirm-msg=<%- JSON.stringify("Verifikasi laporan stok #"+report.id+(report.customer_name?" pelanggan "+report.customer_name:"")+"? Stok yang sudah berkurang tetap tercatat terpakai.").replace(/</g,"\\u003c") %> onclick="return confirm(this.dataset.confirmMsg)">
+                      <button class="btn btn-sm" name="decision" value="verified" style="background:#15803d;color:#fff;" data-confirm-msg="<%- JSON.stringify("Verifikasi laporan stok #"+report.id+(report.customer_name?" pelanggan "+report.customer_name:"")+"? Stok yang sudah berkurang tetap tercatat terpakai.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onclick="return confirm(JSON.parse(this.dataset.confirmMsg))">
                         <i class="bi bi-check-circle"></i> Verifikasi
                       </button>
-                      <button class="btn btn-sm" name="decision" value="rejected" style="background:#dc2626;color:#fff;" data-confirm-msg=<%- JSON.stringify("Tolak laporan stok #"+report.id+(report.customer_name?" pelanggan "+report.customer_name:"")+"? Stok akan dikembalikan dari alokasi asal.").replace(/</g,"\\u003c") %> onclick="return confirm(this.dataset.confirmMsg)">
+                      <button class="btn btn-sm" name="decision" value="rejected" style="background:#dc2626;color:#fff;" data-confirm-msg="<%- JSON.stringify("Tolak laporan stok #"+report.id+(report.customer_name?" pelanggan "+report.customer_name:"")+"? Stok akan dikembalikan dari alokasi asal.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onclick="return confirm(JSON.parse(this.dataset.confirmMsg))">
                         <i class="bi bi-x-circle"></i> Tolak &amp; Kembalikan Stok
                       </button>
                     </div>
@@ -532,7 +533,7 @@
         </div>
         <div class="card-bd">
           <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:16px;">
-            <form method="POST" action="/admin/inventory/tech-holdings/issue" style="flex:1 1 340px; border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--bg2);">
+            <form method="POST" action="/admin/inventory/tech-holdings/issue" style="flex:1 1 min(340px,100%); min-width:0; border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--bg2);">
               <strong style="font-size:13px;">🎒 Serahkan ke Teknisi</strong>
               <label class="fl" style="margin-top:10px;">Teknisi</label>
               <select class="fc" name="technician_id" required>
@@ -546,14 +547,14 @@
               </select>
               <div style="display:flex; gap:8px; margin-top:8px;">
                 <input class="fc" type="number" name="quantity" min="1" value="1" required aria-label="Jumlah diserahkan" style="flex:1;">
-                <input class="fc" type="text" name="serial_number" placeholder="Serial (bila berserial)" aria-label="Serial number" style="flex:2;">
+                <input class="fc" type="text" name="serial_number" placeholder="Serial (bila berserial)" aria-label="Nomor seri" style="flex:2;">
               </div>
               <input class="fc" type="text" name="note" placeholder="Catatan (opsional)" style="margin-top:8px;">
-              <button class="btn btn-sm" style="background:#d97706;color:#fff;margin-top:10px;" onclick="return confirm('Serahkan barang ini sebagai bawaan teknisi?');">
+              <button class="btn btn-sm" style="background:#b45309;color:#fff;margin-top:10px;" onclick="return confirm('Serahkan barang ini sebagai bawaan teknisi?');">
                 <i class="bi bi-backpack"></i> Serahkan
               </button>
             </form>
-            <form method="POST" action="/admin/inventory/tech-holdings/return" style="flex:1 1 340px; border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--bg2);">
+            <form method="POST" action="/admin/inventory/tech-holdings/return" style="flex:1 1 min(340px,100%); min-width:0; border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--bg2);">
               <strong style="font-size:13px;">📦 Kembalikan ke Gudang</strong>
               <label class="fl" style="margin-top:10px;">Teknisi</label>
               <select class="fc" name="technician_id" required>
@@ -567,10 +568,10 @@
               </select>
               <div style="display:flex; gap:8px; margin-top:8px;">
                 <input class="fc" type="number" name="quantity" min="1" value="1" required aria-label="Jumlah dikembalikan" style="flex:1;">
-                <input class="fc" type="text" name="serial_number" placeholder="Serial (bila berserial)" aria-label="Serial number" style="flex:2;">
+                <input class="fc" type="text" name="serial_number" placeholder="Serial (bila berserial)" aria-label="Nomor seri" style="flex:2;">
               </div>
               <input class="fc" type="text" name="note" placeholder="Catatan (opsional)" style="margin-top:8px;">
-              <button class="btn btn-sm" style="background:#16a34a;color:#fff;margin-top:10px;" onclick="return confirm('Kembalikan barang ini ke gudang?');">
+              <button class="btn btn-sm" style="background:#15803d;color:#fff;margin-top:10px;" onclick="return confirm('Kembalikan barang ini ke gudang?');">
                 <i class="bi bi-box-arrow-in-down"></i> Kembalikan
               </button>
             </form>
@@ -586,25 +587,36 @@
           <div style="border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:16px; background:var(--bg2);">
             <strong style="font-size:13px;">🤝 Serah Terima Antar Teknisi</strong>
             <p style="margin:4px 0 10px; font-size:12px; color:var(--muted);">
-              Teknisi mengajukan dari APK, penerima wajib menerima/menolak. Barang hanya berpindah pemegang sesudah diterima; pending bisa dibatalkan admin.
+              Teknisi mengajukan dari APK, penerima wajib menerima/menolak. Barang hanya berpindah pemegang sesudah diterima; yang masih menunggu bisa dibatalkan admin.
             </p>
             <% if (!transferRows.length) { %>
               <div class="text-muted" style="font-size:13px;">Belum ada serah terima antar teknisi.</div>
             <% } %>
-            <% transferRows.forEach(tr => { %>
+            <% const formatTanggalWib = (raw) => {
+  if (!raw) return 'tanggal belum terbaca';
+  let v = String(raw).trim();
+  if (!v || v === '-' || v.toLowerCase() === 'null') return 'tanggal belum terbaca';
+  // Tanggal polos server = WIB; offset/Z eksplisit dihormati.
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(v)) v = v.replace(' ', 'T') + '+07:00';
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(v)) v = v + 'T00:00:00+07:00';
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return 'tanggal belum terbaca';
+  return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(d).replace(/\./g, '.') + ' WIB';
+}; %>
+<% transferRows.forEach(tr => { %>
               <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:10px 0; border-top:1px solid var(--border); font-size:13px;">
                 <div>
                   <strong>#<%= tr.id %> <%= tr.from_technician_name || 'Teknisi' %> → <%= tr.to_technician_name || 'Teknisi' %></strong>
-                  <span class="badge" style="background:<%= tr.status === 'accepted' ? '#dcfce7;color:#166534' : tr.status === 'pending' ? '#fef3c7;color:#92400e' : '#fee2e2;color:#991b1b' %>;"><%= tr.status === 'pending' ? 'menunggu penerima' : tr.status === 'accepted' ? 'diterima' : tr.status === 'rejected' ? 'ditolak' : 'dibatalkan' %></span>
+                  <% const _transferStatus = { pending: ['menunggu penerima', '#fef3c7;color:#92400e'], accepted: ['diterima', '#dcfce7;color:#166534'], rejected: ['ditolak', '#fee2e2;color:#991b1b'], cancelled: ['dibatalkan', '#e7e5e4;color:#44403c'], canceled: ['dibatalkan', '#e7e5e4;color:#44403c'] }[String(tr.status || '').trim().toLowerCase()] || ['status belum terbaca', '#e7e5e4;color:#44403c']; %><span class="badge" style="background:<%= _transferStatus[1] %>;"><%= _transferStatus[0] %></span>
                   <div class="text-muted" style="margin-top:3px;">
                     <%= (tr.items || []).map(i => (i.item_name || 'Barang') + ' x' + i.quantity + ' ' + (i.unit || 'pcs') + (i.serial_number ? ' SN ' + i.serial_number : '')).join(', ') %>
                     <% if (tr.note) { %> • <%= tr.note %><% } %>
                     <% if (tr.decision_note) { %> • Keputusan: <%= tr.decision_note %><% } %>
-                    <% if (tr.created_at) { %> • <%= tr.created_at %><% } %>
+                    <% if (tr.created_at) { %> • <%= formatTanggalWib(tr.created_at) %><% } %>
                   </div>
                 </div>
                 <% if (tr.status === 'pending') { %>
-                  <form method="POST" action="/admin/inventory/tech-stock-transfers/<%= tr.id %>/cancel" data-confirm-msg=<%- JSON.stringify("Batalkan serah terima #"+tr.id+" "+(tr.from_technician_name||"Teknisi")+" ke "+(tr.to_technician_name||"Teknisi")+"? Stok tetap bawaan pengirim.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
+                  <form method="POST" action="/admin/inventory/tech-stock-transfers/<%= tr.id %>/cancel" data-confirm-msg="<%- JSON.stringify("Batalkan serah terima #"+tr.id+" "+(tr.from_technician_name||"Teknisi")+" ke "+(tr.to_technician_name||"Teknisi")+"? Stok tetap bawaan pengirim.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))">
                     <button class="btn btn-g btn-sm text-danger" type="submit">Batalkan</button>
                   </form>
                 <% } %>
@@ -614,10 +626,10 @@
           <% holdingsByTech.forEach(entry => { %>
             <div style="border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px; background:var(--bg2);">
               <strong>🎒 <%= entry.technician_name %></strong>
-              <span class="badge" style="background:#fef3c7;color:#92400e;"><%= entry.item_kinds %> macam • total <%= entry.total_quantity %></span>
+              <span class="badge" style="background:color-mix(in srgb, var(--warning-text) 14%, var(--bg2));color:var(--warning-text);"><%= entry.item_kinds %> macam • total <%= entry.total_quantity %></span>
               <ul style="margin:8px 0 0; padding-left:18px; font-size:13px; line-height:1.7;">
                 <% entry.items.forEach(h => { %>
-                  <li><strong><%= h.item_name || 'Barang' %></strong> — <%= h.quantity %> <%= h.unit || 'pcs' %><% if (h.serial_numbers && h.serial_numbers.length) { %> • SN <%= h.serial_numbers.join(', ') %><% } %><% if (h.updated_at) { %> <span class="text-muted fs11">(terakhir berubah <%= h.updated_at %>)</span><% } %></li>
+                  <li><strong><%= h.item_name || 'Barang' %></strong> — <%= h.quantity %> <%= h.unit || 'pcs' %><% if (h.serial_numbers && h.serial_numbers.length) { %> • SN <%= h.serial_numbers.join(', ') %><% } %><% if (h.updated_at) { %> <span class="text-muted fs11">(terakhir berubah <%= formatTanggalWib(h.updated_at) %>)</span><% } %></li>
                 <% }) %>
               </ul>
             </div>
@@ -654,11 +666,11 @@
                       </td>
                       <td>
                         <div class="flex jc-fe gap">
-                          <button class="btn btn-g btn-icon" onclick="openEditCategoryById(<%= cat.id %>)" title="Ubah Kategori">
+                          <button aria-label="Ubah Kategori" class="btn btn-g btn-icon" onclick="openEditCategoryById(<%= cat.id %>)" title="Ubah Kategori">
                             <i class="bi bi-pencil"></i>
                           </button>
-                          <form action="/admin/inventory/category/delete/<%= cat.id %>" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus kategori barang \u201c"+cat.name+"\u201d?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                            <button class="btn btn-g btn-icon text-danger" title="Hapus Kategori"><i class="bi bi-trash"></i></button>
+                          <form action="/admin/inventory/category/delete/<%= cat.id %>" method="POST" data-confirm-msg="<%- JSON.stringify("Hapus kategori barang \u201c"+cat.name+"\u201d?").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))">
+                            <button aria-label="Hapus Kategori" class="btn btn-g btn-icon text-danger" title="Hapus Kategori"><i class="bi bi-trash"></i></button>
                           </form>
                         </div>
                       </td>
@@ -706,7 +718,7 @@
   <div class="mb" style="max-width:540px;">
     <div class="mh">
       <div class="mt" id="item-modal-title">Tambah Barang Baru</div>
-      <button class="mc" onclick="closeModal('modal-item')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('modal-item')">&times;</button>
     </div>
     <form id="item-form" method="POST" action="/admin/inventory/item/add">
       <div class="mbody">
@@ -762,8 +774,8 @@
 <div class="mo" id="modal-stock-in">
   <div class="mb" style="max-width:540px;">
     <div class="mh" style="border-bottom:2px solid #10b981;">
-      <div class="mt" style="color:#059669;"><i class="bi bi-box-arrow-in-down"></i> Isi Stok Masuk</div>
-      <button class="mc" onclick="closeModal('modal-stock-in')">&times;</button>
+      <div class="mt" style="color:var(--success-text);"><i class="bi bi-box-arrow-in-down"></i> Isi Stok Masuk</div>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('modal-stock-in')">&times;</button>
     </div>
     <form action="/admin/inventory/stock/add" method="POST">
       <div class="mbody">
@@ -792,9 +804,9 @@
           </div>
         </div>
         <div class="fg">
-          <label class="fl">Serial Number (Opsional - khusus ONT/Router/Radio)</label>
+          <label class="fl">Nomor Seri (Opsional - khusus ONT/Router/Radio)</label>
           <input class="fc" name="serial_number" placeholder="Contoh: ZTEG12345678 (Kosongkan jika non-serial)">
-          <div class="fs11 text-muted mt-1">Jika memasukkan Serial Number, Qty otomatis dihitung 1 unit.</div>
+          <div class="fs11 text-muted mt-1">Jika memasukkan Nomor Seri, Qty otomatis dihitung 1 unit.</div>
         </div>
         <div class="form-row">
           <div class="fg">
@@ -823,20 +835,20 @@
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('modal-stock-in')">Batal</button>
-        <button class="btn btn-p" style="background:#10b981; border-color:#10b981;"><i class="bi bi-box-arrow-in-down"></i> Simpan Stok Masuk</button>
+        <button class="btn btn-p" style="background:#047857; border-color:#047857;"><i class="bi bi-box-arrow-in-down"></i> Simpan Stok Masuk</button>
       </div>
     </form>
   </div>
 </div>
 
 <!-- ========================================== -->
-<!-- MODAL: 2. PENGELUARAN BARANG (OUT)         -->
+<!-- MODAL: 2. PENGELUARAN BARANG         -->
 <!-- ========================================== -->
 <div class="mo" id="modal-stock-out">
   <div class="mb" style="max-width:540px;">
     <div class="mh" style="border-bottom:2px solid #ef4444;">
-      <div class="mt" style="color:#dc2626;"><i class="bi bi-box-arrow-up-right"></i> Pengeluaran Barang (OUT)</div>
-      <button class="mc" onclick="closeModal('modal-stock-out')">&times;</button>
+      <div class="mt" style="color:var(--danger-text);"><i class="bi bi-box-arrow-up-right"></i> Pengeluaran Barang</div>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('modal-stock-out')">&times;</button>
     </div>
     <form action="/admin/inventory/stock/out" method="POST" onsubmit="return validateStockOutForm()">
       <div class="mbody">
@@ -856,11 +868,11 @@
           <i class="bi bi-info-circle"></i> Stok tersedia saat ini: <b id="out-avail-label">0</b>
         </div>
 
-        <!-- Opsi Serial Number (Jika item punya SN) -->
+        <!-- Opsi Nomor Seri (Jika item punya SN) -->
         <div class="fg" id="out-sn-container" style="display:none;">
-          <label class="fl">Pilih Serial Number (ONT/Router Tersedia)</label>
+          <label class="fl">Pilih Nomor Seri (ONT/Router Tersedia)</label>
           <select class="fs" name="serial_number" id="out_serial_number" onchange="onStockOutSnSelect(this.value)">
-            <option value="">-- Pilih Serial Number --</option>
+            <option value="">-- Pilih Nomor Seri --</option>
           </select>
         </div>
 
@@ -914,7 +926,7 @@
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('modal-stock-out')">Batal</button>
-        <button class="btn btn-p" style="background:#ef4444; border-color:#ef4444;"><i class="bi bi-box-arrow-up-right"></i> Konfirmasi Pengeluaran</button>
+        <button class="btn btn-p" style="background:#b91c1c; border-color:#b91c1c;"><i class="bi bi-box-arrow-up-right"></i> Konfirmasi Pengeluaran</button>
       </div>
     </form>
   </div>
@@ -926,8 +938,8 @@
 <div class="mo" id="modal-stock-adjust">
   <div class="mb" style="max-width:500px;">
     <div class="mh" style="border-bottom:2px solid #f59e0b;">
-      <div class="mt" style="color:#d97706;"><i class="bi bi-sliders"></i> Stock Opname / Penyesuaian Fisik</div>
-      <button class="mc" onclick="closeModal('modal-stock-adjust')">&times;</button>
+      <div class="mt" style="color:var(--warning-text);"><i class="bi bi-sliders"></i> Stock Opname / Penyesuaian Fisik</div>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('modal-stock-adjust')">&times;</button>
     </div>
     <form action="/admin/inventory/stock/adjust" method="POST">
       <div class="mbody">
@@ -960,7 +972,7 @@
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('modal-stock-adjust')">Batal</button>
-        <button class="btn btn-p" style="background:#f59e0b; border-color:#f59e0b;"><i class="bi bi-check2-circle"></i> Simpan Penyesuaian</button>
+        <button class="btn btn-p" style="background:#b45309; border-color:#b45309;"><i class="bi bi-check2-circle"></i> Simpan Penyesuaian</button>
       </div>
     </form>
   </div>
@@ -976,22 +988,22 @@
         <div class="mt" id="view-title">Kartu Stok & Riwayat Mutasi</div>
         <div class="text-muted fs11" id="view-subtitle">-</div>
       </div>
-      <button class="mc" onclick="closeModal('modal-view-stock')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('modal-view-stock')">&times;</button>
     </div>
     <div class="mbody" style="max-height:75vh; overflow-y:auto; padding:16px;">
       <!-- Ringkasan Stok Barang -->
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-bottom:16px;">
         <div style="background:var(--bg3); padding:12px; border-radius:8px; text-align:center;">
           <div class="text-muted fs11">Stok di Gudang</div>
-          <div id="v-stock-avail" style="font-size:20px; font-weight:700; color:#16a34a;">0</div>
+          <div id="v-stock-avail" style="font-size:20px; font-weight:700; color:var(--success-text);">0</div>
         </div>
         <div style="background:var(--bg3); padding:12px; border-radius:8px; text-align:center;">
           <div class="text-muted fs11">Terpasang Pelanggan</div>
-          <div id="v-stock-assigned" style="font-size:20px; font-weight:700; color:#0284c7;">0</div>
+          <div id="v-stock-assigned" style="font-size:20px; font-weight:700; color:var(--accent-text);">0</div>
         </div>
         <div style="background:var(--bg3); padding:12px; border-radius:8px; text-align:center;">
           <div class="text-muted fs11">Rusak / Afkir</div>
-          <div id="v-stock-broken" style="font-size:20px; font-weight:700; color:#dc2626;">0</div>
+          <div id="v-stock-broken" style="font-size:20px; font-weight:700; color:var(--danger-text);">0</div>
         </div>
         <div style="background:var(--bg3); padding:12px; border-radius:8px; text-align:center;">
           <div class="text-muted fs11">Batas Minimum</div>
@@ -1001,8 +1013,8 @@
 
       <!-- Action buttons khusus item ini -->
       <div style="display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap;">
-        <button class="btn btn-sm btn-p" style="background:#10b981; border-color:#10b981;" id="btn-quick-in"><i class="bi bi-box-arrow-in-down"></i> + Stok Masuk</button>
-        <button class="btn btn-sm btn-p" style="background:#ef4444; border-color:#ef4444;" id="btn-quick-out"><i class="bi bi-box-arrow-up-right"></i> - Keluarkan Barang</button>
+        <button class="btn btn-sm btn-p" style="background:#047857; border-color:#047857;" id="btn-quick-in"><i class="bi bi-box-arrow-in-down"></i> + Stok Masuk</button>
+        <button class="btn btn-sm btn-p" style="background:#b91c1c; border-color:#b91c1c;" id="btn-quick-out"><i class="bi bi-box-arrow-up-right"></i> - Keluarkan Barang</button>
         <button class="btn btn-sm btn-g" id="btn-quick-adj"><i class="bi bi-sliders"></i> Penyesuaian Opname</button>
       </div>
 
@@ -1030,12 +1042,12 @@
 
       <!-- Unit SN Terdaftar (Jika Ada) -->
       <div id="v-sn-section" style="display:none; margin-top:20px;">
-        <h6 style="margin:0 0 8px; font-size:13px; font-weight:700; color:var(--primary);"><i class="bi bi-upc-scan"></i> Daftar Unit & Serial Number Terdaftar</h6>
+        <h6 style="margin:0 0 8px; font-size:13px; font-weight:700; color:var(--primary);"><i class="bi bi-upc-scan"></i> Daftar Unit & Nomor Seri Terdaftar</h6>
         <div class="tbl-wrap" style="max-height:200px; overflow-y:auto; border:1px solid var(--border); border-radius:8px;">
           <table class="dtbl" style="font-size:11.5px;">
             <thead>
               <tr>
-                <th>Serial Number</th>
+                <th>Nomor Seri</th>
                 <th>Status Unit</th>
                 <th>Kondisi</th>
                 <th>Lokasi / Terpasang Di</th>
@@ -1100,8 +1112,8 @@
   }
 
   // ─── MASTER DATA LOOKUP ───────────────────────────────────────────────────
-  const allItems = <%- JSON.stringify(items || []) %>;
-  const allCategories = <%- JSON.stringify(categories || []) %>;
+  const allItems = <%- JSON.stringify(items || []).replace(/</g, '\\u003c') %>;
+  const allCategories = <%- JSON.stringify(categories || []).replace(/</g, '\\u003c') %>;
 
   // ─── MASTER ITEM MODAL ─────────────────────────────────────────────────────
   function openAddItem() {
@@ -1114,7 +1126,7 @@
   function openEditItemById(itemId) {
     const item = allItems.find(i => i.id == itemId);
     if (!item) return;
-    document.getElementById('item-modal-title').innerText = 'Edit Data Barang';
+    document.getElementById('item-modal-title').innerText = 'Ubah Data Barang';
     document.getElementById('item-form').action = '/admin/inventory/item/edit/' + item.id;
     document.getElementById('i_category_id').value = item.category_id || '';
     document.getElementById('i_name').value = item.name || '';
@@ -1163,7 +1175,7 @@
 
   function onStockInItemChange(val) {}
 
-  // ─── STOK KELUAR (OUT) ─────────────────────────────────────────────────────
+  // ─── STOK KELUAR ─────────────────────────────────────────────────────
   let currentSelectedAvailable = 0;
 
   function openIssueStockModal() {
@@ -1203,9 +1215,13 @@
       const res = await fetch('/admin/api/inventory/serials/' + itemId);
       const json = await res.json();
       if (json.success && json.data && json.data.length > 0) {
-        snSelect.innerHTML = '<option value="">-- Pilih Serial Number (Opsional) --</option>';
+        snSelect.textContent = '';
+        snSelect.appendChild(new Option('-- Pilih Nomor Seri (Opsional) --', ''));
         json.data.forEach(s => {
-          snSelect.innerHTML += `<option value="${s.serial_number}">SN: ${s.serial_number} (${s.condition || 'new'} - ${s.location || 'Gudang'})</option>`;
+          snSelect.appendChild(new Option(
+            'SN: ' + String(s.serial_number || '') + ' (' +
+            String(s.condition || 'new') + ' - ' + String(s.location || 'Gudang') + ')',
+            String(s.serial_number || '')));
         });
         snBox.style.display = 'block';
       } else {
@@ -1242,7 +1258,7 @@
       return false;
     }
     if (qty > currentSelectedAvailable) {
-      alert(`Stok tidak mencukupi! Tersedia di gudang: ${currentSelectedAvailable}, diminta: ${qty}`);
+      alert(`Stok tidak mencukupi! Tersedia di gudang: ${Number.isFinite(Number(currentSelectedAvailable)) ? currentSelectedAvailable : 'belum terbaca'}, diminta: ${qty}`);
       return false;
     }
     return true;
@@ -1285,11 +1301,11 @@
     } else if (diff > 0) {
       box.style.background = '#dcfce7';
       box.style.color = '#15803d';
-      box.innerHTML = `🟢 Stok fisik lebih banyak <b>+${diff}</b>. Sistem akan menambahkan ${diff} ke stok gudang.`;
+      box.textContent = '🟢 Stok fisik lebih banyak +' + diff + '. Sistem akan menambahkan ' + diff + ' ke stok gudang.';
     } else {
       box.style.background = '#fee2e2';
       box.style.color = '#b91c1c';
-      box.innerHTML = `🔴 Stok fisik berkurang <b>${diff}</b>. Sistem akan mengurangi ${Math.abs(diff)} dari stok gudang.`;
+      box.textContent = '🔴 Stok fisik berkurang ' + diff + '. Sistem akan mengurangi ' + Math.abs(diff) + ' dari stok gudang.';
     }
   }
 
@@ -1307,12 +1323,12 @@
     try {
       const res = await fetch('/admin/api/inventory/item/' + itemId);
       const json = await res.json();
-      if (!json.success || !json.data) throw new Error(json.message || 'Gagal memuat');
+      if (!json.success || !json.data) throw new Error(gobesErrorText(json && json.message, 'Gagal memuat'));
 
       const { item, stockList, logs } = json.data;
       const unit = item.unit || 'pcs';
 
-      document.getElementById('view-subtitle').innerText = `${item.category_name || '-'} &bull; ${[item.brand, item.model].filter(Boolean).join(' ')} &bull; Satuan: ${unit}`;
+      document.getElementById('view-subtitle').textContent = `${item.category_name || '-'} • ${[item.brand, item.model].filter(Boolean).join(' ')} • Satuan: ${unit}`;
       document.getElementById('v-stock-avail').innerText = `${item.stock_available || 0} ${unit}`;
       document.getElementById('v-stock-assigned').innerText = `${item.stock_assigned || 0} ${unit}`;
       document.getElementById('v-stock-broken').innerText = `${item.stock_broken || 0} ${unit}`;
@@ -1334,73 +1350,120 @@
         onStockAdjustItemChange(item.id);
       };
 
-      // Render Logs / Kartu Stok
+      // Render Logs / Kartu Stok — DOM/textContent: serial,
+      // penerima, aktor, catatan dari DB tidak masuk innerHTML.
+      const mkCell = (text, cls, style) => {
+        const td = document.createElement('td');
+        if (cls) td.className = cls;
+        if (style) td.style.cssText = style;
+        td.textContent = String(text ?? '-');
+        return td;
+      };
       const tbody = document.getElementById('v-logs-body');
+      tbody.textContent = '';
       if (logs && logs.length > 0) {
-        tbody.innerHTML = '';
         logs.forEach(l => {
           let bClass = 'log-badge-in';
-          let bLabel = 'Masuk';
-          if (l.type === 'out') { bClass = 'log-badge-out'; bLabel = 'Keluar'; }
+          let bLabel = 'Jenis belum terbaca';
+          if (l.type === 'in') { bLabel = 'Masuk'; }
+          else if (l.type === 'out') { bClass = 'log-badge-out'; bLabel = 'Keluar'; }
           else if (l.type === 'assigned') { bClass = 'log-badge-assigned'; bLabel = 'Terpasang'; }
           else if (l.type === 'adjust') { bClass = 'log-badge-adjust'; bLabel = 'Opname'; }
           else if (l.type === 'return') { bClass = 'log-badge-return'; bLabel = 'Kembali'; }
           else if (l.type === 'broken') { bClass = 'log-badge-broken'; bLabel = 'Rusak'; }
           else if (l.type === 'tech_issue') { bClass = 'log-badge-assigned'; bLabel = 'Dibawa Teknisi'; }
           else if (l.type === 'tech_return') { bClass = 'log-badge-return'; bLabel = 'Kembali dari Teknisi'; }
-
-          tbody.innerHTML += `
-            <tr>
-              <td class="text-muted" style="white-space:nowrap;">${new Date(l.created_at).toLocaleString('id-ID')}</td>
-              <td><span class="log-badge ${bClass}">${bLabel}</span></td>
-              <td style="font-family:monospace;">${l.serial_number || '-'}</td>
-              <td class="num fw6" style="color:${l.quantity > 0 ? '#16a34a' : '#dc2626'}">
-                ${l.quantity > 0 ? ('+' + l.quantity) : l.quantity} ${unit}
-              </td>
-              <td class="num"><span class="balance-pill">${l.remaining_stock ?? '-'} ${unit}</span></td>
-              <td><b>${l.recipient || '-'}</b></td>
-              <td class="text-muted">${l.actor || 'Admin'}</td>
-              <td class="text-muted">${l.note || '-'}</td>
-            </tr>
-          `;
+          const tr = document.createElement('tr');
+          tr.appendChild(mkCell(new Date(l.created_at).toLocaleString('id-ID'), 'text-muted', 'white-space:nowrap;'));
+          const badgeTd = document.createElement('td');
+          const badge = document.createElement('span');
+          badge.className = 'log-badge ' + bClass;
+          badge.textContent = bLabel;
+          badgeTd.appendChild(badge);
+          tr.appendChild(badgeTd);
+          tr.appendChild(mkCell(l.serial_number || '-', '', 'font-family:monospace;'));
+          const qty = Number(l.quantity) || 0;
+          tr.appendChild(mkCell((qty > 0 ? '+' + qty : String(qty)) + ' ' + unit,
+            'num fw6', 'color:' + (qty > 0 ? 'var(--success-text)' : 'var(--danger-text)')));
+          const balTd = document.createElement('td');
+          balTd.className = 'num';
+          const pill = document.createElement('span');
+          pill.className = 'balance-pill';
+          pill.textContent = String(l.remaining_stock ?? '-') + ' ' + unit;
+          balTd.appendChild(pill);
+          tr.appendChild(balTd);
+          const recipTd = document.createElement('td');
+          const recipB = document.createElement('b');
+          recipB.textContent = String(l.recipient || '-');
+          recipTd.appendChild(recipB);
+          tr.appendChild(recipTd);
+          tr.appendChild(mkCell(l.actor || 'Admin', 'text-muted'));
+          tr.appendChild(mkCell(l.note || '-', 'text-muted'));
+          tbody.appendChild(tr);
         });
       } else {
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted" style="padding:20px;">Belum ada riwayat mutasi stok untuk barang ini.</td></tr>';
+        const tr = document.createElement('tr');
+        const td = mkCell('Belum ada riwayat mutasi stok untuk barang ini.',
+          'text-center text-muted', 'padding:20px;');
+        td.colSpan = 8;
+        tr.appendChild(td);
+        tbody.appendChild(tr);
       }
 
-      // Render Serial Numbers jika ada yang ber-SN
+      // Render Nomor Seris jika ada yang ber-SN (DOM/textContent)
       const serialRows = (stockList || []).filter(s => s.serial_number);
       if (serialRows.length > 0) {
         const snBody = document.getElementById('v-sn-body');
-        snBody.innerHTML = '';
+        snBody.textContent = '';
         serialRows.forEach(s => {
-          let stBadge = '<span class="badge bp">Tersedia di Gudang</span>';
-          if (s.status === 'assigned') {
-            stBadge = `<span class="badge" style="background:#e0f2fe; color:#0369a1;">Terpasang: ${s.customer_name || s.pppoe_user || 'Pelanggan'}</span>`;
-          } else if (s.status === 'with_technician') {
-            stBadge = `<span class="badge" style="background:#fef3c7; color:#92400e;">Dibawa: ${s.holder_name || 'Teknisi'}</span>`;
-          } else if (s.status === 'broken') {
-            stBadge = '<span class="badge" style="background:#fee2e2; color:#dc2626;">Rusak / Afkir</span>';
+          let badgeText = 'Status belum terbaca';
+          let badgeClass = 'badge bp';
+          let badgeStyle = '';
+          const stockStatus42 = String(s.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+          if (stockStatus42 === 'available') {
+            badgeText = 'Tersedia di Gudang';
+          } else if (stockStatus42 === 'assigned') {
+            badgeClass = 'badge'; badgeStyle = 'background:color-mix(in srgb, var(--info-text) 14%, var(--bg2)); color:var(--info-text);';
+            badgeText = 'Terpasang: ' + String(s.customer_name || s.pppoe_user || 'Pelanggan');
+          } else if (stockStatus42 === 'with_technician') {
+            badgeClass = 'badge'; badgeStyle = 'background:color-mix(in srgb, var(--warning-text) 14%, var(--bg2)); color:var(--warning-text);';
+            badgeText = 'Dibawa: ' + String(s.holder_name || 'Teknisi');
+          } else if (stockStatus42 === 'broken') {
+            badgeClass = 'badge'; badgeStyle = 'background:color-mix(in srgb, var(--danger-text) 14%, var(--bg2)); color:var(--danger-text);';
+            badgeText = 'Rusak / Afkir';
           } else if (s.status === 'out') {
-            stBadge = '<span class="badge" style="background:#f1f5f9; color:#475569;">Keluar</span>';
+            badgeClass = 'badge'; badgeStyle = 'background:color-mix(in srgb, var(--muted) 12%, var(--bg2)); color:var(--muted);';
+            badgeText = 'Keluar';
           }
-
-          snBody.innerHTML += `
-            <tr>
-              <td style="font-family:monospace; font-weight:700;">${s.serial_number}</td>
-              <td>${stBadge}</td>
-              <td>${s.condition === 'new' ? 'Baru' : 'Bekas / Copotan'}</td>
-              <td>${s.location || 'Gudang Utama'}</td>
-              <td class="text-muted">${s.note || '-'}</td>
-            </tr>
-          `;
+          const tr = document.createElement('tr');
+          tr.appendChild(mkCell(s.serial_number, '', 'font-family:monospace; font-weight:700;'));
+          const badgeTd = document.createElement('td');
+          const badge = document.createElement('span');
+          badge.className = badgeClass;
+          if (badgeStyle) badge.style.cssText = badgeStyle;
+          badge.textContent = badgeText;
+          badgeTd.appendChild(badge);
+          tr.appendChild(badgeTd);
+          tr.appendChild(mkCell(s.condition === 'new' ? 'Baru' : (s.condition === 'used' || s.condition === 'refurbished' ? 'Bekas / Copotan' : 'Kondisi belum terbaca')));
+          tr.appendChild(mkCell(s.location || 'Gudang Utama'));
+          tr.appendChild(mkCell(s.note || '-', 'text-muted'));
+          snBody.appendChild(tr);
         });
         document.getElementById('v-sn-section').style.display = 'block';
       }
 
     } catch (err) {
-      document.getElementById('view-subtitle').innerText = 'Gagal memuat detail barang: ' + err.message;
-      document.getElementById('v-logs-body').innerHTML = `<tr><td colspan="8" class="text-center text-danger" style="padding:20px;">Error: ${err.message}</td></tr>`;
+      document.getElementById('view-subtitle').textContent = 'Gagal memuat detail barang: ' + gobesErrorText(err);
+      const errBody = document.getElementById('v-logs-body');
+      errBody.textContent = '';
+      const errTr = document.createElement('tr');
+      const errTd = document.createElement('td');
+      errTd.colSpan = 8;
+      errTd.className = 'text-center text-danger';
+      errTd.style.padding = '20px';
+      errTd.textContent = 'Galat: ' + gobesErrorText(err, 'gagal memuat');
+      errTr.appendChild(errTd);
+      errBody.appendChild(errTr);
     }
   }
 </script>

@@ -1,13 +1,26 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b1220">
+  <script>/* Panel peta ikut tema aplikasi (app-theme), basemap tetap
+     pilihan sendiri. Belum pernah memilih tema = Gelap seperti
+     tampilan peta selama ini, tidak berubah diam-diam. */
+  (function(){function tema(){try{var t=localStorage.getItem('app-theme');
+    if(localStorage.getItem('gobes-theme-mode')==='auto'){var h=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',hour12:false}).format(new Date()))%24;t=h>=6&&h<16?'light':h>=16&&h<19?'dim':'dark';}
+    return ['light','dim','dark'].indexOf(t)>=0?t:'dark';}catch(e){return 'dark';}}
+    function terapkan(){var t=tema();document.documentElement.setAttribute('data-app-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',{light:'#f4f1e8',dim:'#1c2739',dark:'#0b1220'}[t]);}
+    terapkan();
+    window.addEventListener('storage',function(e){if(e.key==='app-theme'||e.key==='gobes-theme-mode')terapkan();});
+    setInterval(terapkan,60000);})();</script>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}html[data-app-theme="dim"]{background:#1c2739}html[data-app-theme="light"]{background:#f4f1e8;color-scheme:light}/* Audit26 tampilan: cetak Ctrl+P — kontrol/fixed tidak tercetak. */
+@media print{.top-controls,.leaflet-control-container{display:none!important}#map.gobes-fs-fallback{position:static!important;height:60vh!important;width:100%!important}}
+</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><%= title %> | <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
@@ -48,14 +61,14 @@
       text-align: center;
     }
     .stat-chip .val { display: block; font-size: 15px; font-weight: 800; line-height: 1.2; }
-    .stat-chip .lbl { display: block; font-size: 9.5px; color: #94A3B8; font-weight: 700; text-transform: uppercase; }
+    .stat-chip .lbl { display: block; font-size: 11px; color: #94A3B8; font-weight: 700; text-transform: uppercase; }
     .sc-odp .val { color: #F59E0B; }
     .sc-active .val { color: #38BDF8; }
-    .sc-iso .val { color: #EF4444; }
+    .sc-iso .val { color: #FCA5A5; }
     .sc-total .val { color: #4ADE80; }
     /* Status sesi PPPoE (presence) + umur data auto-refresh 30 dtk,
        sama seperti peta desktop. */
-    .map-status-line { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-bottom: 8px; font-size: 11px; color: #94A3B8; font-weight: 600; line-height: 1.5; }
+    .map-status-line { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-bottom: 8px; font-size: 12px; color: #94A3B8; font-weight: 600; line-height: 1.5; }
     .map-status-line b { color: #F8FAFC; }
     .map-status-line .ms-online b { color: #4ADE80; }
     .map-status-line .ms-offline b { color: #FBBF24; }
@@ -283,7 +296,7 @@
       border: none;
       cursor: pointer;
     }
-    .btn-wa { background: #16A34A; color: #FFF; }
+    .btn-wa { background: #15803d; color: #FFF; }
     .btn-dir { background: #2563EB; color: #FFF; }
 
     /* Audit 080254: panel ringkas bisa dilipat, klaster/label tidak menutupi
@@ -293,12 +306,12 @@
     .btn-panel-toggle{flex:0 0 44px;width:44px;height:44px;border-radius:10px;background:#1E293B;border:1px solid #334155;color:#F8FAFC;font-size:20px;font-weight:900;cursor:pointer}
     .panel-body{max-height:min(38dvh,320px);overflow-y:auto;overscroll-behavior:contain;margin-top:8px}
     .top-controls.is-collapsed .panel-body{display:none}
-    .pill-btn{min-height:40px;padding:6px 12px}
+    .pill-btn{min-height:44px;padding:6px 12px} /* Audit44 R3 */
     .btn-gps{bottom:calc(84px + env(safe-area-inset-bottom));right:calc(14px + env(safe-area-inset-right));width:48px;height:48px;z-index:1001}
     .leaflet-control-container .leaflet-top,.leaflet-control-container .leaflet-bottom{z-index:1000}
-    .leaflet-control-zoom a,.leaflet-control-layers-toggle{width:38px;height:38px;line-height:38px}
+    .leaflet-control-zoom a,.leaflet-control-layers-toggle{width:44px;height:44px;line-height:44px}
     .leaflet-bottom.leaflet-left{bottom:calc(28px + env(safe-area-inset-bottom));left:calc(10px + env(safe-area-inset-left))}
-    .leaflet-control-attribution{font-size:9px;padding:0 4px}
+    .leaflet-control-attribution{font-size:10.5px;padding:0 4px}
     .marker-node{position:relative;width:28px;height:28px}
     .odp-marker,.onu-marker-active,.onu-marker-iso{width:28px;height:28px;margin:0 auto}
     .marker-label-text{position:absolute;top:30px;left:50%;transform:translateX(-50%);max-width:104px;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
@@ -306,8 +319,8 @@
     .map-cluster{width:44px;height:44px;box-sizing:border-box;margin:0;line-height:1;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:14px;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.45);cursor:pointer}
     .map-cluster-odp{background:#d97706}.map-cluster-customer{background:#2563eb}
     .leaflet-popup-content{min-width:0;width:min(260px,calc(100vw - 72px));max-width:calc(100vw - 72px);max-height:52dvh;overflow-y:auto}
-    .leaflet-popup-close-button{width:34px!important;height:34px!important;font-size:22px!important;line-height:32px!important;background:rgba(15,23,42,.85)!important;color:#fff!important;border-radius:50%;z-index:30!important}
-    @media(max-width:430px){.stat-chip .lbl{font-size:9px}}
+    .leaflet-popup-close-button{width:44px!important;height:44px!important;font-size:22px!important;line-height:44px!important;background:rgba(15,23,42,.85)!important;color:#fff!important;border-radius:50%;z-index:30!important}
+    @media(max-width:430px){.stat-chip .lbl{font-size:11px}}
     /* Layar penuh peta mobile + cadangan bila API ditolak WebView/browser.
        Tombol Keluar & pesan di DALAM peta agar terlihat saat fullscreen. */
     #map:fullscreen{height:100%!important;width:100%}
@@ -321,23 +334,56 @@
     @media(max-width:640px){.search-input{font-size:16px}}
     /* Saran maps.gobes.my.id: legenda di dalam peta + toggle kabel/animasi berlabel */
     .map-legend{position:absolute;left:10px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:1001;background:rgba(15,23,42,.92);color:#f8fafc;border:1px solid rgba(147,197,253,.6);border-radius:12px;padding:8px 10px;font-size:12px;font-weight:700;max-width:min(280px,74vw)}
-    .map-legend summary{cursor:pointer;font-weight:900;min-height:28px}
+    .map-legend summary{cursor:pointer;font-weight:900;min-height:44px;display:flex;align-items:center}
     .map-legend div{margin-top:4px;line-height:1.45}
     .map-legend i{display:inline-block;width:28px;height:6px;border-radius:99px;vertical-align:middle;margin-right:6px}
     .map-legend .dot{display:inline-flex;width:18px;height:18px;border-radius:50%;align-items:center;justify-content:center;color:#fff;font-size:10px;margin-right:6px;vertical-align:middle}
     .btn-gps{width:auto!important;height:48px;padding:0 14px;border-radius:12px;font-weight:900;font-size:13px}
+
+    /* Panel ikut tema aplikasi Gelap/Redup/Terang (app-theme);
+       basemap Gelap/Hybrid/Clean tetap pilihan sendiri tersimpan
+       di HP dan tidak lagi mengubah warna panel. */
+    :root,html[data-app-theme="dark"]{--map-panel:rgba(17,26,46,.94);--map-panel2:#1a2742;--map-text:#e8eef7;--map-muted:#a7b8cc;--map-border:rgba(148,197,255,.22);--map-accent:#7dd3fc;--map-ok:#4ade80;--map-warn:#fbbf24;--map-danger:#fca5a5}
+    html[data-app-theme="dim"]{--map-panel:rgba(36,51,77,.95);--map-panel2:#2d405f;--map-text:#eef4fb;--map-muted:#b8c7da;--map-border:rgba(191,219,254,.25);--map-accent:#7dd3fc;--map-ok:#86efac;--map-warn:#fde68a;--map-danger:#fecaca}
+    html[data-app-theme="light"]{--map-panel:rgba(255,253,247,.96);--map-panel2:#ede8da;--map-text:#1e293b;--map-muted:#52637a;--map-border:rgba(71,85,105,.3);--map-accent:#1d4ed8;--map-ok:#166534;--map-warn:#92400e;--map-danger:#991b1b}
+    /* Legenda terbuka di HP320 tidak menimpa tombol Lokasi Saya
+       (kanan bawah): lebar legenda menyisakan ruang tombol itu,
+       isi legenda bisa digeser bila layar pendek. Kredit kecil di
+       tengah bawah, di atas atribusi, tidak menutupi tombol. */
+    .map-legend{max-width:min(280px,calc(100vw - 186px));max-height:min(46dvh,340px);overflow-y:auto;overscroll-behavior:contain}
+    .map-credit{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(30px + env(safe-area-inset-bottom));z-index:1000;background:var(--map-panel);color:var(--map-muted);border:1px solid var(--map-border);border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;white-space:nowrap;pointer-events:none}
+    .top-controls,.map-legend{background:var(--map-panel)!important;color:var(--map-text)!important;border-color:var(--map-border)!important}
+    .stat-chip,.search-input,.pill-btn,.btn-panel-toggle{background:var(--map-panel2)!important;color:var(--map-text)!important;border-color:var(--map-border)!important}
+    .stat-chip .lbl,.map-status-line,.search-wrap i{color:var(--map-muted)!important}
+    .map-status-line b{color:var(--map-text)!important}
+    .sc-odp .val{color:var(--map-warn)!important}.sc-active .val{color:var(--map-accent)!important}
+    .sc-iso .val{color:var(--map-danger)!important}.sc-total .val{color:var(--map-ok)!important}
+    .map-status-line .ms-online b{color:var(--map-ok)!important}
+    .map-status-line .ms-offline b{color:var(--map-warn)!important}
+    .pill-btn.active{background:linear-gradient(135deg,#2563eb,#1e40af)!important;color:#fff!important;border-color:transparent!important}
+    .leaflet-popup-content-wrapper{background:var(--map-panel)!important;color:var(--map-text)!important;border-color:var(--map-border)!important}
+    .leaflet-popup-tip{background:var(--map-panel)!important}
+    .pop-title{color:var(--map-accent)!important}
+    .pop-row{border-bottom-color:var(--map-border)!important}
+    .pop-row .lbl{color:var(--map-muted)!important}
+    .pop-row .val{color:var(--map-text)!important}
+    .leaflet-control-layers,.leaflet-control-zoom a{background:var(--map-panel)!important;color:var(--map-text)!important;border-color:var(--map-border)!important}
+    .btn-wa{background:#15803d!important;color:#fff!important}
   </style>
+<script src="/js/gobes-error-text.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=audit40' %>"></script>
 </head>
 <body>
-
+<main aria-label="Peta PPPoE">
+  <h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">Peta PPPoE</h1>
   <div class="top-controls is-collapsed" id="topControls">
     <div class="search-row">
       <div class="search-wrap">
         <i class="bi bi-search"></i>
         <input type="text" id="searchInput" class="search-input" placeholder="Cari nama, IP, koordinat (lat, lng), PPPoE, ODP..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Cari nama, IP, atau koordinat">
       </div>
-      <button type="button" class="btn-panel-toggle" id="btnPanelToggle" aria-expanded="false" aria-controls="panelBody" title="Buka ringkasan &amp; filter">⌄</button>
+      <button aria-label="Buka ringkasan &amp; filter" type="button" class="btn-panel-toggle" id="btnPanelToggle" aria-expanded="false" aria-controls="panelBody" title="Buka ringkasan &amp; filter">⌄</button>
     </div>
+    <div id="map-location-warning" role="status" style="display:none;padding:8px 4px 0;font-size:12px;font-weight:700;color:var(--map-warn)"></div>
     <div class="panel-body" id="panelBody">
     <div class="stats-bar">
       <div class="stat-chip sc-odp">
@@ -349,30 +395,30 @@
         <span class="lbl">Total ONU</span>
       </div>
       <div class="stat-chip sc-active">
-        <span class="val" id="cntActive"><%= customers.filter(c => c.status === 'active').length %></span>
+        <span class="val" id="cntActive"><%= customers.filter(c => ['active','aktif'].includes(String(c.status || '').trim().toLowerCase()) /* Audit46 #1 */).length %></span>
         <span class="lbl">Aktif</span>
       </div>
       <div class="stat-chip sc-iso">
-        <span class="val" id="cntIso"><%= customers.filter(c => ['suspended','isolated'].includes(String(c.status||'').toLowerCase())).length %></span>
+        <span class="val" id="cntIso"><%= customers.filter(c => ['suspended','isolated','isolir','terisolir'] /* Audit46 #1 */.includes(String(c.status||'').trim().toLowerCase())).length %></span>
         <span class="lbl">Isolir</span>
       </div>
     </div>
     <div class="map-status-line">
-      <span class="ms-online">🟢 PPPoE Online <b id="cntPppoeOnline"><%= customers.filter(c => c.pppoeOnline === true).length %></b><%= customers.filter(c => c.pppoeOnline === true && ['suspended','isolated'].includes(String(c.status||'').toLowerCase())).length ? ' (termasuk ' + customers.filter(c => c.pppoeOnline === true && ['suspended','isolated'].includes(String(c.status||'').toLowerCase())).length + ' isolir sesi masih online)' : '' %></span>
-      <span class="ms-offline">🟠 Offline <b id="cntPppoeOffline"><%= customers.filter(c => c.pppoeOnline === false).length %></b></span>
+      <span class="ms-online">🟢 PPPoE Terhubung <b id="cntPppoeOnline"><%= customers.filter(c => c.pppoeOnline === true).length %></b><%= customers.filter(c => c.pppoeOnline === true && ['suspended','isolated','isolir','terisolir'] /* Audit46 #1 */.includes(String(c.status||'').trim().toLowerCase())).length ? ' (termasuk ' + customers.filter(c => c.pppoeOnline === true && ['suspended','isolated','isolir','terisolir'] /* Audit46 #1 */.includes(String(c.status||'').trim().toLowerCase())).length + ' isolir sesi masih terhubung)' : '' %></span>
+      <span class="ms-offline">🟠 Terputus <b id="cntPppoeOffline"><%= customers.filter(c => c.pppoeOnline === false).length %></b></span>
       <span id="cntPppoeUnknownWrap"<%= customers.some(c => c.pppoeOnline == null) ? '' : ' style="display:none"' %>>Belum terbaca <b id="cntPppoeUnknown"><%= customers.filter(c => c.pppoeOnline == null).length %></b></span>
       <span id="map-mobile-status-age">status diperbarui otomatis 30 dtk</span>
     </div>
 
     <div class="filter-pills">
       <button class="pill-btn active" data-filter="all">Semua</button>
-      <button class="pill-btn" data-filter="active">🟢 Aktif (<%= customers.filter(c => c.status === 'active').length %>)</button>
-      <button class="pill-btn" data-filter="isolated">🔴 Isolir (<%= customers.filter(c => ['suspended','isolated'].includes(String(c.status||'').toLowerCase())).length %>)</button>
+      <button class="pill-btn" data-filter="active">🟢 Aktif (<%= customers.filter(c => ['active','aktif'].includes(String(c.status || '').trim().toLowerCase()) /* Audit46 #1 */).length %>)</button>
+      <button class="pill-btn" data-filter="isolated">🔴 Isolir (<%= customers.filter(c => ['suspended','isolated','isolir','terisolir'] /* Audit46 #1 */.includes(String(c.status||'').trim().toLowerCase())).length %>)</button>
       <button class="pill-btn" data-filter="odp">🗃️ ODP Saja (<%= odps.length %>)</button>
       <button class="pill-btn active" id="pillLabelsMobile" type="button" aria-pressed="true" title="Sembunyikan/Tampilkan label nama (label tampil saat zoom dekat)">🏷️ <span id="labelToggleTextMobile">Label: zoom dekat</span></button>
       <button class="pill-btn" id="pillFullscreenMobile" type="button" aria-pressed="false" title="Peta layar penuh">⛶ <span id="fullscreenTextMobile">Layar Penuh</span></button>
-      <button class="pill-btn active" id="pillCableMobile" type="button" aria-pressed="true" title="Tampilkan/sembunyikan garis kabel backbone dan drop">🔌 Kabel: ON</button>
-      <button class="pill-btn active" id="pillFlowMobile" type="button" aria-pressed="true" title="Animasi garis kabel bergerak">〰 Animasi Kabel: ON</button>
+      <button class="pill-btn active" id="pillCableMobile" type="button" aria-pressed="true" title="Tampilkan/sembunyikan garis kabel backbone dan drop">🔌 Kabel: Nyala</button>
+      <button class="pill-btn active" id="pillFlowMobile" type="button" aria-pressed="true" title="Animasi garis kabel bergerak">〰 Animasi Kabel: Nyala</button>
     </div>
     </div>
   </div>
@@ -382,10 +428,11 @@
   </button>
 
   <div id="map">
+    <div class="map-credit">Created by Cyber 004</div>
     <details class="map-legend" id="map-legend">
       <summary>Legenda Peta</summary>
       <div><span class="dot" style="background:#16a34a">●</span>Pelanggan Aktif</div>
-      <div><span class="dot" style="background:#dc2626">●</span>Pelanggan Isolir / Offline</div>
+      <div><span class="dot" style="background:#dc2626">●</span>Pelanggan Isolir / Terputus</div>
       <div><span class="dot" style="background:#d97706">▦</span>ODP (kapasitas core/port di popup)</div>
       <div><span class="dot" style="background:#2563eb">12</span>Angka = jumlah titik terklaster</div>
       <div><i style="background:#7c3aed;height:9px"></i>Kabel Backbone antar-ODP (tebal ungu)</div>
@@ -394,6 +441,7 @@
     </details>
   </div>
 
+</main>
   <script id="cust-data" type="application/json"><%- JSON.stringify(customers).replace(/<\/script/g, '<\\/script') %></script>
   <script id="odp-data" type="application/json"><%- JSON.stringify(odps).replace(/<\/script/g, '<\\/script') %></script>
   <script id="settings-data" type="application/json"><%- JSON.stringify(settings).replace(/<\/script/g, '<\\/script') %></script>
@@ -403,17 +451,38 @@
     const odps = JSON.parse(document.getElementById('odp-data').textContent || '[]');
     const settings = JSON.parse(document.getElementById('settings-data').textContent || '{}');
 
-    // Default center
-    let centerLat = parseFloat(settings.office_lat) || -6.200000;
-    let centerLng = parseFloat(settings.office_lng) || 106.816666;
-    let defaultZoom = 13;
+    // Koordinat sah: angka finite, lat -90..90, lng -180..180,
+    // dan bukan 0,0 (titik kosong, bukan lokasi asli).
+    function validCoordM(lat,lng){ if(lat===null||lat===undefined||lng===null||lng===undefined||String(lat).trim()===''||String(lng).trim()==='')return false; lat=Number(lat);lng=Number(lng); return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&!(lat===0&&lng===0); }
 
-    // Center to first valid customer or ODP if available
-    const firstPoint = customers.find(c => c.lat && c.lng) || odps.find(o => o.lat && o.lng);
-    if (firstPoint && firstPoint.lat && firstPoint.lng) {
-      centerLat = parseFloat(firstPoint.lat);
-      centerLng = parseFloat(firstPoint.lng);
+    // Kantor kosong/tidak sah tidak diganti Jakarta diam-diam:
+    // pusat dari titik sah pertama, atau tampilan Indonesia umum,
+    // dan alasannya ditulis jujur di panel atas peta.
+    const officeValidM = validCoordM(settings.office_lat, settings.office_lng);
+    const firstPoint = customers.find(c => validCoordM(c.lat, c.lng)) ||
+      odps.find(o => validCoordM(o.lat, o.lng));
+    const titikTidakSahM = customers.filter(c => !validCoordM(c.lat, c.lng)).length +
+      odps.filter(o => !validCoordM(o.lat, o.lng)).length;
+    let centerLat = -2.5, centerLng = 118, defaultZoom = 5;
+    if (officeValidM) {
+      centerLat = Number(settings.office_lat);
+      centerLng = Number(settings.office_lng);
+      defaultZoom = 13;
+    } else if (firstPoint) {
+      centerLat = Number(firstPoint.lat);
+      centerLng = Number(firstPoint.lng);
       defaultZoom = 14;
+    }
+    const peringatanLokasiM = [];
+    if (!officeValidM) peringatanLokasiM.push(
+      'Lokasi kantor belum terbaca — koordinat kantor belum diisi/tidak sah di Pengaturan, ' +
+      (firstPoint ? 'peta dipusatkan ke titik pelanggan/ODP pertama yang sah.'
+                  : 'peta ditampilkan umum se-Indonesia.'));
+    if (titikTidakSahM > 0) peringatanLokasiM.push(
+      titikTidakSahM + ' titik pelanggan/ODP koordinatnya belum terbaca/tidak sah dan tidak ditampilkan di peta.');
+    if (peringatanLokasiM.length) {
+      const warnElM = document.getElementById('map-location-warning');
+      if (warnElM) { warnElM.textContent = peringatanLokasiM.join(' '); warnElM.style.display = 'block'; }
     }
 
     const map = L.map('map', { zoomControl: false }).setView([centerLat, centerLng], defaultZoom);
@@ -436,7 +505,18 @@
       maxZoom: 20, subdomains: 'abcd',
       attribution: '© OpenStreetMap contributors © CARTO'
     });
-    googleHybrid.addTo(map);
+    // Basemap pilihan sendiri tersimpan; panel mengikuti app-theme.
+    const basemapLayers = { gelap: basemapGelap, hybrid: googleHybrid, clean: osm };
+    let savedBasemap = 'hybrid';
+    try { savedBasemap = localStorage.getItem('gobes-map-basemap') || 'hybrid'; } catch (e) {}
+    if (!basemapLayers[savedBasemap]) savedBasemap = 'hybrid';
+    document.documentElement.setAttribute('data-basemap', savedBasemap);
+    basemapLayers[savedBasemap].addTo(map);
+    map.on('baselayerchange', function (e) {
+      const key = e.layer === basemapGelap ? 'gelap' : e.layer === osm ? 'clean' : 'hybrid';
+      document.documentElement.setAttribute('data-basemap', key);
+      try { localStorage.setItem('gobes-map-basemap', key); } catch (err) {}
+    });
 
     L.control.layers({
       "Gelap": basemapGelap,
@@ -495,7 +575,7 @@
       mapEl.classList.toggle('hide-odp-labels', !showLabels || zoom < 16);
       mapEl.classList.toggle('hide-customer-labels', !showLabels || zoom < 17);
       const txt = document.getElementById('labelToggleTextMobile');
-      if (txt) txt.textContent = !showLabels ? 'Label: OFF' : (zoom < 16 ? 'Label: zoom dekat' : (zoom < 17 ? 'Label ODP saja' : 'Label: ON'));
+      if (txt) txt.textContent = !showLabels ? 'Label: Mati' : (zoom < 16 ? 'Label: zoom dekat' : (zoom < 17 ? 'Label ODP saja' : 'Label: Nyala'));
       const pill = document.getElementById('pillLabelsMobile');
       if (pill) { pill.classList.toggle('active', showLabels); pill.setAttribute('aria-pressed', showLabels ? 'true' : 'false'); }
     }
@@ -503,13 +583,18 @@
     const customerLayers = L.layerGroup().addTo(map);
     const cableLayers = L.layerGroup().addTo(map);
 
-    function validCoordM(lat,lng){ if(lat===null||lat===undefined||lng===null||lng===undefined||String(lat).trim()===''||String(lng).trim()==='')return false; lat=Number(lat);lng=Number(lng); return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&!(lat===0&&lng===0); }
+    // Nama/alamat null/"null"/kosong tidak tampil mentah.
+    function teksPetaM(v, fallback) {
+      const t = String(v === null || v === undefined ? '' : v).trim();
+      return (!t || ['null','undefined','-'].includes(t.toLowerCase()))
+        ? fallback : t;
+    }
     function routeBtnHtml(lat,lng){ return validCoordM(lat,lng) ? '<a href="https://www.google.com/maps/dir/?api=1&destination='+Number(lat)+','+Number(lng)+'" target="_blank" rel="noopener" class="pop-btn btn-dir"><i class="bi bi-signpost-2-fill"></i> Rute Google Maps</a>' : ''; }
     const odpMap = {};
     odps.forEach(odp => {
-      if (odp.lat && odp.lng) {
-        const lat = parseFloat(odp.lat);
-        const lng = parseFloat(odp.lng);
+      if (validCoordM(odp.lat, odp.lng)) {
+        const lat = Number(odp.lat);
+        const lng = Number(odp.lng);
         odpMap[odp.id] = { coord: [lat, lng], name: odp.name };
 
         const icon = L.divIcon({
@@ -517,7 +602,7 @@
           html: `
             <div class="marker-node">
               <div class="odp-marker"><i class="bi bi-box-seam-fill"></i></div>
-              <span class="marker-label-text odp-label" title="${escapeHtml(odp.name)}">${escapeHtml(odp.name)}</span>
+              <span class="marker-label-text odp-label" title="${escapeHtml(teksPetaM(odp.name, 'Nama ODP belum terbaca'))}">${escapeHtml(teksPetaM(odp.name, 'Nama ODP belum terbaca'))}</span>
             </div>
           `,
           iconSize: [28, 28],
@@ -528,7 +613,7 @@
         const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 
         marker.bindPopup(`
-          <div class="pop-title"><i class="bi bi-box-seam-fill" style="color:#F59E0B"></i> ${escapeHtml(odp.name)}</div>
+          <div class="pop-title"><i class="bi bi-box-seam-fill" style="color:#F59E0B"></i> ${escapeHtml(teksPetaM(odp.name, 'Nama ODP belum terbaca'))}</div>
           <span class="pop-badge" style="background:${odp.node_kind==='odc'?'#6D28D9':'#B45309'};color:#FEF3C7">${odp.node_kind==='odc'?'ODC INDUK ODP':'ODP DISTRIBUSI'}</span>
           <div class="pop-row"><span class="lbl">OLT:</span><span class="val">${escapeHtml(odp.olt_name || '-')}</span></div>
           <div class="pop-row"><span class="lbl">PON Port:</span><span class="val">${escapeHtml(odp.pon_port || '-')}</span></div>
@@ -562,27 +647,27 @@
     // Ikon marker satu sumber untuk render awal + auto-refresh status,
     // agar warna/kelas marker tidak beda sesudah refresh berkala
     // (sama seperti peta desktop).
-    function isIsolirStatus(st){ return ['suspended','isolated'].includes(String(st||'').toLowerCase()); }
+    function isIsolirStatus(st){ return ['suspended','isolated','isolir','terisolir'].includes(String(st||'').trim().toLowerCase()); } // Audit46 #1
     function statusLabelOf(cust){
       const st=String((cust&&cust.status)||'').toLowerCase();
-      if(st==='active')return 'Aktif';
+      if(['active','aktif'].includes(String(st||'').trim()))return 'Aktif';
       if(isIsolirStatus(st))return 'Isolir';
-      if(st==='ditangguhkan'||st==='deferred')return 'Ditangguhkan';
-      if(st==='inactive')return 'Nonaktif';
+      if(['ditangguhkan','deferred','paused'].includes(String(st||'').trim()))return 'Ditangguhkan';
+      if(['inactive','nonaktif'].includes(String(st||'').trim()))return 'Nonaktif';
       return 'Status lain';
     }
-    function presenceLabelOf(cust){ return cust.pppoeOnline === true ? (cust.status==='active' ? 'Online' : 'Sesi masih online ('+statusLabelOf(cust).toLowerCase()+')') : cust.pppoeOnline === false ? 'Offline' : 'Belum terbaca'; }
+    function presenceLabelOf(cust){ return cust.pppoeOnline === true ? (['active','aktif'].includes(String(cust.status || '').trim().toLowerCase()) /* Audit46 #1 */ ? 'Terhubung' : 'Sesi masih terhubung ('+statusLabelOf(cust).toLowerCase()+')') : cust.pppoeOnline === false ? 'Terputus' : 'Belum terbaca'; }
     function presenceBadgeClass(cust){ return cust.pppoeOnline === true ? 'presence-online' : cust.pppoeOnline === false ? 'presence-offline' : 'presence-unknown'; }
     function customerMarkerIcon(cust){
-      const isActive = cust.status === 'active';
+      const isActive = ['active','aktif'].includes(String(cust.status || '').trim().toLowerCase()) /* Audit46 #1 */;
       const markerClass = isActive ? 'onu-marker-active' : 'onu-marker-iso';
       const iconSymbol = isActive ? 'bi-router' : 'bi-x-circle';
       return L.divIcon({
         className: 'custom-div',
         html: `
             <div class="marker-node" id="onu-node-${cust.id}">
-              <div class="${markerClass}${cust.pppoeOnline === false ? ' is-offline' : ''}" title="${escapeHtml(cust.name)} (${statusLabelOf(cust)} • PPPoE ${presenceLabelOf(cust)})"><i class="bi ${iconSymbol}"></i></div>
-              <span class="marker-label-text cust-label" title="${escapeHtml(cust.name)}">${escapeHtml(cust.name)}</span>
+              <div class="${markerClass}${cust.pppoeOnline === false ? ' is-offline' : ''}" title="${escapeHtml(teksPetaM(cust.name, 'Nama pelanggan belum terbaca'))} (${statusLabelOf(cust)} • PPPoE ${presenceLabelOf(cust)})"><i class="bi ${iconSymbol}"></i></div>
+              <span class="marker-label-text cust-label" title="${escapeHtml(teksPetaM(cust.name, 'Nama pelanggan belum terbaca'))}">${escapeHtml(teksPetaM(cust.name, 'Nama pelanggan belum terbaca'))}</span>
             </div>
           `,
         iconSize: [28, 28],
@@ -591,10 +676,10 @@
     }
 
     customers.forEach(cust => {
-      if (cust.lat && cust.lng) {
-        const lat = parseFloat(cust.lat);
-        const lng = parseFloat(cust.lng);
-        const isActive = cust.status === 'active';
+      if (validCoordM(cust.lat, cust.lng)) {
+        const lat = Number(cust.lat);
+        const lng = Number(cust.lng);
+        const isActive = ['active','aktif'].includes(String(cust.status || '').trim().toLowerCase()) /* Audit46 #1 */;
 
         // Draw cable to ODP
         if (cust.odp_id && odpMap[cust.odp_id]) {
@@ -602,7 +687,12 @@
           if (cust.cable_path) {
             try {
               const parsed = JSON.parse(cust.cable_path);
-              if (Array.isArray(parsed) && parsed.length >= 2) pathCoords = parsed;
+              if (Array.isArray(parsed)) {
+                const cleaned = parsed
+                  .filter(pt => Array.isArray(pt) && validCoordM(pt[0], pt[1]))
+                  .map(pt => [Number(pt[0]), Number(pt[1])]);
+                if (cleaned.length >= 2) pathCoords = cleaned;
+              }
             } catch (_) {}
           }
           const polyline = L.polyline(pathCoords, {
@@ -617,11 +707,11 @@
 
         const marker = L.marker([lat, lng], { icon: customerMarkerIcon(cust) });
         const cleanPhone = String(cust.phone || '').replace(/\D/g, '').replace(/^0/, '62');
-        const waUrl = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent('Halo ' + cust.name + ', info dari admin jaringan:')}` : '#';
+        const waUrl = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent('Halo ' + teksPetaM(cust.name, 'Pelanggan') + ', info dari admin jaringan:')}` : '#';
         const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 
         marker.bindPopup(`
-          <div class="pop-title"><i class="bi bi-person-circle"></i> ${escapeHtml(cust.name)}</div>
+          <div class="pop-title"><i class="bi bi-person-circle"></i> ${escapeHtml(teksPetaM(cust.name, 'Nama pelanggan belum terbaca'))}</div>
           <span class="pop-badge ${isActive ? 'active' : 'iso'}">${isActive ? '🟢 AKTIF' : '🔴 ' + statusLabelOf(cust).toUpperCase()}</span>
           <span class="pop-badge cust-popup-presence ${presenceBadgeClass(cust)}" data-cust-id="${cust.id}">PPPoE ${presenceLabelOf(cust)}</span>
           <div class="pop-row"><span class="lbl">PPPoE User:</span><span class="val">${escapeHtml(cust.pppoe_username || '-')}</span></div>
@@ -632,8 +722,8 @@
           <div class="pop-row"><span class="lbl">Ping:</span><span class="val">${cust.pingMs!=null?escapeHtml(cust.pingMs)+' ms':'belum ada pengukuran ping dari peta ini'}</span></div>
           <div class="pop-row"><span class="lbl">SSID WiFi:</span><span class="val">${escapeHtml(cust.wifi_ssid || cust.ssid || 'belum terbaca')}</span></div>
           <div class="pop-row"><span class="lbl">Kabel:</span><span class="val">${cust.odp_id ? 'Kabel Drop dari ODP ' + escapeHtml(cust.odp_name || (odpMap[cust.odp_id] ? odpMap[cust.odp_id].name : '')) : 'Belum tersambung ODP'}</span></div>
-          <div class="pop-row"><span class="lbl">Traffic:</span><span class="val">${cust.trafficLabel ? escapeHtml(cust.trafficLabel) : 'lihat popup Peta PPPoE desktop untuk traffic realtime'}</span></div>
-          <div class="pop-row"><span class="lbl">Alamat:</span><span class="val">${escapeHtml(cust.address || '-')}</span></div>
+          <div class="pop-row"><span class="lbl">Trafik:</span><span class="val">${cust.trafficLabel ? escapeHtml(cust.trafficLabel) : 'lihat popup Peta PPPoE desktop untuk trafik langsung'}</span></div>
+          <div class="pop-row"><span class="lbl">Alamat:</span><span class="val">${escapeHtml(teksPetaM(cust.address, 'Alamat belum terbaca'))}</span></div>
           <div class="pop-actions">
             ${cleanPhone ? `<a href="${waUrl}" target="_blank" class="pop-btn btn-wa"><i class="bi bi-whatsapp"></i> Chat WA</a>` : ''}
             <a href="${dirUrl}" target="_blank" rel="noopener" class="pop-btn btn-dir"><i class="bi bi-signpost-2-fill"></i> Rute Google Maps</a>
@@ -649,8 +739,8 @@
 
     // Fit Bounds to all markers if exist
     const allCoords = [];
-    customers.forEach(c => { if (c.lat && c.lng) allCoords.push([parseFloat(c.lat), parseFloat(c.lng)]); });
-    odps.forEach(o => { if (o.lat && o.lng) allCoords.push([parseFloat(o.lat), parseFloat(o.lng)]); });
+    customers.forEach(c => { if (validCoordM(c.lat, c.lng)) allCoords.push([Number(c.lat), Number(c.lng)]); });
+    odps.forEach(o => { if (validCoordM(o.lat, o.lng)) allCoords.push([Number(o.lat), Number(o.lng)]); });
     if (allCoords.length > 0) {
       map.fitBounds(allCoords, { paddingTopLeft: [28, 92], paddingBottomRight: [28, 116], maxZoom: 15 });
     }
@@ -661,14 +751,14 @@
     let cableOnMobile = true, flowOnMobile = true;
     document.getElementById('pillCableMobile').addEventListener('click', function () {
       cableOnMobile = !cableOnMobile;
-      this.textContent = cableOnMobile ? '🔌 Kabel: ON' : '🔌 Kabel: OFF';
+      this.textContent = cableOnMobile ? '🔌 Kabel: Nyala' : '🔌 Kabel: Mati';
       this.classList.toggle('active', cableOnMobile);
       this.setAttribute('aria-pressed', cableOnMobile ? 'true' : 'false');
       if (cableOnMobile) cableLayers.addTo(map); else map.removeLayer(cableLayers);
     });
     document.getElementById('pillFlowMobile').addEventListener('click', function () {
       flowOnMobile = !flowOnMobile;
-      this.textContent = flowOnMobile ? '〰 Animasi Kabel: ON' : '〰 Animasi Kabel: OFF';
+      this.textContent = flowOnMobile ? '〰 Animasi Kabel: Nyala' : '〰 Animasi Kabel: Mati';
       this.classList.toggle('active', flowOnMobile);
       this.setAttribute('aria-pressed', flowOnMobile ? 'true' : 'false');
       document.querySelectorAll('#map .flowing-cable').forEach(el => {
@@ -781,7 +871,7 @@
           .join(' ').toLowerCase();
         const matchesQuery = !q || custHay.includes(q);
 
-        const isActive = cust.status === 'active';
+        const isActive = ['active','aktif'].includes(String(cust.status || '').trim().toLowerCase()) /* Audit46 #1 */;
         let matchesFilter = false;
         if (activeFilter === 'all') matchesFilter = true;
         else if (activeFilter === 'active' && isActive) matchesFilter = true;
@@ -827,6 +917,10 @@
         pos => {
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
+          if (!validCoordM(lat, lng)) {
+            alert('GPS tidak terbaca: koordinat perangkat tidak sah.');
+            return;
+          }
           if (userLocMarker) map.removeLayer(userLocMarker);
           userLocMarker = L.circleMarker([lat, lng], {
             radius: 9,
@@ -839,7 +933,7 @@
           map.flyTo([lat, lng], 17, { duration: .8 });
         },
         err => {
-          alert("Gagal membaca sinyal GPS: " + err.message);
+          alert("Gagal membaca sinyal GPS: " + gobesErrorText(err));
         },
         { enableHighAccuracy: true, timeout: 10000 }
       );

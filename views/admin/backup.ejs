@@ -14,8 +14,8 @@
   <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
   <style>
     .backup-actions { display: flex; gap: 8px; }
-    .badge-database { background: var(--sdim); color: var(--success); }
-    .badge-settings { background: var(--wdim); color: var(--warning); }
+    .badge-database { background: color-mix(in srgb, var(--success-text) 14%, var(--bg2)); color: var(--success-text); }
+    .badge-settings { background: color-mix(in srgb, var(--warning-text) 14%, var(--bg2)); color: var(--warning-text); }
   </style>
 </head>
 <body>
@@ -25,16 +25,16 @@
   <!-- TOPBAR -->
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-hdd-stack"></i>
-      <span id="page-title">Backup &amp; Pemulihan</span>
+      <span id="page-title">Cadangan &amp; Pemulihan</span>
     </div>
     <div class="tb-right">
       <span class="adm-badge">
         <i class="bi bi-person-fill"></i> 
         <%= (typeof session !== 'undefined' && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %>
       </span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -49,6 +49,9 @@
     </div>
     <% } %>
 
+    <% /* Audit35 S3: banner maintenance restore kini global lewat
+         sidebar (partials/maintenance_banner) di semua halaman
+         admin; tidak didobel di halaman Cadangan ini. */ %>
     <% const _ab = (typeof autoBackup !== 'undefined' && autoBackup) ? autoBackup : null;
        const _fmtBackupDate = (v) => { if (!v) return 'Belum ada'; const d = new Date(v); return isNaN(d) ? 'Belum terbaca' : d.toLocaleString('id-ID', { timeZone:'Asia/Jakarta', day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', hour12:false }) + ' WIB'; };
        const _age = _ab && _ab.lastBackupAgeHours != null ? Number(_ab.lastBackupAgeHours) : null;
@@ -60,21 +63,21 @@
       <b><%= _ab.healthLabel %>.</b>
       <% if (!_ab.enabled) { %>Aktifkan backup otomatis agar database &amp; pengaturan tersimpan berkala di server ini.<% } else if (!_ab.scheduled) { %>Simpan ulang Pengaturan atau restart server agar jadwal terpasang.<% } else { %>Buat backup lokal sekarang atau tunggu jadwal berikutnya.<% } %>
       <a class="btn btn-g btn-sm" href="/admin/settings" style="margin-left:8px">Pengaturan Jadwal</a>
-      <span class="text-muted">Tombol aktifkan ada satu di kartu Status Backup Otomatis di bawah.</span>
+      <span class="text-muted">Tombol aktifkan ada satu di kartu Status Cadangan Otomatis di bawah.</span>
     </div>
     <% } %>
-    <div class="card" style="margin-bottom:16px"><div class="card-hd"><h6><i class="bi bi-shield-check"></i> Status Backup Otomatis</h6></div>
+    <div class="card" style="margin-bottom:16px"><div class="card-hd"><h6><i class="bi bi-shield-check"></i> Status Cadangan Otomatis</h6></div>
       <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;font-size:13px">
-        <div><b>Backup otomatis lokal</b><br>
+        <div><b>Cadangan otomatis lokal</b><br>
           <span style="color:<%= _critical ? 'var(--danger)' : _warning ? 'var(--warning)' : 'var(--success)' %>;font-weight:700"><%= _ab ? _ab.healthLabel : 'Status belum terbaca' %></span><br>
           <span class="text-muted"><%= _ab && _ab.enabled ? 'Aktif' : 'Nonaktif' %> • <%= _ab && _ab.scheduled ? 'Terjadwal' : 'Belum terjadwal' %> • <%= _ab && _ab.scheduleLabel ? _ab.scheduleLabel : 'jadwal belum terbaca' %> (<%= _ab && _ab.schedule ? _ab.schedule : '-' %>, <%= _ab && _ab.timezone ? _ab.timezone : 'zona waktu belum terbaca' %>)</span>
           <% if (_ab && _ab.nextRunAt) { %><br><span class="text-muted">Jadwal berikutnya: <%= _fmtBackupDate(_ab.nextRunAt) %></span><% } %>
           <% if (_ab && !_ab.enabled) { %><br><span class="text-muted">Pengaturan Imam tidak diubah aplikasi: backup otomatis tetap <b> Nonaktif </b> sampai Imam sendiri mengaktifkannya.</span><% } %>
-          <% if (_ab && _ab.catchUpScheduled) { %><br><span style="color:var(--warning);font-weight:700">Backup lokal sekali kejar ketertinggalan terjadwal<%= _ab.catchUpScheduledAt ? ' ' + _fmtBackupDate(_ab.catchUpScheduledAt) : '' %> (basi &gt;36 jam; bukan mengaktifkan jadwal otomatis, tanpa Telegram).</span><% } %>
+          <% if (_ab && _ab.catchUpScheduled) { %><br><span style="color:var(--warning);font-weight:700">Cadangan lokal sekali kejar ketertinggalan terjadwal<%= _ab.catchUpScheduledAt ? ' ' + _fmtBackupDate(_ab.catchUpScheduledAt) : '' %> (basi &gt;36 jam; bukan mengaktifkan jadwal otomatis, tanpa Telegram).</span><% } %>
           <% if (_ab && _ab.error) { %><br><span style="color:var(--danger)"><%= _ab.error %></span><% } %>
-          <% if (_ab && !_ab.enabled) { %><form method="POST" action="/admin/backup/auto-enable" style="margin-top:8px"><button type="submit" class="btn btn-p btn-sm">Aktifkan + Backup Lokal Sekarang</button></form><% } %>
+          <% if (_ab && !_ab.enabled) { %><form method="POST" action="/admin/backup/auto-enable" style="margin-top:8px"><button type="submit" class="btn btn-p btn-sm">Aktifkan + Cadangan Lokal Sekarang</button></form><% } %>
         </div>
-        <div><b>Backup terakhir</b><br><%= _fmtBackupDate(typeof lastBackup !== 'undefined' && lastBackup ? (lastBackup.modified || lastBackup.createdDate) : null) %><% if (_age != null) { %> <span style="color:<%= _age > 36 ? 'var(--danger)' : _age > 26 ? 'var(--warning)' : 'var(--success)' %>;font-weight:700">(umur <%= String(_age).replace('.', ',') %> jam<%= _age > 36 ? ' — basi' : '' %>)</span><% } %><br><span class="text-muted">Database terakhir: <%= _fmtBackupDate(typeof lastDatabaseBackup !== 'undefined' && lastDatabaseBackup ? (lastDatabaseBackup.modified || lastDatabaseBackup.createdDate) : null) %><% if (_ab && _ab.lastBackupFileName) { %> • <%= _ab.lastBackupFileName %><% } %></span></div>
+        <div><b>Cadangan terakhir</b><br><%= _fmtBackupDate(typeof lastBackup !== 'undefined' && lastBackup ? (lastBackup.modified || lastBackup.createdDate) : null) %><% if (_age != null) { %> <span style="color:<%= _age > 36 ? 'var(--danger)' : _age > 26 ? 'var(--warning)' : 'var(--success)' %>;font-weight:700">(umur <%= String(_age).replace('.', ',') %> jam<%= _age > 36 ? ' — basi' : '' %>)</span><% } %><br><span class="text-muted">Database terakhir: <%= _fmtBackupDate(typeof lastDatabaseBackup !== 'undefined' && lastDatabaseBackup ? (lastDatabaseBackup.modified || lastDatabaseBackup.createdDate) : null) %><% if (_ab && _ab.lastBackupFileName) { %> • <%= _ab.lastBackupFileName %><% } %></span></div>
         <div><b>Telegram admin</b><br><%= _ab && _ab.telegramState === 'ready' ? 'Siap kirim' : _ab && _ab.telegramState === 'not_configured' ? 'Aktif, belum terkonfigurasi' : 'Nonaktif' %><br>
           <span class="text-muted"><%= _ab && _ab.telegramReason ? _ab.telegramReason : '' %></span><br>
           <span class="text-muted"><% if (_ab && _ab.lastTelegram && _ab.lastTelegram.at) { %>Catatan terakhir: <%= _ab.lastTelegram.state === 'skipped' ? 'dilewati' : _ab.lastTelegram.ok ? 'berhasil' : 'gagal' %> <%= _fmtBackupDate(_ab.lastTelegram.at) %><% if (_ab.lastTelegram.detail) { %> — <%= _ab.lastTelegram.detail %><% } %><% } else { %>Belum ada catatan kirim Telegram dari backup terjadwal.<% } %></span></div>
@@ -86,7 +89,7 @@
     <div class="stat-grid">
       <div class="sc p">
         <i class="bi bi-files sc-icon"></i>
-        <div class="sc-label">Total Backup</div>
+        <div class="sc-label">Total Cadangan</div>
         <div class="sc-val"><%= total %></div>
         <div class="sc-sub">Database + pengaturan (folder update tidak dihitung)</div>
       </div>
@@ -94,13 +97,13 @@
         <i class="bi bi-database sc-icon"></i>
         <div class="sc-label">Database</div>
         <div class="sc-val"><%= typeof databaseCount !== 'undefined' ? databaseCount : backups.filter(b => b.type === 'database').length %></div>
-        <div class="sc-sub">Backup database</div>
+        <div class="sc-sub">Cadangan basis data</div>
       </div>
       <div class="sc w">
         <i class="bi bi-gear sc-icon"></i>
         <div class="sc-label">Pengaturan</div>
         <div class="sc-val"><%= typeof settingsCount !== 'undefined' ? settingsCount : backups.filter(b => b.type === 'settings').length %></div>
-        <div class="sc-sub">Backup pengaturan</div>
+        <div class="sc-sub">Cadangan pengaturan</div>
       </div>
       <div class="sc i">
         <i class="bi bi-hdd sc-icon"></i>
@@ -110,14 +113,14 @@
       </div>
     </div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 16px;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,280px), 1fr)); gap: 16px; margin-bottom: 16px;">
       <!-- Create Backup -->
       <div class="card">
-        <div class="card-hd"><h6><i class="bi bi-plus-circle"></i> Buat Backup Baru</h6></div>
+        <div class="card-hd"><h6><i class="bi bi-plus-circle"></i> Buat Cadangan Baru</h6></div>
         <div class="card-bd">
           <form action="/admin/backup/create" method="POST">
             <div class="fg">
-              <label class="fl">Tipe Backup</label>
+              <label class="fl">Jenis Cadangan</label>
               <select class="fs" name="type">
                 <option value="all">Semua (Database + Pengaturan)</option>
                 <option value="database">Database Saja</option>
@@ -125,7 +128,7 @@
               </select>
             </div>
             <button type="submit" class="btn btn-p w-100">
-              <i class="bi bi-hdd"></i> Buat Backup Lokal Sekarang
+              <i class="bi bi-hdd"></i> Buat Cadangan Lokal Sekarang
             </button>
           </form>
         </div>
@@ -137,9 +140,9 @@
         <div class="card-bd">
           <form action="/admin/backup/upload-restore" method="POST" enctype="multipart/form-data" onsubmit="return confirm('PERINGATAN: Memulihkan file backup akan menimpa data/pengaturan/uploads aplikasi saat ini sesuai tipe file. Sistem akan membuat backup otomatis sebelum restore. Lanjutkan?')">
             <div class="fg">
-              <label class="fl">Pilih File Backup (.db / .json / .tar / .tar.gz)</label>
+              <label class="fl">Pilih Berkas Cadangan (.db / .json / .tar / .tar.gz)</label>
               <input type="file" class="fc" name="backupFile" accept=".db,.sqlite,.json,.tar,.tar.gz,.tgz" required style="padding: 6px 10px;" aria-label="Pilih berkas">
-              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">File .db (database), .json (pengaturan), atau .tar/.tar.gz/.tgz (uploads — hanya folder uploads yang dipulihkan)</small>
+              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">Berkas .db (basis data), .json (pengaturan), atau .tar/.tar.gz/.tgz (uploads — hanya folder uploads yang dipulihkan)</small>
             </div>
             <button type="submit" class="btn btn-s w-100">
               <i class="bi bi-cloud-arrow-up"></i> Unggah & Pulihkan
@@ -156,7 +159,7 @@
             <div class="fg">
               <label class="fl">Retensi (Hari)</label>
               <input type="number" class="fc" name="retentionDays" value="30" min="1" max="365">
-              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">Backup database/pengaturan lebih lama dari periode ini akan dihapus. Folder backup update tidak disentuh.</small>
+              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">Cadangan basis data/pengaturan lebih lama dari periode ini akan dihapus. Folder backup update tidak disentuh.</small>
             </div>
             <button type="submit" class="btn btn-w w-100">
               <i class="bi bi-stars"></i> Bersihkan Sekarang
@@ -169,7 +172,7 @@
     <!-- Backup List -->
     <div class="card">
       <div class="card-hd">
-        <h6><i class="bi bi-list-ul"></i> Riwayat Backup</h6>
+        <h6><i class="bi bi-list-ul"></i> Riwayat Cadangan</h6>
       </div>
       <div class="card-bd">
         <% if (backups.length === 0) { %>
@@ -182,7 +185,7 @@
             <table class="dtbl">
               <thead>
                 <tr>
-                  <th>Nama File</th>
+                  <th>Nama Berkas</th>
                   <th>Tipe</th>
                   <th class="num">Ukuran</th>
                   <th>Tanggal Dibuat</th>
@@ -213,13 +216,13 @@
                   </td>
                   <td>
                     <% if (backup.type !== "update") { %><div class="backup-actions jc-fe">
-                      <a href="/admin/backup/download/<%= encodeURIComponent(backup.fileName) %>" class="btn btn-g btn-sm text-primary" title="Unduh Backup" download>
+                      <a aria-label="Unduh Backup" href="/admin/backup/download/<%= encodeURIComponent(backup.fileName) %>" class="btn btn-g btn-sm text-primary" title="Unduh Backup" download>
                         <i class="bi bi-download"></i>
                       </a>
-                      <button type="button" class="btn btn-g btn-sm text-success" onclick="restoreBackup('<%= backup.fileName %>', '<%= backup.type %>')" title="Pulihkan">
+                      <button aria-label="Pulihkan" type="button" class="btn btn-g btn-sm text-success" onclick="restoreBackup('<%= backup.fileName %>', '<%= backup.type %>')" title="Pulihkan">
                         <i class="bi bi-arrow-counterclockwise"></i>
                       </button>
-                      <button type="button" class="btn btn-g btn-sm text-danger" onclick="deleteBackup('<%= backup.fileName %>')" title="Hapus">
+                      <button aria-label="Hapus" type="button" class="btn btn-g btn-sm text-danger" onclick="deleteBackup('<%= backup.fileName %>')" title="Hapus">
                         <i class="bi bi-trash"></i>
                       </button>
                     </div><% } else { %><span class="text-muted">Rollback otomatis updater</span><% } %>
@@ -244,10 +247,13 @@
     const form = document.createElement('form');
     form.method = 'POST';
     form.action = '/admin/backup/restore';
-    form.innerHTML = `
-      <input type="hidden" name="fileName" value="${fileName}">
-      <input type="hidden" name="type" value="${type}">
-    `;
+    // Nilai lewat properti DOM, bukan innerHTML: nama berkas
+    // berkarakter kutip/HTML tidak bisa menembus atribut.
+    for (const [name, value] of [['fileName', fileName], ['type', type]]) {
+      const input = document.createElement('input');
+      input.type = 'hidden'; input.name = name; input.value = value;
+      form.appendChild(input);
+    }
     document.body.appendChild(form);
     form.submit();
   }
@@ -260,9 +266,9 @@
     const form = document.createElement('form');
     form.method = 'POST';
     form.action = '/admin/backup/delete';
-    form.innerHTML = `
-      <input type="hidden" name="fileName" value="${fileName}">
-    `;
+    const input = document.createElement('input');
+    input.type = 'hidden'; input.name = 'fileName'; input.value = fileName;
+    form.appendChild(input);
     document.body.appendChild(form);
     form.submit();
   }

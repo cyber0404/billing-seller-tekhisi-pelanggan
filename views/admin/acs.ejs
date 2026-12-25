@@ -14,8 +14,14 @@
     <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
+
+        .addwan-grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+        .addwan-grid-wide{grid-template-columns:1.2fr .8fr}
+        .addwan-ports{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+        #addWanModal .mb{width:min(650px,calc(100vw - 16px));box-sizing:border-box}
+        @media(max-width:560px){.addwan-grid,.addwan-grid-wide{grid-template-columns:1fr}.addwan-ports{grid-template-columns:repeat(2,1fr)}#addWanModal .mbody{padding-right:2px!important}}
         .stats-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:20px; margin-bottom:30px; }
-        .stat-card { background:var(--card-bg); border:1px solid var(--border); border-radius:18px; padding:24px; display:flex; align-items:center; gap:20px; cursor:pointer; transition:all 0.3s; position:relative; overflow:hidden; }
+        .stat-card { background:var(--card-bg); border:1px solid var(--border); border-radius:18px; padding:24px; display:flex; align-items:center; gap:20px; transition:all 0.3s; position:relative; overflow:hidden; }
         .stat-card:hover { transform:translateY(-5px); border-color:var(--primary); background:var(--sidebar-bg); }
         .stat-card::after { content:''; position:absolute; left:0; top:0; height:100%; width:4px; background:var(--card-color); }
         .stat-icon { width:52px; height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:24px; background:var(--sub-bg); color:var(--card-color); }
@@ -38,17 +44,17 @@
         tr:hover td { background:var(--hover-bg); }
 
         .status-badge { padding:3px 8px; border-radius:12px; font-size:10px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; gap:4px; text-transform:uppercase; min-width:38px; }
-        .status-up { background:rgba(16,185,129,0.12); color:#10B981; border:1px solid rgba(16,185,129,0.25); }
-        .status-down { background:rgba(239,68,68,0.12); color:#EF4444; border:1px solid rgba(239,68,68,0.25); }
+        .status-up { background:rgba(16,185,129,0.12); color:var(--success-text); border:1px solid rgba(16,185,129,0.25); }
+        .status-down { background:rgba(239,68,68,0.12); color:var(--danger-text); border:1px solid rgba(239,68,68,0.25); }
 
-        .btn-action { width:28px; height:28px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border); background:var(--sub-bg); color:var(--muted); cursor:pointer; transition:all 0.2s; font-size:11px; }
-        .btn-action:hover { background:var(--primary); color:white; border-color:var(--primary); transform:scale(1.08); }
-        .btn-action.danger:hover { background:var(--danger); border-color:var(--danger); }
-        .btn-action:disabled { opacity:0.5; cursor:not-allowed; }
+        .btn-action { width:40px; height:40px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border); background:var(--sub-bg); color:var(--muted); cursor:pointer; transition:all 0.2s; font-size:11px; }
+        .btn-action:hover { background:var(--primary-strong); color:white; border-color:var(--primary); transform:scale(1.08); }
+        .btn-action.danger:hover { background:#b91c1c; border-color:#b91c1c; color:#fff; }
+        .btn-action:disabled { opacity:1; background:#475569!important; color:#fff!important; cursor:not-allowed; }
         .btn-action:disabled:hover { background:var(--sub-bg); color:var(--muted); border-color:var(--border); transform:none; }
 
-        .acs-server-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:5px; font-size:10px; font-weight:600; background:rgba(59,130,246,0.1); color:var(--primary); border:1px solid rgba(59,130,246,0.2); white-space:nowrap; }
-        .acs-server-tag.offline { background:rgba(239,68,68,0.1); color:#EF4444; border-color:rgba(239,68,68,0.2); }
+        .acs-server-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:5px; font-size:10px; font-weight:600; background:color-mix(in srgb,var(--accent-text) 14%,var(--bg2)); color:var(--accent-text); border:1px solid var(--accent-text); white-space:nowrap; }
+        .acs-server-tag.offline { background:rgba(239,68,68,0.1); color:var(--danger-text); border-color:rgba(239,68,68,0.2); }
 
         .modal-overlay { position:fixed; inset:0; background:var(--overlay-bg); backdrop-filter:blur(6px); display:none; align-items:center; justify-content:center; z-index:2000; padding:20px; }
         .modal-card { background:var(--sidebar-bg); border:1px solid var(--border); border-radius:24px; width:100%; max-width:500px; padding:30px; }
@@ -59,18 +65,24 @@
 
         .bind-tag { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-bg); font-size: 12px; font-weight: 700; cursor: pointer; text-align: center; transition: all 0.2s; color: var(--text); }
         .bind-tag:hover { border-color: var(--primary); background: var(--hover-bg); }
-        .bind-tag.active { background: var(--primary) !important; color: white !important; border-color: var(--primary) !important; box-shadow: 0 4px 12px rgba(59,130,246,0.2); }
+        .bind-tag{position:relative}
+        .bind-tag{min-height:40px}
+        /* Audit31: target sentuh ACS >= 40px */
+        .mw button,.mw a.btn{min-height:40px}
+        .bind-check{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+        .bind-tag:focus-within{outline:3px solid var(--primary);outline-offset:2px}
+        .bind-tag.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)) !important; color: white !important; border-color: transparent !important; box-shadow: 0 4px 12px rgba(59,130,246,0.2); }
     </style>
 </head>
 <body>
 <%- include('partials/sidebar', { activePage: 'acs_pro', company }) %>
 <div class="mw">
     <div class="topbar">
-        <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-hdd-network"></i> Monitoring ACS Modem</div>
+        <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-hdd-network"></i> Monitoring ACS Modem</div>
         <div class="tb-right">
-            <span class="adm-badge" style="font-size:12px;opacity:0.7;"><%= company %></span>
+            <span class="adm-badge" style="font-size:12px;"><%= company %></span>
             <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? 'Kasir' : 'Admin' %></span>
-            <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+            <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
         </div>
     </div>
     <div class="page">
@@ -93,7 +105,7 @@
                 <div class="stat-icon"><i class="fas fa-wifi"></i></div>
                 <div class="stat-info">
                     <h3><%= devices.filter(d => d.isOnline).length %></h3>
-                    <p>Online<%= (typeof searchQuery !== 'undefined' && searchQuery) ? ' (hasil pencarian)' : '' %></p>
+                    <p>Terhubung<%= (typeof searchQuery !== 'undefined' && searchQuery) ? ' (hasil pencarian)' : '' %></p>
                 </div>
             </div>
         </div>
@@ -109,7 +121,7 @@
         <div class="acs-box">
             <div class="tab-bar">
                 <button class="active" onclick="switchTab('devices', this)"><i class="fas fa-desktop"></i> Perangkat</button>
-                <button onclick="switchTab('servers', this)"><i class="fas fa-server"></i> ACS Servers</button>
+                <button onclick="switchTab('servers', this)"><i class="fas fa-server"></i> Server ACS</button>
             </div>
 
             <div id="tab-devices" class="tab-pane active">
@@ -137,8 +149,8 @@
                         <span id="selectedCount">0</span> perangkat terpilih
                     </div>
                     <div style="display: flex; gap: 10px;">
-                        <button class="btn btn-p btn-sm" onclick="bulkSummon()" style="background: var(--primary);"><i class="fas fa-sync-alt"></i> Summon Terpilih</button>
-                        <button class="btn btn-d btn-sm" onclick="bulkDelete()" style="background: var(--danger);"><i class="fas fa-trash"></i> Hapus Terpilih</button>
+                        <button class="btn btn-p btn-sm" onclick="bulkSummon()" style="background: var(--primary-strong);"><i class="fas fa-sync-alt"></i> Panggil Terpilih</button>
+                        <button class="btn btn-d btn-sm" onclick="bulkDelete()"><i class="fas fa-trash"></i> Hapus Terpilih</button>
                     </div>
                 </div>
 
@@ -153,10 +165,10 @@
                                 <th style="white-space:nowrap;">IP WAN</th>
                                 <th style="white-space:nowrap;">Wi-Fi (SSID)</th>
                                 <th style="white-space:nowrap;">Redaman (RX)</th>
-                                <th style="white-space:nowrap;">Uptime</th>
+                                <th style="white-space:nowrap;">Waktu Aktif</th>
                                 <th style="text-align:center; white-space:nowrap;">Status</th>
                                 <th style="white-space:nowrap;">Server</th>
-                                <th style="text-align:center; width:125px; white-space:nowrap;">Aksi</th>
+                                <th style="text-align:center; width:184px; white-space:nowrap;">Aksi</th>
                             </tr>
                         </thead>
                         <tbody data-gobes-pager="perangkat ACS" data-gobes-pager-search="#acs-search">
@@ -190,7 +202,7 @@
                                 </td>
                                 <td>
                                     <% if (d.customer_name && d.customer_name !== '-') { %>
-                                        <div style="font-weight:700; color:var(--text); font-size:12px; max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="<%= d.customer_name %>">
+                                        <div style="font-weight:700; color:var(--text); font-size:12px; max-width:130px; overflow-wrap:anywhere; line-height:1.3;">
                                             <% if (d.customer_id) { %>
                                                 <a href="/admin/customers?q=<%= encodeURIComponent(d.customer_name) %>" style="color:inherit; text-decoration:none;" title="Lihat Data Pelanggan">
                                                     <i class="bi bi-person-fill text-primary me-1"></i><%= d.customer_name %>
@@ -201,11 +213,14 @@
                                         </div>
                                     <% } else { %>
                                         <span class="text-muted" style="font-size:11px;">-</span>
+                                        <% if (d.mapping_status === 'mapping belum cocok') { %>
+                                            <div style="font-size:10px;color:var(--warning-text,#b45309);font-weight:700;line-height:1.3">Mapping belum cocok</div>
+                                        <% } %>
                                     <% } %>
                                 </td>
                                 <td>
                                     <% if (d.pppoe_user && d.pppoe_user !== '-') { %>
-                                        <code style="font-weight:600; font-size:11px; max-width:105px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:inline-block;" title="<%= d.pppoe_user %>"><%= d.pppoe_user %></code>
+                                        <code style="font-weight:600; font-size:11px; max-width:105px; overflow-wrap:anywhere; line-height:1.3; display:inline-block;"><%= d.pppoe_user %></code>
                                     <% } else { %>
                                         <span class="text-muted" style="font-size:11px;">-</span>
                                     <% } %>
@@ -230,8 +245,8 @@
                                       const hasSsid = (strSsid && strSsid !== '-' && strSsid !== '[object Object]');
                                     %>
                                     <% if (hasSsid) { %>
-                                        <div style="font-weight:600; font-size:11px; color:var(--text); max-width:115px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="Klik untuk ubah SSID / Password WiFi (<%= strSsid %>)">
-                                            <a href="javascript:void(0)" onclick="openWifiModal('<%= d.id %>', '<%= safeSsid %>', '<%= d.sn %>', '<%= safeCustName %>', '<%= safePppoe %>', '<%= encodeURIComponent(d.wlan_password && d.wlan_password !== '-' ? d.wlan_password : '') %>')" style="color:inherit; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
+                                        <div style="font-weight:600; font-size:11px; color:var(--text); max-width:115px; overflow-wrap:anywhere; line-height:1.3;" title="Klik untuk ubah SSID / Kata Sandi WiFi">
+                                            <a href="javascript:void(0)" onclick="openWifiModal('<%= d.id %>', '<%= safeSsid %>', '<%= d.sn %>', '<%= safeCustName %>', '<%= safePppoe %>', '<%= encodeURIComponent(d.wlan_password && d.wlan_password !== '-' ? d.wlan_password : '').replace(/'/g, '%27') %>')" style="color:inherit; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
                                                 <i class="bi bi-wifi text-primary"></i>
                                                 <span><%= strSsid %></span>
                                                 <i class="bi bi-pencil-square text-primary" style="font-size:10px; margin-left:2px;" title="Ubah Wi-Fi"></i>
@@ -242,7 +257,7 @@
                                             <span style="font-size:10px; color:var(--muted);"><i class="bi bi-people me-1"></i><%= d.connected_clients %> klien</span>
                                         <% } %>
                                     <% } else { %>
-                                        <button type="button" class="btn btn-g btn-sm" style="padding:2px 6px; font-size:10px; font-weight:600;" onclick="openWifiModal('<%= d.id %>', '', '<%= d.sn %>', '<%= safeCustName %>', '<%= safePppoe %>', '<%= encodeURIComponent(d.wlan_password && d.wlan_password !== '-' ? d.wlan_password : '') %>')" title="Atur SSID & Password">
+                                        <button type="button" class="btn btn-g btn-sm" style="padding:2px 6px; font-size:10px; font-weight:600;" onclick="openWifiModal('<%= d.id %>', '', '<%= d.sn %>', '<%= safeCustName %>', '<%= safePppoe %>', '<%= encodeURIComponent(d.wlan_password && d.wlan_password !== '-' ? d.wlan_password : '').replace(/'/g, '%27') %>')" title="Atur SSID & Kata Sandi">
                                             <i class="bi bi-wifi me-1"></i>Set Wi-Fi
                                         </button>
                                         <div style="font-size:10px; color:var(--muted);">Sandi: <% if (d.wlan_password && d.wlan_password !== '-') { %><%- include('partials/password_full', { value: d.wlan_password, label: 'sandi WiFi' }) %><% } else { %>belum terbaca dari modem<% } %></div>
@@ -257,19 +272,19 @@
                                       let rxIcon = 'bi-reception-4';
                                       if (!isLos && !isNaN(rxNum)) {
                                         if (rxNum >= -24 && rxNum <= -13) {
-                                          rxColor = '#10b981'; // Bagus (Hijau)
+                                          rxColor = 'var(--success-text)'; // Bagus (Hijau)
                                           rxIcon = 'bi-reception-4';
                                         } else if (rxNum < -24 && rxNum >= -27) {
-                                          rxColor = '#f59e0b'; // Sedang / Waspada (Kuning/Orange)
+                                          rxColor = 'var(--warning-text)'; // Sedang / Waspada (Kuning/Orange)
                                           rxIcon = 'bi-reception-2';
                                         } else {
-                                          rxColor = '#ef4444'; // Buruk / Kritis (Merah)
+                                          rxColor = 'var(--danger-text)'; // Buruk / Kritis (Merah)
                                           rxIcon = 'bi-reception-1';
                                         }
                                       }
                                     %>
                                     <% if (isLos) { %>
-                                        <span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3); font-weight:700; font-size:10px; padding:2px 5px;">
+                                        <span class="badge" style="background: rgba(239, 68, 68, 0.15); color: var(--danger-text); border: 1px solid rgba(239, 68, 68, 0.3); font-weight:700; font-size:10px; padding:2px 5px;">
                                             <i class="bi bi-exclamation-triangle me-1"></i>LOS
                                         </span>
                                     <% } else if (rxText && rxText !== '-') { %>
@@ -291,10 +306,10 @@
                                 <td><span class="acs-server-tag"><%= d.acs_server_name %></span></td>
                                 <td style="text-align: center;">
                                     <div style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
-                                        <button class="btn-action" onclick="refreshDevice('<%= d.id %>')" title="Panggil / Muat Ulang Perangkat"><i class="fas fa-sync"></i></button>
-                                        <button class="btn-action" onclick="openAddWanModal('<%= d.id %>', '<%= d.acs_server_id || selectedAcsId %>', '<%= d.sn %>', '<%= d.manufacturer || "" %>', '<%= d.model || "" %>')" title="Tambah WAN Sekaligus"><i class="fas fa-network-wired"></i></button>
-                                        <a href="/admin/acs/device/<%= encodeURIComponent(d.id) %>?acsId=<%= d.acs_server_id || selectedAcsId %>" class="btn-action" title="Detail Perangkat"><i class="fas fa-eye"></i></a>
-                                        <button class="btn-action danger" onclick="deleteDevice('<%= d.id %>', '<%= d.acs_server_id || selectedAcsId %>')" title="Hapus Perangkat"><i class="fas fa-trash"></i></button>
+                                        <button aria-label="Panggil / Muat Ulang Perangkat" class="btn-action" onclick="refreshDevice('<%= d.id %>')" title="Panggil / Muat Ulang Perangkat"><i class="fas fa-sync"></i></button>
+                                        <button aria-label="Tambah WAN Sekaligus" class="btn-action" onclick="openAddWanModal('<%= d.id %>', '<%= d.acs_server_id || selectedAcsId %>', '<%= d.sn %>', '<%= d.manufacturer || "" %>', '<%= d.model || "" %>')" title="Tambah WAN Sekaligus"><i class="fas fa-network-wired"></i></button>
+                                        <a aria-label="Detail Perangkat" href="/admin/acs/device/<%= encodeURIComponent(d.id) %>?acsId=<%= d.acs_server_id || selectedAcsId %>" class="btn-action" title="Detail Perangkat"><i class="fas fa-eye"></i></a>
+                                        <button aria-label="Hapus Perangkat" class="btn-action danger" onclick="deleteDevice('<%= d.id %>', '<%= d.acs_server_id || selectedAcsId %>')" title="Hapus Perangkat"><i class="fas fa-trash"></i></button>
                                     </div>
                                 </td>
                             </tr>
@@ -334,11 +349,11 @@
                                         </div>
                                     <% } else if (String(s.id) !== 'legacy') { %>
                                         <div style="display:flex;align-items:center;gap:8px">
-                                            <button
+                                            <button aria-label="Ubah"
                                                 class="btn-action"
                                                 type="button"
                                                 onclick="openEditServerModal(this)"
-                                                title="Edit"
+                                                title="Ubah"
                                                 data-id="<%= s.id %>"
                                                 data-name="<%= s.name %>"
                                                 data-url="<%= s.url %>"
@@ -347,13 +362,13 @@
                                             >
                                                 <i class="bi bi-pencil-square"></i>
                                             </button>
-                                            <button class="btn-action danger" type="button" data-name="<%= s.name %>" onclick="deleteServer('<%= s.id %>', this.dataset.name)" title="Hapus">
+                                            <button aria-label="Hapus" class="btn-action danger" type="button" data-name="<%= s.name %>" onclick="deleteServer('<%= s.id %>', this.dataset.name)" title="Hapus">
                                                 <i class="bi bi-trash"></i>
                                             </button>
                                         </div>
                                     <% } else { %>
                                         <div style="display:flex;align-items:center;gap:8px">
-                                            <button
+                                            <button aria-label="Ubah ACS Bawaan"
                                                 class="btn-action"
                                                 type="button"
                                                 onclick="openEditLegacyAcsModal()"
@@ -361,7 +376,7 @@
                                             >
                                                 <i class="bi bi-pencil-square"></i>
                                             </button>
-                                            <button class="btn-action danger" type="button" disabled title="ACS eksternal bawaan pengaturan tidak bisa dihapus dari sini">
+                                            <button aria-label="ACS eksternal bawaan pengaturan tidak bisa dihapus dari sini" class="btn-action danger" type="button" disabled title="ACS eksternal bawaan pengaturan tidak bisa dihapus dari sini">
                                                 <i class="bi bi-trash"></i>
                                             </button>
                                         </div>
@@ -385,7 +400,7 @@
   <div class="mb" style="max-width:480px">
     <div class="mh">
       <span class="mt"><i class="bi bi-wifi text-primary me-2"></i>Kelola Wi-Fi ONU</span>
-      <button class="mc" onclick="closeModal('wifiModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('wifiModal')">&times;</button>
     </div>
     <div class="mbody">
       <div style="background:var(--sub-bg); padding:10px 14px; border-radius:10px; margin-bottom:15px; border:1px solid var(--border); font-size:12px;">
@@ -412,7 +427,7 @@
           <i class="bi bi-broadcast text-primary me-1"></i>Nama Wi-Fi (SSID)
         </label>
         <div style="display:flex; gap:8px;">
-          <input type="text" id="modalWifiSsid" class="fc" placeholder="Nama WiFi (SSID) baru..." style="flex:1; font-size:13px;">
+          <input autocomplete="off" type="text" id="modalWifiSsid" class="fc" placeholder="Nama WiFi (SSID) baru..." style="flex:1; font-size:13px;">
           <button type="button" id="btnSaveSsid" class="btn btn-p" onclick="submitChangeSsid()" style="font-size:12px; padding:8px 14px; white-space:nowrap;">
             <span class="btn-text"><i class="bi bi-check-lg me-1"></i>Simpan SSID</span>
             <span class="btn-loader" style="display:none;"><i class="fas fa-spinner fa-spin"></i></span>
@@ -426,17 +441,17 @@
       <!-- Form 2: Ubah Sandi WiFi (Password) -->
       <div style="background:var(--card-bg); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:16px;">
         <label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px; color:var(--text);">
-          <i class="bi bi-key-fill text-warning me-1"></i>Sandi Wi-Fi (Password)
+          <i class="bi bi-key-fill text-warning me-1"></i>Sandi Wi-Fi
         </label>
         <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">Sandi tersimpan saat ini (sama dengan daftar/detail)</label>
-        <input type="text" id="modalWifiPasswordCurrent" class="fc" readonly style="width:100%; font-size:13px; margin-bottom:8px;" value="belum terbaca dari modem">
+        <input autocomplete="off" type="text" id="modalWifiPasswordCurrent" class="fc" readonly style="width:100%; font-size:13px; margin-bottom:8px;" value="belum terbaca dari modem">
         <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">Sandi baru (kosong = tidak diganti)</label>
         <div style="display:flex; gap:8px;">
           <div style="position:relative; flex:1;">
-            <input type="password" id="modalWifiPassword" class="fc" placeholder="Sandi baru (min 8 karakter)..." style="width:100%; font-size:13px; padding-right:34px;">
-            <i class="bi bi-eye" id="toggleWifiPass" onclick="toggleWifiPassVisibility()" style="position:absolute; right:10px; top:50%; transform:translateY(-50%); cursor:pointer; color:var(--muted); font-size:14px;"></i>
+            <input autocomplete="new-password" type="password" id="modalWifiPassword" class="fc" placeholder="Sandi baru (min 8 karakter)..." style="width:100%; font-size:13px; padding-right:46px;">
+            <button type="button" id="toggleWifiPass" onclick="toggleWifiPassVisibility()" aria-label="Tampilkan sandi Wi-Fi" aria-pressed="false" title="Tampilkan sandi Wi-Fi" style="position:absolute; right:2px; top:50%; transform:translateY(-50%); width:40px; height:40px; display:inline-flex; align-items:center; justify-content:center; background:none; border:0; cursor:pointer; color:var(--muted); font-size:16px;"><i class="bi bi-eye" aria-hidden="true"></i></button>
           </div>
-          <button type="button" id="btnSavePassword" class="btn btn-s" onclick="submitChangePassword()" style="font-size:12px; padding:8px 14px; white-space:nowrap; background:#10b981; color:white;">
+          <button type="button" id="btnSavePassword" class="btn btn-s" onclick="submitChangePassword()" style="font-size:12px; padding:8px 14px; white-space:nowrap; background:#047857; color:white;">
             <span class="btn-text"><i class="bi bi-check-lg me-1"></i>Simpan Sandi</span>
             <span class="btn-loader" style="display:none;"><i class="fas fa-spinner fa-spin"></i></span>
           </button>
@@ -458,7 +473,7 @@
   <div class="mb" style="max-width:650px">
     <div class="mh">
       <span class="mt"><i class="fas fa-network-wired"></i> Penyiapan WAN Sekaligus</span>
-      <button class="mc" onclick="closeModal('addWanModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('addWanModal')">&times;</button>
     </div>
     <div class="mbody" style="max-height: 70vh; overflow-y: auto; padding-right: 10px;">
       <form id="addWanForm" onsubmit="submitAddWanForm(event)">
@@ -473,41 +488,41 @@
             </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px;">
+        <div class="addwan-grid" style="margin-bottom:15px">
             <div class="fg" style="margin: 0;">
               <label class="fl">Mode Koneksi WAN</label>
               <select id="wanMode" class="fc" onchange="toggleWanModeFields()" style="height: 42px;">
-                <option value="pppoe">PPPoE (Router Mode)</option>
-                <option value="bridge">Bridge Mode</option>
+                <option value="pppoe">PPPoE (Mode Router)</option>
+                <option value="bridge">Mode Jembatan (Bridge)</option>
               </select>
             </div>
             <div class="fg" style="margin: 0;">
               <label class="fl">VLAN ID</label>
-              <input type="number" id="wanVlanId" class="fc" required min="1" max="4094" placeholder="e.g. 100" style="height: 42px;">
+              <input type="number" id="wanVlanId" class="fc" required min="1" max="4094" placeholder="contoh: 100" style="height: 42px;">
             </div>
         </div>
 
         <div style="margin-bottom: 20px;">
             <label style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--text); font-weight:700; cursor:pointer;">
               <input type="checkbox" id="wanDhcp" checked style="width:18px; height:18px;">
-              <i class="fas fa-server text-primary"></i> Aktifkan DHCP Server LAN (Rekomendasi: Nonaktifkan jika Bridge)
+              <i class="fas fa-server text-primary"></i> Aktifkan DHCP Server LAN (Rekomendasi: Nonaktifkan jika mode jembatan)
             </label>
         </div>
 
         <!-- PPPoE Credentials Block -->
         <div id="pppoeFields" style="background: rgba(59,130,246,0.03); border: 1px solid rgba(59,130,246,0.1); padding: 18px; border-radius: 16px; margin-bottom: 15px;">
             <h4 style="margin: 0 0 12px 0; font-size: 14px; color: var(--primary);"><i class="fas fa-key"></i> Kredensial PPPoE</h4>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 12px;">
+            <div class="addwan-grid" style="margin-bottom:12px">
                 <div class="fg" style="margin: 0;">
-                  <label class="fl">Username PPPoE</label>
+                  <label class="fl">Nama Pengguna PPPoE</label>
                   <input type="text" id="wanPppoeUser" class="fc" placeholder="Contoh: pelanggan123">
                 </div>
                 <div class="fg" style="margin: 0;">
-                  <label class="fl">Password PPPoE</label>
+                  <label class="fl">Kata Sandi PPPoE</label>
                   <input type="text" id="wanPppoePass" class="fc" placeholder="Contoh: sandirahasia">
                 </div>
             </div>
-            <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 15px; align-items: center; margin-top: 15px; padding-top: 12px; border-top: 1px dashed var(--border);">
+            <div class="addwan-grid addwan-grid-wide" style="align-items:center;margin-top:15px;padding-top:12px;border-top:1px dashed var(--border)">
                 <div>
                     <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text); font-weight:600; cursor:pointer;">
                       <input type="checkbox" id="wanAutoMikrotik" checked style="width:18px; height:18px;" onchange="toggleMikrotikProfileField()">
@@ -515,7 +530,7 @@
                     </label>
                 </div>
                 <div class="fg" style="margin: 0;" id="pppoeProfileContainer">
-                  <label class="fl">Profile MikroTik</label>
+                  <label class="fl">Profil MikroTik</label>
                   <select id="wanPppoeProfile" class="fc" style="height: 38px;">
                     <% pppoeProfiles.forEach(p => { %>
                         <option value="<%= p.name %>" <%= p.name === 'default' ? 'selected' : '' %>><%= p.name %></option>
@@ -544,13 +559,18 @@
                         <div class="form-row2">
                             <div class="fg" style="margin: 0;">
                               <label class="fl">SSID (Nama Wi-Fi)</label>
-                              <input type="text" id="wifiSsid24" class="fc" placeholder="Mengunduh...">
+                              <input autocomplete="off" type="text" id="wifiSsid24" class="fc" placeholder="Mengunduh...">
                             </div>
                             <div class="fg" style="margin: 0;">
                               <label class="fl">Sandi Wi-Fi (WPA2)</label>
                               <input type="text" autocomplete="off" id="wifiPass24" class="fc" placeholder="Sandi tersimpan tampil di sini; kosong = tidak diganti">
                             </div>
                         </div>
+                        <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:10px;cursor:pointer">
+                          <input type="checkbox" id="wifiOpen24" style="width:18px;height:18px" onchange="document.getElementById('wifiPass24').disabled=this.checked">
+                          <span>WiFi terbuka tanpa sandi (2.4GHz)</span>
+                        </label>
+                        <div style="font-size:12px;color:var(--muted);margin-top:4px">Sandi kosong = keamanan lama tidak diubah. Centang terbuka hanya bila memang tanpa sandi.</div>
                     </div>
                     <!-- 5GHz Band -->
                     <div id="band5Fields" style="display: none; border-top: 1px dashed var(--border); padding-top: 15px; margin-top: 10px;">
@@ -558,54 +578,59 @@
                         <div class="form-row2">
                             <div class="fg" style="margin: 0;">
                               <label class="fl">SSID (Nama Wi-Fi)</label>
-                              <input type="text" id="wifiSsid5" class="fc" placeholder="Mengunduh...">
+                              <input autocomplete="off" type="text" id="wifiSsid5" class="fc" placeholder="Mengunduh...">
                             </div>
                             <div class="fg" style="margin: 0;">
                               <label class="fl">Sandi Wi-Fi (WPA2)</label>
                               <input type="text" autocomplete="off" id="wifiPass5" class="fc" placeholder="Sandi tersimpan tampil di sini; kosong = tidak diganti">
                             </div>
                         </div>
+                        <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:10px;cursor:pointer">
+                          <input type="checkbox" id="wifiOpen5" style="width:18px;height:18px" onchange="document.getElementById('wifiPass5').disabled=this.checked">
+                          <span>WiFi terbuka tanpa sandi (5GHz)</span>
+                        </label>
+                        <div style="font-size:12px;color:var(--muted);margin-top:4px">Sandi kosong = keamanan lama tidak diubah. Centang terbuka hanya bila memang tanpa sandi.</div>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- LAN / WLAN Port Binding -->
+        <!-- Pengikatan Port LAN / WLAN -->
         <div style="background: var(--sub-bg); border: 1px solid var(--border); padding: 18px; border-radius: 16px; margin-bottom: 5px;">
-            <h4 style="margin: 0 0 12px 0; font-size: 13px; color: var(--text); font-weight: 700;"><i class="fas fa-bezier-curve text-primary"></i> LAN / WLAN Port Binding</h4>
+            <h4 style="margin: 0 0 12px 0; font-size: 13px; color: var(--text); font-weight: 700;"><i class="fas fa-bezier-curve text-primary"></i> Pengikatan Port LAN / WLAN</h4>
             
             <label class="fl" style="margin-bottom: 8px;">Pilih LAN Port yang akan di-bind:</label>
-            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 15px;">
+            <div class="addwan-ports" style="margin-bottom:15px">
                 <label class="bind-tag active" id="lblLan1">
-                    <input type="checkbox" name="lanPorts" value="LAN1" checked style="display: none;" onchange="syncTagClass(this, 'lblLan1')"> LAN 1
+                    <input type="checkbox" name="lanPorts" value="LAN1" checked class="bind-check" onchange="syncTagClass(this, 'lblLan1')"> LAN 1
                 </label>
                 <label class="bind-tag active" id="lblLan2">
-                    <input type="checkbox" name="lanPorts" value="LAN2" checked style="display: none;" onchange="syncTagClass(this, 'lblLan2')"> LAN 2
+                    <input type="checkbox" name="lanPorts" value="LAN2" checked class="bind-check" onchange="syncTagClass(this, 'lblLan2')"> LAN 2
                 </label>
                 <label class="bind-tag active" id="lblLan3">
-                    <input type="checkbox" name="lanPorts" value="LAN3" checked style="display: none;" onchange="syncTagClass(this, 'lblLan3')"> LAN 3
+                    <input type="checkbox" name="lanPorts" value="LAN3" checked class="bind-check" onchange="syncTagClass(this, 'lblLan3')"> LAN 3
                 </label>
                 <label class="bind-tag active" id="lblLan4">
-                    <input type="checkbox" name="lanPorts" value="LAN4" checked style="display: none;" onchange="syncTagClass(this, 'lblLan4')"> LAN 4
+                    <input type="checkbox" name="lanPorts" value="LAN4" checked class="bind-check" onchange="syncTagClass(this, 'lblLan4')"> LAN 4
                 </label>
             </div>
 
             <label class="fl" style="margin-bottom: 8px;">Pilih WLAN (SSID) yang akan di-bind:</label>
             <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 10px;">
                 <label class="bind-tag active" id="lblWlan1">
-                    <input type="checkbox" name="wlanSsids" value="SSID1" checked style="display: none;" onchange="syncTagClass(this, 'lblWlan1')"> SSID 1
+                    <input type="checkbox" name="wlanSsids" value="SSID1" checked class="bind-check" onchange="syncTagClass(this, 'lblWlan1')"> SSID 1
                 </label>
                 <label class="bind-tag" id="lblWlan2">
-                    <input type="checkbox" name="wlanSsids" value="SSID2" style="display: none;" onchange="syncTagClass(this, 'lblWlan2')"> SSID 2
+                    <input type="checkbox" name="wlanSsids" value="SSID2" class="bind-check" onchange="syncTagClass(this, 'lblWlan2')"> SSID 2
                 </label>
                 <label class="bind-tag" id="lblWlan3">
-                    <input type="checkbox" name="wlanSsids" value="SSID3" style="display: none;" onchange="syncTagClass(this, 'lblWlan3')"> SSID 3
+                    <input type="checkbox" name="wlanSsids" value="SSID3" class="bind-check" onchange="syncTagClass(this, 'lblWlan3')"> SSID 3
                 </label>
                 <label class="bind-tag" id="lblWlan4">
-                    <input type="checkbox" name="wlanSsids" value="SSID4" style="display: none;" onchange="syncTagClass(this, 'lblWlan4')"> SSID 4
+                    <input type="checkbox" name="wlanSsids" value="SSID4" class="bind-check" onchange="syncTagClass(this, 'lblWlan4')"> SSID 4
                 </label>
                 <label class="bind-tag" id="lblWlan5">
-                    <input type="checkbox" name="wlanSsids" value="SSID5" style="display: none;" onchange="syncTagClass(this, 'lblWlan5')"> SSID 5 (5G)
+                    <input type="checkbox" name="wlanSsids" value="SSID5" class="bind-check" onchange="syncTagClass(this, 'lblWlan5')"> SSID 5 (5G)
                 </label>
             </div>
         </div>
@@ -615,7 +640,7 @@
                 <strong style="font-size:13px; color:var(--text);"><i class="bi bi-diagram-3 me-1"></i>Kemajuan Tambah WAN</strong>
                 <span id="addWanProgressBadge" class="text-primary" style="font-size:12px; font-weight:700;">Menunggu</span>
             </div>
-            <div id="addWanProgressSummary" style="font-size:12px; color:var(--muted); margin-bottom:10px;">Workflow belum dimulai.</div>
+            <div id="addWanProgressSummary" style="font-size:12px; color:var(--muted); margin-bottom:10px;">Proses belum dimulai.</div>
             <div id="addWanProgressList" style="display:grid; gap:8px;"></div>
         </div>
 
@@ -624,7 +649,7 @@
     <div class="mf">
       <button type="button" class="btn btn-g" onclick="closeModal('addWanModal')">Batal</button>
       <button type="submit" form="addWanForm" class="btn btn-p" id="btn-save-add-wan">
-        <span class="btn-text"><i class="bi bi-save"></i> Jalankan Provisioning</span>
+        <span class="btn-text"><i class="bi bi-save"></i> Jalankan Penyiapan</span>
         <span class="btn-loader" style="display:none"><i class="bi bi-arrow-clockwise spin"></i> Memproses...</span>
       </button>
     </div>
@@ -635,7 +660,7 @@
   <div class="mb" style="max-width:560px">
     <div class="mh">
       <span class="mt" id="acsServerModalTitle"><i class="bi bi-server"></i> Tambah Server ACS</span>
-      <button class="mc" onclick="closeModal('serverModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('serverModal')">&times;</button>
     </div>
     <div class="mbody">
       <form id="acsServerForm" onsubmit="saveServer(event)">
@@ -650,7 +675,7 @@
         </div>
         <div class="form-row2">
           <div class="fg" style="margin:0">
-            <label class="fl">Username</label>
+            <label class="fl">Nama Pengguna</label>
             <input type="text" id="sUser" class="fc" placeholder="Opsional">
             <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted);font-weight:600">
               <input type="checkbox" id="sClearUser" style="width:16px;height:16px">
@@ -658,8 +683,8 @@
             </label>
           </div>
           <div class="fg" style="margin:0">
-            <label class="fl">Password</label>
-            <input type="password" id="sPass" class="fc" placeholder="Opsional">
+            <label class="fl">Kata Sandi</label>
+            <input autocomplete="new-password" type="password" id="sPass" class="fc" placeholder="Opsional">
             <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted);font-weight:600">
               <input type="checkbox" id="sClearPass" style="width:16px;height:16px">
               Kosongkan password
@@ -733,8 +758,8 @@ function openEditLegacyAcsModal() {
     document.getElementById('acsServerModalTitle').innerHTML = '<i class="bi bi-server"></i> Ubah ACS Bawaan';
     document.getElementById('sId').value = 'legacy';
     document.getElementById('sName').value = 'ACS Eksternal (NBI)';
-    document.getElementById('sUrl').value = <%- JSON.stringify((typeof settings !== "undefined" && settings.genieacs_url) ? String(settings.genieacs_url) : "") %>;
-    document.getElementById('sUser').value = <%- JSON.stringify((typeof settings !== "undefined" && settings.genieacs_username) ? String(settings.genieacs_username) : "") %>;
+    document.getElementById('sUrl').value = <%- JSON.stringify((typeof settings !== "undefined" && settings.genieacs_url) ? String(settings.genieacs_url) : "").replace(/</g, "\\u003c") %>;
+    document.getElementById('sUser').value = <%- JSON.stringify((typeof settings !== "undefined" && settings.genieacs_username) ? String(settings.genieacs_username) : "").replace(/</g, "\\u003c") %>;
     document.getElementById('sPass').value = '';
     document.getElementById('sLoc').value = '';
     document.getElementById('sClearUser').checked = false;
@@ -772,8 +797,8 @@ async function saveServer(e) {
             body: JSON.stringify(body)
         });
         const data = await res.json();
-        if (data && data.success) return location.reload();
-        alert((data && data.message) ? data.message : 'Gagal menyimpan server');
+        if (res.ok && data && data.success === true) return location.reload();
+        alert(gobesErrorText(data && (data.message || data.error), 'Gagal menyimpan server'));
     } finally {
         btn.disabled = false;
         txt.style.display = 'inline-block';
@@ -793,7 +818,7 @@ async function refreshDevice(deviceId) {
         body: JSON.stringify({ acsId: '<%= selectedAcsId %>' })
     });
     const d = await res.json();
-    alert(d.message);
+    alert(gobesErrorText(d.message || d.error, d.success ? 'Perangkat berhasil dimuat ulang.' : 'Gagal memuat ulang perangkat.'));
 }
 // Sync class active on binding tag label based on checkbox state
 function syncTagClass(checkbox, labelId) {
@@ -819,7 +844,7 @@ function toggleWanModeFields() {
     }
 }
 
-// Toggle visibility of Profile MikroTik field based on auto-create check
+// Toggle visibility of Profil MikroTik field based on auto-create check
 function toggleMikrotikProfileField() {
     const autoChk = document.getElementById('wanAutoMikrotik');
     const container = document.getElementById('pppoeProfileContainer');
@@ -908,7 +933,7 @@ function resetAddWanProgress() {
         badge.textContent = 'Menunggu';
     }
     if (summary) {
-        summary.textContent = 'Workflow belum dimulai.';
+        summary.textContent = 'Proses belum dimulai.';
     }
     if (list) {
         list.innerHTML = '';
@@ -923,7 +948,7 @@ function renderAddWanProgress(data) {
     if (!box || !badge || !summary || !list) return;
 
     box.style.display = 'block';
-    summary.textContent = data.summary || 'Workflow sedang diproses.';
+    summary.textContent = data.summary || 'Proses sedang berjalan.';
 
     if (data.hasFailure) {
         badge.className = 'text-danger';
@@ -937,27 +962,26 @@ function renderAddWanProgress(data) {
     }
 
     const tasks = Array.isArray(data.tasks) ? data.tasks : [];
-    list.innerHTML = tasks.map(task => {
+    list.textContent = '';
+    tasks.forEach(task => {
         const status = String(task.status || 'pending');
         let statusClass = 'text-muted';
         let statusLabel = 'Menunggu';
-        if (status === 'completed') {
-            statusClass = 'text-success';
-            statusLabel = 'Selesai';
-        } else if (status === 'failed') {
-            statusClass = 'text-danger';
-            statusLabel = 'Gagal';
-        } else if (status === 'in_progress') {
-            statusClass = 'text-warning';
-            statusLabel = 'Diproses';
-        }
-        return `
-            <div style="display:flex; justify-content:space-between; gap:12px; border:1px dashed var(--border); border-radius:12px; padding:10px 12px; background:rgba(15,23,42,0.08);">
-                <span style="font-size:12px; color:var(--text);">${task.label || task.name || 'Task ACS'}</span>
-                <span class="${statusClass}" style="font-size:12px; font-weight:700;">${statusLabel}</span>
-            </div>
-        `;
-    }).join('');
+        if (status === 'completed') { statusClass = 'text-success'; statusLabel = 'Selesai'; }
+        else if (status === 'failed') { statusClass = 'text-danger'; statusLabel = 'Gagal'; }
+        else if (status === 'in_progress') { statusClass = 'text-warning'; statusLabel = 'Diproses'; }
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex; justify-content:space-between; gap:12px; border:1px dashed var(--border); border-radius:12px; padding:10px 12px; background:rgba(15,23,42,0.08);';
+        const labelEl = document.createElement('span');
+        labelEl.style.cssText = 'font-size:12px; color:var(--text);';
+        labelEl.textContent = String(task.label || task.name || 'Task ACS');
+        const statusEl = document.createElement('span');
+        statusEl.className = statusClass;
+        statusEl.style.cssText = 'font-size:12px; font-weight:700;';
+        statusEl.textContent = statusLabel;
+        row.append(labelEl, statusEl);
+        list.appendChild(row);
+    });
 }
 
 async function pollAddWanProgress() {
@@ -972,7 +996,7 @@ async function pollAddWanProgress() {
             cache: 'no-store'
         });
         const data = await res.json();
-        if (!data || !data.success) throw new Error(data && data.message ? data.message : 'Gagal membaca kemajuan Tambah WAN');
+        if (!res.ok || !data || data.success !== true) throw new Error(gobesErrorText(data && data.message, 'Gagal membaca kemajuan Tambah WAN'));
 
         renderAddWanProgress(data);
 
@@ -1019,6 +1043,12 @@ async function openAddWanModal(deviceId, acsId, sn, manufacturer, model) {
     document.getElementById('wanPppoeUser').value = '';
     document.getElementById('wanPppoePass').value = '';
     document.getElementById('wanConfigureWifi').checked = false;
+    for (const oid of ['wifiOpen24', 'wifiOpen5']) {
+        const oc = document.getElementById(oid);
+        if (oc) oc.checked = false;
+    }
+    document.getElementById('wifiPass24').disabled = false;
+    document.getElementById('wifiPass5').disabled = false;
     document.getElementById('wifiFields').style.display = 'none';
     
     // Default active bindings
@@ -1027,14 +1057,24 @@ async function openAddWanModal(deviceId, acsId, sn, manufacturer, model) {
         syncTagClass(c, 'lbl' + c.value.charAt(0) + c.value.slice(1).toLowerCase());
     });
     
-    // Reset SSID labels to original text first
+    // Reset SSID labels to original text first (DOM/textContent:
+    // nama SSID dari modem tidak pernah masuk innerHTML)
+    const setWlanLabel = (index, text, checked) => {
+        const lbl = document.getElementById('lblWlan' + index);
+        if (!lbl) return;
+        lbl.textContent = '';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.name = 'wlanSsids';
+        input.value = 'SSID' + index;
+        input.checked = Boolean(checked);
+        input.className = 'bind-check';
+        input.addEventListener('change', () => syncTagClass(input, 'lblWlan' + index));
+        lbl.append(input, document.createTextNode(' ' + text));
+        lbl.classList.toggle('active', Boolean(checked));
+    };
     for (let i = 1; i <= 5; i++) {
-        const lbl = document.getElementById(`lblWlan${i}`);
-        if (lbl) {
-            lbl.innerHTML = `<input type="checkbox" name="wlanSsids" value="SSID${i}" ${i === 1 ? 'checked' : ''} style="display: none;" onchange="syncTagClass(this, 'lblWlan${i}')"> SSID ${i}${i === 5 ? ' (5G)' : ''}`;
-            if (i === 1) lbl.classList.add('active');
-            else lbl.classList.remove('active');
-        }
+        setWlanLabel(i, 'SSID ' + i + (i === 5 ? ' (5G)' : ''), i === 1);
     }
     
     toggleWanModeFields();
@@ -1047,13 +1087,10 @@ async function openAddWanModal(deviceId, acsId, sn, manufacturer, model) {
         const d = await res.json();
         if (d && d.success && Array.isArray(d.bands)) {
             d.bands.forEach(b => {
-                const lbl = document.getElementById(`lblWlan${b.index}`);
-                if (lbl) {
-                    const isChecked = (b.index === '1' || b.index === '5'); // Default SSID 1 & 5 (5G) checked if available
-                    lbl.innerHTML = `<input type="checkbox" name="wlanSsids" value="SSID${b.index}" ${isChecked ? 'checked' : ''} style="display: none;" onchange="syncTagClass(this, 'lblWlan${b.index}')"> SSID ${b.index}: ${b.ssid}`;
-                    if (isChecked) lbl.classList.add('active');
-                    else lbl.classList.remove('active');
-                }
+                const idx = String(b.index || '').replace(/\D/g, '');
+                if (!idx) return;
+                const isChecked = (idx === '1' || idx === '5');
+                setWlanLabel(idx, 'SSID ' + idx + ': ' + String(b.ssid || ''), isChecked);
             });
         }
     } catch (e) {
@@ -1061,7 +1098,7 @@ async function openAddWanModal(deviceId, acsId, sn, manufacturer, model) {
     }
 }
 
-// AJAX submission of the Provisioning form
+// Pengiriman form penyiapan
 async function submitAddWanForm(e) {
     e.preventDefault();
     const btn = document.getElementById('btn-save-add-wan');
@@ -1093,9 +1130,11 @@ async function submitAddWanForm(e) {
         wlanSsids,
         configureWifi: document.getElementById('wanConfigureWifi').checked,
         wifiSsid24: document.getElementById('wifiSsid24').value,
-        wifiPass24: document.getElementById('wifiPass24').value,
+        wifiPass24: document.getElementById('wifiOpen24')?.checked ? '' : document.getElementById('wifiPass24').value,
         wifiSsid5: document.getElementById('wifiSsid5').value,
-        wifiPass5: document.getElementById('wifiPass5').value,
+        wifiPass5: document.getElementById('wifiOpen5')?.checked ? '' : document.getElementById('wifiPass5').value,
+        wifiOpen24: document.getElementById('wifiOpen24')?.checked === true,
+        wifiOpen5: document.getElementById('wifiOpen5')?.checked === true,
         dhcp: document.getElementById('wanDhcp').checked
     };
     
@@ -1107,7 +1146,7 @@ async function submitAddWanForm(e) {
         });
         const data = await res.json();
         
-        if (data && data.success) {
+        if (res.ok && data && (data.success === true || data.trackingSupported)) {
             if (data.trackingSupported) {
                 addWanTrackingState = {
                     deviceId,
@@ -1115,22 +1154,22 @@ async function submitAddWanForm(e) {
                     rootTaskId: data.rootTaskId || ''
                 };
                 renderAddWanProgress({
-                    summary: data.message || 'Workflow Add WAN dimulai.',
+                    summary: data.message || 'Proses Tambah WAN dimulai.',
                     done: false,
                     hasFailure: false,
                     tasks: []
                 });
                 addWanProgressTimer = setTimeout(pollAddWanProgress, 1200);
             } else {
-                alert(data.message);
+                alert(gobesErrorText(data && data.message, 'Penyiapan berhasil dijalankan.'));
                 closeModal('addWanModal');
                 location.reload();
             }
         } else {
-            alert(data.message || 'Gagal menjalankan provisioning');
+            alert(gobesErrorText(data && data.message, 'Gagal menjalankan provisioning'));
         }
     } catch (err) {
-        alert('Terjadi kesalahan: ' + err.message);
+        alert('Terjadi kesalahan: ' + gobesErrorText(err));
     } finally {
         btn.disabled = false;
         txt.style.display = 'inline-block';
@@ -1141,7 +1180,7 @@ async function submitAddWanForm(e) {
 async function syncAllACS() {
     const res = await fetch('/admin/acs/api/sync/all', { method: 'POST' });
     const d = await res.json();
-    alert(d.message);
+    alert(gobesErrorText(d.message || d.error, d.success ? 'Sinkronisasi ACS berhasil.' : 'Gagal sinkronisasi ACS.'));
     if(d.success) location.reload();
 }
 
@@ -1180,7 +1219,7 @@ function getSelectedDevices() {
 async function bulkSummon() {
     const devices = getSelectedDevices();
     if (devices.length === 0) return;
-    if (!confirm(`Summon / Sinkronisasi ulang ${devices.length} perangkat?`)) return;
+    if (!confirm(`Panggil / sinkronisasi ulang ${devices.length} perangkat?`)) return;
     
     try {
         const res = await fetch('/admin/acs/api/bulk/refresh', {
@@ -1189,10 +1228,10 @@ async function bulkSummon() {
             body: JSON.stringify({ devices })
         });
         const d = await res.json();
-        alert(d.message);
+        alert(gobesErrorText(d.message || d.error, d.success ? 'Perangkat berhasil disinkronkan ulang.' : 'Gagal menyinkronkan ulang perangkat.'));
         if (d.success) location.reload();
     } catch (err) {
-        alert('Gagal memproses bulk summon: ' + err.message);
+        alert('Gagal memanggil perangkat terpilih: ' + gobesErrorText(err));
     }
 }
 
@@ -1208,10 +1247,10 @@ async function bulkDelete() {
             body: JSON.stringify({ devices })
         });
         const d = await res.json();
-        alert(d.message);
+        alert(gobesErrorText(d.message || d.error, d.success ? 'Perangkat berhasil dihapus.' : 'Gagal menghapus perangkat.'));
         if (d.success) location.reload();
     } catch (err) {
-        alert('Gagal memproses bulk delete: ' + err.message);
+        alert('Gagal menghapus perangkat terpilih: ' + gobesErrorText(err));
     }
 }
 
@@ -1224,10 +1263,10 @@ async function deleteDevice(deviceId, acsId) {
             body: JSON.stringify({ acsId })
         });
         const d = await res.json();
-        alert(d.message);
+        alert(gobesErrorText(d.message || d.error, d.success ? 'Perangkat berhasil dihapus.' : 'Gagal menghapus perangkat.'));
         if (d.success) location.reload();
     } catch (err) {
-        alert('Gagal menghapus perangkat: ' + err.message);
+        alert('Gagal menghapus perangkat: ' + gobesErrorText(err));
     }
 }
 
@@ -1251,15 +1290,13 @@ function openWifiModal(deviceId, currentSsid, sn, customerName, pppoeUser, curre
 function toggleWifiPassVisibility() {
     const input = document.getElementById('modalWifiPassword');
     const icon = document.getElementById('toggleWifiPass');
-    if (input.type === 'password') {
-        input.type = 'text';
-        icon.classList.remove('bi-eye');
-        icon.classList.add('bi-eye-slash');
-    } else {
-        input.type = 'password';
-        icon.classList.remove('bi-eye-slash');
-        icon.classList.add('bi-eye');
-    }
+    const glyph = icon.querySelector('i');
+    const tampil = input.type === 'password';
+    input.type = tampil ? 'text' : 'password';
+    if (glyph) glyph.className = tampil ? 'bi bi-eye-slash' : 'bi bi-eye';
+    icon.setAttribute('aria-pressed', tampil ? 'true' : 'false');
+    icon.setAttribute('aria-label', tampil ? 'Sembunyikan sandi Wi-Fi' : 'Tampilkan sandi Wi-Fi');
+    icon.title = tampil ? 'Sembunyikan sandi Wi-Fi' : 'Tampilkan sandi Wi-Fi';
 }
 
 async function submitChangeSsid() {
@@ -1288,14 +1325,14 @@ async function submitChangeSsid() {
             body: JSON.stringify({ ssid })
         });
         const data = await res.json();
-        if (data.success) {
-            alert(data.message || 'Nama WiFi (SSID) berhasil diperbarui di perangkat!');
+        if (res.ok && data.success === true) {
+            alert(gobesErrorText(data && data.message, 'Nama WiFi (SSID) berhasil diperbarui di perangkat!'));
             location.reload();
         } else {
-            alert(data.message || 'Gagal mengubah SSID.');
+            alert(gobesErrorText(data && data.message, 'Gagal mengubah SSID.'));
         }
     } catch (e) {
-        alert('Galat: ' + e.message);
+        alert('Galat: ' + gobesErrorText(e));
     } finally {
         btn.disabled = false;
         txt.style.display = 'inline-block';
@@ -1329,14 +1366,14 @@ async function submitChangePassword() {
             body: JSON.stringify({ password })
         });
         const data = await res.json();
-        if (data.success) {
-            alert(data.message || 'Sandi WiFi berhasil diperbarui di perangkat!');
+        if (res.ok && data.success === true) {
+            alert(gobesErrorText(data && data.message, 'Sandi WiFi berhasil diperbarui di perangkat!'));
             document.getElementById('modalWifiPassword').value = '';
         } else {
-            alert(data.message || 'Gagal mengubah sandi WiFi.');
+            alert(gobesErrorText(data && data.message, 'Gagal mengubah sandi WiFi.'));
         }
     } catch (e) {
-        alert('Galat: ' + e.message);
+        alert('Galat: ' + gobesErrorText(e));
     } finally {
         btn.disabled = false;
         txt.style.display = 'inline-block';

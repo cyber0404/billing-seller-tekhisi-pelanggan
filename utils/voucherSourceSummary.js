@@ -1,4 +1,5 @@
 'use strict';
+/* Audit42 #15: type/kind/entity/gateway legacy beda huruf/spasi dinormalisasi di SQL. */
 /**
  * Satu sumber kebenaran voucher hotspot:
  * - Profile/harga/durasi: metadata Mikhmon on-login MikroTik Voucher.
@@ -170,14 +171,15 @@ function recordedVoucherSales(db, routerId) {
   const rid = Number(routerId) > 0 ? Number(routerId) : null;
   const agent = safeGet(db, `
     SELECT
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours') THEN amount_sell ELSE 0 END),0) AS today_amount,
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours') THEN 1 ELSE 0 END),0) AS today_count,
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours','-1 day') THEN amount_sell ELSE 0 END),0) AS yesterday_amount,
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours','-1 day') THEN 1 ELSE 0 END),0) AS yesterday_count,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','+7 hours') THEN amount_sell ELSE 0 END),0) AS month_amount,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','+7 hours') THEN 1 ELSE 0 END),0) AS month_count
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours') THEN (CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -amount_sell ELSE amount_sell END) ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours') THEN (CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END) ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours','-1 day') THEN (CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -amount_sell ELSE amount_sell END) ELSE 0 END),0) AS yesterday_amount,
+      COALESCE(SUM(CASE WHEN date(created_at)=date('now','+7 hours','-1 day') THEN (CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END) ELSE 0 END),0) AS yesterday_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','+7 hours') THEN (CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -amount_sell ELSE amount_sell END) ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','+7 hours') THEN (CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END) ELSE 0 END),0) AS month_count
     FROM agent_transactions
-    WHERE type='voucher_sale' AND (? IS NULL OR router_id = ?)`, [rid, rid]);
+    WHERE LOWER(TRIM(COALESCE(type,''))) IN ('voucher_sale','voucher_sale_reversal')
+      AND (? IS NULL OR router_id = ?)`, [rid, rid]);
   const pub = safeGet(db, `
     SELECT
       COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','+7 hours') THEN price ELSE 0 END),0) AS today_amount,
@@ -187,7 +189,7 @@ function recordedVoucherSales(db, routerId) {
       COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','+7 hours') THEN price ELSE 0 END),0) AS month_amount,
       COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','+7 hours') THEN 1 ELSE 0 END),0) AS month_count
     FROM public_voucher_orders
-    WHERE status IN ('paid','fulfilled') AND (? IS NULL OR router_id = ?)`, [rid, rid]);
+    WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled') /* Audit46 #5 */ AND (? IS NULL OR router_id = ?)`, [rid, rid]);
   const bucket = (key) => ({
     amount: Number(agent[`${key}_amount`] || 0) + Number(pub[`${key}_amount`] || 0),
     count: Number(agent[`${key}_count`] || 0) + Number(pub[`${key}_count`] || 0),
@@ -216,9 +218,9 @@ function recordedVoucherSalesDetailed(db, routerId, window = {}) {
   };
   for (const r of safeAll(db, `SELECT t.voucher_code AS code,
         t.amount_sell AS amount, t.created_at AS at, t.agent_id,
-        t.profile_name, a.id AS agent_exists, a.name AS agent_name, a.username AS agent_username
+        t.profile_name, t.router_id, a.id AS agent_exists, a.name AS agent_name, a.username AS agent_username
       FROM agent_transactions t LEFT JOIN agents a ON a.id = t.agent_id
-      WHERE t.type='voucher_sale' AND t.voucher_code IS NOT NULL
+      WHERE LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale' AND t.voucher_code IS NOT NULL
         AND t.voucher_code <> ''
         AND ((? IS NULL AND t.created_at >= datetime('now','+7 hours','-366 days'))
           OR (? IS NOT NULL AND t.created_at >= ? AND t.created_at < ?))
@@ -232,17 +234,17 @@ function recordedVoucherSalesDetailed(db, routerId, window = {}) {
     rows.push({
       code: String(r.code || '').trim(), date: dt.date, time: dt.time,
       amount: Number(r.amount || 0), amountKnown: r.amount !== null && r.amount !== undefined,
-      profile: String(r.profile_name || ''), source: 'seller-generate',
+      profile: String(r.profile_name || ''), routerId: r.router_id ?? null, source: 'seller-generate',
       agentId: r.agent_exists ? (Number(r.agent_id) || null) : null,
       agentName: sellerName || 'Seller tidak tercatat',
       comment: `vc-${sellerName.replace(/\s+/g, '_')}-${stamp}`, recorded: true
     });
   }
   for (const r of safeAll(db, `SELECT voucher_code AS code, price AS amount,
-        COALESCE(paid_at,fulfilled_at,created_at) AS at, profile_name,
+        COALESCE(paid_at,fulfilled_at,created_at) AS at, profile_name, router_id,
         voucher_comment
       FROM public_voucher_orders
-      WHERE status IN ('paid','fulfilled') AND voucher_code IS NOT NULL
+      WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled') /* Audit46 #5 */ AND voucher_code IS NOT NULL
         AND voucher_code <> ''
         AND ((? IS NULL AND COALESCE(paid_at,fulfilled_at,created_at)
               >= datetime('now','+7 hours','-366 days'))
@@ -256,7 +258,7 @@ function recordedVoucherSalesDetailed(db, routerId, window = {}) {
     rows.push({
       code: String(r.code || '').trim(), date: dt.date, time: dt.time,
       amount: Number(r.amount || 0), amountKnown: r.amount !== null && r.amount !== undefined,
-      profile: String(r.profile_name || ''), source: 'publik',
+      profile: String(r.profile_name || ''), routerId: r.router_id ?? null, source: 'publik',
       agentId: null, agentName: null,
       comment: String(r.voucher_comment || 'vc-online'), recorded: true
     });
@@ -271,6 +273,52 @@ function recordedVoucherSalesDetailed(db, routerId, window = {}) {
  * itu (kode dipakai ulang: aktivasi lama dan penjualan baru beda).
  * Mengembalikan Map indeks aktivasi -> penjualan tercatat.
  */
+/** Audit35 S16: penjualan voucher REFUNDED = pool pengecualian.
+ * Aktivasi yang berpasangan ke penjualan refunded tidak masuk
+ * omzet (reversal); kode dipakai ulang untuk penjualan sah baru
+ * tetap berpasangan ke penjualan sah itu. */
+function refundedVoucherSalesDetailed(db, routerId, window = {}) {
+  const rid = Number(routerId) > 0 ? Number(routerId) : null;
+  const from = window.from || null; const to = window.to || null;
+  const rows = [];
+  for (const r of safeAll(db, `SELECT voucher_code AS code, price AS amount,
+        COALESCE(paid_at,fulfilled_at,created_at) AS at, profile_name, router_id
+      FROM public_voucher_orders
+      WHERE LOWER(TRIM(COALESCE(status,'')))='refunded'
+        AND voucher_code IS NOT NULL AND voucher_code <> ''
+        AND ((? IS NULL AND COALESCE(paid_at,fulfilled_at,created_at)
+              >= datetime('now','+7 hours','-366 days'))
+          OR (? IS NOT NULL
+              AND COALESCE(paid_at,fulfilled_at,created_at) >= ?
+              AND COALESCE(paid_at,fulfilled_at,created_at) < ?))
+        AND (? IS NULL OR router_id = ?)`,
+    [from, from, from, to, rid, rid])) {
+    rows.push({ code: String(r.code || '').trim(),
+      date: String(r.at || '').slice(0, 10), time: String(r.at || '').slice(11, 19),
+      amount: Number(r.amount || 0), amountKnown: true,
+      profile: String(r.profile_name || ''), routerId: r.router_id ?? null,
+      source: 'publik-refunded', refunded: true, recorded: false });
+  }
+  for (const r of safeAll(db, `SELECT t.voucher_code AS code,
+        t.amount_sell AS amount, t.created_at AS at, t.profile_name, t.router_id
+      FROM agent_transactions t
+      WHERE LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale' AND t.voucher_code IS NOT NULL
+        AND t.voucher_code <> ''
+        AND EXISTS (SELECT 1 FROM agent_transactions x
+          WHERE LOWER(TRIM(COALESCE(x.type,'')))='voucher_sale_reversal'
+            AND x.note LIKE '%[reversal-tx:' || t.id || ']%')
+        AND ((? IS NULL AND t.created_at >= datetime('now','+7 hours','-366 days'))
+          OR (? IS NOT NULL AND t.created_at >= ? AND t.created_at < ?))
+        AND (? IS NULL OR t.router_id = ?)`,
+    [from, from, from, to, rid, rid])) {
+    rows.push({ code: String(r.code || '').trim(),
+      date: String(r.at || '').slice(0, 10), time: String(r.at || '').slice(11, 19),
+      amount: Number(r.amount || 0), amountKnown: true,
+      profile: String(r.profile_name || ''), routerId: r.router_id ?? null,
+      source: 'seller-refunded', refunded: true, recorded: false });
+  }
+  return rows;
+}
 function pairActivationsToRecorded(activations, recordedRows) {
   const pool = new Map();
   for (const r of recordedRows || []) {
@@ -285,8 +333,22 @@ function pairActivationsToRecorded(activations, recordedRows) {
       .localeCompare(b.item.date + (b.item.time || '')));
   for (const { item, index } of ordered) {
     const list = pool.get(String(item.user || '').trim().toLowerCase()) || [];
-    const at = list.findIndex(r => !r.date || r.date <= item.date);
-    if (at >= 0) pairs.set(index, list.splice(at, 1)[0]);
+    // Audit32: kode saja tidak cukup; router/profile/nominal
+    // yang terbaca wajib cocok, jarak tanggal masuk akal.
+    let best = -1; let bestGap = Infinity;
+    list.forEach((r, i) => {
+      if (r.routerId != null && item.routerId != null &&
+          Number(r.routerId) !== Number(item.routerId)) return;
+      if (r.profile && item.profile &&
+          String(r.profile).toLowerCase() !== String(item.profile).toLowerCase()) return;
+      if (r.amountKnown && item.amountKnown && Number(r.amount) !== Number(item.amount)) return;
+      if (r.date && item.date) {
+        const gap = (new Date(item.date) - new Date(r.date)) / 86400000;
+        if (gap < 0 || gap > 366) return;
+        if (gap < bestGap) { bestGap = gap; best = i; }
+      } else if (best < 0) best = i;
+    });
+    if (best >= 0) pairs.set(index, list.splice(best, 1)[0]);
   }
   return pairs;
 }
@@ -295,12 +357,12 @@ function recordedVoucherCodes(db, routerId) {
   const rid = Number(routerId) > 0 ? Number(routerId) : null;
   const codes = new Set();
   for (const r of safeAll(db, `SELECT voucher_code AS code FROM agent_transactions
-      WHERE type='voucher_sale' AND voucher_code IS NOT NULL AND voucher_code <> '' AND created_at >= datetime('now','+7 hours','-366 days')
+      WHERE LOWER(TRIM(COALESCE(type,'')))='voucher_sale' AND voucher_code IS NOT NULL AND voucher_code <> '' AND created_at >= datetime('now','+7 hours','-366 days')
         AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
     codes.add(String(r.code).trim().toLowerCase());
   }
   for (const r of safeAll(db, `SELECT voucher_code AS code FROM public_voucher_orders
-      WHERE status IN ('paid','fulfilled') AND voucher_code IS NOT NULL AND voucher_code <> '' AND COALESCE(paid_at,fulfilled_at,created_at) >= datetime('now','+7 hours','-366 days')
+      WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled') /* Audit46 #5 */ AND voucher_code IS NOT NULL AND voucher_code <> '' AND COALESCE(paid_at,fulfilled_at,created_at) >= datetime('now','+7 hours','-366 days')
         AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
     codes.add(String(r.code).trim().toLowerCase());
   }
@@ -432,7 +494,7 @@ function sellerAttribution(db, routerId) {
         : "strftime('%Y-%m',created_at)=strftime('%Y-%m','now','+7 hours')";
     return safeAll(db, `SELECT agent_id, COALESCE(SUM(amount_sell),0) AS amount,
         COUNT(*) AS count FROM agent_transactions
-      WHERE type='voucher_sale' AND ${cond}
+      WHERE LOWER(TRIM(COALESCE(type,'')))='voucher_sale' AND ${cond}
         AND (? IS NULL OR router_id = ?) GROUP BY agent_id`, [rid, rid]);
   };
   return { agents, byKey, ambiguousKeys, batchByCode, ambiguousBatchCodes, prefixes, recordedBySeller };
@@ -540,7 +602,7 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
   const okReports = list.filter(r => r && r.ok);
   const seen = new Set();
   const activationItems = [];
-  let parsed = 0, duplicatesRecorded = 0, duplicatesReport = 0;
+  let parsed = 0, duplicatesRecorded = 0, duplicatesReport = 0, refundedActivations = 0;
   for (const report of okReports) {
     for (const row of (Array.isArray(report.rows) ? report.rows : [])) {
       const item = parseMikhmonReportScript(row);
@@ -549,13 +611,19 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
       if (seen.has(key)) { duplicatesReport++; continue; }
       seen.add(key);
       parsed++;
-      activationItems.push(item);
+      activationItems.push({ ...item, routerId: report.routerId ?? null });
     }
   }
-  const paired = pairActivationsToRecorded(activationItems, recordedDetailed);
+  const refundedPool35 = refundedVoucherSalesDetailed(db, routerId);
+  const paired = pairActivationsToRecorded(activationItems,
+    [...recordedDetailed, ...refundedPool35]);
   activationItems.forEach((item, index) => {
     {
-      if (paired.has(index)) { duplicatesRecorded++; return; }
+      if (paired.has(index)) {
+        if (paired.get(index).refunded) refundedActivations++;
+        else duplicatesRecorded++;
+        return;
+      }
       const add = (bucket) => {
         bucket.count++;
         if (item.amountKnown) bucket.amount += item.amount;
@@ -632,6 +700,7 @@ function mergeVoucherOmzet(db, reports, opts = {}) {
         return [key, rows];
       })) : null,
     duplicatesRecorded,
+    refundedActivations,
     duplicatesReport,
     today: totalBucket('today'),
     yesterday: totalBucket('yesterday'),
@@ -694,7 +763,7 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
         a.username AS agent_username, t.created_at, t.profile_name,
         t.amount_sell
       FROM agent_transactions t LEFT JOIN agents a ON a.id = t.agent_id
-      WHERE t.type='voucher_sale'
+      WHERE LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale'
         AND (t.voucher_code IS NULL OR t.voucher_code = '')
         AND strftime('%Y-%m', t.created_at) = ?
         AND (? IS NULL OR t.router_id = ?)`, [monthKey, routerId, routerId])) {
@@ -711,7 +780,7 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
   for (const r of safeAll(db, `SELECT profile_name, price, voucher_comment,
         COALESCE(paid_at,fulfilled_at,created_at) AS at
       FROM public_voucher_orders
-      WHERE status IN ('paid','fulfilled')
+      WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled') /* Audit46 #5 */
         AND (voucher_code IS NULL OR voucher_code = '')
         AND strftime('%Y-%m', COALESCE(paid_at,fulfilled_at,created_at)) = ?
         AND (? IS NULL OR router_id = ?)`, [monthKey, routerId, routerId])) {
@@ -719,7 +788,7 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
       code: '', date: String(r.at || '').slice(0, 10),
       time: String(r.at || '').slice(11, 19),
       amount: Number(r.price || 0), amountKnown: true,
-      profile: String(r.profile_name || ''), source: 'publik',
+      profile: String(r.profile_name || ''), routerId: r.router_id ?? null, source: 'publik',
       agentId: null, agentName: null,
       comment: String(r.voucher_comment || 'vc-online'), recorded: true
     });
@@ -752,12 +821,14 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
         continue;
       }
       seen.add(key);
-      activationItems.push(item);
+      activationItems.push({ ...item, routerId: report.routerId ?? null });
     }
   }
   // Pasangan satu-satu atas seluruh aktivasi bulan ini (filter hari
   // tidak mengubah siapa menelan siapa).
-  const paired = pairActivationsToRecorded(activationItems, recordedPool);
+  const paired = pairActivationsToRecorded(activationItems,
+    [...recordedPool, ...refundedVoucherSalesDetailed(db, routerId,
+      { from: windowFrom, to: windowTo })]);
   let duplicatesRecorded = 0;
   activationItems.forEach((item, index) => {
     if (paired.has(index)) { duplicatesRecorded++; return; }
@@ -878,7 +949,7 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
   const byProfileMap = new Map();
   const unmatchedMap = new Map();
   for (const r of filtered) {
-    const s = bySourceMap.get(r.source) || { source: r.source, label: SOURCE_LABELS[r.source] || r.source, rows: [] };
+    const s = bySourceMap.get(r.source) || { source: r.source, label: SOURCE_LABELS[r.source] || 'Sumber belum terbaca', rows: [] };
     s.rows.push(r); bySourceMap.set(r.source, s);
     if (r.agentId) {
       const cur = bySellerMap.get(r.agentId) || {
@@ -893,7 +964,7 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
         || (r.comment ? r.comment : '(comment kosong)');
       const ukey = `${r.source}|${name.toLowerCase()}|${r.attributionReason || ''}`;
       const ucur = unmatchedMap.get(ukey) || {
-        source: r.source, label: SOURCE_LABELS[r.source] || r.source,
+        source: r.source, label: SOURCE_LABELS[r.source] || 'Sumber belum terbaca',
         name, reason: r.attributionReason || 'belum diketahui',
         ambiguous: !!r.ambiguous, rows: [] };
       ucur.rows.push(r); unmatchedMap.set(ukey, ucur);
@@ -1038,7 +1109,7 @@ function reconcilePackageStock(packageRows, stock) {
 }
 
 const STATUS_LABELS = {
-  ready: 'Siap', created: 'Terbuat', creating: 'Sedang dibuat',
+  ready: 'Siap', completed: 'Selesai dibuat', created: 'Terbuat', creating: 'Sedang dibuat',
   partial: 'Sebagian berhasil', failed: 'Gagal', pending: 'Menunggu dibuat',
   used: 'Terpakai', seen: 'Terlihat di MikroTik',
   missing: 'Tidak ditemukan di MikroTik',
@@ -1125,6 +1196,7 @@ module.exports = {
   recordedVoucherCodes,
   recordedVoucherSalesDetailed,
   pairActivationsToRecorded,
+  refundedVoucherSalesDetailed,
   mergeVoucherOmzet,
   buildVoucherSalesReport,
   parseVoucherCommentSource,

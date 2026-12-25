@@ -38,8 +38,17 @@ function resolveSecureSecret(secret) {
  */
 function signPublicToken(payload, secret) {
   try {
+    const invoiceId = payload && payload.invoiceId;
+    const customerId = payload && payload.customerId;
+    const exp = payload && payload.exp;
+    if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0 ||
+        !Number.isSafeInteger(customerId) || customerId <= 0 ||
+        !Number.isSafeInteger(exp) || exp <= Date.now() ||
+        exp > Date.now() + 7 * 24 * 60 * 60 * 1000) return '';
     const effectiveSecret = resolveSecureSecret(secret);
-    const json = JSON.stringify(payload);
+    // Hanya identitas tagihan + kedaluwarsa; lookup (nomor/username)
+    // tidak ikut terbaca siapa pun yang memegang token.
+    const json = JSON.stringify({ invoiceId, customerId, exp });
     const signature = crypto
       .createHmac('sha256', effectiveSecret)
       .update(json)
@@ -65,7 +74,7 @@ function signPublicToken(payload, secret) {
  */
 function verifyPublicToken(token, secret) {
   try {
-    if (!token || typeof token !== 'string') return null;
+    if (!token || typeof token !== 'string' || token.length > 2048) return null;
     const effectiveSecret = resolveSecureSecret(secret);
     
     // Normalisasi base64 dan url-safe base64
@@ -98,13 +107,14 @@ function verifyPublicToken(token, secret) {
     }
     
     const payload = JSON.parse(data);
-    
-    // Check expiry
-    if (payload.exp && Date.now() > Number(payload.exp)) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+        !Number.isSafeInteger(payload.invoiceId) || payload.invoiceId <= 0 ||
+        !Number.isSafeInteger(payload.customerId) || payload.customerId <= 0 ||
+        !Number.isSafeInteger(payload.exp) || Date.now() > payload.exp ||
+        payload.exp > Date.now() + 7 * 24 * 60 * 60 * 1000) {
       return null;
     }
-    
-    return payload;
+    return { invoiceId: payload.invoiceId, customerId: payload.customerId, exp: payload.exp };
   } catch (e) {
     return null;
   }

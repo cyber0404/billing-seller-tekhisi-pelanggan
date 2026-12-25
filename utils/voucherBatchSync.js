@@ -60,7 +60,8 @@ function classifyBatchSync(vouchers, users, batchProfile) {
   for (const v of (Array.isArray(vouchers) ? vouchers : [])) {
     counts.total++;
     const code = String(v.code || '');
-    const alreadyUsed = !!v.used_at || String(v.status || '') === 'used';
+    const alreadyUsed = !!v.used_at ||
+      String(v.status || '').trim().toLowerCase() === 'used';
 
     if (duplicates.has(code)) {
       counts.duplicates++;

@@ -19,9 +19,9 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-person-badge"></i>
-      <span><%= t('admin.agents.manage_title', 'Seller Voucher') %></span>
+      <span><%= t('admin.agents.manage_title', 'Manajemen Seller Voucher') %></span>
     </div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
@@ -70,26 +70,26 @@
                     <% } else { %>
                       <span style="display:inline-flex;align-items:center;gap:6px">
                         <%- include('partials/password_full', { value: a.password_display, label: 'password seller ' + a.name }) %>
-                        <button type="button" class="btn btn-g btn-sm" title="Salin password (khusus admin, tercatat audit)" onclick="copySellerPassword(<%= a.id %>, this)"><i class="bi bi-clipboard"></i></button>
+                        <button aria-label="Salin password (khusus admin, tercatat audit)" type="button" class="btn btn-g btn-sm" title="Salin password (khusus admin, tercatat audit)" onclick="copySellerPassword(<%= a.id %>, this)"><i class="bi bi-clipboard"></i></button>
                       </span>
                     <% } %>
                   </td>
                   <% } %>
                   <td><%= a.phone || '-' %></td>
                   <td><span class="badge" style="background:var(--card-border,#334155);color:var(--text,#e2e8f0)"><i class="bi bi-hdd-network"></i> <%= a.router_name || '(Semua/Bawaan)' %></span></td>
-                  <td class="num fw6">Rp <%= Number(a.balance || 0).toLocaleString('id-ID') %></td>
+                  <td class="num fw6"><%= (a.balance === null || a.balance === undefined || a.balance === '' || !Number.isFinite(Number(a.balance))) ? 'Saldo belum terbaca' : 'Rp ' + Number(a.balance).toLocaleString('id-ID') %></td>
                   <td class="num">Rp <%= Number(a.billing_fee || 0).toLocaleString('id-ID') %></td>
                   <td>
                     <span class="badge <%= a.is_active ? 'bs' : 'bd' %>"><%= a.is_active ? t('common.active', 'Aktif') : t('common.inactive', 'Nonaktif') %></span>
                   </td>
                   <td>
                     <div class="d-flex gap-2" style="flex-wrap:wrap">
-                      <button class="btn btn-p btn-sm" onclick="openTopup(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Isi Saldo"><i class="bi bi-cash-stack"></i></button>
+                      <button aria-label="Isi Saldo" class="btn btn-p btn-sm" onclick="openTopup(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)).replace(/'/g, '%27') %>')))" title="Isi Saldo"><i class="bi bi-cash-stack"></i></button>
                       <% if (typeof session !== 'undefined' && session.isAdmin) { %>
-                        <button class="btn btn-sm" style="background:#0284c7;color:#fff;border-color:#0284c7" onclick="openPriceModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Atur Harga Jual & Potong Saldo"><i class="bi bi-tags-fill"></i> Atur Harga</button>
-                        <button class="btn btn-g btn-sm" onclick="editAgent(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)) %>')))" title="Ubah Seller Voucher"><i class="bi bi-pencil"></i></button>
-                        <form action="/admin/agents/<%= a.id %>/delete" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus seller \u201c"+a.name+"\u201d ("+(a.username||"")+")? Saldo/riwayat seller ini ikut terhapus dari daftar.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)" style="display:inline">
-                          <button type="submit" class="btn btn-d btn-sm" title="Hapus Seller Voucher"><i class="bi bi-trash"></i></button>
+                        <button class="btn btn-sm" style="background:#0369a1;color:#fff;border-color:#0369a1" onclick="openPriceModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)).replace(/'/g, '%27') %>')))" title="Atur Harga Jual & Potong Saldo"><i class="bi bi-tags-fill"></i> Atur Harga</button>
+                        <button aria-label="Ubah Seller Voucher" class="btn btn-g btn-sm" onclick="editAgent(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(a)).replace(/'/g, '%27') %>')))" title="Ubah Seller Voucher"><i class="bi bi-pencil"></i></button>
+                        <form action="/admin/agents/<%= a.id %>/delete" method="POST" data-confirm-msg="<%- JSON.stringify("Nonaktifkan seller \u201c"+a.name+"\u201d ("+(a.username||"")+")? Saldo dan riwayat seller tetap utuh.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))" style="display:inline"><input type="hidden" name="confirm_money_settings" value="1">
+                          <button aria-label="Hapus Seller Voucher" type="submit" class="btn btn-d btn-sm" title="Hapus Seller Voucher"><i class="bi bi-trash"></i></button>
                         </form>
                       <% } %>
                     </div>
@@ -120,12 +120,12 @@
 <div class="mo" id="addAgentModal">
   <div class="mb">
     <form action="/admin/agents" method="POST">
-      <div class="mh"><span class="mt"><%= t('admin.agents.modal.add_title', 'Tambah Seller Voucher Baru') %></span><button type="button" class="mc" onclick="closeModal('addAgentModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><%= t('admin.agents.modal.add_title', 'Tambah Seller Voucher Baru') %></span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('addAgentModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.agents.form.name', 'Nama') %></label><input type="text" name="name" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.username', 'Nama Pengguna') %></label><input type="text" name="username" class="fc" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.username', 'Nama Pengguna') %></label><input autocomplete="off" type="text" name="username" class="fc" required></div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label><input type="password" autocomplete="new-password" name="password" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="text" name="phone" class="fc" placeholder="08123456789"></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="tel" inputmode="tel" name="phone" class="fc" placeholder="08123456789"></div>
         <div class="fg">
           <label class="fl">Router Wilayah / Area</label>
           <select name="router_id" class="fs">
@@ -137,6 +137,10 @@
         </div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.billing_fee', 'Komisi Tagihan (Rp)') %></label><input type="number" name="billing_fee" class="fc" value="0" min="0"></div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.initial_balance', 'Saldo Awal (Rp)') %></label><input type="number" name="balance" class="fc" value="0" min="0"></div>
+        <label style="display:flex;align-items:center;gap:10px;font-weight:700">
+          <input type="checkbox" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none">
+          Saya konfirmasi fee/saldo awal seller ini (wajib bila diisi lebih dari Rp0).
+        </label>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('addAgentModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -149,22 +153,22 @@
 <div class="mo" id="editAgentModal">
   <div class="mb">
     <form id="editAgentForm" method="POST">
-      <div class="mh"><span class="mt"><%= t('admin.agents.modal.edit_title', 'Ubah Seller Voucher') %></span><button type="button" class="mc" onclick="closeModal('editAgentModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><%= t('admin.agents.modal.edit_title', 'Ubah Seller Voucher') %></span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('editAgentModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.agents.form.name', 'Nama') %></label><input type="text" name="name" id="ea-name" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.username', 'Nama Pengguna') %></label><input type="text" name="username" id="ea-username" class="fc" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.username', 'Nama Pengguna') %></label><input autocomplete="off" type="text" name="username" id="ea-username" class="fc" required></div>
         <div class="fg">
           <label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label>
           <div style="display:flex;gap:6px;align-items:center">
-            <input type="text" id="ea-password-revealed" class="fc" readonly value="" placeholder="belum diisi" aria-label="Password tersimpan tampil penuh khusus admin" style="flex:1">
+            <input autocomplete="off" type="text" id="ea-password-revealed" class="fc" readonly value="" placeholder="belum diisi" aria-label="Kata sandi tersimpan tampil penuh khusus admin" style="flex:1">
             <input type="password" autocomplete="new-password" name="password" id="ea-password" class="fc" placeholder="Password baru/reset saja — kosong = tetap pakai yang tersimpan" style="flex:1">
             <% if (typeof session !== 'undefined' && session.isAdmin) { %>
-            <button type="button" class="btn btn-g" title="Salin password tersimpan (khusus admin, tercatat audit)" onclick="copyEditSellerPassword(this)"><i class="bi bi-clipboard"></i></button>
+            <button aria-label="Salin password tersimpan (khusus admin, tercatat audit)" type="button" class="btn btn-g" title="Salin password tersimpan (khusus admin, tercatat audit)" onclick="copyEditSellerPassword(this)"><i class="bi bi-clipboard"></i></button>
             <% } %>
           </div>
-          <div class="text-muted" id="ea-password-note" style="font-size:12px;margin-top:4px">Password tersimpan tampil penuh khusus admin dan tidak ikut terkirim saat Simpan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.</div>
+          <div class="text-muted" id="ea-password-note" style="font-size:12px;margin-top:4px">Kata sandi tersimpan tampil penuh khusus admin dan tidak ikut terkirim saat Simpan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.</div>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="text" name="phone" id="ea-phone" class="fc"></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="tel" inputmode="tel" name="phone" id="ea-phone" class="fc"></div>
         <div class="fg">
           <label class="fl">Router Wilayah / Area</label>
           <select name="router_id" id="ea-router-id" class="fs">
@@ -182,6 +186,10 @@
             <option value="0"><%= t('common.inactive', 'Nonaktif') %></option>
           </select>
         </div>
+        <label style="display:flex;align-items:center;gap:10px;font-weight:700">
+          <input type="checkbox" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none">
+          Saya konfirmasi perubahan komisi/fee dan/atau status aktif seller ini (wajib bila salah satu diubah).
+        </label>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('editAgentModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -193,8 +201,8 @@
 
 <div class="mo" id="topupModal">
   <div class="mb">
-    <form id="topupForm" method="POST">
-      <div class="mh"><span class="mt"><%= t('admin.agents.topup.title', 'Isi Saldo Seller Voucher') %></span><button type="button" class="mc" onclick="closeModal('topupModal')">&times;</button></div>
+    <form id="topupForm" method="POST"><input type="hidden" name="idempotency_key" id="topupIdempotencyKey" value="">
+      <div class="mh"><span class="mt"><%= t('admin.agents.topup.title', 'Isi Saldo Seller Voucher') %></span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('topupModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.agents.topup.agent', 'Seller Voucher') %></label><input type="text" id="tu-agent" class="fc" readonly></div>
         <div class="fg"><label class="fl"><%= t('admin.agents.topup.amount', 'Nominal (Rp)') %></label><input type="number" name="amount" class="fc" min="1" required></div>
@@ -214,19 +222,19 @@
     <div class="mh">
       <div>
         <span class="mt" style="display:flex;align-items:center;gap:8px">
-          <i class="bi bi-tags-fill" style="color:#0284c7;font-size:18px"></i>
+          <i class="bi bi-tags-fill" style="color:var(--accent-text);font-size:18px"></i>
           <span>Atur Harga Jual & Potong Saldo Seller Voucher</span>
         </span>
         <div id="ap-agent-info" style="font-size:12px;color:var(--muted);margin-top:4px">
           Memuat data Seller Voucher...
         </div>
       </div>
-      <button type="button" class="mc" onclick="closeModal('agentPriceModal')">&times;</button>
+      <button aria-label="Tutup" type="button" class="mc" onclick="closeModal('agentPriceModal')">&times;</button>
     </div>
     <div class="mbody">
       <!-- Panduan Skema Margin & Saldo -->
       <div class="alert" style="background:rgba(2,132,199,0.1);border:1px solid rgba(56,189,248,0.25);color:var(--text,#e2e8f0);margin-bottom:14px;padding:10px 14px;border-radius:8px">
-        <div style="font-weight:600;font-size:12px;margin-bottom:3px;color:#38bdf8">
+        <div style="font-weight:600;font-size:12px;margin-bottom:3px;color:var(--accent-text)">
           <i class="bi bi-info-circle-fill"></i> Panduan Alur Saldo & Keuntungan Seller Voucher:
         </div>
         <div style="font-size:12px;line-height:1.5;color:var(--text,#e2e8f0)">
@@ -240,7 +248,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
           <div>
             <div style="font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px">
-              <i class="bi bi-receipt-cutoff" style="color:#38bdf8"></i> Komisi Pembayaran Tagihan Internet (PPPoE)
+              <i class="bi bi-receipt-cutoff" style="color:var(--accent-text)"></i> Komisi Pembayaran Tagihan Internet (PPPoE)
             </div>
             <div style="font-size:11px;color:var(--muted);margin-top:2px">
               Nominal komisi seller per tagihan yang dilunasi lewat web/aplikasi seller.
@@ -256,7 +264,7 @@
       <!-- Tabel Harga Voucher Hotspot -->
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
         <div style="font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px">
-          <i class="bi bi-wifi" style="color:#0284c7"></i> Pengaturan Harga Voucher Hotspot
+          <i class="bi bi-wifi" style="color:var(--accent-text)"></i> Pengaturan Harga Voucher Hotspot
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <div style="display:flex;align-items:center;gap:4px">
@@ -295,9 +303,13 @@
 
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:11px;color:var(--muted);flex-wrap:wrap;gap:6px">
         <div>
-          <span class="badge" style="background:rgba(56,189,248,0.15);color:#38bdf8;padding:2px 6px">Khusus</span> = Khusus seller ini.
+          <span class="badge" style="background:rgba(56,189,248,0.15);color:var(--accent-text);padding:2px 6px">Khusus</span> = Khusus seller ini.
           <span class="badge" style="background:rgba(148,163,184,0.15);color:var(--muted);padding:2px 6px;margin-left:4px">Utama</span> = Otomatis mengikuti paket utama.
         </div>
+        <label style="display:flex;align-items:center;gap:10px;font-weight:700;margin-top:10px">
+          <input type="checkbox" id="ap-confirm-money" value="1" style="width:20px;height:20px;flex:none">
+          Saya konfirmasi perubahan harga seller dan komisi/fee ini.
+        </label>
         <div id="ap-status-msg" style="font-weight:600"></div>
       </div>
     </div>
@@ -326,7 +338,7 @@ async function fetchSellerPassword(id, purpose) {
     body: JSON.stringify({ purpose })
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok || !data.success) throw new Error(data.error || 'Password tidak bisa ditampilkan.');
+  if (!r.ok || !data.success) throw new Error(gobesErrorText(data && data.error, 'Password tidak bisa ditampilkan.'));
   return data.password;
 }
 async function copyText(text) {
@@ -388,7 +400,7 @@ async function copySellerPassword(id, btn) {
     showSellerCopyToast('Password seller tersalin ke clipboard.', true);
   } catch (e) {
     flashButton(btn, 'bi-x-lg', 'Gagal');
-    showSellerCopyToast(e.message || 'Gagal menyalin password seller.', false);
+    showSellerCopyToast(gobesErrorText(e, 'Gagal menyalin password seller.'), false);
   } finally { if (btn) btn.disabled = false; }
 }
 async function copyEditSellerPassword(btn) {
@@ -404,9 +416,9 @@ async function copyEditSellerPassword(btn) {
     showSellerCopyToast('Password seller tersalin ke clipboard.', true);
   } catch (e) {
     flashButton(btn, 'bi-x-lg', 'Gagal');
-    showSellerCopyToast(e.message || 'Gagal menyalin password seller.', false);
+    showSellerCopyToast(gobesErrorText(e, 'Gagal menyalin password seller.'), false);
     document.getElementById('ea-password-note').textContent =
-      e.message + ' Isi password baru di kolom reset lalu Simpan untuk reset.';
+      gobesErrorText(e) + ' Isi password baru di kolom reset lalu Simpan untuk reset.';
     reset.focus();
   } finally { if (btn) btn.disabled = false; }
 }
@@ -428,7 +440,7 @@ function editAgent(a) {
     ? 'Ter-hash — reset di kolom password baru' : 'belum diisi';
   document.getElementById('ea-password-note').textContent = a.password_hashed
     ? 'Password lama ter-hash sehingga tidak bisa dibaca. Isi password baru di kolom reset lalu Simpan untuk reset; kosong tetap memakai yang lama.'
-    : 'Password tersimpan tampil penuh khusus admin dan tidak ikut terkirim saat Simpan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.';
+    : 'Kata sandi tersimpan tampil penuh khusus admin dan tidak ikut terkirim saat Simpan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.';
   document.getElementById('ea-phone').value = a.phone || '';
   document.getElementById('ea-router-id').value = a.router_id || '';
   document.getElementById('ea-fee').value = Number(a.billing_fee || 0);
@@ -438,6 +450,8 @@ function editAgent(a) {
 
 function openTopup(a) {
   document.getElementById('topupForm').action = '/admin/agents/' + a.id + '/topup';
+  document.getElementById('topupIdempotencyKey').value =
+    'web-agent-topup-' + a.id + '-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''));
   document.getElementById('tu-agent').value = sellerLabel(a.name, a.username);
   openModal('topupModal');
 }
@@ -470,7 +484,7 @@ function is30HariName(name) {
 function openPriceModal(agent) {
   currentAgent = agent;
   const infoEl = document.getElementById('ap-agent-info');
-  infoEl.innerHTML = `Seller Voucher: <strong>${escapeHtml(sellerLabel(agent.name, agent.username))}</strong> | Saldo: <strong>Rp ${Number(agent.balance || 0).toLocaleString('id-ID')}</strong> | Router: <strong>${escapeHtml(agent.router_name || 'Semua/Bawaan')}</strong>`;
+  infoEl.innerHTML = `Seller Voucher: <strong>${escapeHtml(sellerLabel(agent.name, agent.username))}</strong> | Saldo: <strong>${(agent.balance === null || agent.balance === undefined || agent.balance === '' || !Number.isFinite(Number(agent.balance))) ? 'belum terbaca' : 'Rp ' + Number(agent.balance).toLocaleString('id-ID')}</strong> | Router: <strong>${escapeHtml(agent.router_name || 'Semua/Bawaan')}</strong>`;
   document.getElementById('ap-billing-fee').value = Number(agent.billing_fee || 0);
   document.getElementById('ap-status-msg').innerText = '';
   document.getElementById('ap-table-body').innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding:24px"><i class="bi bi-arrow-repeat spin"></i> Memuat daftar harga...</td></tr>`;
@@ -481,10 +495,10 @@ function openPriceModal(agent) {
 
 function loadAgentPrices(agentId) {
   fetch('/admin/api/agents/' + agentId + '/prices')
-    .then(r => r.json())
+    .then(async r => { const _d = await r.json().catch(() => ({})); if (!r.ok && _d && typeof _d === 'object') { _d.success = false; _d.ok = false; } return _d; })
     .then(data => {
       if (!data.success && data.error) {
-        throw new Error(data.error);
+        throw new Error(gobesErrorText(data && data.error, 'Terjadi kesalahan — coba lagi.'));
       }
       if (data.agent) {
         currentAgent = { ...currentAgent, ...data.agent };
@@ -494,7 +508,7 @@ function loadAgentPrices(agentId) {
       renderAgentPricesTable();
     })
     .catch(err => {
-      document.getElementById('ap-table-body').innerHTML = `<tr><td colspan="7" class="text-center text-danger" style="padding:24px"><i class="bi bi-exclamation-triangle"></i> Gagal memuat data: ${escapeHtml(err.message)}</td></tr>`;
+      document.getElementById('ap-table-body').innerHTML = `<tr><td colspan="7" class="text-center text-danger" style="padding:24px"><i class="bi bi-exclamation-triangle"></i> Gagal memuat data: ${escapeHtml(gobesErrorText(err))}</td></tr>`;
     });
 }
 
@@ -514,11 +528,11 @@ function renderAgentPricesTable() {
     );
     const locked30 = is30HariName(p.profile_name);
     const profit = sellPrice - buyPrice;
-    const profitClass = profit > 0 ? 'color:#22c55e' : (profit === 0 ? 'color:var(--muted)' : 'color:#ef4444');
+    const profitClass = profit > 0 ? 'color:var(--success-text)' : (profit === 0 ? 'color:var(--muted)' : 'color:var(--danger-text)');
     const profitText = profit > 0 ? `+Rp ${profit.toLocaleString('id-ID')}` : (profit === 0 ? 'Rp 0' : `-Rp ${Math.abs(profit).toLocaleString('id-ID')}`);
     const badgeType = locked30
-      ? `<span class="badge" style="background:rgba(239,68,68,0.15);color:#ef4444;padding:2px 5px;font-size:10px">Nonaktif — sengaja dimatikan Imam</span>`
-      : (p.has_custom ? `<span class="badge" style="background:rgba(56,189,248,0.15);color:#38bdf8;padding:2px 5px;font-size:10px">Khusus</span>` : `<span class="badge" style="background:rgba(148,163,184,0.15);color:var(--muted);padding:2px 5px;font-size:10px">Utama</span>`);
+      ? `<span class="badge" style="background:rgba(239,68,68,0.15);color:var(--danger-text);padding:2px 5px;font-size:10px">Nonaktif — sengaja dimatikan Imam</span>`
+      : (p.has_custom ? `<span class="badge" style="background:rgba(56,189,248,0.15);color:var(--accent-text);padding:2px 5px;font-size:10px">Khusus</span>` : `<span class="badge" style="background:rgba(148,163,184,0.15);color:var(--muted);padding:2px 5px;font-size:10px">Utama</span>`);
 
     return `
       <tr id="ap-row-${idx}">
@@ -528,8 +542,8 @@ function renderAgentPricesTable() {
             ${badgeType}
           </div>
           <div style="font-size:11px;color:var(--muted)">Masa aktif: ${escapeHtml(p.validity_label || p.validity || '-')}</div>
-          ${locked30 ? '<div style="font-size:11px;color:#f59e0b;font-weight:700">Harga dan status aktif tidak diubah dari halaman ini.</div>' : ''}
-          ${p.duration_mismatch ? `<div style="font-size:11px;color:#f59e0b;font-weight:700">⚠ Nama ${escapeHtml(p.duration_mismatch.expectedLabel)} ≠ nyata ${escapeHtml(p.duration_mismatch.actualLabel)}</div>` : ''}
+          ${locked30 ? '<div style="font-size:11px;color:var(--warning-text);font-weight:700">Harga dan status aktif tidak diubah dari halaman ini.</div>' : ''}
+          ${p.duration_mismatch ? `<div style="font-size:11px;color:var(--warning-text);font-weight:700">⚠ Nama ${escapeHtml(p.duration_mismatch.expectedLabel)} ≠ nyata ${escapeHtml(p.duration_mismatch.actualLabel)}</div>` : ''}
         </td>
         <td>
           <span style="font-size:12px;color:var(--muted)">Rp ${Number(masterPrice).toLocaleString('id-ID')}</span>${locked30 ? '<div style="font-size:11px;color:var(--muted)">tidak dipakai untuk penjualan seller</div>' : ''}
@@ -549,7 +563,7 @@ function renderAgentPricesTable() {
           <input type="checkbox" id="ap-active-${idx}" ${!locked30 && p.is_active ? 'checked' : ''} ${locked30 ? 'disabled' : ''} style="transform:scale(1.2);cursor:pointer">
         </td>
         <td class="text-center">
-          <button type="button" class="btn btn-sm btn-g" id="ap-btn-save-${idx}" onclick="saveSingleAgentPrice(${idx})" title="${locked30 ? 'Paket 30-Hari nonaktif' : 'Simpan baris ini'}" ${locked30 ? 'disabled' : ''} style="padding:5px 8px">
+          <button aria-label="${locked30 ? 'Paket 30-Hari nonaktif' : 'Simpan baris ini'}" type="button" class="btn btn-sm btn-g" id="ap-btn-save-${idx}" onclick="saveSingleAgentPrice(${idx})" title="${locked30 ? 'Paket 30-Hari nonaktif' : 'Simpan baris ini'}" ${locked30 ? 'disabled' : ''} style="padding:5px 8px">
             <i class="bi bi-check-lg"></i>
           </button>
         </td>
@@ -568,7 +582,7 @@ function onPriceInputChanged(idx) {
   const profit = sellVal - buyVal;
   const profitEl = document.getElementById(`ap-profit-${idx}`);
   if (profitEl) {
-    profitEl.style.color = profit > 0 ? '#22c55e' : (profit === 0 ? 'var(--muted)' : '#ef4444');
+    profitEl.style.color = profit > 0 ? 'var(--success-text)' : (profit === 0 ? 'var(--muted)' : 'var(--danger-text)');
     profitEl.innerText = profit > 0 ? `+Rp ${profit.toLocaleString('id-ID')}` : (profit === 0 ? 'Rp 0' : `-Rp ${Math.abs(profit).toLocaleString('id-ID')}`);
   }
 }
@@ -603,7 +617,7 @@ function applyQuickDiscount() {
   });
 
   const msgEl = document.getElementById('ap-status-msg');
-  msgEl.style.color = '#38bdf8';
+  msgEl.style.color = 'var(--info-text)';
   msgEl.innerText = 'Diskon diterapkan ke form. Klik "Simpan Semua" untuk menerapkan permanen.';
 }
 
@@ -628,7 +642,8 @@ function saveSingleAgentPrice(idx) {
     validity: p.validity || '',
     sell_price: sellVal,
     buy_price: buyVal,
-    is_active: isActive
+    is_active: isActive,
+    confirm_money_settings: document.getElementById('ap-confirm-money')?.checked ? 1 : 0
   };
 
   fetch(`/admin/api/agents/${currentAgent.id}/prices`, {
@@ -636,22 +651,22 @@ function saveSingleAgentPrice(idx) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   })
-    .then(r => r.json())
+    .then(async r => { const _d = await r.json().catch(() => ({})); if (!r.ok && _d && typeof _d === 'object') { _d.success = false; _d.ok = false; } return _d; })
     .then(res => {
       btn.disabled = false;
       if (res.success) {
-        btn.innerHTML = `<i class="bi bi-check-circle-fill" style="color:#22c55e"></i>`;
+        btn.innerHTML = `<i class="bi bi-check-circle-fill" style="color:var(--success-text)"></i>`;
         setTimeout(() => { btn.innerHTML = originalHtml; }, 1500);
         loadAgentPrices(currentAgent.id);
       } else {
-        alert('Gagal menyimpan: ' + (res.error || 'Terjadi kesalahan'));
+        alert('Gagal menyimpan: ' + gobesErrorText(res && res.error, 'Terjadi kesalahan'));
         btn.innerHTML = originalHtml;
       }
     })
     .catch(err => {
       btn.disabled = false;
       btn.innerHTML = originalHtml;
-      alert('Gagal menyimpan: ' + err.message);
+      alert('Gagal menyimpan: ' + gobesErrorText(err));
     });
 }
 
@@ -687,28 +702,28 @@ function saveAllAgentPrices() {
   fetch(`/admin/api/agents/${currentAgent.id}/prices/batch`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ billing_fee: billingFee, items })
+    body: JSON.stringify({ billing_fee: billingFee, items, confirm_money_settings: document.getElementById('ap-confirm-money')?.checked ? 1 : 0 })
   })
-    .then(r => r.json())
+    .then(async r => { const _d = await r.json().catch(() => ({})); if (!r.ok && _d && typeof _d === 'object') { _d.success = false; _d.ok = false; } return _d; })
     .then(res => {
       btnAll.disabled = false;
       btnAll.innerHTML = `<i class="bi bi-check2-circle"></i> Simpan Semua Pengaturan`;
       if (res.success) {
-        msgEl.style.color = '#22c55e';
+        msgEl.style.color = 'var(--success-text)';
         msgEl.innerText = '✓ Pengaturan harga dan komisi tagihan berhasil disimpan.';
         setTimeout(() => {
           location.reload();
         }, 800);
       } else {
-        msgEl.style.color = '#ef4444';
-        msgEl.innerText = 'Gagal: ' + (res.error || 'Terjadi kesalahan');
+        msgEl.style.color = 'var(--danger-text)';
+        msgEl.innerText = 'Gagal: ' + gobesErrorText(res && res.error, 'Terjadi kesalahan');
       }
     })
     .catch(err => {
       btnAll.disabled = false;
       btnAll.innerHTML = `<i class="bi bi-check2-circle"></i> Simpan Semua Pengaturan`;
-      msgEl.style.color = '#ef4444';
-      msgEl.innerText = 'Galat: ' + err.message;
+      msgEl.style.color = 'var(--danger-text)';
+      msgEl.innerText = 'Galat: ' + gobesErrorText(err);
     });
 }
 
@@ -724,22 +739,23 @@ function resetToMasterPrices() {
 
   fetch(`/admin/api/agents/${currentAgent.id}/prices/reset`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' }
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm_money_settings: 1 })
   })
-    .then(r => r.json())
+    .then(async r => { const _d = await r.json().catch(() => ({})); if (!r.ok && _d && typeof _d === 'object') { _d.success = false; _d.ok = false; } return _d; })
     .then(res => {
       if (res.success) {
-        msgEl.style.color = '#22c55e';
+        msgEl.style.color = 'var(--success-text)';
         msgEl.innerText = '✓ Berhasil diatur ulang ke paket utama.';
         loadAgentPrices(currentAgent.id);
       } else {
-        msgEl.style.color = '#ef4444';
-        msgEl.innerText = 'Gagal mengatur ulang: ' + (res.error || 'Terjadi kesalahan');
+        msgEl.style.color = 'var(--danger-text)';
+        msgEl.innerText = 'Gagal mengatur ulang: ' + gobesErrorText(res && res.error, 'Terjadi kesalahan');
       }
     })
     .catch(err => {
-      msgEl.style.color = '#ef4444';
-      msgEl.innerText = 'Galat saat mengatur ulang: ' + err.message;
+      msgEl.style.color = 'var(--danger-text)';
+      msgEl.innerText = 'Galat saat mengatur ulang: ' + gobesErrorText(err);
     });
 }
 </script>

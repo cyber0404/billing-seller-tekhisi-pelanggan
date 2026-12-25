@@ -16,7 +16,7 @@
     .wa-tabs { display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
     .wa-tab { padding: 8px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); transition: all 0.2s; font-weight: 700; text-decoration: none; flex-shrink: 0; }
     .wa-tab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .wa-tab.active { background: var(--primary); color: white; }
+    .wa-tab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; }
     .page .alert, .page .hint, .card-bd { overflow-wrap: anywhere; }
     textarea.fc { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
     @media (max-width: 768px) {
@@ -29,42 +29,61 @@
 <%- include('partials/sidebar', { activePage: activePage || 'broadcast', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-megaphone"></i> <%= t('admin.broadcast.title', 'Kirim Massal WhatsApp') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-megaphone"></i> <%= t('admin.broadcast.title', 'Kirim Massal WhatsApp') %></div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
     <% const waTab = 'broadcast'; %>
 
     <% if (msg) { %>
-    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>">
+    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>" data-flash="1" role="alert">
       <i class="bi bi-<%= msg.type==='success'?'check-circle':'exclamation-circle' %>"></i> <%= msg.text %>
     </div>
     <% } %>
 
     <div class="wa-tabs">
-      <a href="/admin/whatsapp" class="wa-tab <%= waTab==='status' ? 'active' : '' %>"><i class="bi bi-phone"></i> Status WhatsApp</a>
-      <a href="/admin/whatsapp/broadcast" class="wa-tab <%= waTab==='broadcast' ? 'active' : '' %>"><i class="bi bi-megaphone"></i> Kirim Massal & Pengingat</a>
-      <a href="/admin/whatsapp/templates" class="wa-tab <%= waTab==='templates' ? 'active' : '' %>"><i class="bi bi-chat-left-quote"></i> Templat Pesan</a>
-      <a href="/admin/whatsapp/live-chat" class="wa-tab <%= waTab==='live_chat' ? 'active' : '' %>"><i class="bi bi-chat-dots-fill"></i> Chat Langsung</a>
+      <a href="/admin/whatsapp" class="wa-tab <%= waTab==='status' ? 'active' : '' %>"><i class="bi bi-phone"></i> <%= t('admin.broadcast.tab_status','Status WhatsApp') %></a>
+      <a href="/admin/whatsapp/broadcast" class="wa-tab <%= waTab==='broadcast' ? 'active' : '' %>"><i class="bi bi-megaphone"></i> <%= t('admin.broadcast.tab_broadcast','Kirim Massal & Pengingat') %></a>
+      <a href="/admin/whatsapp/templates" class="wa-tab <%= waTab==='templates' ? 'active' : '' %>"><i class="bi bi-chat-left-quote"></i> <%= t('admin.broadcast.tab_templates','Templat Pesan') %></a>
+      <a href="/admin/whatsapp/live-chat" class="wa-tab <%= waTab==='live_chat' ? 'active' : '' %>"><i class="bi bi-chat-dots-fill"></i> <%= t('admin.broadcast.tab_live','Chat Langsung') %></a>
     </div>
 
-    <% const _waConnected = typeof waConnection !== 'undefined' && waConnection && waConnection.connected; %>
-    <% if (!_waConnected) { %>
-    <div class="alert alert-d alert-permanent"><i class="bi bi-whatsapp"></i> <strong>WhatsApp belum terhubung.</strong> <%= (typeof waConnection !== 'undefined' && waConnection && waConnection.reason) || 'Pindai QR di menu WhatsApp dulu.' %> Broadcast manual dan broadcast tagihan terjadwal tanggal 28 tidak akan terkirim sampai terhubung.</div>
-    <% } %>
+    <% const _waConnected = typeof waConnection !== 'undefined' && waConnection && waConnection.connected === true; %>
+    <% /* Audit38 S2: banner WA selalu ada di DOM dan diperbarui
+         polling status; WA putus/nyambung sesudah halaman dibuka
+         langsung mengubah banner + tombol kirim. */ %>
+    <div id="waConnectionBanner" class="alert alert-d alert-permanent" role="alert" style="<%= _waConnected ? 'display:none' : '' %>"><i class="bi bi-whatsapp"></i> <strong id="waConnectionTitle"><%= t('admin.broadcast.wa_disconnected_title','WhatsApp belum terhubung.') %></strong> <span id="waConnectionReason"><%= (typeof waConnection !== 'undefined' && waConnection && waConnection.reason) || t('admin.broadcast.wa_disconnected_body','Pindai QR di menu WhatsApp dulu. Broadcast manual dan broadcast tagihan terjadwal tanggal 28 tidak akan terkirim sampai terhubung.') %></span></div>
+    <% /* Audit35 S2: Pause Darurat WA wajib tampil di halaman
+         broadcast (dulu hanya di Status WhatsApp). Data defensif:
+         waGuardPaused / wa_guard_paused / pause.paused dari server;
+         polling status juga memperbaruinya bila server mengirim. */ %>
+    <% const _guardPausedInit = !!((typeof waGuardPaused !== 'undefined' && waGuardPaused) ||
+        (typeof wa_guard_paused !== 'undefined' && wa_guard_paused) ||
+        (typeof pause !== 'undefined' && pause && pause.paused)); %>
+    <div id="waGuardPauseBanner" class="alert alert-d alert-permanent" role="alert" style="<%= _guardPausedInit ? '' : 'display:none' %>">
+      <i class="bi bi-pause-circle-fill"></i> <strong><%= t('admin.broadcast.guard_paused_title','PAUSE DARURAT WHATSAPP AKTIF') %>.</strong>
+      <%= t('admin.broadcast.guard_paused_body','Broadcast, briefing, dan notifikasi otomatis berhenti sampai Pause Darurat dimatikan di menu Status WhatsApp. Broadcast manual tidak akan terkirim selama Pause Darurat aktif.') %>
+      <a href="/admin/whatsapp" style="font-weight:800;text-decoration:underline">Status WhatsApp</a>
+    </div>
+    <div id="broadcastControls" style="display:none;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+      <button type="button" id="broadcastPauseBtn" class="btn btn-w"><i class="bi bi-pause-fill"></i> <%= t('admin.broadcast.pause_btn','Jeda') %></button>
+      <button type="button" id="broadcastResumeBtn" class="btn btn-p" style="display:none"><i class="bi bi-play-fill"></i> <%= t('admin.broadcast.resume_btn','Lanjutkan') %></button>
+      <button type="button" id="broadcastStopBtn" class="btn btn-d"><i class="bi bi-stop-fill"></i> <%= t('admin.broadcast.stop_btn','Hentikan') %></button>
+    </div>
+    <div id="broadcastControlMsg" class="alert alert-d" role="alert" tabindex="-1" style="display:none;margin-bottom:14px"></div>
     <div class="card">
       <div class="card-hd" style="display: flex; justify-content: space-between; align-items: center;">
         <h6><i class="bi bi-send-fill"></i> <%= t('admin.broadcast.send_mass', 'Kirim Pesan Massal') %></h6>
-        <div id="broadcastCounter" class="badge bp" style="display: none;">
+        <div id="broadcastCounter" class="badge bp" tabindex="-1" role="status" aria-live="polite" style="display: none;">
           <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-          <%= t('admin.broadcast.sending', 'Mengirim:') %> <span id="sentCount">0</span>/<span id="totalCount">0</span>
-          (<span id="failedCount" class="text-danger ms-1">0</span> <%= t('admin.broadcast.failed', 'Gagal') %>)
+          <%= t('admin.broadcast.sending', 'Mengirim:') %> <span id="sentCount">--</span>/<span id="totalCount">--</span>
+          (<span id="failedCount" class="text-danger ms-1">--</span> <%= t('admin.broadcast.failed', 'Gagal') %>)
         </div>
       </div>
-      <form id="broadcastForm" method="POST" action="/admin/whatsapp/broadcast" data-confirm="<%= t('admin.broadcast.confirm_send', 'Kirim pesan broadcast sekarang? Pastikan target dan pesan sudah benar.') %>">
+      <form id="broadcastForm" method="POST" action="/admin/whatsapp/broadcast" data-confirm="<%= t('admin.broadcast.confirm_send', 'Kirim pesan massal sekarang? Pastikan target dan pesan sudah benar.') %>">
         <div class="card-bd">
           <div class="alert alert-i" style="margin-bottom: 14px; background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.3);">
             <div style="font-weight: 800; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; color: var(--primary);">
@@ -72,7 +91,7 @@
             </div>
             <div style="font-size: 12px; line-height: 1.5; color: var(--text);">
               • <strong>Simulasi Mengetik Manusia:</strong> Sistem mengirim sinyal <code>sedang mengetik...</code> di WhatsApp penerima sebelum pesan dikirim.<br>
-              • <strong>Variasi Kata Spintax:</strong> Gunakan <code>{Halo|Selamat Pagi|Yth.}</code> agar isi pesan otomatis diacak & tidak dianggap spam.<br>
+              • <strong>Variasi Kata Spintax:</strong> Gunakan variasi kata di isi pesan, misalnya <code>{Mohon|Silakan}</code>, agar isi pesan otomatis diacak. Sapaan awal selalu <code>{{sapaan}}</code> & tidak dianggap spam.<br>
               • <strong>Jeda Acak & Batching:</strong> Dikirim dengan jeda acak dinamis dan jeda istirahat otomatis antar batch.
             </div>
           </div>
@@ -96,23 +115,60 @@
           </div>
 
           <div class="alert alert-d alert-permanent" style="margin-bottom: 20px; border: 1px solid rgba(248,81,73,0.4);">
-            <i class="bi bi-exclamation-triangle-fill"></i> <strong><%= t('admin.broadcast.warning_title', 'PERINGATAN PENTING:') %></strong> <%= t('admin.broadcast.warning_body', 'Penggunaan fitur broadcast massal berisiko menyebabkan akun WhatsApp Anda DIBLOKIR (BANNED) oleh pihak Meta jika dianggap melanggar ketentuan spam. Pastikan pesan relevan bagi pelanggan. Developer aplikasi tidak bertanggung jawab atas segala risiko pemblokiran akun.') %>
+            <i class="bi bi-exclamation-triangle-fill"></i> <strong><%= t('admin.broadcast.warning_title', 'PERINGATAN PENTING:') %></strong> <%= t('admin.broadcast.warning_body', 'Mengirim pesan massal berisiko membuat akun WhatsApp Anda DIBLOKIR oleh Meta bila dianggap spam. Pastikan pesan relevan bagi pelanggan. Pengembang aplikasi tidak bertanggung jawab atas risiko pemblokiran akun.') %>
           </div>
           
+          <div class="form-row" style="margin-bottom:15px">
+            <div class="fg">
+              <label class="fl" for="presetSelect"><%= t('admin.broadcast.preset','Preset Pesan') %></label>
+              <select class="fs" name="preset_type" id="presetSelect" style="width:100%">
+                <option value="manual" selected><%= t('admin.broadcast.preset_manual','Tulis sendiri') %></option>
+                <option value="gangguan"><%= t('admin.broadcast.preset_gangguan','Info Gangguan / Pemeliharaan') %></option>
+                <option value="promo"><%= t('admin.broadcast.preset_promo','Pengumuman / Promo') %></option>
+                <option value="suspended"><%= t('admin.broadcast.preset_isolir','Pemberitahuan Isolir') %></option>
+                <option value="unpaid"><%= t('admin.broadcast.preset_unpaid','Pengingat Tunggakan') %></option>
+              </select>
+              <div style="font-size:12px;color:var(--muted);margin-top:6px"><%= t('admin.broadcast.preset_showing','Preset yang sedang tampil:') %> <strong id="presetShowing"><%= t('admin.broadcast.preset_manual_showing','Tulis sendiri (tanpa preset)') %></strong></div>
+              <div id="presetTargetWarning" class="alert alert-w" role="alert" style="display:none;margin-top:10px"></div>
+            </div>
+          </div>
+          <div class="form-row" id="isiGangguanRow" style="margin-bottom:15px;display:none">
+            <div class="fg" style="width:100%">
+              <label class="fl" for="isiGangguan"><%= t('admin.broadcast.isi_gangguan','Isi gangguan / jadwal pemeliharaan') %></label>
+              <textarea class="fc" name="isi_gangguan" id="isiGangguan" rows="3" style="width:100%" placeholder="Contoh: Pemeliharaan jaringan Selasa 01.00–03.00 WIB, area …"></textarea>
+              <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.broadcast.isi_hint','Isi ini menggantikan {{rincian}} di templat saat dikirim.') %></div>
+            </div>
+          </div>
+          <div class="form-row" id="isiPromoRow" style="margin-bottom:15px;display:none">
+            <div class="fg" style="width:100%">
+              <label class="fl" for="isiPromo"><%= t('admin.broadcast.isi_promo','Isi pengumuman / promo') %></label>
+              <textarea class="fc" name="isi_promo" id="isiPromo" rows="3" style="width:100%" placeholder="Contoh: Promo upgrade paket bulan ini …"></textarea>
+              <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.broadcast.isi_hint','Isi ini menggantikan {{rincian}} di templat saat dikirim.') %></div>
+            </div>
+          </div>
+          <input type="hidden" name="rincian" id="rincianHidden" value="">
           <div class="form-row">
             <div class="fg" style="width: 100%;">
               <label class="fl"><%= t('admin.broadcast.message', 'Isi Pesan WhatsApp') %></label>
               <textarea class="fc" name="message" id="messageBox" rows="8" required style="width: 100%;"></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> <%= t('admin.broadcast.variables', 'Variabel:') %> <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{rincian}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b> (<%= t('admin.broadcast.portal_link', 'Link Portal') %>).
+                <i class="bi bi-info-circle"></i> <%= t('admin.broadcast.variables', 'Variabel:') %> <b>{{sapaan}}</b>, <b>{{waktu_sapaan}}</b>, <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{rincian}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b> (<%= t('admin.broadcast.portal_link', 'Tautan Portal') %>).
                 <br>
                 <i class="bi bi-chat-text"></i> <%= t('admin.broadcast.formatting', 'Gunakan *Tebal*, _Miring_, atau ~Coret~ sesuai standar WhatsApp.') %>
               </div>
+              <div style="font-size:11px;font-weight:800;color:var(--muted);margin-top:12px;text-transform:uppercase;letter-spacing:.5px"><%= t('admin.broadcast.preview','Pratinjau hasil akhir (contoh sapaan)') %></div>
+              <div id="broadcastPreview" style="white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg2);border:1px dashed var(--border);border-radius:10px;padding:10px;font-size:12px;line-height:1.55;margin-top:6px"></div>
             </div>
           </div>
         </div>
+        <div class="card-bd" style="border-top: 1px solid var(--border);">
+          <label style="display:flex;align-items:center;gap:10px;font-weight:700;color:var(--text)">
+            <input type="checkbox" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none">
+            Saya konfirmasi perubahan jeda antar pesan / laju kirim ini (wajib bila jeda diubah dari nilai tersimpan atau laju dinaikkan di atas batas aman).
+          </label>
+        </div>
         <div class="card-bd" style="border-top: 1px solid var(--border); background: var(--bg2); display: flex; justify-content: flex-end;">
-          <button type="submit" class="btn btn-p" <%= _waConnected ? '' : 'disabled title="WhatsApp belum terhubung"' %>><i class="bi bi-send"></i> <%= _waConnected ? t('admin.broadcast.start', 'Mulai Broadcast') : 'WhatsApp Belum Terhubung' %></button>
+          <button type="submit" id="broadcastSubmitBtn" data-wa-connected="<%= _waConnected ? '1' : '0' %>" class="btn btn-p" <%= _waConnected ? '' : 'disabled title="' + t('admin.broadcast.wa_not_connected_btn','WhatsApp Belum Terhubung') + '"' %>><i class="bi bi-send"></i> <%= _waConnected ? t('admin.broadcast.start', 'Mulai Kirim Massal') : t('admin.broadcast.wa_not_connected_btn','WhatsApp Belum Terhubung') %></button>
         </div>
       </form>
     </div>
@@ -130,7 +186,7 @@
             <div class="fg" style="width: 100%;">
               <label class="fl">Kirim Tagihan via WhatsApp (Global)</label>
               <label style="display:flex; align-items:center; gap:10px; font-weight:800; color: var(--text);">
-                <input type="checkbox" name="billing_enabled" value="1" <%= getSetting('whatsapp_billing_to_customer_enabled', true) ? 'checked' : '' %>>
+                <input type="checkbox" name="billing_enabled" value="1" <%= (getSetting('whatsapp_billing_to_customer_enabled', true)===true||getSetting('whatsapp_billing_to_customer_enabled', true)===1||['1','true','on','yes','ya','aktif'].includes(String(getSetting('whatsapp_billing_to_customer_enabled', true)??'').trim().toLowerCase())) ? 'checked' : '' %>>
                 Izinkan kirim tagihan ke pelanggan
               </label>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
@@ -143,7 +199,7 @@
             <div class="fg" style="width: 100%;">
               <label class="fl">Broadcast Otomatis (Jadwal)</label>
               <label style="display:flex; align-items:center; gap:10px; font-weight:800; color: var(--text);">
-                <input type="checkbox" name="enabled" value="1" <%= getSetting('whatsapp_auto_billing_enabled', false) ? 'checked' : '' %>>
+                <input type="checkbox" name="enabled" value="1" <%= (getSetting('whatsapp_auto_billing_enabled', false)===true||getSetting('whatsapp_auto_billing_enabled', false)===1||['1','true','on','yes','ya','aktif'].includes(String(getSetting('whatsapp_auto_billing_enabled', false)??'').trim().toLowerCase())) ? 'checked' : '' %>>
                 Jalankan broadcast tagihan otomatis tanggal 28 pukul 09.00 (CRON)
               </label>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
@@ -167,7 +223,7 @@
               <label class="fl">Template Pengingat Tunggakan Broadcast Tanggal 28</label>
               <textarea class="fc" name="message" rows="8" required style="width: 100%;"><%= autoBillingMsg %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b> (link login otomatis).<br><b>{{tagihan}}</b> total tagihan; <b>{{qris_nominal}}</b> tampil berlabel <b>Nominal QRIS</b>. Template lama otomatis dirapikan saat ditampilkan, disimpan, dan dikirim.
+                <i class="bi bi-info-circle"></i> Variabel: <b>{{sapaan}}</b>, <b>{{waktu_sapaan}}</b>, <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b> (link login otomatis).<br><b>{{tagihan}}</b> total tagihan; <b>{{qris_nominal}}</b> tampil berlabel <b>Nominal QRIS</b>. Template lama otomatis dirapikan saat ditampilkan, disimpan, dan dikirim.
               </div>
             </div>
           </div>
@@ -177,10 +233,16 @@
               <label class="fl">Template Kabar Lunas Broadcast Tanggal 28 (Terpisah)</label>
               <textarea class="fc" name="paid_message" rows="8" required style="width: 100%;"><%= broadcastPaidMsg %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Khusus pelanggan sudah lunas, sinkron dengan Template Pesan. Variabel: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{company}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>. Baris abaikan/Rp0/QRIS dan variabel tagihan/QRIS otomatis dibuang.
+                <i class="bi bi-info-circle"></i> Khusus pelanggan sudah lunas, sinkron dengan Template Pesan. Variabel: <b>{{sapaan}}</b>, <b>{{waktu_sapaan}}</b>, <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{company}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>. Baris abaikan/Rp0/QRIS dan variabel tagihan/QRIS otomatis dibuang.
               </div>
             </div>
           </div>
+        </div>
+        <div class="card-bd" style="border-top: 1px solid var(--border);">
+          <label style="display:flex; align-items:center; gap:10px; font-weight:700; color: var(--text);">
+            <input type="checkbox" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none">
+            Saya konfirmasi perubahan broadcast tagihan otomatis ini (saklar/jeda/templat).
+          </label>
         </div>
         <div class="card-bd" style="border-top: 1px solid var(--border); background: var(--bg2); display: flex; justify-content: flex-end;">
           <button type="submit" class="btn btn-p"><i class="bi bi-save"></i> Simpan</button>
@@ -193,87 +255,544 @@
 
 <script>
 const I18N = {
-  confirmChangeTarget: "<%= t('admin.broadcast.confirm_change_target', 'Ganti target penerima? Pesan yang sudah Anda ketik akan ditimpa dengan template baru.') %>",
+  confirmChangeTarget: "<%= t('admin.broadcast.confirm_change_target', 'Ganti target penerima? Pesan yang sudah Anda ketik akan ditimpa templat baru.') %>",
   sendingText: "<%= t('admin.broadcast.sending_btn', 'Sedang Mengirim...') %>",
   donePrefix: "<%= t('admin.broadcast.done_prefix', 'Selesai:') %>",
   sentSuffix: "<%= t('admin.broadcast.sent_suffix', 'dikirim') %>",
-  startBtn: "<%= t('admin.broadcast.start', 'Mulai Broadcast') %>"
+  startBtn: "<%= t('admin.broadcast.start', 'Mulai Kirim Massal') %>",
+  sendingLabel: <%- JSON.stringify(t('admin.broadcast.sending','Mengirim:')) %>,
+  failedLabel: <%- JSON.stringify(t('admin.broadcast.failed','Gagal')) %>,
+  statusUnknown: <%- JSON.stringify(t('admin.broadcast.status_unknown','Status kiriman belum terbaca — mencoba lagi otomatis. Angka lama tidak ditampilkan sebagai angka sekarang.')) %>,
+  countUnknown: <%- JSON.stringify(t('admin.broadcast.count_unknown','angka belum terbaca')) %>,
+  presetEdited: <%- JSON.stringify(t('admin.broadcast.preset_edited','{preset} (sudah diubah manual)')) %>,
+  targetWarning: <%- JSON.stringify(t('admin.broadcast.target_warning','Perhatian: preset {preset} biasanya untuk target {expected}, tetapi target terpilih {target}. Pelanggan yang tidak sesuai bisa ikut menerima pesan ini.')) %>,
+  confirmManual: <%- JSON.stringify(t('admin.broadcast.confirm_manual','Kirim pesan tulis sendiri ke target terpilih? Periksa pratinjau dulu.')) %>,
+  pausedLabel: <%- JSON.stringify(t('admin.broadcast.paused_label','Dijeda:')) %>,
+  stoppingLabel: <%- JSON.stringify(t('admin.broadcast.stopping_label','Sedang berhenti:')) %>,
+  stoppingBtn: <%- JSON.stringify(t('admin.broadcast.stopping_btn','Sedang berhenti…')) %>,
+  controlErrorGeneric: <%- JSON.stringify(t('admin.broadcast.control_error_generic','server belum menjawab dengan benar (HTTP {status})')) %>,
+  stoppedLabel: <%- JSON.stringify(t('admin.broadcast.stopped_label','Dihentikan:')) %>,
+  partialLabel: <%- JSON.stringify(t('admin.broadcast.partial_label','Berhenti sebelum selesai:')) %>,
+  remainingSuffix: <%- JSON.stringify(t('admin.broadcast.remaining_suffix','{remaining} belum dikirim')) %>,
+  confirmPause: <%- JSON.stringify(t('admin.broadcast.confirm_pause','Jeda broadcast yang sedang berjalan? Kiriman berikutnya berhenti sementara sampai dilanjutkan.')) %>,
+  confirmResume: <%- JSON.stringify(t('admin.broadcast.confirm_resume','Lanjutkan broadcast yang dijeda?')) %>,
+  confirmStop: <%- JSON.stringify(t('admin.broadcast.confirm_stop','Hentikan broadcast ini? Sisa penerima yang belum terkirim tidak akan dikirimi.')) %>,
+  controlFailed: <%- JSON.stringify(t('admin.broadcast.control_failed','Perintah broadcast gagal: {error}. Status terakhir tetap ditampilkan; coba lagi.')) %>,
+  waDisconnectedTitle: <%- JSON.stringify(t('admin.broadcast.wa_disconnected_title','WhatsApp belum terhubung.')) %>,
+  waDisconnectedBody: <%- JSON.stringify(t('admin.broadcast.wa_disconnected_body','Pindai QR di menu WhatsApp dulu. Broadcast manual dan broadcast tagihan terjadwal tanggal 28 tidak akan terkirim sampai terhubung.')) %>,
+  waNotConnectedBtn: <%- JSON.stringify(t('admin.broadcast.wa_not_connected_btn','WhatsApp Belum Terhubung')) %>,
+  waStatusUnknown: <%- JSON.stringify(t('admin.broadcast.wa_status_unknown','Status WhatsApp belum terbaca — tombol kirim ditahan sampai status segar terbaca.')) %>,
+  countMismatch: <%- JSON.stringify(t('admin.broadcast.count_mismatch','angka kiriman tidak cocok (terkirim + gagal melebihi total) — menunggu status segar')) %>
 };
 const templates = {
-  all: `Yth. Pelanggan {{nama}},\n\nBersama ini kami informasikan bahwa akan ada pemeliharaan jaringan rutin pada:\nHari/Tanggal: ...\nPukul: ...\n\nSelama proses tersebut, layanan internet (Paket {{paket}}) akan terganggu sementara waktu. Kami memohon maaf atas ketidaknyamanan ini.\n\nCek status layanan di: {{link}}\n\nTerima kasih.\nSalam,\nAdmin <%= company %>`,
-  
-  active: `Yth. Pelanggan Setia {{nama}},\n\nTerima kasih telah mempercayakan kebutuhan internet Anda kepada kami. Nikmati terus layanan terbaik Paket {{paket}} tanpa hambatan.\n\nKelola akun Anda di: {{link}}\n\nSalam,\nAdmin <%= company %>`,
-  
-  suspended: `Yth. Pelanggan {{nama}},\n\nMohon maaf, layanan internet Anda saat ini sedang dinonaktifkan (Terisolir). \n\nTotal tunggakan Anda: *Rp {{tagihan}}* (Periode: {{rincian}}).\n\nSilakan bayar melalui portal kami: {{link}}\n\nSalam,\nAdmin <%= company %>`,
-  
-  unpaid: `Yth. Pelanggan {{nama}},\n\nBerdasarkan data sistem kami, Anda memiliki tagihan internet yang *BELUM LUNAS*.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin <%= company %>`
+  gangguan: <%- JSON.stringify(gangguanMsg) %>,
+  promo: <%- JSON.stringify(broadcastGeneralMsg) %>,
+  /* Audit38 R3: preset mengikuti bahasa halaman + nama
+     perusahaan server, bukan teks Indonesia + Gobes Net tetap. */
+  suspended: <%- JSON.stringify(t('admin.broadcast.preset_isolir_text',"{{sapaan}}\n\n👤 *Pelanggan:* {{nama}}\n\nMohon maaf atas ketidaknyamanan ini, layanan internet Kakak saat ini sedang dinonaktifkan (terisolir). \n\nTotal tunggakan Anda: *Rp {{tagihan}}* (Periode: {{rincian}}).\n\nMohon berkenan melakukan pembayaran melalui portal kami: {{link}}\n\nTerima kasih atas pengertian Kakak.\nSalam,\nTim {company}")) %>.replaceAll('{company}', <%- JSON.stringify(company) %>),
+  unpaid: <%- JSON.stringify(t('admin.broadcast.preset_unpaid_text',"{{sapaan}}\n\n👤 *Pelanggan:* {{nama}}\n\nTerima kasih atas kepercayaan Kakak menggunakan layanan {company}. Berdasarkan data sistem kami, Kakak memiliki tagihan internet yang *BELUM LUNAS*.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas perhatian dan kerja sama Kakak.\nSalam,\nTim {company}")) %>.replaceAll('{company}', <%- JSON.stringify(company) %>)
 };
-
+const presetLabels = {
+  manual: <%- JSON.stringify(t('admin.broadcast.preset_manual_showing','Tulis sendiri (tanpa preset)')) %>,
+  gangguan: <%- JSON.stringify(t('admin.broadcast.preset_gangguan','Info Gangguan / Pemeliharaan')) %>,
+  promo: <%- JSON.stringify(t('admin.broadcast.preset_promo','Pengumuman / Promo')) %>,
+  suspended: <%- JSON.stringify(t('admin.broadcast.preset_isolir','Pemberitahuan Isolir')) %>,
+  unpaid: <%- JSON.stringify(t('admin.broadcast.preset_unpaid','Pengingat Tunggakan')) %>
+};
 const targetSelect = document.getElementById('targetSelect');
 const messageBox = document.getElementById('messageBox');
-
-// Set template awal
-messageBox.value = templates[targetSelect.value];
-
-// Ganti template saat dropdown berubah
-targetSelect.addEventListener('change', function() {
-  if (confirm(I18N.confirmChangeTarget)) {
-    messageBox.value = templates[this.value];
-  } else {
-    // Revert dropdown if canceled
-    for(let i=0; i<this.options.length; i++) {
-      if(templates[this.options[i].value] === messageBox.value) {
-        this.selectedIndex = i;
-        break;
-      }
+const presetSelect = document.getElementById('presetSelect');
+const presetShowing = document.getElementById('presetShowing');
+const isiGangguan = document.getElementById('isiGangguan');
+const isiPromo = document.getElementById('isiPromo');
+const rincianHidden = document.getElementById('rincianHidden');
+const previewBox = document.getElementById('broadcastPreview');
+let currentPreset = 'manual';
+/* Audit33: halaman dibuka TIDAK langsung terisi teks gangguan.
+   Target penerima tidak lagi menimpa pesan; preset dipilih sadar. */
+messageBox.value = '';
+function activeIsi() {
+  return currentPreset === 'gangguan' ? isiGangguan.value.trim()
+    : currentPreset === 'promo' ? isiPromo.value.trim() : '';
+}
+/* Audit34 S4: contoh per variabel, sama dengan editor templat WA.
+   {{tagihan}} nominal, {{periode}} bulan, QRIS/company tidak mentah. */
+const previewSample = {
+  sapaan: 'Assalamualaikum, selamat sore Kak Nama.', waktu_sapaan: 'selamat sore',
+  nama: 'Nama', tagihan: '150.000', qris_nominal: '150.123', qris_kode: '123',
+  qris_qr: '[Gambar QRIS terlampir — scan untuk membayar]',
+  periode: 'Januari 2027', rincian_detail: 'Tagihan Januari 2027 Rp 150.000',
+  paket: 'Paket 20 Mbps', link: window.location.origin + '/customer/login',
+  link_portal: window.location.origin + '/customer/login',
+  company: <%- JSON.stringify(company) %>, company_phone: '08xxxxxxxxxx',
+  no_invoice: '123', username: 'nama.pelanggan', waktu: '01 Jan 2027 16.00 WIB',
+  metode: 'QRIS', total: '150.000', kode: 'VC-XXXX', password: 'xxxxxx',
+  harga: '10.000', masa_aktif: '1 hari', nominal: '50.000', saldo: '75.000'
+};
+function renderPreview() {
+  const isi = activeIsi();
+  rincianHidden.value = isi;
+  let v = String(messageBox.value || '')
+    .replace(/\{([^{}|]+\|[^{}]+)\}/g, function (m, c) { return c.split('|')[0]; })
+    .replace(/\{\{\s*rincian\s*\}\}/gi,
+      (currentPreset === 'gangguan' || currentPreset === 'promo')
+        ? (isi || '(isi gangguan/promo belum diisi)') : 'Januari 2027')
+    .replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, function (m, k) {
+      k = k.toLowerCase();
+      return previewSample[k] !== undefined ? previewSample[k] : m;
+    })
+    .replace(/\{\s*(sapaan|waktu_sapaan|nama)\s*\}/gi, function (m, k) {
+      return previewSample[k.toLowerCase()];
+    });
+  previewBox.textContent = v.trim() || '(pesan masih kosong — pilih preset atau tulis sendiri)';
+}
+let presetEdited = false;
+function presetTargetMismatch() {
+  if (currentPreset === 'suspended' && targetSelect.value !== 'suspended') return 'suspended';
+  if (currentPreset === 'unpaid' && targetSelect.value !== 'unpaid') return 'unpaid';
+  return '';
+}
+function syncPresetUi() {
+  const base = presetLabels[currentPreset] || currentPreset;
+  presetShowing.textContent = (currentPreset !== 'manual' && presetEdited)
+    ? I18N.presetEdited.replace('{preset}', base) : base;
+  document.getElementById('isiGangguanRow').style.display = currentPreset === 'gangguan' ? '' : 'none';
+  document.getElementById('isiPromoRow').style.display = currentPreset === 'promo' ? '' : 'none';
+  const warn = document.getElementById('presetTargetWarning');
+  const expected = presetTargetMismatch();
+  if (warn) {
+    if (expected) {
+      const expectedLabel = targetSelect.querySelector('option[value="' + expected + '"]').textContent.trim();
+      const targetLabel = targetSelect.options[targetSelect.selectedIndex].textContent.trim();
+      warn.textContent = I18N.targetWarning
+        .replace('{preset}', base).replace('{expected}', expectedLabel).replace('{target}', targetLabel);
+      warn.style.display = '';
+    } else {
+      warn.textContent = '';
+      warn.style.display = 'none';
     }
   }
+  renderPreview();
+}
+presetSelect.addEventListener('change', function () {
+  const next = this.value;
+  if (next !== 'manual' && messageBox.value.trim() &&
+      messageBox.value !== templates[currentPreset] &&
+      !confirm(I18N.confirmChangeTarget)) { this.value = currentPreset; return; }
+  currentPreset = next;
+  presetEdited = false;
+  if (templates[next]) messageBox.value = templates[next];
+  syncPresetUi();
+  if (next === 'gangguan') isiGangguan.focus();
+  if (next === 'promo') isiPromo.focus();
 });
+messageBox.addEventListener('input', function () {
+  if (currentPreset !== 'manual' && messageBox.value !== templates[currentPreset]) {
+    presetEdited = true;
+    syncPresetUi();
+    return;
+  }
+  renderPreview();
+});
+[isiGangguan, isiPromo].forEach(function (el) {
+  el.addEventListener('input', renderPreview);
+});
+targetSelect.addEventListener('change', syncPresetUi);
+syncPresetUi();
 
-setTimeout(()=>document.querySelectorAll('.alert:not(.alert-permanent)').forEach(a=>a.style.display='none'),5000);
+setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.style.display='none'),5000);
 
-// Polling Broadcast Status
+/* Polling status: HANYA tombol kirim broadcast (id khusus).
+   Tombol Keluar sidebar/topbar tidak pernah disentuh. */
 const broadcastCounter = document.getElementById('broadcastCounter');
-const sentCountEl = document.getElementById('sentCount');
-const totalCountEl = document.getElementById('totalCount');
-const failedCountEl = document.getElementById('failedCount');
-const submitBtn = document.querySelector('button[type="submit"]');
+const submitBtn = document.getElementById('broadcastSubmitBtn');
 const broadcastForm = document.getElementById('broadcastForm');
-
+let broadcastSending = false;
+/* Audit38 S2: keadaan WA terakhir dari polling (null = belum
+   terbaca). Tombol kirim hanya hidup bila WA benar terhubung
+   dan tidak ada broadcast berjalan. */
+let waConnectedNow = submitBtn && submitBtn.dataset.waConnected === '1'
+  ? true : false;
+function setSubmitState(sending) {
+  broadcastSending = !!sending;
+  if (!submitBtn) return;
+  if (sending) {
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> ' + I18N.sendingText;
+  } else if (waConnectedNow === true) {
+    submitBtn.disabled = false;
+    submitBtn.removeAttribute('title');
+    submitBtn.innerHTML = '<i class="bi bi-send"></i> ' + I18N.startBtn;
+  } else {
+    submitBtn.disabled = true;
+    submitBtn.title = I18N.waNotConnectedBtn;
+    submitBtn.innerHTML = '<i class="bi bi-send"></i> ' + I18N.waNotConnectedBtn;
+  }
+}
+function syncWaConnection(status) {
+  const wa = status && (status.waConnection || status.wa_connection ||
+    status.whatsappConnection || status.whatsapp);
+  if (!wa || typeof wa !== 'object' || typeof wa.connected !== 'boolean') {
+    return; /* server lama tanpa field WA: keadaan awal dipertahankan */
+  }
+  waConnectedNow = wa.connected;
+  if (submitBtn) submitBtn.dataset.waConnected = wa.connected ? '1' : '0';
+  const banner = document.getElementById('waConnectionBanner');
+  const title = document.getElementById('waConnectionTitle');
+  const reason = document.getElementById('waConnectionReason');
+  if (banner) banner.style.display = wa.connected ? 'none' : '';
+  if (!wa.connected) {
+    if (title) title.textContent = I18N.waDisconnectedTitle;
+    if (reason) reason.textContent =
+      (typeof wa.reason === 'string' && wa.reason.trim())
+        ? wa.reason.trim() : I18N.waDisconnectedBody;
+  }
+  if (!broadcastSending) setSubmitState(false);
+}
+function syncWaStale() {
+  waConnectedNow = null;
+  if (submitBtn) submitBtn.dataset.waConnected = '0';
+  const banner = document.getElementById('waConnectionBanner');
+  const title = document.getElementById('waConnectionTitle');
+  const reason = document.getElementById('waConnectionReason');
+  if (banner) banner.style.display = '';
+  if (title) title.textContent = I18N.waDisconnectedTitle;
+  if (reason) reason.textContent = I18N.waStatusUnknown;
+  if (!broadcastSending) setSubmitState(false);
+}
+/* Audit34 S5: penghitung dibangun ulang utuh tiap polling/transisi,
+   span sent/total/failed tidak pernah lepas dari DOM. Selesai dengan
+   gagal > 0 tampil kuning + jumlah gagal, bukan hijau polos. */
+function renderCounter(mode, sent, total, failed, skipped) {
+  if (!broadcastCounter) return;
+  sent = broadcastCountOrNull(sent);
+  total = broadcastCountOrNull(total);
+  failed = broadcastCountOrNull(failed);
+  // Audit38 #3: dilewati (klaim lama) tampil terpisah, tidak
+  // menyamar sebagai terkirim. Status lama tanpa field = 0.
+  /* Audit38 R3: skipped rusak bukan 0 diam-diam. */
+  skipped = broadcastCountOrNull(skipped === undefined ? 0 : skipped);
+  var skippedSuffix = skipped > 0
+    ? ' (<span id="skippedCount">' + skipped + '</span> dilewati, sudah pernah dikirim)'
+    : '';
+  broadcastCounter.style.display = 'inline-flex';
+  if (mode !== 'error' && (sent === null || total === null || failed === null || skipped === null)) {
+    broadcastCounter.className = 'badge bw';
+    broadcastCounter.innerHTML =
+      '<i class="bi bi-exclamation-triangle-fill me-1"></i> ' +
+      (mode === 'stopping' ? I18N.stoppingLabel + ' ' : '') +
+      I18N.countUnknown;
+    return;
+  }
+  if (mode === 'error') {
+    broadcastCounter.className = 'badge bw';
+    broadcastCounter.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> ' +
+      I18N.statusUnknown;
+    return;
+  }
+  /* Audit38 R3: hitungan silang (terkirim/gagal/dilewati
+     melebihi total) bukan angka sah; jangan tampilkan 12/10. */
+  if (sent > total || failed > total || skipped > total ||
+      sent + failed + skipped > total) {
+    broadcastCounter.className = 'badge bw';
+    broadcastCounter.innerHTML =
+      '<i class="bi bi-exclamation-triangle-fill me-1"></i> ' + I18N.countMismatch;
+    return;
+  }
+  if (mode === 'done') {
+    broadcastCounter.className = failed > 0 ? 'badge bw' : 'badge bs';
+    broadcastCounter.innerHTML =
+      '<i class="bi bi-' + (failed > 0 ? 'exclamation-triangle-fill' : 'check-circle-fill') + ' me-1"></i> ' +
+      I18N.donePrefix + ' <span id="sentCount">' + sent + '</span>/<span id="totalCount">' + total + '</span> ' +
+      I18N.sentSuffix + ' (<span id="failedCount">' + failed + '</span> ' + I18N.failedLabel + ')' + skippedSuffix;
+    return;
+  }
+  /* Audit35 S2: dijeda/dihentikan tampil jujur sent/failed/total
+     + sisa belum dikirim, TANPA spinner (tidak sedang mengirim)
+     dan penghitung tidak disembunyikan. */
+  if (mode === 'paused' || mode === 'stopping' || mode === 'stopped' || mode === 'partial') {
+    const remaining = Math.max(0, total - sent - failed - skipped);
+    const label = mode === 'paused' ? I18N.pausedLabel
+      : mode === 'stopping' ? I18N.stoppingLabel
+      : mode === 'stopped' ? I18N.stoppedLabel : I18N.partialLabel;
+    const icon = mode === 'paused' ? 'pause-circle-fill' : 'stop-circle-fill';
+    broadcastCounter.className = 'badge bw';
+    broadcastCounter.innerHTML =
+      '<i class="bi bi-' + icon + ' me-1"></i> ' + label +
+      ' <span id="sentCount">' + sent + '</span>/<span id="totalCount">' + total + '</span> ' +
+      I18N.sentSuffix + ' (<span id="failedCount">' + failed + '</span> ' + I18N.failedLabel + ')' + skippedSuffix +
+      (remaining > 0 ? ' — ' + I18N.remainingSuffix.replace('{remaining}', remaining) : '');
+    return;
+  }
+  broadcastCounter.className = 'badge bp';
+  broadcastCounter.innerHTML =
+    '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> ' +
+    I18N.sendingLabel + ' <span id="sentCount">' + sent + '</span>/<span id="totalCount">' + total + '</span> ' +
+    '(<span id="failedCount" class="text-danger ms-1">' + failed + '</span> ' + I18N.failedLabel + ')' + skippedSuffix;
+}
+/* Audit37 S3: angka hilang/rusak bukan 0/0 palsu
+   (Number(null)===0). Nol hanya bila server benar mengirim 0. */
+function broadcastCountOrNull(v) {
+  if (v === null || v === undefined || typeof v === 'boolean' ||
+      typeof v === 'object') return null;
+  if (typeof v === 'string' && !/^\d+$/.test(v.trim())) return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
 if (broadcastForm) {
   broadcastForm.addEventListener('submit', function (e) {
-    const msg = String(broadcastForm.dataset.confirm || '').trim();
-    if (msg && !confirm(msg)) e.preventDefault();
+    if (broadcastSending) { e.preventDefault(); return; }
+    if (waConnectedNow !== true) {
+      e.preventDefault();
+      const banner = document.getElementById('waConnectionBanner');
+      if (banner) { banner.style.display = ''; banner.scrollIntoView({ block: 'center' }); }
+      return;
+    }
+    const isi = activeIsi();
+    if ((currentPreset === 'gangguan' || currentPreset === 'promo') && !isi) {
+      e.preventDefault();
+      alert(<%- JSON.stringify(t('admin.broadcast.isi_required','Isi gangguan/promo wajib diisi sebelum kirim.')) %>);
+      (currentPreset === 'gangguan' ? isiGangguan : isiPromo).focus();
+      return;
+    }
+    const targetLabel = targetSelect.options[targetSelect.selectedIndex].textContent.trim();
+    const warnEl = document.getElementById('presetTargetWarning');
+    const warnText = warnEl && warnEl.style.display !== 'none' && warnEl.textContent
+      ? '\n\n' + warnEl.textContent : '';
+    const question = (currentPreset === 'manual'
+      ? I18N.confirmManual
+      : <%- JSON.stringify(t('admin.broadcast.confirm_preset','Kirim preset {preset} ke target terpilih? Periksa pratinjau dulu.')) %>
+          .replace('{preset}', presetShowing.textContent)) +
+        '\nTarget: ' + targetLabel + warnText +
+        '\n\nPratinjau:\n' + previewBox.textContent.slice(0, 600);
+    if (!confirm(question)) { e.preventDefault(); return; }
+    /* Isi gangguan/promo dikirim terpisah (preset_type +
+       isi_gangguan/isi_promo/rincian); server mengisi {{rincian}}
+       dari isi itu, bukan periode tagihan. Placeholder dibiarkan
+       utuh di pesan agar server mengenal presetnya. */
+    rincianHidden.value = isi;
+    setSubmitState(true);
   });
 }
-
+/* Audit35 S2: tombol Jeda/Lanjutkan/Hentikan + banner Pause
+   Darurat mengikuti status server apa adanya (paused/stopped/
+   waGuardPaused defensif banyak nama field). */
+const broadcastControls = document.getElementById('broadcastControls');
+const broadcastPauseBtn = document.getElementById('broadcastPauseBtn');
+const broadcastResumeBtn = document.getElementById('broadcastResumeBtn');
+const broadcastStopBtn = document.getElementById('broadcastStopBtn');
+const broadcastControlMsg = document.getElementById('broadcastControlMsg');
+const waGuardPauseBanner = document.getElementById('waGuardPauseBanner');
+function guardPausedOf(status) {
+  if (!status || typeof status !== 'object') return null;
+  if (typeof status.waGuardPaused === 'boolean') return status.waGuardPaused;
+  if (typeof status.wa_guard_paused === 'boolean') return status.wa_guard_paused;
+  if (status.pause && typeof status.pause.paused === 'boolean') return status.pause.paused;
+  if (typeof status.guardPaused === 'boolean') return status.guardPaused;
+  return null;
+}
+/* Audit36-3: status "stopping" (sedang berhenti) defensif banyak
+   nama field. Dulu tampil Mengirim + tombol Jeda masih bisa
+   ditekan padahal kiriman sedang dihentikan. */
+let lastBroadcastStatus = null;
+let stoppingLocal = false;
+/* Audit37 S3: polling berurutan (seq) + kontrol basi. Jawaban
+   polling lama yang datang belakangan tidak menimpa status baru,
+   dan saat status belum terbaca tombol Jeda/Lanjutkan/Hentikan
+   dinonaktifkan (bukan tetap bisa ditekan dari status lama). */
+let broadcastStatusSeq = 0;
+let broadcastStatusStale = true;
+let broadcastControlBusy = false; /* Audit37 integrasi: POST kontrol jalan, polling tidak menghidupkan tombol */
+function isStopping(status) {
+  if (stoppingLocal && status && status.active) return true;
+  if (!status || typeof status !== 'object') return false;
+  return status.stopping === true || status.stopRequested === true ||
+    status.stop_requested === true || status.state === 'stopping' ||
+    status.status === 'stopping';
+}
+const broadcastStopBtnLabel = broadcastStopBtn ? broadcastStopBtn.innerHTML : '';
+function syncBroadcastControls(status) {
+  const active = !!(status && status.active);
+  const paused = !!(status && status.paused);
+  const stopping = active && isStopping(status);
+  if (!active) stoppingLocal = false;
+  if (broadcastControls) broadcastControls.style.display = active ? 'flex' : 'none';
+  if (broadcastPauseBtn) {
+    broadcastPauseBtn.style.display = active && !paused && !stopping ? '' : 'none';
+    broadcastPauseBtn.disabled = broadcastStatusStale || broadcastControlBusy;
+  }
+  if (broadcastResumeBtn) {
+    broadcastResumeBtn.style.display = active && paused && !stopping ? '' : 'none';
+    broadcastResumeBtn.disabled = broadcastStatusStale || broadcastControlBusy;
+  }
+  if (broadcastStopBtn) {
+    broadcastStopBtn.style.display = active ? '' : 'none';
+    broadcastStopBtn.disabled = stopping || broadcastStatusStale || broadcastControlBusy;
+    broadcastStopBtn.innerHTML = stopping
+      ? '<i class="bi bi-hourglass-split"></i> ' + I18N.stoppingBtn
+      : broadcastStopBtnLabel;
+  }
+  const guard = guardPausedOf(status);
+  if (waGuardPauseBanner && guard !== null) {
+    waGuardPauseBanner.style.display = guard ? '' : 'none';
+  }
+  const ae = document.activeElement;
+  if (ae && (ae === broadcastPauseBtn || ae === broadcastResumeBtn ||
+      ae === broadcastStopBtn) && (ae.disabled || ae.style.display === 'none')) {
+    restoreBroadcastFocus(false);
+  }
+}
+/* Audit36-7: tombol yang fokus disembunyikan/dinonaktifkan saat
+   perintah jalan dulu membuat fokus hilang ke body. Kembalikan
+   fokus ke kontrol yang masih terlihat / pesan / penghitung. */
+function restoreBroadcastFocus(preferMsg) {
+  const ae = document.activeElement;
+  if (ae && ae !== document.body && ae.offsetParent !== null && !ae.disabled) return;
+  const candidates = preferMsg
+    ? [broadcastControlMsg, broadcastPauseBtn, broadcastResumeBtn, broadcastCounter]
+    : [broadcastPauseBtn, broadcastResumeBtn, broadcastStopBtn, broadcastCounter, submitBtn];
+  for (const el of candidates) {
+    if (el && !el.disabled && el.style.display !== 'none' &&
+        el.offsetParent !== null) { el.focus(); return; }
+  }
+  if (broadcastCounter) broadcastCounter.focus();
+}
+/* Audit36-7: error Inggris/HTTP mentah tidak ditampilkan apa
+   adanya; pesan server Bahasa Indonesia dipertahankan. */
+function broadcastErrorText(raw, status) {
+  const httpMatch = String(raw || '').match(/HTTP\s*(\d{3})/i);
+  const generic = I18N.controlErrorGeneric.replace('{status}', status || (httpMatch ? httpMatch[1] : '?'));
+  let msg = window.gobesErrorText ? gobesErrorText(raw, generic) : generic;
+  if (/^HTTP \d+$/i.test(msg) ||
+      /internal server error|not found|unauthorized|forbidden|bad request|service unavailable|gateway timeout|broadcast is not|not running|already (paused|stopped|running)|invalid (request|state)|failed to|error occurred|something went wrong|please try again|try again later|request failed/i.test(msg)) {
+    return generic;
+  }
+  return msg;
+}
+async function broadcastControl(action, question) {
+  if (broadcastStatusStale || broadcastControlBusy) return;
+  if (!confirm(question)) return;
+  broadcastControlBusy = true;
+  broadcastStatusSeq++; /* polling lama tidak menimpa hasil kontrol */
+  const btns = [broadcastPauseBtn, broadcastResumeBtn, broadcastStopBtn].filter(Boolean);
+  btns.forEach(function (b) { b.disabled = true; });
+  if (broadcastControlMsg) broadcastControlMsg.style.display = 'none';
+  try {
+    const endpoints = { pause: '/admin/api/whatsapp/broadcast-pause',
+      resume: '/admin/api/whatsapp/broadcast-resume',
+      stop: '/admin/api/whatsapp/broadcast-stop' };
+    const res = await fetch(endpoints[action], {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      /* Pause wajib konfirmasi server; resume/stop ikut mengirim
+         field yang sama (diabaikan server lama, aman). */
+      body: JSON.stringify({ confirm_money_settings: 1 })
+    });
+    const data = await res.json().catch(function () { return null; });
+    if (!res.ok || !data || data.ok !== true) {
+      throw new Error(broadcastErrorText(data && (data.error || data.message), res.status));
+    }
+    if (action === 'stop') {
+      /* Langsung tampil Sedang berhenti, tidak menunggu polling
+         berikutnya dan tidak bisa dijeda lagi. */
+      stoppingLocal = true;
+      const last = lastBroadcastStatus || {};
+      syncBroadcastControls(Object.assign({}, last, { active: true, stopping: true }));
+      renderCounter('stopping', last.sent, last.total, last.failed, last.skipped);
+      setSubmitState(true);
+    }
+    await checkBroadcastStatus();
+  } catch (e) {
+    if (broadcastControlMsg) {
+      broadcastControlMsg.textContent = I18N.controlFailed.replace('{error}',
+        broadcastErrorText(e && e.message, ''));
+      broadcastControlMsg.style.display = '';
+    }
+  } finally {
+    broadcastControlBusy = false;
+    btns.forEach(function (b) { b.disabled = broadcastStatusStale; });
+    /* sync ulang agar tombol Hentikan tetap nonaktif saat stopping
+       dan semua kontrol tetap nonaktif saat status basi. */
+    if (lastBroadcastStatus) syncBroadcastControls(lastBroadcastStatus);
+    else if (stoppingLocal) syncBroadcastControls({ active: true, stopping: true });
+    restoreBroadcastFocus(broadcastControlMsg &&
+      broadcastControlMsg.style.display !== 'none');
+  }
+}
+if (broadcastPauseBtn) broadcastPauseBtn.addEventListener('click', function () {
+  broadcastControl('pause', I18N.confirmPause);
+});
+if (broadcastResumeBtn) broadcastResumeBtn.addEventListener('click', function () {
+  broadcastControl('resume', I18N.confirmResume);
+});
+if (broadcastStopBtn) broadcastStopBtn.addEventListener('click', function () {
+  broadcastControl('stop', I18N.confirmStop);
+});
 async function checkBroadcastStatus() {
+  const seq = ++broadcastStatusSeq;
   try {
     const res = await fetch('/admin/api/whatsapp/broadcast-status');
+    if (seq !== broadcastStatusSeq) return;
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const status = await res.json();
-    
-    if (status.active) {
-      broadcastCounter.style.display = 'inline-flex';
-      sentCountEl.textContent = status.sent;
-      totalCountEl.textContent = status.total;
-      failedCountEl.textContent = status.failed;
-      submitBtn.disabled = true;
-      submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> ' + I18N.sendingText;
+    if (seq !== broadcastStatusSeq) return;
+    if (!status || typeof status !== 'object' ||
+        typeof status.active !== 'boolean') {
+      throw new Error('status belum terbaca');
+    }
+    broadcastStatusStale = false;
+    lastBroadcastStatus = status;
+    syncWaConnection(status);
+    syncBroadcastControls(status);
+    const sent = broadcastCountOrNull(status.sent);
+    const total = broadcastCountOrNull(status.total);
+    const failed = broadcastCountOrNull(status.failed);
+    if (status.active && isStopping(status)) {
+      renderCounter('stopping', status.sent, status.total, status.failed, status.skipped);
+      setSubmitState(true);
+    } else if (status.active && status.paused) {
+      renderCounter('paused', status.sent, status.total, status.failed, status.skipped);
+      setSubmitState(true);
+    } else if (status.active) {
+      renderCounter('active', status.sent, status.total, status.failed, status.skipped);
+      setSubmitState(true);
     } else {
-      if (status.total > 0 && status.sent + status.failed === status.total) {
-        // Just finished
-        broadcastCounter.className = 'badge bs';
-        broadcastCounter.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i> ${I18N.donePrefix} ${status.sent}/${status.total} ${I18N.sentSuffix}`;
-        submitBtn.disabled = false;
-        submitBtn.innerHTML = '<i class="bi bi-send"></i> ' + I18N.startBtn;
+      setSubmitState(false);
+      if (total !== null && total > 0 && status.stopped) {
+        /* Dihentikan: penghitung tetap tampil, tidak disembunyikan. */
+        renderCounter('stopped', status.sent, status.total, status.failed, status.skipped);
+      } else if (total !== null && total > 0 && sent !== null &&
+          failed !== null &&
+          sent + failed + (broadcastCountOrNull(status.skipped) || 0) === total) {
+        renderCounter('done', status.sent, status.total, status.failed, status.skipped);
+      } else if (total !== null && total > 0) {
+        /* Berhenti sebelum selesai (mis. server restart di tengah):
+           jujur sisa belum dikirim, bukan hilang diam-diam. */
+        renderCounter('partial', status.sent, status.total, status.failed, status.skipped);
+      } else if (total === 0) {
+        if (broadcastCounter) broadcastCounter.style.display = 'none';
       } else {
-        broadcastCounter.style.display = 'none';
+        /* Total belum terbaca: jangan sembunyikan seolah tidak
+           ada kiriman, jangan tampilkan 0/0 palsu. */
+        renderCounter('error');
       }
     }
-  } catch (e) { console.error('Status check failed', e); }
+  } catch (e) {
+    if (seq !== broadcastStatusSeq) return;
+    /* Polling gagal: angka + kontrol lama ditandai basi. Tombol
+       kontrol dinonaktifkan sampai status segar terbaca lagi;
+       tombol kirim tidak dibuka dari status yang belum terbaca
+       bila kiriman terakhir diketahui aktif. */
+    broadcastStatusStale = true;
+    syncWaStale();
+    if (lastBroadcastStatus) syncBroadcastControls(lastBroadcastStatus);
+    else [broadcastPauseBtn, broadcastResumeBtn, broadcastStopBtn]
+      .forEach(function (b) { if (b) b.disabled = true; });
+    if (lastBroadcastStatus && lastBroadcastStatus.active) setSubmitState(true);
+    renderCounter('error');
+  }
 }
-
-// Start polling
 setInterval(checkBroadcastStatus, 2000);
 checkBroadcastStatus();
 </script>

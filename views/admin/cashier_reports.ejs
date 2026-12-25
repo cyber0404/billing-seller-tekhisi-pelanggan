@@ -19,14 +19,14 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-journal-text"></i>
       <span>Laporan Kasir</span>
     </div>
     <div class="tb-right">
-      <span class="adm-badge" style="font-size:12px;opacity:0.7;"><%= company %></span>
+      <span class="adm-badge" style="font-size:12px;"><%= company %></span>
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/billing" class="btn btn-g btn-sm"><i class="bi bi-arrow-left"></i></a>
+      <a aria-label="Kembali" href="/admin/billing" class="btn btn-g btn-sm"><i class="bi bi-arrow-left"></i></a>
     </div>
   </div>
 
@@ -122,11 +122,11 @@
                     <% } else { %>
                       <div class="fw6"><%= r.customer_name || '-' %></div>
                       <div style="font-size:11px;color:var(--muted)">
-                        <%= r.customer_phone || '' %><%= r.period_month && r.period_year ? (' • ' + r.period_month + '/' + r.period_year) : '' %><%= r.package_name ? (' • ' + r.package_name) : '' %>
+                        <%= r.customer_phone || '' %><%= (r.period_month>=1&&r.period_month<=12&&r.period_year>=2000&&r.period_year<=2100) ? (' • ' + r.period_month + '/' + r.period_year) : ' • periode belum terbaca' %><%= r.package_name ? (' • ' + r.package_name) : '' %>
                       </div>
                     <% } %>
                   </td>
-                  <td class="num fw6" style="color:var(--success)">Rp <%= Number(r.amount||0).toLocaleString('id-ID') %></td>
+                  <td class="num fw6" style="color:var(--success)"><%= (r.amount===null||r.amount===undefined||r.amount==='')?'nominal belum terbaca':'Rp '+Number(r.amount).toLocaleString('id-ID') %></td>
                   <td style="font-size:11px;color:var(--muted)"><%= r.notes ? r.notes : '-' %></td>
                   <td class="num"><code>#<%= r.ref_id %></code></td>
                 </tr>
