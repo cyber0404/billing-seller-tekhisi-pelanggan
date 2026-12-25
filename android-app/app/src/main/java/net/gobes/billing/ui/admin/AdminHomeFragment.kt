@@ -15,6 +15,7 @@ import net.gobes.billing.CustomerApplication
 import net.gobes.billing.data.pref.SessionManager
 import net.gobes.billing.ui.tech.TechMonitorFragment
 import net.gobes.billing.databinding.FragmentAdminHomeBinding
+import net.gobes.billing.util.DashboardFetchPolicy
 import net.gobes.billing.util.JsonRows
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,10 +32,16 @@ class AdminHomeFragment : Fragment() {
     private var _binding: FragmentAdminHomeBinding? = null
     private val binding get() = _binding!!
 
-    private fun httpClient() = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+    // Satu klien bersama: batas 30 detik per percobaan (v163).
+    // Dulu 15 detik dan semua error ditelan jadi strip tanpa sebab.
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(DashboardFetchPolicy.TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(DashboardFetchPolicy.TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(DashboardFetchPolicy.TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(DashboardFetchPolicy.TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
 
     private fun getBaseUrl(): String {
         val base = CustomerApplication.sessionManager.getServerBaseUrl()
@@ -42,6 +49,172 @@ class AdminHomeFragment : Fragment() {
     }
 
     private fun getToken(): String = CustomerApplication.sessionManager.getAuthToken()
+
+    /** Hasil muat satu endpoint dasbor: body sukses ATAU sebab jujur. */
+    private data class FetchOutcome(
+        val body: String?,
+        val errorMessage: String?,
+        val usedFallback: Boolean = false
+    )
+
+    // Pemberitahuan per sumber (dasbor ringkas + dasbor lengkap):
+    // error satu endpoint tidak tertimpa sukses endpoint lain.
+    private var dashNotice: Pair<String, Boolean>? = null
+    private var fullNotice: Pair<String, Boolean>? = null
+
+    private fun renderNotices() {
+        if (_binding == null) return
+        val notices = listOfNotNull(dashNotice, fullNotice)
+            .distinctBy { it.first }
+        if (notices.isEmpty()) {
+            binding.tvDashboardNotice.visibility = View.GONE
+            return
+        }
+        val isError = notices.any { it.second }
+        binding.tvDashboardNotice.apply {
+            text = notices.joinToString("\n") { it.first }
+            setBackgroundColor(Color.parseColor(if (isError) "#7F1D1D" else "#164E63"))
+            setTextColor(Color.parseColor(if (isError) "#FECACA" else "#A5F3FC"))
+            visibility = View.VISIBLE
+        }
+    }
+
+    /**
+     * Muat [path] dari server (satu-satunya sumber angka).
+     * Maksimal 2 percobaan: base terkonfigurasi, lalu retry sekali
+     * sesuai DashboardFetchPolicy — base LAN yang gagal jaringan/
+     * timeout dicoba lewat https://www.gobes.my.id (server sama),
+     * 5xx/jaringan di base publik di-retry ke base sama, 401/4xx
+     * tidak di-retry. Error tidak pernah ditelan: sebabnya kembali
+     * sebagai errorMessage untuk ditampilkan, bukan strip bisu.
+     * Berjalan di thread IO pemanggil.
+     */
+    private fun fetchDashboardPath(path: String): FetchOutcome {
+        val token = getToken()
+        if (token.isBlank()) {
+            val failure = DashboardFetchPolicy.Failure(
+                DashboardFetchPolicy.Kind.SESSION, 401)
+            android.util.Log.w("AdminHome", "dasbor $path: token kosong (401 lokal)")
+            return FetchOutcome(null, DashboardFetchPolicy.message(failure))
+        }
+        val primary = getBaseUrl()
+        var base = primary
+        var usedFallback = false
+        var lastFailure: DashboardFetchPolicy.Failure? = null
+        var attempt = 0
+        while (attempt < DashboardFetchPolicy.MAX_ATTEMPTS) {
+            attempt++
+            val failure: DashboardFetchPolicy.Failure = try {
+                if (base.isBlank()) {
+                    DashboardFetchPolicy.Failure(DashboardFetchPolicy.Kind.CONFIG)
+                } else {
+                    val req = Request.Builder().url("$base$path")
+                        .addHeader("Authorization", "Bearer $token")
+                        .build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        val raw = if (resp.isSuccessful) resp.body?.string()
+                            else resp.peekBody(8192).string()
+                        when {
+                            resp.isSuccessful && !raw.isNullOrBlank() -> {
+                                // Validasi bentuk di sini agar jawaban
+                                // rusak dinyatakan jujur, bukan strip.
+                                val json = try { JSONObject(raw) } catch (e: Exception) {
+                                    android.util.Log.w("AdminHome",
+                                        "dasbor $path jawaban bukan JSON: ${e.javaClass.simpleName}")
+                                    null
+                                }
+                                when {
+                                    json == null -> DashboardFetchPolicy.Failure(
+                                        DashboardFetchPolicy.Kind.PARSE, resp.code)
+                                    !JsonRows.successTrue(json) ->
+                                        DashboardFetchPolicy.Failure(
+                                            when {
+                                                resp.code == 401 ->
+                                                    DashboardFetchPolicy.Kind.SESSION
+                                                // HTTP 2xx tetapi success=false:
+                                                // jawaban bertentangan, bukan
+                                                // "HTTP 200" sebagai sebab.
+                                                resp.code in 200..299 ->
+                                                    DashboardFetchPolicy.Kind.PARSE
+                                                else -> DashboardFetchPolicy.Kind.HTTP
+                                            },
+                                            resp.code,
+                                            JsonRows.clean(json, "message")
+                                                .ifBlank { JsonRows.clean(json, "error") }
+                                                .ifBlank { null })
+                                    json.optJSONObject("data") == null ->
+                                        DashboardFetchPolicy.Failure(
+                                            DashboardFetchPolicy.Kind.PARSE, resp.code)
+                                    else -> return FetchOutcome(raw, null, usedFallback)
+                                }
+                            }
+                            resp.isSuccessful -> DashboardFetchPolicy.Failure(
+                                DashboardFetchPolicy.Kind.PARSE, resp.code)
+                            else -> {
+                                val errJson = try {
+                                    if (raw.isNullOrBlank()) null else JSONObject(raw)
+                                } catch (e: Exception) {
+                                    android.util.Log.w("AdminHome",
+                                        "dasbor $path pesan error bukan JSON: ${e.javaClass.simpleName}")
+                                    null
+                                }
+                                DashboardFetchPolicy.Failure(
+                                    if (resp.code == 401)
+                                        DashboardFetchPolicy.Kind.SESSION
+                                    else DashboardFetchPolicy.Kind.HTTP,
+                                    resp.code,
+                                    errJson?.let {
+                                        JsonRows.clean(it, "message")
+                                            .ifBlank { JsonRows.clean(it, "error") }
+                                            .ifBlank { null }
+                                    })
+                            }
+                        }
+                    }
+                }
+            } catch (e: java.net.SocketTimeoutException) {
+                DashboardFetchPolicy.Failure(DashboardFetchPolicy.Kind.TIMEOUT)
+            } catch (e: java.io.InterruptedIOException) {
+                // callTimeout OkHttp melempar InterruptedIOException.
+                if (e.message?.contains("timeout", true) == true)
+                    DashboardFetchPolicy.Failure(DashboardFetchPolicy.Kind.TIMEOUT)
+                else DashboardFetchPolicy.Failure(DashboardFetchPolicy.Kind.NETWORK)
+            } catch (e: IllegalArgumentException) {
+                // URL base rusak: konfigurasi, bukan jaringan.
+                DashboardFetchPolicy.Failure(DashboardFetchPolicy.Kind.CONFIG)
+            } catch (e: java.io.IOException) {
+                DashboardFetchPolicy.Failure(DashboardFetchPolicy.Kind.NETWORK)
+            } catch (e: Exception) {
+                android.util.Log.w(
+                    "AdminHome",
+                    "dasbor $path percobaan $attempt gagal: ${e.javaClass.simpleName}")
+                DashboardFetchPolicy.Failure(DashboardFetchPolicy.Kind.NETWORK)
+            }
+            lastFailure = failure
+            android.util.Log.w(
+                "AdminHome",
+                "dasbor $path percobaan $attempt gagal: ${failure.kind} " +
+                    "HTTP ${failure.httpCode ?: "-"} fallback=$usedFallback")
+            if (attempt >= DashboardFetchPolicy.MAX_ATTEMPTS) break
+            val retry = DashboardFetchPolicy.retryBase(primary, failure) ?: break
+            // Jeda singkat sebelum retry sekali; fallback jaringan
+            // langsung berguna, 5xx diberi napas.
+            if (failure.kind == DashboardFetchPolicy.Kind.HTTP) {
+                try { Thread.sleep(800) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt(); break
+                }
+            }
+            usedFallback = retry == DashboardFetchPolicy.PUBLIC_BASE &&
+                !DashboardFetchPolicy.isPublicBase(primary)
+            base = retry
+        }
+        val failure = lastFailure ?: DashboardFetchPolicy.Failure(
+            DashboardFetchPolicy.Kind.NETWORK)
+        return FetchOutcome(
+            null,
+            DashboardFetchPolicy.message(failure, fallbackTried = usedFallback),
+            usedFallback)
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -170,6 +343,10 @@ class AdminHomeFragment : Fragment() {
                 }
         }
 
+        // Pemberitahuan lama tidak boleh tampil sebagai keadaan baru.
+        dashNotice = null
+        fullNotice = null
+        renderNotices()
         fetchDashboardData()
         if (!CustomerApplication.sessionManager.isCashier()) fetchFullDashboard()
     }
@@ -181,29 +358,32 @@ class AdminHomeFragment : Fragment() {
         val seq = ++dashSeq
         binding.swipeRefresh.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/admin/dashboard"
-            val responseStr = withContext(Dispatchers.IO) {
-                try {
-                    val req = Request.Builder().url(url)
-                        .addHeader("Authorization", "Bearer ${getToken()}")
-                        .build()
-                    val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
-                } catch (_: Exception) { null }
+            val outcome = withContext(Dispatchers.IO) {
+                fetchDashboardPath("/api/customer/app/admin/dashboard")
             }
+            val responseStr = outcome.body
 
             if (_binding == null || seq != dashSeq) return@launch
             binding.swipeRefresh.isRefreshing = false
-            fun markDashUnknown() {
+            // Sebab jujur di banner atas (401/timeout/HTTP/jaringan),
+            // atau catatan fallback publik; sukses LAN membersihkan.
+            dashNotice = when {
+                outcome.errorMessage != null -> outcome.errorMessage to true
+                outcome.usedFallback ->
+                    DashboardFetchPolicy.FALLBACK_OK_NOTE to false
+                else -> null
+            }
+            renderNotices()
+            fun markDashUnknown(reason: String? = outcome.errorMessage) {
                 binding.tvOmsetMonth.text = "—"
-                binding.tvOmsetToday.text = "Omzet belum terbaca"
+                binding.tvOmsetToday.text = reason ?: "Omzet belum terbaca"
                 binding.tvUnpaidAmount.text = "—"
-                binding.tvUnpaidCount.text = "Belum terbaca"
+                binding.tvUnpaidCount.text = reason ?: "Belum terbaca"
                 binding.tvCustActive.text = "—"
                 binding.tvCustIsolated.text = "—"
                 binding.tvCustDeferred.text = "—"
                 binding.tvCustTotal.text = "—"
-                binding.tvOnuDetail.text = "ONU belum terbaca"
+                binding.tvOnuDetail.text = reason ?: "ONU belum terbaca"
             }
 
             if (responseStr != null) {
@@ -211,7 +391,15 @@ class AdminHomeFragment : Fragment() {
                     val json = JSONObject(responseStr)
                     val data = if (JsonRows.successTrue(json))
                         json.optJSONObject("data") else null
-                    if (data == null) markDashUnknown()
+                    if (data == null) {
+                        val reason = DashboardFetchPolicy.message(
+                            DashboardFetchPolicy.Failure(
+                                DashboardFetchPolicy.Kind.PARSE, null,
+                                JsonRows.clean(json, "message").ifBlank { null }))
+                        dashNotice = reason to true
+                        renderNotices()
+                        markDashUnknown(reason)
+                    }
                     if (data != null) {
                         val billing = data.optJSONObject("billing")
                         val custStats = data.optJSONObject("custStats")
@@ -237,6 +425,10 @@ class AdminHomeFragment : Fragment() {
                             val periodUnpaidCustomers = intOrNull(billing, "periodUnpaidCustomers")
                             val futureUnpaidCount = intOrNull(billing, "futureUnpaidCount")
                             val futureUnpaidCustomers = intOrNull(billing, "futureUnpaidCustomers")
+                            val periodUnpaidAmt = JsonRows
+                                .strictBalance(billing, "periodUnpaidAmount")?.toDouble()
+                            val futureUnpaidAmt = JsonRows
+                                .strictBalance(billing, "futurePendingAmount")?.toDouble()
 
                             val finance = data.optJSONObject("finance")
                             if (finance == null) {
@@ -290,10 +482,16 @@ class AdminHomeFragment : Fragment() {
                             }
                             // Belum bayar tertagih s.d. bulan ini;
                             // pelanggan unik sesuai kelompok itu.
+                            // Judul kartu = tertagih s.d. periode ini
+                            // (due); nominal periode ini (judul kartu
+                            // web) + periode depan ikut tampil agar
+                            // angka APK = web, bukan definisi lain.
+                            fun amtText(v: Double?): String =
+                                v?.let { fmt.format(it) + " • " } ?: ""
                             binding.tvUnpaidCount.text =
                                 "${unpaidCount ?: "belum terbaca"} tagihan • ${unpaidCustomers ?: "?"} pelanggan unik\n" +
-                                "Periode ini ${periodUnpaidCount ?: "?"} tagihan (${periodUnpaidCustomers ?: "?"} pelanggan) • " +
-                                "Periode depan belum tertagih ${futureUnpaidCount ?: "?"} tagihan (${futureUnpaidCustomers ?: "?"} pelanggan)"
+                                "Periode ini ${amtText(periodUnpaidAmt)}${periodUnpaidCount ?: "?"} tagihan (${periodUnpaidCustomers ?: "?"} pelanggan)\n" +
+                                "Periode depan belum tertagih ${amtText(futureUnpaidAmt)}${futureUnpaidCount ?: "?"} tagihan (${futureUnpaidCustomers ?: "?"} pelanggan)"
                         }
 
                         if (custStats == null) {
@@ -316,13 +514,31 @@ class AdminHomeFragment : Fragment() {
                         if (onuStats != null) {
                             val totalOnu = JsonRows.strictCount(onuStats, "total")
                             val onlineOnu = JsonRows.strictCount(onuStats, "online")
+                            val offlineOnu = JsonRows.strictCount(onuStats, "offline")
+                            val warningOnu = JsonRows.strictCount(onuStats, "warning")
+                            val onuStale = JsonRows.strictBoolean(onuStats, "stale") == true
                             binding.tvOnuDetail.text = if (totalOnu != null && onlineOnu != null &&
                                 onlineOnu <= totalOnu)
-                                "Total: $totalOnu Perangkat ($onlineOnu Terhubung)"
+                                "Total: $totalOnu Perangkat ($onlineOnu Terhubung" +
+                                    (offlineOnu?.let { " • $it Terputus" } ?: "") +
+                                    (warningOnu?.let { " • $it Peringatan RX" } ?: "") +
+                                    ")" + if (onuStale) " • data ACS basi" else ""
                             else "ONU belum terbaca"
                         }
                     }
-                } catch (_: Exception) { markDashUnknown() }
+                } catch (e: Exception) {
+                    // Jangan telan: catat jenisnya, tampilkan sebab
+                    // format-data jujur (tanpa JSON mentah ke UI).
+                    android.util.Log.w(
+                        "AdminHome",
+                        "dasbor ringkas gagal dibaca: ${e.javaClass.simpleName}")
+                    val reason = DashboardFetchPolicy.message(
+                        DashboardFetchPolicy.Failure(
+                            DashboardFetchPolicy.Kind.PARSE))
+                    dashNotice = reason to true
+                    renderNotices()
+                    markDashUnknown(reason)
+                }
             } else markDashUnknown()
         }
     }
@@ -369,22 +585,28 @@ class AdminHomeFragment : Fragment() {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val seq = ++fullSeq
         viewLifecycleOwner.lifecycleScope.launch {
-            val responseStr = withContext(Dispatchers.IO) {
-                try {
-                    val req = Request.Builder()
-                        .url("${getBaseUrl()}/api/customer/app/admin/dashboard/full")
-                        .addHeader("Authorization", "Bearer ${getToken()}")
-                        .build()
-                    val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
-                } catch (_: Exception) { null }
+            val outcome = withContext(Dispatchers.IO) {
+                fetchDashboardPath("/api/customer/app/admin/dashboard/full")
             }
+            val responseStr = outcome.body
             if (!isAdded || _binding == null || seq != fullSeq) return@launch
+            fullNotice = when {
+                outcome.errorMessage != null -> outcome.errorMessage to true
+                outcome.usedFallback ->
+                    DashboardFetchPolicy.FALLBACK_OK_NOTE to false
+                else -> null
+            }
+            renderNotices()
             val container = binding.layoutAdminFull
             container.removeAllViews()
             if (responseStr == null) {
+                // Sebab persisnya (401/timeout/HTTP/jaringan), bukan
+                // tebakan "server belum menjawab" untuk semua gagal.
                 container.addView(aCard().apply {
-                    addView(aText("⚠️ Dasbor lengkap belum bisa dimuat — server belum menjawab. Angka di atas belum terbaca, bukan nol.", 13f, "#FBBF24"))
+                    addView(aText(
+                        outcome.errorMessage
+                            ?: "⚠️ Dasbor lengkap belum bisa dimuat — angka belum terbaca, bukan nol.",
+                        13f, "#FCA5A5"))
                 })
                 return@launch
             }
@@ -393,8 +615,14 @@ class AdminHomeFragment : Fragment() {
                 val d = if (JsonRows.successTrue(root))
                     root.optJSONObject("data") else null
                 if (d == null) {
+                    val reason = DashboardFetchPolicy.message(
+                        DashboardFetchPolicy.Failure(
+                            DashboardFetchPolicy.Kind.PARSE, null,
+                            JsonRows.clean(root, "message").ifBlank { null }))
+                    fullNotice = reason to true
+                    renderNotices()
                     container.addView(aCard().apply {
-                        addView(aText("⚠️ Dasbor lengkap belum terbaca dari server (bukan nol).", 13f, "#FBBF24"))
+                        addView(aText(reason, 13f, "#FCA5A5"))
                     })
                     return@launch
                 }
@@ -544,7 +772,7 @@ class AdminHomeFragment : Fragment() {
                 }
 
                 val netCard = aCard()
-                netCard.addView(aText("👥 Pelanggan Tagihan: 🟢 ${numText(intOrNull(counts, "online"))} terhubung • 🔴 ${numText(intOrNull(counts, "offline"))} terputus • ⛔ ${numText(intOrNull(counts, "isolated"))} terisolir", 14f, "#FFFFFF", true))
+                netCard.addView(aText("👥 Pelanggan Tagihan: 🟢 ${numText(intOrNull(counts, "online"))} terhubung • 🔴 ${numText(intOrNull(counts, "offline"))} terputus • ⛔ ${numText(intOrNull(counts, "isolated"))} terisolir • ⏸ ${numText(intOrNull(counts, "deferred"))} ditangguhkan", 14f, "#FFFFFF", true))
                 val ap = counts.optJSONObject("apVoucher") ?: d.optJSONObject("apVoucher")
                 netCard.addView(aText(
                     if (net.gobes.billing.util.JsonRows.strictBoolean(ap, "available") == true && intOrNull(ap, "online") != null)
@@ -711,9 +939,17 @@ class AdminHomeFragment : Fragment() {
                         true -> "#4ADE80"; false -> "#F87171"; null -> "#94A3B8" }, true
                 ))
                 container.addView(sys)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.w(
+                    "AdminHome",
+                    "dasbor lengkap gagal dibaca: ${e.javaClass.simpleName}")
+                val reason = DashboardFetchPolicy.message(
+                    DashboardFetchPolicy.Failure(
+                        DashboardFetchPolicy.Kind.PARSE))
+                fullNotice = reason to true
+                renderNotices()
                 container.addView(aCard().apply {
-                    addView(aText("⚠️ Dasbor lengkap gagal dibaca dari server. Angka belum terbaca, bukan nol; tarik untuk muat ulang.", 13f, "#FCA5A5"))
+                    addView(aText(reason, 13f, "#FCA5A5"))
                 })
             }
         }

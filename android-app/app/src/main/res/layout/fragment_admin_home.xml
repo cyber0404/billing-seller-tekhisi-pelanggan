@@ -22,7 +22,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Dashboard Eksekutif"
+                android:text="Dasbor Eksekutif"
                 android:textColor="#94A3B8"
                 android:textSize="12sp" />
 
@@ -30,10 +30,24 @@
                 android:id="@+id/tv_admin_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Admin Panel (Live Sync)"
+                android:text="Panel Admin (Sinkron Langsung)"
                 android:textColor="#FFFFFF"
                 android:textSize="20sp"
                 android:textStyle="bold" />
+
+            <!-- Sebab dasbor gagal dimuat (401/timeout/HTTP/jaringan)
+                 atau catatan fallback alamat publik. Selalu terlihat
+                 di atas kartu angka; strip saja tidak cukup. -->
+            <TextView
+                android:id="@+id/tv_dashboard_notice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#7F1D1D"
+                android:padding="12dp"
+                android:textColor="#FECACA"
+                android:textSize="13sp"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:id="@+id/layout_admin_full"
@@ -91,10 +105,15 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Rp 0"
+                            android:text="Rp —"
                             android:textColor="#FFFFFF"
                             android:textSize="24sp"
-                            android:textStyle="bold" />
+                            android:textStyle="bold"
+                            android:maxLines="1"
+                            app:autoSizeTextType="uniform"
+                            app:autoSizeMinTextSize="12sp"
+                            app:autoSizeMaxTextSize="24sp"
+                            app:autoSizeStepGranularity="1sp" />
 
                         <TextView
                             android:id="@+id/tv_omset_today"
@@ -134,13 +153,18 @@
 
                         <TextView
                             android:id="@+id/tv_unpaid_amount"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Rp 0"
+                            android:text="Rp —"
                             android:textColor="#FFFFFF"
                             android:textSize="17sp"
-                            android:textStyle="bold" />
+                            android:textStyle="bold"
+                            android:maxLines="1"
+                            app:autoSizeTextType="uniform"
+                            app:autoSizeMinTextSize="12sp"
+                            app:autoSizeMaxTextSize="24sp"
+                            app:autoSizeStepGranularity="1sp" />
 
                         <TextView
                             android:id="@+id/tv_unpaid_count"
@@ -194,10 +218,15 @@
                             android:id="@+id/tv_cust_active"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0"
+                            android:text="—"
                             android:textColor="#4ADE80"
                             android:textSize="20sp"
-                            android:textStyle="bold" />
+                            android:textStyle="bold"
+                            android:maxLines="1"
+                            app:autoSizeTextType="uniform"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeMaxTextSize="20sp"
+                            app:autoSizeStepGranularity="1sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -221,10 +250,15 @@
                             android:id="@+id/tv_cust_isolated"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0"
+                            android:text="—"
                             android:textColor="#F87171"
                             android:textSize="20sp"
-                            android:textStyle="bold" />
+                            android:textStyle="bold"
+                            android:maxLines="1"
+                            app:autoSizeTextType="uniform"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeMaxTextSize="20sp"
+                            app:autoSizeStepGranularity="1sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -248,10 +282,15 @@
                             android:id="@+id/tv_cust_deferred"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0"
+                            android:text="—"
                             android:textColor="#FBBF24"
                             android:textSize="20sp"
-                            android:textStyle="bold" />
+                            android:textStyle="bold"
+                            android:maxLines="1"
+                            app:autoSizeTextType="uniform"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeMaxTextSize="20sp"
+                            app:autoSizeStepGranularity="1sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -275,10 +314,15 @@
                             android:id="@+id/tv_cust_total"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0"
+                            android:text="—"
                             android:textColor="#38BDF8"
                             android:textSize="20sp"
-                            android:textStyle="bold" />
+                            android:textStyle="bold"
+                            android:maxLines="1"
+                            app:autoSizeTextType="uniform"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeMaxTextSize="20sp"
+                            app:autoSizeStepGranularity="1sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -349,7 +393,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Total Perangkat Terdaftar: 0"
+                            android:text="Total perangkat belum terbaca"
                             android:textColor="#CBD5E1"
                             android:textSize="11.5sp" />
                     </LinearLayout>
@@ -488,7 +532,7 @@
                     android:layout_weight="1"
                     android:backgroundTint="#0D9488"
                     app:cornerRadius="12dp"
-                    android:text="⚡ MikroTik Live"
+                    android:text="⚡ MikroTik Langsung"
                     android:textColor="#FFFFFF"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -552,7 +596,7 @@
                     android:layout_weight="1"
                     android:backgroundTint="#0284C7"
                     app:cornerRadius="12dp"
-                    android:text="📡 Remote TR-069"
+                    android:text="📡 TR-069 Jarak Jauh"
                     android:textColor="#FFFFFF"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -681,7 +725,7 @@
                     android:layout_weight="1"
                     android:backgroundTint="#D97706"
                     app:cornerRadius="12dp"
-                    android:text="✅ Approval Kolektor"
+                    android:text="✅ Persetujuan Kolektor"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -809,7 +853,7 @@
                     android:layout_weight="1"
                     android:backgroundTint="#334155"
                     app:cornerRadius="12dp"
-                    android:text="🖥️ Server Health"
+                    android:text="🖥️ Kesehatan Server"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -858,7 +902,7 @@
                     android:layout_weight="1"
                     android:backgroundTint="#2563EB"
                     app:cornerRadius="12dp"
-                    android:text="💾 Backup DB"
+                    android:text="💾 Cadangan Basis Data"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -870,7 +914,7 @@
                     android:layout_weight="1"
                     android:backgroundTint="#374151"
                     app:cornerRadius="12dp"
-                    android:text="📋 Audit Log"
+                    android:text="📋 Catatan Audit"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -885,7 +929,7 @@
                 android:layout_marginBottom="32dp"
                 android:backgroundTint="#991B1B"
                 app:cornerRadius="14dp"
-                android:text="🚪 Keluar / Logout Akun Admin"
+                android:text="🚪 Keluar Akun Admin"
                 android:textColor="#FFFFFF"
                 android:textSize="13.5sp"
                 android:textStyle="bold" />

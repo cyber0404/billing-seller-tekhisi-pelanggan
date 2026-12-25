@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 44,
-    "versionName": "1.6.2",
+    "versionCode": 45,
+    "versionName": "1.6.3",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v162.apk",
-    "sha256": "929101a3a9185e824757bf036c1b1b3c91d82549d430db1ab4c33e51abbc3119",
+    "apkFileName": "GobesNet-Billing-v163.apk",
+    "sha256": "900c87b08e082654caf77c5a9d3927509199d9e0464eac23e0c1331c01096da2",
     "forceUpdate": false,
-    "releaseNotes": "Perbaikan tiket teknisi, notifikasi latar, absen, edit pelanggan, kasir/seller, WA sopan, briefing, buka blokir balas BUKA, dan paket portal auto-geser. Created by Cyber 004."
+    "releaseNotes": "Dasbor Admin: sebab gagal tampil jujur (sesi berakhir/timeout/HTTP), alamat lokal gagal otomatis coba www.gobes.my.id, batas 30 detik + coba ulang sekali. Created by Cyber 004."
   },
-  "releaseNotes": "Perbaikan tiket teknisi, notifikasi latar, absen, edit pelanggan, kasir/seller, WA sopan, briefing, buka blokir balas BUKA, dan paket portal auto-geser. Created by Cyber 004."
+  "releaseNotes": "Dasbor Admin: sebab gagal tampil jujur (sesi berakhir/timeout/HTTP), alamat lokal gagal otomatis coba www.gobes.my.id, batas 30 detik + coba ulang sekali. Created by Cyber 004."
 }
