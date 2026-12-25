@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.194830",
-  "notes": "bersihkan sampah backup instalasi chunk APK lama rotasi ketat",
+  "version": "2026.12.25.195257",
+  "notes": "speedometer NOC hanya LAN1 ether1 tiap MikroTik rate monitor-traffic router unduh unggah terpisah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1513,6 +1513,11 @@
       "size": 9146
     },
     {
+      "path": "scripts/test-noc-wan-lan1-monitor-traffic.js",
+      "sha256": "f270137c69fea79c5b5b9f85eebd27ba5075de9b9b243b5540b880f7608ff881",
+      "size": 3142
+    },
+    {
       "path": "scripts/test-notifikasi-apk-latar-20261224.js",
       "sha256": "2e9ea2848018abf81577bd3d080983c918e8ba8838706407552637519e9ccbae",
       "size": 14813
@@ -1734,13 +1739,13 @@
     },
     {
       "path": "scripts/test-traffic-label-jujur.js",
-      "sha256": "7d773aad186aae15f1ed13821a80eb2fe873cf2c5d3d788ce263845d74140713",
-      "size": 10582
+      "sha256": "bb81af5c0507712388a5e528bbcf4f7a0002cdb5d22416162d7307778e1b9ef9",
+      "size": 10607
     },
     {
       "path": "scripts/test-traffic-voucher-interface.js",
-      "sha256": "4fb1ccce80d991a061bd6ec4306674c4769345ba0bcc961357e70c8dab7c150f",
-      "size": 13684
+      "sha256": "6dbeedc1e6db87046d45d800d2b4d91f4afda311625235021920714ece00d986",
+      "size": 13706
     },
     {
       "path": "scripts/test-ux-daftar-besar.js",
@@ -2024,8 +2029,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "d1de73759517411c999742fb42a50f1cd9bb1adaa5bd16a9b4c4dbfc941bebdf",
-      "size": 205712
+      "sha256": "a5272ca962b79ed1b4fa8372cdf175588a351bee75b95aa11564e45c424d7584",
+      "size": 207859
     },
     {
       "path": "services/nocVoiceService.js",
@@ -2364,8 +2369,8 @@
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
-      "sha256": "03915c060232f5859acb87467bd41f7000977a2abbeeae2ff3bb08425fa8d7ce",
-      "size": 27144
+      "sha256": "9b44374831cdff69f949e6e580ea170de22b055ac8bd90525dbcf8a8039cecb5",
+      "size": 28193
     },
     {
       "path": "utils/moneyRolePolicy.js",
@@ -2714,8 +2719,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "0a4d0a2335ae04f087a097971c877e6edb83656c4790b6e5d562699b40cd84b8",
-      "size": 420553
+      "sha256": "99c033555eca8c14d293ddb202603509f116ea159cfc5a2cebfac1923db8f2a1",
+      "size": 420727
     },
     {
       "path": "views/admin/money_review.ejs",
