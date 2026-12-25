@@ -929,10 +929,21 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
 const WEB_ADMIN_PAYMENT_CATEGORIES = new Set([
   'pembayaran', 'pembayaran_pppoe', 'voucher_sale', 'topup', 'setoran'
 ]);
+/* Keputusan Imam 2026-12-25: admin web + NOC live semua kejadian
+ * penting bunyi + Cindy bicara (pembayaran nama+nominal, gangguan,
+ * tiket, darurat, keamanan, absen, stok, pendaftaran, tagihan/
+ * isolir, briefing, laporan 1 jam ringkas, laporan, keuangan).
+ * Info sistem biasa tetap badge/riwayat agar tidak berisik. */
+const WEB_ADMIN_IMPORTANT_CATEGORIES = new Set([
+  ...WEB_ADMIN_PAYMENT_CATEGORIES,
+  'gangguan', 'darurat', 'tiket', 'tugas', 'keamanan', 'absen',
+  'stok', 'stok_seller', 'stok_teknisi', 'pendaftaran', 'tagihan',
+  'briefing', 'hourly_report', 'laporan', 'keuangan', 'saldo'
+]);
 function adjustWebPresented(role, presented) {
   if (!presented || typeof presented !== 'object') return presented;
   if (normalizeRole(role) !== 'admin') return presented;
-  if (!WEB_ADMIN_PAYMENT_CATEGORIES.has(presented.category)) return presented;
+  if (!WEB_ADMIN_IMPORTANT_CATEGORIES.has(presented.category)) return presented;
   const popup = presented.popup || {};
   if (popup.critical) return presented;
   const held = Boolean(popup.holdUntil);
@@ -956,6 +967,6 @@ module.exports = {
   isQuietExemptType, QUIET_EXEMPT_TYPES, ownerExactly, flag44,
   hourlyReportFresh, briefingFresh, briefingPopupSummary, eventTsMs,
   isOwnBriefingOrHourly, isBriefingOrHourlyType,
-  adjustWebPresented, WEB_ADMIN_PAYMENT_CATEGORIES,
+  adjustWebPresented, WEB_ADMIN_PAYMENT_CATEGORIES, WEB_ADMIN_IMPORTANT_CATEGORIES,
   TECH_CATEGORIES, CASHIER_CATEGORIES, SELLER_CATEGORIES, COLLECTOR_CATEGORIES
 };

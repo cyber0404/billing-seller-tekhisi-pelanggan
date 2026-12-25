@@ -22,7 +22,7 @@ ok(watchdog.includes('60 * 60 * 1000'), 'cooldown alert 1 jam');
 ok(watchdog.includes('Alert boleh ditahan cooldown, blokir tetap jalan'), 'blokir tetap jalan walau alert ditahan');
 
 const soundbox = read('public/js/soundbox.js');
-ok(soundbox.includes('recentToastKeys'), 'toast identik didedupe');
+ok(soundbox.includes('claimPopup'), 'toast identik didedupe');
 ok(soundbox.includes('container.children.length >= 3'), 'toast maksimal 3 sekaligus');
 
 const noc = read('views/admin/mikrotik_display.ejs');

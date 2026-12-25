@@ -193,7 +193,8 @@
         if (localStorage.getItem('admin_soundbox_enabled') === 'false') return;
       } catch (e) {}
     }
-    ga.announce({ kind: soundKind(n), keys: keys });
+    ga.announce({ kind: soundKind(n), keys: keys,
+      speech: ga.speechForNotification(n, myRole) });
   }
   function toastBody(n) {
     var body = String(n.body || '');
@@ -255,7 +256,7 @@
     if (held.some(function (h) { return h.id === n.id; })) return;
     held.push({
       id: n.id, type: n.type, category: n.category, title: n.title,
-      body: n.body, deepLink: n.deepLink, createdTs: n.createdTs,
+      body: n.body, speech: n.speech, deepLink: n.deepLink, createdTs: n.createdTs,
       payload: n.payload || {}, popup: n.popup || {},
       heldUntil: (n.popup && n.popup.holdUntil) || n.heldUntil || 0
     });
@@ -278,6 +279,9 @@
       var d = new Date(now);
       ga.announce({
         kind: 'normal',
+        speech: shown === 1
+          ? 'Ada satu notifikasi tertunda yang sekarang ditampilkan.'
+          : 'Ada ' + shown + ' notifikasi tertunda yang sekarang ditampilkan.',
         keys: ['morning-summary:' + d.getFullYear() + '-' +
           (d.getMonth() + 1) + '-' + d.getDate() + ':' + myRole]
       });

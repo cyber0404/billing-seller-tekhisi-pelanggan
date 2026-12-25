@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 49,
-    "versionName": "1.6.7",
+    "versionCode": 50,
+    "versionName": "1.6.8",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v167.apk",
-    "sha256": "1f4284db82be56436b300aa5e89108062c67666af64a0cdc85db7069570fe205",
+    "apkFileName": "GobesNet-Billing-v168.apk",
+    "sha256": "3f5a0dbf80d6aa6028613e842e4dc2e3326680249dff4266de52b68c2fa523bd",
     "forceUpdate": false,
-    "releaseNotes": "Perbaikan audit APK: Cindy, tema, kasir, absen, tugas. Suara web/NOC sesuai matriks peran. Pilihan tahun sampai 2040. Created by Cyber 004."
+    "releaseNotes": "Notifikasi bunyi lalu Cindy bicara perempuan natural, admin semua kejadian penting, NOC gauge kecil unggah PPPoE dan Voucher. Created by Cyber 004."
   },
-  "releaseNotes": "Perbaikan audit APK: Cindy, tema, kasir, absen, tugas. Suara web/NOC sesuai matriks peran. Pilihan tahun sampai 2040. Created by Cyber 004."
+  "releaseNotes": "Notifikasi bunyi lalu Cindy bicara perempuan natural, admin semua kejadian penting, NOC gauge kecil unggah PPPoE dan Voucher. Created by Cyber 004."
 }

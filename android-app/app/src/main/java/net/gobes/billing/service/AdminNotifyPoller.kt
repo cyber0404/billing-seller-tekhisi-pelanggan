@@ -1447,7 +1447,16 @@ object AdminNotifyPoller {
         val adminInfoSilent = role == SessionManager.PORTAL_ADMIN &&
             !critical && !quietExempt && !adminHeadsUp
         val soundEnabled = NotificationPolicy.isSoundEnabled(context, accountScope)
-        val speech = NotificationPolicy.sanitizeForRole(role, net.gobes.billing.util.JsonRows.clean(ev, "speech"))
+        // Ucapan wajib ada untuk notifikasi bersuara: teks server
+        // utama; kosong -> judul+isi tersaring peran (teknisi tanpa
+        // nominal), bukan ringtone saja tanpa bicara.
+        val speech = NotificationPolicy.sanitizeForRole(role,
+            net.gobes.billing.util.JsonRows.clean(ev, "speech"))
+            .ifBlank {
+                NotificationPolicy.sanitizeForRole(role,
+                    listOf(title, body).filter { it.isNotBlank() }
+                        .joinToString(". "))
+            }
         // Kritis segar dari held tetap bersuara (audit 14); held
         // non-kritis/basi hanya ringkasan pagi.
         // Briefing/report: bunyi hanya bila server menyatakan

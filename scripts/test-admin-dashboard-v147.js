@@ -144,8 +144,8 @@ for (const text of ['Omzet PPPoE & Voucher', 'OMZET PPPoE', 'OMZET VOUCHER', 'TO
 ok(!apk.includes('backup.optString("fileName")'), 'APK tidak tampil nama file backup');
 ok(read('android-app/app/src/main/res/layout/fragment_admin_home.xml').includes('paddingBottom="192dp"'), 'padding bawah dashboard cukup, stok tidak tertutup mic');
 ok(read('android-app/app/src/main/res/layout/fragment_admin_home.xml').includes('Total Omzet 1 Bulan'), 'label kartu total omzet APK');
-ok(read('android-app/app/build.gradle.kts').includes('versionCode = 49'), 'versionCode 49');
-ok(read('android-app/app/build.gradle.kts').includes('versionName = "1.6.7"'), 'versionName 1.6.7');
+ok(read('android-app/app/build.gradle.kts').includes('versionCode = 50'), 'versionCode 50');
+ok(read('android-app/app/build.gradle.kts').includes('versionName = "1.6.8"'), 'versionName 1.6.8');
 const updater = read('services/gobesnetUpdateService.js');
 ok(updater.includes("'utils/adminDashboardFinance.js'"), 'util permanen updater');
 ok(updater.includes("'utils/nocCacheFallback.js'"), 'util fallback permanen updater');

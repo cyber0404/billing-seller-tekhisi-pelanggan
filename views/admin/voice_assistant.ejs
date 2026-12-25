@@ -1434,8 +1434,8 @@
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'id-ID';
-    utterance.rate = 1.05;
-    utterance.pitch = 1.0;
+    utterance.rate = 0.96;
+    utterance.pitch = 1.04;
 
     const voices = window.speechSynthesis.getVoices();
     if (selectedVoice === 'gadis') {
@@ -1445,7 +1445,7 @@
       const v = voices.find(v => v.lang.startsWith('id') && v.name.toLowerCase().includes('ardi'));
       if (v) utterance.voice = v;
     } else {
-      const v = voices.find(v => v.lang.startsWith('id'));
+      const v = voices.filter(v => v.lang.startsWith('id')).sort((a,b)=>{const sc=x=>{const n=x.name.toLowerCase();let y=x.localService?0:2;if(/gadis|damayanti|female|woman|perempuan/.test(n))y+=10;if(/natural|neural|online/.test(n))y+=4;if(/ardi|male|man|laki/.test(n))y-=10;return y};return sc(b)-sc(a)})[0];
       if (v) utterance.voice = v;
     }
 

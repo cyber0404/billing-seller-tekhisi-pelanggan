@@ -11016,6 +11016,19 @@ function requireAdminOrVoiceToken(req, res, next) {
     req.voiceAiName = req.session.agentName || '';
     return next();
   }
+  // Sesi web teknisi/kolektor: TTS notifikasi mereka (tanpa ini
+  // web teknisi hanya bunyi bel, ucapan 401). Peran tetap terbatas
+  // matriks Cindy; nominal teknisi sudah disaring server+klien.
+  if (req.session?.isTechnician) {
+    req.voiceRole = 'tech';
+    req.voiceAccountId = 'tech:' + String(req.session.techId || '');
+    return next();
+  }
+  if (req.session?.isCollector) {
+    req.voiceRole = 'collector';
+    req.voiceAccountId = 'collector:' + String(req.session.collectorId || '');
+    return next();
+  }
   const token = typeof req.headers['x-api-token'] === 'string'
     ? req.headers['x-api-token'].trim() : '';
   const configuredToken = String(getSetting('voice_api_token', '') || '').trim();
@@ -11038,7 +11051,7 @@ function requireVoiceMenuAccess(req, res, next) {
   // web disembunyikan/terkunci tampilannya. Matriks tool per peran
   // tetap ditegakkan adminAiTools (kasir/teknisi terbatas, admin
   // penuh). Token layanan bersama tetap lewat guard menu.
-  if (['admin', 'tech', 'cashier', 'seller'].includes(req.voiceRole)) return next();
+  if (['admin', 'tech', 'cashier', 'seller', 'collector'].includes(req.voiceRole)) return next();
   return requireSidebarMenuAccess('voice_assistant')(req, res, next);
 }
 

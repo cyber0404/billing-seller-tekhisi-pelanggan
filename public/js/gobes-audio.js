@@ -122,8 +122,48 @@
     return keys;
   }
 
+  /* Teks bicara ringkas dari notifikasi server. Server sudah
+   * menyaring nominal teknisi; klien menyaring ulang IP/MAC/URL/
+   * kode/simbol dan nominal teknisi agar cadangan judul+isi pun
+   * tidak membacakan data mentah. Admin/kasir/seller: nominal
+   * payload ditambahkan bila teks server belum menyebut rupiah. */
+  function speechForNotification(n, role) {
+    if (!n) return '';
+    var text = String(n.speech || '').trim();
+    if (!text) {
+      text = [n.title, n.body].filter(Boolean).join('. ');
+    }
+    var amount = Number(n.payload && n.payload.amount) || 0;
+    if (role === 'tech') {
+      text = text
+        .replace(/Rp\.?\s?[\d][\d.,]*(?:\s*(?:rb|jt|ribu|juta))?/gi, ' ')
+        .replace(/\b(?:seratus|dua ratus|tiga ratus|empat ratus|lima ratus|enam ratus|tujuh ratus|delapan ratus|sembilan ratus|seribu|sejuta)(?:\s+\w+){0,4}?\s+(?:ribu|juta)\s+rupiah\b/gi, ' ')
+        .replace(/\b[\d][\d.,]*\s*(?:ribu|juta)\s+rupiah\b/gi, ' ');
+    } else if (amount > 0 && !/(rupiah|Rp\s?[\d])/i.test(text)) {
+      text += '. Sebesar Rp ' + Math.round(amount) + '.';
+    }
+    text = text
+      .replace(/https?:\/\/\S+/gi, ' ')
+      .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, ' ')
+      .replace(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi, ' ')
+      .replace(/#\d+\b/g, ' ')
+      .replace(/\b[A-Z]{2,}-[A-Z0-9]+(?:-[A-Z0-9]+)*\b/g, ' ')
+      .replace(/\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{10,}\b/gi, ' ')
+      .replace(/[^\p{L}\p{N}\s,.?!-]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/\s+([,.?!])/g, '$1')
+      .trim();
+    if (text.length > 240) {
+      var cut = text.slice(0, 240);
+      var dot = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf(', '));
+      text = (dot > 80 ? cut.slice(0, dot + 1) : cut.trim()) + '';
+    }
+    return text;
+  }
+
   var pure = {
     jakartaHour: jakartaHour,
+    speechForNotification: speechForNotification,
     isQuietHours: isQuietHours,
     claim: claim,
     isClaimed: isClaimed,
@@ -233,17 +273,63 @@
           if (!done) { done = true; clearTimeout(timer); resolve(ok); }
         };
         audio.onended = function () { finish(true); };
-        audio.onerror = function () { finish(false); };
+        audio.onerror = function () { speakWithBrowser(text).then(finish); };
         var p = audio.play();
         if (p && typeof p.catch === 'function') {
           p.catch(function () {
             /* Autoplay ditolak walau konteks jalan: tampilkan lagi
                tombolnya, jangan diam. Bunyi bel sudah terdengar. */
-            unlocked = false;
-            renderButton();
-            finish(false);
+            speakWithBrowser(text).then(function (ok) {
+              if (!ok) { unlocked = false; renderButton(); }
+              finish(ok);
+            });
           });
         }
+      } catch (e) { resolve(false); }
+    });
+  }
+
+  /* Cadangan patokan AliJaya (halaman Voice Assistant): bila TTS
+   * server gagal/403/timeout, suara browser Bahasa Indonesia
+   * membacakan teks yang sama. Tanpa ini kegagalan TTS server
+   * membuat notifikasi hanya bunyi bel tanpa bicara. */
+  function speakWithBrowser(text) {
+    return new Promise(function (resolve) {
+      try {
+        var synth = window.speechSynthesis;
+        if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') {
+          resolve(false); return;
+        }
+        var utter = new window.SpeechSynthesisUtterance(text);
+        utter.lang = 'id-ID';
+        utter.rate = 0.96;
+        utter.pitch = 1.04;
+        var voices = synth.getVoices ? synth.getVoices() : [];
+        /* Cindy perempuan Indonesia natural: utamakan Gadis/
+           Damayanti/female, hindari suara laki-laki (Ardi/male). */
+        var voice = voices.filter(function (v) {
+          return /^id([-_]|$)/i.test(v.lang || '') ||
+            /indonesia/i.test(v.name || '');
+        }).sort(function (a, b) {
+          var score = function (v) {
+            var n = String(v.name || '').toLowerCase();
+            var sc = v.localService ? 0 : 2;
+            if (/gadis|damayanti|female|woman|perempuan/.test(n)) sc += 10;
+            if (/natural|neural|online/.test(n)) sc += 4;
+            if (/ardi|male|man|laki/.test(n)) sc -= 10;
+            return sc;
+          };
+          return score(b) - score(a);
+        })[0];
+        if (voice) utter.voice = voice;
+        var done = false;
+        var timer = setTimeout(function () { finish(true); }, 30000);
+        var finish = function (ok) {
+          if (!done) { done = true; clearTimeout(timer); resolve(ok); }
+        };
+        utter.onend = function () { finish(true); };
+        utter.onerror = function () { finish(false); };
+        synth.speak(utter);
       } catch (e) { resolve(false); }
     });
   }
@@ -409,6 +495,7 @@
     jakartaHour: jakartaHour,
     keysForNotification: keysForNotification,
     keysForSoundboxEvent: keysForSoundboxEvent,
+    speechForNotification: speechForNotification,
     pendingCount: function () { return pending.length; },
     _pure: pure
   };
