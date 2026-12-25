@@ -887,6 +887,12 @@ function maybeRefreshSourcesForViewer(snapshot, opts = {}) {
   return true;
 }
 
+/** Snapshot terakhir dari cache saja (tanpa memicu build): jalur
+ *  cepat NOC agar poll wallboard tidak ditahan build snapshot. */
+function getCachedDashboardSnapshot() {
+  return cached ? cached.snapshot : null;
+}
+
 function resetDashboardSnapshotCache() {
   cached = null;
   pending = null;
@@ -895,6 +901,7 @@ function resetDashboardSnapshotCache() {
 
 module.exports = {
   getDashboardSnapshot,
+  getCachedDashboardSnapshot,
   refreshDashboardSnapshot,
   maybeRefreshSourcesForViewer,
   startDashboardSnapshotWarmer,

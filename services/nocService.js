@@ -52,9 +52,19 @@ const { acsAlertsFromStats } = require('./dashboardSnapshotService');
 // Dashboard/NOC/APK (satu timeout voucher, label sebagian sama).
 // Tanpa nominal keuangan: hanya custStats, stok, dan meta label.
 async function dashboardSnapshotForNoc() {
+  // Poll NOC 2,5 detik tidak boleh ditahan build snapshot (voucher
+  // bisa 8 detik): tunggu singkat, selebihnya pakai snapshot
+  // terakhir dari cache berlabel umur apa adanya. Build yang
+  // sedang jalan tetap selesai di latar untuk poll berikut.
+  const svc = require('./dashboardSnapshotService');
   try {
-    return await require('./dashboardSnapshotService').getDashboardSnapshot();
-  } catch (_) { return null; }
+    const raced = await Promise.race([
+      svc.getDashboardSnapshot(),
+      new Promise(resolve => setTimeout(() => resolve(null), 1500))
+    ]);
+    if (raced) return raced;
+  } catch (_) {}
+  try { return svc.getCachedDashboardSnapshot(); } catch (_) { return null; }
 }
 function nocCustomerStats(snapshot) {
   const c = snapshot && snapshot.custStats;
@@ -1852,7 +1862,7 @@ async function getAggregatedAcsStats() {
     // Payload ditandai pending, bukan "0 ONT / tidak terhubung".
     await Promise.race([
       (async () => { while (isAcsFetching) await new Promise(r => setTimeout(r, 50)); })(),
-      new Promise(resolve => setTimeout(resolve, 1500))
+      new Promise(resolve => setTimeout(resolve, 700))
     ]);
   }
   return withAcsAge(cachedAcsStats);
@@ -2480,7 +2490,11 @@ const MENU_PATHS = {
   vlans: '/interface/vlan'
 };
 
-async function fetchMenu(conn, key) {
+const MENU_TIMEOUT_MS = {
+  interfaces: 6000, pppActive: 6000, hotspotActive: 6000,
+  hotspotUsers: 6000, pppSecrets: 6000
+};
+async function fetchMenu(conn, key, timeoutMs) {
   const path = MENU_PATHS[key];
   const proplist = MENU_PROPLISTS[key];
   const request = (proplist && conn.api && typeof conn.api.send === 'function')
@@ -2494,7 +2508,10 @@ async function fetchMenu(conn, key) {
     return await Promise.race([
       request,
       new Promise((_, reject) => {
-        timer = setTimeout(() => { const e = new Error(`Timeout membaca ${path}`); e.code = 'NOC_MENU_TIMEOUT'; reject(e); }, 12000);
+        const limit = Math.max(500, Math.min(
+          Number(timeoutMs) || MENU_TIMEOUT_MS[key] || 3000,
+          MENU_TIMEOUT_MS[key] || 3000));
+        timer = setTimeout(() => { const e = new Error(`Timeout membaca ${path}`); e.code = 'NOC_MENU_TIMEOUT'; reject(e); }, limit);
         if (timer.unref) timer.unref();
       })
     ]);
@@ -2509,12 +2526,51 @@ async function fetchMenu(conn, key) {
  * tiap query di-settle sendiri: satu menu gagal tidak menjatuhkan lainnya
  * dan tidak ditelan menjadi [].
  */
-const MENU_CACHE_TTL_MS = { hotspotUsers: 60000, pppSecrets: 30000 };
+// Menu statis/bukti uplink jarang berubah: cache 60 detik agar
+// poll 2,5 detik hanya membaca menu inti (resource, interface,
+// sesi aktif). Dulu 13 menu berurutan per router tiap poll;
+// satu menu lambat membuat /api/noc/data melewati batas fetch
+// layar dan semua panel macet Memuat/Belum terbaca.
+const MENU_CACHE_TTL_MS = {
+  hotspotUsers: 60000, pppSecrets: 30000, hotspotServers: 30000,
+  routes: 60000, dhcpClients: 60000, pppoeClients: 60000,
+  natRules: 60000, interfaceListMembers: 60000,
+  ipAddresses: 60000, bridgePorts: 60000, vlans: 60000
+};
+// Urutan baca: inti panel dulu, bukti statis terakhir. Deadline
+// bundle memotong sisa menu (jujur belum terbaca) daripada
+// menahan seluruh payload NOC.
+const MENU_PRIORITY = ['resource', 'interfaces', 'pppActive',
+  'hotspotActive', 'health', 'pppSecrets', 'hotspotUsers',
+  'hotspotServers', 'routes', 'dhcpClients', 'pppoeClients',
+  'natRules', 'interfaceListMembers', 'ipAddresses',
+  'bridgePorts', 'vlans'];
+const BUNDLE_DEADLINE_MS = 10000;
 const menuCache = new Map();
 async function fetchRouterBundle(routerId, needs) {
   let conn;
   try {
-    conn = await mikrotikService.getConnection(routerId);
+    // Koneksi/login MikroTik juga dibatasi: menggantung di sini
+    // dulu menahan seluruh payload NOC tanpa batas.
+    const connPromise = mikrotikService.getConnection(routerId);
+    let connTimedOut = false;
+    connPromise.then((late) => {
+      // Koneksi yang baru jadi sesudah timeout ditutup, tidak bocor.
+      if (connTimedOut && late && late.api &&
+          typeof late.api.close === 'function') {
+        try { late.api.close(); } catch (_) {}
+      }
+    }).catch(() => {});
+    conn = await Promise.race([
+      connPromise,
+      new Promise((_, reject) => {
+        const t = setTimeout(() => {
+          connTimedOut = true;
+          reject(new Error('Timeout koneksi MikroTik'));
+        }, 6000);
+        if (t.unref) t.unref();
+      })
+    ]);
   } catch (err) {
     return { routerId, connected: false, error: err && err.message ? err.message : String(err), results: {} };
   }
@@ -2522,8 +2578,11 @@ async function fetchRouterBundle(routerId, needs) {
     return { routerId, connected: false, error: 'Gagal terhubung ke router MikroTik', results: {} };
   }
   const results = {};
+  const deadlineAt = Date.now() + BUNDLE_DEADLINE_MS;
+  const orderedNeeds = [...needs].sort((a, b) =>
+    MENU_PRIORITY.indexOf(a) - MENU_PRIORITY.indexOf(b));
   try {
-    for (const key of needs) {
+    for (const key of orderedNeeds) {
       const ttl = MENU_CACHE_TTL_MS[key];
       const cacheKey = `${routerId}|${key}`;
       const hit = ttl ? menuCache.get(cacheKey) : null;
@@ -2531,9 +2590,26 @@ async function fetchRouterBundle(routerId, needs) {
         results[key] = { ok: true, data: structuredClone(hit.data), error: null, cached: true, fetchedAt: hit.at };
         continue;
       }
-      results[key] = await settle(fetchMenu(conn, key), Date.now());
+      const remainingMs = deadlineAt - Date.now();
+      if (remainingMs <= 500) {
+        // Deadline bundle: menu sisa jujur belum terbaca (atau
+        // cache lama bila ada), payload inti tetap terkirim.
+        if (hit) {
+          results[key] = { ok: true, data: structuredClone(hit.data),
+            error: null, cached: true, stale: true, fetchedAt: hit.at };
+        }
+        continue;
+      }
+      results[key] = await settle(
+        fetchMenu(conn, key, remainingMs), Date.now());
       if (ttl && results[key].ok) {
         menuCache.set(cacheKey, { at: Date.now(), data: structuredClone(results[key].data) });
+      } else if (!results[key].ok && hit) {
+        // Query gagal: data menu terakhir lebih jujur daripada
+        // panel kosong, berlabel stale + waktu bacaan asal.
+        results[key] = { ok: true, data: structuredClone(hit.data),
+          error: null, cached: true, stale: true, fetchedAt: hit.at };
+        continue;
       }
       if (!results[key].ok) {
         logger.debug(`[NOC Service] ${key} router ${routerId} error: ${results[key].error}`);
@@ -2875,10 +2951,23 @@ async function getNocData(routerId = null, isUserRequest = true) {
   }
   // Poll bersamaan untuk router yang sama berbagi satu fetch, supaya
   // delta counter traffic tidak terbelah antar layar/sampler.
-  if (pendingByRouter.has(cacheKey)) return pendingByRouter.get(cacheKey);
-  const pending = fetchNocData(effectiveRouterId)
-    .finally(() => pendingByRouter.delete(cacheKey));
-  pendingByRouter.set(cacheKey, pending);
+  let pending = pendingByRouter.get(cacheKey);
+  if (!pending) {
+    pending = fetchNocData(effectiveRouterId)
+      .finally(() => pendingByRouter.delete(cacheKey));
+    pendingByRouter.set(cacheKey, pending);
+  }
+  if (cached && cached.payload) {
+    // Stale-while-revalidate: payload terakhir langsung tampil,
+    // refresh jalan di latar. Dulu poll menunggu bundle penuh;
+    // MikroTik lambat membuat fetch layar abort berulang dan
+    // semua panel macet Memuat/TIDAK TERHUBUNG padahal data
+    // terakhir ada. Umur jujur dikirim agar header bisa
+    // menandai DATA BASI bila refresh terlalu lama.
+    pending.catch(() => {});
+    const ageMs = Math.max(0, Date.now() - cached.time);
+    return { ...cached.payload, cached: true, stale: true, ageMs };
+  }
   return pending;
 }
 
@@ -2905,6 +2994,16 @@ async function fetchNocData(effectiveRouterId) {
   addNeeds(pppoeId, ['resource', 'pppActive', 'pppSecrets', 'health', ...INTERFACE_EVIDENCE_NEEDS]);
   addNeeds(voucherId, ['resource', 'hotspotActive', 'hotspotUsers', 'hotspotServers', 'health', ...INTERFACE_EVIDENCE_NEEDS]);
 
+  // ACS + snapshot + OLT jalan sejajar bundle MikroTik, bukan
+  // berurutan sesudahnya: total tunggu payload = jalur terlama,
+  // bukan jumlah semuanya.
+  const acsPromise = getAggregatedAcsStats().catch(() => withAcsAge(cachedAcsStats));
+  const snapshotPromise = dashboardSnapshotForNoc();
+  const oltPonPromise = getOltPonHealth().catch(() => ({
+    available: false, pending: true, configured: true, stale: false,
+    partial: false, unmatchedOnuCount: 0, total: null, online: null,
+    offline: null, pons: [], fetchedAt: null, ageMs: null, error: null
+  }));
   const bundles = new Map();
   await Promise.all([...needsByRouter.values()].map(async ({ id, needs }) => {
     bundles.set(String(id), await fetchRouterBundle(id, [...needs]));
@@ -3192,7 +3291,7 @@ async function fetchNocData(effectiveRouterId) {
   try {
     const liveSample = await Promise.race([
       getLiveTrafficSample(false),
-      new Promise(resolve => setTimeout(() => resolve(null), 1500))
+      new Promise(resolve => setTimeout(() => resolve(null), 700))
     ]);
     const liveCombined = liveSample && liveSample.combined;
     const liveAt = Number((liveCombined && liveCombined.sampledAt) ||
@@ -3213,7 +3312,7 @@ async function fetchNocData(effectiveRouterId) {
     warnings.push(`Kapasitas traffic gabungan ${fmtIdPercentText(trafficStats.capacity.percent)}`);
   }
 
-  const rawAcsStats = await getAggregatedAcsStats();
+  const rawAcsStats = await acsPromise;
   let identityCustomers = [];
   try {
     const cols = new Set(db.prepare('PRAGMA table_info(customers)').all().map(r => r.name));
@@ -3256,7 +3355,7 @@ async function fetchNocData(effectiveRouterId) {
     warnings.push('Sebagian server ACS TR-069 belum terhubung');
   }
 
-  const dashboardSnapshot = await dashboardSnapshotForNoc();
+  const dashboardSnapshot = await snapshotPromise;
   const customerStats = nocCustomerStats(dashboardSnapshot);
   let securityStats = { blockedCount: cachedBlockedCount || 0, available: false };
   try {
@@ -3365,7 +3464,7 @@ async function fetchNocData(effectiveRouterId) {
   };
   // Satu alerts[] sesudah interface + ACS + oltPon diketahui;
   // warning dan health membaca daftar yang sama.
-  const oltPon = await getOltPonHealth();
+  const oltPon = await oltPonPromise;
   const interfaceGroups = [];
   const groupSeen = new Set();
   for (const [rid, rname, ifaces] of [
@@ -3942,6 +4041,8 @@ function toPublicNocData(payload) {
     success: (d.success === undefined || toBool(d.success)) && toBool(d.ok),
     offline: toBool(d.offline),
     cached: toBool(d.cached),
+    stale: toBool(d.stale),
+    ageMs: d.ageMs ?? null,
     health: d.health && d.health.status
       ? { status: d.health.status, degraded: toBool(d.health.degraded),
           // Alasan bisa memuat nama port/router/pelanggan: publik

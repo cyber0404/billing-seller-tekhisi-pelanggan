@@ -586,7 +586,7 @@ async function main() {
     'Offline Terlama diganti Kesehatan PON/OLT');
   ok(!view.includes('RX TERBURUK') && view.includes('PON ${escapeHtml(String(r.ponPort))} PENUH'),
     'ticker RX terburuk hilang, ticker PON penuh ada');
-  ok(view.includes('data.oltPon') && view.includes('RX Terlemah') && view.includes('ONT Offline Terlama'),
+  ok(view.includes('data.oltPon') && view.includes('RX Terlemah') && view.includes('Modem Terputus Terlama'),
     'panel PON membaca data OLT asli dari payload');
   ok(view.includes('nocApiUrl'), 'view memakai endpoint data sesuai route');
   ok(!view.includes('id="pppoe-bar-fill"') && !view.includes('id="hotspot-bar-fill"'),

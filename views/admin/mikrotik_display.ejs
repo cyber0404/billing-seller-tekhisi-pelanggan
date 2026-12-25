@@ -7137,6 +7137,12 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         if (healthStatus === 'offline') {
           pulseText.textContent = 'TERPUTUS';
           pulse.style.color = 'var(--rose)';
+        } else if (data.stale && Number(data.ageMs) > 15000) {
+          // Payload terakhir dari cache server selagi refresh latar
+          // berjalan: panel tetap terisi, header jujur DATA BASI.
+          pulseText.textContent = 'DATA BASI';
+          pulseText.title = 'Menampilkan data terakhir, refresh NOC sedang berjalan';
+          pulse.style.color = 'var(--amber)';
         } else if (healthStatus === 'degraded') {
           pulseText.textContent = 'GANGGUAN SEBAGIAN';
           pulseText.title = data.warning || ((data.health && data.health.reasons) || []).map(r => reasonLabel[r] || 'alasan belum terbaca').join(', ');
