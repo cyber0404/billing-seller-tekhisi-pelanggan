@@ -3041,7 +3041,7 @@ router.get('/', requireAdminSession, requireSidebarMenuAccess('dashboard'), asyn
     res.render('admin/dashboard', {
       title: 'Dashboard', company: company(), version: '2.0.0',
       activePage: 'dashboard', billing, custStats, settings, dashboardFinance,
-      dashboardSnapshot: { id: snapshot.id, generatedAt: snapshot.generatedAt, voucher: snapshot.voucher }
+      dashboardSnapshot: { id: snapshot.id, generatedAt: snapshot.generatedAt, voucher: snapshot.voucher, onuStats: snapshot.onuStats }
     });
   } catch (e) {
     logger.error('Admin dashboard error:', e);
