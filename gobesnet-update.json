@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.081058",
-  "notes": "audit akhir v162 teknisi uang WA web file verifikasi Google paket auto-geser",
+  "version": "2026.12.25.083418",
+  "notes": "perbaikan unduh APK dan catatan update ringkas",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "3e6501e5b043318dfa0c826c5b501ab3f9b8f7305f5aa7e9812c91f23d26e9ed",
-      "size": 181275
+      "sha256": "bf82581e5e2a0612be41eaf08d1b23643fb86024369cfcd237e321cbe3ab663f",
+      "size": 181798
     },
     {
       "path": "config/customerTag.js",
@@ -864,8 +864,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "3bf1ea1bc9f3f76f3aba28987f51263fe6f0dd93db8d118e7ea39c51bb7d8749",
-      "size": 3014
+      "sha256": "06d2b784af77e5ae8677a76f69803a06ea4bbc57572561d128fd78cd70cfacca",
+      "size": 716
     },
     {
       "path": "public/css/admin.css",
@@ -1014,8 +1014,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "9867e3b7ea9cb8cf381da4e563cd2364c4c55afadb56f97e64952d138b63527b",
-      "size": 725364
+      "sha256": "6696d8afe90ea406975d862d8aad10b52241ade9a88bd599d44dc30a131f0a96",
+      "size": 725460
     },
     {
       "path": "routes/customerPortal.js",
@@ -1111,6 +1111,11 @@
       "path": "scripts/test-apk-admin-teknisi-20261224.js",
       "sha256": "c8b159b1c981b8f2abb5f8f4fd26832b17f13e5915e39e21b0c8045e63affd14",
       "size": 9206
+    },
+    {
+      "path": "scripts/test-apk-download-notes-20261225.js",
+      "sha256": "eaf9bfc1d290cdaba4631d8fcc8453874c2312e694c57b7f750166b850e7b18f",
+      "size": 769
     },
     {
       "path": "scripts/test-apk-role-notifikasi-bruteforce.js",

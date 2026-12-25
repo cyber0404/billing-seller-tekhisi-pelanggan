@@ -26,9 +26,48 @@ import java.util.concurrent.TimeUnit
 // Varian Play memakai implementasi terpisah di src/play (update via Play Store).
 object AppUpdateHelper {
 
-    private fun getOkHttpClient(): OkHttpClient = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    // Audit 26 #6: SATU proses update dalam satu waktu. Klik
+    // beruntun tombol Profil / cek otomatis MainActivity tidak
+    // boleh membuat dialog dobel atau dua unduhan menulis file
+    // APK yang sama bersamaan (file korup/sha256 gagal).
+    private val checkInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val downloadInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val dialogShowing = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    fun checkForUpdate(activity: Activity, showToastIfLatest: Boolean = false) {
+    fun isBusy(): Boolean =
+        checkInFlight.get() || downloadInFlight.get() || dialogShowing.get()
+
+    // APK GobesNet sekitar 7 MB; batas keras 64 MB menolak unduhan
+    // membengkak/berbahaya sebelum memenuhi penyimpanan HP.
+    private const val MAX_APK_BYTES = 64L * 1024 * 1024
+
+    private fun getOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(false).followSslRedirects(false).build()
+
+    private fun validatedDownloadUrl(base: String, raw: String): String? {
+        val cleanBase = base.trimEnd('/')
+        if (cleanBase.isEmpty()) return null
+        val path = when {
+            raw.startsWith("/downloads/") -> raw
+            raw.startsWith("$cleanBase/downloads/") -> raw.removePrefix(cleanBase)
+            else -> return null
+        }
+        val name = path.removePrefix("/downloads/")
+        if (!name.matches(Regex("^[A-Za-z0-9._-]+\\.apk$")) || name.contains("..")) return null
+        return cleanBase + path
+    }
+
+    fun checkForUpdate(activity: Activity, showToastIfLatest: Boolean = false,
+                       onFinished: (() -> Unit)? = null) {
+        if (downloadInFlight.get() || dialogShowing.get() ||
+            !checkInFlight.compareAndSet(false, true)) {
+            if (showToastIfLatest) Toast.makeText(activity,
+                "Pemeriksaan/unduhan update sedang berjalan.",
+                Toast.LENGTH_SHORT).show()
+            onFinished?.invoke()
+            return
+        }
         val base = CustomerApplication.sessionManager.getServerBaseUrl()
         // HANYA server billing (sumber unduhan APK). GitHub TIDAK dicek:
         // GitHub bisa lebih baru dari server sehingga APK menawarkan
@@ -40,98 +79,130 @@ object AppUpdateHelper {
         )
 
         CoroutineScope(Dispatchers.Main).launch {
-            val jsonStr = withContext(Dispatchers.IO) {
+          try {
+            val result = withContext(Dispatchers.IO) {
                 try {
-                    val client = getOkHttpClient()
-                    // Satu sumber: server billing.
-                    var best: String? = null
-                    var bestCode = -1
-                    for (u in urls) {
-                        try {
-                            val req = Request.Builder().url(u).build()
-                            client.newCall(req).execute().use { resp ->
-                                if (resp.isSuccessful) {
-                                    val body = resp.body?.string()
-                                    val code = try {
-                                        JSONObject(body ?: "{}").optJSONObject("data")?.optInt("versionCode", -1) ?: -1
-                                    } catch (_: Exception) { -1 }
-                                    if (body != null && code > bestCode) { best = body; bestCode = code }
-                                }
-                            }
-                        } catch (_: Exception) {}
+                    val req = Request.Builder()
+                        .url(base.trimEnd('/') + "/api/customer/app/version").build()
+                    getOkHttpClient().newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string()
                     }
-                    best
                 } catch (_: Exception) { null }
             }
-
-            if (jsonStr != null) {
-                try {
-                    val obj = JSONObject(jsonStr).optJSONObject("data")
-                    if (obj != null) {
-                        val serverVersionCode = obj.optInt("versionCode", 1)
-                        val versionName = obj.optString("versionName", "1.0.0")
-                        val downloadPath = obj.optString("downloadUrl", "/downloads/gobesnet-billing.apk")
-                        val expectedSha256 = obj.optString("sha256", "").trim().lowercase()
-                        val releaseNotes = obj.optString("releaseNotes", "Pembaruan versi terbaru.")
-
-                        val currentVersionCode = try {
-                            val pInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode.toInt() else pInfo.versionCode
-                        } catch (_: Exception) { 1 }
-
-                        val forceUpdate = obj.optBoolean("forceUpdate", false)
-
-                        // Update opsional: diam 24 jam untuk versi yang
-                        // sama sesudah ditampilkan. Update WAJIB
-                        // (forceUpdate) tidak boleh didiamkan: tampil
-                        // lagi setiap aplikasi dibuka sampai terpasang.
-                        val prefs = activity.getSharedPreferences("update_dialog", Context.MODE_PRIVATE)
-                        val recentlyShown = !forceUpdate && !showToastIfLatest &&
-                            prefs.getInt("shown_code", -1) == serverVersionCode &&
-                            System.currentTimeMillis() - prefs.getLong("shown_at", 0L) < 24L * 60 * 60 * 1000
-                        if (serverVersionCode > currentVersionCode && !recentlyShown && !activity.isFinishing && !activity.isDestroyed) {
-                            prefs.edit().putInt("shown_code", serverVersionCode)
-                                .putLong("shown_at", System.currentTimeMillis()).apply()
-                            val builder = AlertDialog.Builder(activity)
-                                .setTitle("🚀 Pembaruan Aplikasi Tersedia (v" + versionName + ")")
-                                .setMessage(releaseNotes + "\n\nApakah Anda ingin mengunduh dan memasang pembaruan sekarang?")
-                                .setPositiveButton("⬇️ Update Sekarang") { _, _ ->
-                                    val fullDownloadUrl = if (downloadPath.startsWith("http")) downloadPath else if (base.endsWith("/")) base + downloadPath.removePrefix("/") else "$base$downloadPath"
-                                    downloadAndInstallApk(activity, fullDownloadUrl, expectedSha256)
-                                }
-                                .setCancelable(!forceUpdate)
-
-                            if (!forceUpdate) {
-                                builder.setNegativeButton("Nanti", null)
-                            }
-                            try { if (!activity.isFinishing && !activity.isDestroyed) builder.show() } catch (_: Exception) {}
-                        } else if (showToastIfLatest) {
-                            Toast.makeText(activity, "Aplikasi Anda sudah versi terbaru (v" +
-                                try { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName } catch (_: Exception) { versionName } + ")", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                } catch (e: Exception) {
-                    if (showToastIfLatest) Toast.makeText(activity, "Gagal memeriksa pembaruan: " + e.message, Toast.LENGTH_SHORT).show()
-                }
-            } else if (showToastIfLatest) {
-                Toast.makeText(activity, "Gagal terhubung ke server pembaruan", Toast.LENGTH_SHORT).show()
+            fun fail(msg: String) {
+                if (showToastIfLatest) Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
             }
+            val root = try { result?.second?.let { JSONObject(it) } } catch (_: Exception) { null }
+            if (result == null || root == null ||
+                !JsonRows.httpSuccess(result.first, root)) {
+                fail("Data pembaruan belum terbaca dari server; versi tidak dinyatakan terbaru.")
+                return@launch
+            }
+            val obj = root.optJSONObject("data")
+            val serverVersionCode = JsonRows.strictLong(obj, "versionCode")
+            val versionName = (obj?.opt("versionName") as? String)?.takeIf { it.isNotBlank() }
+            val downloadUrl = (obj?.opt("downloadUrl") as? String)
+                ?.let { validatedDownloadUrl(base, it) }
+            val expectedSha256 = (obj?.opt("sha256") as? String)?.lowercase()
+                ?.takeIf { it.matches(Regex("^[a-f0-9]{64}$")) }
+            val forceUpdate = JsonRows.strictBoolean(obj, "forceUpdate")
+            val releaseNotes = ((obj?.opt("releaseNotes") as? String)
+                ?: "Pembaruan versi terbaru.").trim().take(280)
+            val currentVersionCode = try {
+                val pInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                    pInfo.longVersionCode else pInfo.versionCode.toLong()
+            } catch (_: Exception) { null }
+            if (obj == null || serverVersionCode == null || serverVersionCode <= 0 ||
+                serverVersionCode > Int.MAX_VALUE || versionName == null ||
+                downloadUrl == null || expectedSha256 == null ||
+                forceUpdate == null || currentVersionCode == null) {
+                fail("Data pembaruan belum terbaca utuh; update ditolak demi keamanan.")
+                return@launch
+            }
+            val prefs = activity.getSharedPreferences("update_dialog", Context.MODE_PRIVATE)
+            val recentlyShown = !forceUpdate && !showToastIfLatest &&
+                prefs.getInt("shown_code", -1) == serverVersionCode.toInt() &&
+                System.currentTimeMillis() - prefs.getLong("shown_at", 0L) < 24L * 60 * 60 * 1000
+            if (serverVersionCode > currentVersionCode && !recentlyShown &&
+                !activity.isFinishing && !activity.isDestroyed) {
+                prefs.edit().putInt("shown_code", serverVersionCode.toInt())
+                    .putLong("shown_at", System.currentTimeMillis()).apply()
+                val scroll = android.widget.ScrollView(activity).apply {
+                    val tv = android.widget.TextView(activity).apply {
+                        text = releaseNotes + "\n\nApakah Anda ingin mengunduh dan memasang pembaruan sekarang?"
+                        setPadding(48, 32, 48, 16); textSize = 15f
+                    }
+                    addView(tv)
+                }
+                val builder = AlertDialog.Builder(activity)
+                    .setTitle("🚀 Pembaruan Aplikasi Tersedia (v" + versionName + ")")
+                    .setView(scroll)
+                    .setPositiveButton("⬇️ Update Sekarang") { _, _ ->
+                        downloadAndInstallApk(activity, downloadUrl,
+                            expectedSha256, serverVersionCode, versionName)
+                    }
+                    .setCancelable(!forceUpdate)
+                if (!forceUpdate) builder.setNegativeButton("Nanti", null)
+                try {
+                    if (!activity.isFinishing && !activity.isDestroyed &&
+                        dialogShowing.compareAndSet(false, true)) {
+                        val dlg = builder.create()
+                        dlg.setOnDismissListener { dialogShowing.set(false) }
+                        dlg.show()
+                    }
+                } catch (_: Exception) { dialogShowing.set(false) }
+            } else if (showToastIfLatest) {
+                Toast.makeText(activity, "Aplikasi Anda sudah versi terbaru (v" +
+                    (try { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName }
+                     catch (_: Exception) { versionName }) + ")",
+                    Toast.LENGTH_SHORT).show()
+            }
+          } finally {
+            checkInFlight.set(false)
+            onFinished?.invoke()
+          }
         }
     }
 
     @Suppress("DEPRECATION")
-    fun downloadAndInstallApk(activity: Activity, downloadUrl: String, expectedSha256: String = "") {
-        val progressDialog = ProgressDialog(activity).apply {
-            setTitle("Mengunduh Pembaruan APK")
-            setMessage("Sedang mengunduh file versi terbaru dari server...")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
-            isIndeterminate = false
-            max = 100
-            setCancelable(false)
-            show()
+    fun downloadAndInstallApk(activity: Activity, downloadUrl: String,
+                              expectedSha256: String,
+                              expectedVersionCode: Long,
+                              expectedVersionName: String) {
+        if (!downloadInFlight.compareAndSet(false, true)) {
+            Toast.makeText(activity,
+                "Unduhan update sedang berjalan.",
+                Toast.LENGTH_SHORT).show()
+            return
+        }
+        val base = CustomerApplication.sessionManager.getServerBaseUrl()
+        if (validatedDownloadUrl(base, downloadUrl) != downloadUrl ||
+            !expectedSha256.matches(Regex("^[a-f0-9]{64}$")) ||
+            expectedVersionCode <= 0) {
+            Toast.makeText(activity,
+                "Data update belum terbaca utuh; unduhan ditolak.",
+                Toast.LENGTH_LONG).show()
+            downloadInFlight.set(false)
+            return
+        }
+        val progressDialog = try {
+            ProgressDialog(activity).apply {
+                setTitle("Mengunduh Pembaruan APK")
+                setMessage("Sedang mengunduh file versi terbaru dari server...")
+                setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+                isIndeterminate = false
+                max = 100
+                setCancelable(false)
+                show()
+            }
+        } catch (_: Exception) {
+            downloadInFlight.set(false)
+            return
         }
 
         CoroutineScope(Dispatchers.Main).launch {
+          try {
             val apkFile = withContext(Dispatchers.IO) {
                 try {
                     val client = getOkHttpClient()
@@ -141,6 +212,7 @@ object AppUpdateHelper {
                     if (resp.isSuccessful) {
                         val body = resp.body ?: return@withContext null
                         val totalBytes = body.contentLength()
+                        if (totalBytes > MAX_APK_BYTES) return@withContext null
                         val inputStream = body.byteStream()
 
                         val downloadDir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: activity.filesDir
@@ -153,8 +225,13 @@ object AppUpdateHelper {
                         var downloadedBytes: Long = 0
 
                         while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                            outputStream.write(buffer, 0, bytesRead)
                             downloadedBytes += bytesRead
+                            if (downloadedBytes > MAX_APK_BYTES) {
+                                outputStream.close(); inputStream.close()
+                                targetFile.delete()
+                                return@withContext null
+                            }
+                            outputStream.write(buffer, 0, bytesRead)
                             if (totalBytes > 0) {
                                 val progress = ((downloadedBytes * 100) / totalBytes).toInt()
                                 withContext(Dispatchers.Main) {
@@ -174,9 +251,8 @@ object AppUpdateHelper {
             try { progressDialog.dismiss() } catch (_: Exception) {}
 
             if (apkFile != null && apkFile.exists()) {
-                // Verifikasi sha256 bila server mengirimnya: file rusak/
-                // tertukar tidak dipasang.
-                if (expectedSha256.isNotBlank()) {
+                // SHA-256 wajib: file rusak/tertukar tidak dipasang.
+                run {
                     val actual = withContext(Dispatchers.IO) {
                         try {
                             val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -193,11 +269,59 @@ object AppUpdateHelper {
                         return@launch
                     }
                 }
+                if (!verifyArchive(activity, apkFile, expectedVersionCode, expectedVersionName)) {
+                    try { apkFile.delete() } catch (_: Exception) {}
+                    Toast.makeText(activity,
+                        "Paket update tidak cocok (nama paket/versi/penandatangan), dibatalkan.",
+                        Toast.LENGTH_LONG).show()
+                    return@launch
+                }
                 installApk(activity, apkFile)
             } else {
                 Toast.makeText(activity, "Gagal mengunduh file APK dari server", Toast.LENGTH_LONG).show()
             }
+          } finally {
+            downloadInFlight.set(false)
+          }
         }
+    }
+
+    private fun signerHashes(info: android.content.pm.PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.toList() ?: emptyList()
+        } else {
+            @Suppress("DEPRECATION") info.signatures?.toList() ?: emptyList()
+        }
+        return sigs.map { sig ->
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(sig.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    private fun verifyArchive(activity: Activity, apkFile: File,
+                              expectedVersionCode: Long,
+                              expectedVersionName: String): Boolean {
+        return try {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            else @Suppress("DEPRECATION")
+                android.content.pm.PackageManager.GET_SIGNATURES
+            val archive = activity.packageManager
+                .getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+            val installed = activity.packageManager
+                .getPackageInfo(activity.packageName, flags)
+            val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                archive.longVersionCode else archive.versionCode.toLong()
+            val installedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                installed.longVersionCode else installed.versionCode.toLong()
+            archive.packageName == activity.packageName &&
+                archiveCode == expectedVersionCode &&
+                archive.versionName == expectedVersionName &&
+                archiveCode > installedCode &&
+                signerHashes(archive).isNotEmpty() &&
+                signerHashes(archive) == signerHashes(installed)
+        } catch (_: Exception) { false }
     }
 
     fun installApk(context: Context, apkFile: File) {

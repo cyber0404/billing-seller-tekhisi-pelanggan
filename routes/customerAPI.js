@@ -1020,8 +1020,9 @@ router.get('/app/version', (req, res) => {
     downloadUrl: '/downloads/' + apkFileName,
     apkFileName,
     sha256,
+    // Catatan manusia ringkas: potong keras agar dialog HP tidak raksasa.
     releaseNotes: typeof fileData.releaseNotes === 'string' && fileData.releaseNotes.trim()
-      ? fileData.releaseNotes : 'Pembaruan versi terbaru.',
+      ? fileData.releaseNotes.trim().slice(0, 280) : 'Pembaruan versi terbaru.',
     forceUpdate: fileData.forceUpdate === true
   }});
 });

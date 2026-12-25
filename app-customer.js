@@ -2705,7 +2705,7 @@ function latestChunkMeta(prefix) {
 }
 
 // Route download APK Android Pelanggan & Admin
-app.get(['/download/app', '/download/apk', '/downloads/gobesnet-billing.apk', '/download/gobesnet-billing.apk', '/downloads/GobesNetCustomer.apk', '/download/GobesNetCustomer.apk'], (req, res) => {
+function serveBillingApk(req, res) {
   const dlDir = path.join(__dirname, 'public', 'downloads');
   let versioned = [];
   try {
@@ -2754,6 +2754,15 @@ app.get(['/download/app', '/download/apk', '/downloads/gobesnet-billing.apk', '/
     success: false,
     message: 'APK GobesNet Billing belum dirilis. Source Android tersedia di folder android-app dan harus dibangun serta ditandatangani dengan keystore GobesNet sebelum dibagikan.'
   });
+}
+app.get(['/download/app', '/download/apk', '/downloads/gobesnet-billing.apk', '/download/gobesnet-billing.apk', '/downloads/GobesNetCustomer.apk', '/download/GobesNetCustomer.apk'], serveBillingApk);
+// Nama berversi dari API (/downloads/GobesNet-Billing-vNNN.apk) dan alias
+// /apk/... WAJIB merakit chunk juga. Dulu hanya static: unduhan pertama
+// sesudah update server 404 karena file rakitan belum ada (Imam v162).
+app.get(['/downloads/:apkFile', '/apk/:apkFile'], (req, res, next) => {
+  const name = String(req.params.apkFile || '');
+  if (!/^GobesNet-Billing-v\d+\.apk$/i.test(name) && !/^GobesNet-v\d+\.apk$/i.test(name)) return next();
+  return serveBillingApk(req, res);
 });
 
 // Route download APK Android TV / STB (NOC Display) — disebut di android-tv-noc/README.md.
