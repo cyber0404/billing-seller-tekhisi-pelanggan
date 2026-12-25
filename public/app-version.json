@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 46,
-    "versionName": "1.6.4",
+    "versionCode": 47,
+    "versionName": "1.6.5",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v164.apk",
-    "sha256": "390b1782012818698cea4300484c35f6b96fe9e50cfb19b3a13c14c69fb24de3",
+    "apkFileName": "GobesNet-Billing-v165.apk",
+    "sha256": "50439e2d97c1e9778e48fbe7835bac780660896ccfd776c2b8a977bb138e071c",
     "forceUpdate": false,
-    "releaseNotes": "Update tampilan, perbaikan bug, dan peningkatan performa. Created by Cyber 004."
+    "releaseNotes": "Perbaikan daftar tugas teknisi agar bisa digulung dengan lancar. Created by Cyber 004."
   },
-  "releaseNotes": "Update tampilan, perbaikan bug, dan peningkatan performa. Created by Cyber 004."
+  "releaseNotes": "Perbaikan daftar tugas teknisi agar bisa digulung dengan lancar. Created by Cyber 004."
 }

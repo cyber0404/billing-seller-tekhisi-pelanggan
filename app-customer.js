@@ -3559,6 +3559,62 @@ app.get('/api/noc/ai-voice/tts', async (req, res) => {
   }
 });
 
+// Notifikasi web (lonceng/badge/popup/suara) satu sumber dengan
+// APK: adminNotifyService + matriks per peran. Web dulu hanya
+// polling soundbox pembayaran sehingga notifikasi umum tidak
+// pernah tampil di web (laporan Imam 25 Des 2026).
+function webNotifyActor(req) {
+  const s = req.session || {};
+  if (s.isAdmin) return { role: 'admin', actorId: 0 };
+  if (s.isCashier) return { role: 'cashier', actorId: Number(s.cashierId) || 0 };
+  if (s.isTechnician) return { role: 'tech', actorId: Number(s.techId) || 0 };
+  if (s.isAgent) return { role: 'seller', actorId: Number(s.agentId) || 0 };
+  if (s.isCollector) return { role: 'collector', actorId: Number(s.collectorId) || 0 };
+  return null;
+}
+app.get('/api/web-notifications', (req, res) => {
+  const actor = webNotifyActor(req);
+  if (!actor) return res.status(401).json({ success: false, message: 'Belum login.' });
+  try {
+    const adminNotify = require('./services/adminNotifyService');
+    res.set('Cache-Control', 'no-store');
+    if (req.query.afterId === undefined) {
+      // Baseline halaman dibuka: riwayat + badge, tanpa popup lama.
+      return res.json({
+        success: true, role: actor.role,
+        history: adminNotify.listNotificationHistory(30, actor.role, actor.actorId),
+        badge: adminNotify.badgeCount(actor.role, actor.actorId),
+        lastReadId: adminNotify.lastReadId(actor.role, actor.actorId),
+        latestNotificationId: adminNotify.latestNotificationId()
+      });
+    }
+    const page = adminNotify.listNotificationsPage(
+      Number(req.query.afterId) || 0, 50, actor.role, actor.actorId);
+    return res.json({
+      success: true, role: actor.role, data: page.data,
+      cursor: page.cursor, badge: page.badge,
+      lastReadId: adminNotify.lastReadId(actor.role, actor.actorId),
+      latestNotificationId: page.latestNotificationId
+    });
+  } catch (err) {
+    logger.error('[WebNotify] poll error: ' + err.message);
+    return res.status(500).json({ success: false, message: 'Notifikasi gagal dimuat.' });
+  }
+});
+app.post('/api/web-notifications/read', (req, res) => {
+  const actor = webNotifyActor(req);
+  if (!actor) return res.status(401).json({ success: false, message: 'Belum login.' });
+  try {
+    const adminNotify = require('./services/adminNotifyService');
+    const result = adminNotify.markNotificationsRead(
+      actor.role, actor.actorId, Number(req.body?.upToId) || 0);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    logger.error('[WebNotify] read error: ' + err.message);
+    return res.status(500).json({ success: false, message: 'Gagal menandai terbaca.' });
+  }
+});
+
 // Mount customer portal
 const customerPortal = require('./routes/customerPortal');
 app.use('/customer', customerPortal);

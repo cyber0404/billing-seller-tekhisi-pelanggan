@@ -433,8 +433,11 @@ function invoiceGenerationGuard({ customer, pkg, allowActivation = false } = {})
   if (!canonical45 || !allowed.includes(canonical45))
     return { ok: false, reason: 'status-nonaktif', message: `Pelanggan berstatus ${status || '-'}; tagihan baru tidak diterbitkan.` };
   if (!pkg) return { ok: false, reason: 'paket-tidak-ada', message: 'Paket pelanggan tidak ditemukan.' };
-  if (moneyStatus42.moneyBooleanInt(pkg.is_active, 1) === 0)
-    return { ok: false, reason: 'paket-nonaktif', message: 'Paket pelanggan nonaktif; tagihan tidak diterbitkan. Aktifkan/pindahkan paket dulu.' };
+  // Keputusan Imam 25 Des 2026: paket nonaktif = paket lama.
+  // Pelanggan lama yang sudah di paket itu TETAP bisa generate
+  // tagihan (banyak pelanggan di paket lama); paket nonaktif
+  // hanya tidak ditawarkan ke pelanggan baru/pindah paket
+  // (guard pasang baru di techPortal/customerAPI tetap jalan).
   if (moneyStatus42.isPrepaidBillingType(pkg.billing_type))
     return { ok: false, reason: 'prepaid', message: 'Pelanggan prabayar; masa aktif diatur expired_at, bukan tagihan pascabayar.' };
   const price = strictMoney(pkg.price, { min: 0 });

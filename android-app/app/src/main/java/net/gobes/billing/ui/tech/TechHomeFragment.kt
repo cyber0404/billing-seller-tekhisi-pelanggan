@@ -140,10 +140,13 @@ class TechHomeFragment : Fragment() {
         binding.tvTechVersion.text =
             "GobesNet Billing v" + net.gobes.billing.BuildConfig.VERSION_NAME +
             " (" + net.gobes.billing.BuildConfig.VERSION_CODE + ") • Created by Cyber 004"
-        // Recycler tidak menjebak scroll halaman: tinggi mengikuti layar.
-        binding.rvTechTasks.layoutParams = binding.rvTechTasks.layoutParams.apply {
-            height = (resources.displayMetrics.heightPixels * 0.62).toInt()
-        }
+        // Satu-satunya penggulung halaman = NestedScrollView luar.
+        // RecyclerView wrap_content + nested scrolling mati: daftar
+        // mengembang setinggi seluruh kartu, sentuhan di kartu tugas
+        // menggulung halaman. Tinggi tetap (dulu 62% layar) membuat
+        // scroll macet/terjebak di kartu (video Imam 25 Des, v163/v164).
+        binding.rvTechTasks.isNestedScrollingEnabled = false
+        binding.rvTechTasks.overScrollMode = View.OVER_SCROLL_NEVER
 
 
         binding.btnTechMapPppoe.setOnClickListener {
@@ -185,8 +188,11 @@ class TechHomeFragment : Fragment() {
             currentFilterMode = 0
             updateFilterButtonStyles()
             applyFilter()
-            binding.rvTechTasks.post {
-                binding.rvTechTasks.smoothScrollToPosition(0)
+            // Gulung halaman luar ke tab filter + daftar tugas
+            // (RecyclerView tidak menggulung sendiri lagi).
+            binding.scrollTechHome.post {
+                binding.scrollTechHome.smoothScrollTo(
+                    0, binding.hsvTechTaskTabs.top)
             }
             Toast.makeText(
                 context,

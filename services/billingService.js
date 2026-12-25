@@ -340,7 +340,7 @@ function generateMonthlyInvoices(month, year) {
             moneyStatus.normalizeCustomerStatusAlias45(freshCustomer.status))) continue; // Audit45 #3
       Object.assign(c, freshCustomer);
       const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(c.package_id);
-      // Audit34 T7: guard pusat status/prepaid/paket nonaktif/harga.
+      // Audit34 T7: guard pusat status/prepaid/harga (paket lama nonaktif tetap ditagih, keputusan Imam 25 Des 2026).
       const guard34 = m34().invoiceGenerationGuard({ customer: freshCustomer, pkg });
       if (!guard34.ok) continue;
       let computed42;
