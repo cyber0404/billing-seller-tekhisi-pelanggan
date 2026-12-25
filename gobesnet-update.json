@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.083418",
-  "notes": "perbaikan unduh APK dan catatan update ringkas",
+  "version": "2026.12.25.084925",
+  "notes": "perbaikan dashboard semua peran alamat API",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1014,8 +1014,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "6696d8afe90ea406975d862d8aad10b52241ade9a88bd599d44dc30a131f0a96",
-      "size": 725460
+      "sha256": "c33d566e162d8c9528b3eadb4a07ca8dac7c6bcf4d9a986bbb7f740582b99a44",
+      "size": 725728
     },
     {
       "path": "routes/customerPortal.js",
@@ -1106,6 +1106,11 @@
       "path": "scripts/test-ap-voucher.js",
       "sha256": "c91ce4ffeb0a7d2d2cec11a92c3030f5fbe74f02e7da782fdf3fa74a577525f3",
       "size": 19385
+    },
+    {
+      "path": "scripts/test-api-kontrak-dasbor.js",
+      "sha256": "3c71f0fd7b4f6f189fbe96067e8209e3e323b8b519f04e8484eb7159de1778f6",
+      "size": 2354
     },
     {
       "path": "scripts/test-apk-admin-teknisi-20261224.js",
