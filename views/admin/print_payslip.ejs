@@ -29,20 +29,32 @@
     .sign-line{border-top:1px solid #333;margin-top:60px;padding-top:4px}
     .status-badge{display:inline-block;padding:2px 10px;border-radius:10px;font-size:11px;font-weight:600}
     .status-draft{background:#eee;color:#666}
-    .status-approved{background:#dbeafe;color:#2563eb}
-    .status-paid{background:#dcfce7;color:#16a34a}
+    .status-approved{background:#dbeafe;color:#1d4ed8}
+    .status-paid{background:#dcfce7;color:#166534}
+    .status-unknown{background:#fef3c7;color:#92400e}
+    /* Pratinjau HP320: kop/info/tanda tangan tidak terjepit;
+       geometri cetak A4 di @media print tidak berubah. */
+    @media screen and (max-width:560px){
+      body{padding:12px}.slip{padding:16px 12px}
+      .info-grid{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
+      .info-grid .value{overflow-wrap:anywhere;min-width:0}
+      .footer{gap:16px}.sign-box{width:auto;flex:1 1 0;min-width:0}
+      .company{font-size:16px;overflow-wrap:anywhere}
+      td,th{padding:6px 4px}.amount{overflow-wrap:anywhere}
+    }
     @media print{
       @page{size:A4 portrait;margin:10mm 15mm}
       body{padding:0;background:#fff !important;-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}
       .slip{border:1.5px solid #333 !important;max-width:100% !important;padding:20px !important;border-radius:6px}
       .no-print{display:none !important}
     }
-    .no-print{margin:20px auto;max-width:600px;text-align:center;display:flex;justify-content:center;gap:10px}
+    .no-print{margin:20px auto;max-width:600px;text-align:center;display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+    .no-print button{min-height:44px}
   </style>
 </head>
 <body>
 <div class="no-print">
-  <button onclick="window.print()" style="padding:10px 24px;background:#6366f1;color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:600">🖨️ Cetak Slip Gaji</button>
+  <button onclick="window.print()" style="padding:10px 24px;background:#4f46e5;color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:600">🖨️ Cetak Slip Gaji</button>
   <button onclick="window.close()" style="padding:10px 24px;background:#666;color:#fff;border:none;border-radius:8px;cursor:pointer">✕ Tutup</button>
 </div>
 
@@ -50,16 +62,16 @@
   <div class="header">
     <div class="company"><%= company %></div>
     <div class="slip-title">SLIP GAJI KARYAWAN</div>
-    <div style="font-size:11px;color:#888;margin-top:4px">Periode: <%= ['','Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][slip.period_month] %> <%= slip.period_year %></div>
+    <div style="font-size:11px;color:#595959;margin-top:4px">Periode: <%= (slip.period_month>=1&&slip.period_month<=12&&slip.period_year>=2000&&slip.period_year<=2100)?(['','Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][slip.period_month]+' '+slip.period_year):'periode belum terbaca' %></div>
   </div>
 
   <div class="info-grid">
     <span class="label">Nama Karyawan:</span><span class="value"><%= slip.employee_name %></span>
-    <span class="label">Jabatan:</span><span class="value"><%= slip.employee_type === 'technician' ? 'Teknisi' : slip.employee_type === 'cashier' ? 'Kasir' : 'Kolektor' %></span>
+    <span class="label">Jabatan:</span><span class="value"><%= ({technician:'Teknisi',cashier:'Kasir',collector:'Kolektor'}[slip.employee_type]||'Jabatan belum terbaca') %></span>
     <span class="label">Hari Kerja:</span><span class="value"><%= slip.working_days %> hari</span>
     <span class="label">Hari Absen:</span><span class="value"><%= slip.absent_days %> hari</span>
     <span class="label">Terlambat:</span><span class="value"><%= slip.late_days %> hari</span>
-    <span class="label">Status:</span><span class="value"><span class="status-badge status-<%= slip.status %>"><%= slip.status.toUpperCase() %></span></span>
+    <span class="label">Status:</span><span class="value"><span class="status-badge status-<%= ['draft','approved','paid'].includes(String(slip.status||'').trim().toLowerCase())?String(slip.status||'').trim().toLowerCase():'unknown' %>"><%= ({draft:'Draf',approved:'Disetujui',paid:'Dibayar'}[String(slip.status||'').trim().toLowerCase()]||'Status belum terbaca') %></span></span>
   </div>
 
   <table>
@@ -69,9 +81,9 @@
     <% if(slip.meal_allowance) { %><tr><td>Tunjangan Makan</td><td class="amount">Rp <%= slip.meal_allowance.toLocaleString('id-ID') %></td></tr><% } %>
     <% if(slip.phone_allowance) { %><tr><td>Tunjangan Pulsa</td><td class="amount">Rp <%= slip.phone_allowance.toLocaleString('id-ID') %></td></tr><% } %>
     <% if(slip.other_allowance) { %><tr><td>Tunjangan Lain (<%= slip.other_allowance_note || '-' %>)</td><td class="amount">Rp <%= slip.other_allowance.toLocaleString('id-ID') %></td></tr><% } %>
-    <% if(slip.ticket_bonus) { %><tr><td>Bonus Tiket (<%= slip.total_tickets_resolved %> tiket selesai)</td><td class="amount" style="color:#16a34a">+Rp <%= slip.ticket_bonus.toLocaleString('id-ID') %></td></tr><% } %>
-    <% if(slip.collection_commission) { %><tr><td>Komisi Tagihan (Rp <%= slip.total_collection_amount.toLocaleString('id-ID') %>)</td><td class="amount" style="color:#16a34a">+Rp <%= slip.collection_commission.toLocaleString('id-ID') %></td></tr><% } %>
-    <% if(slip.overtime_bonus) { %><tr><td>Lembur (<%= slip.overtime_hours %> jam)</td><td class="amount" style="color:#16a34a">+Rp <%= slip.overtime_bonus.toLocaleString('id-ID') %></td></tr><% } %>
+    <% if(slip.ticket_bonus) { %><tr><td>Bonus Tiket (<%= slip.total_tickets_resolved %> tiket selesai)</td><td class="amount" style="color:#166534">+Rp <%= slip.ticket_bonus.toLocaleString('id-ID') %></td></tr><% } %>
+    <% if(slip.collection_commission) { %><tr><td>Komisi Tagihan (Rp <%= slip.total_collection_amount.toLocaleString('id-ID') %>)</td><td class="amount" style="color:#166534">+Rp <%= slip.collection_commission.toLocaleString('id-ID') %></td></tr><% } %>
+    <% if(slip.overtime_bonus) { %><tr><td>Lembur (<%= slip.overtime_hours %> jam)</td><td class="amount" style="color:#166534">+Rp <%= slip.overtime_bonus.toLocaleString('id-ID') %></td></tr><% } %>
     <tr style="font-weight:600;background:#f9f9f9"><td>Total Pendapatan</td><td class="amount">Rp <%= slip.gross_salary.toLocaleString('id-ID') %></td></tr>
 
     <% if(slip.total_deductions > 0) { %>
@@ -100,8 +112,8 @@
     </div>
   </div>
 
-  <div style="text-align:center;margin-top:16px;font-size:10px;color:#888">
-    Dicetak: <%= (typeof getNowLocal === 'function') ? getNowLocal() : new Date().toLocaleString('id-ID') %> — Slip ID: #<%= slip.id %>
+  <div style="text-align:center;margin-top:16px;font-size:10px;color:#595959">
+    Dicetak: <%= (typeof getNowLocal === 'function') ? getNowLocal() : new Date().toLocaleString('id-ID') %> — Slip ID: #<%= slip.id %> — Created by Cyber 004
   </div>
 </div>
 

@@ -9,19 +9,19 @@
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Riwayat Transaksi Voucher Online | <%= company %></title>
+  <title>Riwayat Transaksi Voucher Daring | <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
   <style>
     .mtabs { display: flex; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
     .mtab { padding: 8px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); transition: all 0.2s; font-weight: 700; text-decoration: none; }
     .mtab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .mtab.active { background: var(--primary); color: white; }
+    .mtab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; }
     .badge-status { padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
-    .badge-fulfilled { background: rgba(34, 197, 94, 0.15); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.3); }
-    .badge-paid { background: rgba(14, 165, 233, 0.15); color: #0ea5e9; border: 1px solid rgba(14, 165, 233, 0.3); }
-    .badge-pending { background: rgba(245, 158, 11, 0.15); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); }
-    .badge-expired { background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); }
+    .badge-fulfilled { background: rgba(34, 197, 94, 0.15); color: var(--success-text); border: 1px solid rgba(34, 197, 94, 0.3); }
+    .badge-paid { background: rgba(14, 165, 233, 0.15); color: var(--accent-text); border: 1px solid rgba(14, 165, 233, 0.3); }
+    .badge-pending { background: rgba(245, 158, 11, 0.15); color: var(--warning-text); border: 1px solid rgba(245, 158, 11, 0.3); }
+    .badge-expired { background: rgba(148, 163, 184, 0.15); color: var(--muted); border: 1px solid rgba(148, 163, 184, 0.3); }
     .code-box { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; background: rgba(0,0,0,0.25); padding: 3px 8px; border-radius: 6px; font-weight: 700; border: 1px solid var(--border); }
   </style>
 </head>
@@ -30,12 +30,12 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
-      <i class="bi bi-clock-history"></i> Riwayat Transaksi Voucher Online
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <i class="bi bi-clock-history"></i> Riwayat Transaksi Voucher Daring
     </div>
     <div class="tb-right" style="display:flex;align-items:center;gap:15px">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
@@ -47,42 +47,43 @@
     <div class="mtabs">
       <a href="/admin/vouchers" class="mtab"><i class="bi bi-ticket-perforated"></i> Pembuatan Voucher (Batch)</a>
       <a href="/admin/vouchers/packages" class="mtab"><i class="bi bi-ticket-detailed"></i> Konfigurasi Paket (Waktu Nyata)</a>
-      <a href="/admin/vouchers/orders" class="mtab active"><i class="bi bi-clock-history"></i> Transaksi Voucher Online</a>
+      <a href="/admin/vouchers/orders" class="mtab active"><i class="bi bi-clock-history"></i> Transaksi Voucher Daring</a>
     </div>
 
     <!-- Stat Grid -->
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">
+    <div class="stat-grid" style="margin-bottom:20px">
       <div class="sc p">
         <i class="bi bi-cart-check sc-icon"></i>
         <div class="sc-label">Total Transaksi</div>
-        <div class="sc-val" id="stat-total">0</div>
+        <div class="sc-val" id="stat-total" title="Statistik belum terbaca">--</div>
       </div>
       <div class="sc s">
         <i class="bi bi-cash-stack sc-icon"></i>
-        <div class="sc-label">Total Omzet Online</div>
-        <div class="sc-val" id="stat-revenue">Rp 0</div>
+        <div class="sc-label">Total Omzet Daring (voucher jadi)</div>
+        <div class="sc-val" id="stat-revenue" title="Statistik belum terbaca">Rp --</div>
+        <div id="stat-paid-unfulfilled" style="font-size:11px;color:var(--muted);margin-top:4px" title="Statistik belum terbaca">Sudah dibayar, voucher belum jadi: Rp --</div>
       </div>
       <div class="sc w">
         <i class="bi bi-check-circle-fill sc-icon"></i>
         <div class="sc-label">Sukses / Aktif</div>
-        <div class="sc-val" id="stat-fulfilled">0</div>
+        <div class="sc-val" id="stat-fulfilled" title="Statistik belum terbaca">--</div>
       </div>
       <div class="sc d">
         <i class="bi bi-hourglass-split sc-icon"></i>
         <div class="sc-label">Menunggu / Kedaluwarsa</div>
-        <div class="sc-val" id="stat-pending">0</div>
+        <div class="sc-val" id="stat-pending" title="Statistik belum terbaca">--</div>
       </div>
     </div>
 
     <!-- Filter & Table Card -->
     <div class="card">
       <div class="card-hd" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <h6><i class="bi bi-list-ul"></i> Daftar Transaksi Pembelian Voucher Online</h6>
+        <h6><i class="bi bi-list-ul"></i> Daftar Transaksi Pembelian Voucher Daring</h6>
         
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <!-- Search box -->
           <div style="position:relative;">
-            <input type="text" id="filter-search" class="fc" placeholder="Cari Kode / No HP / Paket..." style="width:230px; padding-left:30px;" onkeyup="if(event.key==='Enter') loadOrders(1)">
+            <input type="search" id="filter-search" class="fc" placeholder="Cari Kode / No HP / Paket..." aria-label="Cari kode, nomor HP, atau paket" style="width:230px; padding-left:30px;">
             <i class="bi bi-search" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:12px;"></i>
           </div>
 
@@ -91,6 +92,7 @@
             <option value="">Semua Status</option>
             <option value="fulfilled">Sukses</option>
             <option value="paid">Lunas</option>
+            <option value="fulfilling">Sedang dibuat</option>
             <option value="pending">Menunggu</option>
             <option value="expired">Kedaluwarsa</option>
           </select>
@@ -137,7 +139,7 @@
 
       <!-- Pagination -->
       <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-top:1px solid var(--border);">
-        <div class="text-muted fs12" id="pagination-info">Menampilkan 0 data</div>
+        <div class="text-muted fs12" id="pagination-info">Memuat data transaksi…</div>
         <div style="display:flex; gap:6px;" id="pagination-controls"></div>
       </div>
     </div>
@@ -146,9 +148,45 @@
 </div>
 
 <script>
+  function escHtml(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
   let currentPage = 1;
+  let loadOrdersSeq = 0;
+  /* Audit36-12: statistik hilang/null/kosong = belum terbaca
+     (--), bukan 0 palsu. */
+  function statCount(v) {
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  function setStat(id, v, suffix) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const n = statCount(v);
+    if (n === null) {
+      el.innerText = '--';
+      el.title = 'Statistik belum terbaca';
+    } else {
+      el.innerText = n.toLocaleString('id-ID') + (suffix || '');
+      el.title = '';
+    }
+  }
+
+  // Statistik gagal/belum terbaca tampil --, bukan 0/Rp0 palsu.
+  function markStatsUnread(msg) {
+    const vals = { 'stat-total': '--', 'stat-revenue': 'Rp --', 'stat-fulfilled': '--', 'stat-pending': '--',
+      'stat-paid-unfulfilled': 'Sudah dibayar, voucher belum jadi: Rp --' };
+    for (const [id, v] of Object.entries(vals)) {
+      const el = document.getElementById(id);
+      if (el) { el.innerText = v; el.title = 'Statistik belum terbaca' + (msg ? ': ' + msg : ''); }
+    }
+    document.getElementById('pagination-info').innerText = 'Data belum terbaca';
+  }
 
   async function loadOrders(page = 1) {
+    const seq = ++loadOrdersSeq;
     currentPage = page;
     const tbody = document.getElementById('orders-list');
     tbody.innerHTML = '<tr><td colspan="12" class="text-center text-muted" style="padding:20px;"><i class="bi bi-arrow-repeat spin"></i> Memuat data transaksi...</td></tr>';
@@ -167,19 +205,61 @@
 
     try {
       const res = await fetch(`/admin/api/vouchers/orders?${query.toString()}`);
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
+      if (seq !== loadOrdersSeq) return; /* jawaban lama tidak menimpa pencarian baru */
+      if (!json) throw new Error('Jawaban server belum terbaca');
 
       if (!json.ok) {
-        tbody.innerHTML = `<tr><td colspan="12" class="text-center text-danger" style="padding:20px;">Gagal memuat data: ${json.error || 'Terjadi kesalahan'}</td></tr>`;
+        markStatsUnread(json.error || 'Terjadi kesalahan');
+        tbody.innerHTML = `<tr><td colspan="12" class="text-center text-danger" style="padding:20px;">Gagal memuat data: ${escHtml(gobesErrorText(json && json.error, 'Terjadi kesalahan'))}</td></tr>`;
         return;
       }
 
       // Update Stats
+      if (!json.stats) markStatsUnread('Statistik tidak dikirim server');
       if (json.stats) {
-        document.getElementById('stat-total').innerText = Number(json.stats.total_orders || 0).toLocaleString('id-ID');
-        document.getElementById('stat-revenue').innerText = 'Rp ' + Number(json.stats.total_revenue || 0).toLocaleString('id-ID');
-        document.getElementById('stat-fulfilled').innerText = Number(json.stats.fulfilled_count || 0).toLocaleString('id-ID');
-        document.getElementById('stat-pending').innerText = Number((json.stats.pending_count || 0) + (json.stats.expired_count || 0)).toLocaleString('id-ID');
+        for (const id of ['stat-total', 'stat-revenue', 'stat-fulfilled', 'stat-pending', 'stat-paid-unfulfilled']) {
+          document.getElementById(id).title = '';
+        }
+        setStat('stat-total', json.stats.total_orders);
+        // Kasir tidak menerima total_revenue dari server (omzet
+        // hanya admin): tampil Rp --, bukan Rp0 palsu.
+        const revenueEl = document.getElementById('stat-revenue');
+        if ('total_revenue' in json.stats && json.stats.total_revenue !== null &&
+            json.stats.total_revenue !== undefined && json.stats.total_revenue !== '') {
+          revenueEl.innerText = window.gobesMoneyText ? gobesMoneyText(json.stats.total_revenue)
+            : 'Rp ' + Number(json.stats.total_revenue).toLocaleString('id-ID');
+        } else {
+          revenueEl.innerText = 'Rp --';
+          revenueEl.title = 'Total omzet hanya untuk Admin';
+        }
+        // Sudah dibayar tetapi voucher belum jadi: terpisah,
+        // TIDAK digabung ke omzet voucher jadi di atas.
+        const puEl = document.getElementById('stat-paid-unfulfilled');
+        if ('paid_unfulfilled_revenue' in json.stats &&
+            json.stats.paid_unfulfilled_revenue !== null &&
+            json.stats.paid_unfulfilled_revenue !== undefined &&
+            json.stats.paid_unfulfilled_revenue !== '') {
+          puEl.innerText = 'Sudah dibayar, voucher belum jadi: ' +
+            (window.gobesMoneyText ? gobesMoneyText(json.stats.paid_unfulfilled_revenue)
+              : 'Rp ' + Number(json.stats.paid_unfulfilled_revenue).toLocaleString('id-ID')) +
+            ' (belum masuk omzet)';
+        } else {
+          puEl.innerText = 'Sudah dibayar, voucher belum jadi: Rp --';
+          puEl.title = 'Nominal hanya untuk Admin';
+        }
+        setStat('stat-fulfilled', json.stats.fulfilled_count);
+        const pendingN = statCount(json.stats.pending_count);
+        const expiredN = statCount(json.stats.expired_count);
+        const fulfillingN = statCount(json.stats.fulfilling_count);
+        const staleN = statCount(json.stats.fulfilling_stale_count);
+        setStat('stat-pending',
+          (pendingN === null || expiredN === null) ? null : pendingN + expiredN,
+          (fulfillingN !== null && fulfillingN > 0)
+            ? ' • ' + fulfillingN.toLocaleString('id-ID') + ' sedang dibuat' +
+              (staleN !== null && staleN > 0
+                ? ' (' + staleN.toLocaleString('id-ID') + ' lama, periksa manual)' : '')
+            : '');
       }
 
       // Render Rows
@@ -194,17 +274,22 @@
       let html = '';
       rows.forEach(r => {
         let statusBadge = '';
-        if (r.status === 'fulfilled') {
+        const stOrder = String(r.status || '').trim().toLowerCase();
+        if (stOrder === 'fulfilled') {
           statusBadge = '<span class="badge-status badge-fulfilled"><i class="bi bi-check-circle-fill"></i> Sukses</span>';
-        } else if (r.status === 'paid') {
+        } else if (stOrder === 'fulfilling') {
+          statusBadge = '<span class="badge-status badge-pending"><i class="bi bi-hourglass-split"></i> Sedang dibuat' +
+            (r.fulfilling_stale ? ' (lama, periksa manual)' : '') + '</span>' +
+            '<div style="font-size:10px;color:var(--muted);">Pembayaran diterima, belum selesai. Jangan buat voucher kedua.</div>';
+        } else if (stOrder === 'paid') {
           statusBadge = '<span class="badge-status badge-paid"><i class="bi bi-wallet2"></i> Lunas</span>';
-        } else if (r.status === 'pending') {
+        } else if (stOrder === 'pending') {
           statusBadge = '<span class="badge-status badge-pending"><i class="bi bi-hourglass-split"></i> Menunggu</span>';
-        } else if (r.status === 'expired') {
+        } else if (stOrder === 'expired') {
           statusBadge = '<span class="badge-status badge-expired"><i class="bi bi-x-circle"></i> Kedaluwarsa</span>';
-        } else if (r.status === 'cancelled' || r.status === 'canceled') {
+        } else if (stOrder === 'cancelled' || stOrder === 'canceled') {
           statusBadge = '<span class="badge-status badge-expired"><i class="bi bi-x-circle"></i> Dibatalkan</span>';
-        } else if (r.status === 'failed') {
+        } else if (stOrder === 'failed') {
           statusBadge = '<span class="badge-status badge-expired"><i class="bi bi-x-circle"></i> Gagal</span>';
         } else {
           statusBadge = '<span class="badge-status badge-expired"><i class="bi bi-question-circle"></i> Status tidak dikenal</span>';
@@ -213,52 +298,71 @@
         const buyerPhoneClean = String(r.buyer_phone || '').replace(/[^0-9]/g, '');
         const waLink = buyerPhoneClean ? `https://wa.me/${buyerPhoneClean}` : null;
         
-        const qrisAddon = (r.qris_amount_unique && r.qris_amount_unique > r.price) 
-          ? `<div style="font-size:11px;color:#94a3b8;">(QRIS: Rp ${Number(r.qris_amount_unique).toLocaleString('id-ID')})</div>` 
+        /* Audit35 R3: harga hilang = "harga belum terbaca",
+           bukan Rp0; metode hilang/asing = "metode belum
+           terbaca" lewat peta bersama gobesMethodLabel,
+           bukan ditebak QRIS / mentah qris_static. */
+        const priceText = window.gobesMoneyText
+          ? gobesMoneyText(r.price, 'harga belum terbaca')
+          : (r.price === null || r.price === undefined || r.price === ''
+              ? 'harga belum terbaca'
+              : 'Rp ' + Number(r.price).toLocaleString('id-ID'));
+        const methodText = window.gobesMethodLabel
+          ? gobesMethodLabel(r.payment_gateway) : 'metode belum terbaca';
+        const qrisAddon = (Number(r.qris_amount_unique) > 0 &&
+            Number(r.price) >= 0 && r.price !== null && r.price !== undefined &&
+            Number(r.qris_amount_unique) > Number(r.price))
+          ? `<div style="font-size:11px;color:var(--muted);">(QRIS: ${escHtml(window.gobesMoneyText ? gobesMoneyText(r.qris_amount_unique) : 'Rp ' + Number(r.qris_amount_unique).toLocaleString('id-ID'))})</div>`
           : '';
 
         let waStatus = '-';
         if (r.wa_sent === 1) {
-          waStatus = '<span style="color:#22c55e;font-size:12px;font-weight:600;"><i class="bi bi-check2-all"></i> Terkirim</span>';
+          waStatus = '<span style="color:var(--success-text);font-size:12px;font-weight:600;"><i class="bi bi-check2-all"></i> Terkirim</span>';
         } else if (r.wa_error) {
-          waStatus = `<span style="color:#ef4444;font-size:11px;" title="${r.wa_error}"><i class="bi bi-exclamation-triangle"></i> Gagal</span>`;
-        } else if (r.status === 'fulfilled') {
-          waStatus = '<span style="color:#f59e0b;font-size:11px;">Belum kirim</span>';
+          waStatus = `<span style="color:var(--danger-text);font-size:11px;" title="${escHtml(r.wa_error)}"><i class="bi bi-exclamation-triangle"></i> Gagal</span>`;
+        } else if (stOrder === 'fulfilled') {
+          waStatus = '<span style="color:var(--warning-text);font-size:11px;">Belum kirim</span>';
+        } else if (stOrder === 'fulfilling') {
+          waStatus = '<span style="color:var(--warning-text);font-size:11px;">Menunggu voucher selesai</span>';
         }
 
         html += `
           <tr>
-            <td><strong>#${r.id}</strong></td>
+            <td><strong>#${escHtml(r.id)}</strong></td>
             <td style="font-size:12px;white-space:nowrap;">
-              <div>${r.display_at || r.paid_at || r.created_at || '-'}</div>
-              <div style="font-size:10px;color:#94a3b8;">${r.display_label || ''}${r.time_ago ? ' • ' + r.time_ago : ''}</div>
+              <div>${escHtml(r.display_at || r.paid_at || r.created_at || '-')}</div>
+              <div style="font-size:10px;color:var(--muted);">${escHtml(r.display_label || '')}${r.time_ago ? ' • ' + escHtml(r.time_ago) : ''}</div>
             </td>
             <td>
-              ${waLink ? `<a href="${waLink}" target="_blank" class="text-decoration-none" style="color:#38bdf8;font-weight:600;"><i class="bi bi-whatsapp"></i> ${r.buyer_phone}</a>` : (r.buyer_phone || '-')}
+              ${waLink ? `<a href="${escHtml(waLink)}" target="_blank" rel="noopener" class="text-decoration-none" style="color:var(--accent-text);font-weight:600;"><i class="bi bi-whatsapp"></i> ${escHtml(r.buyer_phone)}</a>` : escHtml(r.buyer_phone || '-')}
             </td>
             <td>
-              <strong>${r.profile_name || '-'}</strong>${r.validity_label ? `
-              <span style="font-size:11px;color:#94a3b8;">(${r.validity_label})</span>` : ''}
-              ${r.duration_mismatch ? `<div style="font-size:10px;color:#f59e0b;">⚠ nama ${r.duration_mismatch.expectedLabel} ≠ nyata ${r.duration_mismatch.actualLabel} (data lama)</div>` : ''}
+              <strong>${escHtml(r.profile_name || '-')}</strong>${r.validity_label ? `
+              <span style="font-size:11px;color:var(--muted);">(${escHtml(r.validity_label)})</span>` : ''}
+              ${r.duration_mismatch ? `<div style="font-size:10px;color:var(--warning-text);">⚠ nama ${escHtml(r.duration_mismatch.expectedLabel)} ≠ nyata ${escHtml(r.duration_mismatch.actualLabel)} (data lama)</div>` : ''}
             </td>
             <td>
-              <strong>Rp ${Number(r.price || 0).toLocaleString('id-ID')}</strong>
+              <strong>${escHtml(priceText)}</strong>
               ${qrisAddon}
             </td>
             <td>
-              ${r.voucher_code ? `<span class="code-box" style="color:#38bdf8;">${r.voucher_code}</span>` : '<span class="text-muted">-</span>'}
+              ${r.voucher_code ? `<span class="code-box" style="color:var(--accent-text);">${escHtml(r.voucher_code)}</span>` : '<span class="text-muted">-</span>'}
             </td>
             <td>
-              ${r.voucher_password ? `<span class="code-box" style="color:#a78bfa;">${r.voucher_password}</span>` : '<span class="text-muted">-</span>'}
+              ${r.voucher_password ? `<span class="code-box" style="color:var(--violet-text);">${escHtml(r.voucher_password)}</span>` : '<span class="text-muted">-</span>'}
             </td>
-            <td style="font-size:12px;">${r.router_name || 'Router tidak tercatat'}</td>
-            <td><span class="pill" style="font-size:11px;padding:2px 8px;">${(r.payment_gateway || 'QRIS').toUpperCase()}</span></td>
+            <td style="font-size:12px;">${escHtml(r.router_name || 'Router tidak tercatat')}</td>
+            <td><span class="pill" style="font-size:11px;padding:2px 8px;">${escHtml(methodText)}</span></td>
             <td>${statusBadge}</td>
             <td>${waStatus}</td>
             <td>
-              ${(r.status === 'fulfilled' && buyerPhoneClean) ? `
-                <button class="btn btn-g btn-sm" style="padding:3px 8px;font-size:11px;" onclick="resendVoucherWA(${r.id})" title="Kirim Ulang Kode Voucher ke WhatsApp">
+              ${(stOrder === 'fulfilled' && buyerPhoneClean) ? `
+                <button class="btn btn-g btn-sm" style="padding:3px 8px;font-size:11px;" data-resend-order="${Number(r.id) || 0}" onclick="resendVoucherWA(${Number(r.id) || 0}, this)" title="Kirim Ulang Kode Voucher ke WhatsApp">
                   <i class="bi bi-send"></i> Kirim WA
+                </button>
+              ` : (stOrder === 'fulfilling' && r.fulfilling_stale) ? `
+                <button class="btn btn-g btn-sm" style="padding:3px 8px;font-size:11px;" data-resend-order="${Number(r.id) || 0}" onclick="resendVoucherWA(${Number(r.id) || 0}, this)" title="Coba pulihkan voucher yang macet, lalu kirim WA bila terbukti jadi">
+                  <i class="bi bi-tools"></i> Pulihkan + Kirim
                 </button>
               ` : '-'}
             </td>
@@ -270,38 +374,77 @@
       // Update Pagination
       const pagination = json.pagination || {};
       const totalPages = pagination.totalPages || 1;
-      document.getElementById('pagination-info').innerText = `Menampilkan ${rows.length} dari total ${pagination.total || 0} transaksi (Halaman ${page} dari ${totalPages})`;
+      const totalRows = statCount(pagination.total);
+      document.getElementById('pagination-info').innerText = totalRows === null
+        ? `Menampilkan ${rows.length} transaksi (total belum terbaca, Halaman ${page})`
+        : `Menampilkan ${rows.length} dari total ${totalRows.toLocaleString('id-ID')} transaksi (Halaman ${page} dari ${totalPages})`;
 
       let pageControls = '';
       if (page > 1) {
-        pageControls += `<button class="btn btn-g btn-sm" onclick="loadOrders(${page - 1})"><i class="bi bi-chevron-left"></i></button>`;
+        pageControls += `<button aria-label="Halaman sebelumnya" class="btn btn-g btn-sm" onclick="loadOrders(${page - 1})"><i class="bi bi-chevron-left"></i></button>`;
       }
       pageControls += `<span class="btn btn-g btn-sm active" style="pointer-events:none;">${page}</span>`;
       if (page < totalPages) {
-        pageControls += `<button class="btn btn-g btn-sm" onclick="loadOrders(${page + 1})"><i class="bi bi-chevron-right"></i></button>`;
+        pageControls += `<button aria-label="Halaman berikutnya" class="btn btn-g btn-sm" onclick="loadOrders(${page + 1})"><i class="bi bi-chevron-right"></i></button>`;
       }
       document.getElementById('pagination-controls').innerHTML = pageControls;
 
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="12" class="text-center text-danger" style="padding:20px;">Galat: ${err.message}</td></tr>`;
+      if (seq !== loadOrdersSeq) return;
+      markStatsUnread(gobesErrorText(err));
+      tbody.innerHTML = `<tr><td colspan="12" class="text-center text-danger" style="padding:20px;">Galat: ${escHtml(gobesErrorText(err))}</td></tr>`;
     }
   }
 
-  async function resendVoucherWA(orderId) {
+  /* Audit36-12: kirim ulang anti-dobel — semua tombol pesanan
+     yang sama dikunci selama permintaan jalan. */
+  const resendInFlight = new Set();
+  async function resendVoucherWA(orderId, btn) {
+    if (resendInFlight.has(orderId)) return;
     if (!confirm(`Kirim ulang detail voucher ke WhatsApp pembeli untuk Pesanan #${orderId}?`)) return;
+    if (resendInFlight.has(orderId)) return;
+    resendInFlight.add(orderId);
+    const btns = document.querySelectorAll('[data-resend-order="' + orderId + '"]');
+    const labels = [];
+    btns.forEach(function (b) {
+      labels.push(b.innerHTML);
+      b.disabled = true;
+      b.innerHTML = '<i class="bi bi-hourglass-split"></i> Mengirim…';
+    });
     try {
       const res = await fetch(`/admin/api/vouchers/orders/${orderId}/resend-wa`, { method: 'POST' });
-      const data = await res.json();
-      if (data.ok) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.ok === true && data.waSent === true && data.orderId === orderId) {
         alert('Berhasil! Pesan WhatsApp berisi kode voucher telah dikirim ulang ke pembeli.');
         loadOrders(currentPage);
+      } else if (res.status === 409 && data && String(data.status || '').trim().toLowerCase() === 'fulfilling') {
+        alert('Voucher masih sedang dibuat dan pemulihan belum membuktikan voucher jadi. WA belum dikirim dan masuk Money Review. Jangan buat voucher kedua. ' +
+          gobesErrorText(data.error, ''));
+        loadOrders(currentPage);
       } else {
-        alert('Gagal mengirim WhatsApp: ' + (data.error || 'Terjadi kesalahan'));
+        alert('Gagal mengirim WhatsApp: ' + gobesErrorText(data && data.error, 'Server menjawab HTTP ' + res.status + ' — coba lagi.'));
       }
     } catch (e) {
-      alert('Galat: ' + e.message);
+      alert('Galat: ' + gobesErrorText(e));
+    } finally {
+      resendInFlight.delete(orderId);
+      btns.forEach(function (b, i) {
+        if (document.contains(b)) { b.disabled = false; b.innerHTML = labels[i]; }
+      });
     }
   }
+
+  /* Audit36-12: cari ketik langsung (jeda singkat), bukan hanya
+     Enter. Fokus tetap di kotak cari karena hanya tabel yang
+     diganti; jawaban lama dibuang lewat loadOrdersSeq. */
+  let searchTimer = null;
+  document.getElementById('filter-search').addEventListener('input', function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () { loadOrders(1); }, 350);
+  });
+  document.getElementById('filter-search').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { clearTimeout(searchTimer); loadOrders(1); }
+  });
 
   document.addEventListener('DOMContentLoaded', () => {
     loadOrders(1);

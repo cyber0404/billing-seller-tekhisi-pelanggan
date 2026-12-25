@@ -18,7 +18,7 @@
 <%- include('partials/sidebar', { activePage: 'reports', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-bar-chart-line"></i> <%= t('admin.nav.finance_report', 'Laporan Keuangan') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-bar-chart-line"></i> <%= t('admin.nav.finance_report', 'Laporan Keuangan') %></div>
     <div class="tb-right" style="display:flex;gap:8px;align-items:center">
       <select class="fs" id="monthSelect" style="width:115px" onchange="filterReport()">
         <% const monthOptions = (lang === 'en')
@@ -33,11 +33,11 @@
         <option value="<%= y %>" <%= filterYear==y?'selected':'' %>><%= y %></option>
         <% } %>
       </select>
-      <a href="/admin/reports/export-csv?year=<%= filterYear %>&month=<%= filterMonth %>" class="btn btn-g btn-sm" title="Export Excel (CSV)"><i class="bi bi-file-earmark-excel" style="color:#10b981"></i> Excel</a>
-      <a href="/admin/reports/print?year=<%= filterYear %>" target="_blank" class="btn btn-g btn-sm" title="Cetak PDF"><i class="bi bi-printer" style="color:#3b82f6"></i> Cetak</a>
-      <span class="adm-badge" style="font-size:12px;opacity:0.7;"><%= company %></span>
+      <a href="/admin/reports/export-csv?year=<%= filterYear %>&month=<%= filterMonth %>" class="btn btn-g btn-sm" title="Ekspor Excel (CSV)"><i class="bi bi-file-earmark-excel" style="color:var(--success-text)"></i> Excel</a>
+      <a href="/admin/reports/print?year=<%= filterYear %>" target="_blank" class="btn btn-g btn-sm" title="Cetak PDF"><i class="bi bi-printer" style="color:var(--accent-text)"></i> Cetak</a>
+      <span class="adm-badge" style="font-size:12px;"><%= company %></span>
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
@@ -49,7 +49,7 @@
       const selMonthLabel = (typeof filterMonth !== 'undefined' && filterMonth >= 1 && filterMonth <= 12) ? selMonthNames[filterMonth-1] : 'Bulan Berjalan';
     %>
     <!-- Big Stats -->
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
+    <div class="stat-grid">
       <div class="sc s"><i class="bi bi-cash-stack sc-icon"></i>
         <div class="sc-label"><%= t('admin.reports.total_revenue_year', 'Omzet Tahun') %> <%= filterYear %></div>
         <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(totalRevenue||0).toLocaleString('id-ID') %></div>
@@ -61,7 +61,7 @@
         <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(thisMonth||0).toLocaleString('id-ID') %></div>
       </div>
       <div class="sc d"><i class="bi bi-hourglass sc-icon"></i>
-        <div class="sc-label"><%= t('admin.reports.pending_receivable', 'Piutang Belum Bayar (Periode Berjalan &amp; Sebelumnya)') %></div>
+        <div class="sc-label"><%= t('admin.reports.pending_receivable', 'Piutang Belum Bayar (Periode Berjalan & Sebelumnya)') %></div>
         <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp <%= Number(pendingAmount||0).toLocaleString('id-ID') %></div>
         <div class="sc-sub" style="font-size:11px"><%= Number(typeof pendingCount !== 'undefined' ? pendingCount : 0) %> tagihan tertagih • Periode depan (belum tertagih): Rp <%= Number(typeof pendingFutureAmount !== 'undefined' ? pendingFutureAmount : 0).toLocaleString('id-ID') %> (<%= Number(typeof pendingFutureCount !== 'undefined' ? pendingFutureCount : 0) %> tagihan) • Periode terpilih (<%= selMonthLabel %> <%= filterYear %>): Rp <%= Number(typeof pendingPeriodAmount !== 'undefined' ? pendingPeriodAmount : 0).toLocaleString('id-ID') %> (<%= Number(typeof pendingPeriodCount !== 'undefined' ? pendingPeriodCount : 0) %> tagihan)</div>
       </div>
@@ -72,7 +72,7 @@
       </div>
     </div>
 
-    <div class="stat-grid" style="grid-template-columns:repeat(3,1fr);margin-top:14px">
+    <div class="stat-grid stat-grid-3" style="margin-top:14px">
       <div class="sc p"><i class="bi bi-cash-stack sc-icon"></i>
         <div class="sc-label">Total Pemasukan (Kas Masuk) <%= filterYear %></div>
         <div class="sc-val" style="font-size:20px">Rp <%= (cashInYear || 0).toLocaleString('id-ID') %></div>
@@ -83,24 +83,31 @@
         <div class="sc-val" style="font-size:20px">-Rp <%= (expensesYear || 0).toLocaleString('id-ID') %></div>
         <div class="sc-sub"><%= selMonthLabel %>: Rp <%= (expensesMonth || 0).toLocaleString('id-ID') %></div>
       </div>
-      <div class="sc s" style="background:rgba(16,185,129,0.15);border-color:rgba(16,185,129,0.3)"><i class="bi bi-piggy-bank-fill sc-icon" style="color:#10b981"></i>
-        <div class="sc-label" style="color:#10b981">Laba Kas (termasuk deposit seller belum terpakai) <%= filterYear %></div>
-        <div class="sc-val" style="font-size:24px;color:#10b981">Rp <%= (netProfitYear || 0).toLocaleString('id-ID') %></div>
-        <div class="sc-sub" style="color:#10b981"><%= selMonthLabel %>: Rp <%= (netProfitMonth || 0).toLocaleString('id-ID') %></div>
+      <div class="sc s" style="background:rgba(16,185,129,0.15);border-color:rgba(16,185,129,0.3)"><i class="bi bi-piggy-bank-fill sc-icon" style="color:var(--success-text)"></i>
+        <div class="sc-label" style="color:var(--success-text)">Laba Kas (termasuk deposit seller/pelanggan belum terpakai) <%= filterYear %></div>
+        <div class="sc-val" style="font-size:24px;color:var(--success-text)">Rp <%= (netProfitYear || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub" style="color:var(--success-text)"><%= selMonthLabel %>: Rp <%= (netProfitMonth || 0).toLocaleString('id-ID') %></div>
       </div>
     </div>
 
     <% const _cc = (typeof cashComponentsYear !== 'undefined' && cashComponentsYear) ? cashComponentsYear : null;
        const _ccm = (typeof cashComponentsMonth !== 'undefined' && cashComponentsMonth) ? cashComponentsMonth : null; %>
     <% if (_cc) { %>
-    <div class="alert alert-i" style="margin-top:14px"><b>Rekonsiliasi:</b> Tagihan periode dihitung menurut bulan tagihan; Kas Masuk Riil menurut tanggal uang diterima. Tagihan Desember yang dibayar sebelum Desember masuk kas bulan bayar, bukan kas Desember. Kas Okt–Nov bisa ada walau tagihan periode itu 0 bila itu pembayaran periode lain/manual. Laba di sini basis kas dan termasuk deposit seller yang belum terpakai.</div>
+    <div class="alert alert-i" style="margin-top:14px"><b>Rekonsiliasi:</b> Tagihan periode dihitung menurut bulan tagihan; Kas Masuk Riil menurut tanggal uang diterima. Tagihan Desember yang dibayar sebelum Desember masuk kas bulan bayar, bukan kas Desember. Kas Okt–Nov bisa ada walau tagihan periode itu 0 bila itu pembayaran periode lain/manual. Laba di sini basis kas dan termasuk deposit seller/pelanggan yang belum terpakai. Kode unik QRIS statis hanya dihitung bila terbukti diterima lewat notifikasi pembayaran yang cocok nominal uniknya.</div>
     <div class="card" style="margin-top:14px"><div class="card-hd"><h6><i class="bi bi-cash-stack"></i> Rincian Kas Masuk Riil <%= filterYear %> (jumlahnya = Total Pemasukan di atas)</h6></div>
       <div class="card-bd" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;font-size:13px">
         <div>Tagihan langsung<br><b>Rp <%= Number(_cc.direct||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.direct||0).toLocaleString('id-ID') %></span></div>
         <div>Topup saldo Seller Voucher<br><b>Rp <%= Number(_cc.agent_topup||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.agent_topup||0).toLocaleString('id-ID') %></span></div>
+        <div>Topup saldo pelanggan<br><b>Rp <%= Number(_cc.customer_topup||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.customer_topup||0).toLocaleString('id-ID') %></span></div>
         <div>Voucher publik (kas)<br><b>Rp <%= Number(_cc.voucher||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.voucher||0).toLocaleString('id-ID') %></span></div>
         <div>Donasi online<br><b>Rp <%= Number(_cc.donation||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.donation||0).toLocaleString('id-ID') %></span></div>
         <div><a href="/admin/finance/cash-in">Kas manual lain-lain</a><br><b>Rp <%= Number(_cc.manual||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.manual||0).toLocaleString('id-ID') %></span></div>
+        <div>Kode unik QRIS statis terbukti<br><b>Rp <%= Number(_cc.qris_unique||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.qris_unique||0).toLocaleString('id-ID') %></span></div>
+        <div>Voucher satuan tunai kasir<br><b>Rp <%= Number(_cc.voucher_single||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.voucher_single||0).toLocaleString('id-ID') %></span></div>
+        <div>Setor batch voucher fisik<br><b>Rp <%= Number(_cc.batch_settlement||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.batch_settlement||0).toLocaleString('id-ID') %></span></div>
+        <div>Kelebihan bayar WA<br><b>Rp <%= Number(_cc.wa_pay_excess||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.wa_pay_excess||0).toLocaleString('id-ID') %></span></div>
+        <div>Pelunasan hutang (tunai/transfer/QRIS)<br><b>Rp <%= Number(_cc.debt_settlement||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.debt_settlement||0).toLocaleString('id-ID') %></span></div>
+        <div>Refund/kembalian (pengurang)<br><b>Rp <%= Number(_cc.refund_cash||0).toLocaleString('id-ID') %></b><br><span style="color:var(--muted)"><%= selMonthLabel %>: Rp <%= Number(_ccm?.refund_cash||0).toLocaleString('id-ID') %></span></div>
       </div>
     </div>
     <% } %>
@@ -133,7 +140,7 @@
           <div>Pelanggan baru / tiket<br><b><%= _w.current.newCustomers === null ? '—' : _w.current.newCustomers %> / <%= _w.current.tickets === null ? '—' : _w.current.tickets %></b></div>
           <div>Piutang tertagih<br><b><%= _w.receivableDue ? 'Rp ' + Number(_w.receivableDue.amount||0).toLocaleString('id-ID') + ' (' + _w.receivableDue.count + ')' : '—' %></b><br><span style="color:var(--muted)">periode depan <%= _w.receivableFuture ? 'Rp ' + Number(_w.receivableFuture.amount||0).toLocaleString('id-ID') + ' (' + _w.receivableFuture.count + ')' : '—' %></span></div>
         </div>
-        <div class="text-muted">Komponen minggu ini — tagihan langsung Rp <%= Number(_w.current.direct||0).toLocaleString('id-ID') %> • topup Seller Voucher Rp <%= Number(_w.current.agentTopup||0).toLocaleString('id-ID') %> • voucher publik (kas) Rp <%= Number(_w.current.voucher||0).toLocaleString('id-ID') %> • omzet voucher tercatat Seller+publik Rp <%= Number(_w.current.voucherOmzetRecorded||0).toLocaleString('id-ID') %> (aktivasi Mikhmon mingguan belum dipisah; omzet bulan sinkron di rekonsiliasi atas) • donasi Rp <%= Number(_w.current.donation||0).toLocaleString('id-ID') %> • kas manual Rp <%= Number(_w.current.manual||0).toLocaleString('id-ID') %>.</div>
+        <div class="text-muted">Komponen minggu ini — tagihan langsung Rp <%= Number(_w.current.direct||0).toLocaleString('id-ID') %> • topup Seller Voucher Rp <%= Number(_w.current.agentTopup||0).toLocaleString('id-ID') %> • topup saldo pelanggan Rp <%= Number(_w.current.customerTopup||0).toLocaleString('id-ID') %> • voucher publik (kas) Rp <%= Number(_w.current.voucher||0).toLocaleString('id-ID') %> • omzet voucher tercatat Seller+publik Rp <%= Number(_w.current.voucherOmzetRecorded||0).toLocaleString('id-ID') %> (aktivasi Mikhmon mingguan belum dipisah; omzet bulan sinkron di rekonsiliasi atas) • donasi Rp <%= Number(_w.current.donation||0).toLocaleString('id-ID') %> • kas manual Rp <%= Number(_w.current.manual||0).toLocaleString('id-ID') %> • kode unik QRIS statis terbukti Rp <%= Number(_w.current.qrisUnique||0).toLocaleString('id-ID') %> • voucher satuan tunai kasir Rp <%= Number(_w.current.voucherSingleCash||0).toLocaleString('id-ID') %> • setor batch voucher fisik Rp <%= Number(_w.current.batchSettlementCash||0).toLocaleString('id-ID') %> • kelebihan bayar WA Rp <%= Number(_w.current.waPayExcessCash||0).toLocaleString('id-ID') %> • pelunasan hutang Rp <%= Number(_w.current.debtSettlementCash||0).toLocaleString('id-ID') %> • refund/kembalian (pengurang) Rp <%= Number(_w.current.refundCash||0).toLocaleString('id-ID') %>. Jumlah komponen ini = kas masuk riil minggu ini di atas.</div>
       </div>
     </div>
     <% } %>
@@ -146,14 +153,14 @@
       <div class="card">
         <div class="card-hd"><h6><i class="bi bi-bar-chart"></i> <%= t('admin.reports.monthly_revenue', 'Omzet Tagihan per Bulan') %> <%= filterYear %></h6></div>
         <div class="card-bd">
-          <canvas id="revenueChart" height="220"></canvas>
+          <canvas id="revenueChart" height="220" role="img" aria-label="Grafik batang omzet tagihan per bulan tahun <%= filterYear %>"></canvas>
         </div>
       </div>
 
       <!-- Top Unpaid & Expenses Breakdown -->
       <div style="display:flex;flex-direction:column;gap:18px">
         <div class="card" style="flex:1">
-          <div class="card-hd"><h6><i class="bi bi-exclamation-triangle"></i> <%= t('admin.reports.top_unpaid', 'Piutang Tertinggi (3 Teratas, Periode Berjalan &amp; Sebelumnya)') %></h6></div>
+          <div class="card-hd"><h6><i class="bi bi-exclamation-triangle"></i> <%= t('admin.reports.top_unpaid', 'Piutang Tertinggi (3 Teratas, Periode Berjalan & Sebelumnya)') %></h6></div>
           <div class="card-bd" style="padding:0">
             <% if (topUnpaid.length===0) { %>
               <div class="text-center text-muted" style="padding:24px;font-size:13px"><%= t('admin.reports.all_paid', 'Semua pelanggan sudah lunas') %></div>
@@ -179,7 +186,7 @@
             <% if(typeof expensesByCategory !== 'undefined') expensesByCategory.forEach(c=>{ %>
             <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
               <div style="font-size:13px;font-weight:600"><i class="bi bi-tag" style="color:var(--muted);margin-right:6px"></i> <%= c.category %></div>
-              <span class="badge" style="background:rgba(239, 68, 68, 0.1);color:#ef4444">Rp <%= Number(c.total||0).toLocaleString('id-ID') %></span>
+              <span class="badge" style="background:rgba(239, 68, 68, 0.1);color:var(--danger-text)">Rp <%= Number(c.total||0).toLocaleString('id-ID') %></span>
             </div>
             <% }) %>
           </div>
@@ -227,11 +234,11 @@
             <tr style="<%= isSel ? 'background:rgba(59,130,246,0.08);font-weight:600;' : '' %>">
               <td class="fw6">
                 <%= mns[m.month-1] %>
-                <% if(isSel){ %><span class="badge" style="background:#3b82f6;color:#fff;font-size:10px;margin-left:4px">Dipilih</span><% } %>
+                <% if(isSel){ %><span class="badge" style="background:#1d4ed8;color:#fff;font-size:10px;margin-left:4px">Dipilih</span><% } %>
               </td>
-              <td class="num fw6" style="color:#0284c7">Rp <%= (m.income || 0).toLocaleString('id-ID') %></td>
-              <td class="num fw6" style="color:#ef4444">-Rp <%= (m.expense || 0).toLocaleString('id-ID') %></td>
-              <td class="num fw6" style="color:<%= (m.net_profit || 0) >= 0 ? '#10b981' : '#ef4444' %>">
+              <td class="num fw6" style="color:var(--accent-text)">Rp <%= (m.income || 0).toLocaleString('id-ID') %></td>
+              <td class="num fw6" style="color:var(--danger-text)">-Rp <%= (m.expense || 0).toLocaleString('id-ID') %></td>
+              <td class="num fw6" style="color:<%= (m.net_profit || 0) >= 0 ? 'var(--success-text)' : 'var(--danger-text)' %>">
                 Rp <%= (m.net_profit || 0).toLocaleString('id-ID') %>
               </td>
               <td class="num"><%= m.paid_count %> / <%= m.total_invoices %></td>
@@ -250,9 +257,9 @@
           <tfoot>
             <tr style="font-weight:700;border-top:2px solid var(--border);background:var(--bg2,#f8fafc)">
               <td>TOTAL TAHUN <%= filterYear %></td>
-              <td class="num" style="color:#0284c7">Rp <%= grandIncome.toLocaleString('id-ID') %></td>
-              <td class="num" style="color:#ef4444">-Rp <%= grandExpense.toLocaleString('id-ID') %></td>
-              <td class="num" style="color:<%= grandNet >= 0 ? '#10b981' : '#ef4444' %>">Rp <%= grandNet.toLocaleString('id-ID') %></td>
+              <td class="num" style="color:var(--accent-text)">Rp <%= grandIncome.toLocaleString('id-ID') %></td>
+              <td class="num" style="color:var(--danger-text)">-Rp <%= grandExpense.toLocaleString('id-ID') %></td>
+              <td class="num" style="color:<%= grandNet >= 0 ? 'var(--success-text)' : 'var(--danger-text)' %>">Rp <%= grandNet.toLocaleString('id-ID') %></td>
               <td class="num"><%= grandPaid %> / <%= grandTotal %></td>
               <td><%= (grandAmt > 0 ? Math.round(grandRev / grandAmt * 1000) / 10 : 0).toString().replace('.', ',') %>% nominal<div style="font-size:11px;color:var(--muted);font-weight:400"><%= grandPaid %>/<%= grandTotal %> tagihan = <%= (grandTotal > 0 ? Math.round(grandPaid / grandTotal * 1000) / 10 : 0).toString().replace('.', ',') %>% jumlah</div></td>
             </tr>
@@ -283,7 +290,7 @@
           <% recentPayments.forEach(p=>{ %>
             <tr>
               <td class="fw6"><%= p.customer_name %></td>
-              <td><span class="badge bm"><%= mn2[p.period_month-1] || '-' %> <%= p.period_year || '-' %></span></td>
+              <td><span class="badge bm"><%= (p.period_month>=1&&p.period_month<=12&&p.period_year>=2000&&p.period_year<=2100)?(mn2[p.period_month-1]+' '+p.period_year):'periode belum terbaca' %></span></td>
               <td class="num fw6" style="color:var(--success)">Rp <%= Number(p.amount||0).toLocaleString('id-ID') %></td>
               <td style="font-size:12px"><%= p.paid_by_name||'-' %></td>
               <td style="font-size:11px;color:var(--muted)"><%= p.paid_at ? new Date(p.paid_at).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '-' %></td>
@@ -313,7 +320,8 @@ rawData.forEach(d => {
   profitValues[d.month - 1] = Number(d.net_profit) || 0;
 });
 
-new Chart(document.getElementById('revenueChart'), {
+const _ct = window.gobesChartTheme ? gobesChartTheme() : {text:'#eef4fb',muted:'#b8c7da',grid:'rgba(191,219,254,.16)',success:'#86efac',danger:'#fecaca'};
+const revenueChart = new Chart(document.getElementById('revenueChart'), {
   type: 'bar',
   data: {
     labels,
@@ -330,7 +338,7 @@ new Chart(document.getElementById('revenueChart'), {
         label: 'Pengeluaran (Kas Keluar)',
         data: expenseValues,
         backgroundColor: 'rgba(239, 68, 68, 0.75)',
-        borderColor: '#ef4444',
+        borderColor: _ct.danger,
         borderWidth: 1.5,
         borderRadius: 4,
       },
@@ -338,11 +346,11 @@ new Chart(document.getElementById('revenueChart'), {
         label: 'Laba Bersih',
         data: profitValues,
         type: 'line',
-        borderColor: '#10b981',
+        borderColor: _ct.success,
         backgroundColor: 'rgba(16, 185, 129, 0.15)',
         borderWidth: 2.5,
         tension: 0.3,
-        pointBackgroundColor: '#10b981',
+        pointBackgroundColor: _ct.success,
         pointRadius: 4
       }
     ]
@@ -350,15 +358,31 @@ new Chart(document.getElementById('revenueChart'), {
   options: {
     responsive: true,
     plugins: {
-      legend: { display: true, position: 'top' },
+      legend: { display: true, position: 'top', labels: { color: _ct.text } },
       tooltip: { callbacks: { label: ctx => ctx.dataset.label + ': Rp ' + ctx.raw.toLocaleString('id-ID') } }
     },
     scales: {
-      x: { ticks: { color: '#7d8590' }, grid: { color: 'rgba(240,246,252,0.05)' } },
-      y: { ticks: { color: '#7d8590', callback: v => 'Rp ' + (v/1000).toFixed(0)+'k' }, grid: { color: 'rgba(240,246,252,0.05)' } }
+      x: { ticks: { color: _ct.muted }, grid: { color: _ct.grid } },
+      y: { ticks: { color: _ct.muted, callback: v => window.gobesRupiahAxis ? gobesRupiahAxis(v) : 'Rp ' + Number(v).toLocaleString('id-ID') }, grid: { color: _ct.grid } }
     }
   }
 });
+
+// Ganti tema tanpa reload: sumbu/grid/legenda/garis ikut tema baru.
+function segarkanTemaGrafikLaporan() {
+  if (!window.gobesChartTheme) return;
+  const ct = gobesChartTheme();
+  revenueChart.data.datasets[1].borderColor = ct.danger;
+  revenueChart.data.datasets[2].borderColor = ct.success;
+  revenueChart.data.datasets[2].pointBackgroundColor = ct.success;
+  revenueChart.options.plugins.legend.labels.color = ct.text;
+  revenueChart.options.scales.x.ticks.color = ct.muted;
+  revenueChart.options.scales.x.grid.color = ct.grid;
+  revenueChart.options.scales.y.ticks.color = ct.muted;
+  revenueChart.options.scales.y.grid.color = ct.grid;
+  revenueChart.update('none');
+}
+window.addEventListener('gobes-theme-change', segarkanTemaGrafikLaporan);
 
 function filterReport() {
   const y = document.getElementById('yearSelect').value;

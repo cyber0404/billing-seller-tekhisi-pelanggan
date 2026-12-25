@@ -9,25 +9,25 @@
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title><%= t('admin.nav.router_management', 'Router MikroTik') %> | <%= company %></title>
+  <title><%= t('admin.nav.router_management', 'Manajemen Router') %> | <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
   <style>
     .mtabs { display: flex; gap: 10px; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
     .mtab { padding: 9px 16px; border-radius: 10px; cursor: pointer; color: var(--muted); transition: all 0.2s; font-weight: 700; text-decoration: none; display: flex; align-items: center; gap: 8px; }
     .mtab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .mtab.active { background: linear-gradient(135deg, var(--gobes-primary) 0%, #3b82f6 100%); color: white; box-shadow: 0 4px 14px rgba(99, 102, 241, 0.4); }
+    .mtab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; box-shadow: 0 4px 14px rgba(99, 102, 241, 0.4); }
 
     /* Router Grid Cards */
     .router-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(100%,360px), 1fr));
       gap: 20px;
       margin-bottom: 24px;
     }
 
     .rc-card {
-      background: linear-gradient(135deg, rgba(30, 41, 59, 0.85) 0%, rgba(15, 23, 42, 0.95) 100%);
+      background:var(--bg2);
       border: 1px solid rgba(99, 102, 241, 0.22);
       border-radius: 18px;
       padding: 22px;
@@ -64,7 +64,7 @@
       height: 48px;
       border-radius: 14px;
       background: linear-gradient(135deg, rgba(99, 102, 241, 0.25) 0%, rgba(59, 130, 246, 0.15) 100%);
-      color: #818cf8;
+      color: var(--violet-text);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -76,14 +76,14 @@
     .rc-name {
       font-size: 18px;
       font-weight: 800;
-      color: #f8fafc;
+      color: var(--text);
       margin: 0;
       line-height: 1.2;
     }
 
     .rc-host {
       font-size: 12px;
-      color: #94a3b8;
+      color: var(--muted);
       font-family: ui-monospace, monospace;
       margin-top: 3px;
     }
@@ -100,12 +100,12 @@
     }
     .rc-status-pill.online {
       background: rgba(34, 197, 94, 0.18);
-      color: #4ade80;
+      color: var(--success-text);
       border: 1px solid rgba(34, 197, 94, 0.4);
     }
     .rc-status-pill.loading {
       background: rgba(148, 163, 184, 0.18);
-      color: #cbd5e1;
+      color: var(--muted);
       border: 1px solid rgba(148, 163, 184, 0.45);
     }
     .rc-status-pill.loading .rc-status-dot {
@@ -115,7 +115,7 @@
     @keyframes rcPulse { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
     .rc-status-pill.offline {
       background: rgba(239, 68, 68, 0.18);
-      color: #f87171;
+      color: var(--danger-text);
       border: 1px solid rgba(239, 68, 68, 0.4);
     }
     .rc-status-dot {
@@ -137,7 +137,7 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
-      background: rgba(15, 23, 42, 0.6);
+      background:var(--bg3);
       border-radius: 14px;
       padding: 14px;
       border: 1px solid rgba(255, 255, 255, 0.08);
@@ -154,7 +154,7 @@
       display: flex;
       justify-content: space-between;
       font-size: 11px;
-      color: #cbd5e1;
+      color: var(--muted);
       font-weight: 700;
     }
 
@@ -184,7 +184,7 @@
     }
 
     .rc-spec-box {
-      background: rgba(30, 41, 59, 0.6);
+      background:var(--bg3);
       border: 1px solid rgba(255, 255, 255, 0.08);
       border-radius: 12px;
       padding: 10px 4px;
@@ -192,11 +192,11 @@
     .rc-spec-val {
       font-size: 16px;
       font-weight: 800;
-      color: #f1f5f9;
+      color: var(--text);
     }
     .rc-spec-lbl {
       font-size: 10px;
-      color: #94a3b8;
+      color: var(--muted);
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.5px;
@@ -213,7 +213,7 @@
     }
 
     .btn-detail-live {
-      background: linear-gradient(135deg, var(--gobes-primary) 0%, #3b82f6 100%);
+      background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000));
       color: white !important;
       border: none;
       border-radius: 10px;
@@ -243,7 +243,7 @@
       font-weight: 700;
     }
     .view-toggle-btn.active {
-      background: var(--primary);
+      background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000));
       color: white;
       border-color: var(--primary);
     }
@@ -253,19 +253,19 @@
       padding: 8px 14px;
       border-radius: 8px;
       border: 1px solid rgba(255, 255, 255, 0.1);
-      background: rgba(15, 23, 42, 0.6);
-      color: #94a3b8;
+      background:var(--bg3);
+      color: var(--muted);
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       transition: all 0.2s;
     }
     .modal-tab-btn:hover {
-      background: rgba(30, 41, 59, 0.8);
-      color: #f1f5f9;
+      background:var(--bg3);
+      color: var(--text);
     }
     .modal-tab-btn.active {
-      background: linear-gradient(135deg, var(--gobes-primary) 0%, #3b82f6 100%);
+      background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000));
       color: white;
       border-color: var(--gobes-primary);
       box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
@@ -277,12 +277,12 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
-      <i class="bi bi-hdd-network"></i> <%= t('admin.nav.router_management', 'Router MikroTik') %>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <i class="bi bi-hdd-network"></i> <%= t('admin.nav.router_management', 'Manajemen Router') %>
     </div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
@@ -304,14 +304,14 @@
     <div class="card mb-3" style="border:none; background:transparent;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div style="display:flex; align-items:center; gap:8px;">
-          <h5 class="fw-bold text-white mb-0"><i class="bi bi-cpu text-primary me-2"></i>Daftar Router MikroTik (<%= routers.length %>)</h5>
+          <h5 class="fw-bold mb-0"><i class="bi bi-cpu text-primary me-2"></i>Daftar Router MikroTik (<%= routers.length %>)</h5>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <div class="d-flex gap-1 bg-dark p-1 rounded-3 border border-secondary border-opacity-25">
             <button type="button" class="view-toggle-btn active" id="btn-view-grid" onclick="switchView('grid')"><i class="bi bi-grid-fill me-1"></i> Grid Kartu</button>
             <button type="button" class="view-toggle-btn" id="btn-view-table" onclick="switchView('table')"><i class="bi bi-table me-1"></i> Tabel</button>
           </div>
-          <button type="button" class="btn btn-outline-light btn-sm" onclick="openIsolirScriptModal()"><i class="bi bi-filetype-txt me-1"></i> Script Isolir</button>
+          <button type="button" class="btn btn-outline-light btn-sm" onclick="openIsolirScriptModal()"><i class="bi bi-filetype-txt me-1"></i> Skrip Isolir</button>
           <button class="btn btn-p btn-sm" onclick="openModal('addModal')"><i class="bi bi-plus-lg me-1"></i> Tambah Router</button>
         </div>
       </div>
@@ -390,20 +390,20 @@
           </div>
 
           <div class="rc-actions">
-            <button type="button" class="btn-detail-live flex-fill" title="Detail Live Status" onclick="openLiveDetailModal(<%= r.id %>)">
-              <i class="bi bi-cpu-fill me-1"></i> Detail Live
+            <button type="button" class="btn-detail-live flex-fill" title="Detail Status Langsung" onclick="openLiveDetailModal(<%= r.id %>)">
+              <i class="bi bi-cpu-fill me-1"></i> Detail Langsung
             </button>
-            <button type="button" class="btn btn-g btn-sm" title="<%= t('admin.routers.actions.test', 'Test Koneksi') %>" onclick="testConn(<%= r.id %>)">
+            <button aria-label="<%= t('admin.routers.actions.test', 'Tes Koneksi') %>" type="button" class="btn btn-g btn-sm" title="<%= t('admin.routers.actions.test', 'Tes Koneksi') %>" onclick="testConn(<%= r.id %>)">
               <i class="bi bi-plug"></i>
             </button>
-            <button type="button" class="btn btn-g btn-sm" title="Setup Firewall Isolir" onclick="setupFirewall(<%= r.id %>)">
+            <button aria-label="Atur Firewall Isolir" type="button" class="btn btn-g btn-sm" title="Atur Firewall Isolir" onclick="setupFirewall(<%= r.id %>)">
               <i class="bi bi-shield-lock"></i>
             </button>
-            <button type="button" class="btn btn-g btn-sm" title="<%= t('common.edit', 'Edit') %>" onclick="editRouter(<%= i %>)">
+            <button aria-label="<%= t('common.edit', 'Ubah') %>" type="button" class="btn btn-g btn-sm" title="<%= t('common.edit', 'Ubah') %>" onclick="editRouter(<%= i %>)">
               <i class="bi bi-pencil"></i>
             </button>
-            <form method="POST" action="/admin/routers/<%= r.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus router \u201c"+r.name+"\u201d ("+(r.host||"")+")? Pelanggan/seller yang menunjuk router ini kehilangan referensinya.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-              <button class="btn btn-d btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
+            <form method="POST" action="/admin/routers/<%= r.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify("Hapus router \u201c"+r.name+"\u201d ("+(r.host||"")+")? Pelanggan/seller yang menunjuk router ini kehilangan referensinya.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))">
+              <button aria-label="<%= t('common.delete', 'Hapus') %>" class="btn btn-d btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
             </form>
           </div>
         </div>
@@ -420,8 +420,8 @@
               <th><%= t('admin.routers.table.name', 'Nama Router') %></th>
               <th><%= t('admin.routers.table.host', 'Host / IP') %></th>
               <th><%= t('admin.routers.table.port', 'Port') %></th>
-              <th><%= t('admin.routers.table.username', 'Username') %></th>
-              <th>Password</th>
+              <th><%= t('admin.routers.table.username', 'Nama Pengguna') %></th>
+              <th>Kata Sandi</th>
               <th><%= t('admin.routers.table.status', 'Status') %></th>
               <th><%= t('common.actions', 'Aksi') %></th>
             </tr>
@@ -442,12 +442,12 @@
                 <% if (r.is_active) { %><span class="badge bs"><%= t('common.active', 'Aktif') %></span><% } else { %><span class="badge bm"><%= t('common.inactive', 'Nonaktif') %></span><% } %>
               </td>
               <td>
-                <button class="btn btn-g btn-icon btn-sm" title="Detail Live Status" onclick="openLiveDetailModal(<%= r.id %>)"><i class="bi bi-cpu-fill text-primary"></i></button>
-                <button class="btn btn-g btn-icon btn-sm" title="<%= t('admin.routers.actions.test', 'Test Koneksi') %>" onclick="testConn(<%= r.id %>)"><i class="bi bi-plug"></i></button>
-                <button class="btn btn-g btn-icon btn-sm" title="Setup Firewall Isolir" onclick="setupFirewall(<%= r.id %>)"><i class="bi bi-shield-lock"></i></button>
-                <button class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Edit') %>" onclick="editRouter(<%= i %>)"><i class="bi bi-pencil"></i></button>
-                <form method="POST" action="/admin/routers/<%= r.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus router \u201c"+r.name+"\u201d ("+(r.host||"")+")? Pelanggan/seller yang menunjuk router ini kehilangan referensinya.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                  <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
+                <button aria-label="Detail Status Langsung" class="btn btn-g btn-icon btn-sm" title="Detail Status Langsung" onclick="openLiveDetailModal(<%= r.id %>)"><i class="bi bi-cpu-fill text-primary"></i></button>
+                <button aria-label="<%= t('admin.routers.actions.test', 'Tes Koneksi') %>" class="btn btn-g btn-icon btn-sm" title="<%= t('admin.routers.actions.test', 'Tes Koneksi') %>" onclick="testConn(<%= r.id %>)"><i class="bi bi-plug"></i></button>
+                <button aria-label="Atur Firewall Isolir" class="btn btn-g btn-icon btn-sm" title="Atur Firewall Isolir" onclick="setupFirewall(<%= r.id %>)"><i class="bi bi-shield-lock"></i></button>
+                <button aria-label="<%= t('common.edit', 'Ubah') %>" class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Ubah') %>" onclick="editRouter(<%= i %>)"><i class="bi bi-pencil"></i></button>
+                <form method="POST" action="/admin/routers/<%= r.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify("Hapus router \u201c"+r.name+"\u201d ("+(r.host||"")+")? Pelanggan/seller yang menunjuk router ini kehilangan referensinya.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))">
+                  <button aria-label="<%= t('common.delete', 'Hapus') %>" class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
                 </form>
               </td>
             </tr>
@@ -463,8 +463,8 @@
 <div class="mo" id="routerLiveModal">
   <div class="mb" style="max-width: 740px;">
     <div class="mh">
-      <span class="mt"><i class="bi bi-cpu-fill text-primary me-2"></i> <span id="modal-router-name">Detail Live Router</span></span>
-      <button class="mc" onclick="closeModal('routerLiveModal')">&times;</button>
+      <span class="mt"><i class="bi bi-cpu-fill text-primary me-2"></i> <span id="modal-router-name">Detail Langsung Router</span></span>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('routerLiveModal')">&times;</button>
     </div>
     <div class="mbody" id="modal-router-body" style="min-height:360px;">
       <div class="text-center py-5 text-muted">
@@ -479,12 +479,12 @@
   </div>
 </div>
 
-<!-- Modal Script & Setup Firewall Isolir Portal -->
+<!-- Modal Script & Atur Firewall Isolir Portal -->
 <div class="mo" id="isolirScriptModal">
   <div class="mb" style="max-width:740px">
     <div class="mh">
-      <span class="mt"><i class="bi bi-shield-lock text-warning me-2"></i> Script Isolir — Setup Firewall & Halaman Isolir Pelanggan</span>
-      <button class="mc" onclick="closeModal('isolirScriptModal')">&times;</button>
+      <span class="mt"><i class="bi bi-shield-lock text-warning me-2"></i> Skrip Isolir — Atur Firewall & Halaman Isolir Pelanggan</span>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('isolirScriptModal')">&times;</button>
     </div>
     <div class="mbody">
       <!-- Tabs Header -->
@@ -499,7 +499,7 @@
 
       <!-- TAB 1: Auto Setup via API -->
       <div id="isolir-tab-auto">
-        <div class="alert alert-info p-3 small mb-3" style="background:rgba(99,102,241,0.12); border:1px solid rgba(99,102,241,0.3); color:#e0e7ff;">
+        <div class="alert alert-info p-3 small mb-3" style="background:rgba(99,102,241,0.12); border:1px solid rgba(99,102,241,0.3); color:var(--text);">
           <h6 class="fw-bold mb-1"><i class="bi bi-info-circle me-1 text-info"></i> Otomatisasi Redirect Halaman Isolir</h6>
           <p class="mb-0 small" style="opacity:0.9;">
             Sistem akan mengirimkan perintah API ke MikroTik untuk membuat <strong>dstnat HTTP 80 ke portal LAN Billing (preset 192.168.4.53:3001, memicu notif login HP)</strong>, <strong>Firewall Rule (LIST_ISOLIR)</strong>, serta memasang <strong>Hook Script on-up di Profil PPPoE Isolir</strong> secara otomatis. <strong>HTTPS tidak di-dstnat</strong> agar tidak error sertifikat.
@@ -507,7 +507,7 @@
         </div>
 
         <div class="form-group mb-3">
-          <label class="fl fw-bold text-white mb-2">Pilih Router MikroTik Target *</label>
+          <label class="fl fw-bold mb-2">Pilih Router MikroTik Target *</label>
           <select class="fs w-100" id="isolir-modal-router-select">
             <% routers.forEach(r => { %>
               <option value="<%= r.id %>"><%= r.name %> (<%= r.host %>:<%= r.port %>)</option>
@@ -516,7 +516,7 @@
         </div>
 
         <button type="button" class="btn btn-primary fw-bold w-100 py-2 shadow-sm" onclick="runAutoSetupFirewallFromModal()">
-          <i class="bi bi-play-circle-fill me-1"></i> Jalankan Setup Firewall & Hook Isolir Sekarang
+          <i class="bi bi-play-circle-fill me-1"></i> Jalankan Pengaturan Firewall & Pengait Isolir Sekarang
         </button>
 
         <div id="isolir-auto-setup-result" style="display:none;"></div>
@@ -524,14 +524,14 @@
 
       <!-- TAB 2: RouterOS Manual Script (.rsc) -->
       <div id="isolir-tab-script" style="display:none;">
-        <p class="small text-muted mb-2">Skrip siap paste di WinBox Terminal MikroTik PPPoE: <strong>HTTP 80 di-dstnat ke portal LAN Billing (preset 192.168.4.53:3001)</strong>, <strong>HTTPS tidak di-dstnat</strong>. Backup dulu, periksa IP LAN/port/profil isolir di kepala skrip, tes satu pelanggan dulu. Ada rollback di akhir skrip. Jangan terapkan tanpa konfirmasi pemilik.</p>
-        <div id="isolir-script-meta" class="small text-muted mb-2 fw-bold" style="color:#a5b4fc !important;"></div>
-        <textarea id="isolir-script-body" class="fc" readonly rows="14" style="width:100%;font-family:ui-monospace,monospace;font-size:12px;background:rgba(15,23,42,0.9);color:#818cf8;border-radius:8px;"></textarea>
+        <p class="small text-muted mb-2">Skrip siap paste di WinBox Terminal MikroTik PPPoE: <strong>HTTP 80 di-dstnat ke portal LAN Billing (preset 192.168.4.53:3001)</strong>, <strong>HTTPS tidak di-dstnat</strong>. Cadangan dulu, periksa IP LAN/port/profil isolir di kepala skrip, tes satu pelanggan dulu. Ada rollback di akhir skrip. Jangan terapkan tanpa konfirmasi pemilik.</p>
+        <div id="isolir-script-meta" class="small text-muted mb-2 fw-bold" style="color:var(--violet-text) !important;"></div>
+        <textarea id="isolir-script-body" class="fc" readonly rows="14" style="width:100%;font-family:ui-monospace,monospace;font-size:12px;background:var(--bg3);color:var(--text);border-radius:8px;"></textarea>
       </div>
     </div>
     <div class="mf">
       <button type="button" class="btn btn-g" onclick="closeModal('isolirScriptModal')"><%= t('common.close', 'Tutup') %></button>
-      <button type="button" class="btn btn-p" id="btn-copy-script-modal" style="display:none;" onclick="copyIsolirScript()"><i class="bi bi-clipboard me-1"></i> <%= t('admin.routers.isolir_script_copy', 'Salin script') %></button>
+      <button type="button" class="btn btn-p" id="btn-copy-script-modal" style="display:none;" onclick="copyIsolirScript()"><i class="bi bi-clipboard me-1"></i> <%= t('admin.routers.isolir_script_copy', 'Salin Skrip') %></button>
     </div>
   </div>
 </div>
@@ -539,7 +539,7 @@
 <!-- Modal Tambah -->
 <div class="mo" id="addModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-hdd-network"></i> <%= t('admin.routers.add', 'Tambah Router') %></span><button class="mc" onclick="closeModal('addModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-hdd-network"></i> <%= t('admin.routers.add', 'Tambah Router') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('addModal')">&times;</button></div>
     <form method="POST" action="/admin/routers">
       <div class="mbody">
         <div class="form-row">
@@ -548,10 +548,10 @@
         </div>
         <div class="form-row">
           <div class="fg"><label class="fl"><%= t('admin.routers.form.api_port', 'Port API') %> *</label><input class="fc" name="port" type="number" value="8728" required></div>
-          <div class="fg"><label class="fl"><%= t('admin.routers.form.username', 'Username MikroTik') %> *</label><input class="fc" name="user" required></div>
+          <div class="fg"><label class="fl"><%= t('admin.routers.form.username', 'Nama Pengguna MikroTik') %> *</label><input class="fc" name="user" required></div>
         </div>
         <div class="form-row">
-          <div class="fg"><label class="fl"><%= t('admin.routers.form.password', 'Password') %> *</label><input class="fc" name="password" type="password" required></div>
+          <div class="fg"><label class="fl"><%= t('admin.routers.form.password', 'Kata Sandi') %> *</label><input autocomplete="new-password" class="fc" name="password" type="password" required></div>
           <div class="fg">
             <label class="fl"><%= t('admin.routers.form.status', 'Status') %></label>
             <select class="fs" name="is_active">
@@ -573,7 +573,7 @@
 <!-- Modal Edit -->
 <div class="mo" id="editModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> <%= t('admin.routers.actions.edit_title', 'Edit Router') %></span><button class="mc" onclick="closeModal('editModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> <%= t('admin.routers.actions.edit_title', 'Ubah Router') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('editModal')">&times;</button></div>
     <form method="POST" id="editForm">
       <div class="mbody">
         <div class="form-row">
@@ -582,10 +582,10 @@
         </div>
         <div class="form-row">
           <div class="fg"><label class="fl"><%= t('admin.routers.form.api_port', 'Port API') %> *</label><input class="fc" name="port" id="e_port" type="number" required></div>
-          <div class="fg"><label class="fl"><%= t('admin.routers.form.username', 'Username MikroTik') %> *</label><input class="fc" name="user" id="e_user" required></div>
+          <div class="fg"><label class="fl"><%= t('admin.routers.form.username', 'Nama Pengguna MikroTik') %> *</label><input class="fc" name="user" id="e_user" required></div>
         </div>
         <div class="form-row">
-          <div class="fg"><label class="fl"><%= t('admin.routers.form.password_keep', 'Password (Kosongkan jika tetap)') %></label><input class="fc" name="password" id="e_password" type="text" autocomplete="off"></div>
+          <div class="fg"><label class="fl"><%= t('admin.routers.form.password_keep', 'Kata Sandi (Kosongkan jika tetap)') %></label><input class="fc" name="password" id="e_password" type="text" autocomplete="off"></div>
           <div class="fg">
             <label class="fl"><%= t('admin.routers.form.status', 'Status') %></label>
             <select class="fs" name="is_active" id="e_active">
@@ -598,13 +598,13 @@
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('editModal')"><%= t('common.cancel', 'Batal') %></button>
-        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg"></i> <%= t('admin.routers.actions.update', 'Update Router') %></button>
+        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg"></i> <%= t('admin.routers.actions.update', 'Perbarui Router') %></button>
       </div>
     </form>
   </div>
 </div>
 
-<script id="routers-data" type="application/json"><%- JSON.stringify(routers || []).replace(/</g, '\\u003c') %></script>
+<script id="routers-data" type="application/json"><%- JSON.stringify(routers || []).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %></script>
 <script>
 const routersData = JSON.parse(document.getElementById('routers-data').textContent);
 function escHtml(s){return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
@@ -612,8 +612,8 @@ let currentModalRouterId = null;
 let currentModalData = null;
 
 const I18N = {
-  testConfirm: "<%= t('admin.routers.confirm.test', 'Uji koneksi ke router ini?') %>",
-  systemError: "<%= t('admin.routers.js.system_error', 'Terjadi kesalahan sistem.') %>"
+  testConfirm: <%- JSON.stringify(t('admin.routers.confirm.test', 'Uji koneksi ke router ini?')).replace(/</g, '\\u003c') %>,
+  systemError: <%- JSON.stringify(t('admin.routers.js.system_error', 'Terjadi kesalahan sistem.')).replace(/</g, '\\u003c') %>
 };
 
 function openModal(id){document.getElementById(id).classList.add('show')}
@@ -641,7 +641,7 @@ function switchView(mode) {
 function formatBytes(bytes) {
   if (!bytes || bytes === 0) return '0 MB';
   const mb = bytes / (1024 * 1024);
-  return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb.toFixed(0) + ' MB';
+  return mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' GB' : mb.toFixed(0) + ' MB';
 }
 
 async function loadRouterLiveSummary(r) {
@@ -669,10 +669,10 @@ async function loadRouterLiveSummary(r) {
     if (pill) {
       if (live.connected) {
         pill.className = 'rc-status-pill online';
-        pill.innerHTML = '<span class="rc-status-dot"></span> Online';
+        pill.innerHTML = '<span class="rc-status-dot"></span> Terhubung';
       } else {
         pill.className = 'rc-status-pill offline';
-        pill.innerHTML = '<span class="rc-status-dot"></span> Offline';
+        pill.innerHTML = '<span class="rc-status-dot"></span> Terputus';
       }
     }
 
@@ -747,53 +747,55 @@ async function openLiveDetailModal(id) {
     const res = await fetch('/admin/api/routers/' + id + '/details');
     const data = await res.json();
 
-    if (!data.success) throw new Error(data.error || 'Gagal mengambil data router');
+    if (!res.ok || data.success !== true) throw new Error(gobesErrorText(data && data.error, 'Gagal mengambil data router'));
     currentModalData = data;
     const l = data.live;
     const r = data.router;
 
-    const usedMem = l.totalMemory - l.freeMemory;
-    const memPercent = l.totalMemory > 0 ? Math.round((usedMem / l.totalMemory) * 100) : 0;
-    const usedHdd = l.totalHdd - l.freeHdd;
-    const hddPercent = l.totalHdd > 0 ? Math.round((usedHdd / l.totalHdd) * 100) : 0;
+    const usedMem = (Number(l.totalMemory) || 0) - (Number(l.freeMemory) || 0);
+    const memPercent = Number(l.totalMemory) > 0 && Number.isFinite(usedMem)
+      ? Math.min(100, Math.max(0, Math.round((usedMem / Number(l.totalMemory)) * 100))) : 0;
+    const usedHdd = (Number(l.totalHdd) || 0) - (Number(l.freeHdd) || 0);
+    const hddPercent = Number(l.totalHdd) > 0 && Number.isFinite(usedHdd)
+      ? Math.min(100, Math.max(0, Math.round((usedHdd / Number(l.totalHdd)) * 100))) : 0;
 
     const pppoeRows = (l.activePppoeList || []).map((p, idx) => `
       <tr>
         <td class="text-muted">${idx + 1}</td>
-        <td class="fw-bold text-white">${p.name}</td>
-        <td class="text-info font-monospace">${p.address}</td>
-        <td class="text-warning">${p.uptime}</td>
-        <td class="text-muted font-monospace">${p.callerId}</td>
+        <td class="fw-bold">${escHtml(p.name)}</td>
+        <td class="text-info font-monospace">${escHtml(p.address)}</td>
+        <td class="text-warning">${escHtml(p.uptime)}</td>
+        <td class="text-muted font-monospace">${escHtml(p.callerId)}</td>
       </tr>
     `).join('');
 
     const hsRows = (l.activeHotspotList || []).map((h, idx) => `
       <tr>
         <td class="text-muted">${idx + 1}</td>
-        <td class="fw-bold text-white">${h.user}</td>
-        <td class="text-info font-monospace">${h.address}</td>
-        <td class="text-muted font-monospace">${h.mac}</td>
-        <td class="text-warning">${h.uptime}</td>
+        <td class="fw-bold">${escHtml(h.user)}</td>
+        <td class="text-info font-monospace">${escHtml(h.address)}</td>
+        <td class="text-muted font-monospace">${escHtml(h.mac)}</td>
+        <td class="text-warning">${escHtml(h.uptime)}</td>
       </tr>
     `).join('');
 
     bodyEl.innerHTML = `
       <!-- Top Overview Header -->
-      <div class="d-flex justify-content-between align-items-center mb-3 p-3 rounded-3" style="background:linear-gradient(135deg, rgba(30,41,59,0.8) 0%, rgba(15,23,42,0.9) 100%); border:1px solid rgba(99,102,241,0.25); shadow: 0 8px 20px rgba(0,0,0,0.3);">
+      <div class="d-flex justify-content-between align-items-center mb-3 p-3 rounded-3" style="background:var(--bg2); border:1px solid rgba(99,102,241,0.25); shadow: 0 8px 20px rgba(0,0,0,0.3);">
         <div>
-          <h5 class="fw-bold text-white mb-1 d-flex align-items-center gap-2">
+          <h5 class="fw-bold mb-1 d-flex align-items-center gap-2">
             <i class="bi bi-hdd-network text-info"></i> ${escHtml(r.roleLabel || r.name)}
           </h5>
           <span class="small text-muted font-monospace">${escHtml(r.host)}:${escHtml(r.port)} | User: ${escHtml(r.user)}</span>
         </div>
         <div>
           ${l.connected 
-            ? '<span class="rc-status-pill online"><span class="rc-status-dot"></span> Online / Terhubung</span>' 
-            : '<span class="rc-status-pill offline"><span class="rc-status-dot"></span> Disconnected</span>'}
+            ? '<span class="rc-status-pill online"><span class="rc-status-dot"></span> Terhubung / Terhubung</span>' 
+            : '<span class="rc-status-pill offline"><span class="rc-status-dot"></span> Terputus</span>'}
         </div>
       </div>
 
-      ${l.error ? `<div class="alert alert-d mb-3"><i class="bi bi-exclamation-triangle"></i> Galat: ${l.error}</div>` : ''}
+      ${l.error ? `<div class="alert alert-d mb-3"><i class="bi bi-exclamation-triangle"></i> Galat: ${escHtml(gobesErrorText(l && l.error, 'Penyebab belum terbaca'))}</div>` : ''}
 
       <!-- Modal Internal Tabs Navigation -->
       <div class="d-flex gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
@@ -801,10 +803,10 @@ async function openLiveDetailModal(id) {
           <i class="bi bi-cpu me-1"></i> Sistem & Metrik
         </button>
         <button type="button" class="modal-tab-btn" id="mtab-btn-pppoe" onclick="switchModalTab('pppoe')">
-          <i class="bi bi-plug me-1"></i> Secret Akun PPPoE Aktif di ${escHtml(r.name)} (${l.activePppoe ?? '—'})
+          <i class="bi bi-plug me-1"></i> Secret Akun PPPoE Aktif di ${escHtml(r.name)} (${escHtml(l.activePppoe ?? '—')})
         </button>
         <button type="button" class="modal-tab-btn" id="mtab-btn-hs" onclick="switchModalTab('hs')">
-          <i class="bi bi-wifi me-1"></i> Hotspot Voucher di ${escHtml(r.name)} (${l.activeHotspot ?? '—'})
+          <i class="bi bi-wifi me-1"></i> Hotspot Voucher di ${escHtml(r.name)} (${escHtml(l.activeHotspot ?? '—')})
         </button>
       </div>
 
@@ -812,21 +814,21 @@ async function openLiveDetailModal(id) {
       <div id="mtab-content-sys">
         <div class="row g-2 mb-3">
           <div class="col-4">
-            <div class="p-3 text-center rounded-3 border border-secondary border-opacity-25" style="background:rgba(30,41,59,0.5)">
+            <div class="p-3 text-center rounded-3 border border-secondary border-opacity-25" style="background:var(--bg3)">
               <small class="text-muted d-block uppercase fw-bold mb-1" style="font-size:10px;">CPU Load</small>
-              <h4 class="fw-extrabold mb-0 ${l.cpuLoad === null || l.cpuLoad === undefined ? 'text-muted' : (l.cpuLoad > 80 ? 'text-danger' : (l.cpuLoad > 50 ? 'text-warning' : 'text-success'))}">${l.cpuLoad === null || l.cpuLoad === undefined ? '—' : l.cpuLoad + '%'}</h4>
+              <h4 class="fw-extrabold mb-0 ${l.cpuLoad === null || l.cpuLoad === undefined ? 'text-muted' : (l.cpuLoad > 80 ? 'text-danger' : (l.cpuLoad > 50 ? 'text-warning' : 'text-success'))}">${l.cpuLoad === null || l.cpuLoad === undefined || !Number.isFinite(Number(l.cpuLoad)) ? '—' : escHtml(Number(l.cpuLoad)) + '%'}</h4>
               ${l.cpuLoad === null || l.cpuLoad === undefined ? '<small class="text-muted" style="font-size:10px;">belum terbaca</small>' : ''}
             </div>
           </div>
           <div class="col-4">
-            <div class="p-3 text-center rounded-3 border border-secondary border-opacity-25" style="background:rgba(30,41,59,0.5)">
-              <small class="text-muted d-block uppercase fw-bold mb-1" style="font-size:10px;">RAM Used</small>
+            <div class="p-3 text-center rounded-3 border border-secondary border-opacity-25" style="background:var(--bg3)">
+              <small class="text-muted d-block uppercase fw-bold mb-1" style="font-size:10px;">RAM Terpakai</small>
               <h4 class="fw-extrabold mb-0 text-info">${l.totalMemory > 0 ? memPercent + '%' : '—'}</h4>
               <small class="text-muted" style="font-size:10px;">${formatBytes(usedMem)} / ${formatBytes(l.totalMemory)}</small>
             </div>
           </div>
           <div class="col-4">
-            <div class="p-3 text-center rounded-3 border border-secondary border-opacity-25" style="background:rgba(30,41,59,0.5)">
+            <div class="p-3 text-center rounded-3 border border-secondary border-opacity-25" style="background:var(--bg3)">
               <small class="text-muted d-block uppercase fw-bold mb-1" style="font-size:10px;">Disk Storage</small>
               <h4 class="fw-extrabold mb-0 text-warning">${l.totalHdd > 0 ? hddPercent + '%' : '—'}</h4>
               <small class="text-muted" style="font-size:10px;">${formatBytes(usedHdd)} / ${formatBytes(l.totalHdd)}</small>
@@ -839,23 +841,23 @@ async function openLiveDetailModal(id) {
             <tbody>
               <tr>
                 <td class="text-muted ps-3 py-2" style="width:35%;">Identity RouterOS:</td>
-                <td class="fw-bold text-white py-2">${l.identity}</td>
+                <td class="fw-bold py-2">${escHtml(l.identity)}</td>
               </tr>
               <tr>
                 <td class="text-muted ps-3 py-2">Board / Tipe Model:</td>
-                <td class="fw-bold text-info py-2">${l.boardName}</td>
+                <td class="fw-bold text-info py-2">${escHtml(l.boardName)}</td>
               </tr>
               <tr>
                 <td class="text-muted ps-3 py-2">RouterOS Version:</td>
-                <td class="fw-bold text-success py-2">${l.version}</td>
+                <td class="fw-bold text-success py-2">${escHtml(l.version)}</td>
               </tr>
               <tr>
                 <td class="text-muted ps-3 py-2">Spesifikasi CPU:</td>
-                <td class="text-white py-2">${l.architecture} (${l.cpuCount} Core @ ${l.cpuFrequency} MHz)</td>
+                <td class="py-2">${escHtml(l.architecture)} (${escHtml(l.cpuCount)} Core @ ${escHtml(l.cpuFrequency)} MHz)</td>
               </tr>
               <tr>
-                <td class="text-muted ps-3 py-2">Router Uptime:</td>
-                <td class="fw-bold text-warning py-2">${l.uptime}</td>
+                <td class="text-muted ps-3 py-2">Waktu Aktif Router:</td>
+                <td class="fw-bold text-warning py-2">${escHtml(l.uptime)}</td>
               </tr>
             </tbody>
           </table>
@@ -865,19 +867,19 @@ async function openLiveDetailModal(id) {
           <div class="col-4">
             <div class="p-2 border border-secondary border-opacity-25 rounded-3 text-center bg-dark bg-opacity-50">
               <span class="d-block text-muted" style="font-size:11px;">Pelanggan DB</span>
-              <span class="fw-bold fs-5 text-white">${l.customersCount}</span>
+              <span class="fw-bold fs-5">${escHtml(l.customersCount ?? '—')}</span>
             </div>
           </div>
           <div class="col-4">
             <div class="p-2 border border-secondary border-opacity-25 rounded-3 text-center bg-dark bg-opacity-50">
               <span class="d-block text-muted" style="font-size:11px;">PPPoE Sesi Aktif di ${escHtml(r.name)}</span>
-              <span class="fw-bold fs-5 text-success">${l.activePppoe ?? '—'}</span>
+              <span class="fw-bold fs-5 text-success">${escHtml(l.activePppoe ?? '—')}</span>
             </div>
           </div>
           <div class="col-4">
             <div class="p-2 border border-secondary border-opacity-25 rounded-3 text-center bg-dark bg-opacity-50">
               <span class="d-block text-muted" style="font-size:11px;">Hotspot Voucher Aktif di ${escHtml(r.name)}</span>
-              <span class="fw-bold fs-5 text-warning">${l.activeHotspot ?? '—'}</span>
+              <span class="fw-bold fs-5 text-warning">${escHtml(l.activeHotspot ?? '—')}</span>
             </div>
           </div>
         </div>
@@ -890,9 +892,9 @@ async function openLiveDetailModal(id) {
             <thead class="sticky-top bg-dark">
               <tr>
                 <th>#</th>
-                <th>Username</th>
-                <th>IP Address</th>
-                <th>Uptime</th>
+                <th>Nama Pengguna</th>
+                <th>Alamat IP</th>
+                <th>Waktu Aktif</th>
                 <th>Caller ID / MAC</th>
               </tr>
             </thead>
@@ -911,9 +913,9 @@ async function openLiveDetailModal(id) {
               <tr>
                 <th>#</th>
                 <th>User / Voucher</th>
-                <th>IP Address</th>
-                <th>MAC Address</th>
-                <th>Uptime</th>
+                <th>Alamat IP</th>
+                <th>Alamat MAC</th>
+                <th>Waktu Aktif</th>
               </tr>
             </thead>
             <tbody>
@@ -924,7 +926,7 @@ async function openLiveDetailModal(id) {
       </div>
     `;
   } catch (e) {
-    bodyEl.innerHTML = `<div class="alert alert-d"><i class="bi bi-exclamation-triangle"></i> ${escHtml(e.message)}</div>`;
+    bodyEl.innerHTML = `<div class="alert alert-d"><i class="bi bi-exclamation-triangle"></i> ${escHtml(gobesErrorText(e))}</div>`;
   }
 }
 
@@ -950,7 +952,7 @@ async function testConn(id) {
   try {
     const res = await fetch('/admin/api/routers/' + id + '/test');
     const data = await res.json();
-    alert(data.success ? '✅ ' + data.message : '❌ ' + data.error);
+    alert(res.ok && data.success === true ? '✅ ' + gobesErrorText(data && data.message, 'Koneksi router berhasil.') : '❌ ' + gobesErrorText(data.error || data.message, 'Gagal menguji koneksi router.'));
     loadRouterLiveSummary({ id });
   } catch (e) { alert(I18N.systemError); }
 }
@@ -993,19 +995,19 @@ async function openIsolirScriptModal(routerId = null) {
     routerSel.value = String(routerId);
   }
 
-  ta.value = '<%= t('common.loading', 'Memuat...') %>';
+  ta.value = <%- JSON.stringify(t('common.loading', 'Memuat data...')).replace(/</g, '\\u003c') %>;
   meta.textContent = '';
   openModal('isolirScriptModal');
 
   try {
     const res = await fetch('/admin/api/isolir-portal-script');
     const data = await res.json();
-    if (!data.success) throw new Error(data.error || 'Gagal');
+    if (!res.ok || data.success !== true) throw new Error(gobesErrorText(data && data.error, 'Gagal'));
     ta.value = data.script || '';
     meta.textContent = 'Portal LAN: ' + (data.portalLan || ((data.billingIp || '-') + ':' + (data.httpNatPort ?? '-'))) + ' | HTTP 80 dstnat → portal LAN | HTTPS tidak di-dstnat';
   } catch (e) {
     ta.value = '';
-    meta.textContent = e.message || 'Error';
+    meta.textContent = gobesErrorText(e);
   }
 }
 
@@ -1025,16 +1027,16 @@ async function runAutoSetupFirewallFromModal() {
   try {
     const res = await fetch('/admin/api/routers/' + routerId + '/setup-firewall', { method: 'POST' });
     const data = await res.json();
-    if (data.success) {
+    if (res.ok && data.success === true) {
       statusBox.className = 'alert alert-success p-3 small mt-3';
-      statusBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> <strong>BERHASIL:</strong> ' + escHtml(data.message || '-');
+      statusBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> <strong>BERHASIL:</strong> ' + escHtml(gobesErrorText(data && data.message, 'Berhasil.'));
     } else {
       statusBox.className = 'alert alert-danger p-3 small mt-3';
-      statusBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>GAGAL:</strong> ' + escHtml(data.error || data.message || 'Terjadi kesalahan');
+      statusBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>GAGAL:</strong> ' + escHtml(gobesErrorText(data && (data.error || data.message), 'Terjadi kesalahan'));
     }
   } catch (e) {
     statusBox.className = 'alert alert-danger p-3 small mt-3';
-    statusBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>ERROR:</strong> ' + escHtml(e.message);
+    statusBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>GALAT:</strong> ' + escHtml(gobesErrorText(e));
   }
 }
 
@@ -1043,7 +1045,7 @@ function copyIsolirScript() {
   if (!ta || !ta.value) return;
   ta.select();
   document.execCommand('copy');
-  alert('<%= t('admin.routers.isolir_script_copied', 'Skrip disalin ke papan klip.') %>');
+  alert(<%- JSON.stringify(t('admin.routers.isolir_script_copied', 'Skrip disalin ke papan klip.')).replace(/</g, '\\u003c') %>);
 }
 
 // Auto load metrics for all routers on page load

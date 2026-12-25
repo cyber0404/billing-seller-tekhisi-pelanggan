@@ -19,7 +19,7 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-person-gear"></i>
       <span><%= t('admin.nav.technicians', 'Teknisi') %></span>
     </div>
@@ -60,8 +60,8 @@
           <thead>
             <tr>
               <th><%= t('admin.technicians.table.name', 'Nama') %></th>
-              <th><%= t('admin.technicians.table.username', 'Username') %></th>
-              <th>Password</th>
+              <th><%= t('admin.technicians.table.username', 'Nama Pengguna') %></th>
+              <th>Kata Sandi</th>
               <th><%= t('admin.technicians.table.whatsapp', 'WhatsApp') %></th>
               <th><%= t('admin.technicians.table.area', 'Area Tugas') %></th>
               <th><%= t('admin.technicians.table.status', 'Status') %></th>
@@ -76,11 +76,11 @@
                 <tr>
                   <td><strong><%= String(tech.name || '').trim().replace(/^(["'\u201c])(.*)(["'\u201d])$/, (m, a, b, c) => ((a === '"' && c === '"') || (a === "'" && c === "'") || (a === '\u201c' && c === '\u201d')) ? b.trim() : m) %></strong></td>
                   <td><code><%= tech.username %></code></td>
-                  <td><% if (tech.password_hashed) { %><span class="text-muted" style="font-size:12px">Ter-hash — reset di Edit</span><% } else { %><%- include('partials/password_full', { value: tech.password_display, label: 'password ' + tech.name }) %><% } %></td>
+                  <td><% if (tech.password_hashed) { %><span class="text-muted" style="font-size:12px">Ter-hash — reset di Ubah</span><% } else { %><%- include('partials/password_full', { value: tech.password_display, label: 'password ' + tech.name }) %><% } %></td>
                   <td><%= tech.phone || '-' %></td>
                   <td>
                     <% if (tech.area) { %>
-                      <span class="badge" style="background:#0284c7;color:#fff"><i class="bi bi-geo-alt"></i> <%= tech.area %></span>
+                      <span class="badge" style="background:#0369a1;color:#fff"><i class="bi bi-geo-alt"></i> <%= tech.area %></span>
                     <% } else { %>
                       <span class="text-muted"><%= t('admin.technicians.all_areas', 'Semua Area / Bebas') %></span>
                     <% } %>
@@ -92,9 +92,9 @@
                   </td>
                   <td>
                     <div class="d-flex gap-2">
-                      <button class="btn btn-g btn-icon btn-sm" onclick="editTech(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(tech)) %>')))"><i class="bi bi-pencil"></i></button>
-                      <form action="/admin/technicians/<%= tech.id %>/delete" method="POST" data-confirm-msg=<%- JSON.stringify("Hapus teknisi \u201c"+tech.name+"\u201d ("+(tech.username||"")+")?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                        <button type="submit" class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
+                      <button aria-label="Ubah teknisi" class="btn btn-g btn-icon btn-sm" onclick="editTech(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(tech)).replace(/'/g, '%27') %>')))"><i class="bi bi-pencil"></i></button>
+                      <form action="/admin/technicians/<%= tech.id %>/delete" method="POST" data-confirm-msg="<%- JSON.stringify("Nonaktifkan teknisi \u201c"+tech.name+"\u201d ("+(tech.username||"")+" )? Riwayat teknisi tetap utuh.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><input type="hidden" name="confirm_money_settings" value="1">
+                        <button aria-label="Nonaktifkan teknisi" type="submit" class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
                       </form>
                     </div>
                   </td>
@@ -112,12 +112,12 @@
 <div class="mo" id="addTechModal">
   <div class="mb">
     <form action="/admin/technicians" method="POST">
-      <div class="mh"><span class="mt"><%= t('admin.technicians.modal.add_title', 'Tambah Teknisi Baru') %></span><button type="button" class="mc" onclick="closeModal('addTechModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><%= t('admin.technicians.modal.add_title', 'Tambah Teknisi Baru') %></span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('addTechModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.technicians.form.full_name', 'Nama Lengkap') %></label><input type="text" name="name" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.technicians.form.login_username', 'Username Login') %></label><input type="text" name="username" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.technicians.form.password', 'Password') %></label><input type="password" autocomplete="new-password" name="password" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.technicians.form.whatsapp', 'No. WhatsApp') %></label><input type="text" name="phone" class="fc" placeholder="<%= t('admin.technicians.form.whatsapp_placeholder', 'Contoh: 08123456789') %>"></div>
+        <div class="fg"><label class="fl"><%= t('admin.technicians.form.login_username', 'Nama Pengguna Masuk') %></label><input autocomplete="off" type="text" name="username" class="fc" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.technicians.form.password', 'Kata Sandi') %></label><input type="password" autocomplete="new-password" name="password" class="fc" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.technicians.form.whatsapp', 'No. WhatsApp') %></label><input type="tel" inputmode="tel" name="phone" class="fc" placeholder="<%= t('admin.technicians.form.whatsapp_placeholder', 'Contoh: 08123456789') %>"></div>
         <div class="fg">
           <label class="fl"><%= t('admin.technicians.form.area', 'Area Tugas') %></label>
           <select name="area" class="fs">
@@ -145,13 +145,13 @@
 <div class="mo" id="editTechModal">
   <div class="mb">
     <form id="editForm" method="POST">
-      <div class="mh"><span class="mt"><%= t('admin.technicians.modal.edit_title', 'Edit Data Teknisi') %></span><button type="button" class="mc" onclick="closeModal('editTechModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><%= t('admin.technicians.modal.edit_title', 'Ubah Data Teknisi') %></span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('editTechModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.technicians.form.full_name', 'Nama Lengkap') %></label><input type="text" name="name" id="e-name" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.technicians.form.login_username', 'Username Login') %></label><input type="text" name="username" id="e-username" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.technicians.form.password', 'Password') %> Tersimpan</label><input type="text" id="e-password-display" class="fc" readonly aria-label="Password tersimpan tampil penuh khusus admin"></div>
-        <div class="fg"><label class="fl">Password Baru/Reset</label><input type="password" autocomplete="new-password" name="password" id="e-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan"></div>
-        <div class="fg"><label class="fl"><%= t('admin.technicians.form.whatsapp', 'No. WhatsApp') %></label><input type="text" name="phone" id="e-phone" class="fc"></div>
+        <div class="fg"><label class="fl"><%= t('admin.technicians.form.login_username', 'Nama Pengguna Masuk') %></label><input autocomplete="off" type="text" name="username" id="e-username" class="fc" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.technicians.form.password', 'Kata Sandi') %> Tersimpan</label><input autocomplete="off" type="text" id="e-password-display" class="fc" readonly aria-label="Kata sandi tersimpan tampil penuh khusus admin"></div>
+        <div class="fg"><label class="fl">Kata Sandi Baru/Atur Ulang</label><input type="password" autocomplete="new-password" name="password" id="e-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan"></div>
+        <div class="fg"><label class="fl"><%= t('admin.technicians.form.whatsapp', 'No. WhatsApp') %></label><input type="tel" inputmode="tel" name="phone" id="e-phone" class="fc"></div>
         <div class="fg">
           <label class="fl"><%= t('admin.technicians.form.area', 'Area Tugas') %></label>
           <select name="area" id="e-area" class="fs">
@@ -173,6 +173,7 @@
             <option value="0"><%= t('common.inactive', 'Nonaktif') %></option>
           </select>
         </div>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none"><span>Konfirmasi perubahan status aktif teknisi (wajib dicentang hanya bila status diubah)</span></label>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('editTechModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -195,7 +196,7 @@ function editTech(t) {
     .replace(/^"([\s\S]*)"$/, '$1').replace(/^'([\s\S]*)'$/, '$1').trim();
   document.getElementById('e-username').value = t.username;
   document.getElementById('e-password').value = ''; // kosong = tetap
-  document.getElementById('e-password-display').value = t.password_hashed ? 'Ter-hash — reset di Password Baru' : (t.password_display || '-');
+  document.getElementById('e-password-display').value = t.password_hashed ? 'Ter-hash — reset di Kata Sandi Baru' : (t.password_display || '-');
   document.getElementById('e-phone').value = t.phone || '';
   const areaSelect = document.getElementById('e-area');
   const targetArea = t.area || '';
@@ -227,6 +228,13 @@ function editTech(t) {
     if (m === null || m === undefined) return 'jarak belum diketahui';
     return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km';
   }
+  function speedKmh(v) {
+    var n = (typeof v === 'number' || (typeof v === 'string' && v.trim() !== ''))
+      ? Number(v) : NaN;
+    if (!Number.isFinite(n) || n < 0 || n > 200) return 'kecepatan belum terbaca';
+    return n.toLocaleString('id-ID', {minimumFractionDigits: 0,
+      maximumFractionDigits: 1}) + ' km/jam';
+  }
   function age(sec) {
     if (sec === null || sec === undefined) return 'belum pernah kirim GPS';
     if (sec < 60) return sec + ' detik lalu';
@@ -235,7 +243,7 @@ function editTech(t) {
   }
   function statusText(t) {
     if (!t.checked_in) return 'Belum absen masuk / sudah pulang';
-    return ({online:'GPS online', stale:'GPS mulai basi', offline:'GPS offline', stopped:'GPS berhenti', never:'GPS belum terkirim'})[t.gps_status] || t.gps_status;
+    return ({online:'GPS online', stale:'GPS mulai basi', offline:'GPS offline', stopped:'GPS berhenti', never:'GPS belum terkirim', future:'GPS jam perangkat masa depan (belum terbukti online)'})[t.gps_status] || t.gps_status;
   }
   function render(rows) {
     box.textContent = '';
@@ -248,7 +256,7 @@ function editTech(t) {
       var loc = t.location;
       var detail = loc
         ? ('Terakhir ' + age(loc.age_seconds) + (loc.accuracy_m!=null ? ' • akurasi ±' + Math.round(loc.accuracy_m) + ' m' : '') +
-           (loc.speed_kmh != null ? ' • ' + loc.speed_kmh + ' km/jam' : '') +
+           (loc.speed_kmh != null ? ' • ' + speedKmh(loc.speed_kmh) : '') +
            (loc.battery_percent !== null && loc.battery_percent !== undefined
              ? ' • baterai ' + loc.battery_percent + '%' +
                (loc.battery_charging ? ' (mengisi daya)'
@@ -273,7 +281,7 @@ function editTech(t) {
             : '⚠️ GPS mencurigakan') +
           (fakeReasons ? ': ' + fakeReasons : '') +
           '. Titik mencurigakan dikarantina; posisi di atas adalah titik tepercaya terakhir. Hubungi teknisi agar memakai GPS asli.',
-          'font-size:12px;color:#dc2626;font-weight:700;margin-top:4px'));
+          'font-size:12px;color:var(--danger-text);font-weight:700;margin-top:4px'));
       }
       if (t.geofence && t.geofence.phase === 'outside') {
         left.appendChild(el('div',
@@ -281,19 +289,19 @@ function editTech(t) {
           ' dari titik tugas' + (t.geofence.ticket_id ? ' #' + t.geofence.ticket_id : '') +
           (t.geofence.outside_minutes ? ' selama ±' + t.geofence.outside_minutes + ' menit' : '') +
           '. Mohon dicek / hubungi teknisi.',
-          'font-size:12px;color:#dc2626;font-weight:700;margin-top:4px'));
+          'font-size:12px;color:var(--danger-text);font-weight:700;margin-top:4px'));
       } else if (t.geofence && t.geofence.phase === 'outside_pending') {
         left.appendChild(el('div',
           'Teknisi mulai menjauh dari area tugas (' + distance(t.geofence.distance_m) +
           '), menunggu konfirmasi 3 menit sebelum peringatan.',
-          'font-size:12px;color:#d97706;margin-top:4px'));
+          'font-size:12px;color:var(--warning-text);margin-top:4px'));
       } else if (t.geofence && t.geofence.phase === 'inside') {
         left.appendChild(el('div',
           'Di dalam area tugas (' + distance(t.geofence.distance_m) + ' dari titik tugas).',
-          'font-size:12px;color:#16a34a;margin-top:4px'));
+          'font-size:12px;color:var(--success-text);margin-top:4px'));
       }
       if (t.tasks_without_gps_count) {
-        left.appendChild(el('div', t.tasks_without_gps_count + ' tugas belum punya koordinat pelanggan.', 'font-size:12px;color:#d97706;margin-top:3px'));
+        left.appendChild(el('div', t.tasks_without_gps_count + ' tugas belum punya koordinat pelanggan.', 'font-size:12px;color:var(--warning-text);margin-top:3px'));
       }
       row.appendChild(left);
       var actions = el('div', '', 'display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end');

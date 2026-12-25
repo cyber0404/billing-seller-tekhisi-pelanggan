@@ -21,16 +21,16 @@
     .emp-card{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
     .emp-info{display:flex;align-items:center;gap:12px}
     .emp-avatar{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700}
-    .type-technician .emp-avatar{background:rgba(59,130,246,.15);color:#3b82f6}
-    .type-cashier .emp-avatar{background:rgba(34,197,94,.15);color:#22c55e}
-    .type-collector .emp-avatar{background:rgba(249,115,22,.15);color:#f97316}
+    .type-technician .emp-avatar{background:rgba(59,130,246,.15);color:var(--accent-text)}
+    .type-cashier .emp-avatar{background:rgba(34,197,94,.15);color:var(--success-text)}
+    .type-collector .emp-avatar{background:rgba(249,115,22,.15);color:var(--warning-text)}
     .emp-name{font-weight:600;font-size:14px;color:var(--text)}
     .emp-role{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
     .emp-salary{font-size:14px;font-weight:700;color:var(--primary)}
     .slip-status{padding:3px 10px;border-radius:12px;font-size:11px;font-weight:600}
-    .slip-draft{background:rgba(125,133,144,.15);color:#7d8590}
-    .slip-approved{background:rgba(59,130,246,.15);color:#3b82f6}
-    .slip-paid{background:rgba(34,197,94,.15);color:#22c55e}
+    .slip-draft{background:rgba(125,133,144,.15);color:var(--muted)}
+    .slip-approved{background:rgba(59,130,246,.15);color:var(--accent-text)}
+    .slip-paid{background:rgba(34,197,94,.15);color:var(--success-text)}
     .period-select{display:flex;gap:8px;align-items:center;margin-bottom:16px}
     .period-select select,.period-select input{padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text);font-size:13px}
     .detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -38,8 +38,8 @@
     .detail-item{background:var(--bg3);padding:12px;border-radius:8px}
     .detail-label{font-size:11px;color:var(--muted);margin-bottom:4px}
     .detail-value{font-size:16px;font-weight:700;color:var(--text)}
-    .detail-value.positive{color:#22c55e}
-    .detail-value.negative{color:#f85149}
+    .detail-value.positive{color:var(--success-text)}
+    .detail-value.negative{color:var(--danger-text)}
     .slip-card{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:12px}
     .slip-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
     .slip-breakdown{display:grid;grid-template-columns:1fr auto;gap:4px 16px;font-size:13px}
@@ -47,6 +47,23 @@
     .slip-breakdown .sep{grid-column:1/-1;border-top:1px solid var(--border);margin:6px 0}
     .slip-breakdown .total .value{color:var(--primary);font-size:16px}
     .action-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+    .slip-unknown{background:rgba(245,158,11,.16);color:var(--warning-text)}
+    /* HP320: 4 kartu statistik jadi 2x2, kepala slip bertumpuk,
+       rincian tidak terjepit nominal panjang, tombol membungkus. */
+    @media(max-width:560px){
+      .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+      .tab-bar{gap:2px}.tab-btn{flex:1 1 0;padding:10px 6px;min-height:44px}
+      .slip-card{padding:12px}
+      .slip-header{flex-direction:column;align-items:flex-start;gap:6px}
+      .slip-header>div{flex-wrap:wrap;min-width:0}
+      .slip-header strong{overflow-wrap:anywhere}
+      .slip-breakdown{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
+      .slip-breakdown .label,.slip-breakdown .value{overflow-wrap:anywhere;min-width:0}
+      .action-row .btn,.action-row form{flex:1 1 42%}
+      .action-row form .btn{width:100%}
+      .emp-info{min-width:0}.emp-name,.emp-role{overflow-wrap:anywhere}
+      .emp-card>div:last-child{flex-wrap:wrap}
+    }
   </style>
 </head>
 <body>
@@ -55,13 +72,13 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-wallet2"></i> <%= title %>
     </div>
     <div class="tb-right">
-      <span class="adm-badge" style="font-size:12px;opacity:0.7;"><%= company %></span>
+      <span class="adm-badge" style="font-size:12px;"><%= company %></span>
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? 'Kasir' : 'Admin' %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -73,10 +90,10 @@
     <% } %>
 
     <!-- Stat Cards -->
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
+    <div class="stat-grid">
       <div class="sc p"><i class="bi bi-people sc-icon"></i><div class="sc-label">Total Karyawan</div><div class="sc-val"><%= employees.length %></div><div class="sc-sub">Aktif</div></div>
       <div class="sc s"><i class="bi bi-wallet2 sc-icon"></i><div class="sc-label">Total Gaji Bersih</div><div class="sc-val">Rp <%= summary.total_net.toLocaleString('id-ID') %></div><div class="sc-sub"><%= selectedMonth %>/<%= selectedYear %></div></div>
-      <div class="sc p"><i class="bi bi-file-earmark-text sc-icon"></i><div class="sc-label">Slip Gaji</div><div class="sc-val"><%= summary.total_slips %></div><div class="sc-sub"><span style="color:#7d8590"><%= summary.draft_count %> draf</span> · <span style="color:#3b82f6"><%= summary.approved_count %> disetujui</span> · <span style="color:#22c55e"><%= summary.paid_count %> dibayar</span></div></div>
+      <div class="sc p"><i class="bi bi-file-earmark-text sc-icon"></i><div class="sc-label">Slip Gaji</div><div class="sc-val"><%= summary.total_slips %></div><div class="sc-sub"><span style="color:var(--muted)"><%= summary.draft_count %> draf</span> · <span style="color:var(--accent-text)"><%= summary.approved_count %> disetujui</span> · <span style="color:var(--success-text)"><%= summary.paid_count %> dibayar</span></div></div>
       <div class="sc d"><i class="bi bi-cash-stack sc-icon"></i><div class="sc-label">Total Potongan</div><div class="sc-val">Rp <%= summary.total_deductions.toLocaleString('id-ID') %></div><div class="sc-sub"><%= selectedMonth %>/<%= selectedYear %></div></div>
     </div>
 
@@ -102,7 +119,7 @@
               <div class="emp-avatar"><%= emp.name.charAt(0).toUpperCase() %></div>
               <div>
                 <div class="emp-name"><%= emp.name %></div>
-                <div class="emp-role"><%= emp.employee_type %> · ID #<%= emp.id %></div>
+                <div class="emp-role"><%= ({technician:'Teknisi',cashier:'Kasir',collector:'Kolektor'}[emp.employee_type]||'Jabatan belum terbaca') %> · ID #<%= emp.id %></div>
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:12px">
@@ -135,31 +152,31 @@
               <input type="number" name="year" value="<%= selectedYear %>" class="fc" style="width:80px;padding:6px 10px">
               <button type="submit" class="btn btn-p btn-sm"><i class="bi bi-funnel"></i> Filter</button>
             </form>
-            <form method="POST" action="/admin/payroll/generate" onsubmit="return confirm('Generate slip gaji untuk semua karyawan?')">
+            <form method="POST" action="/admin/payroll/generate" onsubmit="return confirm('Buat slip gaji untuk semua karyawan?')">
               <input type="hidden" name="month" value="<%= selectedMonth %>">
               <input type="hidden" name="year" value="<%= selectedYear %>">
-              <button type="submit" class="btn btn-s btn-sm"><i class="bi bi-magic"></i> Generate Semua</button>
+              <button type="submit" class="btn btn-s btn-sm"><i class="bi bi-magic"></i> Buat Semua</button>
             </form>
           </div>
         </div>
         <div class="card-bd">
           <% if (slips.length === 0) { %>
-          <div style="text-align:center;padding:40px"><div style="font-size:48px;opacity:.3">📭</div><p style="color:var(--muted)">Belum ada slip gaji untuk periode ini</p><p style="color:var(--muted);font-size:12px">Klik "Generate Semua" untuk membuat slip gaji otomatis</p></div>
+          <div style="text-align:center;padding:40px"><div style="font-size:48px;opacity:.3">📭</div><p style="color:var(--muted)">Belum ada slip gaji untuk periode ini</p><p style="color:var(--muted);font-size:12px">Klik "Buat Semua" untuk membuat slip gaji otomatis</p></div>
           <% } else { %>
 
           <!-- Bulk Actions -->
           <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
             <form method="POST" action="/admin/payroll/bulk-approve" style="display:inline" onsubmit="return confirm('Setujui semua slip draf?')">
               <input type="hidden" name="month" value="<%= selectedMonth %>"><input type="hidden" name="year" value="<%= selectedYear %>">
-              <button type="submit" class="btn btn-p btn-sm"><i class="bi bi-check-all"></i> Approve Semua Draft</button>
+              <button type="submit" class="btn btn-p btn-sm"><i class="bi bi-check-all"></i> Setujui Semua Draf</button>
             </form>
-            <form method="POST" action="/admin/payroll/bulk-paid" style="display:inline" onsubmit="return confirm('Tandai semua slip approved sebagai paid?')">
+            <form method="POST" action="/admin/payroll/bulk-paid" style="display:inline" onsubmit="return confirm('Tandai semua slip yang disetujui sebagai dibayar?')">
               <input type="hidden" name="month" value="<%= selectedMonth %>"><input type="hidden" name="year" value="<%= selectedYear %>">
-              <button type="submit" class="btn btn-s btn-sm"><i class="bi bi-cash-coin"></i> Tandai Semua Paid</button>
+              <button type="submit" class="btn btn-s btn-sm"><i class="bi bi-cash-coin"></i> Tandai Semua Dibayar</button>
             </form>
             <form method="POST" action="/admin/payroll/delete-drafts" style="display:inline" onsubmit="return confirm('Hapus semua slip draf? Ini tidak bisa dikembalikan.')">
               <input type="hidden" name="month" value="<%= selectedMonth %>"><input type="hidden" name="year" value="<%= selectedYear %>">
-              <button type="submit" class="btn btn-d btn-sm"><i class="bi bi-trash"></i> Hapus Draft</button>
+              <button type="submit" class="btn btn-d btn-sm"><i class="bi bi-trash"></i> Hapus Draf</button>
             </form>
           </div>
 
@@ -168,9 +185,9 @@
             <div class="slip-header">
               <div style="display:flex;align-items:center;gap:10px">
                 <strong><%= slip.employee_name %></strong>
-                <span class="slip-status slip-<%= slip.status %>"><%= slip.status.toUpperCase() %></span>
+                <span class="slip-status slip-<%= ['draft','approved','paid'].includes(String(slip.status||'').trim().toLowerCase())?String(slip.status||'').trim().toLowerCase():'unknown' %>"><%= ({draft:'Draf',approved:'Disetujui',paid:'Dibayar'}[String(slip.status||'').trim().toLowerCase()]||'Status belum terbaca') %></span>
               </div>
-              <span style="color:var(--muted);font-size:12px"><%= ({technician:'Teknisi',cashier:'Kasir',collector:'Kolektor'}[slip.employee_type]||slip.employee_type||'-') %> · <%= slip.period_month %>/<%= slip.period_year %></span>
+              <span style="color:var(--muted);font-size:12px"><%= ({technician:'Teknisi',cashier:'Kasir',collector:'Kolektor'}[slip.employee_type]||'Jabatan belum terbaca') %> · <%= (slip.period_month>=1&&slip.period_month<=12&&slip.period_year>=2000&&slip.period_year<=2100)?(slip.period_month+'/'+slip.period_year):'periode belum terbaca' %></span>
             </div>
             <div class="slip-breakdown">
               <span class="label">Gaji Pokok</span><span class="value">Rp <%= slip.base_salary.toLocaleString('id-ID') %></span>
@@ -178,25 +195,25 @@
               <% if(slip.meal_allowance){%><span class="label">Tunj. Makan</span><span class="value">Rp <%= slip.meal_allowance.toLocaleString('id-ID') %></span><%}%>
               <% if(slip.phone_allowance){%><span class="label">Tunj. Pulsa</span><span class="value">Rp <%= slip.phone_allowance.toLocaleString('id-ID') %></span><%}%>
               <% if(slip.other_allowance){%><span class="label">Tunj. Lain (<%= slip.other_allowance_note || '-' %>)</span><span class="value">Rp <%= slip.other_allowance.toLocaleString('id-ID') %></span><%}%>
-              <% if(slip.ticket_bonus){%><span class="label">Bonus Tiket (<%= slip.total_tickets_resolved %> tiket)</span><span class="value" style="color:#22c55e">+Rp <%= slip.ticket_bonus.toLocaleString('id-ID') %></span><%}%>
-              <% if(slip.collection_commission){%><span class="label">Komisi Tagihan</span><span class="value" style="color:#22c55e">+Rp <%= slip.collection_commission.toLocaleString('id-ID') %></span><%}%>
-              <% if(slip.overtime_bonus){%><span class="label">Lembur (<%= slip.overtime_hours %> jam)</span><span class="value" style="color:#22c55e">+Rp <%= slip.overtime_bonus.toLocaleString('id-ID') %></span><%}%>
+              <% if(slip.ticket_bonus){%><span class="label">Bonus Tiket (<%= slip.total_tickets_resolved %> tiket)</span><span class="value" style="color:var(--success-text)">+Rp <%= slip.ticket_bonus.toLocaleString('id-ID') %></span><%}%>
+              <% if(slip.collection_commission){%><span class="label">Komisi Tagihan</span><span class="value" style="color:var(--success-text)">+Rp <%= slip.collection_commission.toLocaleString('id-ID') %></span><%}%>
+              <% if(slip.overtime_bonus){%><span class="label">Lembur (<%= slip.overtime_hours %> jam)</span><span class="value" style="color:var(--success-text)">+Rp <%= slip.overtime_bonus.toLocaleString('id-ID') %></span><%}%>
               <div class="sep"></div>
               <span class="label"><strong>Total Pendapatan</strong></span><span class="value"><strong>Rp <%= slip.gross_salary.toLocaleString('id-ID') %></strong></span>
-              <% if(slip.absence_deduction){%><span class="label">Potongan Absen (<%= slip.absent_days %> hari)</span><span class="value" style="color:#f85149">-Rp <%= slip.absence_deduction.toLocaleString('id-ID') %></span><%}%>
-              <% if(slip.late_deduction){%><span class="label">Potongan Terlambat (<%= slip.late_days %> hari)</span><span class="value" style="color:#f85149">-Rp <%= slip.late_deduction.toLocaleString('id-ID') %></span><%}%>
-              <% if(slip.other_deduction){%><span class="label">Potongan Lain (<%= slip.other_deduction_note || '-' %>)</span><span class="value" style="color:#f85149">-Rp <%= slip.other_deduction.toLocaleString('id-ID') %></span><%}%>
+              <% if(slip.absence_deduction){%><span class="label">Potongan Absen (<%= slip.absent_days %> hari)</span><span class="value" style="color:var(--danger-text)">-Rp <%= slip.absence_deduction.toLocaleString('id-ID') %></span><%}%>
+              <% if(slip.late_deduction){%><span class="label">Potongan Terlambat (<%= slip.late_days %> hari)</span><span class="value" style="color:var(--danger-text)">-Rp <%= slip.late_deduction.toLocaleString('id-ID') %></span><%}%>
+              <% if(slip.other_deduction){%><span class="label">Potongan Lain (<%= slip.other_deduction_note || '-' %>)</span><span class="value" style="color:var(--danger-text)">-Rp <%= slip.other_deduction.toLocaleString('id-ID') %></span><%}%>
               <div class="sep"></div>
               <span class="label">Hadir: <%= slip.working_days %> hari · Absen: <%= slip.absent_days %> hari</span><span class="value"></span>
               <span class="label total"><strong>GAJI BERSIH</strong></span><span class="value total" style="color:var(--primary);font-size:18px"><strong>Rp <%= slip.net_salary.toLocaleString('id-ID') %></strong></span>
             </div>
             <div class="action-row">
-              <% if(slip.status==='draft'){%>
-              <button type="button" class="btn btn-p btn-sm" onclick="openEditSlipModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(slip)) %>')))"><i class="bi bi-pencil-square"></i> Ubah Rincian</button>
-              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/approve" style="display:inline" data-confirm-msg=<%- JSON.stringify("Setujui slip gaji "+slip.employee_name+" periode "+slip.period_month+"/"+slip.period_year+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)"><button type="submit" class="btn btn-s btn-sm"><i class="bi bi-check-lg"></i> Approve</button></form>
-              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus slip gaji "+slip.employee_name+" periode "+slip.period_month+"/"+slip.period_year+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)"><button type="submit" class="btn btn-d btn-sm"><i class="bi bi-trash"></i></button></form>
-              <%}else if(slip.status==='approved'){%>
-              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/paid" style="display:inline" data-confirm-msg=<%- JSON.stringify("Tandai slip gaji "+slip.employee_name+" sudah dibayar?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)"><button type="submit" class="btn btn-s btn-sm"><i class="bi bi-cash-coin"></i> Tandai Paid</button></form>
+              <% if(String(slip.status || '').trim().toLowerCase() === 'draft'){%>
+              <button type="button" class="btn btn-p btn-sm" data-edit-slip-id="<%= slip.id %>"><i class="bi bi-pencil-square"></i> Ubah Rincian</button>
+              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/approve" style="display:inline" data-confirm-msg="<%- JSON.stringify("Setujui slip gaji "+slip.employee_name+" periode "+((slip.period_month>=1&&slip.period_month<=12&&slip.period_year>=2000&&slip.period_year<=2100)?(slip.period_month+"/"+slip.period_year):"belum terbaca")+"?").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><button type="submit" class="btn btn-s btn-sm"><i class="bi bi-check-lg"></i> Setujui</button></form>
+              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify("Hapus slip gaji "+slip.employee_name+" periode "+((slip.period_month>=1&&slip.period_month<=12&&slip.period_year>=2000&&slip.period_year<=2100)?(slip.period_month+"/"+slip.period_year):"belum terbaca")+"?").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><button aria-label="Hapus slip gaji" type="submit" class="btn btn-d btn-sm"><i class="bi bi-trash"></i></button></form>
+              <%}else if(String(slip.status || '').trim().toLowerCase() === 'approved'){%>
+              <form method="POST" action="/admin/payroll/slip/<%= slip.id %>/paid" style="display:inline" data-confirm-msg="<%- JSON.stringify("Tandai slip gaji "+slip.employee_name+" sudah dibayar?").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><button type="submit" class="btn btn-s btn-sm"><i class="bi bi-cash-coin"></i> Tandai Dibayar</button></form>
               <%}%>
               <a href="/admin/payroll/slip/<%= slip.id %>/print" target="_blank" class="btn btn-g btn-sm"><i class="bi bi-printer"></i> Cetak</a>
               <button type="button" class="btn btn-g btn-sm" data-id="<%= slip.id %>" onclick="sendSlipWA(this.dataset.id)"><i class="bi bi-whatsapp"></i> Kirim WA</button>
@@ -213,7 +230,7 @@
 <!-- Modal Set Gaji -->
 <div class="mo" id="payrollModal" style="display:none">
   <div class="mb" style="max-width:520px">
-    <div class="mb-hd"><h6 id="modalTitle">Set Gaji Karyawan</h6><button class="mo-close" onclick="closeModal()">&times;</button></div>
+    <div class="mb-hd"><h6 id="modalTitle">Set Gaji Karyawan</h6><button aria-label="Tutup" class="mo-close" onclick="closeModal()">&times;</button></div>
     <form method="POST" action="/admin/payroll/settings" id="payrollForm">
       <input type="hidden" name="employee_type" id="f_type">
       <input type="hidden" name="employee_id" id="f_id">
@@ -241,7 +258,7 @@
   <div class="mb" style="max-width:580px">
     <div class="mb-hd">
       <h6 id="editSlipTitle"><i class="bi bi-pencil-square"></i> Ubah Rincian Slip Gaji</h6>
-      <button class="mo-close" onclick="closeEditSlipModal()">&times;</button>
+      <button aria-label="Tutup" class="mo-close" onclick="closeEditSlipModal()">&times;</button>
     </div>
     <form method="POST" id="editSlipForm">
       <div class="mb-bd" style="max-height:75vh;overflow-y:auto">
@@ -319,8 +336,21 @@
   </div>
 </div>
 
+<script id="payroll-data" type="application/json"><%- JSON.stringify(employees.reduce(function(acc, e) { if(e.payroll) acc[e.employee_type+"_"+e.id] = e.payroll; return acc; }, {})).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %></script>
+<script id="payroll-slips-data" type="application/json"><%- JSON.stringify(slips || []).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %></script>
 <script>
-const payrollData = JSON.parse('<%- JSON.stringify(employees.reduce(function(acc, e) { if(e.payroll) acc[e.employee_type+"_"+e.id] = e.payroll; return acc; }, {})) %>');
+  function escHtml(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+const payrollData = JSON.parse(document.getElementById('payroll-data').textContent);
+const payrollSlips = JSON.parse(document.getElementById('payroll-slips-data').textContent);
+document.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-edit-slip-id]');
+  if (!btn) return;
+  const slip = payrollSlips.find((item) => String(item.id) === String(btn.dataset.editSlipId));
+  if (slip) openEditSlipModal(slip);
+});
 
 function switchTab(name){
   document.querySelectorAll('.tab-btn').forEach((b,i) => b.classList.toggle('active', (name==='settings'?i===0:i===1)));
@@ -349,11 +379,15 @@ function editPayroll(type, id, name){
 function closeModal(){ document.getElementById('payrollModal').style.display = 'none'; }
 
 function openEditSlipModal(slip){
-  document.getElementById('editSlipTitle').innerHTML = '<i class="bi bi-pencil-square"></i> Ubah Slip #' + slip.id + ' — ' + slip.employee_name;
+  const editTitle = document.getElementById('editSlipTitle');
+  const editIcon = document.createElement('i');
+  editIcon.className = 'bi bi-pencil-square';
+  editTitle.replaceChildren(editIcon,
+    document.createTextNode(' Ubah Slip #' + String(slip.id) + ' — ' + String(slip.employee_name || '')));
   document.getElementById('editSlipForm').action = '/admin/payroll/slip/' + slip.id + '/update';
   document.getElementById('es_emp_name').textContent = slip.employee_name;
-  document.getElementById('es_emp_type').textContent = slip.employee_type.toUpperCase();
-  document.getElementById('es_period').textContent = slip.period_month + '/' + slip.period_year;
+  document.getElementById('es_emp_type').textContent = ({technician:'Teknisi',cashier:'Kasir',collector:'Kolektor',admin:'Admin'})[String(slip.employee_type || '').toLowerCase()] || 'Jabatan belum terbaca';
+  document.getElementById('es_period').textContent = (slip.period_month>=1&&slip.period_month<=12&&slip.period_year>=2000&&slip.period_year<=2100) ? (slip.period_month + '/' + slip.period_year) : 'periode belum terbaca';
 
   document.getElementById('es_working_days').value = slip.working_days || 0;
   document.getElementById('es_absent_days').value = slip.absent_days || 0;
@@ -380,7 +414,7 @@ function closeEditSlipModal(){
 function sendSlipWA(id){
   if(!confirm('Kirim slip gaji via WhatsApp?')) return;
   fetch('/admin/payroll/slip/'+id+'/send-wa',{method:'POST'})
-    .then(r=>r.json()).then(d=>{alert(d.success?'✓ Terkirim':'✗ '+(d.message||'Gagal'))}).catch(e=>alert('Galat: '+e.message));
+    .then(r=>r.json()).then(d=>{alert(d.success?'✓ Terkirim':'✗ '+gobesErrorText(d && d.message,'Gagal mengirim'))}).catch(e=>alert('Galat: '+gobesErrorText(e)));
 }
 
 document.getElementById('payrollModal').addEventListener('click',function(e){if(e.target===this)closeModal()});

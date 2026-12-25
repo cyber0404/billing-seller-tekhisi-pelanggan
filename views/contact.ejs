@@ -3,7 +3,7 @@
 
 <head>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
@@ -103,7 +103,7 @@
       align-items: center;
       justify-content: center;
       font-size: 1.5rem;
-      color: var(--primary);
+      color: #4338ca;
     }
 
     .contact-info h6 {
@@ -154,7 +154,7 @@
 
 
     .hero-logo { width: 72px; height: 72px; object-fit: contain; display: block; margin: 0 auto 14px; }
-    code { color: #7dd3fc; overflow-wrap: anywhere; }
+    code { color: var(--role-accent); overflow-wrap: anywhere; }
     .content-card { overflow-wrap: break-word; }
     .btn-back { min-height: 48px; display: inline-flex; align-items: center; }
     .footer .credit { font-style: italic; font-size: 12px; }
@@ -168,12 +168,13 @@
       h1.display-5 { font-size: 2rem; }
     }
   </style>
+<%- include('partials/theme_bootstrap', { defaultTheme: 'dark' }) %>
 </head>
 
 <body>
   <div class="hero-section text-center">
     <div class="container">
-      <img class="hero-logo" src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="72" height="72">
+      <img class="hero-logo" alt="Logo Gobes.Net" src="/img/logo-gn.png?v=gn20261220" width="72" height="72">
       <h1 class="display-5"><%= t('customer.pages.contact.title', 'Hubungi Kami') %></h1>
       <p class="lead opacity-75"><%= t('customer.pages.contact.subtitle', 'Kami siap membantu setiap kendala internet Anda.') %></p>
     </div>
@@ -192,11 +193,11 @@
              let waLink = waDigits ? `https://wa.me/${waDigits}` : ''; %>
             <% if (waLink) { %>
             <a href="<%= waLink %>" class="contact-item" target="_blank" rel="noopener">
-              <div class="contact-icon" style="background: #e8f5e9; color: #2e7d32;">
+              <div class="contact-icon" style="background: #e8f5e9; color: #1b5e20;">
                 <i class="bi bi-whatsapp"></i>
               </div>
               <div class="contact-info">
-                <h6><%= t('customer.pages.contact.whatsapp_title', 'WhatsApp Support') %></h6>
+                <h6><%= t('customer.pages.contact.whatsapp_title', 'Bantuan WhatsApp') %></h6>
                 <p>
                   <%= waContact %> (<%= t('customer.pages.contact.fast_response', 'Respon Cepat') %>)
                 </p>
@@ -205,11 +206,11 @@
             <% } %>
 
             <div class="contact-item">
-              <div class="contact-icon" style="background: #fff3e0; color: #ef6c00;">
+              <div class="contact-icon" style="background: #fff3e0; color: #bf360c;">
                 <i class="bi bi-envelope"></i>
               </div>
               <div class="contact-info">
-                <h6><%= t('customer.pages.contact.email_title', 'Email Support') %></h6>
+                <h6><%= t('customer.pages.contact.email_title', 'Bantuan Email') %></h6>
                 <p>
                   <% if (settings.company_email) { %><a href="mailto:<%= settings.company_email %>"><%= settings.company_email %></a><% } else { %>Hubungi WhatsApp CS resmi<% } %>
                 </p>
@@ -229,7 +230,7 @@
             </div>
 
             <div class="contact-item">
-              <div class="contact-icon" style="background: #e1f5fe; color: #0277bd;">
+              <div class="contact-icon" style="background: #e1f5fe; color: #01579b;">
                 <i class="bi bi-geo-alt"></i>
               </div>
               <div class="contact-info">
@@ -244,7 +245,7 @@
 
       <div class="mt-5 text-center">
         <a href="<%= isLoggedIn ? '/customer/dashboard' : '/customer/login' %>" class="btn btn-back">
-          <i class="bi bi-arrow-left me-2"></i><%= t('common.back_to', 'Kembali ke') %> <%= isLoggedIn ? t('customer.dashboard_title', 'Dashboard Pelanggan') : t('common.portal', 'Portal') %>
+          <i class="bi bi-arrow-left me-2"></i><%= t('common.back_to', 'Kembali ke') %> <%= isLoggedIn ? t('customer.dashboard_title', 'Dasbor Pelanggan') : t('common.portal', 'Portal') %>
         </a>
       </div>
     </div>

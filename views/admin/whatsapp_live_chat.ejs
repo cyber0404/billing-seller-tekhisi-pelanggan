@@ -16,7 +16,7 @@
     .wa-tabs { display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
     .wa-tab { padding: 8px 14px; border-radius: 8px; color: var(--muted); font-weight: 700; text-decoration: none; flex-shrink: 0; }
     .wa-tab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .wa-tab.active { background: var(--primary); color: white; }
+    .wa-tab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; }
     .chat-layout { display: grid; grid-template-columns: 340px 1fr; gap: 16px; height: calc(100vh - 120px); min-height: 520px; }
     .chat-inbox { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
     .chat-inbox-header { padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
@@ -25,7 +25,7 @@
     .chat-user-item { padding: 12px 16px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background .15s; display: flex; gap: 12px; align-items: center; }
     .chat-user-item:hover { background: rgba(255,255,255,0.04); }
     .chat-user-item.active { background: var(--pdim) !important; border-left: 3px solid var(--primary); }
-    .chat-user-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; flex-shrink: 0; }
+    .chat-user-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--primary-strong); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; flex-shrink: 0; }
     .chat-user-info { flex: 1; min-width: 0; }
     .chat-user-name { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; color: var(--text); }
     .chat-user-last { font-size: 11px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin-top: 2px; }
@@ -38,8 +38,10 @@
     
     .msg-bubble { max-width: 75%; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.4; position: relative; word-wrap: break-word; }
     .msg-bubble.inbound { align-self: flex-start; background: var(--bg3); color: var(--text); border-bottom-left-radius: 2px; }
-    .msg-bubble.outbound { align-self: flex-end; background: var(--primary); color: #ffffff; border-bottom-right-radius: 2px; }
-    .msg-meta { font-size: 10px; opacity: 0.75; text-align: right; margin-top: 4px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+    .msg-bubble.outbound { align-self: flex-end; background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: #ffffff; border-bottom-right-radius: 2px; }
+    /* Audit41 S2: meta chat tanpa opacity; masuk=muted tema, keluar=putih. */
+    .msg-meta { font-size: 10px; text-align: right; margin-top: 4px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+    .msg-bubble.inbound .msg-meta { color: var(--muted); }
     .msg-gateway { font-size: 9px; padding: 1px 4px; border-radius: 4px; background: rgba(255,255,255,0.2); }
 
     .chat-input-area { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; gap: 10px; align-items: center; background: var(--bg); }
@@ -65,14 +67,14 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-chat-dots-fill"></i> Chat Langsung WhatsApp
     </div>
     <div class="tb-right">
       <span class="badge <%= gatewayType === 'meta' ? 'bs' : 'bp' %>">
         <i class="bi bi-<%= gatewayType === 'meta' ? 'meta' : 'whatsapp' %>"></i> <%= gatewayType === 'meta' ? 'Meta Cloud API (Resmi)' : (gatewayType === 'fonnte' ? 'Fonnte API Gateway' : 'Baileys Web (Gratis)') %>
       </span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -96,7 +98,7 @@
           <span><i class="bi bi-inbox-fill"></i> Percakapan</span>
           <div style="display:flex;gap:6px">
             <button class="btn btn-p btn-sm" onclick="openNewChatModal()" title="Mulai Chat Baru"><i class="bi bi-plus-lg"></i> Chat Baru</button>
-            <button class="btn btn-g btn-sm" onclick="loadConversations()" title="Muat Ulang Chat"><i class="bi bi-arrow-clockwise"></i></button>
+            <button aria-label="Muat Ulang Chat" class="btn btn-g btn-sm" onclick="loadConversations()" title="Muat Ulang Chat"><i class="bi bi-arrow-clockwise"></i></button>
           </div>
         </div>
         <div class="chat-inbox-search">
@@ -140,7 +142,7 @@
   <div class="mb" style="max-width:520px;">
     <div class="mh">
       <span class="mt"><i class="bi bi-chat-plus-fill"></i> Mulai Percakapan WhatsApp Baru</span>
-      <button type="button" class="mc" onclick="closeModal('newChatModal')">&times;</button>
+      <button aria-label="Tutup" type="button" class="mc" onclick="closeModal('newChatModal')">&times;</button>
     </div>
     <div class="mbody">
       <div class="fg mb12">
@@ -158,7 +160,7 @@
       </div>
       <div class="fg">
         <label class="fl">Atau Ketik Nomor WA Manual:</label>
-        <input type="text" id="manualPhoneInput" class="fc" placeholder="Contoh: 08123456789 atau 628123456789">
+        <input type="tel" inputmode="tel" id="manualPhoneInput" class="fc" placeholder="Contoh: 08123456789 atau 628123456789">
       </div>
     </div>
     <div class="mf">
@@ -176,8 +178,8 @@ async function loadConversations() {
   try {
     const res = await fetch('/admin/api/whatsapp/conversations');
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
-    if (data.ok) {
+    if (!res.ok || !data.ok) throw new Error(gobesErrorText(data && data.error, 'Server menjawab HTTP ' + res.status + ' — coba lagi.'));
+    if (res.ok && data.ok === true) {
       conversationsData = data.conversations || [];
       renderUserList(conversationsData);
       // Sengaja TIDAK membuka percakapan pertama otomatis: admin memilih
@@ -187,7 +189,7 @@ async function loadConversations() {
     console.error('Error loading conversations:', e);
     const list = document.getElementById('userList');
     if (list && !conversationsData.length) {
-      list.innerHTML = `<div class="text-center text-danger" style="padding:24px;">Gagal memuat percakapan: ${escapeHtml(e.message)}<br><button class="btn btn-g btn-sm" style="margin-top:8px" onclick="loadConversations()">Coba lagi</button></div>`;
+      list.innerHTML = `<div class="text-center text-danger" style="padding:24px;">Gagal memuat percakapan: ${escapeHtml(gobesErrorText(e))}<br><button class="btn btn-g btn-sm" style="margin-top:8px" onclick="loadConversations()">Coba lagi</button></div>`;
     }
   }
 }
@@ -291,8 +293,8 @@ async function loadChatMessages(phone, showSpinner = false) {
     const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
     const res = await fetch(`/admin/api/whatsapp/messages?phone=${encodeURIComponent(phone)}`);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
-    if (data.ok) {
+    if (!res.ok || !data.ok) throw new Error(gobesErrorText(data && data.error, 'Server menjawab HTTP ' + res.status + ' — coba lagi.'));
+    if (res.ok && data.ok === true) {
       const messages = data.messages || [];
       if (messages.length === 0) {
         container.innerHTML = `<div class="text-center text-muted" style="margin:auto;">Belum ada pesan dengan pelanggan ini. Ketik pesan di bawah dan tekan Enter untuk memulai.</div>`;
@@ -321,7 +323,7 @@ async function loadChatMessages(phone, showSpinner = false) {
     }
   } catch (e) {
     if (showSpinner) {
-      container.innerHTML = `<div class="text-center text-danger" style="margin:auto;">Gagal memuat pesan: ${e.message}</div>`;
+      container.innerHTML = `<div class="text-center text-danger" style="margin:auto;">Gagal memuat pesan: ${escapeHtml(gobesErrorText(e))}</div>`;
     }
   }
 }
@@ -352,20 +354,23 @@ async function sendChatMessage(e) {
     const res = await fetch('/admin/api/whatsapp/send-direct', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, message: text })
+      body: JSON.stringify({ phone, message: text,
+        idempotency_key: 'web-live-chat-' +
+          (window.crypto && crypto.randomUUID ? crypto.randomUUID()
+            : Date.now() + '-' + Math.random().toString(16).slice(2)) })
     });
     const data = await res.json();
-    if (data.success) {
+    if (res.ok && data.success === true) {
       inputEl.value = '';
       await loadChatMessages(phone, false);
       await loadConversations();
       inputEl.focus();
     } else {
-      const errDetail = typeof data.error === 'object' ? (data.error.message || JSON.stringify(data.error)) : String(data.error || 'Terjadi kesalahan');
+      const errDetail = gobesErrorText(data.error, 'Terjadi kesalahan');
       alert('Gagal mengirim pesan WA: ' + errDetail);
     }
   } catch (err) {
-    alert('Gagal mengirim permintaan: ' + err.message);
+    alert('Gagal mengirim permintaan: ' + gobesErrorText(err));
   } finally {
     sendBtn.disabled = false;
   }

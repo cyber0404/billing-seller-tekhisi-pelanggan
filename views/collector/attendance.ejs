@@ -1,24 +1,69 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <head>
+  <script>/* Absensi ikut tema aplikasi (app-theme) */(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0)t='dim';document.documentElement.setAttribute('data-theme',t);}catch(e){try{document.documentElement.setAttribute('data-theme','dim');}catch(_){}}})();</script>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}
+    /* Tema absensi: gelap/redup/terang sama palet Billing */
+    :root{--att-bg:#0f172a;--att-panel:#1e293b;--att-panel2:rgba(15,23,42,.55);--att-text:#f8fafc;--att-muted:#94a3b8;--att-border:#334155}
+    html[data-theme="dim"]{--att-bg:#1c2739;--att-panel:#273449;--att-panel2:rgba(28,39,57,.6);--att-text:#e6edf3;--att-muted:#9fb0c3;--att-border:#3b4c66}
+    html[data-theme="light"]{--att-bg:#f4f1e8;--att-panel:#fffdf7;--att-panel2:#ede8da;--att-text:#0f172a;--att-muted:#64748b;--att-border:rgba(0,0,0,.14);color-scheme:light}
+    body{background-color:var(--att-bg)!important;color:var(--att-text)!important}
+    .top-nav,.bottom-nav,.bn{background:var(--att-panel)!important;border-color:var(--att-border)!important}
+    .top-nav-btn,.nav-item{color:var(--att-muted)}
+    .t-card,.cardx,.stat-box{background:var(--att-panel)!important;border:1px solid var(--att-border);color:var(--att-text)}
+    /* Kartu Status Hari Ini: gradien gelap dipertahankan di
+       semua tema agar teks putih di dalamnya terbaca; aturan
+       panel !important di atas tidak boleh menimpanya jadi
+       panel terang (putih di atas putih). */
+    .att-status-card{background:linear-gradient(135deg,#6d28d9 0%,#7e22ce 100%)!important;border:none!important;color:#fff!important}
+    .form-control{background:var(--att-panel2)!important;border-color:var(--att-border)!important;color:var(--att-text)!important}
+    .muted,.text-secondary,.lbl{color:var(--att-muted)!important}
+    html[data-theme="light"] .t-card:not([style*="gradient"]) [style*="color: white"],
+    html[data-theme="light"] .t-card:not([style*="gradient"]) [style*="color:white"],
+    html[data-theme="light"] .cardx:not([style*="gradient"]) [style*="color: white"],
+    html[data-theme="light"] .cardx:not([style*="gradient"]) [style*="color:white"],
+    html[data-theme="light"] .stat-box [style*="color: white"],
+    html[data-theme="light"] .stat-box [style*="color:white"],
+    html[data-theme="light"] .t-card:not([style*="gradient"]) [style*="color: #f8fafc"],
+    html[data-theme="light"] .t-card:not([style*="gradient"]) [style*="color:#f8fafc"],
+    html[data-theme="light"] .cardx:not([style*="gradient"]) [style*="color: #f8fafc"],
+    html[data-theme="light"] .cardx:not([style*="gradient"]) [style*="color:#f8fafc"]{color:var(--att-text)!important}
+
+    :root{--bg:var(--att-bg);--panel:var(--att-panel);--panel2:var(--att-panel2);--muted:var(--att-muted);--text:var(--att-text);--border:var(--att-border)}
+
+    /* Putaran 6: kontras tema terang absensi. */
+    html[data-theme="light"] .top-nav-btn{color:var(--att-text)!important}
+    html[data-theme="light"] .top-nav-title{color:var(--att-text)!important}
+    html[data-theme="light"] .nav-item,html[data-theme="light"] .bni{color:#475569!important}
+    html[data-theme="light"] .nav-item.active,html[data-theme="light"] .bni.active{color:#1d4ed8!important;background:#dbeafe!important;border-color:#93c5fd!important}
+    html[data-theme="light"] .bni.active i{color:#1d4ed8!important}
+    html[data-theme="light"] .btn-outline-light{color:#0f172a!important;border-color:#64748b!important;background:#fffdf7!important}
+    html[data-theme="light"] .text-warning{color:#92400e!important}
+    html[data-theme="light"] .text-success{color:#166534!important}
+    html[data-theme="light"] .text-primary{color:#1d4ed8!important}
+    html[data-theme="light"] .text-danger{color:#b91c1c!important}
+    html[data-theme="light"] .stat-box .val[style*="#a78bfa"]{color:#6d28d9!important}
+    html[data-theme="light"] .stat-box .val[style*="#10b981"]{color:#166534!important}
+    .att-status-card .badge-status[style*="#10b981"]{color:#bbf7d0!important;border-color:#bbf7d0!important}
+    .att-status-card .badge-status[style*="#ef4444"]{color:#fee2e2!important;border-color:#fee2e2!important}
+  </style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title><%= title %> | <%= company %></title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: rgba(30, 41, 59, 0.92);
-      --panel2: rgba(15, 23, 42, 0.55);
-      --muted: #94a3b8;
-      --text: #e2e8f0;
-      --border: rgba(148, 163, 184, 0.18);
+      --bg: var(--att-bg);
+      --panel: var(--att-panel);
+      --panel2: var(--att-panel2);
+      --muted: var(--att-muted);
+      --text: var(--att-text);
+      --border: var(--att-border);
     }
     body {
       background: var(--bg);
@@ -57,7 +102,7 @@
       bottom: 0;
       z-index: 2000;
       padding: 10px 12px;
-      background: rgba(15, 23, 42, 0.92);
+      background: var(--att-panel);
       border-top: 1px solid rgba(148, 163, 184, 0.14);
       backdrop-filter: blur(8px);
     }
@@ -80,7 +125,7 @@
       text-decoration: none;
       color: var(--muted);
       border: 1px solid rgba(148, 163, 184, 0.08);
-      background: rgba(30, 41, 59, 0.35);
+      background: var(--att-panel2);
     }
     .bni i {
       font-size: 18px;
@@ -125,19 +170,24 @@
       font-size: 11px;
       color: var(--muted);
     }
+    /* Audit41 S2: tombol absen nonaktif tanpa opacity (teks putih di
+       abu pekat #475569 kontras >7, beda jelas dari hijau/merah aktif). */
+    #checkinSubmitBtn:disabled,#checkoutSubmitBtn:disabled{opacity:1!important;filter:none!important;background:#475569!important;color:#fff!important;border-color:#475569!important;cursor:not-allowed!important}
   </style>
+<%- include('../partials/theme_bootstrap', { autoDefault: true }) %>
 </head>
 <body>
 
-  <div class="container" style="max-width:980px;padding-top:14px;">
+  <div class="container" style="max-width:980px;padding-top:14px;" data-gobes-main>
     <div class="d-flex justify-content-between align-items-center mb-3">
       <div>
-        <div style="font-weight:900;letter-spacing:-.02em">Absensi Karyawan</div>
+        <div style="font-weight:900;letter-spacing:-.02em" data-gobes-h1>Absensi Karyawan</div>
         <div class="muted" style="font-size:12px"><%= collectorName %></div>
       </div>
-      <div class="d-flex gap-2">
+      <div class="d-flex gap-2 flex-wrap justify-content-end">
+        <span data-gobes-theme-host></span>
         <a class="btn btn-outline-light btn-sm" href="/collector"><i class="bi bi-house-door-fill"></i> Beranda</a>
-        <a class="btn btn-outline-danger btn-sm" href="/collector/logout"><i class="bi bi-box-arrow-left"></i></a>
+        <form method="POST" action="/collector/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-outline-danger btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
       </div>
     </div>
 
@@ -145,28 +195,28 @@
       <div class="alert alert-<%= msg.type === 'error' ? 'danger' : 'success' %> alert-dismissible fade show rounded-4" role="alert" style="font-size: 13px;">
         <i class="bi bi-<%= msg.type === 'error' ? 'exclamation-circle' : 'check-circle' %>-fill me-2"></i>
         <%= msg.text %>
-        <button type="button" class="btn-close btn-close-white" style="font-size: 10px;" data-bs-dismiss="alert"></button>
+        <button aria-label="Tutup" type="button" class="btn-close btn-close-white" style="font-size: 10px;" data-bs-dismiss="alert"></button>
       </div>
     <% } %>
 
     <!-- Status Hari Ini -->
-    <div class="cardx p-3 mb-3 text-white" style="background: linear-gradient(135deg, #7c3aed 0%, #a855f7 100%); border: none;">
+    <div class="cardx att-status-card p-3 mb-3 text-white" style="background: linear-gradient(135deg, #6d28d9 0%, #7e22ce 100%); border: none;">
       <h6 class="fw-bold mb-3"><i class="bi bi-clock-history me-2"></i>Status Hari Ini</h6>
       
       <% if (todayAttendance) { %>
         <% if (todayAttendance.status === 'checked_in') { %>
           <span class="badge-status" style="background: rgba(16, 185, 129, 0.3); color: #10b981; border: 1px solid #10b981;">
-            <i class="bi bi-check-circle-fill"></i> Sudah Check-in
+            <i class="bi bi-check-circle-fill"></i> Sudah Masuk
           </span>
         <% } else { %>
           <span class="badge-status" style="background: rgba(100, 116, 139, 0.3); color: #cbd5e1; border: 1px solid #94a3b8;">
-            <i class="bi bi-check-all"></i> Sudah Check-out
+            <i class="bi bi-check-all"></i> Sudah Pulang
           </span>
         <% } %>
 
         <div style="background: rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 15px; margin-top: 15px;">
           <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1);">
-            <span style="color: rgba(255, 255, 255, 0.7); font-size: 13px;">Check-in</span>
+            <span style="color: rgba(255, 255, 255, 0.7); font-size: 13px;">Masuk</span>
             <span style="color: white; font-weight: 600; font-size: 13px;">
               <%= formatTimeLocal(todayAttendance.check_in_time) %>
             </span>
@@ -174,7 +224,7 @@
 
           <% if (todayAttendance.check_out_time) { %>
             <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1);">
-              <span style="color: rgba(255, 255, 255, 0.7); font-size: 13px;">Check-out</span>
+              <span style="color: rgba(255, 255, 255, 0.7); font-size: 13px;">Pulang</span>
               <span style="color: white; font-weight: 600; font-size: 13px;">
                 <%= formatTimeLocal(todayAttendance.check_out_time) %>
               </span>
@@ -189,14 +239,14 @@
 
           <% if (todayAttendance.check_in_note) { %>
             <div style="padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.1); margin-top: 8px;">
-              <span style="color: rgba(255, 255, 255, 0.7); font-size: 12px;">Catatan Check-in:</span>
+              <span style="color: rgba(255, 255, 255, 0.7); font-size: 12px;">Catatan Masuk:</span>
               <div style="color: white; font-size: 13px; margin-top: 4px;"><%= todayAttendance.check_in_note %></div>
             </div>
           <% } %>
 
           <% if (todayAttendance.check_out_note) { %>
             <div style="padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.1); margin-top: 8px;">
-              <span style="color: rgba(255, 255, 255, 0.7); font-size: 12px;">Catatan Check-out:</span>
+              <span style="color: rgba(255, 255, 255, 0.7); font-size: 12px;">Catatan Pulang:</span>
               <div style="color: white; font-size: 13px; margin-top: 4px;"><%= todayAttendance.check_out_note %></div>
             </div>
           <% } %>
@@ -209,17 +259,13 @@
                   <span style="font-size:12px">Foto tidak tersedia</span>
                 <% } else if (todayAttendance.check_in_photo) { %>
                   <a href="<%= todayAttendance.check_in_photo %>" target="_blank" style="color: white; text-decoration: none; font-size: 12px;">
-                    <img src="<%= todayAttendance.check_in_photo %>" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'" alt="Foto check-in" style="width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: block; margin-bottom: 4px;">
-                    Check-in
-                  </a>
+                    <img alt="Foto masuk" src="<%= todayAttendance.check_in_photo %>" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'" style="width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: block; margin-bottom: 4px;">Masuk</a>
                 <% } %>
                 <% if (todayAttendance.check_out_photo && todayAttendance.check_out_photo_exists === false) { %>
                   <span style="font-size:12px">Foto tidak tersedia</span>
                 <% } else if (todayAttendance.check_out_photo) { %>
                   <a href="<%= todayAttendance.check_out_photo %>" target="_blank" style="color: white; text-decoration: none; font-size: 12px;">
-                    <img src="<%= todayAttendance.check_out_photo %>" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'" alt="Foto check-out" style="width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: block; margin-bottom: 4px;">
-                    Check-out
-                  </a>
+                    <img alt="Foto pulang" src="<%= todayAttendance.check_out_photo %>" onerror="this.outerHTML='<span>Foto tidak tersedia</span>'" style="width: 72px; height: 72px; object-fit: cover; border-radius: 10px; display: block; margin-bottom: 4px;">Pulang</a>
                 <% } %>
               </div>
             </div>
@@ -234,7 +280,7 @@
             <input id="checkoutPhoto" type="file" accept="image/*" capture="user" onchange="updatePhotoInfo('checkoutPhoto', 'checkoutPhotoInfo', 'checkoutPhotoPreviewWrap', 'checkoutPhotoPreview')" style="display: none;">
             
             <div style="margin: 12px 0;">
-              <button type="button" onclick="document.getElementById('checkoutPhoto').click()" class="btn d-inline-flex align-items-center justify-content-center" style="width: 64px; height: 64px; border-radius: 50%; background: #7c3aed; color: white; font-size: 24px; box-shadow: 0 4px 12px rgba(124, 58, 237, 0.4); border: none; transition: transform 0.2s;" onmousedown="this.style.transform='scale(0.92)'" onmouseup="this.style.transform='scale(1)'">
+              <button aria-label="Ambil foto pulang" type="button" onclick="document.getElementById('checkoutPhoto').click()" class="btn d-inline-flex align-items-center justify-content-center" style="width: 64px; height: 64px; border-radius: 50%; background: #7c3aed; color: white; font-size: 24px; box-shadow: 0 4px 12px rgba(124, 58, 237, 0.4); border: none; transition: transform 0.2s;" onmousedown="this.style.transform='scale(0.92)'" onmouseup="this.style.transform='scale(1)'">
                 <i class="bi bi-camera-fill"></i>
               </button>
               <div style="font-size: 11px; color: rgba(255, 255, 255, 0.6); margin-top: 6px;">Ketuk tombol kamera untuk mengambil foto selfie</div>
@@ -248,31 +294,25 @@
             </div>
             
             <div id="checkoutPhotoPreviewWrap" style="display: none; margin-top: 8px;">
-              <div style="font-size: 11px; color: rgba(255, 255, 255, 0.7); margin-bottom: 6px;">Preview foto final yang akan dikirim:</div>
-              <img id="checkoutPhotoPreview" alt="Preview foto check-out" style="width: 100%; max-width: 240px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); object-fit: cover;">
+              <div style="font-size: 11px; color: rgba(255, 255, 255, 0.7); margin-bottom: 6px;">Pratinjau foto final yang akan dikirim:</div>
+              <img id="checkoutPhotoPreview" alt="Pratinjau foto pulang" style="width: 100%; max-width: 240px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); object-fit: cover;">
             </div>
           </div>
-          <button id="checkoutSubmitBtn" class="btn btn-danger btn-action mt-2 w-100" onclick="checkout(event)" disabled style="opacity: 0.55; cursor: not-allowed; border-radius: 12px; padding: 10px; font-weight: 600;">
-            <i class="bi bi-box-arrow-right me-2"></i>Check-out Sekarang
+          <button id="checkoutSubmitBtn" class="btn btn-danger btn-action mt-2 w-100" onclick="checkout(event)" disabled style="cursor: not-allowed; border-radius: 12px; padding: 10px; font-weight: 600;">
+            <i class="bi bi-box-arrow-right me-2"></i>Absen Pulang Sekarang
           </button>
         <% } %>
 
-      <% } else { %>
-        <span class="badge-status" style="background: rgba(239, 68, 68, 0.3); color: #ef4444; border: 1px solid #ef4444;">
-          <i class="bi bi-x-circle-fill"></i> Belum Check-in
-        </span>
-        <p style="color: rgba(255, 255, 255, 0.8); margin: 15px 0 0 0; font-size: 13px;">
-          Silakan lakukan check-in untuk memulai hari kerja Anda.
-        </p>
-        
-        <textarea id="checkinNote" class="form-control mt-3" placeholder="Catatan check-in (opsional)" rows="2" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: white; font-size: 13px;"></textarea>
+      <% if (todayAttendance.status === 'checked_out') { %>
+<p style="margin:15px 0 0 0;font-size:13px">Sudah check-out. Boleh check-in lagi bila ada tugas tambahan.</p>
+<textarea id="checkinNote" class="form-control mt-3" placeholder="Catatan check-in (opsional)" rows="2" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: white; font-size: 13px;"></textarea>
         
         <div class="mt-3 text-center">
           <label style="display: block; color: rgba(255, 255, 255, 0.8); font-size: 12px; margin-bottom: 8px;">Foto selfie check-in (wajib)</label>
           <input id="checkinPhoto" type="file" accept="image/*" capture="user" onchange="updatePhotoInfo('checkinPhoto', 'checkinPhotoInfo', 'checkinPhotoPreviewWrap', 'checkinPhotoPreview')" style="display: none;">
           
           <div style="margin: 12px 0;">
-            <button type="button" onclick="document.getElementById('checkinPhoto').click()" class="btn d-inline-flex align-items-center justify-content-center" style="width: 64px; height: 64px; border-radius: 50%; background: #10b981; color: white; font-size: 24px; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4); border: none; transition: transform 0.2s;" onmousedown="this.style.transform='scale(0.92)'" onmouseup="this.style.transform='scale(1)'">
+            <button aria-label="Ambil foto masuk" type="button" onclick="document.getElementById('checkinPhoto').click()" class="btn d-inline-flex align-items-center justify-content-center" style="width: 64px; height: 64px; border-radius: 50%; background: #047857; color: white; font-size: 24px; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4); border: none; transition: transform 0.2s;" onmousedown="this.style.transform='scale(0.92)'" onmouseup="this.style.transform='scale(1)'">
               <i class="bi bi-camera-fill"></i>
             </button>
             <div style="font-size: 11px; color: rgba(255, 255, 255, 0.6); margin-top: 6px;">Ketuk tombol kamera untuk mengambil foto selfie</div>
@@ -286,12 +326,49 @@
           </div>
           
           <div id="checkinPhotoPreviewWrap" style="display: none; margin-top: 8px;">
-            <div style="font-size: 11px; color: rgba(255, 255, 255, 0.7); margin-bottom: 6px;">Preview foto final yang akan dikirim:</div>
-            <img id="checkinPhotoPreview" alt="Preview foto check-in" style="width: 100%; max-width: 240px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); object-fit: cover;">
+            <div style="font-size: 11px; color: rgba(255, 255, 255, 0.7); margin-bottom: 6px;">Pratinjau foto final yang akan dikirim:</div>
+            <img id="checkinPhotoPreview" alt="Pratinjau foto masuk" style="width: 100%; max-width: 240px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); object-fit: cover;">
           </div>
         </div>
-        <button id="checkinSubmitBtn" class="btn btn-success btn-action mt-2 w-100" onclick="checkin(event)" disabled style="opacity: 0.55; cursor: not-allowed; border-radius: 12px; padding: 10px; font-weight: 600;">
-          <i class="bi bi-box-arrow-in-right me-2"></i>Check-in Sekarang
+        <button id="checkinSubmitBtn" class="btn btn-success btn-action mt-2 w-100" onclick="checkin(event)" disabled style="cursor: not-allowed; border-radius: 12px; padding: 10px; font-weight: 600;">
+          <i class="bi bi-box-arrow-in-right me-2"></i>Absen Masuk Sekarang
+        </button>
+<% } %>
+<% } else { %>
+        <span class="badge-status" style="background: rgba(239, 68, 68, 0.3); color: #ef4444; border: 1px solid #ef4444;">
+          <i class="bi bi-x-circle-fill"></i> Belum Masuk
+        </span>
+        <p style="color: rgba(255, 255, 255, 0.8); margin: 15px 0 0 0; font-size: 13px;">
+          Silakan lakukan check-in untuk memulai hari kerja Anda.
+        </p>
+        
+        <textarea id="checkinNote" class="form-control mt-3" placeholder="Catatan check-in (opsional)" rows="2" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: white; font-size: 13px;"></textarea>
+        
+        <div class="mt-3 text-center">
+          <label style="display: block; color: rgba(255, 255, 255, 0.8); font-size: 12px; margin-bottom: 8px;">Foto selfie check-in (wajib)</label>
+          <input id="checkinPhoto" type="file" accept="image/*" capture="user" onchange="updatePhotoInfo('checkinPhoto', 'checkinPhotoInfo', 'checkinPhotoPreviewWrap', 'checkinPhotoPreview')" style="display: none;">
+          
+          <div style="margin: 12px 0;">
+            <button aria-label="Ambil foto masuk" type="button" onclick="document.getElementById('checkinPhoto').click()" class="btn d-inline-flex align-items-center justify-content-center" style="width: 64px; height: 64px; border-radius: 50%; background: #047857; color: white; font-size: 24px; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4); border: none; transition: transform 0.2s;" onmousedown="this.style.transform='scale(0.92)'" onmouseup="this.style.transform='scale(1)'">
+              <i class="bi bi-camera-fill"></i>
+            </button>
+            <div style="font-size: 11px; color: rgba(255, 255, 255, 0.6); margin-top: 6px;">Ketuk tombol kamera untuk mengambil foto selfie</div>
+          </div>
+
+          <div id="checkinPhotoInfo" style="font-size: 11px; color: rgba(255, 255, 255, 0.7); margin-top: 6px;">Belum ada foto selfie dipilih. Foto wajib untuk check-in.</div>
+          <div id="checkinPhotoStatus" style="display: inline-block; margin-top: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; background: rgba(239, 68, 68, 0.18); color: #fecaca;">Foto wajib</div>
+          
+          <div style="margin-top: 8px;">
+            <button type="button" onclick="clearSelectedPhoto('checkinPhoto')" class="btn btn-sm btn-outline-danger" id="checkinPhotoClearBtn" style="display: none; border-radius: 8px; font-size: 11px;">Hapus Foto</button>
+          </div>
+          
+          <div id="checkinPhotoPreviewWrap" style="display: none; margin-top: 8px;">
+            <div style="font-size: 11px; color: rgba(255, 255, 255, 0.7); margin-bottom: 6px;">Pratinjau foto final yang akan dikirim:</div>
+            <img id="checkinPhotoPreview" alt="Pratinjau foto masuk" style="width: 100%; max-width: 240px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); object-fit: cover;">
+          </div>
+        </div>
+        <button id="checkinSubmitBtn" class="btn btn-success btn-action mt-2 w-100" onclick="checkin(event)" disabled style="cursor: not-allowed; border-radius: 12px; padding: 10px; font-weight: 600;">
+          <i class="bi bi-box-arrow-in-right me-2"></i>Absen Masuk Sekarang
         </button>
       <% } %>
 
@@ -332,7 +409,7 @@
     <% if (history && history.length > 0) { %>
       <% history.forEach(item => { %>
         <div class="cardx p-3 mb-2">
-          <div class="fw-bold mb-2" style="font-size: 14px; color: #f8fafc;">
+          <div class="fw-bold mb-2" style="font-size: 14px; color: var(--att-text);">
             <%= parseDateInTimezone(item.check_in_time).toLocaleDateString('id-ID', { 
               weekday: 'long', 
               day: 'numeric',
@@ -342,13 +419,13 @@
           
           <div class="text-secondary mb-1" style="font-size: 12px;">
             <i class="bi bi-box-arrow-in-right text-success me-1"></i>
-            Check-in: <%= formatTimeLocal(item.check_in_time) %>
+            Masuk: <%= formatTimeLocal(item.check_in_time) %>
           </div>
           
           <% if (item.check_out_time) { %>
             <div class="text-secondary mb-1" style="font-size: 12px;">
               <i class="bi bi-box-arrow-right text-danger me-1"></i>
-              Check-out: <%= formatTimeLocal(item.check_out_time) %>
+              Pulang: <%= formatTimeLocal(item.check_out_time) %>
             </div>
             <div class="text-secondary" style="font-size: 12px;">
               <i class="bi bi-clock text-primary me-1"></i>
@@ -369,6 +446,7 @@
       </div>
     <% } %>
 
+    <div class="credit" style="text-align:center;font-size:12px;color:var(--role-muted);padding:18px 12px 8px">Created by Cyber 004</div>
   </div> <!-- End container -->
 
   <!-- Bottom Navigation -->
@@ -389,7 +467,7 @@
       <a class="bni" href="/collector?scope=multi#data-tagihan">
         <i class="bi bi-layers"></i><span>&gt;1 Bln</span>
       </a>
-      <a class="bni active" href="/collector/attendance">
+      <a class="bni active" href="/collector/attendance" aria-current="page">
         <i class="bi bi-calendar-check-fill"></i><span>Absensi</span>
       </a>
     </div>
@@ -406,7 +484,15 @@
     function setPhotoStatus(statusId, text, mode = 'idle') {
       const el = document.getElementById(statusId);
       if (!el) return;
-      const palette = {
+      // Tema terang: teks status foto gelap agar terbaca di panel terang.
+      const lightTheme = document.documentElement.getAttribute('data-theme') === 'light';
+      const palette = lightTheme ? {
+        idle: ['rgba(239, 68, 68, 0.18)', '#b91c1c'],
+        waiting: ['rgba(245, 158, 11, 0.22)', '#92400e'],
+        processing: ['rgba(59, 130, 246, 0.18)', '#1d4ed8'],
+        ready: ['rgba(16, 185, 129, 0.20)', '#15803d'],
+        error: ['rgba(239, 68, 68, 0.18)', '#b91c1c']
+      } : {
         idle: ['rgba(239, 68, 68, 0.18)', '#fecaca'],
         waiting: ['rgba(245, 158, 11, 0.18)', '#fde68a'],
         processing: ['rgba(59, 130, 246, 0.18)', '#bfdbfe'],
@@ -423,7 +509,6 @@
       const button = document.getElementById(buttonId);
       if (!button) return;
       button.disabled = !enabled;
-      button.style.opacity = enabled ? '1' : '0.55';
       button.style.cursor = enabled ? 'pointer' : 'not-allowed';
     }
 
@@ -477,9 +562,9 @@
       const clearBtn = document.getElementById(inputId + 'ClearBtn');
       if (clearBtn) clearBtn.style.display = 'inline-block';
       refreshPhotoPreview(inputId).catch((error) => {
-        info.textContent = error.message;
+        info.textContent = gobesErrorText(error);
         resetPhotoPreview(previewWrapId, previewImgId);
-        if (config) setPhotoStatus(config.statusId, 'Preview gagal', 'error');
+        if (config) setPhotoStatus(config.statusId, 'Pratinjau gagal', 'error');
       });
     }
 
@@ -519,7 +604,7 @@
       }
 
       if (!currentLocation) {
-        info.textContent = `Foto dipilih: ${file.name} (${Math.round(file.size / 1024)} KB). Preview menunggu lokasi GPS.`;
+        info.textContent = `Foto dipilih: ${file.name} (${Math.round(file.size / 1024)} KB). Pratinjau menunggu lokasi GPS.`;
         resetPhotoPreview(config.previewWrapId, config.previewImgId);
         setPhotoStatus(config.statusId, 'Menunggu GPS', 'waiting');
         setSubmitButtonState(config.submitBtnId, false);
@@ -530,8 +615,8 @@
       const cached = processedAttendancePhotos[inputId];
       if (!force && cached && cached.cacheKey === cacheKey && cached.file) {
         setPhotoPreview(config.previewWrapId, config.previewImgId, cached.file);
-        info.textContent = `Preview siap: ${(cached.file.filename || cached.file.name)} (${Math.round(cached.file.size / 1024)} KB).`;
-        setPhotoStatus(config.statusId, 'Preview siap dikirim', 'ready');
+        info.textContent = `Pratinjau siap: ${(cached.file.filename || cached.file.name)} (${Math.round(cached.file.size / 1024)} KB).`;
+        setPhotoStatus(config.statusId, 'Pratinjau siap dikirim', 'ready');
         setSubmitButtonState(config.submitBtnId, true);
         return cached.file;
       }
@@ -543,6 +628,14 @@
       try {
         processedFile = await processAttendancePhotoFile(file, currentLocation);
       } catch (error) {
+        if (file.size > 3 * 1024 * 1024) {
+          info.textContent = 'Foto terlalu besar (' + Math.round(file.size / 1024 / 1024 * 10) / 10 +
+            ' MB) dan gagal dikecilkan di HP ini, jadi belum bisa dikirim. Ambil foto ulang dengan resolusi kamera lebih kecil.';
+          resetPhotoPreview(config.previewWrapId, config.previewImgId);
+          setPhotoStatus(config.statusId, 'Foto terlalu besar', 'error');
+          setSubmitButtonState(config.submitBtnId, false);
+          return null;
+        }
         processedFile = file;
         info.textContent = `Foto asli siap dikirim: ${file.name} (${Math.round(file.size / 1024)} KB).`;
         setPhotoStatus(config.statusId, 'Foto asli siap dikirim', 'ready');
@@ -553,8 +646,8 @@
         info.textContent = `Foto asli siap dikirim: ${file.name} (${Math.round(file.size / 1024)} KB).`;
         setPhotoStatus(config.statusId, 'Foto asli siap dikirim', 'ready');
       } else {
-        info.textContent = `Preview siap: ${processedFile.filename} (${Math.round(processedFile.size / 1024)} KB).`;
-        setPhotoStatus(config.statusId, 'Preview siap dikirim', 'ready');
+        info.textContent = `Pratinjau siap: ${processedFile.filename} (${Math.round(processedFile.size / 1024)} KB).`;
+        setPhotoStatus(config.statusId, 'Pratinjau siap dikirim', 'ready');
       }
       setSubmitButtonState(config.submitBtnId, true);
       return processedFile;
@@ -571,6 +664,13 @@
       formData.append('lat', location.lat);
       formData.append('lng', location.lng);
       formData.append('note', note);
+    formData.append('gpsAccuracy', location.accuracy != null ? String(location.accuracy) : '');
+    formData.append('gpsTimestamp', location.timestamp ? String(location.timestamp) : '');
+    formData.append('gpsAgeMs', location.timestamp ? String(Math.max(0, Date.now() - location.timestamp)) : '');
+    formData.append('clientVersion', 'web-audit34');
+      const originalSelfie = getOriginalPhotoFile(photoInputId);
+      formData.append('photoCapturedAt', originalSelfie ? String(originalSelfie.lastModified || '') : '');
+      formData.append('photoAccountId', '<%= typeof collectorId !== "undefined" ? collectorId : "" %>');
 
       return getProcessedAttendancePhoto(photoInputId, location).then((processedPhoto) => {
         if (processedPhoto && processedPhoto.blob) {
@@ -579,6 +679,9 @@
           formData.append('photo', processedPhoto, processedPhoto.name || 'attendance-selfie.jpg');
         } else {
           const originalFile = getOriginalPhotoFile(photoInputId);
+          if (originalFile && originalFile.size > 3 * 1024 * 1024) {
+            throw new Error('Foto terlalu besar dan gagal dikecilkan di HP ini, jadi belum dikirim. Ambil foto ulang dengan resolusi kamera lebih kecil.');
+          }
           if (originalFile) {
             formData.append('photo', originalFile, originalFile.name);
           }
@@ -587,8 +690,20 @@
       });
     }
 
-    function loadImageFromFile(file) {
-      return new Promise((resolve, reject) => {
+  async function loadImageFromFile(file) {
+    /* Audit34: kecilkan saat decode bila browser mendukung
+       (createImageBitmap resize) agar HP kentang tidak decode
+       foto penuh belasan MP ke memori. Gagal -> jalur Image lama. */
+    if (typeof createImageBitmap === 'function') {
+      try {
+        return await createImageBitmap(file, {
+          resizeWidth: 1280, resizeQuality: 'medium', imageOrientation: 'from-image'
+        });
+      } catch (e) {
+        try { return await createImageBitmap(file); } catch (e2) { /* lanjut Image */ }
+      }
+    }
+    return new Promise((resolve, reject) => {
         const img = new Image();
         const objectUrl = URL.createObjectURL(file);
         img.onload = () => {
@@ -686,7 +801,12 @@
         textY += (index > 0 ? Math.max(16, Math.round(fontSize * 0.88)) : fontSize) + lineGap;
       });
 
-      const blob = await canvasToBlob(canvas, 'image/jpeg', 0.82);
+      let blob = await canvasToBlob(canvas, 'image/jpeg', 0.82);
+      if (blob.size > 3 * 1024 * 1024) blob = await canvasToBlob(canvas, 'image/jpeg', 0.6);
+      if (image && typeof image.close === 'function') image.close();
+      if (blob.size > 3 * 1024 * 1024) {
+        throw new Error('Foto terlalu besar sesudah dikecilkan; ambil foto ulang dengan resolusi kamera lebih kecil.');
+      }
       const baseName = (originalFile.name || 'attendance-photo').replace(/\.[^.]+$/, '');
       return {
         blob,
@@ -705,7 +825,13 @@
         if (!originalFile) return null;
         return await processAttendancePhotoFile(originalFile, location);
       } catch (error) {
-        return getOriginalPhotoFile(photoInputId);
+        const original = getOriginalPhotoFile(photoInputId);
+        if (original && original.size > 3 * 1024 * 1024) {
+          throw new Error('Foto terlalu besar (' +
+            Math.round(original.size / 1024 / 1024 * 10) / 10 +
+            ' MB) dan gagal dikecilkan di HP ini, jadi belum dikirim. Ambil foto ulang dengan resolusi kamera lebih kecil.');
+        }
+        return original;
       }
     }
 
@@ -725,7 +851,9 @@
           (position) => {
             currentLocation = {
               lat: position.coords.latitude.toString(),
-              lng: position.coords.longitude.toString()
+              lng: position.coords.longitude.toString(),
+              accuracy: position.coords.accuracy,
+              timestamp: position.timestamp
             };
             locationInfo.innerHTML = `<i class="bi bi-geo-alt-fill text-success"></i> Lokasi berhasil didapat`;
             refreshAllPhotoPreviews();
@@ -737,7 +865,7 @@
           },
           {
             enableHighAccuracy: true,
-            timeout: 10000,
+            timeout: 15000,
             maximumAge: 0
           }
         );
@@ -747,7 +875,7 @@
     async function checkin(evt) {
       const btn = evt.currentTarget;
       if (!document.getElementById('checkinPhoto')?.files?.[0]) {
-        alert('Foto check-in wajib diunggah sebelum absensi.');
+        alert('Foto masuk wajib diunggah sebelum absensi.');
         return;
       }
       try {
@@ -764,25 +892,25 @@
 
         const result = await response.json();
         
-        if (result.success) {
-          alert('✓ ' + result.message);
+        if (response.ok && result.success === true) {
+          alert('✓ ' + gobesErrorText(result && result.message, 'Absen masuk berhasil tercatat.'));
           window.location.reload();
         } else {
-          alert('✗ ' + result.message);
+          alert('✗ ' + gobesErrorText(result.message || result.error, 'Gagal absen masuk.'));
           btn.disabled = false;
-          btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-2"></i>Check-in Sekarang';
+          btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-2"></i>Absen Masuk Sekarang';
         }
       } catch (error) {
-        alert('Gagal check-in: ' + error.message);
+        alert('Gagal check-in: ' + gobesErrorText(error));
         btn.disabled = false;
-        btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-2"></i>Check-in Sekarang';
+        btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-2"></i>Absen Masuk Sekarang';
       }
     }
 
     async function checkout(evt) {
       const btn = evt.currentTarget;
       if (!document.getElementById('checkoutPhoto')?.files?.[0]) {
-        alert('Foto check-out wajib diunggah sebelum absensi.');
+        alert('Foto pulang wajib diunggah sebelum absensi.');
         return;
       }
       try {
@@ -799,18 +927,18 @@
 
         const result = await response.json();
         
-        if (result.success) {
-          alert('✓ ' + result.message);
+        if (response.ok && result.success === true) {
+          alert('✓ ' + gobesErrorText(result && result.message, 'Absen pulang berhasil tercatat.'));
           window.location.reload();
         } else {
-          alert('✗ ' + result.message);
+          alert('✗ ' + gobesErrorText(result.message || result.error, 'Gagal absen pulang.'));
           btn.disabled = false;
-          btn.innerHTML = '<i class="bi bi-box-arrow-right me-2"></i>Check-out Sekarang';
+          btn.innerHTML = '<i class="bi bi-box-arrow-right me-2"></i>Absen Pulang Sekarang';
         }
       } catch (error) {
-        alert('Gagal check-out: ' + error.message);
+        alert('Gagal check-out: ' + gobesErrorText(error));
         btn.disabled = false;
-        btn.innerHTML = '<i class="bi bi-box-arrow-right me-2"></i>Check-out Sekarang';
+        btn.innerHTML = '<i class="bi bi-box-arrow-right me-2"></i>Absen Pulang Sekarang';
       }
     }
 

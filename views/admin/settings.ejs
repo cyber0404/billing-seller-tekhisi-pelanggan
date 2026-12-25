@@ -36,16 +36,16 @@
 <% const logsOnly = (typeof viewMode !== 'undefined' && viewMode === 'ewallet_logs'); %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-<%= logsOnly ? 'wallet2' : 'gear' %>"></i> <%= logsOnly ? t('admin.settings.ewallet_logs.title', 'Log Notifikasi E-Wallet') : t('admin.settings.system_title', 'Pengaturan Sistem') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-<%= logsOnly ? 'wallet2' : 'gear' %>"></i> <%= logsOnly ? t('admin.settings.ewallet_logs.title', 'Log Notifikasi E-Wallet') : t('admin.settings.system_title', 'Pengaturan Sistem') %></div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i> <%= t('common.logout', 'Logout') %></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i> <%= t('common.logout', 'Keluar') %></button></form>
     </div>
   </div>
   <div class="page">
 
     <% if (msg) { %>
-    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>">
+    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>" data-flash="1" role="alert">
       <i class="bi bi-<%= msg.type==='success'?'check-circle':'exclamation-circle' %>"></i> <%= msg.text %>
     </div>
     <% } %>
@@ -55,7 +55,7 @@
       <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto">
           <a class="btn btn-g btn-sm" href="/admin/settings"><i class="bi bi-arrow-left"></i> <%= t('common.back', 'Kembali') %></a>
-          <button type="button" class="btn btn-g btn-sm" onclick="enableEwalletNotif()"><i class="bi bi-bell"></i> <%= t('admin.settings.ewallet_logs.enable_notif', 'Aktifkan Notif') %></button>
+          <button type="button" class="btn btn-g btn-sm" onclick="enableEwalletNotif()"><i class="bi bi-bell"></i> <%= t('admin.settings.ewallet_logs.enable_notif', 'Aktifkan Notifikasi') %></button>
           <button type="button" class="btn btn-p btn-sm" onclick="toggleEwalletLive()" id="ew_live_btn"><i class="bi bi-broadcast"></i> <%= t('admin.settings.ewallet_logs.live', 'Langsung') %></button>
           <button type="button" class="btn btn-g btn-sm" onclick="loadEwalletLogs()"><i class="bi bi-arrow-clockwise"></i> <%= t('common.refresh', 'Muat Ulang') %></button>
           <button type="button" class="btn btn-d btn-sm" onclick="clearEwalletLogs()"><i class="bi bi-trash"></i> <%= t('common.clear', 'Hapus') %></button>
@@ -130,10 +130,10 @@
     <% } %>
 
     <% if (!logsOnly) { %>
-    <div class="card mb16" style="position:sticky;top:8px;z-index:5">
+    <div class="card mb16" id="settingsSearchCard" style="position:sticky;top:68px;z-index:5">
       <div class="card-bd" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 16px">
-        <input type="search" class="fc" id="settingsSearch" placeholder="Cari pengaturan… contoh: QRIS, Telegram, logo" aria-label="Cari pengaturan" style="flex:1;min-width:min(260px,100%)">
-        <span class="hint" id="settingsSearchInfo" style="font-size:12px;color:var(--muted)">Ketik untuk menyaring kelompok pengaturan di bawah.</span>
+        <input type="search" class="fc" id="settingsSearch" placeholder="Cari pengaturan… contoh: QRIS, Telegram, logo" aria-label="Cari pengaturan" aria-describedby="settingsSearchInfo" style="flex:1;min-width:min(260px,100%)">
+        <span class="hint" id="settingsSearchInfo" role="status" aria-live="polite" aria-atomic="true" style="font-size:12px;color:var(--muted)">Ketik untuk menyaring kelompok pengaturan di bawah.</span>
       </div>
     </div>
     <form method="POST" action="/admin/settings" id="settingsForm">
@@ -146,8 +146,8 @@
           <div class="card-bd">
             <div class="hint" style="margin-bottom:12px">
               <b>Routing notifikasi:</b> <b>Telegram semua notifikasi</b> + notifikasi aplikasi, tidak ada kategori yang dihilangkan.
-              WhatsApp hanya <b>brute-force</b>, <b>briefing pagi 07.30</b>, <b>broadcast tagihan tanggal 28 ke semua pelanggan PPPoE aktif</b>, <b>pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up; laporan voucher terjual seller hanya Telegram)</b>, <b>isolir</b>, <b>absen teknisi masuk/pulang</b>, <b>tiket selain laporan selesai (baru, perubahan status, penugasan, terlambat; pengingat umur WA hanya &gt;1 hari)</b>, <b>laporan harian teknisi (manual + rekap otomatis)</b>, <b>pendaftaran baru</b>, dan <b>laporan teknisi selesai</b> — WA ke admin, dan pelanggan/pendaftar ikut menerima WA untuk tiket/pendaftaran milik mereka.
-              Offline/pulih PPPoE/AP Voucher/ONT, WA bot putus/pulih, <b>darurat gangguan massal (satu notifikasi gabungan per kejadian, bukan per pelanggan dan bukan WhatsApp; tiket darurat tidak ikut WA tiket)</b>, monitoring/alert internal, dan briefing sore 17.00 masuk <b>Telegram</b> + notifikasi aplikasi saja.
+              WhatsApp hanya <b>brute-force</b>, <b>briefing pagi 07.30 dan sore 17.00</b>, <b>broadcast tagihan tanggal 28 ke semua pelanggan PPPoE aktif</b>, <b>pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up; laporan voucher terjual seller hanya Telegram)</b>, <b>isolir</b>, <b>absen teknisi masuk/pulang</b>, <b>tiket selain laporan selesai (baru, perubahan status, penugasan, terlambat; pengingat umur WA hanya &gt;1 hari)</b>, <b>laporan harian teknisi (manual + rekap otomatis)</b>, <b>pendaftaran baru</b>, dan <b>laporan teknisi selesai</b> — WA ke admin, dan pelanggan/pendaftar ikut menerima WA untuk tiket/pendaftaran milik mereka.
+              Terputus/pulih PPPoE/AP Voucher/ONT, WA bot putus/pulih, <b>darurat gangguan massal (satu notifikasi gabungan per kejadian, bukan per pelanggan dan bukan WhatsApp; tiket darurat tidak ikut WA tiket)</b>, monitoring/alert internal masuk <b>Telegram</b> + notifikasi aplikasi saja. <b>Briefing pagi 07.30 dan sore 17.00 sama-sama masuk WhatsApp admin + popup aplikasi, dan Telegram admin tetap menerima keduanya.</b>
               WA notifikasi otomatis lewat penjaga anti-spam satu pintu (anti dobel, jeda, batas per nomor); jam tenang 21.00–06.00 WIB antre pagi, Telegram tetap langsung.
               <b>Darurat/monitoring yang masuk WA admin hanya empat:</b> (1) <b>tiket belum selesai &gt;1 hari</b> (1x per tiket per hari; pengingat 4/8 jam Telegram + aplikasi), (2) <b>stok kritis</b> (1x saat masuk kritis, 1x lagi bila habis, lalu ringkasan harian bila masih kritis) dan <b>laporan stok teknisi menunggu verifikasi</b> (1x per laporan), (3) <b>brute-force</b> (langsung lolos jam tenang, dedupe per IP/kejadian), (4) <b>e-wallet belum cocok menumpuk ≥5</b> (ringkasan jumlah 1x/hari, atau bila naik besar ≥5). Monitoring lain masuk Telegram + aplikasi saja.
               Pengecualian responsif: OTP login &amp; balasan bot (permintaan user sendiri) dan kirim manual admin eksplisit tetap WhatsApp.<br>
@@ -172,7 +172,7 @@
             <div class="fg">
               <label class="fl"><%= t('admin.settings.telegram.bot_token', 'Telegram Bot Token') %></label>
               <div style="display:flex;gap:8px">
-                <input autocomplete="new-password" type="password" class="fc" name="telegram_bot_token" value="" placeholder="Dapatkan dari @BotFather">
+                <input autocomplete="new-password" type="password" class="fc" name="telegram_bot_token" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.telegram_bot_token) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
                 <button type="button" class="btn btn-g" onclick="syncTelegram()" title="<%= t('admin.settings.telegram.sync_title', 'Sinkronkan / Hapus Webhook Lama') %>"><i class="bi bi-arrow-repeat"></i> <%= t('admin.settings.telegram.sync', 'Sinkronkan') %></button>
               </div>
             </div>
@@ -203,7 +203,7 @@
 
               <div class="form-row" style="margin-top:10px">
                 <div class="fg">
-                  <label class="fl">Sambut Member Baru di Grup</label>
+                  <label class="fl">Sambut Anggota Baru di Grup</label>
                   <select class="fs" name="telegram_welcome_enabled">
                     <option value="true" <%= settings.telegram_welcome_enabled !== false ? 'selected' : '' %>>Aktif</option>
                     <option value="false" <%= settings.telegram_welcome_enabled === false ? 'selected' : '' %>>Nonaktif</option>
@@ -236,12 +236,20 @@
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Brute-force masuk Telegram, WhatsApp admin/teknisi, dan aplikasi</div>
                 </div>
                 <div class="fg">
-                  <label class="fl">Briefing Pagi 07.30 WA+Telegram, Sore 17.00 Telegram</label>
+                  <label class="fl">Briefing Pagi 07.30 &amp; Sore 17.00 (WA + Popup + Telegram Admin)</label>
                   <select class="fs" name="morning_briefing_enabled">
                     <option value="true" <%= settings.morning_briefing_enabled !== false ? 'selected' : '' %>>Aktif</option>
                     <option value="false" <%= settings.morning_briefing_enabled === false ? 'selected' : '' %>>Nonaktif</option>
                   </select>
-                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Briefing pagi 07.30 ke WhatsApp admin + Telegram + aplikasi; sore 17.00 Telegram + aplikasi (tanpa nominal keuangan ke pegawai)</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Briefing pagi 07.30 dan sore 17.00 sama-sama ke WhatsApp admin + popup aplikasi, Telegram admin tetap menerima keduanya (tanpa nominal keuangan ke pegawai)</div>
+                </div>
+                <div class="fg">
+                  <label class="fl">Laporan Tiap 1 Jam ke Aplikasi (terpisah dari briefing)</label>
+                  <select class="fs" name="hourly_report_enabled">
+                    <option value="true" <%= !(settings.hourly_report_enabled===false||settings.hourly_report_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.hourly_report_enabled??'').trim().toLowerCase())) ? 'selected' : '' %>>Aktif</option>
+                    <option value="false" <%= (settings.hourly_report_enabled===false||settings.hourly_report_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.hourly_report_enabled??'').trim().toLowerCase())) ? 'selected' : '' %>>Nonaktif</option>
+                  </select>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Popup + suara aplikasi admin &amp; teknisi tiap jam (07.00–20.00 bunyi, 21.00–06.00 senyap). Saklar ini terpisah: mematikan briefing pagi/sore tidak mematikan report 1 jam, dan sebaliknya.</div>
                 </div>
                 <div class="fg">
                   <label class="fl">Laporan Harian Teknisi Otomatis ke Admin</label>
@@ -257,15 +265,15 @@
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Bawaan 17.10 WIB. Bila server sempat mati, rekap hari itu tetap dikejar sesudah jam ini dan hanya terkirim sekali.</div>
                 </div>
                 <div class="fg">
-                  <label class="fl">Backup Otomatis Lokal</label>
+                  <label class="fl">Cadangan Otomatis Lokal</label>
                   <select class="fs" name="auto_backup_enabled">
                     <option value="true" <%= settings.auto_backup_enabled !== false ? 'selected' : '' %>>Aktif</option>
                     <option value="false" <%= settings.auto_backup_enabled === false ? 'selected' : '' %>>Nonaktif</option>
                   </select>
-                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Backup database &amp; pengaturan di server ini. Arsip hanya dikirim ke Telegram bila bot Telegram di atas Aktif dan token + Admin ID lengkap; bila Telegram nonaktif, backup lokal tetap jalan tanpa kiriman. Perubahan berlaku langsung sesudah disimpan, tanpa restart.</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">Cadangan basis data &amp; pengaturan di server ini. Arsip hanya dikirim ke Telegram bila bot Telegram di atas Aktif dan token + Admin ID lengkap; bila Telegram nonaktif, backup lokal tetap jalan tanpa kiriman. Perubahan berlaku langsung sesudah disimpan, tanpa restart.</div>
                 </div>
                 <div class="fg">
-                  <label class="fl">Jadwal Backup Otomatis (Cron)</label>
+                  <label class="fl">Jadwal Cadangan Otomatis (Cron)</label>
                   <input class="fc" name="auto_backup_schedule" value="<%= settings.auto_backup_schedule || '0 2 * * *' %>" placeholder="0 2 * * *">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Format: menit jam tanggal bulan hari. Bawaan <code>0 2 * * *</code> = setiap hari pukul 02.00 zona waktu server. Jadwal tidak valid ditolak dan jadwal lama tetap dipakai.</div>
                 </div>
@@ -278,7 +286,7 @@
         <div class="card mb16">
           <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center">
             <h6><i class="bi bi-robot"></i> Pengaturan Mesin AI (Banyak Penyedia)</h6>
-            <span class="badge" style="background:#0284c7;color:#fff;font-size:11px;padding:3px 8px;border-radius:4px">Telegram & WhatsApp</span>
+            <span class="badge" style="background:#0369a1;color:#fff;font-size:11px;padding:3px 8px;border-radius:4px">Telegram & WhatsApp</span>
           </div>
           <div class="card-bd">
             <div class="hint" style="margin-bottom:14px">
@@ -305,7 +313,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">Google Gemini API Key (Gratis)</label>
-                  <input autocomplete="new-password" type="password" class="fc" name="gemini_api_key" value="" placeholder="AIzaSy... (dapatkan dari aistudio.google.com)">
+                  <input autocomplete="new-password" type="password" class="fc" name="gemini_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.gemini_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan gratis di <strong>aistudio.google.com</strong>. Auto fallback: gemini-3.5-flash / gemini-3.6-flash / gemini-3.1-flash-lite. Kosongkan jika ingin mode offline.</div>
                 </div>
               </div>
@@ -316,7 +324,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">OpenAI API Key</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="openai_api_key" value="" placeholder="sk-proj-...">
+                  <input autocomplete="new-password" class="fc" type="password" name="openai_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.openai_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan dari platform.openai.com/api-keys</div>
                 </div>
                 <div class="fg">
@@ -332,7 +340,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">DeepSeek API Key</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="deepseek_api_key" value="" placeholder="sk-...">
+                  <input autocomplete="new-password" class="fc" type="password" name="deepseek_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.deepseek_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan dari platform.deepseek.com</div>
                 </div>
                 <div class="fg">
@@ -348,7 +356,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">Groq API Key (Inference Sangat Cepat)</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="groq_api_key" value="" placeholder="gsk_...">
+                  <input autocomplete="new-password" class="fc" type="password" name="groq_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.groq_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan gratis di console.groq.com/keys</div>
                 </div>
                 <div class="fg">
@@ -364,7 +372,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">OpenRouter API Key</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="openrouter_api_key" value="" placeholder="sk-or-v1-...">
+                  <input autocomplete="new-password" class="fc" type="password" name="openrouter_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.openrouter_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan dari openrouter.ai/keys</div>
                 </div>
                 <div class="fg">
@@ -392,7 +400,7 @@
               <div class="form-row" style="margin-top:10px">
                 <div class="fg">
                   <label class="fl">API Key (Opsional)</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="custom_ai_api_key" value="" placeholder="Kosong = tetap; __HAPUS__ bila Ollama lokal tanpa auth">
+                  <input autocomplete="new-password" class="fc" type="password" name="custom_ai_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.custom_ai_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
                 </div>
               </div>
             </div>
@@ -416,9 +424,9 @@
                 <div class="fg">
                   <label class="fl">Banner Pengumuman Portal</label>
                   <select class="fs" name="portal_banner_enabled">
-                    <% const bannerOn = settings.portal_banner_enabled === true || settings.portal_banner_enabled === 'true' || settings.portal_banner_enabled === 1 || settings.portal_banner_enabled === '1'; %>
+                    <% const bannerOn = (settings.portal_banner_enabled===true||settings.portal_banner_enabled===1||['1','true','on','yes','ya','aktif'].includes(String(settings.portal_banner_enabled??'').trim().toLowerCase())); /* Audit44 integrasi boolean legacy */ %>
                     <option value="false" <%= !bannerOn ? 'selected' : '' %>>Nonaktif</option>
-                    <option value="true" <%= bannerOn ? 'selected' : '' %>>Aktif (Tampilkan di Beranda Login)</option>
+                    <option value="true" <%= bannerOn ? 'selected' : '' %>>Aktif (Login, Dashboard &amp; Voucher Publik)</option>
                   </select>
                 </div>
                 <div class="fg">
@@ -436,7 +444,7 @@
                 <label class="fl">Teks Pengumuman / Info Gangguan</label>
                 <textarea class="fc" name="portal_banner_text" rows="3" placeholder="Contoh: Jadwal pemeliharaan jaringan kabel fiber optik wilayah Sektor 2 pada Kamis dini hari 01.00 - 04.00 WIB. Mohon maaf atas ketidaknyamanannya."><%= settings.portal_banner_text || '' %></textarea>
                 <div style="font-size:10px; color:var(--muted); margin-top:4px">
-                  Teks ini akan tampil paling atas sebagai banner perhatian bagi setiap pengunjung atau pelanggan yang membuka halaman web.
+                  Teks ini tampil sebagai banner perhatian di beranda login, dashboard pelanggan, dan halaman voucher publik. Banner ini tidak tampil di aplikasi (APK).
                 </div>
               </div>
 
@@ -444,7 +452,7 @@
                 <div class="fg">
                   <label class="fl"><i class="bi bi-activity"></i> Status Jaringan</label>
                   <select class="fs" name="portal_network_status">
-                    <option value="normal" <%= (settings.portal_network_status === 'normal' || !settings.portal_network_status) ? 'selected' : '' %>>🟢 Ikut Status Live (normal hanya bila NOC/ACS/AP sehat)</option>
+                    <option value="normal" <%= (settings.portal_network_status === 'normal' || !settings.portal_network_status) ? 'selected' : '' %>>🟢 Ikut Status Langsung (normal hanya bila NOC/ACS/AP sehat)</option>
                     <option value="maintenance" <%= settings.portal_network_status === 'maintenance' ? 'selected' : '' %>>🟠 Pemeliharaan Terjadwal (pengumuman manual)</option>
                     <option value="issue" <%= settings.portal_network_status === 'issue' ? 'selected' : '' %>>🔴 Sedang Ada Kendala Teknis (pengumuman manual)</option>
                   </select>
@@ -464,9 +472,9 @@
               </h6>
 
               <div class="fg">
-                <label class="fl">Link Google Maps Kantor</label>
+                <label class="fl">Tautan Google Maps Kantor</label>
                 <input class="fc" name="social_maps_url" value="<%= settings.social_maps_url || '' %>" placeholder="https://maps.google.com/?q=-6.123,106.123">
-                <div style="font-size:10px; color:var(--muted); margin-top:4px">Link ini akan muncul di kartu Kontak Kantor agar pelanggan bisa langsung membuka navigasi Google Maps.</div>
+                <div style="font-size:10px; color:var(--muted); margin-top:4px">Tautan ini akan muncul di kartu Kontak Kantor agar pelanggan bisa langsung membuka navigasi Google Maps.</div>
               </div>
 
               <div class="form-row">
@@ -541,7 +549,7 @@
                 </div>
                 <div class="fg">
                   <label class="fl">Poin 3: Keterangan</label>
-                  <input class="fc" name="portal_stat_3_label" value="<%= settings.portal_stat_3_label || '' %>" placeholder="Uptime SLA">
+                  <input class="fc" name="portal_stat_3_label" value="<%= settings.portal_stat_3_label || '' %>" placeholder="Waktu Aktif SLA">
                 </div>
               </div>
 
@@ -576,7 +584,7 @@
             <div style="font-size:10px; color:var(--muted); margin-top:4px">Digunakan untuk menyusun tautan login pelanggan yang dikirim via WhatsApp. Contoh: <span class="mono">https://billing.gobes.my.id</span></div>
           </div>
           <div class="fg">
-            <label class="fl">Alamat Login Hotspot (QR Voucher)</label>
+            <label class="fl">Alamat Masuk Hotspot (QR Voucher)</label>
             <input class="fc" name="hotspot_dns" value="<%= settings.hotspot_dns || '' %>" placeholder="mis. gobes.net.wifi.id">
             <div style="font-size:10px; color:var(--muted); margin-top:4px">Alamat halaman login hotspot MikroTik Voucher (dns-name), dipakai QR cetak voucher agar scan langsung login. Kosongkan bila ingin dibaca otomatis dari MikroTik.</div>
           </div>
@@ -591,12 +599,12 @@
             </div>
             <div class="fg">
               <label class="fl"><%= t('admin.settings.primary_phone', 'Telepon Utama (CS)') %></label>
-              <input class="fc" name="company_phone" value="<%= settings.company_phone || '' %>" placeholder="081234567890">
+              <input type="tel" inputmode="tel" class="fc" name="company_phone" value="<%= settings.company_phone || '' %>" placeholder="081234567890">
             </div>
           </div>
           <div class="fg">
             <label class="fl"><%= t('admin.settings.company_email', 'Email Perusahaan') %></label>
-            <input class="fc" name="company_email" value="<%= settings.company_email || '' %>" placeholder="support@isp.com">
+            <input autocomplete="email" class="fc" name="company_email" value="<%= settings.company_email || '' %>" placeholder="support@isp.com">
           </div>
           <div class="fg">
             <label class="fl"><%= t('admin.settings.office_address', 'Alamat Kantor') %></label>
@@ -620,8 +628,8 @@
                 <i class="bi bi-shield-check"></i> Geofencing Absensi
               </label>
               <select class="fs" name="attendance_geofencing">
-                <option value="true" <%= settings.attendance_geofencing === 'true' || settings.attendance_geofencing === true ? 'selected' : '' %>>Aktif (Validasi Lokasi)</option>
-                <option value="false" <%= settings.attendance_geofencing === 'false' || settings.attendance_geofencing === false ? 'selected' : '' %>>Nonaktif (Bebas)</option>
+                <option value="true" <%= !(settings.attendance_geofencing===false||settings.attendance_geofencing===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.attendance_geofencing??'').trim().toLowerCase())) ? 'selected' : '' %>>Aktif (Validasi Lokasi)</option>
+                <option value="false" <%= (settings.attendance_geofencing===false||settings.attendance_geofencing===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.attendance_geofencing??'').trim().toLowerCase())) ? 'selected' : '' %>>Nonaktif (Bebas)</option>
               </select>
             </div>
             <div class="fg">
@@ -650,7 +658,7 @@
             </div>
             <div style="margin-top:10px; display:flex; gap:12px; align-items:center;">
               <div style="font-size:10px; color:var(--muted)">Logo Saat Ini:</div>
-              <img src="/img/logo.png?v=<%= Date.now() %>" alt="Current Logo" style="height:40px; object-fit:contain; background:rgba(255,255,255,0.05); border-radius:6px; padding:4px; border:1px solid var(--border)">
+              <img alt="Logo saat ini" src="/img/logo.png?v=<%= Date.now() %>" style="height:40px; object-fit:contain; background:rgba(255,255,255,0.05); border-radius:6px; padding:4px; border:1px solid var(--border)">
             </div>
           </div>
           <div class="form-row">
@@ -659,7 +667,7 @@
               <input class="fc" type="number" name="server_port" value="<%= settings.server_port || 3001 %>">
             </div>
             <div class="fg">
-              <label class="fl"><%= t('admin.settings.timezone', 'Zona Waktu') %></label>
+              <label class="fl"><%= t('admin.settings.timezone', 'Zona Waktu (WIB/WITA/WIT)') %></label>
               <select class="fs" name="timezone">
                 <option value="Asia/Jakarta" <%= settings.timezone === 'Asia/Jakarta' ? 'selected' : '' %>>WIB (Asia/Jakarta)</option>
                 <option value="Asia/Makassar" <%= settings.timezone === 'Asia/Makassar' ? 'selected' : '' %>>WITA (Asia/Makassar)</option>
@@ -667,10 +675,10 @@
               </select>
             </div>
             <div class="fg">
-              <label class="fl"><%= t('admin.settings.customer_otp_login', 'Login OTP Pelanggan') %></label>
-              <select class="fs" name="login_otp_enabled">
-                <option value="true" <%= settings.login_otp_enabled ? 'selected' : '' %>><%= t('admin.settings.otp_enabled', 'Aktif (Kirim via WA)') %></option>
-                <option value="false" <%= !settings.login_otp_enabled ? 'selected' : '' %>><%= t('admin.settings.otp_disabled', 'Nonaktif (Langsung)') %></option>
+              <label class="fl" for="login_otp_enabled"><%= t('admin.settings.customer_otp_login', 'Masuk OTP Pelanggan') %></label>
+              <select class="fs" id="login_otp_enabled" name="login_otp_enabled">
+                <option value="true" <%= (settings.login_otp_enabled===true||settings.login_otp_enabled===1||['1','true','on','yes','ya','aktif'].includes(String(settings.login_otp_enabled??'').trim().toLowerCase())) ? 'selected' : '' %>><%= t('admin.settings.otp_enabled', 'Aktif (Kirim via WA)') %></option>
+                <option value="false" <%= !(settings.login_otp_enabled===true||settings.login_otp_enabled===1||['1','true','on','yes','ya','aktif'].includes(String(settings.login_otp_enabled??'').trim().toLowerCase())) ? 'selected' : '' %>><%= t('admin.settings.otp_disabled', 'Nonaktif (Langsung)') %></option>
               </select>
             </div>
           </div>
@@ -714,7 +722,7 @@
             <div class="form-row">
               <div class="fg">
                 <label class="fl">Nama Pengguna ACS Eksternal</label>
-                <input class="fc" name="genieacs_username" value="<%= settings.genieacs_username || '' %>">
+                <input autocomplete="off" class="fc" name="genieacs_username" value="<%= settings.genieacs_username || '' %>">
               </div>
               <div class="fg">
                 <label class="fl">Kata Sandi ACS Eksternal</label>
@@ -775,14 +783,21 @@
 
           <div class="form-row" style="margin-top:20px">
             <div class="fg">
-              <label class="fl">Kapasitas Download Gabungan NOC (Mbps)</label>
+              <label class="fl">Kapasitas Unduh Gabungan NOC (Mbps)</label>
               <input class="fc" type="number" name="noc_capacity_rx_mbps" value="<%= settings.noc_capacity_rx_mbps || '' %>" placeholder="Kosong = belum diatur" min="0" max="100000" step="1">
               <div class="hint">Kapasitas download (RX) untuk menilai traffic yang ditangani gabungan MikroTik PPPoE + Voucher (traffic voucher melewati PPPoE, jadi ini bukan utilisasi uplink unik): kuning mulai 80%, merah mulai 95%. Kosong = peringatan download belum aktif; jangan dikarang.</div>
             </div>
             <div class="fg">
-              <label class="fl">Kapasitas Upload Gabungan NOC (Mbps)</label>
+              <label class="fl">Kapasitas Unggah Gabungan NOC (Mbps)</label>
               <input class="fc" type="number" name="noc_capacity_tx_mbps" value="<%= settings.noc_capacity_tx_mbps || '' %>" placeholder="Kosong = belum diatur" min="0" max="100000" step="1">
               <div class="hint">Kapasitas upload (TX) asli paket/uplink Imam. Kosong = peringatan upload belum aktif; bila baru satu arah diisi, NOC akan melabeli kapasitas baru sebagian.</div>
+            </div>
+          </div>
+          <div class="form-row" style="margin-top:20px">
+            <div class="fg">
+              <label class="fl">IP TV NOC (data penuh + suara pembayaran)</label>
+              <input class="fc" name="noc_tv_ips" value="<%= Array.isArray(settings.noc_tv_ips) ? settings.noc_tv_ips.join(', ') : (settings.noc_tv_ips || '') %>" placeholder="Kosong = preset TV 192.168.4.14">
+              <div class="hint">Hanya IP TV persis ini (boleh lebih dari satu, pisahkan koma) yang menerima data NOC penuh dan suara nama+nominal dari jaringan lokal. Kosong memakai preset TV Imam 192.168.4.14. IP lokal lain tampil tersaring seperti publik. Bila IP TV berubah, isi IP barunya di sini.</div>
             </div>
           </div>
 
@@ -818,17 +833,17 @@
           <h6 style="font-size:13px;color:var(--muted);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px"><i class="bi bi-shield-lock"></i> Kredensial Admin</h6>
           <div class="form-row">
             <div class="fg">
-              <label class="fl">Username Admin</label>
-              <input class="fc" name="admin_username" value="<%= settings.admin_username || '' %>">
+              <label class="fl">Nama Pengguna Admin</label>
+              <input autocomplete="username" class="fc" name="admin_username" value="<%= settings.admin_username || '' %>">
             </div>
             <div class="fg">
-              <label class="fl">Password Admin</label>
-              <input autocomplete="new-password" class="fc" type="password" name="admin_password" value="">
+              <label class="fl">Kata Sandi Admin</label>
+              <input autocomplete="new-password" class="fc" type="password" name="admin_password" value="" placeholder="Kosong = kata sandi admin tidak diubah">
             </div>
           </div>
           <div class="fg">
             <label class="fl">Admin API Key (Untuk akses luar)</label>
-            <input autocomplete="new-password" type="password" class="fc" name="admin_api_key" value="">
+            <input autocomplete="new-password" type="password" class="fc" name="admin_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.admin_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
           </div>
         </div>
 
@@ -861,7 +876,7 @@
         <div>
           <h6 style="font-size:13px;color:var(--muted);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px"><i class="bi bi-whatsapp"></i> Integrasi WhatsApp</h6>
           <div class="fg">
-            <label class="fl">Enable WhatsApp Bot</label>
+            <label class="fl">Aktifkan Bot WhatsApp</label>
             <select class="fs" name="whatsapp_enabled">
               <option value="true" <%= settings.whatsapp_enabled ? 'selected' : '' %>>Aktif</option>
               <option value="false" <%= !settings.whatsapp_enabled ? 'selected' : '' %>>Nonaktif</option>
@@ -870,7 +885,7 @@
           <div class="fg">
             <label class="fl">Nomor Admin WA (Pisahkan dengan koma)</label>
             <input class="fc" name="whatsapp_admin_numbers" value="<%= (settings.whatsapp_admin_numbers || []).join(', ') %>" placeholder="6281xxx, 6282xxx">
-            <div style="font-size:10px; color:var(--muted); margin-top:4px">Nomor admin menerima WA hanya untuk brute-force, briefing pagi 07.30, broadcast tagihan tanggal 28, pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up; laporan voucher terjual seller hanya Telegram), isolir, absen teknisi masuk/pulang, tiket selain laporan selesai (baru, perubahan status, penugasan, terlambat; pengingat umur WA hanya &gt;1 hari), laporan harian teknisi (manual + rekap otomatis), pendaftaran baru, dan laporan teknisi selesai; pelanggan/pendaftar ikut WA untuk tiket/pendaftaran milik mereka. Monitoring/offline/pulih dan darurat gangguan massal (satu notifikasi gabungan, bukan per pelanggan) masuk Telegram + aplikasi, bukan WA. WA notifikasi otomatis jam tenang 21.00–06.00 WIB antre pagi. Darurat/monitoring WA hanya empat: tiket &gt;1 hari, stok kritis + laporan stok menunggu verifikasi, brute-force (langsung, dedupe IP/kejadian), e-wallet belum cocok menumpuk ≥5 (ringkasan 1x/hari/naik besar); monitoring lain Telegram + aplikasi saja. Nomor teknisi diambil otomatis dari <a href="/admin/technicians" style="color:var(--brand);font-weight:600">Data Teknisi</a>.</div>
+            <div style="font-size:10px; color:var(--muted); margin-top:4px">Nomor admin menerima WA hanya untuk brute-force, briefing pagi 07.30 dan sore 17.00, broadcast tagihan tanggal 28, pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up; laporan voucher terjual seller hanya Telegram), isolir, absen teknisi masuk/pulang, tiket selain laporan selesai (baru, perubahan status, penugasan, terlambat; pengingat umur WA hanya &gt;1 hari), laporan harian teknisi (manual + rekap otomatis), pendaftaran baru, dan laporan teknisi selesai; pelanggan/pendaftar ikut WA untuk tiket/pendaftaran milik mereka. Monitoring/offline/pulih dan darurat gangguan massal (satu notifikasi gabungan, bukan per pelanggan) masuk Telegram + aplikasi, bukan WA. WA notifikasi otomatis jam tenang 21.00–06.00 WIB antre pagi. Darurat/monitoring WA hanya empat: tiket &gt;1 hari, stok kritis + laporan stok menunggu verifikasi, brute-force (langsung, dedupe IP/kejadian), e-wallet belum cocok menumpuk ≥5 (ringkasan 1x/hari/naik besar); monitoring lain Telegram + aplikasi saja. Nomor teknisi diambil otomatis dari <a href="/admin/technicians" style="color:var(--brand);font-weight:600">Data Teknisi</a>.</div>
           </div>
           <div class="fg">
             <label class="fl">Jeda Antar Pesan Broadcast (Detik)</label>
@@ -881,8 +896,8 @@
             <label class="fl">Mode Bot AI WhatsApp</label>
             <select class="fs" name="whatsapp_ai_enabled">
               <option value="admin_only" <%= (settings.whatsapp_ai_enabled === 'admin_only' || settings.whatsapp_ai_enabled === undefined || settings.whatsapp_ai_enabled === null) ? 'selected' : '' %>>🔒 Khusus Admin Saja (Disarankan)</option>
-              <option value="true" <%= (settings.whatsapp_ai_enabled === true || settings.whatsapp_ai_enabled === 'true') ? 'selected' : '' %>>🌐 Aktif untuk Semua (Admin & Pelanggan)</option>
-              <option value="false" <%= (settings.whatsapp_ai_enabled === false || settings.whatsapp_ai_enabled === 'false') ? 'selected' : '' %>>⏸️ Nonaktif Sepenuhnya</option>
+              <option value="true" <%= (settings.whatsapp_ai_enabled===true||settings.whatsapp_ai_enabled===1||['1','true','on','yes','ya','aktif'].includes(String(settings.whatsapp_ai_enabled??'').trim().toLowerCase())) ? 'selected' : '' %>>🌐 Aktif untuk Semua (Admin & Pelanggan)</option>
+              <option value="false" <%= (settings.whatsapp_ai_enabled===false||settings.whatsapp_ai_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.whatsapp_ai_enabled??'').trim().toLowerCase())) ? 'selected' : '' %>>⏸️ Nonaktif Sepenuhnya</option>
             </select>
             <div style="font-size:10px; color:var(--muted); margin-top:4px">
               Pilih <strong>Khusus Admin Saja</strong> agar pelanggan tidak dijawab AI sehingga CS manusia leluasa membalas tanpa terganggu bot.
@@ -893,6 +908,14 @@
         <!-- Payment Gateway -->
         <div class="settings-span-2">
           <h6 style="font-size:13px;color:var(--muted);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px"><i class="bi bi-wallet2"></i> Pengaturan Gerbang Pembayaran</h6>
+          <div class="fg" style="margin-bottom:16px">
+            <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+              <input type="checkbox" id="confirmMoneySettings" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none">
+              <span><strong>Konfirmasi perubahan pengaturan sensitif.</strong>
+              Centang ini bila mengubah gerbang pembayaran, QRIS, rekening bank, nomor CS resmi, zona waktu, atau jadwal backup otomatis.
+              Tanpa centang, perubahan sensitif ditolak dan pengaturan lama tidak diubah.</span>
+            </label>
+          </div>
           
           <div class="form-row3" style="margin-bottom: 20px;">
             <div class="fg">
@@ -916,8 +939,8 @@
               <div class="fg">
                 <label class="fl">Status QRIS Pembayaran WiFi</label>
                 <select class="fs" name="qris_static_enabled">
-                  <option value="true" <%= (settings.qris_static_enabled !== false && settings.qris_static_enabled !== 'false') ? 'selected' : '' %>>Aktif</option>
-                  <option value="false" <%= (settings.qris_static_enabled === false || settings.qris_static_enabled === 'false') ? 'selected' : '' %>>Nonaktif</option>
+                  <option value="true" <%= (!(settings.qris_static_enabled===false||settings.qris_static_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.qris_static_enabled??'').trim().toLowerCase()))) ? 'selected' : '' %>>Aktif</option>
+                  <option value="false" <%= (settings.qris_static_enabled===false||settings.qris_static_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.qris_static_enabled??'').trim().toLowerCase())) ? 'selected' : '' %>>Nonaktif</option>
                 </select>
               </div>
               <div class="fg">
@@ -940,8 +963,9 @@
                 <div class="fg">
                   <label class="fl">Status QR Donasi</label>
                   <select class="fs" name="donation_qris_enabled">
-                    <option value="true" <%= settings.donation_qris_enabled !== 'disabled' ? 'selected' : '' %>>Aktif (QRIS bawaan Gobes Net)</option>
-                    <option value="disabled" <%= settings.donation_qris_enabled === 'disabled' ? 'selected' : '' %>>Nonaktif</option>
+                    <% const _donOff45 = settings.donation_qris_enabled===false||settings.donation_qris_enabled===0||['0','false','off','no','tidak','nonaktif','disabled'].includes(String(settings.donation_qris_enabled??'').trim().toLowerCase()); %>
+                    <option value="true" <%= !_donOff45 ? 'selected' : '' %>>Aktif (QRIS bawaan Gobes Net)</option>
+                    <option value="disabled" <%= _donOff45 ? 'selected' : '' %>>Nonaktif</option>
                   </select>
                 </div>
                 <div class="fg">
@@ -959,16 +983,16 @@
                 <div style="font-size:10px; color:var(--muted); margin-top:4px">Payload tidak ditampilkan lagi demi keamanan. Kosong = tetap memakai payload tersimpan; isi <code>__HAPUS__</code> untuk mengosongkannya. QRIS donasi bawaan sudah terpasang: Mutiara Computer System, NMID ID1020048396748. Isi payload/URL di sini hanya bila ingin menggantinya.</div>
               </div>
               <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:12px">
-                <img src="/img/qris-donasi-gobesnet.jpg" alt="QRIS Donasi Gobes Net" loading="lazy" style="width:132px;height:auto;border-radius:12px;background:#fff;padding:4px;box-sizing:border-box">
+                <img alt="QRIS Donasi Gobes Net" src="/img/qris-donasi-gobesnet.jpg" loading="lazy" style="width:132px;height:auto;border-radius:12px;background:#fff;padding:4px;box-sizing:border-box">
                 <div style="font-size:12px;color:var(--muted);line-height:1.7"><strong>QRIS Donasi Aktivasi Premium Lifetime</strong><br>Minimal Rp250.000 sekali donasi, lifetime 1 device, verifikasi manual lewat WhatsApp <strong>082316968658</strong>, kode sekali pakai khusus ID instalasi.<br><a href="/donasi" target="_blank">Buka halaman donasi</a></div>
               </div>
             </div>
             <div style="margin-top:10px">
               <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap">
-                <div class="fg" style="min-width:260px; flex: 1 1 260px">
+                <div class="fg" style="min-width:min(260px,100%); flex: 1 1 min(260px,100%)">
                   <label class="fl">Unggah Gambar QRIS Pembayaran WiFi (opsional)</label>
                   <input class="fc" type="file" id="qris_upload_file" name="qris_file" accept="image/png,image/jpeg,image/jpg,image/webp" aria-label="Pilih berkas">
-                  <div style="font-size:10px; color:var(--muted); margin-top:4px">Jika diunggah, sistem akan menyimpan file dan otomatis mengisi URL QRIS.</div>
+                  <div style="font-size:10px; color:var(--muted); margin-top:4px">Jika diunggah, sistem akan menyimpan file dan otomatis mengisi URL QRIS. Centang <strong>Konfirmasi perubahan pengaturan pembayaran</strong> di atas sebelum pencet Unggah; tanpa centang unggahan ditolak dan QRIS lama tidak diubah.</div>
                 </div>
                 <button class="btn btn-s" type="button" id="qris_upload_btn" style="height:38px"><i class="bi bi-upload"></i> Unggah</button>
               </div>
@@ -1020,18 +1044,44 @@
 
                 btn.addEventListener('click', async () => {
                   const f = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
-                  if (!f) return;
+                  if (!f) { alert('Pilih berkas gambar QRIS dulu, lalu pencet Unggah.'); fileInput.focus(); return; }
+                  /* Audit37 #2: konfirmasi checkbox WAJIB ikut
+                     FormData (server menolak tanpa
+                     confirm_money_settings); dulu centang tidak
+                     ditempel sehingga upload selalu ditolak. */
+                  const confirmEl = document.getElementById('confirmMoneySettings');
+                  const confirmStickyEl = document.getElementById('confirmMoneySettingsSticky');
+                  const confirmed = Boolean((confirmEl && confirmEl.checked) ||
+                    (confirmStickyEl && confirmStickyEl.checked));
+                  if (!confirmed) {
+                    alert('Centang Konfirmasi perubahan pengaturan pembayaran dulu, lalu pencet Unggah lagi. QRIS lama tidak diubah.');
+                    (confirmStickyEl || confirmEl || btn).focus();
+                    return;
+                  }
+                  /* Audit37 integrasi: kunci SEBELUM decode QR
+                     (await) agar klik dobel tidak mengirim dua
+                     unggahan QRIS yang sama. */
+                  btn.disabled = true;
                   const fd = new FormData();
+                  fd.append('confirm_money_settings', '1');
                   fd.append('qris_file', f);
                   const payload = await decodeQrPayloadInBrowser(f);
                   if (payload) fd.append('qris_payload', payload);
-                  btn.disabled = true;
                   try {
                     const r = await fetch('/admin/settings/qris-upload', { method: 'POST', body: fd, credentials: 'same-origin' });
-                    if (!r.ok) throw new Error('Unggah gagal');
+                    const data = await r.json().catch(() => null);
+                    if (!r.ok || (data && data.success === false)) {
+                      throw new Error((typeof gobesErrorText === 'function'
+                        ? gobesErrorText(data && (data.error || data.message), 'Unggah gambar QRIS gagal.')
+                        : 'Unggah gambar QRIS gagal.'));
+                    }
                     window.location.href = '/admin/settings';
                   } catch (e) {
-                    window.location.href = '/admin/settings';
+                    /* Audit34 S10: gagal TIDAK redirect seperti sukses;
+                       isian form tetap, pesan galat terlihat. */
+                    alert('Unggah gambar QRIS gagal: ' + gobesErrorText(e, 'koneksi ke server gagal.')
+                      + ' Pengaturan lama tidak diubah; periksa berkas/koneksi lalu coba lagi.');
+                    fileInput.focus();
                   } finally {
                     btn.disabled = false;
                   }
@@ -1040,9 +1090,9 @@
             </script>
             <% if (settings.qris_static_qr_url) { %>
               <div style="margin-top:10px; display:flex; gap:12px; align-items:center; flex-wrap:wrap">
-                <div style="font-size:10px; color:var(--muted)">Preview:</div>
-                <img src="<%= settings.qris_static_qr_url %>" alt="QRIS" style="height:72px; width:72px; object-fit:contain; background:#fff; border-radius:12px; padding:8px; border:1px solid rgba(0,0,0,0.08)">
-                <div style="font-size:10px; color:var(--muted)">Gunakan tombol <span style="font-weight:700"> QR </span> di menu Billing untuk membuat nominal unik per invoice.</div>
+                <div style="font-size:10px; color:var(--muted)">Pratinjau:</div>
+                <img alt="Kode QRIS statis pembayaran WiFi" src="<%= settings.qris_static_qr_url %>" style="height:72px; width:72px; object-fit:contain; background:#fff; border-radius:12px; padding:8px; border:1px solid rgba(0,0,0,0.08)">
+                <div style="font-size:10px; color:var(--muted)">Gunakan tombol <span style="font-weight:700"> QR </span> di menu Billing untuk membuat nominal unik per tagihan.</div>
               </div>
             <% } %>
 
@@ -1050,14 +1100,14 @@
             <div style="margin-top: 15px; border-top: 1px dashed rgba(0,0,0,0.1); padding-top: 15px;">
               <h6 style="font-size:11px; margin-bottom: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px;"><i class="bi bi-phone"></i> Webhook Notifikasi SMS/E-Wallet (MacroDroid)</h6>
               <div class="fg">
-                <label class="fl">Link Webhook MacroDroid (URL POST)</label>
+                <label class="fl">Tautan Webhook MacroDroid (URL POST)</label>
                 <div style="display:flex;gap:8px">
                   <%
                     const macroBase = settings.public_base_url ? settings.public_base_url.replace(/\/+$/, '') : '';
                     const macroWebhookMasked = macroBase + '/api/webhook/v1/payment-notif?secret_key=••••••';
                   %>
                   <input class="fc" id="macro_webhook_url" readonly value="<%= macroWebhookMasked %>">
-                  <button type="button" class="btn btn-g" title="Salin URL lengkap (termasuk kunci rahasia)" onclick="copyMacroWebhookUrl()"><i class="bi bi-copy"></i></button>
+                  <button aria-label="Salin URL lengkap (termasuk kunci rahasia)" type="button" class="btn btn-g" title="Salin URL lengkap (termasuk kunci rahasia)" onclick="copyMacroWebhookUrl()"><i class="bi bi-copy"></i></button>
                 </div>
                 <div style="font-size:10px; color:var(--muted); margin-top:4px">Kunci rahasia tidak ditampilkan di halaman ini. Pencet tombol salin untuk menyalin URL lengkap ke MacroDroid Anda; URL lengkap diambil sesaat dari server khusus admin yang sedang login.</div>
               </div>
@@ -1077,11 +1127,11 @@
               </div>
               <div class="fg">
                 <label class="fl">Tripay API Key</label>
-                <input autocomplete="new-password" class="fc" name="tripay_api_key" value="" type="password">
+                <input autocomplete="new-password" class="fc" name="tripay_api_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.tripay_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
               </div>
               <div class="fg">
                 <label class="fl">Tripay Private Key</label>
-                <input autocomplete="new-password" class="fc" name="tripay_private_key" value="" type="password">
+                <input autocomplete="new-password" class="fc" name="tripay_private_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.tripay_private_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
               </div>
             </div>
             <div class="form-row3">
@@ -1093,7 +1143,7 @@
                 <label class="fl">Tripay Mode</label>
                 <select class="fs" name="tripay_mode">
                   <option value="sandbox" <%= settings.tripay_mode === 'sandbox' ? 'selected' : '' %>>Sandbox</option>
-                  <option value="live" <%= settings.tripay_mode === 'live' ? 'selected' : '' %>>Live</option>
+                  <option value="live" <%= settings.tripay_mode === 'live' ? 'selected' : '' %>>Live (Produksi)</option>
                 </select>
               </div>
             </div>
@@ -1112,13 +1162,13 @@
               </div>
               <div class="fg">
                 <label class="fl">Midtrans Server Key</label>
-                <input autocomplete="new-password" class="fc" name="midtrans_server_key" value="" type="password">
+                <input autocomplete="new-password" class="fc" name="midtrans_server_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.midtrans_server_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
               </div>
               <div class="fg">
                 <label class="fl">Midtrans Mode</label>
                 <select class="fs" name="midtrans_mode">
                   <option value="sandbox" <%= settings.midtrans_mode === 'sandbox' ? 'selected' : '' %>>Sandbox</option>
-                  <option value="live" <%= settings.midtrans_mode === 'live' ? 'selected' : '' %>>Live</option>
+                  <option value="live" <%= settings.midtrans_mode === 'live' ? 'selected' : '' %>>Live (Produksi)</option>
                 </select>
               </div>
             </div>
@@ -1137,10 +1187,14 @@
               </div>
               <div class="fg">
                 <label class="fl">Xendit Secret API Key</label>
-                <input autocomplete="new-password" class="fc" name="xendit_api_key" value="" type="password" placeholder="xnd_development_...">
+                <input autocomplete="new-password" class="fc" name="xendit_api_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.xendit_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
               </div>
             </div>
-            <div style="font-size: 10px; color: var(--muted); margin-top: 4px;">Xendit menggunakan callback token yang disetting di dashboard Xendit.</div>
+            <div class="fg" style="margin-top:10px;">
+              <label class="fl">Token Panggilan Balik Xendit (dari dashboard Xendit)</label>
+              <input autocomplete="new-password" class="fc" name="xendit_callback_token" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.xendit_callback_token) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+              <div style="font-size: 10px; color: var(--muted); margin-top: 4px;">Wajib sama dengan callback token di dashboard Xendit; tanpa ini callback pembayaran Xendit ditolak server. Nilai tersimpan tidak ditampilkan.</div>
+            </div>
           </div>
 
           <!-- Duitku Section -->
@@ -1160,7 +1214,7 @@
               </div>
               <div class="fg">
                 <label class="fl">Duitku API Key</label>
-                <input autocomplete="new-password" class="fc" name="duitku_api_key" value="" type="password">
+                <input autocomplete="new-password" class="fc" name="duitku_api_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.duitku_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
               </div>
             </div>
             <div class="form-row2">
@@ -1168,7 +1222,7 @@
                 <label class="fl">Duitku Mode</label>
                 <select class="fs" name="duitku_mode">
                   <option value="sandbox" <%= settings.duitku_mode === 'sandbox' ? 'selected' : '' %>>Sandbox</option>
-                  <option value="live" <%= settings.duitku_mode === 'live' ? 'selected' : '' %>>Live</option>
+                  <option value="live" <%= settings.duitku_mode === 'live' ? 'selected' : '' %>>Live (Produksi)</option>
                 </select>
               </div>
             </div>
@@ -1178,7 +1232,7 @@
             <label class="fl">Tautan Webhook (Salin ke Dasbor Gerbang Pembayaran)</label>
             <div style="display:flex;gap:8px">
               <input class="fc" id="webhook_url" readonly value="<%= (typeof paymentWebhookUrl !== 'undefined' && paymentWebhookUrl) ? paymentWebhookUrl : ('http://' + (settings.server_host || 'localhost') + ':' + (settings.server_port || 3001) + '/customer/payment/callback') %>">
-              <button type="button" class="btn btn-g" onclick="copyWebhook()"><i class="bi bi-copy"></i></button>
+              <button aria-label="Salin tautan webhook" type="button" class="btn btn-g" onclick="copyWebhook()"><i class="bi bi-copy"></i></button>
             </div>
             <div style="font-size: 10px; color: var(--muted); margin-top: 4px;">Gunakan link ini untuk kolom Webhook URL di Tripay atau Midtrans Notification URL.</div>
           </div>
@@ -1186,7 +1240,11 @@
 
       </div>
       
-          <div class="card-bd" style="border-top:1px solid var(--border);padding-top:20px;text-align:right">
+          <div class="card-bd gobes-sticky-save" style="border-top:1px solid var(--border)">
+            <label style="display:flex;gap:8px;align-items:center;font-size:12px;cursor:pointer;margin-right:auto;text-align:left">
+              <input type="checkbox" id="confirmMoneySettingsSticky" style="width:20px;height:20px;flex:none">
+              <span><strong>Konfirmasi perubahan pengaturan pembayaran</strong> (gerbang/QRIS/rekening). Tanpa centang, perubahan pembayaran ditolak.</span>
+            </label>
             <button type="submit" class="btn btn-p"><i class="bi bi-save"></i> Simpan Pengaturan</button>
           </div>
         </div>
@@ -1200,7 +1258,7 @@ async function copyMacroWebhookUrl() {
   try {
     const res = await fetch('/admin/api/settings/macro-webhook-url', { credentials: 'same-origin', cache: 'no-store' });
     const data = await res.json().catch(() => null);
-    if (!res.ok || !data || !data.url) throw new Error((data && data.error) || 'Gagal mengambil URL webhook');
+    if (!res.ok || !data || !data.url) throw new Error(gobesErrorText(data && data.error, 'Gagal mengambil URL webhook'));
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(data.url);
     } else {
@@ -1210,35 +1268,36 @@ async function copyMacroWebhookUrl() {
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
+      if (!document.execCommand('copy')) throw new Error('Browser menolak menyalin otomatis; salin manual.');
       ta.remove();
     }
-    alert('Link Webhook MacroDroid berhasil disalin!');
+    alert('Tautan Webhook MacroDroid berhasil disalin!');
   } catch (e) {
-    alert('Gagal menyalin Link Webhook: ' + e.message);
+    alert('Gagal menyalin Tautan Webhook: ' + gobesErrorText(e));
   }
 }
-function copyInput(id, name) {
+/* Audit34 R1: mengaku berhasil hanya bila benar tersalin. */
+async function copyInput(id, name) {
   const el = document.getElementById(id);
-  if (el) {
-    el.select();
-    document.execCommand('copy');
-    alert(name + ' berhasil disalin!');
-  }
+  if (!el) return;
+  const ok = await copyText(el.value);
+  if (ok) alert(name + ' berhasil disalin!');
+  else { el.focus(); el.select(); alert('Gagal menyalin otomatis. Teks sudah dipilih, salin manual (Ctrl+C).'); }
 }
-function copyWebhook() {
+async function copyWebhook() {
   const el = document.getElementById('webhook_url');
-  el.select();
-  document.execCommand('copy');
-  alert('Link Webhook berhasil disalin!');
+  if (!el) return;
+  const ok = await copyText(el.value);
+  if (ok) alert('Tautan Webhook berhasil disalin!');
+  else { el.focus(); el.select(); alert('Gagal menyalin otomatis. Teks sudah dipilih, salin manual (Ctrl+C).'); }
 }
 async function syncTelegram() {
   try {
     const res = await fetch('/admin/api/telegram/sync', { method: 'POST' });
     const data = await res.json();
-    if (data.success) alert(data.message);
-    else alert('Gagal: ' + data.error);
-  } catch (e) { alert('Galat: ' + e.message); }
+    if (res.ok && data.success === true) alert(gobesErrorText(data && data.message, 'Telegram berhasil disinkronkan.'));
+    else alert('Gagal: ' + gobesErrorText(data.error || data.message, 'Gagal menyinkronkan Telegram.'));
+  } catch (e) { alert('Galat: ' + gobesErrorText(e)); }
 }
 
 function escHtml(s) {
@@ -1317,15 +1376,77 @@ async function enableEwalletNotif() {
   }
 }
 
-let ewLastId = Number(localStorage.getItem('ew_last_id') || 0);
+/* Audit38 S5: nominal/count/tanggal e-wallet jujur. Boolean/
+   array/string ribuan/desimal bukan nominal; count rusak bukan
+   0/objek mentah; tanggal mustahil bukan tanggal tampil. */
+function ewIntOrNull(v, min) {
+  if (typeof v === 'number') {
+    return Number.isSafeInteger(v) && v >= min ? v : null;
+  }
+  if (typeof v === 'string' && /^\d+$/.test(v.trim())) {
+    const n = Number(v.trim());
+    return Number.isSafeInteger(n) && n >= min ? n : null;
+  }
+  return null;
+}
+function ewAmountLabel(v) {
+  const n = ewIntOrNull(v, 1);
+  return n === null ? 'nominal belum terbaca' : 'Rp ' + n.toLocaleString('id-ID');
+}
+function ewCountLabel(v) {
+  const n = ewIntOrNull(v, 0);
+  return n === null ? 'belum terbaca' : n.toLocaleString('id-ID');
+}
+function ewDateLabel(row) {
+  const bulan = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+  const valid = (y, mo, d, h, mi, sec) => {
+    if (h > 23 || mi > 59 || sec > 59) return false;
+    const probe = new Date(Date.UTC(y, mo - 1, d));
+    return probe.getUTCFullYear() === y && probe.getUTCMonth() === mo - 1 &&
+      probe.getUTCDate() === d;
+  };
+  const display = typeof row?.created_at_display === 'string'
+    ? row.created_at_display.trim() : '';
+  const dm = display.match(/^(\d{2})\/(\d{2})\/(\d{4}), (\d{2})\.(\d{2})\.(\d{2}) WIB$/);
+  if (dm && valid(Number(dm[3]), Number(dm[2]), Number(dm[1]),
+      Number(dm[4]), Number(dm[5]), Number(dm[6]))) return display;
+  const raw = typeof row?.created_at === 'string' ? row.created_at.trim() : '';
+  const naive = raw.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if (naive) {
+    const y = Number(naive[1]), mo = Number(naive[2]), d = Number(naive[3]);
+    if (!bulan[mo - 1] || !valid(y, mo, d, Number(naive[4]),
+        Number(naive[5]), naive[6] === undefined ? 0 : Number(naive[6]))) {
+      return 'waktu belum terbaca';
+    }
+    return d + ' ' + bulan[mo - 1] + ' ' + y + ' ' +
+      naive[4] + '.' + naive[5] + ' WIB';
+  }
+  if (/(Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
+    const zoned = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i);
+    if (zoned && valid(Number(zoned[1]), Number(zoned[2]), Number(zoned[3]),
+        Number(zoned[4]), Number(zoned[5]),
+        zoned[6] === undefined ? 0 : Number(zoned[6]))) {
+      const dt = new Date(raw);
+      if (!isNaN(dt)) {
+        return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta',
+          day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit',
+          minute: '2-digit', hour12: false }).format(dt).replace(':', '.') + ' WIB';
+      }
+    }
+  }
+  return 'waktu belum terbaca';
+}
+let ewLastId = ewIntOrNull(localStorage.getItem('ew_last_id'), 0) || 0;
 let ewLiveTimer = null;
 let ewLiveActive = false;
 
 function showEwalletNotification(row) {
   if (!notifEnabled()) return;
   if (!canNotify() || Notification.permission !== 'granted') return;
-  const svc = String(row?.service || 'E-Wallet');
-  const amt = row?.parsed_ok ? `${(Number(row.parsed_amount) || 0).toLocaleString('id-ID')}` : 'Nominal tidak terdeteksi';
+  const svc = typeof row?.service === 'string' && row.service.trim()
+    ? row.service.trim() : 'E-Wallet';
+  const amt = (row?.parsed_ok === 1 || row?.parsed_ok === '1')
+    ? ewAmountLabel(row.parsed_amount) : 'Nominal tidak terdeteksi';
   const body = String(row?.content || '').replace(/\r?\n/g, ' ').slice(0, 140);
   try {
     new Notification(`${svc}: ${amt}`, { body });
@@ -1383,41 +1504,59 @@ async function loadEwalletLogs() {
     const res = await fetch(url);
     const data = await res.json();
     if (seq !== ewLoadSeq) return; // respons basi dari filter sebelumnya
-    if (!res.ok || !data.ok) throw new Error(data.error || 'Gagal memuat log');
+    if (!res.ok || !data.ok) throw new Error(gobesErrorText(data && data.error, 'Gagal memuat log'));
     const rows = Array.isArray(data.rows) ? data.rows : [];
     const countsEl = document.getElementById('ew_counts');
-    if (countsEl && data.counts) countsEl.textContent = 'Pembayaran ' + (data.counts.pembayaran ?? '-') + ' • Tercocok ' + (data.counts.tercocok ?? '-') + ' • Belum cocok ' + (data.counts.belum_cocok ?? '-') + ' • Bukan pembayaran ' + (data.counts.bukan_pembayaran ?? '-');
+    if (countsEl) {
+      const c = data.counts && typeof data.counts === 'object' ? data.counts : {};
+      const pembayaran = ewIntOrNull(c.pembayaran, 0);
+      const belum = ewIntOrNull(c.belum_cocok, 0);
+      /* Hitungan silang: belum cocok adalah bagian pembayaran;
+         melebihi pembayaran = angka tidak cocok, bukan tampil. */
+      const silangRusak = pembayaran !== null && belum !== null &&
+        belum > pembayaran;
+      countsEl.textContent = silangRusak
+        ? 'Jumlah log e-wallet belum terbaca (hitungan tidak cocok).'
+        : 'Pembayaran ' + ewCountLabel(c.pembayaran) +
+          ' • Tercocok ' + ewCountLabel(c.tercocok) +
+          ' • Belum cocok ' + ewCountLabel(c.belum_cocok) +
+          ' • Bukan pembayaran ' + ewCountLabel(c.bukan_pembayaran);
+    }
     if (rows.length === 0) {
       body.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Belum ada data.</td></tr>';
       return;
     }
     const newest = rows[0];
-    const newestId = Number(newest?.id || 0);
+    const newestId = ewIntOrNull(newest?.id, 1) || 0;
     if (newestId && ewLastId === 0) {
       ewLastId = newestId;
       localStorage.setItem('ew_last_id', String(ewLastId));
     } else if (newestId && newestId > ewLastId) {
       ewLastId = newestId;
       localStorage.setItem('ew_last_id', String(ewLastId));
-      if (Number(newest?.parsed_ok || 0) === 1) showEwalletNotification(newest);
+      if (newest?.parsed_ok === 1 || newest?.parsed_ok === '1') showEwalletNotification(newest);
     }
 
     body.innerHTML = rows.map(r => {
-      const ok = Number(r.parsed_ok || 0) ? 'Y' : 'N';
-      const amount = (r.parsed_amount != null && r.parsed_amount !== '') ? Number(r.parsed_amount).toLocaleString('id-ID') : '-';
-      const created = escHtml(r.created_at_display || r.created_at || '-');
-      const svc = escHtml(r.service || '-');
-      const content = escHtml(((r.content_display || r.content) || '').replace(/\r?\n/g, ' '));
+      const ok = (r.parsed_ok === 1 || r.parsed_ok === '1') ? 'Y' : 'N';
+      const amountLabel = ewAmountLabel(r.parsed_amount);
+      const created = escHtml(ewDateLabel(r));
+      const svc = escHtml(typeof r.service === 'string' && r.service.trim()
+        ? r.service.trim() : 'layanan belum terbaca');
+      const contentRaw = typeof r.content_display === 'string' ? r.content_display
+        : typeof r.content === 'string' ? r.content : '';
+      const content = escHtml(contentRaw.replace(/\r?\n/g, ' '));
       const statusLabel = escHtml(r.log_status_label || (ok === 'Y' ? 'Belum cocok' : 'Bukan pembayaran'));
       const statusDetail = r.log_status_detail ? '<div class="ew-status-detail">' + escHtml(r.log_status_detail) + '</div>' : '';
       const okBadge = '<span class="badge ' + (r.log_status === 'tercocok' ? 'bs' : (r.log_status === 'belum_cocok' ? 'bw' : 'bm')) + '">' + statusLabel + '</span>' + statusDetail;
-      const amountHtml = `<span class="mono">${amount==='-'?'-':'Rp '+amount}</span>`;
-      const rawEnc = encodeURIComponent(String(r.content_display || r.content || ''));
-      const rawShortEnc = encodeURIComponent(String(r.content_display || r.content || '').replace(/\r?\n/g, ' ').slice(0, 180));
-      const matchedInvoiceId = Number(r.matched_invoice_id || 0) || 0;
-      const matchedVoucherOrderId = Number(r.matched_voucher_order_id || 0) || 0;
-      const matchedDonationOrderId = Number(r.matched_donation_order_id || 0) || 0;
-      const matchedTopupId = Number(r.matched_topup_request_id || 0) || 0;
+      const amountHtml = `<span class="mono">${escHtml(amountLabel)}</span>`;
+      const rawEnc = encodeURIComponent(contentRaw);
+      const rawShortEnc = encodeURIComponent(contentRaw.replace(/\r?\n/g, ' ').slice(0, 180));
+      const matchedInvoiceId = ewIntOrNull(r.matched_invoice_id, 1) || 0;
+      const matchedVoucherOrderId = ewIntOrNull(r.matched_voucher_order_id, 1) || 0;
+      const matchedDonationOrderId = ewIntOrNull(r.matched_donation_order_id, 1) || 0;
+      const matchedTopupId = ewIntOrNull(r.matched_topup_request_id, 1) || 0;
+      const duplicateCount = ewIntOrNull(r.duplicate_count, 1);
       const matchHtml = matchedInvoiceId
         ? `<a class="mono" href="/admin/billing?search=${matchedInvoiceId}" target="_blank">Tagihan #${matchedInvoiceId}</a>`
         : (matchedVoucherOrderId
@@ -1433,7 +1572,7 @@ async function loadEwalletLogs() {
         <td class="ew-amount${ok === 'Y' ? ' ew-amount-ok' : ''}">${amountHtml}</td>
         <td>${okBadge}</td>
         <td class="ew-match">${matchHtml}</td>
-        <td class="ew-content">${content}${Number(r.duplicate_count || 1) > 1 ? ' <span class="badge bw" title="Notifikasi identik terkirim berulang; ditampilkan sekali, data asli tidak diubah">×' + Number(r.duplicate_count) + ' terkirim berulang</span>' : ''}</td>
+        <td class="ew-content">${content}${duplicateCount !== null && duplicateCount > 1 ? ' <span class="badge bw" title="Notifikasi identik terkirim berulang; ditampilkan sekali, data asli tidak diubah">×' + duplicateCount.toLocaleString('id-ID') + ' terkirim berulang</span>' : ''}</td>
         <td>
           <button type="button" class="btn btn-g btn-sm btn-copy-ew" data-raw="${rawEnc}" data-short="${rawShortEnc}" title="Salin isi pesan" aria-label="Salin isi pesan">
             <i class="bi bi-copy"></i>
@@ -1458,19 +1597,20 @@ async function loadEwalletLogs() {
     });
   } catch (e) {
     if (seq !== ewLoadSeq) return;
-    body.innerHTML = `<tr><td colspan="7" class="text-center text-muted">${escHtml(e.message)}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="7" class="text-center text-muted">${escHtml(gobesErrorText(e))}</td></tr>`;
   }
 }
 
 async function clearEwalletLogs() {
-  if (!confirm('Hapus semua log e-wallet?')) return;
+  if (!confirm('Hapus log e-wallet yang bukan bukti pembayaran? Log bukti pembayaran dipertahankan agar kas lama tidak berubah.')) return;
   try {
-    const res = await fetch('/admin/api/webhook/payment-notif/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const res = await fetch('/admin/api/webhook/payment-notif/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm_money_settings: 1 }) });
     const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || 'Gagal menghapus log');
+    if (!res.ok || !data.ok) throw new Error(gobesErrorText(data && data.error, 'Gagal menghapus log'));
+    if (data.message) alert(data.message);
     await loadEwalletLogs();
   } catch (e) {
-    alert(e.message);
+    alert(gobesErrorText(e));
   }
 }
 
@@ -1495,8 +1635,11 @@ async function clearEwalletLogs() {
       if (!r.ok) throw new Error('Unggah logo gagal');
       window.location.href = '/admin/settings';
     } catch (e) {
-      alert(e.message);
-      window.location.href = '/admin/settings';
+      /* Audit37 integrasi: gagal TIDAK redirect seperti sukses
+         (kelas sama QRIS S10); isian form tetap, bisa coba lagi. */
+      alert('Unggah logo gagal: ' + gobesErrorText(e, 'koneksi ke server gagal.')
+        + ' Logo lama tidak diubah; periksa berkas/koneksi lalu coba lagi.');
+      fileInput.focus();
     } finally {
       btn.disabled = false;
       btn.innerHTML = '<i class="bi bi-upload"></i> Unggah Logo';
@@ -1544,7 +1687,7 @@ if (document.getElementById('ai_provider_select')) {
     return Math.round(n) + ' bps';
   }
   function trafficText(iface) {
-    if (!iface.rateKnown) return 'Traffic belum terbaca';
+    if (!iface.rateKnown) return 'Trafik belum terbaca';
     return '↓ RX masuk router ' + fmtBps(iface.rxSpeedBps, true) +
       ' • ↑ TX keluar router ' + fmtBps(iface.txSpeedBps, true);
   }
@@ -1606,7 +1749,7 @@ if (document.getElementById('ai_provider_select')) {
             ? '<b>Port ini ditandai kosong, tetapi terbukti jalur internet dari rute' + (iface.trafficMeasured ? ' dan ada traffic' : '') + '. Luruskan tandanya jadi Jalur Internet?</b><br>'
             : iface.trafficMeasured
               ? '<b>Port ini ditandai kosong, tetapi sekarang aktif dan ada traffic, jadi sebenarnya bukan kosong. Mau dimonitor sebagai Jalur Layanan?</b><br>'
-              : '<b>Port ini ditandai kosong, tetapi sekarang aktif (link menyala), jadi sebenarnya bukan kosong. Trafficnya ' + (iface.rateKnown ? 'sedang 0/kecil saat ini' : 'belum terbaca') + '. Mau dimonitor sebagai Jalur Layanan?</b><br>') +
+              : '<b>Port ini ditandai kosong, tetapi sekarang aktif (link menyala), jadi sebenarnya bukan kosong. Trafiknya ' + (iface.rateKnown ? 'sedang 0/kecil saat ini' : 'belum terbaca') + '. Mau dimonitor sebagai Jalur Layanan?</b><br>') +
           '<button type="button" class="btn btn-p mikrotik-role-btn" data-router-id="' + esc(router.routerId) +
           '" data-interface="' + esc(iface.name) + '" data-role="' + promptRole + '" style="min-height:52px;margin-top:8px;font-size:15px;font-weight:900">' +
           (iface.recommendedUplink ? 'Ya, Jadikan Jalur Internet' : 'Ya, Monitor') + '</button></div>'
@@ -1658,7 +1801,7 @@ if (document.getElementById('ai_provider_select')) {
     var statusText;
     var uplinkIface = router.uplink ? (router.interfaces || []).find(function (i) { return i.name === router.uplink; }) : null;
     if (router.uplink && router.uplinkManual) statusText = 'Jalur Internet pilihan Imam: <b>' + esc(router.uplink) + '</b> — traffic gabungan memakai jalur ini.';
-    else if (router.uplink && uplinkIface && uplinkIface.manualRole && uplinkIface.manualRole !== 'uplink') statusText = 'Jalur Internet terbukti dari rute: <b>' + esc(router.uplink) + '</b>, tetapi tanda manualnya masih <b>' + esc(uplinkIface.roleLabel || uplinkIface.manualRole) + '</b>. Traffic gabungan sudah memakai jalur terbukti ini; pencet <b>Pakai Jalur Ini</b> agar tandanya selaras.';
+    else if (router.uplink && uplinkIface && uplinkIface.manualRole && uplinkIface.manualRole !== 'uplink') statusText = 'Jalur Internet terbukti dari rute: <b>' + esc(router.uplink) + '</b>, tetapi tanda manualnya masih <b>' + esc(uplinkIface.roleLabel || uplinkIface.manualRole) + '</b>. Trafik gabungan sudah memakai jalur terbukti ini; pencet <b>Pakai Jalur Ini</b> agar tandanya selaras.';
     else if (router.uplink) statusText = 'Jalur Internet terdeteksi dari rute: <b>' + esc(router.uplink) + '</b> (belum dikunci manual) — traffic gabungan memakai jalur ini.';
     else if (router.candidateUplink) statusText = 'Jalur Internet belum pasti, kandidat <b>' + esc(router.candidateUplink) + '</b> — pilih jalur kabel internet masuk di Lihat Semua Port.';
     else statusText = 'Jalur Internet belum teridentifikasi dari rute — pilih jalur kabel internet masuk di Lihat Semua Port.';
@@ -1672,7 +1815,7 @@ if (document.getElementById('ai_provider_select')) {
     }
     var shown = (router.interfaces || []).filter(function (i) { return matches(router, i); });
     var filters = [['all','Semua'],['uplink','Jalur Internet'],['used','Jalur Layanan'],
-      ['unused','Port Kosong'],['active','Aktif'],['unknown-traffic','Traffic belum terbaca']];
+      ['unused','Port Kosong'],['active','Aktif'],['unknown-traffic','Trafik belum terbaca']];
     var controls = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">' +
       '<input type="search" class="fc mikrotik-port-search" data-router-id="' + esc(router.routerId) +
       '" placeholder="Cari port, VLAN, komentar…" value="' + esc(st.q || '') + '" style="flex:1 1 200px;min-height:48px">' +
@@ -1759,10 +1902,10 @@ if (document.getElementById('ai_provider_select')) {
     try {
       var res = await fetch('/admin/api/settings/mikrotik-interfaces', { credentials: 'same-origin', cache: 'no-store' });
       var data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Data jalur belum terbaca');
+      if (!res.ok || !data.ok) throw new Error(gobesErrorText(data && data.error, 'Data jalur belum terbaca'));
       render(data);
     } catch (e) {
-      statusEl.textContent = e.message;
+      statusEl.textContent = gobesErrorText(e);
       listEl.innerHTML = '';
     }
   }
@@ -1777,11 +1920,11 @@ if (document.getElementById('ai_provider_select')) {
         body: JSON.stringify(body)
       });
       var data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Gagal menyimpan pilihan jalur');
+      if (!res.ok || !data.ok) throw new Error(gobesErrorText(data && data.error, 'Gagal menyimpan pilihan jalur'));
       render(data);
-      statusEl.innerHTML = '<b>' + esc(data.message || 'Pilihan jalur tersimpan.') + '</b> ' + statusEl.innerHTML;
+      statusEl.innerHTML = '<b>' + esc(gobesErrorText(data && data.message, 'Pilihan jalur tersimpan.')) + '</b> ' + statusEl.innerHTML;
     } catch (e) {
-      statusEl.textContent = e.message;
+      statusEl.textContent = gobesErrorText(e);
       buttons.forEach(function (b) { b.disabled = false; });
     }
   }
@@ -1819,7 +1962,7 @@ if (document.getElementById('ai_provider_select')) {
 bindEwalletFilters();
 setTimeout(loadEwalletLogs, 200);
 setTimeout(updateNotifHint, 250);
-setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);
+setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.style.display='none'),5000); /* Audit33: error tidak hilang sendiri */
 </script>
 <script>
 (function(){
@@ -1828,18 +1971,140 @@ setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='n
   if (!input || !form) return;
   var cards = Array.prototype.slice.call(form.querySelectorAll(':scope > .card'));
   var info = document.getElementById('settingsSearchInfo');
+  /* Audit34 R4: kartu pencarian lengket tepat di bawah topbar. */
+  var searchCard = document.getElementById('settingsSearchCard');
+  function syncSearchTop(){
+    var tb = document.querySelector('.topbar');
+    if (searchCard && tb) searchCard.style.top = (tb.offsetHeight + 8) + 'px';
+  }
+  syncSearchTop(); window.addEventListener('resize', syncSearchTop);
   input.addEventListener('input', function(){
     var q = input.value.trim().toLowerCase();
     var shown = 0;
     cards.forEach(function(card){
       var cocok = !q || card.textContent.toLowerCase().indexOf(q) !== -1;
-      card.style.display = cocok ? '' : 'none';
+      /* Audit34 S6: kartu berisi footer simpan lengket + centang
+         konfirmasi tidak pernah disembunyikan pencarian; yang
+         disaring hanya isi lain di kartu itu. */
+      var saveFooter = card.querySelector('.gobes-sticky-save');
+      if (saveFooter) {
+        card.style.display = '';
+        Array.prototype.forEach.call(card.children, function(child){
+          if (child === saveFooter || child.contains(saveFooter)) child.style.display = '';
+          else child.style.display = cocok ? '' : 'none';
+        });
+      } else {
+        card.style.display = cocok ? '' : 'none';
+      }
       if (cocok) shown++;
     });
     info.textContent = q
       ? (shown ? shown + ' kelompok cocok. Kosongkan pencarian untuk menampilkan semua.' : 'Tidak ada kelompok yang cocok. Kosongkan pencarian untuk menampilkan semua.')
       : 'Ketik untuk menyaring kelompok pengaturan di bawah.';
   });
+})();
+</script>
+
+<script>
+(function(){
+  var a=document.getElementById('confirmMoneySettings'),b=document.getElementById('confirmMoneySettingsSticky');
+  if(a&&b){a.addEventListener('change',function(){b.checked=a.checked;});b.addEventListener('change',function(){a.checked=b.checked;});}
+  /* Pesan ramah sebelum kirim: secret gateway/webhook yang diisi
+     (kosong = tetap tersimpan) wajib centang konfirmasi. */
+  var settingsFormEl=document.getElementById('settingsForm');
+  if(settingsFormEl&&a)settingsFormEl.addEventListener('submit',function(e){
+    var secretNames=['tripay_api_key','tripay_private_key','midtrans_server_key',
+      'xendit_api_key','xendit_callback_token','duitku_api_key',
+      'fonnte_token','fonnte_webhook_secret','meta_access_token',
+      'meta_verify_token','meta_app_secret','webhook_secret','digiflazz_webhook_secret'];
+    var changed=secretNames.some(function(n){
+      var el=settingsFormEl.querySelector('[name="'+n+'"]');
+      return el&&String(el.value||'').trim()!=='';});
+    if(changed&&!a.checked){
+      e.preventDefault();
+      alert('Anda mengisi secret gerbang pembayaran/webhook baru. Centang konfirmasi perubahan pengaturan pembayaran lalu simpan lagi. Pengaturan lama belum diubah.');
+      (b||a).focus();
+    }
+  });
+  /* Audit33: isian dipertahankan sesudah penolakan server (tanpa kata
+     sandi/payload rahasia). Sukses -> draf dibersihkan. */
+  var form=document.getElementById('settingsForm'); if(!form)return;
+  /* Audit37 R8: simpan pengaturan tidak terkirim dobel (handler
+     validasi secret di atas berjalan lebih dulu; bila ia menolak,
+     defaultPrevented membuat kunci ini tidak ikut terkunci). */
+  var settingsSubmitting=false;
+  form.addEventListener('submit',function(e){
+    if(e.defaultPrevented)return;
+    if(settingsSubmitting){e.preventDefault();return;}
+    settingsSubmitting=true;
+    form.querySelectorAll('button[type="submit"]').forEach(function(b){
+      b.disabled=true;
+      b.innerHTML='<i class="bi bi-hourglass-split"></i> Menyimpan…';
+    });
+  });
+  var KEY='gobes-settings-draft-v2';
+  /* Audit38 R2: draf hanya untuk penolakan server yang baru
+     saja (maks 30 menit), bukan isian lama yang menimpa nilai
+     server terbaru pada galat lain di tab yang sama. */
+  var DRAFT_MAX_AGE_MS=30*60*1000;
+  var flash=document.querySelector('.alert[data-flash]');
+  var isError=flash&&flash.classList.contains('alert-d');
+  var isSuccess=flash&&flash.classList.contains('alert-s');
+  function fields(){return Array.prototype.slice.call(form.querySelectorAll('input[name],select[name],textarea[name]')).filter(function(el){
+    /* Audit37 R8: centang konfirmasi pembayaran tidak ikut draf
+       (dulu pulih tercentang sesudah penolakan, mengkonfirmasi
+       perubahan berikutnya tanpa centang sadar). */
+    return el.type!=='password'&&el.type!=='file'&&el.name!=='confirm_money_settings'&&!/payload|token|api_key|secret|private|password/i.test(el.name);});}
+  function readDraft(){
+    try{
+      var raw=JSON.parse(sessionStorage.getItem(KEY)||'null');
+      var savedAt=raw&&typeof raw.savedAt==='number'?raw.savedAt:NaN;
+      var values=raw&&raw.values&&typeof raw.values==='object'&&
+        !Array.isArray(raw.values)?raw.values:null;
+      if(!values||!Number.isFinite(savedAt)||savedAt>Date.now()+60000||
+          Date.now()-savedAt>DRAFT_MAX_AGE_MS){
+        sessionStorage.removeItem(KEY);return null;
+      }
+      return values;
+    }catch(e){try{sessionStorage.removeItem(KEY);}catch(_){}return null;}
+  }
+  if(isSuccess){try{sessionStorage.removeItem(KEY);}catch(e){}}
+  else if(isError){
+    var draft=readDraft();
+    if(draft){
+      /* Draf sekali pakai: sesudah dipulihkan dibuang, refresh/
+         galat berikutnya tidak menimpa lagi dengan isian basi. */
+      try{sessionStorage.removeItem(KEY);}catch(e){}
+      fields().forEach(function(el){if(!(el.name in draft))return;
+        var v=draft[el.name];
+        if(el.type==='radio'){if(typeof v==='string')el.checked=(v===el.value);}
+        else if(el.type==='checkbox'){
+          if(Array.isArray(v))el.checked=v.every(function(x){return typeof x==='string';})&&v.indexOf(el.value)!==-1;
+        }
+        else if(typeof v==='string')el.value=v;});
+      if(a&&b)b.checked=a.checked;
+      var note=document.createElement('div');note.className='alert alert-w';note.setAttribute('role','alert');
+      note.textContent='Isian Anda sebelum penolakan sudah dikembalikan di form ini. Periksa lalu simpan lagi.';
+      flash.after(note);
+    }
+  }else{
+    /* Halaman dibuka biasa: draf kedaluwarsa dibersihkan,
+       draf segar dari submit yang belum kembali dibiarkan. */
+    readDraft();
+  }
+  form.addEventListener('submit',function(e){
+    /* Validasi lokal menolak (secret tanpa centang dsb): form
+       masih di layar, jangan simpan draf yang nanti basi. */
+    if(e.defaultPrevented)return;
+    try{var draft={};
+    fields().forEach(function(el){
+      if(el.type==='radio'){if(el.checked)draft[el.name]=el.value;}
+      else if(el.type==='checkbox'){
+        if(!Array.isArray(draft[el.name]))draft[el.name]=[];
+        if(el.checked)draft[el.name].push(el.value);
+      }else draft[el.name]=el.value;});
+    sessionStorage.setItem(KEY,JSON.stringify(
+      {savedAt:Date.now(),values:draft}));}catch(e){}});
 })();
 </script>
 </body>

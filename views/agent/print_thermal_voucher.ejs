@@ -25,6 +25,9 @@
     .bold { font-weight: bold; }
     .divider { border-bottom: 1px dashed #000; margin: 8px 0; }
     .row { display: flex; justify-content: space-between; gap: 10px; }
+    .row > div { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+    .row > div:last-child { text-align: right; }
+    .code { overflow-wrap: anywhere; word-break: break-all; }
     .mono { font-family: inherit; }
     .small { font-size: 10px; }
     .title { font-size: 14px; letter-spacing: 0.5px; }
@@ -48,6 +51,7 @@
       border-radius: 6px;
       cursor: pointer;
     }
+    @media screen { body { padding-top: 52px; } .top-actions button { min-height: 44px; } .top-actions { max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: flex-end; } }
     @media print {
       body { width: 100%; max-width: 100%; margin: 0; padding: 2mm; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
       .top-actions{ display:none !important; }
@@ -100,15 +104,15 @@
 
   <% if (typeof qrLogin !== 'undefined' && qrLogin) { %>
   <div class="text-center mt">
-    <img src="<%= qrLogin %>" alt="QR login" style="width:32mm;height:32mm">
-    <div class="small">Scan QR untuk langsung login WiFi</div>
+    <img alt="Kode QR masuk hotspot" src="<%= qrLogin %>" style="width:32mm;height:32mm">
+    <div class="small">Pindai QR untuk langsung masuk WiFi</div>
   </div>
   <% } %>
 
   <div class="divider"></div>
 
   <div class="row bold">
-    <div><%= t('agent.price', 'HARGA') %></div>
+    <div><%= t('agent.price_upper', 'HARGA') %></div>
     <div>Rp <%= Number(tx.amount_sell || 0).toLocaleString('id-ID') %></div>
   </div>
 
@@ -117,10 +121,13 @@
   <div class="text-center small mt">
     <%= String(t('agent.receipt.thanks_voucher', 'Terima kasih.\nSimpan struk ini sebagai bukti transaksi.')).replace(/\n/g,'<br>') %>
   </div>
+  <div class="text-center small" style="margin-top:6px">Created by Cyber 004</div>
 
   <script>
     window.onload = function () {
-      setTimeout(function () { window.print(); }, 350);
+      if (!window.location.search.includes('noprint')) {
+        setTimeout(function () { window.print(); }, 350);
+      }
     };
   </script>
 </body>

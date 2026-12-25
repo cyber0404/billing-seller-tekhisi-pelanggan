@@ -31,10 +31,10 @@
 <%- include('partials/sidebar', { activePage: activePage || 'update', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-cloud-arrow-down"></i> <%= t('admin.update.title', 'Update GobesNet') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-cloud-arrow-down"></i> <%= t('admin.update.title', 'Pembaruan GobesNet') %></div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i> <%= t('common.logout', 'Logout') %></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i> <%= t('common.logout', 'Keluar') %></button></form>
     </div>
   </div>
   <div class="page update-page">
@@ -61,7 +61,7 @@
           <% const _lastVersion = gobesnetLast ? String(gobesnetLast.version || '') : ''; %>
           <% const _bannerStale = !!(gobesnetLast && _installedVersion && _lastVersion && _installedVersion.localeCompare(_lastVersion, undefined, {numeric:true}) >= 0 && ['success','latest','failed','rolled-back'].includes(gobesnetLast.status)); %>
           <% if (gobesnetLast && !_bannerStale) { %>
-            <% const _statusLabel = { success: 'Berhasil', latest: 'Sudah terbaru', restarting: 'Restart server…', 'installed-needs-restart': 'Terpasang, perlu restart', 'rolled-back': 'Dikembalikan ke versi lama', 'rollback-unhealthy': 'Rollback bermasalah', 'helper-error': 'Helper update error', failed: 'Gagal' }[gobesnetLast.status] || gobesnetLast.status; %>
+            <% const _statusLabel = { success: 'Berhasil', latest: 'Sudah terbaru', restarting: 'Server sedang dimulai ulang…', 'installed-needs-restart': 'Terpasang, perlu dimulai ulang', 'rolled-back': 'Dikembalikan ke versi lama', 'rollback-unhealthy': 'Pengembalian versi bermasalah', 'helper-error': 'Pembantu update bermasalah', failed: 'Gagal', unknown: 'Status belum terbaca' }[gobesnetLast.status] || 'Status belum terbaca'; %>
             <span class="badge <%= (gobesnetLast.status === 'restarting' || gobesnetLast.status === 'installed-needs-restart') ? 'bw' : (gobesnetLast.ok ? 'bs' : 'bd') %>"><%= _statusLabel %></span>
             <%= gobesnetLast.version ? 'Versi ' + gobesnetLast.version : 'Versi lama tetap dipakai' %><%= gobesnetLast.error ? ' — ' + gobesnetLast.error : '' %>
             <% if (!['restarting','installed-needs-restart'].includes(gobesnetLast.status)) { %>
@@ -88,7 +88,7 @@
         <div id="gobesnetRelogin" style="display:none;margin-top:0;padding:12px 14px;border:2px solid var(--success,#16a34a);border-radius:14px;background:rgba(22,163,74,.08)">
           <strong style="display:block;font-size:17px;margin-bottom:6px">Server sudah hidup lagi — sesi login habis karena restart</strong>
           <span style="display:block;line-height:1.5;margin-bottom:10px">Ini tanda update sudah terpasang dan server selesai restart, bukan tanda update gagal. Login lagi, lalu halaman Update menampilkan status akhir (Berhasil + versi). <strong>Jangan pencet Update lagi sebelum melihat status akhir itu.</strong></span>
-          <a href="/admin/login" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800;display:inline-flex;align-items:center;gap:8px"><i class="bi bi-box-arrow-in-right"></i> Login Lagi untuk Lihat Hasil</a>
+          <a href="/admin/login" class="btn btn-s" style="min-height:48px;font-size:16px;font-weight:800;display:inline-flex;align-items:center;gap:8px"><i class="bi bi-box-arrow-in-right"></i> Masuk Lagi untuk Lihat Hasil</a>
         </div>
         <pre id="gobesnetLog" style="display:none;white-space:pre-wrap;word-break:break-word;margin:0;background:rgba(0,0,0,0.08);padding:12px;border-radius:12px"></pre>
       </div>
@@ -97,6 +97,7 @@
   </div>
 </div>
 
+<script src="/js/gobes-error-text.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=audit46' %>"></script>
 <script>
   (function () {
     var statusEl = document.getElementById('gobesnetStatus');
@@ -128,6 +129,14 @@
     var hasUpdate = false;
     var runText = document.getElementById('gobesnetRunText');
     var gobesnetToken = '<%= gobesnetToken %>';
+    // Pesan rinci buatan halaman ini (HTTP/cuplikan/token) tampil
+    // apa adanya; gobesErrorText hanya untuk error asing, agar
+    // kata seperti 'Bad Gateway' di cuplikan tidak menelan rincian.
+    function detailErrorText(e) {
+      var msg = e && e.message ? String(e.message) : '';
+      if (/^(Respons server bukan JSON|Sesi admin habis|Tidak bisa menghubungi server|Token update|Gagal cek GitHub|HTTP \d)/.test(msg)) return msg;
+      return gobesErrorText(e);
+    }
     function showLog(lines) {
       if (!lines || !lines.length) return;
       logEl.style.display = 'block';
@@ -143,8 +152,11 @@
         if (opts) { for (var k in opts) init[k] = opts[k]; }
         r = await fetch(url, init);
       } catch (e) {
+        var asal = e && e.message ? String(e.message) : '';
+        var ramah = gobesErrorText(e);
         throw new Error('Tidak bisa menghubungi server (' + url + '): ' +
-          (e && e.message || e) + ' — server mungkin sedang restart, tunggu beberapa detik lalu coba lagi.');
+          ramah + (asal && asal !== ramah ? ' (' + asal + ')' : '') +
+          ' — server mungkin sedang restart, tunggu beberapa detik lalu coba lagi.');
       }
       var text = await r.text();
       var d = null;
@@ -220,7 +232,7 @@
       } catch (e) {
         setHasUpdate(false);
         if (runText) runText.textContent = 'Cek Update Dulu';
-        statusEl.textContent = 'Gagal cek: ' + e.message;
+        statusEl.textContent = 'Gagal cek: ' + detailErrorText(e);
       } finally { setBusy(false); }
     });
 
@@ -268,7 +280,7 @@
               clearInterval(poll);
               // rollback-unhealthy/helper-error: hasil + error tampil
               // sesudah reload dari status terakhir yang tersimpan.
-              statusEl.textContent = 'Update selesai: ' + ({success:'berhasil',latest:'sudah terbaru',failed:'gagal','rolled-back':'dikembalikan ke versi lama','rollback-unhealthy':'rollback bermasalah','helper-error':'helper bermasalah','installed-needs-restart':'terpasang, perlu restart'}[sd.last.status] || sd.last.status) +
+              statusEl.textContent = 'Update selesai: ' + ({success:'berhasil',latest:'sudah terbaru',failed:'gagal','rolled-back':'dikembalikan ke versi lama','rollback-unhealthy':'pengembalian versi bermasalah','helper-error':'pembantu update bermasalah','installed-needs-restart':'terpasang, perlu dimulai ulang',unknown:'status belum terbaca'}[sd.last.status] || 'status belum terbaca') +
                 (sd.last.error ? ' — ' + sd.last.error : '') + '. Memuat ulang halaman...';
               setTimeout(function () { location.reload(); }, 1200);
             }
@@ -285,7 +297,7 @@
               showRelogin();
               return;
             }
-            statusEl.textContent = 'Menunggu server selesai restart dan health check... (' + e.message + ')';
+            statusEl.textContent = 'Menunggu server selesai restart dan health check... (' + detailErrorText(e) + ')';
           }
           if (tries > 40) { clearInterval(poll); location.reload(); }
         }, 3000);
@@ -299,7 +311,7 @@
             'Login lagi untuk melihat status akhir sebelum mencoba update lagi.';
           showRelogin();
         } else {
-          statusEl.textContent = 'Update gagal, versi lama tetap dipakai: ' + e.message;
+          statusEl.textContent = 'Update gagal, versi lama tetap dipakai: ' + detailErrorText(e);
         }
         setBusy(false);
       }

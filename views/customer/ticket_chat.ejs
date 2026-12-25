@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Chat Teknisi — Tiket #<%= ticket.id %> | Gobes Net</title>
@@ -9,25 +9,28 @@
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <style>
-    *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0f172a;color:#e2e8f0}
+    *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:var(--role-bg);color:var(--role-text)}
     .wrap{max-width:760px;margin:0 auto;padding:16px;min-height:100dvh;display:flex;flex-direction:column}
-    header{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #334155}
-    header a{color:#7dd3fc;text-decoration:none;font-weight:700}
-    h1{font-size:18px;margin:0}.sub{color:#94a3b8;font-size:13px;margin-top:3px}
+    header{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--role-border)}
+    header a{color:var(--role-accent);text-decoration:none;font-weight:700}
+    h1{font-size:18px;margin:0}.sub{color:var(--role-muted);font-size:13px;margin-top:3px}
     .msgs{flex:1;display:flex;flex-direction:column;gap:10px;padding:18px 0;overflow-y:auto}
     .msg{max-width:85%;padding:10px 14px;border-radius:14px;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px}
-    .msg.customer{align-self:flex-end;background:#2563eb;color:#fff;border-bottom-right-radius:3px}
-    .msg.tech{align-self:flex-start;background:#1e293b;border:1px solid #334155;border-bottom-left-radius:3px}
+    .msg.customer{align-self:flex-end;background:#1d4ed8;color:#fff;border-bottom-right-radius:3px}
+    .msg.tech{align-self:flex-start;background:var(--role-panel);color:var(--role-text);border:1px solid var(--role-border);border-bottom-left-radius:3px}
+    .msg.unknown{align-self:flex-start;background:var(--role-panel2);color:var(--role-text);border:1px dashed var(--role-muted);border-bottom-left-radius:3px}
     .msg.admin{align-self:center;background:#92400e;color:#fff}
-    .meta{font-size:11px;opacity:.8;margin-top:5px}
-    .empty{text-align:center;color:#94a3b8;padding:32px 12px}
-    form{display:flex;gap:10px;padding:12px 0;border-top:1px solid #334155}
-    textarea{flex:1;min-width:0;height:52px;resize:none;border-radius:12px;border:1px solid #475569;background:#1e293b;color:#fff;padding:12px;font:inherit}
-    button{border:0;border-radius:12px;background:#2563eb;color:#fff;font-weight:800;padding:0 20px;cursor:pointer}
-    .note{color:#94a3b8;font-size:12px;text-align:center;padding-bottom:8px}
+    .meta{font-size:11px;margin-top:5px}
+    .msg.tech .meta,.msg.unknown .meta{color:var(--role-muted)}
+    .empty{text-align:center;color:var(--role-muted);padding:32px 12px}
+    form{display:flex;gap:10px;padding:12px 0;border-top:1px solid var(--role-border)}
+    textarea{flex:1;min-width:0;height:52px;resize:none;border-radius:12px;border:1px solid var(--role-border);background:var(--role-panel2);color:var(--role-text);padding:12px;font:inherit}
+    button{border:0;border-radius:12px;background:#1d4ed8;color:#fff;font-weight:800;padding:0 20px;cursor:pointer;min-height:44px}
+    .note{color:var(--role-muted);font-size:12px;text-align:center;padding-bottom:8px}
     .alert{border-radius:12px;padding:12px;margin-top:14px;background:#14532d;color:#dcfce7}
     .alert.danger{background:#7f1d1d;color:#fee2e2}
   </style>
+<%- include('../partials/theme_bootstrap') %>
 </head>
 <body>
 <div class="wrap">
@@ -35,7 +38,7 @@
     <a href="/customer/dashboard#ticket-section">← Kembali</a>
     <div>
       <h1>💬 Chat Teknisi — Tiket #<%= ticket.id %></h1>
-      <div class="sub"><%= ticket.subject %> • Teknisi: <%= ticket.technicianName || 'menunggu ditugaskan' %> • <%= ticket.status %></div>
+      <div class="sub"><%= ticket.subject %> • Teknisi: <%= ticket.technicianName || 'menunggu ditugaskan' %> • <%= ({open:'Belum Ditangani',pending:'Menunggu',in_progress:'Sedang Dikerjakan',resolved:'Selesai',closed:'Ditutup',cancelled:'Dibatalkan'})[String(ticket.status||'').toLowerCase()] || 'Status belum terbaca' %></div>
     </div>
   </header>
   <% if (msg) { %><div class="alert <%= msg.type === 'danger' ? 'danger' : '' %>"><%= msg.text %></div><% } %>
@@ -44,8 +47,8 @@
       <div class="empty">Belum ada pesan. Tulis pesan pertama untuk teknisi di bawah.</div>
     <% } %>
     <% messages.forEach(function(m){ %>
-      <div class="msg <%= m.senderRole %>">
-        <b><%= m.senderName %></b> <span style="opacity:.85">(<%= m.senderRole === 'customer' ? 'Anda' : m.senderRole === 'tech' ? 'Teknisi' : 'Admin' %>)</span>
+      <div class="msg <%= ['customer','tech','admin'].includes(m.senderRole) ? m.senderRole : 'unknown' %>">
+        <b><%= m.senderName %></b> <span>(<%= m.senderRole === 'customer' ? 'Anda' : m.senderRole === 'tech' ? 'Teknisi' : m.senderRole === 'admin' ? 'Admin' : 'Pengirim belum terbaca' %>)</span>
         <div><%= m.message %></div>
         <div class="meta"><%= m.createdAt %></div>
       </div>

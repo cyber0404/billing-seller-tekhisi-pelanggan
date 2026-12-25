@@ -22,59 +22,192 @@
 (function(){
   var type = <%- JSON.stringify(appMapType || 'pppoe') %>;
   var canManage = <%= canManageTopology ? 'true' : 'false' %>;
+  var canEdit = <%= (typeof canEditTopology !== 'undefined' && canEditTopology) ? 'true' : 'false' %>;
   var nativeFetch = window.fetch.bind(window);
-  window.fetch = function(input, init){
-    var url = typeof input === 'string' ? input : (input && input.url) || '';
-    if (url.indexOf('/admin/api/topology/') === 0) {
-      url = '/api/customer/app/map/topology/' + url.slice('/admin/api/topology/'.length);
-      // Cookie HttpOnly gobes_app_map ikut otomatis same-origin;
-      // token tidak di query dan tidak disisipkan ke halaman.
-      return nativeFetch(url, Object.assign({ credentials: 'same-origin' }, init || {}));
+  // Audit 13 #34: URL absolut same-origin + query + Request utuh.
+  function rewritePath(pathname){
+    if (pathname === '/admin/api/ap-voucher/summary')
+      return '/api/customer/app/map/ap-voucher/summary';
+    if (pathname === '/admin/ap-voucher/export.csv')
+      return '/api/customer/app/map/ap-voucher/export.csv';
+    var custApi = pathname.match(/^\/admin\/api\/customers\/(\d+)\/(cable-path|cable-traffic|pppoe-traffic)$/);
+    if (custApi) {
+      var tail = custApi[2] === 'cable-traffic' ? 'pppoe-traffic' : custApi[2];
+      return '/api/customer/app/map/customers/' + custApi[1] + '/' + tail;
     }
-    return nativeFetch(input, init);
-  };
-  function rewriteForms(){
-    document.querySelectorAll('form[action]').forEach(function(form){
-      var action = form.getAttribute('action') || '';
-      var next = null;
-      if (action === '/admin/odps') next = '/api/customer/app/map/odps';
-      else if (/^\/admin\/odps\/\d+\/update$/.test(action)) next = '/api/customer/app/map/odps/' + action.split('/')[3] + '/update';
-      else if (/^\/admin\/odps\/\d+\/delete$/.test(action)) next = '/api/customer/app/map/odps/' + action.split('/')[3] + '/delete';
-      else if (action === '/admin/ap-voucher/profile') next = '/api/customer/app/map/ap-voucher/profile';
-      if (next) {
-        // Form POST memakai cookie HttpOnly hasil tukar token APK;
-        // token tidak lagi ditaruh di URL.
-        form.setAttribute('action', next);
-        form.removeAttribute('enctype');
-        var back = form.querySelector('[name="return_to"]');
-        if (!back) {
-          back = document.createElement('input');
-          back.type = 'hidden'; back.name = 'return_to';
-          form.appendChild(back);
+    if (pathname.indexOf('/admin/api/topology/') === 0)
+      return '/api/customer/app/map/topology/' + pathname.slice('/admin/api/topology/'.length);
+    if (pathname === '/admin/odps') return '/api/customer/app/map/odps';
+    var odp = pathname.match(/^\/admin\/odps\/(\d+)\/(update|delete)$/);
+    if (odp) return '/api/customer/app/map/odps/' + odp[1] + '/' + odp[2];
+    if (pathname === '/admin/ap-voucher/profile')
+      return '/api/customer/app/map/ap-voucher/profile';
+    return null;
+  }
+  function rewriteUrl(raw){
+    try {
+      var u = new URL(raw, window.location.href);
+      if (u.origin !== window.location.origin) return null;
+      var next = rewritePath(u.pathname);
+      if (!next) return null;
+      u.pathname = next;
+      return u.toString(); // query + hash dipertahankan
+    } catch (_) { return null; }
+  }
+  window.fetch = function(input, init){
+    var rawUrl = typeof input === 'string' ? input
+      : (input && input.url) || String(input || '');
+    var rewritten = rewriteUrl(rawUrl);
+    if (!rewritten) return nativeFetch(input, init);
+    if (input && typeof input === 'object' && input.url) {
+      // Request utuh; credentials DIPAKSA same-origin sesudah init
+      // agar cookie peta tidak hilang oleh init omit. Body stream
+      // butuh duplex:'half' di browser yang mendukungnya.
+      var merged = Object.assign({}, init || {}, { credentials: 'same-origin' });
+      try {
+        var req = new Request(rewritten, input);
+        if (merged.body && typeof ReadableStream !== 'undefined' &&
+            merged.body instanceof ReadableStream && !('duplex' in merged)) {
+          merged.duplex = 'half';
         }
-        back.value = type;
+        return nativeFetch(req, merged);
+      } catch (e) {
+        // Gagal jujur, jangan diam-diam mengubah method/body.
+        return Promise.reject(e);
+      }
+    }
+    return nativeFetch(rewritten,
+      Object.assign({}, init || {}, { credentials: 'same-origin' }));
+  };
+  function formHasSelectedFile(form){
+    var files = form.querySelectorAll('input[type="file"]');
+    for (var i = 0; i < files.length; i++) {
+      if (files[i].files && files[i].files.length > 0) return true;
+    }
+    return false;
+  }
+  function rewriteOneForm(form){
+    var action = form.getAttribute('action') || '';
+    var next = rewriteUrl(action);
+    if (!next) return false;
+    // Multipart dengan file terpilih (foto ODP) TIDAK bisa lewat
+    // jalur urlencoded peta aplikasi: blokir jelas, jangan simpan
+    // diam-diam tanpa foto.
+    if ((form.enctype || '').indexOf('multipart') >= 0 && formHasSelectedFile(form)) {
+      form.dataset.appMapBlocked = 'multipart-file';
+      return false;
+    }
+    delete form.dataset.appMapBlocked;
+    form.setAttribute('action', next);
+    form.removeAttribute('enctype');
+    var back = form.querySelector('[name="return_to"]');
+    if (!back) {
+      back = document.createElement('input');
+      back.type = 'hidden'; back.name = 'return_to';
+      form.appendChild(back);
+    }
+    back.value = type;
+    return true;
+  }
+  // Form dinamis popup: intercept submit capture, tidak bergantung
+  // MutationObserver (cap observer tidak memutus perlindungan).
+  document.addEventListener('submit', function(ev){
+    var form = ev.target;
+    if (!form || form.tagName !== 'FORM') return;
+    var ok = rewriteOneForm(form);
+    if (form.dataset.appMapBlocked === 'multipart-file') {
+      ev.preventDefault(); ev.stopPropagation();
+      alert('Foto ODP belum bisa diupload dari peta aplikasi. Kosongkan pilihan foto untuk menyimpan data ODP, atau upload foto lewat web admin. Data belum tersimpan.');
+      return;
+    }
+    if (!ok) {
+      // Form same-origin /admin/ yang tidak dikenal tidak boleh
+      // bocor submit ke web admin dari WebView aplikasi.
+      var u = null;
+      try { u = new URL(form.getAttribute('action') || '', window.location.href); } catch (_) {}
+      if (u && u.origin === window.location.origin &&
+          u.pathname.indexOf('/admin/') === 0) {
+        ev.preventDefault(); ev.stopPropagation();
+        alert('Formulir ini belum tersedia di peta aplikasi. Gunakan web admin untuk tindakan ini. Data belum tersimpan.');
+      }
+    }
+  }, true);
+  function rewriteForms(){
+    document.querySelectorAll('form[action]').forEach(rewriteOneForm);
+    document.querySelectorAll('a[href]').forEach(function(a){
+      var href = a.getAttribute('href') || '';
+      var rewritten = rewriteUrl(href);
+      if (rewritten && /export\.csv/.test(rewritten)) {
+        // Export admin appMap boleh (audit 13 #34); teknisi tetap
+        // disembunyikan blok !canManage di bawah + server menolak.
+        if (canManage) { a.setAttribute('href', rewritten); return; }
+      }
+      var u = null;
+      try { u = new URL(href, window.location.href); } catch (_) {}
+      if (u && u.origin === window.location.origin &&
+          u.pathname.indexOf('/admin/') === 0) {
+        a.style.display = 'none'; a.setAttribute('aria-hidden', 'true');
+        a.removeAttribute('href');
       }
     });
-    document.querySelectorAll('a[href^="/admin/ap-voucher/export"]').forEach(function(a){ a.style.display = 'none'; });
     if (!canManage) {
-      // Teknisi: Edit Kabel/Sambungkan tetap, kelola node/ODP/AP khusus Admin.
-      var hideWords = ['Tambah Server/OLT','Tambah ODP','Tandai AP','Sambungkan Banyak','Undo','Simpan Slack','Atur Lokasi','Edit ODP','Hapus ODP'];
-      document.querySelectorAll('button,a').forEach(function(el){
-        var text = (el.textContent || '').trim();
-        if (hideWords.some(function(w){ return text.indexOf(w) >= 0; })) el.style.display = 'none';
+      if (!document.getElementById('appMapTechNote')) {
+        var note = document.createElement('div');
+        note.id = 'appMapTechNote';
+        note.textContent = 'Mode lihat teknisi: edit kabel/topologi khusus Admin.';
+        note.style.cssText = 'margin:0 0 8px;padding:10px 12px;border-radius:12px;background:var(--bg2);color:var(--text);border:1px solid var(--border);font-weight:700';
+        var page = document.querySelector('.page');
+        if (page) page.insertBefore(note, page.firstChild);
+      }
+      var hideWords = ['Tambah','Sambungkan','Undo','Urungkan','Simpan','Atur Lokasi',
+        'Edit','Ubah','Hapus','Mode Edit','Mode Ubah','Gambar Jalur','Export','Ekspor',
+        'Tandai AP','Profil AP','Ganti Sambungan','Putuskan','Disconnect',
+        'Kick','Isolir','Aktifkan','Nonaktifkan'];
+      document.querySelectorAll('button,a,input[type="submit"],input[type="button"]').forEach(function(el){
+        var text = ((el.textContent || '') + ' ' + (el.value || '')).trim();
+        if (hideWords.some(function(w){ return text.indexOf(w) >= 0; })) {
+          el.style.display = 'none'; el.disabled = true;
+          el.setAttribute('aria-hidden', 'true');
+        }
       });
-      document.querySelectorAll('form.ap-form,form[action*="/odps"],form[action*="ap-voucher/profile"]').forEach(function(el){ el.style.display = 'none'; });
+      document.querySelectorAll(
+        'form.ap-form,form[action*="/odps"],form[action*="ap-voucher/profile"],' +
+        '[data-edit],[data-action*="edit"],[data-action*="delete"],' +
+        '.edit-btn,.delete-btn,.btn-edit,.btn-delete'
+      ).forEach(function(el){
+        el.style.display = 'none'; el.setAttribute('aria-hidden', 'true');
+        el.querySelectorAll('button,input,select,textarea').forEach(function(c){ c.disabled = true; });
+      });
+      document.querySelectorAll('.topo-panel input,.topo-panel select,.topo-panel textarea,' +
+        '.ap-map-actions input,.ap-map-actions select,.ap-map-actions textarea'
+      ).forEach(function(el){
+        var id = (el.id || '') + ' ' + (el.name || '');
+        if (/toggle|layer|search|cari|filter|label|kabel.*tampil/i.test(id)) return;
+        if (el.type === 'checkbox' && /toggle/i.test(id)) return;
+        el.disabled = true;
+      });
     }
   }
   function tidyAppMap(){
     document.body.classList.add('app-controls-closed');
+    // Kredit tetap terlihat di APK: sidebar (tempat kredit web)
+    // disembunyikan di peta aplikasi, jadi pil kecil melayang yang
+    // tidak menangkap sentuhan peta/tombol di bawahnya. Bottom
+    // 30px: di atas atribusi Leaflet, tidak tumpang tindih.
+    if (!document.getElementById('appMapCredit')) {
+      var credit = document.createElement('div');
+      credit.id = 'appMapCredit';
+      credit.textContent = 'Created by Cyber 004';
+      credit.style.cssText = 'position:fixed;left:50%;bottom:calc(30px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1300;pointer-events:none;background:var(--bg2);color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:3px 10px;font-size:10px;font-weight:700;white-space:nowrap';
+      document.body.appendChild(credit);
+    }
     if (!document.getElementById('appMapControlsBtn')) {
       var btn = document.createElement('button');
       btn.id = 'appMapControlsBtn'; btn.type = 'button';
-      btn.textContent = '☰ Kontrol Peta (Edit Kabel / Layer / Tambah)';
+      btn.textContent = canEdit ? '☰ Kontrol Peta (Edit Kabel / Layer / Tambah)' : '☰ Kontrol Peta (Layer — edit kabel khusus Admin)';
       btn.addEventListener('click', function(){
         var closed = document.body.classList.toggle('app-controls-closed');
-        btn.textContent = closed ? '☰ Kontrol Peta (Edit Kabel / Layer / Tambah)' : '✕ Tutup Kontrol';
+        btn.textContent = closed ? (canEdit ? '☰ Kontrol Peta (Edit Kabel / Layer / Tambah)' : '☰ Kontrol Peta (Layer — edit kabel khusus Admin)') : '✕ Tutup Kontrol';
         setTimeout(function(){ window.dispatchEvent(new Event('resize')); }, 60);
       });
       var page = document.querySelector('.page');
@@ -94,7 +227,28 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ rewriteForms(); tidyAppMap(); });
   else { rewriteForms(); tidyAppMap(); }
-  new MutationObserver(rewriteForms).observe(document.documentElement, { childList:true, subtree:true });
+  // Observer di-debounce + dibatasi: popup Leaflet berubah
+  // beruntun, rewriteForms tidak boleh jalan ratusan kali/detik
+  // dan membekukan peta HP kentang.
+  var rewriteTimer = null, rewriteRuns = 0, rewriteWindowStart = Date.now();
+  function scheduleRewrite(){
+    if (rewriteTimer) return;
+    rewriteTimer = setTimeout(function(){
+      rewriteTimer = null;
+      var now = Date.now();
+      if (now - rewriteWindowStart > 10000) { rewriteWindowStart = now; rewriteRuns = 0; }
+      if (++rewriteRuns > 60) {
+        // Cap tercapai: tunda ke window berikut, perlindungan
+        // form/link TIDAK putus permanen (audit 13 #34). Submit
+        // capture di atas tetap menjaga form dinamis.
+        rewriteTimer = setTimeout(function(){ rewriteTimer = null; scheduleRewrite(); },
+          Math.max(250, 10000 - (now - rewriteWindowStart)));
+        return;
+      }
+      rewriteForms();
+    }, 180);
+  }
+  new MutationObserver(scheduleRewrite).observe(document.documentElement, { childList:true, subtree:true });
 })();
 </script>
 <% } %>

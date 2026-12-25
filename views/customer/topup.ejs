@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Isi Saldo (Top-Up) - <%= settings.company_header || 'GobesNet' %></title>
+  <title>Isi Saldo - <%= settings.company_header || 'GobesNet' %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -42,14 +42,15 @@
     /* Nominal Presets */
     .preset-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}
     .preset-btn{background:#0f172a;border:1px solid #334155;color:#cbd5e1;border-radius:12px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;transition:all .2s;font-family:'Outfit',sans-serif}
-    .preset-btn:hover,.preset-btn.active{border-color:#0ea5e9;color:#fff;background:rgba(14,165,233,0.1)}
+    .preset-btn:hover{border-color:#0369a1}
+    .preset-btn.active{border-color:#0369a1;color:#fff;background:linear-gradient(135deg,#0369a1,#075985)}
     
     .form-group{margin-bottom:20px}
     .form-group label{display:block;font-size:13px;font-weight:600;color:#94a3b8;margin-bottom:8px}
     .form-group input{width:100%;background:#0f172a;border:1px solid #334155;border-radius:12px;padding:14px 16px;font-size:18px;font-weight:700;color:#fff;outline:none;transition:all .2s;font-family:'Outfit',sans-serif}
     .form-group input:focus{border-color:#0ea5e9;box-shadow:0 0 0 2px rgba(14,165,233,0.2)}
     
-    .btn-submit{width:100%;background:linear-gradient(135deg,#0ea5e9,#0284c7);color:#fff;border:none;border-radius:14px;padding:14px;font-size:16px;font-weight:700;cursor:pointer;transition:all .2s;font-family:'Outfit',sans-serif;box-shadow:0 10px 15px -3px rgba(14,165,233,0.2)}
+    .btn-submit{width:100%;background:linear-gradient(135deg,#0369a1,#075985);color:#fff;border:none;border-radius:14px;padding:14px;font-size:16px;font-weight:700;cursor:pointer;transition:all .2s;font-family:'Outfit',sans-serif;box-shadow:0 10px 15px -3px rgba(14,165,233,0.2)}
     .btn-submit:hover{opacity:.95;transform:translateY(-1px)}
     
     /* History Table */
@@ -64,11 +65,12 @@
     .badge-status{padding:4px 8px;border-radius:6px;font-size:11px;font-weight:700;display:inline-block}
     .badge-success{background:rgba(16,185,129,0.15);color:#34d399}
     .badge-pending{background:rgba(245,158,11,0.15);color:#fbbf24}
+    .badge-failed{background:rgba(239,68,68,0.15);color:#f87171}
     
-    .btn-pay{background:#0ea5e9;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;text-decoration:none;display:inline-block;transition:all .15s}
-    .btn-pay:hover{background:#0284c7}
+    .btn-pay{background:#0369a1;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;text-decoration:none;display:inline-block;transition:all .15s}
+    .btn-pay:hover{background:#075985}
     
-    .no-data{text-align:center;padding:40px 20px;color:#64748b}
+    .no-data{text-align:center;padding:40px 20px;color:var(--role-muted)}
 
     @media(max-width:576px){
       .preset-grid{grid-template-columns:repeat(2,1fr)}
@@ -130,7 +132,7 @@
       right:8px;
       width:20px;
       height:20px;
-      background:linear-gradient(135deg,#0ea5e9,#06b6d4);
+      background:linear-gradient(135deg,#0369a1,#155e75);
       border-radius:50%;
       display:flex;
       align-items:center;
@@ -153,12 +155,12 @@
       position:relative;
       z-index:1;
     }
-    .badge-qris{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff}
-    .badge-dana{background:linear-gradient(135deg,#3b82f6,#0ea5e9);color:#fff}
-    .badge-ovo{background:linear-gradient(135deg,#a855f7,#6366f1);color:#fff}
-    .badge-shopee{background:linear-gradient(135deg,#f97316,#f43f5e);color:#fff}
-    .badge-linkaja{background:linear-gradient(135deg,#ef4444,#f43f5e);color:#fff}
-    .badge-gopay{background:linear-gradient(135deg,#22c55e,#10b981);color:#fff}
+    .badge-qris{background:linear-gradient(135deg,#4f46e5,#6d28d9);color:#fff}
+    .badge-dana{background:linear-gradient(135deg,#1d4ed8,#0369a1);color:#fff}
+    .badge-ovo{background:linear-gradient(135deg,#7e22ce,#4f46e5);color:#fff}
+    .badge-shopee{background:linear-gradient(135deg,#c2410c,#be123c);color:#fff}
+    .badge-linkaja{background:linear-gradient(135deg,#b91c1c,#be123c);color:#fff}
+    .badge-gopay{background:linear-gradient(135deg,#15803d,#047857);color:#fff}
     .badge-bank{background:linear-gradient(135deg,#1e293b,#334155);color:#e2e8f0}
     
     .payment-name{
@@ -171,7 +173,7 @@
     }
     .payment-fee{
       font-size:10px;
-      color:#64748b;
+      color:var(--role-muted);
       font-weight:600;
       position:relative;
       z-index:1;
@@ -184,11 +186,12 @@
       .payment-fee{font-size:9px}
     }
   </style>
+<%- include('../partials/theme_bootstrap') %>
 </head>
 <body>
   <div class="topbar">
     <a href="/customer"><i class="bi bi-arrow-left"></i> Kembali</a>
-    <h1><i class="bi bi-wallet2" style="color:#0ea5e9"></i> Top-Up Saldo</h1>
+    <h1><i class="bi bi-wallet2" style="color:#0ea5e9"></i> Isi Saldo</h1>
   </div>
 
   <div class="container">
@@ -203,14 +206,14 @@
     <div class="balance-card">
       <div class="balance-info">
         <p>Saldo Anda Saat Ini</p>
-        <h2>Rp <%= Number(customer.balance || 0).toLocaleString('id-ID') %></h2>
+        <h2><%= customer.balance === null || customer.balance === undefined ? 'Saldo belum terbaca' : 'Rp ' + Number(customer.balance).toLocaleString('id-ID') %></h2>
       </div>
     </div>
 
     <div class="topup-grid">
       <!-- Form Panel -->
       <div class="card-panel">
-        <h3><i class="bi bi-cash-coin" style="color:#0ea5e9"></i> Masukkan Nominal Top-Up</h3>
+        <h3><i class="bi bi-cash-coin" style="color:#0ea5e9"></i> Masukkan Nominal Isi Saldo</h3>
         
         <!-- Nominal Presets -->
         <div class="preset-grid">
@@ -269,14 +272,29 @@
                   <label for="method_<%= idx %>" class="payment-card">
                     <div class="payment-icon <%= badgeClass %>">
                       <% if (ch.icon_url) { %>
-                        <img src="<%= ch.icon_url %>" alt="<%= name %>" style="width:100%;height:100%;object-fit:contain;padding:6px">
+                        <img alt="" src="<%= ch.icon_url %>" style="width:100%;height:100%;object-fit:contain;padding:6px" onerror="this.style.display='none';this.nextElementSibling.style.display=''">
+                        <i class="bi <%= icon %>" style="display:none" aria-hidden="true"></i>
                       <% } else { %>
-                        <i class="<%= icon %>"></i>
+                        <i class="bi <%= icon %>" aria-hidden="true"></i>
                       <% } %>
                     </div>
                     <div class="payment-name"><%= name %></div>
-                    <% if (ch.total_fee && ch.total_fee.flat) { %>
-                      <div class="payment-fee">Fee: Rp <%= Number(ch.total_fee.flat).toLocaleString('id-ID') %></div>
+                    <% /* Audit41 S4: biaya persen tampil juga (dulu hanya flat,
+                          persen QRIS/e-wallet hilang). Desimal id-ID: persen
+                          maks 2 angka, flat rupiah bulat; nilai rusak/negatif
+                          tidak dikarang, nol sah = tanpa biaya. */
+                      const _fee = (ch.total_fee && typeof ch.total_fee === 'object') ? ch.total_fee : null;
+                      const _feeNum = (v) => (v === null || v === undefined || typeof v === 'boolean' || typeof v === 'object' || (typeof v === 'string' && !/^\d+(\.\d+)?$/.test(v.trim())) || !Number.isFinite(Number(v)) || Number(v) < 0) ? null : Number(v);
+                      const _feePct = _fee ? _feeNum(_fee.percent) : null;
+                      const _feeFlat = _fee ? _feeNum(_fee.flat) : null;
+                      const _feeParts = [];
+                      if (_feePct) _feeParts.push(_feePct.toLocaleString('id-ID', { maximumFractionDigits: 2 }) + '%');
+                      if (_feeFlat) _feeParts.push('Rp ' + _feeFlat.toLocaleString('id-ID', { maximumFractionDigits: 0 }));
+                    %>
+                    <% if (_feeParts.length) { %>
+                      <div class="payment-fee">Biaya: <%= _feeParts.join(' + ') %></div>
+                    <% } else if (_feePct === 0 || _feeFlat === 0) { %>
+                      <div class="payment-fee">Tanpa biaya tambahan</div>
                     <% } %>
                   </label>
                 <% }) %>
@@ -287,7 +305,7 @@
           <button type="submit" class="btn-submit" id="btnSubmit">
             <i class="bi bi-qr-code-scan"></i> Buat Pembayaran
           </button>
-          <p style="text-align:center;font-size:12px;color:#64748b;margin-top:12px">Anda akan diarahkan ke gerbang pembayaran aman untuk menyelesaikan pengisian saldo.</p>
+          <p class="topup-note" style="text-align:center;font-size:12px;color:var(--role-muted);margin-top:12px">Anda akan diarahkan ke gerbang pembayaran aman untuk menyelesaikan pengisian saldo.</p>
         </form>
       </div>
 
@@ -306,24 +324,36 @@
                 <tr>
                   <th>Tanggal</th>
                   <th>Nominal</th>
-                  <th>Gateway</th>
+                  <th>Gerbang Pembayaran</th>
                   <th>Status</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
-                <% history.forEach(req => { %>
+                <% const formatTanggalWib = (raw) => {
+  if (!raw) return 'tanggal belum terbaca';
+  let v = String(raw).trim();
+  if (!v || v === '-' || v.toLowerCase() === 'null') return 'tanggal belum terbaca';
+  // Tanggal polos server = WIB; offset/Z eksplisit dihormati.
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(v)) v = v.replace(' ', 'T') + '+07:00';
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(v)) v = v + 'T00:00:00+07:00';
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return 'tanggal belum terbaca';
+  return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(d).replace(/\./g, '.') + ' WIB';
+}; %>
+<% history.forEach(req => { %>
                   <tr>
-                    <td><%= new Date(req.created_at).toLocaleString('id-ID', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) %></td>
-                    <td><strong>Rp <%= Number(req.amount).toLocaleString('id-ID') %></strong></td>
+                    <td><%= formatTanggalWib(req.created_at) %></td>
+                    <td><strong><%= req.amount === null || req.amount === undefined ? 'nominal belum terbaca' : 'Rp ' + Number(req.amount).toLocaleString('id-ID') %></strong></td>
                     <td><small style="text-transform:uppercase;color:#94a3b8"><%= req.payment_gateway || '-' %></small></td>
                     <td>
-                      <span class="badge-status <%= req.status === 'paid' ? 'badge-success' : 'badge-pending' %>">
-                        <%= req.status === 'paid' ? 'BERHASIL' : 'PENDING' %>
+                      <% const _topupStatus = { paid: ['BERHASIL', 'badge-success'], lunas: ['BERHASIL', 'badge-success'], success: ['BERHASIL', 'badge-success'], refunded: ['DIREFUND', 'badge-failed'], /* Audit46 #4 */ pending: ['MENUNGGU PEMBAYARAN', 'badge-pending'], processing: ['DIPROSES', 'badge-pending'], failed: ['GAGAL', 'badge-failed'], expired: ['KEDALUWARSA', 'badge-failed'], cancelled: ['DIBATALKAN', 'badge-failed'], canceled: ['DIBATALKAN', 'badge-failed'], rejected: ['DITOLAK', 'badge-failed'] }[String(req.status || '').trim().toLowerCase()] || ['STATUS BELUM TERBACA', 'badge-pending']; %>
+                      <span class="badge-status <%= _topupStatus[1] %>">
+                        <%= _topupStatus[0] %>
                       </span>
                     </td>
                     <td>
-                      <% if (req.status === 'pending' && req.payment_link) { %>
+                      <% if (String(req.status || '').trim().toLowerCase() === 'pending' && req.payment_link) { %>
                         <a href="<%= req.payment_link %>" target="_blank" class="btn-pay">Bayar Sekarang</a>
                       <% } else { %>
                         -
@@ -338,6 +368,8 @@
       </div>
     </div>
   </div>
+
+  <div class="credit" style="text-align:center;font-size:12px;color:var(--role-muted);padding:18px 12px 28px">Created by Cyber 004</div>
 
   <script>
     function setAmount(val) {

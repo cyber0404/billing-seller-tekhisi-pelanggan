@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
   <style>
     .onu-card {
-      background: rgba(30,41,59,.6);
+      background:var(--bg3);
       border: 1px solid rgba(71,85,105,.4);
       border-radius: 12px;
       padding: 16px;
@@ -25,7 +25,7 @@
       transition: all 0.2s;
     }
     .onu-card:hover {
-      background: rgba(30,41,59,.8);
+      background:var(--bg3);
       border-color: rgba(71,85,105,.6);
     }
     .onu-status {
@@ -37,15 +37,15 @@
     }
     .onu-status.online {
       background: rgba(34,197,94,.18);
-      color: #bbf7d0;
+      color: var(--success-text);
     }
     .onu-status.offline {
       background: rgba(239,68,68,.18);
-      color: #fca5a5;
+      color: var(--danger-text);
     }
     .onu-status.unconfigured {
       background: rgba(245,158,11,.18);
-      color: #fde68a;
+      color: var(--warning-text);
     }
     .vendor-badge {
       display: inline-block;
@@ -57,31 +57,31 @@
     }
     .vendor-zte {
       background: rgba(59,130,246,.18);
-      color: #93c5fd;
+      color: var(--accent-text);
     }
     .vendor-huawei {
       background: rgba(239,68,68,.18);
-      color: #fca5a5;
+      color: var(--danger-text);
     }
     .vendor-fiberhome {
       background: rgba(13,148,136,.18);
-      color: #99f6e4;
+      color: var(--success-text);
     }
     .vendor-vsol {
       background: rgba(16,185,129,.18);
-      color: #a7f3d0;
+      color: var(--success-text);
     }
     .vendor-cdata {
       background: rgba(234,88,12,.18);
-      color: #fed7aa;
+      color: var(--warning-text);
     }
     .vendor-hsgq {
       background: rgba(124,58,237,.18);
-      color: #ddd6fe;
+      color: var(--violet-text);
     }
     .vendor-hioso {
       background: rgba(217,119,6,.18);
-      color: #fde68a;
+      color: var(--warning-text);
     }
     .tab-buttons {
       display: flex;
@@ -94,7 +94,7 @@
       padding: 12px 20px;
       background: transparent;
       border: none;
-      color: #94a3b8;
+      color: var(--muted);
       cursor: pointer;
       font-weight: 600;
       border-bottom: 3px solid transparent;
@@ -102,10 +102,10 @@
       margin-bottom: -2px;
     }
     .tab-btn:hover {
-      color: #e2e8f0;
+      color: var(--text);
     }
     .tab-btn.active {
-      color: #3b82f6;
+      color: var(--accent-text);
       border-bottom-color: #3b82f6;
     }
     .tab-content {
@@ -121,16 +121,16 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-hdd-network-fill"></i> <%= t('admin.onu_provision.title', 'Aktivasi Modem ONU') %>
     </div>
     <div class="tb-right">
-      <span class="adm-badge" style="font-size:12px;opacity:0.7;"><%= company %></span>
+      <span class="adm-badge" style="font-size:12px;"><%= company %></span>
       <span class="adm-badge">
         <i class="bi bi-person-fill"></i>
         <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %>
       </span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -172,23 +172,23 @@
               <input type="number" class="fc" name="port" value="<%= oltConfig?.port || 22 %>" placeholder="22" min="1" max="65535" required>
               <div class="hint" style="font-size:11px;margin-top:4px">Halaman ini konek via SSH, bukan Telnet. Port 23 adalah Telnet — jangan diisi 23 kecuali SSH OLT memang sengaja dipindah ke 23.</div>
               <% if (Number(oltConfig?.port) === 23) { %>
-              <div class="hint" style="font-size:11px;margin-top:4px;color:#f59e0b"><i class="bi bi-exclamation-triangle"></i> Nilai tersimpan saat ini 23 (port Telnet). Bila SSH OLT di port bawaan, ubah ke 22 lalu Simpan/Test Koneksi.</div>
+              <div class="hint" style="font-size:11px;margin-top:4px;color:var(--warning-text)"><i class="bi bi-exclamation-triangle"></i> Nilai tersimpan saat ini 23 (port Telnet). Bila SSH OLT di port bawaan, ubah ke 22 lalu Simpan/Tes Koneksi.</div>
               <% } %>
             </div>
           </div>
           <div class="form-row2" style="margin-top:16px">
             <div class="fg">
-              <label class="fl">Username</label>
-              <input type="text" class="fc" name="username" value="<%= oltConfig?.username || '' %>" placeholder="admin" required>
+              <label class="fl">Nama Pengguna</label>
+              <input autocomplete="off" type="text" class="fc" name="username" value="<%= oltConfig?.username || '' %>" placeholder="admin" required>
             </div>
             <div class="fg">
-              <label class="fl">Password</label>
+              <label class="fl">Kata Sandi</label>
               <input type="text" autocomplete="off" class="fc" name="password" id="olt-password" value="<%= oltConfig?.password || '' %>" placeholder="Password OLT — kosong = tetap pakai tersimpan" aria-label="Password OLT tersimpan tampil penuh khusus admin">
             </div>
           </div>
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
             <button type="submit" name="action" value="test" class="btn btn-g">
-              <i class="bi bi-plug"></i> Test Koneksi
+              <i class="bi bi-plug"></i> Tes Koneksi
             </button>
             <button type="submit" name="action" value="save" class="btn btn-p">
               <i class="bi bi-save"></i> Simpan Konfigurasi
@@ -216,9 +216,9 @@
     <div id="tab-unconfigured" class="tab-content active">
       <div class="card">
         <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center">
-          <h6 style="margin:0"><i class="bi bi-search"></i> Scan ONU Belum Terkonfigurasi</h6>
+          <h6 style="margin:0"><i class="bi bi-search"></i> Pindai ONU Belum Terkonfigurasi</h6>
           <button onclick="scanUnconfiguredONUs()" class="btn btn-p btn-sm">
-            <i class="bi bi-arrow-clockwise"></i> Scan Ulang
+            <i class="bi bi-arrow-clockwise"></i> Pindai Ulang
           </button>
         </div>
         <div class="card-bd">
@@ -247,7 +247,7 @@
           <div id="unconfiguredList" style="margin-top:20px">
             <div class="hint" style="text-align:center;padding:40px">
               <i class="bi bi-info-circle" style="font-size:32px;opacity:0.5"></i>
-              <p>Klik "Scan Ulang" untuk mencari ONU yang belum terkonfigurasi</p>
+              <p>Klik "Pindai Ulang" untuk mencari ONU yang belum terkonfigurasi</p>
             </div>
           </div>
         </div>
@@ -260,14 +260,14 @@
         <div class="card-hd" style="display:flex;justify-content:space-between;align-items:center">
           <h6 style="margin:0"><i class="bi bi-list-check"></i> Daftar ONU Terkonfigurasi</h6>
           <button onclick="scanConfiguredONUs()" class="btn btn-p btn-sm">
-            <i class="bi bi-arrow-clockwise"></i> Muat Ulang / Scan
+            <i class="bi bi-arrow-clockwise"></i> Muat Ulang / Pindai
           </button>
         </div>
         <div class="card-bd">
           <div id="configuredList">
             <div class="hint" style="text-align:center;padding:40px">
               <i class="bi bi-info-circle" style="font-size:32px;opacity:0.5"></i>
-              <p>Klik "Muat Ulang / Scan" untuk memantau status ONU terkonfigurasi via SNMP</p>
+              <p>Klik "Muat Ulang / Pindai" untuk memantau status ONU terkonfigurasi via SNMP</p>
             </div>
           </div>
         </div>
@@ -286,7 +286,7 @@
             
             <% if (oltConfig.vendor === 'ZTE' || oltConfig.vendor === 'VSOL' || oltConfig.vendor === 'CData' || oltConfig.vendor === 'HSGQ' || oltConfig.vendor === 'Hioso') { %>
               <!-- ZTE, VSOL, C-Data use similar PON interface format -->
-              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px">
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px">
                 <div class="fg">
                   <label class="fl">PON Interface</label>
                   <input type="text" class="fc" name="pon" placeholder="1/1/1" required>
@@ -296,7 +296,7 @@
                   <input type="number" class="fc" name="onuId" placeholder="1" min="1" max="128" required>
                 </div>
                 <div class="fg">
-                  <label class="fl">Serial Number</label>
+                  <label class="fl">Nomor Seri</label>
                   <input type="text" class="fc" name="sn" placeholder="<%= oltConfig.vendor === 'ZTE' ? 'ZTEGC1234567' : oltConfig.vendor === 'VSOL' ? 'VSOL12345678' : 'CDAT12345678' %>" required>
                 </div>
                 <div class="fg">
@@ -308,7 +308,7 @@
                   <input type="number" class="fc" name="vlan" placeholder="100" min="1" max="4094" required>
                 </div>
                 <div class="fg">
-                  <label class="fl">Bandwidth Profile</label>
+                  <label class="fl">Profil Bandwidth</label>
                   <input type="text" class="fc" name="bandwidth" placeholder="default" value="default">
                 </div>
                 <div class="fg">
@@ -318,7 +318,7 @@
               </div>
             <% } else if (oltConfig.vendor === 'Huawei' || oltConfig.vendor === 'Fiberhome') { %>
               <!-- Huawei & Fiberhome use Frame/Slot/PON format -->
-              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px">
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px">
                 <div class="fg">
                   <label class="fl">Frame</label>
                   <input type="number" class="fc" name="frame" value="0" min="0" required>
@@ -336,7 +336,7 @@
                   <input type="number" class="fc" name="onuId" placeholder="1" min="0" max="127" required>
                 </div>
                 <div class="fg">
-                  <label class="fl">Serial Number</label>
+                  <label class="fl">Nomor Seri</label>
                   <input type="text" class="fc" name="sn" placeholder="<%= oltConfig.vendor === 'Huawei' ? '48575443ABCD1234' : 'FHTT12345678' %>" required>
                 </div>
                 <div class="fg">
@@ -348,11 +348,11 @@
                   <input type="number" class="fc" name="vlan" placeholder="100" min="1" max="4094" required>
                 </div>
                 <div class="fg">
-                  <label class="fl">Line Profile ID</label>
+                  <label class="fl">ID Profil Jalur</label>
                   <input type="number" class="fc" name="lineProfile" value="1" min="1" required>
                 </div>
                 <div class="fg">
-                  <label class="fl">Service Profile ID</label>
+                  <label class="fl">ID Profil Layanan</label>
                   <input type="number" class="fc" name="srvProfile" value="1" min="1" required>
                 </div>
               </div>
@@ -360,15 +360,15 @@
             
             <!-- Advanced Configuration with Toggle Cards -->
             <div style="margin-top:24px;padding-top:24px;border-top:2px solid rgba(71,85,105,.3)">
-              <h6 style="margin:0 0 16px 0;color:#e2e8f0"><i class="bi bi-gear-fill"></i> Konfigurasi Lanjutan</h6>
+              <h6 style="margin:0 0 16px 0;color:var(--text)"><i class="bi bi-gear-fill"></i> Konfigurasi Lanjutan</h6>
               
               <!-- WiFi Configuration Card -->
-              <div style="background:rgba(30,41,59,.4);border:1px solid rgba(71,85,105,.4);border-radius:12px;padding:16px;margin-bottom:12px">
+              <div style="background:var(--bg3);border:1px solid rgba(71,85,105,.4);border-radius:12px;padding:16px;margin-bottom:12px">
                 <label style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;margin-bottom:12px">
                   <div style="display:flex;align-items:center;gap:10px">
-                    <i class="bi bi-wifi" style="font-size:20px;color:#3b82f6"></i>
+                    <i class="bi bi-wifi" style="font-size:20px;color:var(--accent-text)"></i>
                     <div>
-                      <div style="font-weight:700;color:#e2e8f0">Konfigurasi WiFi</div>
+                      <div style="font-weight:700;color:var(--text)">Konfigurasi WiFi</div>
                       <div class="hint" style="font-size:12px;margin-top:2px">Set SSID dan password WiFi ONU</div>
                     </div>
                   </div>
@@ -378,23 +378,23 @@
                   <div class="form-row2">
                     <div class="fg" style="margin:0">
                       <label class="fl">WiFi SSID</label>
-                      <input type="text" class="fc" name="wifiSsid" placeholder="MyWiFi-Network">
+                      <input autocomplete="off" type="text" class="fc" name="wifiSsid" placeholder="MyWiFi-Network">
                     </div>
                     <div class="fg" style="margin:0">
-                      <label class="fl">WiFi Password</label>
-                      <input type="password" class="fc" name="wifiPassword" placeholder="••••••••" minlength="8">
+                      <label class="fl">Kata Sandi WiFi</label>
+                      <input autocomplete="new-password" type="password" class="fc" name="wifiPassword" placeholder="••••••••" minlength="8">
                     </div>
                   </div>
                 </div>
               </div>
 
               <!-- LAN Mode Card -->
-              <div style="background:rgba(30,41,59,.4);border:1px solid rgba(71,85,105,.4);border-radius:12px;padding:16px;margin-bottom:12px">
+              <div style="background:var(--bg3);border:1px solid rgba(71,85,105,.4);border-radius:12px;padding:16px;margin-bottom:12px">
                 <label style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;margin-bottom:12px">
                   <div style="display:flex;align-items:center;gap:10px">
-                    <i class="bi bi-ethernet" style="font-size:20px;color:#10b981"></i>
+                    <i class="bi bi-ethernet" style="font-size:20px;color:var(--success-text)"></i>
                     <div>
-                      <div style="font-weight:700;color:#e2e8f0">Mode LAN</div>
+                      <div style="font-weight:700;color:var(--text)">Mode LAN</div>
                       <div class="hint" style="font-size:12px;margin-top:2px">Bridge (MikroTik dial) atau Router (ONU dial)</div>
                     </div>
                   </div>
@@ -412,12 +412,12 @@
                   <div id="onuPppoeFields" style="display:none">
                     <div class="form-row2">
                       <div class="fg" style="margin:0">
-                        <label class="fl">PPPoE Username</label>
-                        <input type="text" class="fc" name="pppoeUsername" placeholder="user@internet">
+                        <label class="fl">Nama Pengguna PPPoE</label>
+                        <input autocomplete="off" type="text" class="fc" name="pppoeUsername" placeholder="user@internet">
                       </div>
                       <div class="fg" style="margin:0">
-                        <label class="fl">PPPoE Password</label>
-                        <input type="password" class="fc" name="pppoePassword" placeholder="••••••••">
+                        <label class="fl">Kata Sandi PPPoE</label>
+                        <input autocomplete="new-password" type="password" class="fc" name="pppoePassword" placeholder="••••••••">
                       </div>
                     </div>
                   </div>
@@ -425,12 +425,12 @@
               </div>
 
               <!-- MikroTik Integration Card -->
-              <div id="mikrotikCard" style="background:rgba(30,41,59,.4);border:1px solid rgba(71,85,105,.4);border-radius:12px;padding:16px">
+              <div id="mikrotikCard" style="background:var(--bg3);border:1px solid rgba(71,85,105,.4);border-radius:12px;padding:16px">
                 <label style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;margin-bottom:12px">
                   <div style="display:flex;align-items:center;gap:10px">
-                    <i class="bi bi-router" style="font-size:20px;color:#f59e0b"></i>
+                    <i class="bi bi-router" style="font-size:20px;color:var(--warning-text)"></i>
                     <div>
-                      <div style="font-weight:700;color:#e2e8f0">Integrasi MikroTik</div>
+                      <div style="font-weight:700;color:var(--text)">Integrasi MikroTik</div>
                       <div class="hint" style="font-size:12px;margin-top:2px">Buat PPPoE secret MikroTik otomatis</div>
                     </div>
                   </div>
@@ -439,29 +439,29 @@
                 <div id="mikrotikPPPoEFields" style="display:none;padding-top:12px;border-top:1px solid rgba(71,85,105,.3)">
                   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
                     <div class="fg" style="margin:0">
-                      <label class="fl">PPPoE Username</label>
-                      <input type="text" class="fc" name="mikrotikPppoeUsername" placeholder="pelanggan001@internet">
+                      <label class="fl">Nama Pengguna PPPoE</label>
+                      <input autocomplete="off" type="text" class="fc" name="mikrotikPppoeUsername" placeholder="pelanggan001@internet">
                     </div>
                     <div class="fg" style="margin:0">
-                      <label class="fl">PPPoE Password</label>
-                      <input type="password" class="fc" name="mikrotikPppoePassword" placeholder="••••••••">
+                      <label class="fl">Kata Sandi PPPoE</label>
+                      <input autocomplete="new-password" type="password" class="fc" name="mikrotikPppoePassword" placeholder="••••••••">
                     </div>
                     <div class="fg" style="margin:0">
-                      <label class="fl">Bandwidth Profile</label>
+                      <label class="fl">Profil PPPoE MikroTik</label>
                       <input type="text" class="fc" name="mikrotikProfile" placeholder="20Mbps">
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- TR069/CWMP Configuration Card -->
-              <div style="background:rgba(30,41,59,.4);border:1px solid rgba(71,85,105,.4);border-radius:12px;padding:16px;margin-top:12px">
+              <!-- Konfigurasi TR069/CWMP Card -->
+              <div style="background:var(--bg3);border:1px solid rgba(71,85,105,.4);border-radius:12px;padding:16px;margin-top:12px">
                 <label style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;margin-bottom:12px">
                   <div style="display:flex;align-items:center;gap:10px">
-                    <i class="bi bi-cloud-arrow-up" style="font-size:20px;color:#8b5cf6"></i>
+                    <i class="bi bi-cloud-arrow-up" style="font-size:20px;color:var(--violet-text)"></i>
                     <div>
-                      <div style="font-weight:700;color:#e2e8f0">TR069/CWMP Configuration</div>
-                      <div class="hint" style="font-size:12px;margin-top:2px">Remote management via ACS (Auto Configuration Server)</div>
+                      <div style="font-weight:700;color:var(--text)">Konfigurasi TR069/CWMP</div>
+                      <div class="hint" style="font-size:12px;margin-top:2px">Pengelolaan jarak jauh lewat ACS (server konfigurasi otomatis)</div>
                     </div>
                   </div>
                   <input type="checkbox" id="enableTR069" onchange="toggleTR069Fields()" style="width:20px;height:20px;cursor:pointer">
@@ -469,18 +469,18 @@
                 <div id="tr069Fields" style="display:none;padding-top:12px;border-top:1px solid rgba(71,85,105,.3)">
                   <div style="display:grid;grid-template-columns:1fr;gap:12px">
                     <div class="fg" style="margin:0">
-                      <label class="fl">ACS URL <span style="color:#ef4444">*</span></label>
+                      <label class="fl">ACS URL <span style="color:var(--danger-text)">*</span></label>
                       <input type="text" class="fc" name="tr069AcsUrl" placeholder="http://acs.example.com:7547">
                       <div class="hint" style="font-size:11px;margin-top:4px">Format: http://host:port atau https://host:port</div>
                     </div>
                     <div class="form-row2">
                       <div class="fg" style="margin:0">
-                        <label class="fl">Username ACS (Opsional)</label>
-                        <input type="text" class="fc" name="tr069AcsUsername" placeholder="acs_user">
+                        <label class="fl">Nama Pengguna ACS (Opsional)</label>
+                        <input autocomplete="off" type="text" class="fc" name="tr069AcsUsername" placeholder="acs_user">
                       </div>
                       <div class="fg" style="margin:0">
-                        <label class="fl">Password ACS (Opsional)</label>
-                        <input type="password" class="fc" name="tr069AcsPassword" placeholder="••••••••">
+                        <label class="fl">Kata Sandi ACS (Opsional)</label>
+                        <input autocomplete="new-password" type="password" class="fc" name="tr069AcsPassword" placeholder="••••••••">
                       </div>
                     </div>
                     <div class="fg" style="margin:0">
@@ -495,7 +495,7 @@
             
             <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:24px;flex-wrap:wrap">
               <button type="button" class="btn btn-g" onclick="resetForm()">
-                <i class="bi bi-arrow-counterclockwise"></i> Reset Form
+                <i class="bi bi-arrow-counterclockwise"></i> Atur Ulang Formulir
               </button>
               <button type="submit" class="btn btn-p">
                 <i class="bi bi-check-circle"></i> Provision ONU
@@ -511,6 +511,16 @@
 </div>
 
 <script>
+  // Argumen onclick berkutip tunggal: encodeURIComponent tidak
+  // mengode kutip tunggal, jadi tambahkan %27 agar nama/SN ONU
+  // berkarakter kutip tidak menembus string JS.
+  function encArg(v) {
+    return encodeURIComponent(String(v ?? '')).replace(/'/g, '%27');
+  }
+  function escHtml(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
 function switchTab(tabName) {
   // Hide all tabs
   document.querySelectorAll('.tab-content').forEach(tab => {
@@ -566,29 +576,29 @@ async function scanUnconfiguredONUs() {
           <div class="onu-card">
             <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:12px">
               <div>
-                <span class="vendor-badge vendor-${String(onu.vendor||'belum-terbaca').toLowerCase()}">${onu.vendor||'Belum terbaca'}</span>
+                <span class="vendor-badge vendor-${escHtml(String(onu.vendor||'belum-terbaca').toLowerCase().replace(/[^a-z0-9_-]/g,''))}">${escHtml(onu.vendor||'Belum terbaca')}</span>
                 <span class="onu-status unconfigured">Belum Terkonfigurasi</span>
               </div>
-              <button onclick="provisionONU('${encodeURIComponent(JSON.stringify(onu))}')" class="btn btn-p btn-sm">
+              <button onclick="provisionONU('${encArg(JSON.stringify(onu))}')" class="btn btn-p btn-sm">
                 <i class="bi bi-plus-circle"></i> Pasang ONU
               </button>
             </div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
               <div>
-                <div class="hint" style="font-size:11px">Serial Number</div>
-                <div style="font-weight:700;font-family:monospace">${onu.sn}</div>
+                <div class="hint" style="font-size:11px">Nomor Seri</div>
+                <div style="font-weight:700;font-family:monospace">${escHtml(onu.sn)}</div>
               </div>
               <div>
                 <div class="hint" style="font-size:11px">Model</div>
-                <div style="font-weight:600">${onu.model}</div>
+                <div style="font-weight:600">${escHtml(onu.model)}</div>
               </div>
               <div>
                 <div class="hint" style="font-size:11px">PON Interface</div>
-                <div style="font-weight:600">${onu.pon || onu.frame + '/' + onu.slot + '/' + onu.pon}</div>
+                <div style="font-weight:600">${escHtml(onu.pon || ((onu.frame ?? '') + '/' + (onu.slot ?? '') + '/' + (onu.pon ?? '')))}</div>
               </div>
               <div>
                 <div class="hint" style="font-size:11px">ONU ID</div>
-                <div style="font-weight:600">${onu.onuId}</div>
+                <div style="font-weight:600">${escHtml(onu.onuId)}</div>
               </div>
             </div>
           </div>
@@ -596,10 +606,10 @@ async function scanUnconfiguredONUs() {
       });
       listDiv.innerHTML = html;
     } else {
-      listDiv.innerHTML = '<div class="hint" style="text-align:center;padding:40px"><i class="bi bi-check-circle" style="font-size:32px;color:#22c55e"></i><p>Tidak ada ONU yang belum terkonfigurasi</p></div>';
+      listDiv.innerHTML = '<div class="hint" style="text-align:center;padding:40px"><i class="bi bi-check-circle" style="font-size:32px;color:var(--success-text)"></i><p>Tidak ada ONU yang belum terkonfigurasi</p></div>';
     }
   } catch (error) {
-    listDiv.innerHTML = '<div class="alert alert-d"><i class="bi bi-exclamation-circle"></i> Error: ' + error.message + '</div>';
+    listDiv.innerHTML = '<div class="alert alert-d"><i class="bi bi-exclamation-circle"></i> Galat: ' + escHtml(gobesErrorText(error)) + '</div>';
   }
 }
 
@@ -757,60 +767,60 @@ async function scanConfiguredONUs() {
     if (data.success && data.onus && data.onus.length > 0) {
       let html = '';
       data.onus.forEach(onu => {
-        const vendorClass = (onu.vendor || 'ZTE').toLowerCase();
+        const vendorClass = String(onu.vendor || 'ZTE').toLowerCase().replace(/[^a-z0-9_-]/g, '');
         html += `
           <div class="onu-card">
             <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:12px">
               <div>
-                <span class="vendor-badge vendor-${vendorClass}">${onu.vendor || 'ZTE'}</span>
-                <span class="onu-status ${String(onu.status||'').toLowerCase() === 'online' ? 'online' : 'offline'}">${onu.status||'Belum diketahui'}</span>
-                <span style="margin-left: 8px; font-weight: 700; color: #e2e8f0;">${onu.name}</span>
+                <span class="vendor-badge vendor-${vendorClass}">${escHtml(onu.vendor || 'ZTE')}</span>
+                <span class="onu-status ${String(onu.status||'').toLowerCase() === 'online' ? 'online' : 'offline'}">${escHtml(onu.status||'Belum diketahui')}</span>
+                <span style="margin-left: 8px; font-weight: 700; color: var(--text);">${escHtml(onu.name)}</span>
               </div>
               <div style="display:flex;gap:6px">
-                <button onclick="renameConfiguredOnu('${data.oltId}', '${onu.index}', decodeURIComponent('${encodeURIComponent(onu.name || '')}'))" class="btn btn-g btn-sm" title="Rename ONU">
+                <button aria-label="Ganti Nama ONU" onclick="renameConfiguredOnu(decodeURIComponent('${encArg(data.oltId)}'), decodeURIComponent('${encArg(onu.index)}'), decodeURIComponent('${encArg(onu.name || '')}'))" class="btn btn-g btn-sm" title="Ganti Nama ONU">
                   <i class="bi bi-pencil"></i>
                 </button>
-                <button onclick="rebootConfiguredOnu('${data.oltId}', '${onu.index}')" class="btn btn-g btn-sm" style="color:#f59e0b" title="Reboot ONU">
+                <button aria-label="Mulai Ulang ONU" onclick="rebootConfiguredOnu(decodeURIComponent('${encArg(data.oltId)}'), decodeURIComponent('${encArg(onu.index)}'))" class="btn btn-g btn-sm" style="color:var(--warning-text)" title="Mulai Ulang ONU">
                   <i class="bi bi-arrow-clockwise"></i>
                 </button>
-                <button onclick="deleteConfiguredOnu('${onu.index}', '${onu.sn}', '${onu.id || onu.index}')" class="btn btn-g btn-sm" style="color:#ef4444" title="Hapus/Delete ONU">
+                <button aria-label="Hapus ONU" onclick="deleteConfiguredOnu(decodeURIComponent('${encArg(onu.index)}'), decodeURIComponent('${encArg(onu.sn)}'), decodeURIComponent('${encArg(onu.id || onu.index)}'))" class="btn btn-g btn-sm" style="color:var(--danger-text)" title="Hapus ONU">
                   <i class="bi bi-trash"></i>
                 </button>
               </div>
             </div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
               <div>
-                <div class="hint" style="font-size:11px">Serial Number</div>
-                <div style="font-weight:700;font-family:monospace">${onu.sn}</div>
+                <div class="hint" style="font-size:11px">Nomor Seri</div>
+                <div style="font-weight:700;font-family:monospace">${escHtml(onu.sn)}</div>
               </div>
               <div>
                 <div class="hint" style="font-size:11px">Interface / Index</div>
-                <div style="font-weight:600">${onu.id || onu.index}</div>
+                <div style="font-weight:600">${escHtml(onu.id || onu.index)}</div>
               </div>
               <div>
                 <div class="hint" style="font-size:11px">Sinyal RX / TX</div>
-                <div style="font-weight:600; color:${parseFloat(onu.rx) < -27 ? '#fca5a5' : '#e2e8f0'}">${onu.rx ?? 'belum terbaca'} / ${onu.tx ?? 'belum terbaca'}</div>
+                <div style="font-weight:600; color:${parseFloat(onu.rx) < -27 ? 'var(--danger-text)' : 'var(--text)'}">${escHtml(onu.rx ?? 'belum terbaca')} / ${escHtml(onu.tx ?? 'belum terbaca')}</div>
               </div>
               <div>
-                <div class="hint" style="font-size:11px">Uptime / Jarak</div>
-                <div style="font-weight:600">${onu.uptime || '-'} / ${onu.distance || '-'}</div>
+                <div class="hint" style="font-size:11px">Waktu Aktif / Jarak</div>
+                <div style="font-weight:600">${escHtml(onu.uptime || '-')} / ${escHtml(onu.distance || '-')}</div>
               </div>
               ${onu.customer_name ? `
               <div>
                 <div class="hint" style="font-size:11px">Nama Pelanggan</div>
-                <div style="font-weight:600; color:#38bdf8"><i class="bi bi-person-fill"></i> ${onu.customer_name}</div>
+                <div style="font-weight:600; color:var(--accent-text)"><i class="bi bi-person-fill"></i> ${escHtml(onu.customer_name)}</div>
               </div>
               ` : ''}
               ${onu.wifi_ssid && onu.wifi_ssid !== '-' ? `
               <div>
                 <div class="hint" style="font-size:11px">WiFi SSID (ACS)</div>
-                <div style="font-weight:600; color:#3b82f6"><i class="bi bi-wifi"></i> ${onu.wifi_ssid}</div>
+                <div style="font-weight:600; color:var(--accent-text)"><i class="bi bi-wifi"></i> ${escHtml(onu.wifi_ssid)}</div>
               </div>
               ` : ''}
               ${onu.client_count !== undefined && onu.client_count > 0 ? `
               <div>
-                <div class="hint" style="font-size:11px">Klien Connected (ACS)</div>
-                <div style="font-weight:600; color:#10b981"><i class="bi bi-people"></i> ${onu.client_count} device</div>
+                <div class="hint" style="font-size:11px">Klien Terhubung (ACS)</div>
+                <div style="font-weight:600; color:var(--success-text)"><i class="bi bi-people"></i> ${escHtml(onu.client_count)} device</div>
               </div>
               ` : ''}
             </div>
@@ -820,10 +830,10 @@ async function scanConfiguredONUs() {
       listDiv.innerHTML = html;
     } else {
       const errorMsg = data.error || 'Tidak ada ONU terkonfigurasi yang ditemukan';
-      listDiv.innerHTML = `<div class="hint" style="text-align:center;padding:40px"><i class="bi bi-info-circle" style="font-size:32px;color:#f59e0b"></i><p>${errorMsg}</p></div>`;
+      listDiv.innerHTML = `<div class="hint" style="text-align:center;padding:40px"><i class="bi bi-info-circle" style="font-size:32px;color:var(--warning-text)"></i><p>${escHtml(errorMsg)}</p></div>`;
     }
   } catch (error) {
-    listDiv.innerHTML = '<div class="alert alert-d"><i class="bi bi-exclamation-circle"></i> Error: ' + error.message + '</div>';
+    listDiv.innerHTML = '<div class="alert alert-d"><i class="bi bi-exclamation-circle"></i> Galat: ' + escHtml(gobesErrorText(error)) + '</div>';
   }
 }
 
@@ -834,14 +844,14 @@ async function rebootConfiguredOnu(oltId, index) {
   try {
     const res = await fetch(`/admin/olts/${oltId}/onu/${index}/reboot`, { method: 'POST' });
     const data = await res.json();
-    if (data.success) {
+    if (res.ok && data.success === true) {
       alert('Perintah reboot berhasil dikirim!');
       scanConfiguredONUs();
     } else {
-      alert('Gagal: ' + data.error);
+      alert('Gagal: ' + gobesErrorText(data.error || data.message, 'Gagal mengirim perintah reboot ONU.'));
     }
   } catch (error) {
-    alert('Galat: ' + error.message);
+    alert('Galat: ' + gobesErrorText(error));
   }
 }
 
@@ -857,20 +867,20 @@ async function renameConfiguredOnu(oltId, index, oldName) {
       body: new URLSearchParams({ name: newName })
     });
     const data = await res.json();
-    if (data.success) {
+    if (res.ok && data.success === true) {
       alert('Nama ONU berhasil diubah!');
       scanConfiguredONUs();
     } else {
-      alert('Gagal: ' + data.error);
+      alert('Gagal: ' + gobesErrorText(data.error || data.message, 'Gagal mengubah nama ONU.'));
     }
   } catch (error) {
-    alert('Galat: ' + error.message);
+    alert('Galat: ' + gobesErrorText(error));
   }
 }
 
 // Delete Configured ONU
 async function deleteConfiguredOnu(index, sn, id) {
-  if (!confirm('Apakah Anda yakin ingin menghapus/menghilangkan otorisasi ONU dengan Serial Number ' + sn + '?')) return;
+  if (!confirm('Apakah Anda yakin ingin menghapus/menghilangkan otorisasi ONU dengan Nomor Seri ' + sn + '?')) return;
   
   try {
     const res = await fetch('/admin/onu-provision/delete', {
@@ -882,14 +892,14 @@ async function deleteConfiguredOnu(index, sn, id) {
       })
     });
     const data = await res.json();
-    if (data.success) {
+    if (res.ok && data.success === true) {
       alert('ONU berhasil dihapus!');
       scanConfiguredONUs();
     } else {
-      alert('Gagal: ' + data.error);
+      alert('Gagal: ' + gobesErrorText(data.error || data.message, 'Gagal menghapus ONU.'));
     }
   } catch (error) {
-    alert('Galat: ' + error.message);
+    alert('Galat: ' + gobesErrorText(error));
   }
 }
 </script>

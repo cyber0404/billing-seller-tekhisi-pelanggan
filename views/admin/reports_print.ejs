@@ -84,7 +84,7 @@
     .report-period {
       font-size: 12px;
       font-weight: 600;
-      color: #64748b;
+      color: #475569;
       margin-top: 2px;
     }
 
@@ -109,7 +109,7 @@
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      color: #64748b;
+      color: #475569;
       margin-bottom: 4px;
     }
 
@@ -120,9 +120,9 @@
       color: #0f172a;
     }
 
-    .kpi-val.income { color: #0284c7; }
-    .kpi-val.expense { color: #dc2626; }
-    .kpi-val.profit { color: #16a34a; }
+    .kpi-val.income { color: #0369a1; }
+    .kpi-val.expense { color: #b91c1c; }
+    .kpi-val.profit { color: #166534; }
 
     /* Section Headings */
     .section-title {
@@ -229,6 +229,25 @@
     .btn-close {
       background: #475569;
     }
+    @media screen and (max-width: 640px) {
+      .print-controls { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
+      .btn-action { flex: 1; min-height: 48px; }
+      /* Pratinjau HP320: KPI 4 jadi 2x2, tanda tangan 2 kolom
+         lentur, kop bertumpuk. Hasil cetak A4 tidak berubah. */
+      body { padding: 10px 10px 84px; }
+      .report-wrapper { padding: 16px 14px; }
+      .report-header { flex-direction: column; gap: 8px; }
+      .report-title-box { text-align: left; }
+      .company-name { font-size: 17px; overflow-wrap: anywhere; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .kpi-card { padding: 10px 8px; min-width: 0; }
+      .kpi-val { font-size: 14px; overflow-wrap: anywhere; }
+      th, td { padding: 6px; overflow-wrap: anywhere; }
+      th[style] { width: auto !important; }
+      .signature-grid { gap: 16px; }
+      .sig-box { width: auto; flex: 1 1 0; min-width: 0; }
+      .sig-name { overflow-wrap: anywhere; }
+    }
 
     @media print {
       body {
@@ -263,7 +282,7 @@
     <div class="report-title-box">
       <div class="report-title">LAPORAN LABA / RUGI</div>
       <div class="report-period">Periode Tahun: <strong><%= filterYear %></strong></div>
-      <div style="font-size: 9.5px; color: #64748b; margin-top: 4px;">Dicetak: <%= getNowLocal() %></div>
+      <div style="font-size: 9.5px; color: #475569; margin-top: 4px;">Dicetak: <%= getNowLocal() %></div>
     </div>
   </div>
 
@@ -278,13 +297,13 @@
       <div class="kpi-val expense">-Rp <%= Number(expensesYear || 0).toLocaleString('id-ID') %></div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Laba Bersih (Net Profit)</div>
+      <div class="kpi-label">Laba Bersih</div>
       <div class="kpi-val profit">Rp <%= Number(netProfitYear || 0).toLocaleString('id-ID') %></div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">Piutang Belum Bayar (Periode Berjalan &amp; Sebelumnya)</div>
       <div class="kpi-val expense">Rp <%= Number(pendingAmount || 0).toLocaleString('id-ID') %></div>
-      <div style="font-size:10px;color:#64748b"><%= Number(typeof pendingCount !== 'undefined' ? pendingCount : 0) %> tagihan tertagih (sama dengan kartu Laporan) • Periode depan (belum tertagih): Rp <%= Number(typeof pendingFutureAmount !== 'undefined' ? pendingFutureAmount : 0).toLocaleString('id-ID') %> (<%= Number(typeof pendingFutureCount !== 'undefined' ? pendingFutureCount : 0) %> tagihan)</div>
+      <div style="font-size:10px;color:#475569"><%= Number(typeof pendingCount !== 'undefined' ? pendingCount : 0) %> tagihan tertagih (sama dengan kartu Laporan) • Periode depan (belum tertagih): Rp <%= Number(typeof pendingFutureAmount !== 'undefined' ? pendingFutureAmount : 0).toLocaleString('id-ID') %> (<%= Number(typeof pendingFutureCount !== 'undefined' ? pendingFutureCount : 0) %> tagihan)</div>
     </div>
   </div>
 
@@ -313,14 +332,14 @@
         <td class="text-center"><%= idx + 1 %></td>
         <td style="font-weight: 600;"><%= monthNames[idx] || m.month %></td>
         <td class="text-right mono"><%= inc.toLocaleString('id-ID') %></td>
-        <td class="text-right mono" style="color: #dc2626;"><%= exp > 0 ? '-' + exp.toLocaleString('id-ID') : '0' %></td>
-        <td class="text-right mono" style="font-weight: 700; color: <%= net >= 0 ? '#16a34a' : '#dc2626' %>;">
+        <td class="text-right mono" style="color: #b91c1c;"><%= exp > 0 ? '-' + exp.toLocaleString('id-ID') : '0' %></td>
+        <td class="text-right mono" style="font-weight: 700; color: <%= net >= 0 ? '#166534' : '#b91c1c' %>;">
           <%= net.toLocaleString('id-ID') %>
         </td>
       </tr>
       <% }); } else { %>
       <tr>
-        <td colspan="5" class="text-center" style="color: #64748b; padding: 14px;">Data rekap bulanan belum tersedia.</td>
+        <td colspan="5" class="text-center" style="color: #475569; padding: 14px;">Data rekap bulanan belum tersedia.</td>
       </tr>
       <% } %>
     </tbody>
@@ -328,8 +347,8 @@
       <tr>
         <th colspan="2" class="text-right">TOTAL TAHUN <%= filterYear %>:</th>
         <th class="text-right mono">Rp <%= Number(cashInYear || 0).toLocaleString('id-ID') %></th>
-        <th class="text-right mono" style="color: #dc2626;">-Rp <%= Number(expensesYear || 0).toLocaleString('id-ID') %></th>
-        <th class="text-right mono" style="color: #16a34a; font-size: 11.5px;">Rp <%= Number(netProfitYear || 0).toLocaleString('id-ID') %></th>
+        <th class="text-right mono" style="color: #b91c1c;">-Rp <%= Number(expensesYear || 0).toLocaleString('id-ID') %></th>
+        <th class="text-right mono" style="color: #166534; font-size: 11.5px;">Rp <%= Number(netProfitYear || 0).toLocaleString('id-ID') %></th>
       </tr>
     </tfoot>
   </table>
@@ -340,9 +359,17 @@
   <table><tbody>
     <tr><td>Tagihan langsung</td><td class="text-right mono">Rp <%= Number(_pcc.direct||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Topup saldo Seller Voucher</td><td class="text-right mono">Rp <%= Number(_pcc.agent_topup||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Topup saldo pelanggan</td><td class="text-right mono">Rp <%= Number(_pcc.customer_topup||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Voucher publik (kas)</td><td class="text-right mono">Rp <%= Number(_pcc.voucher||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Donasi online</td><td class="text-right mono">Rp <%= Number(_pcc.donation||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Kas manual lain-lain (non-billing)</td><td class="text-right mono">Rp <%= Number(_pcc.manual||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Kode unik QRIS statis terbukti</td><td class="text-right mono">Rp <%= Number(_pcc.qris_unique||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Voucher satuan tunai kasir</td><td class="text-right mono">Rp <%= Number(_pcc.voucher_single||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Setor batch voucher fisik</td><td class="text-right mono">Rp <%= Number(_pcc.batch_settlement||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Kelebihan bayar WA</td><td class="text-right mono">Rp <%= Number(_pcc.wa_pay_excess||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Pelunasan hutang (tunai/transfer/QRIS)</td><td class="text-right mono">Rp <%= Number(_pcc.debt_settlement||0).toLocaleString('id-ID') %></td></tr>
+    <tr><td>Refund/kembalian (pengurang)</td><td class="text-right mono">Rp <%= Number(_pcc.refund_cash||0).toLocaleString('id-ID') %></td></tr>
+    <tr><th>Total Kas Masuk Riil</th><th class="text-right mono">Rp <%= Number(cashInYear || 0).toLocaleString('id-ID') %></th></tr>
   </tbody></table>
   <% } %>
   <div class="section-title">Rekonsiliasi Omzet Voucher <%= filterYear %> (bukan tambahan kas)</div>
@@ -358,6 +385,9 @@
     <tr><td>Kas masuk riil</td><td class="text-right mono">Rp <%= Number(_pw.current.total||0).toLocaleString('id-ID') %> (sebelumnya Rp <%= Number(_pw.previous.total||0).toLocaleString('id-ID') %>)</td></tr>
     <tr><td>Pengeluaran</td><td class="text-right mono">Rp <%= Number(_pw.current.expense||0).toLocaleString('id-ID') %></td></tr>
     <tr><td>Bersih</td><td class="text-right mono">Rp <%= Number(_pw.current.net||0).toLocaleString('id-ID') %></td></tr>
+    <% (_pw.current.components || []).forEach(function(c){ %>
+    <tr><td>Komponen: <%= c.label %></td><td class="text-right mono">Rp <%= Number(c.amount||0).toLocaleString('id-ID') %></td></tr>
+    <% }); %>
   </tbody></table>
   <% } %>
 
@@ -373,22 +403,23 @@
       </tr>
     </thead>
     <tbody>
+      <% const _totalExpKategori = (expensesByCategory || [])
+           .reduce((a, e) => a + (Number.isFinite(Number(e.total)) ? Number(e.total) : 0), 0); %>
       <% if (!expensesByCategory || expensesByCategory.length === 0) { %>
       <tr>
-        <td colspan="4" class="text-center" style="color: #64748b;">Tidak ada catatan pengeluaran di tahun ini.</td>
+        <td colspan="4" class="text-center" style="color: #475569;">Tidak ada catatan pengeluaran di tahun ini.</td>
       </tr>
       <% } else { 
-        let totalExpSum = 0;
-        expensesByCategory.forEach(e => { totalExpSum += Number(e.total || 0); });
         expensesByCategory.forEach((c, idx) => {
           const itemTotal = Number(c.total || 0);
-          const percent = totalExpSum > 0 ? ((itemTotal / totalExpSum) * 100).toFixed(1) : '0';
+          // Audit28: total 0/kosong bukan porsi 0%/100% palsu.
+          const percent = _totalExpKategori > 0 ? ((itemTotal / _totalExpKategori) * 100).toFixed(1).replace('.', ',') + '%' : '—';
       %>
       <tr>
         <td class="text-center"><%= idx + 1 %></td>
         <td style="font-weight: 600;"><%= c.category %></td>
         <td class="text-right mono"><%= itemTotal.toLocaleString('id-ID') %></td>
-        <td class="text-right mono"><%= percent %>%</td>
+        <td class="text-right mono"><%= percent %></td>
       </tr>
       <% }); } %>
     </tbody>
@@ -396,7 +427,7 @@
       <tr>
         <th colspan="2" class="text-right">TOTAL PENGELUARAN:</th>
         <th class="text-right mono">Rp <%= Number(expensesYear || 0).toLocaleString('id-ID') %></th>
-        <th class="text-right mono">100%</th>
+        <th class="text-right mono"><%= _totalExpKategori > 0 ? '100%' : '—' %></th>
       </tr>
     </tfoot>
   </table>
@@ -413,6 +444,7 @@
     </div>
   </div>
 
+  <div style="text-align:center;margin-top:18px;font-size:10px;color:#475569">Created by Cyber 004</div>
 </div>
 
 <!-- Floating Controls -->

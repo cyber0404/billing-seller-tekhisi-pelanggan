@@ -18,11 +18,12 @@
   </style>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/img/pwa-192.png">
+<%- include('../partials/theme_bootstrap', { autoDefault: true }) %>
 </head>
 <body>
-  <div class="container" style="max-width:420px;padding-top:60px">
+  <div class="container" style="max-width:420px;padding-top:60px" data-gobes-main>
     <div class="mb-3 text-center">
-      <div style="font-weight:800;letter-spacing:-.02em"><%= company %></div>
+      <div style="font-weight:800;letter-spacing:-.02em" data-gobes-h1><%= company %></div>
       <div class="text-secondary" style="font-size:12px">Portal Kolektor</div>
     </div>
     <% if (error) { %>
@@ -31,15 +32,17 @@
     <div class="card p-3">
       <form method="POST" action="/collector/login">
         <div class="mb-3">
-          <label class="form-label">Username</label>
+          <label class="form-label">Nama Pengguna</label>
           <input class="form-control" name="username" autocomplete="username" required>
         </div>
         <div class="mb-3">
-          <label class="form-label">Password</label>
+          <label class="form-label">Kata Sandi</label>
           <input type="password" class="form-control" name="password" autocomplete="current-password" required>
         </div>
         <button class="btn btn-primary w-100" type="submit">Masuk</button>
       </form>
+    <div style="text-align:center;margin-top:16px"><span data-gobes-theme-host></span></div>
+    <div class="credit" style="text-align:center;font-size:12px;color:var(--role-muted);margin-top:16px">Created by Cyber 004</div>
     </div>
   </div>
 <script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){});}</script>

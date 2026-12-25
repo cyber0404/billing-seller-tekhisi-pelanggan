@@ -16,7 +16,7 @@
     .mtabs { display: flex; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
     .mtab { padding: 8px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); transition: all 0.2s; font-weight: 700; text-decoration: none; }
     .mtab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .mtab.active { background: var(--primary); color: white; }
+    .mtab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; }
     .kv { display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; }
     .kv .fg { margin:0; min-width: 180px; flex: 1; }
     .kv .fg.w120 { min-width: 120px; flex: 0 0 120px; }
@@ -35,7 +35,7 @@
     .batch-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
     .batch-tools input { min-width:220px; }
     .pagination { display:flex; gap:8px; align-items:center; justify-content:flex-end; padding:10px 4px; flex-wrap:wrap; }
-    .sync-btn[disabled] { opacity:.75; cursor:wait; }
+    .sync-btn[disabled] { opacity:1; background:#475569!important; color:#fff!important; cursor:wait; }
     @media (max-width: 900px) {
       .voucher-stats, .source-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .mtabs { overflow-x:auto; flex-wrap:nowrap; }
@@ -54,10 +54,10 @@
 <%- include('partials/sidebar', { activePage: 'vouchers', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-ticket-perforated"></i> <%= t('admin.nav.voucher_hotspot', 'Voucher Hotspot') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-ticket-perforated"></i> <%= t('admin.nav.voucher_hotspot', 'Voucher Hotspot') %></div>
     <div class="tb-right" style="display:flex;align-items:center;gap:15px">
       <div class="router-selector" style="display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:10px;">
-        <i class="bi bi-hdd-network small" style="color:#60a5fa;"></i>
+        <i class="bi bi-hdd-network small" style="color:var(--accent-text);"></i>
         <span style="font-size:12px;font-weight:700;color:var(--muted)">Router Voucher:</span>
         <select id="global-router-id" class="fs" style="padding:4px 8px;font-size:13px;border-radius:6px;cursor:pointer;" onchange="changeRouter()" aria-label="Filter router voucher">
           <option value="all" <%= (typeof explicitAll !== 'undefined' && explicitAll) ? 'selected' : '' %>>🌐 Semua Router</option>
@@ -67,7 +67,7 @@
         </select>
       </div>
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
@@ -80,7 +80,7 @@
       <a href="/admin/mikrotik" class="mtab <%= mTab==='monitoring' ? 'active' : '' %>"><i class="bi bi-router"></i> Pemantauan</a>
       <a href="/admin/vouchers" class="mtab <%= mTab==='vouchers' ? 'active' : '' %>"><i class="bi bi-ticket-perforated"></i> Voucher (Batch)</a>
       <a href="/admin/vouchers/packages" class="mtab"><i class="bi bi-ticket-detailed"></i> Paket Voucher</a>
-      <a href="/admin/vouchers/orders" class="mtab"><i class="bi bi-clock-history"></i> Transaksi Online</a>
+      <a href="/admin/vouchers/orders" class="mtab"><i class="bi bi-clock-history"></i> Transaksi Daring</a>
       <a href="/admin/routers" class="mtab <%= mTab==='routers' ? 'active' : '' %>"><i class="bi bi-hdd-network"></i> Router</a>
     </div>
 
@@ -97,17 +97,19 @@
         <button class="btn btn-p btn-sm" id="btnSyncSource" onclick="reloadBatches(true)"><i class="bi bi-arrow-repeat"></i> Sinkron Sekarang</button>
       </div>
       <div class="card-bd">
+        <% const _isCashierOnly = typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin; %>
         <div class="source-grid">
           <div class="source-box"><div class="label">Stok tersedia di MikroTik</div><div class="value" id="source-stock">Memuat…</div><div class="sub" id="source-stock-sub">Pengguna hotspot belum terpakai</div></div>
-          <div class="source-box"><div class="label">Terpakai / Online</div><div class="value" id="source-used">Memuat…</div><div class="sub" id="source-used-sub">Pengguna hotspot MikroTik</div></div>
-          <div class="source-box"><div class="label">Omzet voucher hari ini</div><div class="value" id="source-omzet-today">Memuat…</div><div class="sub" id="source-omzet-today-sub">Seller/publik + aktivasi Mikhmon</div></div>
-          <div class="source-box"><div class="label">Omzet voucher bulan ini</div><div class="value" id="source-omzet-month">Memuat…</div><div class="sub" id="source-omzet-month-sub">Seller/publik + aktivasi Mikhmon</div></div>
+          <div class="source-box"><div class="label">Terpakai / Terhubung</div><div class="value" id="source-used">Memuat…</div><div class="sub" id="source-used-sub">Pengguna hotspot MikroTik</div></div>
+          <% if (!_isCashierOnly) { %><div class="source-box"><div class="label">Omzet voucher hari ini</div><div class="value" id="source-omzet-today">Memuat…</div><div class="sub" id="source-omzet-today-sub">Seller/publik + aktivasi Mikhmon</div></div>
+          <div class="source-box"><div class="label">Omzet voucher bulan ini</div><div class="value" id="source-omzet-month">Memuat…</div><div class="sub" id="source-omzet-month-sub">Seller/publik + aktivasi Mikhmon</div></div><% } %>
         </div>
         <div class="hint" id="sourceHint" style="margin-top:10px" aria-live="polite">Membaca pengguna hotspot, sesi aktif, dan laporan aktivasi Mikhmon…</div>
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:20px">
+    <% if (_isCashierOnly) { %><div class="card" style="margin-bottom:20px"><div class="card-bd">Kasir hanya melihat stok voucher di atas. Membuat batch, melihat kode batch, mencetak batch, dan menghapus batch khusus admin. Jual voucher satuan lewat aplikasi kasir.</div></div><% } %>
+    <% if (!_isCashierOnly) { %><div class="card" style="margin-bottom:20px">
       <div class="card-hd">
         <h6><i class="bi bi-plus-circle"></i> <%= t('admin.vouchers.create.title', 'Buat Voucher Batch') %></h6>
         <div class="pill"><i class="bi bi-building"></i> <b><%= settings.company_header || company %></b></div>
@@ -143,6 +145,10 @@
           <div class="fg w160">
             <label class="fl"><%= t('admin.vouchers.create.price', 'Harga (Rp)') %></label>
             <input class="fc" id="price" type="number" inputmode="numeric" min="0" step="1" placeholder="Opsional">
+          </div>
+          <div class="fg w160">
+            <label class="fl">Alasan Harga Beda Paket</label>
+            <input class="fc" id="price_override_reason" type="text" maxlength="500" placeholder="Wajib bila harga diubah">
           </div>
           <div class="fg w160">
             <label class="fl"><%= t('admin.vouchers.create.mode', 'Mode') %></label>
@@ -185,16 +191,16 @@
           Batch fisik untuk seller: pilih seller-nya agar comment Mikhmon menjadi vc-nomorBatch-tanggal-seller durasi (contoh vc-9-12.22.26-Seller 7h; filter Mikhmon tampil vc-9-12.22.26-Seller 7-Jam [5]), terbaca omzet seller.
         </div>
       </div>
-    </div>
+    </div><% } %>
 
-    <div class="card">
+    <% if (!_isCashierOnly) { %><div class="card">
       <div class="card-hd">
         <h6><i class="bi bi-list-check"></i> <%= t('admin.vouchers.batches.title', 'Batch Voucher') %></h6>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <div style="display:flex;gap:6px;align-items:center">
             <span class="muted" style="font-size:12px"><%= t('admin.vouchers.print_style', 'Gaya Cetak') %></span>
             <select class="fc" id="print_style" style="min-width:220px" onchange="onPrintStyleChanged()">
-              <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu') %></option>
+              <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu (Bawaan)') %></option>
               <option value="mks" <%= (!settings.voucher_print_default_style || settings.voucher_print_default_style === 'mks') ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Mikhmon (MKS)') %></option>
               <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Templat Jadi: Sederhana') %></option>
               <option value="minimal" <%= (settings.voucher_print_default_style || '') === 'minimal' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_minimal', 'Templat Jadi: Minimal') %></option>
@@ -239,7 +245,7 @@
         <button class="btn btn-g btn-sm" id="batchPrev" onclick="changeBatchPage(-1)">Sebelumnya</button>
         <button class="btn btn-g btn-sm" id="batchNext" onclick="changeBatchPage(1)">Berikutnya</button>
       </div>
-    </div>
+    </div><% } %>
   </div>
 </div>
 
@@ -247,7 +253,7 @@
   <div class="mb" style="max-width:1100px">
     <div class="mh">
       <span class="mt" id="batchDetailTitle"><%= t('admin.vouchers.detail.title', 'Detail Batch') %></span>
-      <button class="mc" onclick="closeModal('batchDetailModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('batchDetailModal')">&times;</button>
     </div>
     <div class="mbody">
       <div id="batchDetailMeta" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px"></div>
@@ -268,15 +274,43 @@
   </div>
 </div>
 
+
+<div class="mo" id="deleteBatchModal">
+  <div class="mb" style="max-width:560px">
+    <div class="mh">
+      <span class="mt"><i class="bi bi-trash"></i> Hapus Batch Voucher</span>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('deleteBatchModal')">&times;</button>
+    </div>
+    <div class="mbody">
+      <p id="deleteBatchSummary" style="font-size:13px;white-space:pre-line;margin-bottom:12px"></p>
+      <div class="fg">
+        <label class="fl">Alasan Hapus Batch <span class="text-danger">*</span></label>
+        <input class="fc" id="deleteBatchReason" type="text" maxlength="500" placeholder="Contoh: batch salah profil, belum dicetak">
+        <div class="hint">Alasan tercatat di Log Aktivitas.</div>
+      </div>
+      <div class="fg" id="deleteBatchUsedWrap" style="display:none">
+        <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+          <input type="checkbox" id="deleteBatchConfirmUsed" value="1" style="width:20px;height:20px;flex:none">
+          <span id="deleteBatchUsedText"></span>
+        </label>
+      </div>
+    </div>
+    <div class="mf">
+      <button type="button" class="btn btn-g" onclick="closeModal('deleteBatchModal')">Batal</button>
+      <button type="button" class="btn btn-d" id="deleteBatchSubmit"><i class="bi bi-trash"></i> Hapus Batch</button>
+    </div>
+  </div>
+</div>
+
 <div class="mo" id="voucherTemplateModal">
   <div class="mb" style="max-width:980px">
     <div class="mh">
       <span class="mt"><%= t('admin.vouchers.template.title', 'Templat Cetak Voucher') %></span>
-      <button class="mc" onclick="closeVoucherTemplateModal()">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeVoucherTemplateModal()">&times;</button>
     </div>
     <div class="mbody">
       <div class="fg" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px">
-        <div style="flex:1;min-width:240px">
+        <div style="flex:1;min-width:min(240px,100%)">
           <label class="fl"><%= t('admin.vouchers.template.preset', 'Pilihan Gaya Cetak (satu-satunya pilihan di sini)') %></label>
           <select class="fc" id="tpl_preset" onchange="applyTemplatePreset(this.value)">
             <option value=""><%= t('common.choose', '-- Pilih --') %></option>
@@ -287,16 +321,16 @@
             <option value="template"><%= t('admin.vouchers.print_style_custom', 'Templat Khusus (Penyunting)') %></option>
           </select>
         </div>
-        <div class="hint" style="flex:2;min-width:260px">
+        <div class="hint" style="flex:2;min-width:min(260px,100%)">
           Pilih gaya, lihat pratinjau, lalu tekan <b>Simpan</b>. Pilihan belum berlaku sebelum disimpan. <span id="tpl_save_status" aria-live="polite"></span>
         </div>
       </div>
       <div class="fg" style="margin-bottom:12px">
         <label class="fl">Pratinjau Templat</label>
-        <div style="border:1px solid var(--border,#cbd5e1);border-radius:10px;background:#f8fafc;padding:10px;overflow:auto">
+        <div style="border:1px solid var(--border,#cbd5e1);border-radius:10px;background:var(--bg3);padding:10px;overflow:auto">
           <iframe id="tpl_preview" title="Pratinjau templat cetak voucher" sandbox="" style="width:100%;height:270px;border:0;background:#fff;border-radius:6px"></iframe>
         </div>
-        <div class="hint">Contoh satu voucher, kode contoh hanya angka 8 digit, QR contoh berisi alamat login hotspot + kode contoh (scan langsung login).<% if (typeof previewHotspotHost !== 'undefined' && previewHotspotHost) { %> Alamat login: <b><%= previewHotspotHost %></b>.<% } %> <% if (typeof previewHotspotHost !== 'undefined' && !previewHotspotHost) { %><b>Alamat login hotspot belum ketemu — isi di Pengaturan &gt; Alamat Login Hotspot (QR Voucher), QR contoh sementara berisi kode saja.</b><% } %> <span id="tpl_a4_hint"></span></div>
+        <div class="hint">Contoh satu voucher, kode contoh hanya angka 8 digit, QR contoh berisi alamat masuk hotspot + kode contoh (scan langsung login).<% if (typeof previewHotspotHost !== 'undefined' && previewHotspotHost) { %> Alamat masuk: <b><%= previewHotspotHost %></b>.<% } %> <% if (typeof previewHotspotHost !== 'undefined' && !previewHotspotHost) { %><b>Alamat login hotspot belum ketemu — isi di Pengaturan &gt; Alamat Masuk Hotspot (QR Voucher), QR contoh sementara berisi kode saja.</b><% } %> <span id="tpl_a4_hint"></span></div>
       </div>
       <div class="fg" style="display:none">
         <label class="fl"><%= t('admin.vouchers.template.use', 'Gunakan templat khusus sebagai gaya cetak bawaan') %></label>
@@ -308,7 +342,7 @@
       <div class="fg" style="display:none">
         <label class="fl"><%= t('admin.vouchers.template.default_style', 'Gaya cetak bawaan') %></label>
         <select class="fc" id="tpl_default_style" onchange="onTemplateStyleControlChanged()">
-          <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu') %></option>
+          <option value="cards" <%= (settings.voucher_print_default_style || '') === 'cards' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_cards', 'Kartu (Bawaan)') %></option>
           <option value="mks" <%= (!settings.voucher_print_default_style || settings.voucher_print_default_style === 'mks') ? 'selected' : '' %>><%= t('admin.vouchers.print_style_mks', 'Mikhmon (MKS)') %></option>
           <option value="simple" <%= (settings.voucher_print_default_style || '') === 'simple' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_simple', 'Templat Jadi: Sederhana') %></option>
           <option value="minimal" <%= (settings.voucher_print_default_style || '') === 'minimal' ? 'selected' : '' %>><%= t('admin.vouchers.print_style_minimal', 'Templat Jadi: Minimal') %></option>
@@ -383,24 +417,24 @@
 
   const TEMPLATE_PRESETS = {
     simple: {
-        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 22px;min-height:110px;position:relative;break-inside:avoid}\n.hd{font-weight:800;font-size:11px}\n.code{font-weight:900;font-size:22px;letter-spacing:2px;margin-top:6px;font-family:Consolas,monospace}\n.meta{font-size:10px;color:#334155;margin-top:4px}\n.wa{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}\n</style>\n<div class="grid">`,
-        row: `<div class="card"><div class="rowflex"><div class="txt">\n  <div class="hd">%company%</div>\n  <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>\n  <div class="code">%username%</div>\n  <div class="meta">%password%</div>\n  <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div>\n  </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>\n  <div class="wa">WA: %phone%</div>\n</div>`,
+        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 32px;min-height:110px;position:relative;break-inside:avoid}\n.hd{font-weight:800;font-size:11px}\n.code{font-weight:900;font-size:22px;letter-spacing:1px;margin-top:6px;font-family:Consolas,monospace;overflow-wrap:anywhere;word-break:break-all;line-height:1.15;max-width:100%}\n.meta{font-size:10px;color:#334155;margin-top:4px}\n.wa{position:absolute;left:8px;right:8px;bottom:6px;text-align:center;font-size:8.5px;color:#334155;line-height:1.3;white-space:normal;overflow-wrap:anywhere}\n.rowflex{display:flex;gap:8px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:70px;text-align:center}.qrcol img{display:block;width:64px;height:64px;margin:0 auto}.host{font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}\n</style>\n<div class="grid">`,
+        row: `<div class="card"><div class="rowflex"><div class="txt">\n  <div class="hd">%company%</div>\n  <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>\n  <div class="code">%username%</div>\n  <div class="meta">%password%</div>\n  <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Pindai QR untuk langsung masuk.</div>\n  </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>\n  <div class="wa">WA: %phone% • Created by Cyber 004</div>\n</div>`,
         footer: `</div>`
     },
     mks: {
-        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.v-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.vc{border:1px solid #0f172a;border-radius:10px;min-height:110px;padding:8px;position:relative;break-inside:avoid;overflow:hidden}\n.vc:before{content:\"\";position:absolute;inset:0;background:linear-gradient(120deg,rgba(59,130,246,.03),rgba(16,185,129,.025))}\n.vc>*{position:relative}\n.vh{font-weight:900;font-size:11px;letter-spacing:.2px}\n.vp{position:absolute;top:8px;right:8px;font-size:10.5px;font-weight:800;background:rgba(16,185,129,.16);border:1px solid rgba(16,185,129,.35);padding:2px 7px;border-radius:999px}\n.vm{font-size:10px;color:#334155;margin-top:6px}\n.vu{font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace}\n.vf{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:9.5px;color:#334155;white-space:nowrap}\n</style>\n<div class="v-grid">`,
-        row: `<div class="vc">\n  <div class="vh">%company%</div>\n  <div class="vp">%currency% %priceText%</div>\n  <div class="rowflex"><div class="txt">\n  <div class="vm">%profile% • %validityText%</div>\n  <div class="vu">%credential%</div>\n  <div class="vm">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div>\n  </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>\n  <div class="vf">WA: %phone%</div>\n</div>`,
+        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.v-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.vc{border:1px solid #0f172a;border-radius:10px;min-height:110px;padding:8px;position:relative;break-inside:avoid;overflow:hidden}\n.vc:before{content:\"\";position:absolute;inset:0;background:linear-gradient(120deg,rgba(59,130,246,.03),rgba(16,185,129,.025))}\n.vc>*{position:relative}\n.vh{font-weight:900;font-size:11px;letter-spacing:.2px}\n.vp{position:absolute;top:8px;right:8px;font-size:10.5px;font-weight:800;background:rgba(16,185,129,.16);border:1px solid rgba(16,185,129,.35);padding:2px 7px;border-radius:999px}\n.vm{font-size:10px;color:#334155;margin-top:6px}\n.vu{font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace}\n.vf{position:absolute;left:8px;right:8px;bottom:6px;text-align:center;font-size:8.5px;color:#334155;line-height:1.3;white-space:normal;overflow-wrap:anywhere}\n.rowflex{display:flex;gap:8px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:70px;text-align:center}.qrcol img{display:block;width:64px;height:64px;margin:0 auto}.host{font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}\n.vu{overflow-wrap:anywhere;word-break:break-all;line-height:1.15;max-width:100%}\n</style>\n<div class="v-grid">`,
+        row: `<div class="vc">\n  <div class="vh">%company%</div>\n  <div class="vp">%currency% %priceText%</div>\n  <div class="rowflex"><div class="txt">\n  <div class="vm">%profile% • %validityText%</div>\n  <div class="vu">%credential%</div>\n  <div class="vm">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Pindai QR untuk langsung masuk.</div>\n  </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>\n  <div class="vf">WA: %phone% • Created by Cyber 004</div>\n</div>`,
         footer: `</div>`
       }
     ,
     minimal: {
-        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}\n.c{border:1px dashed #334155;border-radius:8px;padding:6px 6px 18px;min-height:84px;position:relative;break-inside:avoid}\n.t{font-weight:900;font-size:10px}\n.m{font-size:9.5px;color:#334155;margin-top:4px}\n.k{font-weight:950;font-size:18px;letter-spacing:2px;margin-top:8px;font-family:Consolas,monospace}\n.w{position:absolute;left:6px;right:6px;bottom:5px;font-size:9px;color:#334155}\n</style>\n<div class="g">`,
-        row: `<div class="c"><div class="rowflex"><div class="txt">\n  <div class="t">%company%</div>\n  <div class="m">%profile%</div>\n  <div class="k">%username%</div>\n  <div class="m">Simpan voucher, jika hilang tidak ada garansi. Scan QR langsung login.</div>\n  </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>\n  <div class="w">%validityText% • %currency% %priceText% • %phone%</div>\n</div>`,
+        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}\n.c{border:1px dashed #334155;border-radius:8px;padding:6px 6px 30px;min-height:84px;position:relative;break-inside:avoid}\n.t{font-weight:900;font-size:10px;overflow-wrap:anywhere;line-height:1.25}\n.m{font-size:9.5px;color:#334155;margin-top:4px;overflow-wrap:anywhere;line-height:1.25}\n.k{font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}\n.w{position:absolute;left:6px;right:6px;bottom:5px;font-size:7.5px;color:#334155;line-height:1.3;white-space:normal;overflow-wrap:anywhere}\n.rowflex{display:flex;gap:6px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:54px;text-align:center}.qrcol img{display:block;width:48px;height:48px;margin:0 auto}.host{font-size:7px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}\n</style>\n<div class="g">`,
+        row: `<div class="c"><div class="rowflex"><div class="txt">\n  <div class="t">%company%</div>\n  <div class="m">%profile%</div>\n  <div class="k">%username%</div>\n  <div class="m">Simpan voucher, jika hilang tidak ada garansi. Pindai QR langsung masuk.</div>\n  </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>\n  <div class="w">%validityText% • %currency% %priceText% • %phone% • Created by Cyber 004</div>\n</div>`,
         footer: `</div>`
     },
     cards: {
-        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.card{border:1.5px solid #334155;border-radius:8px;padding:8px 10px 24px;min-height:112px;position:relative;break-inside:avoid}\n.co{font-weight:900;font-size:11px}\n.code{font-weight:900;font-size:24px;text-align:center;font-family:Consolas,monospace}\n.meta{font-size:10px;color:#334155}\n.wa{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);font-size:9px}\n</style>\n<div class="grid">`,
-        row: `<div class="card"><div class="rowflex"><div class="txt">\n  <div class="co">%company%</div>\n  <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>\n  <div class="code">%username%</div>\n  <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div>\n  </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>\n  <div class="wa">CS/WA: %phone%</div>\n</div>`,
+        header: `<style>\n@page{size:A4;margin:6mm}\n*{box-sizing:border-box}\nbody{margin:0;font-family:Arial,sans-serif;color:#0f172a}\n.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}\n.card{border:1.5px solid #334155;border-radius:8px;padding:8px 10px 24px;min-height:112px;position:relative;break-inside:avoid}\n.co{font-weight:900;font-size:11px}\n.code{font-weight:900;font-size:24px;text-align:center;font-family:Consolas,monospace;overflow-wrap:anywhere;word-break:break-all;line-height:1.15;max-width:100%}\n.meta{font-size:10px;color:#334155}\n.wa{position:absolute;left:6px;right:6px;bottom:4px;text-align:center;font-size:8px;line-height:1.3;white-space:normal;overflow-wrap:anywhere}\n.rowflex{display:flex;gap:8px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:70px;text-align:center}.qrcol img{display:block;width:64px;height:64px;margin:0 auto}.host{font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}\n</style>\n<div class="grid">`,
+        row: `<div class="card"><div class="rowflex"><div class="txt">\n  <div class="co">%company%</div>\n  <div class="meta">%profile% • %validityText% • %currency% %priceText%</div>\n  <div class="code">%username%</div>\n  <div class="meta">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Pindai QR untuk langsung masuk.</div>\n  </div><div class="qrcol">%qrcode%<div class="host">%hotspot_host%</div></div></div>\n  <div class="wa">CS/WA: %phone% • Created by Cyber 004</div>\n</div>`,
         footer: `</div>`
     }
   };
@@ -431,9 +465,13 @@
   function templatePreviewHtml(style) {
     const v = normalizePrintStyle(style);
     const previewQr = <%- JSON.stringify(typeof previewQrLogin !== 'undefined' ? previewQrLogin : '') %>;
-    const sample = { company: <%- JSON.stringify(String(settings.company_header || 'GOBES NET')) %>, profile:'7-Jam', validityText:'7 jam', currency:'Rp', priceText:'2.500', username:'12345678', password:'12345678', credential:'12345678', phone: <%- JSON.stringify(String(settings.company_phone || '087 824 100 900')) %>, '#':'1', qrcode: previewQr ? '<img src="' + previewQr + '" alt="QR login" style="width:56px;height:56px">' : '', login_url: <%- JSON.stringify(typeof previewLoginUrl !== 'undefined' ? previewLoginUrl : '') %>, hotspot_host: <%- JSON.stringify(typeof previewHotspotHost !== 'undefined' ? previewHotspotHost : '') %> };
+    const sample = { company: <%- JSON.stringify(String(settings.company_header || 'GOBES NET')) %>, profile:'7-Jam', validityText:'7 jam', currency:'Rp', priceText:'2.500', username:'12345678', password:'12345678', credential:'12345678', phone: <%- JSON.stringify(String(settings.company_phone || 'belum diatur')) %>, '#':'1', qrcode: previewQr ? '<img alt="Kode QR masuk hotspot" src="' + previewQr + '" style="width:56px;height:56px">' : '', login_url: <%- JSON.stringify(typeof previewLoginUrl !== 'undefined' ? previewLoginUrl : '') %>, hotspot_host: <%- JSON.stringify(typeof previewHotspotHost !== 'undefined' ? previewHotspotHost : '') %> };
     if (v === 'mks') {
-      return `<style>*{box-sizing:border-box}body{margin:0;padding:6px;font-family:Arial,sans-serif;background:#fff;display:flex;justify-content:center}.card{transform:scale(1.55);transform-origin:top center;margin-bottom:20mm;width:49.25mm;height:35mm;border:.3mm solid #444;overflow:hidden;display:flex;flex-direction:column}.top{display:flex;height:11mm;padding:.6mm 1.2mm 0}.lw{width:30mm;flex:none}.logo{display:block;width:28mm;height:6.4mm;object-fit:contain;object-position:left center}.tag{margin:.5mm 0 0 8.6mm;line-height:1.1;font-size:7px;font-style:italic;font-weight:bold;letter-spacing:.35mm;color:#0284a8}.price{flex:1;text-align:right;font-size:13px;font-weight:bold;padding-top:2.2mm}.mid{flex:1;display:flex;padding:0 1.2mm}.left{width:30mm;flex:none}.right{flex:1;text-align:right;font-size:6.5px;font-weight:bold;line-height:1.45;white-space:nowrap;padding:.8mm 0 0 1.5mm}.qr{display:block;width:9.5mm;height:9.5mm;margin:.8mm 0 0 auto;border:.25mm solid #000;border-radius:.8mm}.host{font-size:5px;font-weight:bold;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:.5mm;white-space:normal}.lbl{border-bottom:.2mm solid #666;text-align:center;font-size:7px;font-weight:bold;color:#444}.code{border-bottom:.2mm solid #666;text-align:center;font-size:14px;font-weight:bold;letter-spacing:.4mm;line-height:1.3}.note,.comment{text-align:center;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.6mm .4mm 0;overflow-wrap:anywhere;word-break:break-word}.ft{height:4mm;background:#000;color:#fff;font-size:7px;display:flex;align-items:center;justify-content:space-between;padding:0 1.2mm}</style><div class="card"><div class="top"><div class="lw"><img class="logo" src="${window.location.origin}/img/logo-voucher-gobesnet.svg?v=20261222b" alt="Logo Gobes Net"><div class="tag">we definitely can</div></div><div class="price">Rp 2.500</div></div><div class="mid"><div class="left"><div class="lbl">kode voucher</div><div class="code">12345678</div><div class="note">Simpan voucher sebelum masa aktif habis, Jika Voucher Hilang tidak ada garansi</div><div class="comment">vc-1-01.01.27-Seller 7h</div></div><div class="right">MASA AKTIF<br>7 Jam${previewQr ? '<img class="qr" alt="QR login" src="' + previewQr + '">' : ''}<div class="host">${sample.hotspot_host || ''}</div></div></div><div class="ft"><span><b>CS : 087 824 100 900</b></span><span>[1]</span></div></div>`;
+      const _mksLen = String(sample.credential || '').length;
+      const _mksSpacing = _mksLen <= 10 ? 0.4 : _mksLen <= 12 ? 0.2 : 0.08;
+      const _mksSize = Math.max(6, Math.min(14, Math.floor(((30 * 96 / 25.4) - (_mksLen - 1) * _mksSpacing * 96 / 25.4) / (_mksLen * 0.68) * 2) / 2));
+      const escPreview = (x) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      return `<style>*{box-sizing:border-box}body{margin:0;padding:6px;font-family:Arial,sans-serif;background:#fff;display:flex;justify-content:center}.card{transform:scale(1.55);transform-origin:top center;margin-bottom:20mm;width:49.25mm;height:35mm;border:.3mm solid #444;overflow:hidden;display:flex;flex-direction:column}.top{display:flex;height:11mm;padding:.6mm 1.2mm 0}.lw{width:30mm;flex:none}.logo{display:block;width:28mm;height:6.4mm;object-fit:contain;object-position:left center}.tag{margin:.5mm 0 0 8.6mm;line-height:1.1;font-size:7px;font-style:italic;font-weight:bold;letter-spacing:.35mm;color:#026E8F}.price{flex:1;text-align:right;font-size:13px;font-weight:bold;padding-top:2.2mm}.mid{flex:1;display:flex;padding:0 1.2mm}.left{width:30mm;flex:none}.right{flex:1;text-align:right;font-size:6.5px;font-weight:bold;line-height:1.45;white-space:nowrap;padding:.8mm 0 0 1.5mm}.qr{display:block;width:9.5mm;height:9.5mm;margin:.8mm 0 0 auto;border:.25mm solid #000;border-radius:.8mm}.host{font-size:5px;font-weight:bold;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:.5mm;white-space:normal}.lbl{border-bottom:.2mm solid #666;text-align:center;font-size:7px;font-weight:bold;color:#444}.code{border-bottom:.2mm solid #666;text-align:center;font-size:${_mksSize}px;font-weight:bold;letter-spacing:${_mksSpacing}mm;line-height:1.3;white-space:nowrap}.note,.comment{text-align:center;font-size:5.5px;font-weight:bold;line-height:1.25;padding:.6mm .4mm 0;overflow-wrap:anywhere;word-break:break-word}.ft{height:4mm;background:#000;color:#fff;font-size:6.5px;display:flex;align-items:center;justify-content:space-between;gap:1mm;padding:0 1.2mm;white-space:nowrap}.credit{font-size:5px}</style><div class="card"><div class="top"><div class="lw"><img class="logo" alt="Logo Gobes Net" src="${window.location.origin}/img/logo-voucher-gobesnet.svg?v=20261222b"><div class="tag">we definitely can</div></div><div class="price">Rp 2.500</div></div><div class="mid"><div class="left"><div class="lbl">kode voucher</div><div class="code">12345678</div><div class="note">Simpan voucher sebelum masa aktif habis, Jika Voucher Hilang tidak ada garansi</div><div class="comment">vc-1-01.01.27-Seller 7h</div></div><div class="right">MASA AKTIF<br>7 Jam${previewQr ? '<img class="qr" alt="Kode QR masuk hotspot" src="' + previewQr + '">' : ''}<div class="host">${escPreview(sample.hotspot_host || '')}</div></div></div><div class="ft"><span><b>CS : ${escPreview(sample.phone)}</b></span><span class="credit">Created by Cyber 004</span><span>[1]</span></div></div>`;
     }
     const preset = TEMPLATE_PRESETS[v];
     let header, row, footer;
@@ -649,7 +687,7 @@
   let batchTotalPages = 1;
   let batchSearchTimer = null;
   const STATUS_LABELS = {
-    ready: 'Siap', created: 'Terbuat', creating: 'Sedang dibuat',
+    ready: 'Siap', completed: 'Selesai dibuat', created: 'Terbuat', creating: 'Sedang dibuat',
     partial: 'Sebagian berhasil', failed: 'Gagal', pending: 'Menunggu dibuat',
     used: 'Terpakai', seen: 'Terlihat di MikroTik',
     missing: 'Tidak ditemukan di MikroTik',
@@ -663,10 +701,25 @@
     return fallback || STATUS_LABELS[String(status || '').toLowerCase()] || 'Status tidak dikenal';
   }
   function fmtNum(v) {
-    return v === null || v === undefined ? 'Belum terbaca' : Number(v).toLocaleString('id-ID');
+    const n = Number(v);
+    return (v === null || v === undefined || String(v).trim() === '' || !Number.isFinite(n))
+      ? 'Belum terbaca' : n.toLocaleString('id-ID');
   }
   function fmtRp(v) {
-    return v === null || v === undefined ? 'Belum terbaca' : 'Rp ' + Number(v).toLocaleString('id-ID');
+    const n = Number(v);
+    return (v === null || v === undefined || String(v).trim() === '' || !Number.isFinite(n))
+      ? 'Belum terbaca' : 'Rp ' + n.toLocaleString('id-ID');
+  }
+  // Nomor batch hanya tampil bila benar angka; selain itu jujur
+  // belum terbaca, tidak pernah 'Batch #undefined'.
+  function batchLabel(v) {
+    const n = Number(v);
+    return (Number.isSafeInteger(n) && n > 0) ? '#' + n : '(nomor batch belum terbaca)';
+  }
+  function angkaBatch(v) {
+    const n = Number(v);
+    return (v === null || v === undefined || String(v).trim() === '' || !Number.isFinite(n) || n < 0)
+      ? 'belum terbaca' : String(Math.trunc(n));
   }
   function onBatchSearch() {
     clearTimeout(batchSearchTimer);
@@ -678,13 +731,30 @@
     reloadBatches();
   }
 
+  let createBatchIdempotencyKey = '';
   async function loadProfiles() {
     const routerId = getDestinationRouterId();
-    const confirm = destinationIsConfirmed() && destinationConfirmedFor ? '&confirmPppoeRouter=1' : '';
+    const confirm = destinationIsConfirmed() && destinationConfirmedFor ? '&confirmPppoeRouter=1&confirmPppoeRouterForRouterId=' + encodeURIComponent(destinationConfirmedFor) : '';
     const url = routerId ? `/admin/api/mikrotik/hotspot-user-profiles?routerId=${routerId}${confirm}` : `/admin/api/mikrotik/hotspot-user-profiles`;
-    let data = [];
-    try { const res = await fetch(url); data = await res.json(); } catch (_) { data = []; }
-    profilesCache = Array.isArray(data) ? data : [];
+    const previousProfile = document.getElementById('profileName')?.value || '';
+    let data;
+    try {
+      const res = await fetch(url);
+      data = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(data)) {
+        throw new Error(gobesErrorText(data && data.error, 'Profile hotspot gagal dimuat dari router tujuan.'));
+      }
+    } catch (e) {
+      profilesCache = [];
+      const selErr = document.getElementById('profileName');
+      selErr.innerHTML = '<option value="">Profil gagal dimuat — coba lagi</option>';
+      document.getElementById('profileHint').innerText =
+        gobesErrorText(e) + ' Isian lain tidak dihapus. Tombol Buat dinonaktifkan sampai profile router tujuan terbaca.';
+      document.getElementById('btnCreate').disabled = true;
+      return;
+    }
+    document.getElementById('btnCreate').disabled = false;
+    profilesCache = data;
 
     const filtered = profilesCache
       .map(p => ({ raw: p, meta: effectiveProfileMeta(p) }))
@@ -709,6 +779,15 @@
         const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.raw.validity_label || x.meta.validity})`;
         sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}">${esc(label)}</option>`);
       }
+    }
+    if (previousProfile && [...sel.options].some(o => o.value === previousProfile && !o.disabled)) {
+      sel.value = previousProfile;
+      onProfileChanged();
+    } else if (previousProfile) {
+      sel.value = '';
+      document.getElementById('profileHint').innerText =
+        'Profile "' + previousProfile + '" tidak ada di router tujuan ini, jadi pilihan dikosongkan. Isian lain tetap; pilih profile router ini.';
+      return;
     }
     document.getElementById('profileHint').innerText =
       'Profil dari router tujuan terpilih. Ganti Router Tujuan Voucher untuk mengarahkan batch ke MikroTik Voucher lain.';
@@ -787,6 +866,7 @@
     const prefix = cleanPrefixForCharset(document.getElementById('prefix')?.value || '', charset);
     const mode = document.getElementById('mode')?.value || 'voucher';
     const price = document.getElementById('price')?.value;
+    const price_override_reason = document.getElementById('price_override_reason')?.value?.trim() || '';
     const sellerId = Number(document.getElementById('sellerId')?.value || 0) || undefined;
 
     if (!profile) return alert(I18N.chooseProfileFirst);
@@ -799,24 +879,81 @@
     if (!destinationIsConfirmed()) {
       return alert('PERINGATAN: tujuan bukan MikroTik Voucher. Pilih MikroTik Voucher atau konfirmasi dulu pada pilihan Router Tujuan Voucher.');
     }
-    const confirm = destinationConfirmedFor ? '&confirmPppoeRouter=1' : '';
+    const confirm = destinationConfirmedFor ? '&confirmPppoeRouter=1&confirmPppoeRouterForRouterId=' + encodeURIComponent(destinationConfirmedFor) : '';
     const url = routerId ? `/admin/api/vouchers/batches?routerId=${routerId}${confirm}` : `/admin/api/vouchers/batches`;
     const btn = document.getElementById('btnCreate');
+    if (btn.disabled) return;
+    if (!createBatchIdempotencyKey) {
+      createBatchIdempotencyKey = 'web-voucher-batch-' +
+        (window.crypto && crypto.randomUUID ? crypto.randomUUID()
+          : Array.from(crypto.getRandomValues(new Uint8Array(16)),
+              b => b.toString(16).padStart(2, '0')).join(''));
+    }
     btn.disabled = true;
     btn.innerHTML = '<i class="bi bi-hourglass-split"></i> ' + I18N.processing;
-    try {
+    // Isian terkunci sesudah kirim pertama: retry memakai kunci
+    // + isian yang sama persis, tidak berubah jadi batch lain.
+    // Router Tujuan ikut terkunci: menggantinya memuat ulang
+    // profile/harga dan mengubah sidik idempotency, sehingga
+    // retry kunci sama bisa conflict / batch ke router lain.
+    const batchInputs = ['destinationRouterId','profileName','qty','codeLength','charset','prefix','mode','price','price_override_reason','sellerId']
+      .map(id => document.getElementById(id)).filter(Boolean);
+    batchInputs.forEach(el => { el.disabled = true; });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 120000);
+    const sendBatch = async (confirmWeakVoucherCode, confirmFingerprint) => {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile, qty, codeLength, prefix, mode, charset, price, sellerId })
+        signal: controller.signal,
+        body: JSON.stringify({ profile, qty, codeLength, prefix, mode, charset, price, price_override_reason, sellerId,
+          ...(confirmWeakVoucherCode ? { confirmWeakVoucherCode: true,
+            confirmWeakVoucherFingerprint: confirmFingerprint || '' } : {}),
+          idempotency_key: createBatchIdempotencyKey })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || I18N.createFailed);
+      return { res, data: await res.json().catch(() => ({})) };
+    };
+    try {
+      let { res, data } = await sendBatch(false);
+      // Inti kode lemah (409 khusus): server BELUM membuat batch.
+      // Tampilkan peringatan dan minta konfirmasi eksplisit admin;
+      // TIDAK pernah dikonfirmasi otomatis. Batal = isian dibuka
+      // lagi agar kode diperpanjang/prefix dikurangi.
+      if (!res.ok && res.status === 409 &&
+          data.code === 'WEAK_VOUCHER_CODE_CONFIRM_REQUIRED') {
+        const tetapBuat = window.confirm(
+          (data.error || 'Peringatan: inti acak kode voucher terlalu pendek sehingga mudah ditebak.') +
+          '\n\nTetap buat batch dengan kode yang mudah ditebak ini? ' +
+          'Pilih Batal untuk memperpanjang kode atau mengurangi prefix (lebih aman).');
+        if (!tetapBuat) {
+          batchInputs.forEach(el => { el.disabled = false; });
+          throw new Error('Batch tidak dibuat. Perpanjang kode atau kurangi prefix, lalu coba lagi.');
+        }
+        ({ res, data } = await sendBatch(true, data.confirmFingerprint));
+      }
+      if (!res.ok) {
+        // Penolakan PASTI (4xx selain 409): server melepas kunci,
+        // isian dibuka lagi agar bisa diperbaiki. 409/5xx = hasil
+        // belum pasti/sedang jalan: isian tetap terkunci dan retry
+        // memakai kunci + isian yang sama persis.
+        const definite = res.status >= 400 && res.status < 500 && res.status !== 409;
+        if (definite) batchInputs.forEach(el => { el.disabled = false; });
+        throw new Error(gobesErrorText(data && data.error, I18N.createFailed) + (definite
+          ? ' Isian dibuka lagi, perbaiki lalu coba lagi.'
+          : ' Hasil belum pasti; isian tetap terkunci, tekan Buat lagi dengan kunci yang sama agar tidak dobel.'));
+      }
+      createBatchIdempotencyKey = '';
+      batchInputs.forEach(el => { el.disabled = false; });
       await reloadBatches();
-      alert(`${I18N.batchCreatedPrefix} #${data.batchId} ${I18N.batchCreatedSuffix}`);
+      // Tersimpan != siap di MikroTik: hasil sinkron (siap/
+      // sebagian/gagal) baru diketahui dari status batch.
+      alert(`${I18N.batchCreatedPrefix} ${batchLabel(data && data.batchId)} tersimpan dan sedang disinkronkan ke MikroTik. Periksa status batch: siap, sebagian berhasil, atau gagal.`);
     } catch (e) {
-      alert(e.message);
+      alert(e.name === 'AbortError'
+        ? 'Waktu tunggu habis. Hasil belum diketahui, batch mungkin sedang dibuat; isian tetap terkunci. Tekan Buat lagi dengan kunci yang sama agar tidak dobel, atau muat ulang daftar batch.'
+        : gobesErrorText(e) + ' Isian tidak dihapus.');
     } finally {
+      clearTimeout(timer);
       btn.disabled = false;
       btn.innerHTML = '<i class="bi bi-magic"></i> ' + I18N.createBtn;
     }
@@ -836,10 +973,13 @@
       ? `terpakai / pengguna online • ${fmtNum(stock.onlineSessions)} sesi • terbaca ${source.fetchedAt ? new Date(source.fetchedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : 'waktu belum terbaca'}`
       : 'Sesi hotspot belum terbaca';
     const fillOmzet = (id, subId, bucket) => {
-      document.getElementById(id).innerText = bucket ? fmtRp(bucket.amount) : 'Belum terbaca';
+      if (!document.getElementById(id) || !document.getElementById(subId)) return;
+      // Kasir: omzet dimasker server (khusus Admin), bukan belum terbaca.
+      document.getElementById(id).innerText = bucket ? fmtRp(bucket.amount)
+        : (source && source.omzetMasked ? 'Khusus Admin' : 'Belum terbaca');
       document.getElementById(subId).innerText = bucket
         ? `${fmtNum(bucket.count)} transaksi • tercatat ${fmtRp(bucket.recorded?.amount)} • aktivasi belum tercatat ${fmtRp(bucket.activationUnrecorded?.amount)}`
-        : 'Omzet belum terbaca';
+        : (source && source.omzetMasked ? 'Omzet voucher hanya tampil untuk Admin' : 'Omzet belum terbaca');
     };
     fillOmzet('source-omzet-today', 'source-omzet-today-sub', omzet && omzet.today);
     fillOmzet('source-omzet-month', 'source-omzet-month-sub', omzet && omzet.month);
@@ -852,7 +992,9 @@
     }
     document.getElementById('sourceHint').innerText = omzet
       ? `${omzet.source}. Kode yang sudah tercatat seller/publik tidak dihitung dobel.${omzet.partial ? ' Belum lengkap: ' + (omzet.partialLabel || 'aktivasi Mikhmon belum terbaca') + '.' : ' Laporan aktivasi terbaca lengkap.'}`
-      : 'Sumber stok/omzet MikroTik belum terbaca; angka batch di bawah hanya data tercatat Billing.';
+      : (source && source.omzetMasked
+        ? 'Stok voucher terbaca di atas; omzet voucher khusus Admin.'
+        : 'Sumber stok/omzet MikroTik belum terbaca; angka batch di bawah hanya data tercatat Billing.');
   }
 
   async function reloadBatches(forceSync) {
@@ -863,7 +1005,7 @@
       routerId, q, page: String(batchPage), pageSize: String(pageSize),
       destRouterId: getDestinationRouterId()
     });
-    if (destinationConfirmedFor) params.set('confirmPppoeRouter', '1');
+    if (destinationConfirmedFor) { params.set('confirmPppoeRouter', '1'); params.set('confirmPppoeRouterForRouterId', destinationConfirmedFor); }
     if (forceSync) params.set('sync', '1');
     const syncBtn = document.getElementById('btnSyncSource');
     if (forceSync && syncBtn) {
@@ -873,7 +1015,7 @@
     try {
       const res = await fetch(`/admin/api/vouchers/batches?${params.toString()}`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Gagal memuat batch voucher');
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, 'Gagal memuat batch voucher'));
       const batches = Array.isArray(data.rows) ? data.rows : [];
       batchPage = Number(data.page || 1);
       batchTotalPages = Number(data.totalPages || 1);
@@ -946,7 +1088,7 @@
                 <button class="btn btn-p btn-sm sync-btn" onclick="syncBatch(${Number(b.id) || 0}, this)"><i class="bi bi-arrow-repeat"></i> Sinkron</button>
                 <a class="btn btn-g btn-sm" target="_blank" href="${printHref}"><i class="bi bi-printer"></i> ${I18N.actionPrint}</a>
                 <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${Number(b.id) || 0}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
-                <button class="btn btn-g btn-sm" data-label="${esc((b.profile_name||'Batch')+' • '+routerName+' • '+qty+' voucher')}" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}', this.dataset.label)"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
+                <button class="btn btn-g btn-sm" data-label="${esc((b.profile_name||'Batch')+' • '+routerName+' • '+qty+' voucher')}" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}', this.dataset.label, ${Number(b.used_count || 0)})"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
               </td>
             </tr>`;
         }).join('');
@@ -954,7 +1096,7 @@
       updateStats(batches, { batchesFiltered, vouchersFiltered, usedFiltered, readyFiltered });
     } catch (e) {
       document.getElementById('batches-list').innerHTML =
-        '<tr><td colspan="8" class="text-center text-muted">Gagal memuat: ' + esc(e.message) + '</td></tr>';
+        '<tr><td colspan="8" class="text-center text-muted">Gagal memuat: ' + esc(gobesErrorText(e)) + '</td></tr>';
       updateVoucherSource(null);
       // Statistik batch gagal dimuat: "Belum terbaca", bukan 0/angka
       // lama yang bertentangan dengan pesan gagal di tabel.
@@ -985,7 +1127,7 @@
         body: JSON.stringify({ use_template, default_style, header, row, footer })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || I18N.templateSaveFailed);
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, I18N.templateSaveFailed));
       savedPrintState = currentPrintState();
       refreshSaveStatus();
       alert(I18N.templateSaved);
@@ -994,7 +1136,7 @@
       syncPrintStyleControls(default_style);
       await reloadBatches();
     } catch (e) {
-      alert(e.message);
+      alert(gobesErrorText(e));
     }
   }
 
@@ -1015,11 +1157,11 @@
         })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || I18N.templateSaveFailed);
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, I18N.templateSaveFailed));
       syncPrintStyleControls(data.default_style || style);
       savedPrintState = currentPrintState();
     } catch (e) {
-      alert(e.message);
+      alert(gobesErrorText(e));
     } finally {
       if (ps) ps.disabled = false;
       await reloadBatches();
@@ -1055,8 +1197,8 @@
     const url = routerId ? `/admin/api/vouchers/batches/${id}?routerId=${routerId}` : `/admin/api/vouchers/batches/${id}`;
     const res = await fetch(url);
     const data = await res.json();
-    if (!res.ok) return alert(data.error || I18N.detailLoadFailed);
-    document.getElementById('batchDetailTitle').innerText = `${I18N.detailTitlePrefix} #${data.batch.id}`;
+    if (!res.ok) return alert(gobesErrorText(data && data.error, I18N.detailLoadFailed));
+    document.getElementById('batchDetailTitle').innerText = `${I18N.detailTitlePrefix} ${batchLabel(data.batch && data.batch.id)}`;
     const meta = document.getElementById('batchDetailMeta');
     meta.innerHTML = '';
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-hdd-network"></i> <b>${esc(data.batch.router_name || 'Router tidak tercatat')}</b></span>`);
@@ -1106,43 +1248,84 @@
     try {
       const res = await fetch(url, { method: 'POST' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || I18N.syncFailed);
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, I18N.syncFailed));
       await reloadBatches();
-      let msg = `Sinkron selesai. Terpakai baru: ${data.usedNew || 0}, tidak ditemukan di MikroTik: ${data.missing || 0}`;
-      if (data.profileMismatch) msg += `, profil beda/ditangguhkan dibiarkan ${data.profileMismatch}`;
-      if (data.disabled) msg += `, nonaktif dibiarkan ${data.disabled}`;
-      if (data.duplicates) msg += `, kode ganda dilewati ${data.duplicates}`;
+      let msg = `Sinkron selesai. Terpakai baru: ${angkaBatch(data.usedNew)}, tidak ditemukan di MikroTik: ${angkaBatch(data.missing)}`;
+      if (data.profileMismatch) msg += `, profil beda/ditangguhkan dibiarkan ${angkaBatch(data.profileMismatch)}`;
+      if (data.disabled) msg += `, nonaktif dibiarkan ${angkaBatch(data.disabled)}`;
+      if (data.duplicates) msg += `, kode ganda dilewati ${angkaBatch(data.duplicates)}`;
       alert(msg);
     } catch (e) {
-      alert(e.message);
+      alert(gobesErrorText(e));
     } finally {
       if (btn) { btn.disabled = false; btn.innerHTML = oldHtml; }
     }
   }
 
-  async function deleteBatch(id, status, label) {
+  let pendingDeleteBatch = null;
+  function deleteBatch(id, status, label, usedCount) {
     if (String(status) === 'creating') {
       return alert(I18N.deleteCreatingWarn);
     }
-    const ok = confirm(
-      `${I18N.deleteConfirmPrefix} #${id}${label ? ' “'+label+'”' : ''}?\n\n` +
-      `${I18N.deleteConfirmLine1}\n` +
-      `${I18N.deleteConfirmLine2}\n\n` +
-      `${I18N.deleteConfirmContinue}`
-    );
-    if (!ok) return;
+    pendingDeleteBatch = { id, usedCount: Number(usedCount || 0) };
+    document.getElementById('deleteBatchSummary').textContent =
+      `${I18N.deleteConfirmPrefix} #${id}${label ? ' \u201c' + label + '\u201d' : ''}?\n\n` +
+      `${I18N.deleteConfirmLine1}\n${I18N.deleteConfirmLine2}`;
+    document.getElementById('deleteBatchReason').value = '';
+    const usedWrap = document.getElementById('deleteBatchUsedWrap');
+    const confirmUsed = document.getElementById('deleteBatchConfirmUsed');
+    confirmUsed.checked = false;
+    if (pendingDeleteBatch.usedCount > 0) {
+      usedWrap.style.display = '';
+      document.getElementById('deleteBatchUsedText').textContent =
+        'Batch ini punya ' + pendingDeleteBatch.usedCount +
+        ' voucher TERPAKAI; menghapusnya menghapus riwayat omzet. ' +
+        'Saya paham dan tetap menghapus batch ini.';
+    } else {
+      usedWrap.style.display = 'none';
+    }
+    openModal('deleteBatchModal');
+    document.getElementById('deleteBatchReason').focus();
+  }
+
+  document.getElementById('deleteBatchSubmit')?.addEventListener('click', async function () {
+    if (!pendingDeleteBatch || this.disabled) return;
+    const { id, usedCount } = pendingDeleteBatch;
+    const reason = document.getElementById('deleteBatchReason').value.trim();
+    if (reason.length < 3) {
+      return alert('Alasan hapus batch wajib diisi (minimal 3 karakter). Batch tidak dihapus.');
+    }
+    const confirmUsed = document.getElementById('deleteBatchConfirmUsed').checked;
+    if (usedCount > 0 && !confirmUsed) {
+      return alert('Batch punya voucher terpakai. Centang konfirmasi penghapusan riwayat omzet dulu, atau Batal.');
+    }
     const routerId = getRouterId();
     const url = routerId ? `/admin/api/vouchers/batches/${id}/delete?routerId=${routerId}` : `/admin/api/vouchers/batches/${id}/delete`;
+    this.disabled = true;
     try {
-      const res = await fetch(url, { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || I18N.deleteFailed);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason, confirm_used: confirmUsed ? '1' : '' })
+      });
+      const data = await res.json().catch(() => null);
+      const countsOk = data && ['deletedVouchers','usedCount','deletedMikrotikUsers','alreadyMissingMikrotikUsers','verifiedMissingMikrotikUsers']
+        .every(k => Number.isSafeInteger(data[k]) && data[k] >= 0);
+      if (!res.ok || !data || data.success !== true || data.deletedBatchId !== id ||
+          !countsOk || data.verifiedMissingMikrotikUsers !== data.deletedVouchers ||
+          data.deletedMikrotikUsers + data.alreadyMissingMikrotikUsers !== data.deletedVouchers) {
+        throw new Error(gobesErrorText(data && data.error, 'Hasil hapus batch belum terbaca cocok; muat ulang daftar sebelum mencoba lagi.'));
+      }
+      closeModal('deleteBatchModal');
+      pendingDeleteBatch = null;
       await reloadBatches();
-      alert(`${I18N.deleteSuccessPrefix} #${id} ${I18N.deleteSuccessSuffix} ${I18N.deletedVouchersPrefix} ${data.deletedVouchers || 0}. MikroTik terhapus: ${data.deletedMikrotikUsers || 0}, sudah tidak ada: ${data.alreadyMissingMikrotikUsers || 0}, terverifikasi hilang: ${data.verifiedMissingMikrotikUsers || 0}. ${I18N.usedPrefix} ${data.usedCount || 0}.`);
+      alert(`${I18N.deleteSuccessPrefix} ${batchLabel(id)} ${I18N.deleteSuccessSuffix} ${I18N.deletedVouchersPrefix} ${angkaBatch(data.deletedVouchers)}. MikroTik terhapus: ${angkaBatch(data.deletedMikrotikUsers)}, sudah tidak ada: ${angkaBatch(data.alreadyMissingMikrotikUsers)}, terverifikasi hilang: ${angkaBatch(data.verifiedMissingMikrotikUsers)}. ${I18N.usedPrefix} ${angkaBatch(data.usedCount)}.`);
     } catch (e) {
-      alert(e.message);
+      alert(gobesErrorText(e));
+    } finally {
+      this.disabled = false;
     }
-  }
+  });
 
   async function reloadAll() {
     await loadProfiles();

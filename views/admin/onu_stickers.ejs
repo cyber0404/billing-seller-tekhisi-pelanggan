@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0b132b;color-scheme:dark}</style>
+  <meta name="color-scheme" content="dark light">
+  <style id="gobes-critical-bg">html{background:#1c2739;color-scheme:dark}html[data-theme="dark"]{background:#0b1220}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
@@ -25,7 +25,7 @@
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       color: #0f172a;
-      background: #0b132b;
+      background: var(--role-bg, #0b132b);
       padding: 16px;
     }
 
@@ -33,11 +33,11 @@
     .screen-controls {
       max-width: 1040px;
       margin: 0 auto 20px auto;
-      background: #1e293b;
-      border: 1px solid #334155;
+      background: var(--role-panel, #1e293b);
+      border: 1px solid var(--role-border, #334155);
       border-radius: 12px;
       padding: 16px 20px;
-      color: #f8fafc;
+      color: var(--role-text, #f8fafc);
       box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
     }
     .ctrl-header {
@@ -45,7 +45,7 @@
       justify-content: space-between;
       align-items: center;
       margin-bottom: 14px;
-      border-bottom: 1px solid #334155;
+      border-bottom: 1px solid var(--role-border, #334155);
       padding-bottom: 12px;
       flex-wrap: wrap;
       gap: 10px;
@@ -56,7 +56,7 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      color: #38bdf8;
+      color: var(--role-accent, #38bdf8);
     }
     .ctrl-actions {
       display: flex;
@@ -77,7 +77,7 @@
       transition: all .15s ease;
     }
     .btn-primary {
-      background: #0284c7;
+      background: #0369a1;
       color: #ffffff;
       box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);
     }
@@ -85,11 +85,12 @@
       background: #0369a1;
     }
     .btn-secondary {
-      background: #334155;
-      color: #e2e8f0;
+      background: var(--role-panel2, #334155);
+      color: var(--role-text, #e2e8f0);
+      border: 1px solid var(--role-border, #334155);
     }
     .btn-secondary:hover {
-      background: #475569;
+      border-color: var(--role-accent, #38bdf8);
     }
     .filter-grid {
       display: grid;
@@ -105,14 +106,15 @@
     .fg label {
       font-size: 11px;
       font-weight: 700;
-      color: #94a3b8;
+      color: var(--role-muted, #94a3b8);
       text-transform: uppercase;
       letter-spacing: .5px;
     }
     .fg select, .fg input {
-      background: #0f172a;
-      border: 1px solid #334155;
-      color: #f8fafc;
+      background: var(--role-panel2, #0f172a);
+      border: 1px solid var(--role-border, #334155);
+      color: var(--role-text, #f8fafc);
+      min-height: 44px;
       padding: 8px 10px;
       border-radius: 6px;
       font-size: 13px;
@@ -138,7 +140,7 @@
       gap: 3.5mm 3.5mm;
     }
 
-    /* Individual Sticker: Name Tag Size (~96mm x 53mm) */
+    /* Stiker satuan: ukuran kartu nama (~96mm x 53mm) */
     .sticker-card {
       width: 100%;
       height: 54mm;
@@ -337,8 +339,9 @@
       font-size: 8.5px;
     }
     .st-notice {
-      color: #94a3b8;
-      font-size: 6.8px;
+      color: #475569;
+      font-size: 6.5px;
+      white-space: nowrap;
     }
 
     @media print {
@@ -360,7 +363,31 @@
       }
     }
   </style>
+<%- include('../partials/theme_bootstrap') %>
   <style>
+    /* Layar ikut tema app-theme; hasil cetak stiker tetap putih di bawah.
+       @page A4 margin 6mm => area cetak 198x285mm: lembar tidak boleh
+       210x297mm (meluber + halaman kosong), 5 baris 54mm + 4 celah
+       3,5mm = 284mm <= 285mm. */
+    .print-sheet{border:1px solid var(--role-border)}
+    @media screen and (max-width: 860px){
+      body{padding:10px}
+      .screen-controls{padding:14px}
+      .ctrl-actions{flex-wrap:wrap}
+      .btn{min-height:44px}
+      .filter-grid{grid-template-columns:1fr}
+      /* Pratinjau HP: satu kolom terbaca, bukan lembar A4 210mm meluber. */
+      .print-sheet{width:100%;min-height:0;padding:3mm;margin-bottom:14px}
+      .sticker-grid{grid-template-columns:1fr;gap:3mm}
+      .sticker-card{height:auto;min-height:54mm}
+    }
+    @media print{
+      html,body{background:#ffffff!important;color:#0f172a!important}
+      .print-sheet{width:auto!important;min-height:0!important;height:auto!important;border:none!important}
+      .print-sheet:last-of-type{page-break-after:auto!important;break-after:auto!important}
+      .sticker-grid{grid-template-columns:repeat(2,1fr)!important;gap:3.5mm!important}
+      .sticker-card{height:54mm!important;min-height:0!important}
+    }
     /* GOBESNET-STICKER-CLEAN: putih bersih, logo GN tengah, border biru penuh termasuk cetak */
     .sticker-card{border:2px solid #0b5fa5!important;background:#fff!important;position:relative!important;overflow:hidden!important}
     .sticker-card::after{content:"";position:absolute;inset:0;background:url("/img/logo-gn.png?v=gn20261220") center/46mm no-repeat;opacity:.34;pointer-events:none;z-index:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -375,9 +402,9 @@
 
   <!-- Screen-only Controls -->
   <div class="screen-controls">
-    <div class="ctrl-header">
+    <header class="ctrl-header">
       <div class="ctrl-title">
-        <i class="bi bi-qr-code-scan"></i> Cetak Stiker Modem / ONU (Name Tag Size)
+        <i class="bi bi-qr-code-scan"></i> Cetak Stiker Modem / ONU (Ukuran Kartu Nama)
       </div>
       <div class="ctrl-actions">
         <button type="button" class="btn btn-primary" onclick="window.print()">
@@ -387,15 +414,15 @@
           <i class="bi bi-arrow-left"></i> Kembali
         </a>
       </div>
-    </div>
+    </header>
 
     <form method="GET" action="/admin/onu-stickers" id="filterForm">
       <div class="filter-grid">
         <div class="fg">
           <label>Mode Cetak</label>
           <select name="mode" onchange="document.getElementById('filterForm').submit()">
-            <option value="blank" <%= mode === 'blank' ? 'selected' : '' %>>Template Blank (Stok Teknisi Lapangan)</option>
-            <option value="customers" <%= mode === 'customers' ? 'selected' : '' %>>Data Pelanggan (Personalized)</option>
+            <option value="blank" <%= mode === 'blank' ? 'selected' : '' %>>Templat Kosong (Stok Teknisi Lapangan)</option>
+            <option value="customers" <%= mode === 'customers' ? 'selected' : '' %>>Data Pelanggan (Per Pelanggan)</option>
           </select>
         </div>
 
@@ -406,7 +433,7 @@
               <option value="10" <%= count === 10 ? 'selected' : '' %>>10 Stiker (1 Lembar A4)</option>
               <option value="20" <%= count === 20 ? 'selected' : '' %>>20 Stiker (2 Lembar A4)</option>
               <option value="30" <%= count === 30 ? 'selected' : '' %>>30 Stiker (3 Lembar A4)</option>
-              <option value="1" <%= count === 1 ? 'selected' : '' %>>1 Stiker (Thermal / Satuan)</option>
+              <option value="1" <%= count === 1 ? 'selected' : '' %>>1 Stiker (Termal / Satuan)</option>
             </select>
           </div>
         <% } else { %>
@@ -427,13 +454,13 @@
 
         <div class="fg">
           <label>No. CS / WA Bantuan (Tampil di Stiker)</label>
-          <input type="text" name="cs_phone" value="<%= csPhone %>" placeholder="08xxxxxxxxxx" onchange="document.getElementById('filterForm').submit()" />
+          <input type="tel" inputmode="tel" name="cs_phone" value="<%= csPhone %>" placeholder="08xxxxxxxxxx" onchange="document.getElementById('filterForm').submit()" />
         </div>
       </div>
     </form>
-    <div style="font-size: 11px; color: #94a3b8; display:flex; align-items:center; gap:6px;">
+    <div style="font-size: 11px; color: var(--role-muted, #94a3b8); display:flex; align-items:center; gap:6px;">
       <i class="bi bi-info-circle"></i>
-      Ukuran stiker diatur presisi standar Name Tag / Kartu ID (~8.5cm x 5.4cm). Format A4 memuat 10 stiker per lembar. Gunakan kertas stiker HVS atau Glossy.
+      Ukuran stiker diatur presisi standar kartu nama / kartu ID (~8,5 cm x 5,4 cm). Format A4 memuat 10 stiker per lembar. Gunakan kertas stiker HVS atau mengkilap.
     </div>
   </div>
 
@@ -453,7 +480,7 @@
             <div class="st-header">
               <div class="st-brand">
                 <% if (companyLogo) { %>
-                  <img src="<%= companyLogo %>" class="st-logo" alt="Logo" />
+                  <img alt="Logo perusahaan" src="<%= companyLogo %>" class="st-logo" />
                 <% } else { %>
                   <i class="bi bi-wifi" style="font-size:14px; color:#0284c7"></i>
                 <% } %>
@@ -488,7 +515,7 @@
                   </div>
                   <div class="tip-item">
                     <i class="bi bi-arrow-repeat" style="color:#2563eb"></i>
-                    <div><strong>Cara Reboot:</strong> Matikan power 10 detik, nyalakan kembali saat lambat.</div>
+                    <div><strong>Cara Mulai Ulang:</strong> Matikan power 10 detik, nyalakan kembali saat lambat.</div>
                   </div>
                   <div class="tip-item">
                     <i class="bi bi-exclamation-triangle-fill" style="color:#dc2626"></i>
@@ -499,9 +526,9 @@
 
               <!-- Right: QR Code -->
               <div class="st-right">
-                <img src="<%= item.qrCodeDataUrl %>" class="qr-img" alt="QR Server" />
-                <div class="qr-label">📱 SCAN DI APLIKASI</div>
-                <div class="qr-sub">Auto-koneksi Server</div>
+                <img alt="Kode QR sambung otomatis ke server" src="<%= item.qrCodeDataUrl %>" class="qr-img" />
+                <div class="qr-label">📱 PINDAI DI APLIKASI</div>
+                <div class="qr-sub">Sambung Otomatis ke Server</div>
               </div>
 
             </div>
@@ -512,7 +539,7 @@
                 <i class="bi bi-whatsapp"></i> CS / Bantuan: <%= csPhone %>
               </div>
               <div class="st-notice">
-                Tempel pada Modem Pelanggan
+                Tempel pada Modem • Created by Cyber 004
               </div>
             </div>
 

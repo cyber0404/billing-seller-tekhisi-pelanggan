@@ -16,7 +16,7 @@
     .mtabs { display: flex; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
     .mtab { padding: 8px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); transition: all 0.2s; font-weight: 700; text-decoration: none; }
     .mtab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .mtab.active { background: var(--primary); color: white; }
+    .mtab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; }
     .pill { display:inline-flex; align-items:center; gap:6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
     .pill b { color: var(--text); font-weight: 700; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; }
@@ -44,12 +44,12 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-ticket-detailed"></i> Paket Voucher (Waktu Nyata)
     </div>
     <div class="tb-right" style="display:flex;align-items:center;gap:15px">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
@@ -61,7 +61,7 @@
     <div class="mtabs">
       <a href="/admin/vouchers" class="mtab"><i class="bi bi-ticket-perforated"></i> Pembuatan Voucher (Batch)</a>
       <a href="/admin/vouchers/packages" class="mtab active"><i class="bi bi-ticket-detailed"></i> Konfigurasi Paket (Waktu Nyata)</a>
-      <a href="/admin/vouchers/orders" class="mtab"><i class="bi bi-clock-history"></i> Transaksi Voucher Online</a>
+      <a href="/admin/vouchers/orders" class="mtab"><i class="bi bi-clock-history"></i> Transaksi Voucher Daring</a>
     </div>
 
     <div class="card">
@@ -84,7 +84,7 @@
       <div id="syncStatus" class="hint" style="padding:8px 4px" aria-live="polite">Memuat profil, stok, dan omzet MikroTik Voucher…</div>
       <div class="source-summary">
         <div class="source-box"><div class="label">Stok tersedia MikroTik</div><div class="value" id="pkgStock">Memuat…</div><div class="sub" id="pkgStockSub">Pengguna hotspot belum terpakai</div></div>
-        <div class="source-box"><div class="label">Terpakai / Online</div><div class="value" id="pkgUsed">Memuat…</div><div class="sub" id="pkgUsedSub">Pengguna hotspot MikroTik</div></div>
+        <div class="source-box"><div class="label">Terpakai / Terhubung</div><div class="value" id="pkgUsed">Memuat…</div><div class="sub" id="pkgUsedSub">Pengguna hotspot MikroTik</div></div>
         <div class="source-box"><div class="label">Omzet hari ini</div><div class="value" id="pkgOmzetToday">Memuat…</div><div class="sub" id="pkgOmzetTodaySub">Seller/publik + aktivasi Mikhmon</div></div>
         <div class="source-box"><div class="label">Omzet bulan ini</div><div class="value" id="pkgOmzetMonth">Memuat…</div><div class="sub" id="pkgOmzetMonthSub">Seller/publik + aktivasi Mikhmon</div></div>
       </div>
@@ -118,7 +118,7 @@
   <div class="mb" style="max-width: 600px;">
     <div class="mh">
       <span class="mt" id="modalTitle">Konfigurasi Paket</span>
-      <button class="mc" onclick="closeModal('packageModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('packageModal')">&times;</button>
     </div>
     <form id="packageForm" onsubmit="savePackage(event)">
       <input type="hidden" id="packageId">
@@ -190,6 +190,15 @@
           </div>
         </div>
 
+        <% /* Audit35 R1: checkbox konfirmasi DI DALAM .mbody
+             (padding 18px) sejajar kolom lain di HP/desktop. */ %>
+        <div class="fg" style="margin-top:14px">
+          <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+            <input type="checkbox" id="confirmMoneySettingsVoucher" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none">
+            <span><strong>Konfirmasi harga paket voucher.</strong> Centang bila membuat paket baru atau mengubah harga. Tanpa centang, harga lama tidak diubah.</span>
+          </label>
+          <div id="confirmMoneySettingsVoucherMsg" role="alert" style="display:none;margin-top:8px;color:var(--danger-text);font-weight:700;font-size:13px"></div>
+        </div>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('packageModal')">Batal</button>
@@ -269,7 +278,7 @@
       if (forceSync) params.set('sync', '1');
       const res = await fetch('/admin/api/vouchers/packages?' + params.toString());
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, 'Server menjawab HTTP ' + res.status + ' — coba lagi.'));
       currentPackages = data.rows || [];
 
       if (statusEl) {
@@ -282,7 +291,7 @@
         const parts = [];
         if (failed.length) {
           parts.push('<span style="color:var(--warning,#f59e0b)">Sinkron MikroTik belum berhasil (' +
-            esc(failed.map(x => x.error || 'tidak terhubung').join('; ')) +
+            esc(failed.map(x => gobesErrorText(x && x.error, 'tidak terhubung')).join('; ')) +
             ') — daftar di bawah dari data tersimpan, bisa jadi belum terbaru.</span>');
         } else if (sync.length === 0) {
           parts.push('<span style="color:var(--warning,#f59e0b)">Belum ada router voucher yang bisa disinkronkan — daftar di bawah dari data tersimpan.</span>');
@@ -400,7 +409,7 @@
         </tr>`;
       })();
     } catch (e) {
-      if (statusEl) statusEl.innerHTML = '<span style="color:var(--danger,#ef4444)">Gagal memuat paket voucher: ' + esc(e.message) + '</span>';
+      if (statusEl) statusEl.innerHTML = '<span style="color:var(--danger,#ef4444)">Gagal memuat paket voucher: ' + esc(gobesErrorText(e)) + '</span>';
       list.innerHTML = '<tr><td colspan="10" class="text-center text-danger" style="padding:24px;">Gagal memuat paket voucher.</td></tr>';
     } finally {
       if (btn) {
@@ -429,10 +438,11 @@
       ? `Pengguna hotspot MikroTik • terbaca ${source.fetchedAt ? new Date(source.fetchedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : 'waktu belum terbaca'}`
       : 'Sesi hotspot belum terbaca';
     const fill = (id, subId, bucket) => {
-      document.getElementById(id).innerText = bucket ? fmtRp(bucket.amount) : 'Belum terbaca';
+      document.getElementById(id).innerText = bucket ? fmtRp(bucket.amount)
+        : (source && source.omzetMasked ? 'Khusus Admin' : 'Belum terbaca');
       document.getElementById(subId).innerText = bucket
         ? `${fmtNum(bucket.count)} transaksi • tercatat ${fmtRp(bucket.recorded?.amount)} • aktivasi belum tercatat ${fmtRp(bucket.activationUnrecorded?.amount)}`
-        : 'Omzet belum terbaca';
+        : (source && source.omzetMasked ? 'Omzet voucher hanya tampil untuk Admin' : 'Omzet belum terbaca');
     };
     fill('pkgOmzetToday', 'pkgOmzetTodaySub', omzet && omzet.today);
     fill('pkgOmzetMonth', 'pkgOmzetMonthSub', omzet && omzet.month);
@@ -469,7 +479,7 @@
   // Muat profil MikroTik waktu nyata
   async function loadMikrotikProfiles() {
     const routerId = document.getElementById('form_router_id').value;
-    const confirm = packageRouterConfirmedFor ? '&confirmPppoeRouter=1' : '';
+    const confirm = packageRouterConfirmedFor ? '&confirmPppoeRouter=1&confirmPppoeRouterForRouterId=' + encodeURIComponent(packageRouterConfirmedFor) : '';
     const url = routerId ? `/admin/api/mikrotik/hotspot-user-profiles?routerId=${routerId}${confirm}` : `/admin/api/mikrotik/hotspot-user-profiles`;
     const profileSelect = document.getElementById('form_profile_select');
     
@@ -479,7 +489,7 @@
       const res = await fetch(url);
       const data = await res.json();
       if (!res.ok || data.error) {
-        throw new Error(data.error || `HTTP ${res.status}`);
+        throw new Error(gobesErrorText(data && data.error, 'Server menjawab HTTP ' + res.status + ' — coba lagi.'));
       }
       cachedMikrotikProfiles = Array.isArray(data) ? data : [];
       
@@ -495,7 +505,7 @@
       profileSelect.innerHTML = '';
       const errOpt = document.createElement('option');
       errOpt.value = '';
-      errOpt.textContent = 'Gagal memuat: ' + (e.message || 'tidak terhubung');
+      errOpt.textContent = 'Gagal memuat: ' + (gobesErrorText(e, 'tidak terhubung'));
       profileSelect.appendChild(errOpt);
     }
   }
@@ -548,7 +558,7 @@
       document.getElementById('form_validity').value = meta.validity;
       hintEl.innerHTML = locked30Name
         ? `<span style="color:var(--warning,#f59e0b)"><b>Paket 30-Hari nonaktif karena sengaja dimatikan Imam.</b> Metadata lama MikroTik Rp ${Number(meta.price || 0).toLocaleString('id-ID')} • ${esc(meta.validity)}${profile.validity_label ? ' (' + esc(profile.validity_label) + ')' : ''} bukan harga paket utama dan tidak dipakai di halaman ini.</span>`
-        : `<span style="color:var(--success)"><b>Terdeteksi:</b> Harga Rp ${meta.price.toLocaleString('id-ID')} • Durasi ${profile.validity_label || meta.validity}</span>`;
+        : `<span style="color:var(--success)"><b>Terdeteksi:</b> Harga Rp ${meta.price.toLocaleString('id-ID')} • Durasi ${esc(profile.validity_label || meta.validity)}</span>`;
       checkDurationMismatch();
       const pkg = profile.package_config;
       if (pkg) {
@@ -678,9 +688,20 @@
         && packageRouterConfirmedFor !== String(routerSel.value)) {
       return alert('PERINGATAN: tujuan bukan MikroTik Voucher. Pilih MikroTik Voucher atau konfirmasi dulu pada pilihan router.');
     }
+    const confirmBox = document.getElementById('confirmMoneySettingsVoucher');
+    const editingId = document.getElementById('packageId').value;
+    const existingPkg = editingId ? currentPackages.find(p => String(p.id) === String(editingId)) : null;
+    const voucherPriceChanged = !existingPkg || Number(existingPkg.price) !== price;
+    if (voucherPriceChanged && confirmBox && !confirmBox.checked) {
+      const cmsg = document.getElementById('confirmMoneySettingsVoucherMsg');
+      if (cmsg) { cmsg.textContent = 'Anda membuat paket baru / mengubah harga voucher. Centang konfirmasi harga paket voucher di atas lalu simpan lagi. Harga lama belum diubah.'; cmsg.style.display = 'block'; }
+      confirmBox.focus(); return;
+    }
     const payload = { id: document.getElementById('packageId').value || null,
+      confirm_money_settings: confirmBox && confirmBox.checked ? 1 : 0,
       router_id: routerSel.value || null,
       confirmPppoeRouter: packageRouterConfirmedFor ? 1 : 0,
+      confirmPppoeRouterForRouterId: packageRouterConfirmedFor || '',
       profile_name: document.getElementById('form_profile_name').value,
       price,
       validity: document.getElementById('form_validity').value,
@@ -702,12 +723,12 @@
       });
       const data = await res.json();
       
-      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan konfigurasi');
-      if (data.warning) alert(data.warning);
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, 'Gagal menyimpan konfigurasi'));
+      if (data.warning) alert(gobesErrorText(data.warning, 'Ada peringatan dari server — periksa kembali data paket.'));
       closeModal('packageModal');
       loadPackages();
     } catch (e) {
-      alert(e.message);
+      alert(gobesErrorText(e));
     } finally {
       btn.disabled = false;
       btn.innerHTML = '<i class="bi bi-check-lg"></i> Simpan Paket';
@@ -723,10 +744,10 @@
         method: 'POST'
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Gagal menghapus');
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, 'Gagal menghapus'));
       loadPackages();
     } catch (e) {
-      alert(e.message);
+      alert(gobesErrorText(e));
     }
   }
 

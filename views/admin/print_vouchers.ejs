@@ -39,7 +39,7 @@
     .card { 
       border: 1.5px solid #334155; 
       border-radius: 8px; 
-      padding: 8px 10px 24px 10px; 
+      padding: 8px 10px 34px 10px; 
       min-height: 112px; 
       position: relative; 
       overflow: hidden; 
@@ -63,13 +63,13 @@
     .right { width: 48%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
     .row { display: flex; justify-content: space-between; gap: 6px; align-items: flex-start; }
     .co { font-weight: 900; font-size: 11px; letter-spacing: .2px; line-height: 1.1; color: #0f172a; text-transform: uppercase; }
-    .wa-btm { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: 8.5px; color: #475569; white-space: nowrap; z-index: 4; font-weight: 500; }
-    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px; background: rgba(2,6,23,.06); font-size: 9.5px; color: #0f172a; white-space: nowrap; line-height: 1.1; font-weight: 600; }
-    .pills { display: flex; gap: 4px; align-items: center; margin-top: 4px; }
+    .wa-btm { position: absolute; left: 10px; right: 10px; bottom: 4px; text-align: center; font-size: 7.5px; color: #475569; line-height: 1.3; overflow-wrap: anywhere; z-index: 4; font-weight: 500; }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px; background: rgba(2,6,23,.06); font-size: 9.5px; color: #0f172a; white-space: normal; overflow-wrap: anywhere; line-height: 1.1; font-weight: 600; max-width: 100%; }
+    .pills { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
     .price-pill { background: rgba(16,185,129,.15); border: 1px solid rgba(16,185,129,.4); color: #065f46; font-weight: 700; }
     .right-meta { margin-top: 4px; font-size: 9.5px; font-weight: 600; color: #334155; }
     .price-top { margin-bottom: 6px; font-size: 10.5px; }
-    .code { font-weight: 900; font-size: 24px; letter-spacing: 1.5px; text-align: center; margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; color: #0f172a; }
+    .code { font-weight: 900; font-size: clamp(14px, 24px, 24px); letter-spacing: 1px; text-align: center; margin: 0; overflow-wrap: anywhere; word-break: break-all; line-height: 1.15; max-width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; color: #0f172a; }
     .foot { font-size: 9px; color: #475569; margin-top: 4px; line-height: 1.15; }
     .muted { color: #64748b; }
 
@@ -98,6 +98,18 @@
     .btn-close {
       background: #475569;
     }
+    @media screen and (max-width: 640px) {
+      .print-controls { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
+      .btn-action { flex: 1; min-height: 48px; }
+      /* Pratinjau HP320 saja (Cards/Simple 1 kolom, Minimal 2):
+         geometri cetak A4 di @media print tidak berubah. Aturan
+         templat hasil render ada sesudah <head>, jadi !important. */
+      body { padding: 10px 10px 84px; }
+      .grid, .v-grid { grid-template-columns: 1fr !important; }
+      .g { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+      .card, .vc, .c { min-width: 0; }
+      .code, .vu, .k { overflow-wrap: anywhere; }
+    }
 
     @media print {
       body { 
@@ -113,6 +125,9 @@
   <style>
     /* MKS Imam: A4 potret 32 voucher (4x8), margin 5mm tepat. */
     @page { size: A4 portrait; margin: 5mm; }
+    /* Layar HP: lembar 200mm digeser samping apa adanya (tidak
+       disusutkan sampai kode tak terbaca); cetak tetap 200mm. */
+    @media screen { body { overflow-x: auto; } .tpl { width: 200mm; margin: 0 auto; } }
     @media print { body { padding: 0 !important; } .tpl { width: 200mm; } }
   </style>
   <% } %>
@@ -120,12 +135,12 @@
 <body>
   <% /* Durasi dari formatter tunggal server: batch.validity_label (4w = 28 hari) */ %>
   <% if (typeof hotspotQrNotice !== 'undefined' && hotspotQrNotice) { %>
-    <div class="no-print" style="padding:10px 12px;background:#fff7ed;border:1px solid #fb923c;margin:8px;border-radius:8px;font-size:12px">
-      <b>QR Login:</b> <%= hotspotQrNotice %>
+    <div class="no-print" style="padding:10px 12px;background:#fff7ed;color:#7c2d12;border:1px solid #fb923c;margin:8px;border-radius:8px;font-size:12px">
+      <b>QR Masuk:</b> <%= hotspotQrNotice %>
     </div>
   <% } %>
   <% if (templateError) { %>
-    <div class="no-print" style="padding:10px 12px;background:#fff7ed;border:1px solid #fb923c;margin:8px;border-radius:8px;font-size:12px">
+    <div class="no-print" style="padding:10px 12px;background:#fff7ed;color:#7c2d12;border:1px solid #fb923c;margin:8px;border-radius:8px;font-size:12px">
       <b>Templat Cetak:</b> <%= templateError %>
     </div>
   <% } %>
@@ -151,7 +166,7 @@
                 <div class="muted">Kode masuk Hotspot</div>
               </div>
             <% } %>
-            <div class="foot"><div class="muted">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Scan QR untuk langsung login.</div></div>
+            <div class="foot"><div class="muted">Simpan voucher sebelum masa aktif habis, jika hilang tidak ada garansi. Pindai QR untuk langsung masuk.</div></div>
           </div>
           <div class="right">
             <div class="pill price-pill price-top">Rp <%= Number(batch.price || 0).toLocaleString('id-ID') %></div>
@@ -163,10 +178,10 @@
               <div class="code" style="font-size:15px; letter-spacing:1px; margin-top:2px">P: <%= v.password %></div>
               <div class="right-meta">⏳ <%= (batch.validity_label || batch.validity || '-') %></div>
             <% } %>
-            <% if (typeof qrByCode !== 'undefined' && qrByCode[v.code]) { %><img src="<%= qrByCode[v.code] %>" alt="QR login" style="width:56px;height:56px;margin-top:4px"><% } %>
+            <% if (typeof qrByCode !== 'undefined' && qrByCode[v.code]) { %><img alt="Kode QR masuk hotspot" src="<%= qrByCode[v.code] %>" style="width:56px;height:56px;margin-top:4px"><% } %>
             <% if (typeof hotspotHost !== 'undefined' && hotspotHost) { %><div style="font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2"><%= hotspotHost %></div><% } %>
           </div>
-          <div class="wa-btm">CS/WA: <%= (typeof printPhone !== 'undefined' && printPhone) ? printPhone : 'belum diatur' %></div>
+          <div class="wa-btm">CS/WA: <%= (typeof printPhone !== 'undefined' && printPhone) ? printPhone : 'belum diatur' %> • Created by Cyber 004</div>
         </div>
       <% }) %>
     </div>

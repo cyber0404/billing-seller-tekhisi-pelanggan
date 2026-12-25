@@ -102,7 +102,9 @@
     .btn-row {
       display: flex;
       gap: 8px;
+      flex-wrap: wrap;
     }
+    .btn-print, .btn-close { min-height: 44px; }
 
     .btn-print {
       background: #4f46e5;
@@ -182,21 +184,24 @@
       <div class="row-item"><span class="label">PPPoE:</span><span class="val"><%= customer.pppoe_username %></span></div>
     <% } %>
     <div class="row-item"><span class="label">Paket:</span><span class="val"><%= invoice.package_name || customer.package_name || 'Internet Broadband' %></span></div>
-    <div class="row-item"><span class="label">Periode:</span><span class="val"><%= invoice.period_month %>/<%= invoice.period_year %></span></div>
+    <div class="row-item"><span class="label">Periode:</span><span class="val"><%= (invoice.period_month>=1&&invoice.period_month<=12&&invoice.period_year>=2000&&invoice.period_year<=2100)?(invoice.period_month+'/'+invoice.period_year):'periode belum terbaca' %></span></div>
 
     <div class="divider"></div>
 
     <div class="total-box">
       <div style="font-size: 10px; font-weight: bold;">TOTAL PEMBAYARAN</div>
-      <% const amt = invoice.amount != null ? invoice.amount : (customer.package_price != null ? customer.package_price : 0); %>
-      <div class="total-amount">Rp <%= parseInt(amt || 0).toLocaleString('id-ID') %></div>
-      <div class="badge-status">*** LUNAS ***</div>
+      <% const amtOk = Number.isSafeInteger(Number(invoice.amount)) && Number(invoice.amount) > 0; %>
+      <% const paidOk = ['paid','lunas'].includes(String(invoice.status || '').trim().toLowerCase()) && amtOk; %>
+      <div class="total-amount"><%= amtOk ? 'Rp ' + Number(invoice.amount).toLocaleString('id-ID') : 'nominal belum terbaca' %></div>
+      <div class="badge-status"><%= paidOk ? '*** LUNAS ***' : '*** BELUM LUNAS ***' %></div>
     </div>
 
     <div class="text-center subtitle" style="margin-top: 8px;">
-      Simpan struk ini sebagai bukti pembayaran yang sah.<br>
-      <strong>Terima Kasih atas Pembayaran Anda!</strong>
+      <%= paidOk ? 'Simpan struk ini sebagai bukti pembayaran yang sah.' : 'Tagihan ini BELUM LUNAS; struk ini bukan bukti pembayaran.' %><br>
+      <strong><%= paidOk ? 'Terima Kasih atas Pembayaran Anda!' : 'Segera lakukan pembayaran.' %></strong>
     </div>
+
+    <div class="text-center subtitle" style="margin-top:6px">Created by Cyber 004</div>
 
     <div class="no-print">
       <div class="btn-group-size">

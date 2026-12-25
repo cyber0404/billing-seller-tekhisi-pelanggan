@@ -16,15 +16,15 @@
   <style>
     .wa-status-card { text-align: center; padding: 40px 20px; }
     .status-indicator { width: 120px; height: 120px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; font-size: 48px; }
-    .status-open { background: rgba(16, 185, 129, 0.1); color: #10b981; border: 4px solid #10b981; }
-    .status-qr { background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 4px solid #f59e0b; }
-    .status-close { background: rgba(239, 68, 68, 0.1); color: #ef4444; border: 4px solid #ef4444; }
+    .status-open { background: rgba(16, 185, 129, 0.1); color: var(--success-text); border: 4px solid #10b981; }
+    .status-qr { background: rgba(245, 158, 11, 0.1); color: var(--warning-text); border: 4px solid #f59e0b; }
+    .status-close { background: rgba(239, 68, 68, 0.1); color: var(--danger-text); border: 4px solid #ef4444; }
     #qr-container { background: white; padding: 20px; display: inline-block; border-radius: 12px; margin-top: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
     .wa-info { margin-top: 20px; color: var(--muted); }
     .wa-tabs { display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
     .wa-tab { padding: 8px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); transition: all 0.2s; font-weight: 700; text-decoration: none; flex-shrink: 0; }
     .wa-tab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .wa-tab.active { background: var(--primary); color: white; }
+    .wa-tab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; }
     @media (max-width: 768px) {
       .wa-tabs { font-size: 13px; }
       .wa-tab { padding: 6px 10px; font-size: 12px; }
@@ -36,10 +36,10 @@
 <%- include('partials/sidebar', { activePage: 'whatsapp', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-whatsapp"></i> <%= t('admin.whatsapp.status_title', 'Status WhatsApp') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-whatsapp"></i> <%= t('admin.whatsapp.status_title', 'Status WhatsApp') %></div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
@@ -50,6 +50,23 @@
       const currentMetaSettings = (typeof metaSettings !== 'undefined' && metaSettings) ? metaSettings : ((typeof locals !== 'undefined' && locals.metaSettings) ? locals.metaSettings : {});
       const currentFonnteSettings = (typeof fonnteSettings !== 'undefined' && fonnteSettings) ? fonnteSettings : ((typeof locals !== 'undefined' && locals.fonnteSettings) ? locals.fonnteSettings : {});
       const currentHost = (typeof host !== 'undefined') ? host : ((typeof locals !== 'undefined' && locals.host) ? locals.host : 'localhost:3001');
+      const metaSecretStatus = (typeof metaWebhookSecretStatus !== 'undefined' && metaWebhookSecretStatus) ? metaWebhookSecretStatus : {};
+      /* Audit35 S5: webhook Fonnte menerima secret ATAU token
+         sebagai cadangan (hint di bawah kolom). Peringatan lama
+         hanya melihat secret sehingga palsu bila token tersimpan.
+         Flag boolean saja dari server, nilai tidak pernah dikirim:
+         fonnteTokenConfigured / secretSaved.* (defensif). */
+      const waSecretSaved = (typeof secretSaved !== 'undefined' && secretSaved) ? secretSaved : {};
+      const fonnteWebhookSecretOk = !!((typeof fonnteWebhookSecretConfigured !== 'undefined' && fonnteWebhookSecretConfigured) || waSecretSaved.fonnte_webhook_secret);
+      const fonnteTokenKnown = (typeof fonnteTokenConfigured !== 'undefined') ||
+        ('fonnte_token' in waSecretSaved) ||
+        typeof currentFonnteSettings.tokenConfigured !== 'undefined';
+      const fonnteTokenOk = !!((typeof fonnteTokenConfigured !== 'undefined' && fonnteTokenConfigured) ||
+        waSecretSaved.fonnte_token || currentFonnteSettings.tokenConfigured);
+      const fonnteSecretOk = fonnteWebhookSecretOk || fonnteTokenOk;
+      const savedPlaceholder = (saved, fallback) => saved
+        ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan'
+        : fallback;
     %>
     <% if (typeof msg !== 'undefined' && msg) { %>
     <div class="alert alert-<%= msg.type==='success'?'s':'d' %>">
@@ -68,8 +85,8 @@
     <div class="card mb16" style="padding:16px 20px;">
       <strong><i class="bi bi-signpost-split"></i> Routing Notifikasi</strong>
       <div style="font-size:12px; color:var(--muted); margin-top:4px;">
-        WhatsApp hanya <b>brute-force</b>, <b>briefing pagi 07.30</b>, <b>broadcast tagihan tanggal 28 ke semua pelanggan PPPoE aktif</b>, <b>pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up; laporan voucher terjual seller hanya Telegram)</b>, <b>isolir</b>, <b>absen teknisi masuk/pulang</b>, <b>tiket selain laporan selesai (baru, perubahan status, penugasan, terlambat; pengingat umur WA hanya &gt;1 hari)</b>, <b>laporan harian teknisi (manual + rekap otomatis)</b>, <b>pendaftaran baru</b>, dan <b>laporan teknisi selesai</b> — WA ke admin, dan pelanggan/pendaftar ikut menerima WA untuk tiket/pendaftaran milik mereka.
-        Offline/pulih PPPoE/AP Voucher/ONT, WA bot putus/pulih, <b>darurat gangguan massal (satu notifikasi gabungan per kejadian, bukan per pelanggan dan bukan WhatsApp; tiket darurat tidak ikut WA tiket)</b>, monitoring/alert internal, dan briefing sore 17.00 masuk <b>Telegram</b> + notifikasi aplikasi saja.
+        WhatsApp hanya <b>brute-force</b>, <b>briefing pagi 07.30 dan sore 17.00</b>, <b>broadcast tagihan tanggal 28 ke semua pelanggan PPPoE aktif</b>, <b>pembayaran apa pun (lunas, gagal/kedaluwarsa, bukti bayar QRIS admin, top-up; laporan voucher terjual seller hanya Telegram)</b>, <b>isolir</b>, <b>absen teknisi masuk/pulang</b>, <b>tiket selain laporan selesai (baru, perubahan status, penugasan, terlambat; pengingat umur WA hanya &gt;1 hari)</b>, <b>laporan harian teknisi (manual + rekap otomatis)</b>, <b>pendaftaran baru</b>, dan <b>laporan teknisi selesai</b> — WA ke admin, dan pelanggan/pendaftar ikut menerima WA untuk tiket/pendaftaran milik mereka.
+        Terputus/pulih PPPoE/AP Voucher/ONT, WA bot putus/pulih, <b>darurat gangguan massal (satu notifikasi gabungan per kejadian, bukan per pelanggan dan bukan WhatsApp; tiket darurat tidak ikut WA tiket)</b>, monitoring/alert internal masuk <b>Telegram</b> + notifikasi aplikasi saja. <b>Briefing pagi 07.30 dan sore 17.00 sama-sama masuk WhatsApp admin + popup aplikasi, dan Telegram admin tetap menerima keduanya.</b>
         WA notifikasi otomatis lewat penjaga anti-spam satu pintu (anti dobel, jeda, batas per nomor); jam tenang 21.00–06.00 WIB antre pagi, Telegram tetap langsung.
         <b>Darurat/monitoring yang masuk WA admin hanya empat:</b> (1) <b>tiket belum selesai &gt;1 hari</b> (1x per tiket per hari; pengingat 4/8 jam Telegram + aplikasi), (2) <b>stok kritis</b> (1x saat masuk kritis, 1x lagi bila habis, lalu ringkasan harian bila masih kritis) dan <b>laporan stok teknisi menunggu verifikasi</b> (1x per laporan), (3) <b>brute-force</b> (langsung lolos jam tenang, dedupe per IP/kejadian), (4) <b>e-wallet belum cocok menumpuk ≥5</b> (ringkasan jumlah 1x/hari, atau bila naik besar ≥5). Monitoring lain masuk Telegram + aplikasi saja.
         Pengecualian responsif: OTP login &amp; balasan bot (permintaan user sendiri) dan kirim manual admin eksplisit tetap WhatsApp.
@@ -87,15 +104,20 @@
           <strong><i class="bi bi-shield-check"></i> Penjaga Anti-Spam WhatsApp</strong>
           <div id="wa-guard-status" role="status" aria-live="polite" style="font-size:12px; color:var(--muted); margin-top:4px;">
             <% if (typeof waGuardPaused !== 'undefined' && waGuardPaused) { %>
-              <span style="color:#ef4444; font-weight:700;">PAUSE DARURAT AKTIF</span> — broadcast, briefing &amp; notifikasi otomatis berhenti. Balasan bot, kirim manual &amp; bukti pembayaran tetap jalan.
+              <span style="color:var(--danger-text); font-weight:700;">PAUSE DARURAT AKTIF</span> — broadcast, briefing &amp; notifikasi otomatis berhenti. Balasan bot, kirim manual &amp; bukti pembayaran tetap jalan.
             <% } else { %>
               Aktif: jeda antar pesan, anti dobel, batas per nomor, jam tenang 21.00–06.00, pemutus arus bila ledakan kiriman.
             <% } %>
           </div>
-          <div id="wa-guard-error" role="alert" style="display:none; font-size:12px; color:#ef4444; font-weight:700; margin-top:4px;"></div>
+          <div id="wa-guard-error" role="alert" style="display:none; font-size:12px; color:var(--danger-text); font-weight:700; margin-top:4px;"></div>
         </div>
         <form id="wa-guard-pause-form" method="POST" action="/admin/whatsapp/guard-pause">
           <input type="hidden" id="wa-guard-paused-value" name="paused" value="<%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? '0' : '1' %>">
+          <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer;margin-bottom:8px;max-width:420px">
+            <input type="checkbox" id="confirmMoneySettingsPause" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none">
+            <span><strong>Konfirmasi perubahan Pause WA.</strong> Centang dulu, lalu tekan tombol. Tanpa centang, status Pause lama tidak diubah.</span>
+          </label>
+          <div id="confirmMoneySettingsPauseMsg" role="alert" style="display:none;color:var(--danger-text);font-weight:700;font-size:13px;margin-bottom:8px"></div>
           <button type="submit" id="wa-guard-pause-btn" class="btn <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? 'btn-p' : 'btn-d' %>">
             <%= (typeof waGuardPaused !== 'undefined' && waGuardPaused) ? '▶ Lanjutkan Kiriman WA' : '⏸ Pause Darurat WA' %>
           </button>
@@ -117,6 +139,12 @@
         // submit biasa ke endpoint yang sama.
         form.addEventListener('submit', function (ev) {
           ev.preventDefault();
+          var confirmBox = document.getElementById('confirmMoneySettingsPause');
+          if (confirmBox && !confirmBox.checked) {
+            var cmsg = document.getElementById('confirmMoneySettingsPauseMsg');
+            if (cmsg) { cmsg.textContent = 'Centang konfirmasi perubahan Pause WA dulu, lalu tekan tombol lagi. Status Pause lama belum diubah.'; cmsg.style.display = 'block'; }
+            confirmBox.focus(); return;
+          }
           if (btn.disabled) return;
           btn.disabled = true;
           var original = btn.textContent;
@@ -130,10 +158,10 @@
               'Accept': 'application/json',
               'X-Requested-With': 'fetch'
             },
-            body: 'paused=' + encodeURIComponent(input.value)
+            body: 'paused=' + encodeURIComponent(input.value) + '&confirm_money_settings=1'
           }).then(function (res) {
             return res.json().catch(function () { return {}; }).then(function (data) {
-              if (!res.ok || !data.ok) throw new Error(data.error || ('Server menjawab ' + res.status));
+              if (!res.ok || !data.ok) throw new Error(gobesErrorText(data && data.error, 'Server menjawab HTTP ' + res.status + ' — coba lagi.'));
               return data;
             });
           }).then(function (data) {
@@ -144,13 +172,13 @@
             if (card) card.style.border = '1px solid ' + (paused ? '#ef4444' : 'var(--border)');
             if (status) {
               status.innerHTML = paused
-                ? '<span style="color:#ef4444; font-weight:700;">PAUSE DARURAT AKTIF</span> — broadcast, briefing &amp; notifikasi otomatis berhenti. Balasan bot, kirim manual &amp; bukti pembayaran tetap jalan.'
+                ? '<span style="color:var(--danger-text); font-weight:700;">PAUSE DARURAT AKTIF</span> — broadcast, briefing &amp; notifikasi otomatis berhenti. Balasan bot, kirim manual &amp; bukti pembayaran tetap jalan.'
                 : 'Aktif: jeda antar pesan, anti dobel, batas per nomor, jam tenang 21.00–06.00, pemutus arus bila ledakan kiriman.';
             }
           }).catch(function (err) {
             btn.textContent = original;
             if (errorBox) {
-              errorBox.textContent = 'Gagal mengubah Pause Darurat WA: ' + err.message + '. Coba lagi; bila tetap gagal, muat ulang halaman.';
+              errorBox.textContent = 'Gagal mengubah Pause Darurat WA: ' + gobesErrorText(err) + '. Coba lagi; bila tetap gagal, muat ulang halaman.';
               errorBox.style.display = 'block';
             }
           }).finally(function () { btn.disabled = false; });
@@ -162,7 +190,7 @@
     <div class="card mb16" style="padding: 20px;">
       <h6 style="margin-bottom: 15px; font-weight: 700; color: var(--primary);"><i class="bi bi-sliders"></i> Mode WhatsApp Gateway (Baileys / Fonnte / Meta API)</h6>
       
-      <form method="POST" action="/admin/whatsapp/gateway-settings">
+      <form method="POST" action="/admin/whatsapp/gateway-settings" id="waGatewaySettingsForm">
         <div class="form-row mb16">
           <div class="fg">
             <label class="fl">Pilihan Provider / Gateway WhatsApp</label>
@@ -174,19 +202,19 @@
           </div>
           <div class="fg">
             <label class="fl">Nomor WA Pengirim (opsional untuk Baileys)</label>
-            <input class="fc" id="meta_business_phone" name="meta_business_phone" value="<%= currentMetaSettings.meta_business_phone || '' %>" placeholder="Contoh: 628123456789">
+            <input type="tel" inputmode="tel" class="fc" id="meta_business_phone" name="meta_business_phone" value="<%= currentMetaSettings.meta_business_phone || '' %>" placeholder="Contoh: 628123456789">
             <div style="font-size:11px; color:var(--muted); margin-top:4px">Boleh kosong untuk Baileys; nomor sesi terhubung tampil otomatis bila ada. Tidak wajib diisi dan tidak memaksa scan QR.</div>
           </div>
         </div>
 
         <!-- 1. FONNTE GATEWAY FIELDS -->
         <div id="fonnte_fields_container" style="<%= currentWaGatewayType === 'fonnte' ? '' : 'display:none;' %> background: rgba(59, 130, 246, 0.04); padding: 16px; border-radius: 10px; border: 1px solid rgba(59, 130, 246, 0.2); margin-bottom: 16px;">
-          <div class="fw6 mb12" style="color: #2563eb; font-size: 13px;"><i class="bi bi-send-check"></i> Konfigurasi Fonnte WhatsApp Gateway</div>
+          <div class="fw6 mb12" style="color: var(--accent-text); font-size: 13px;"><i class="bi bi-send-check"></i> Konfigurasi Fonnte WhatsApp Gateway</div>
           
           <div class="form-row mb12">
             <div class="fg" style="flex: 2;">
               <label class="fl">Fonnte API Token / Device Key *</label>
-              <input class="fc" type="password" autocomplete="new-password" name="fonnte_token" id="fonnte_token" value="" placeholder="Kosong = tetap pakai yang tersimpan; isi untuk mengganti token Fonnte">
+              <input class="fc" type="password" autocomplete="new-password" name="fonnte_token" id="fonnte_token" value="" placeholder="<%= savedPlaceholder(waSecretSaved.fonnte_token || fonnteTokenOk, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti token Fonnte') %>">
             </div>
             <div class="fg" style="flex: 1;">
               <label class="fl">Country Code (Kode Negara)</label>
@@ -202,10 +230,25 @@
             </div>
           </div>
 
+          <div class="fg mb12">
+            <label class="fl">Fonnte Webhook Secret (untuk webhook masuk)</label>
+            <input class="fc" type="password" autocomplete="new-password" name="fonnte_webhook_secret" value="" placeholder="<%= savedPlaceholder(waSecretSaved.fonnte_webhook_secret || fonnteWebhookSecretOk, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti secret webhook Fonnte') %>">
+            <div style="font-size:11px; color:var(--muted); margin-top:4px">Kunci rahasia khusus webhook masuk Fonnte. Bila kosong, token Fonnte di atas dipakai sebagai cadangan; bila keduanya kosong webhook masuk ditolak server.</div>
+          </div>
+          <% if (currentWaGatewayType === 'fonnte' && !fonnteSecretOk && fonnteTokenKnown) { %>
+          <div role="alert" style="background:rgba(220,38,38,.12); border:2px solid #dc2626; color:var(--danger-text); padding:12px 14px; border-radius:10px; margin-bottom:12px; font-weight:700;">
+            ⚠️ PERINGATAN KERAS: Gateway Fonnte AKTIF tetapi secret webhook Fonnte KOSONG (secret webhook dan token Fonnte sama-sama belum diisi). Webhook masuk dari Fonnte akan DITOLAK server sampai secret/token diisi. Isi salah satunya lalu simpan.
+          </div>
+          <% } else if (currentWaGatewayType === 'fonnte' && !fonnteSecretOk) { %>
+          <div role="alert" style="background:rgba(245,158,11,.12); border:2px solid #f59e0b; color:var(--warning-text); padding:12px 14px; border-radius:10px; margin-bottom:12px; font-weight:700;">
+            ⚠️ Kunci rahasia webhook Fonnte kosong dan status token Fonnte belum terbaca dari server. Bila token Fonnte juga belum tersimpan, webhook masuk akan ditolak server. Isi secret webhook atau token Fonnte lalu simpan agar pasti.
+          </div>
+          <% } %>
+
           <!-- BOX COPY-PASTE WEBHOOK URL -->
           <div style="font-size: 11.5px; margin-top: 12px; background: var(--bg2); padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border);">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <strong style="color: #2563eb;"><i class="bi bi-link-45deg"></i> Webhook Callback URL (Untuk disalin ke Dashboard Fonnte):</strong>
+              <strong style="color: var(--accent-text);"><i class="bi bi-link-45deg"></i> URL Panggilan Balik Webhook (Untuk disalin ke Dashboard Fonnte):</strong>
               <button type="button" class="btn btn-g btn-sm" onclick="copyWebhookUrl('fonnte_webhook_url')" style="padding: 2px 8px; font-size: 11px;"><i class="bi bi-clipboard"></i> Salin URL</button>
             </div>
             <div style="display: flex; gap: 6px;">
@@ -215,10 +258,10 @@
 
           <!-- LIVE TEST SENDER FONNTE -->
           <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(59, 130, 246, 0.2);">
-            <label class="fl" style="color: #2563eb; font-weight: 600;"><i class="bi bi-lightning-charge"></i> Tes Kirim Pesan Cepat via Fonnte</label>
+            <label class="fl" style="color: var(--accent-text); font-weight: 600;"><i class="bi bi-lightning-charge"></i> Tes Kirim Pesan Cepat via Fonnte</label>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <input type="text" id="test_fonnte_phone" class="fc" placeholder="Nomor WhatsApp (misal: 08123456789)" style="flex: 1; min-width: 180px;">
-              <input type="text" id="test_fonnte_msg" class="fc" placeholder="Pesan uji coba..." value="🔔 Tes Notifikasi Billing via Fonnte Gateway Berhasil!" style="flex: 2; min-width: 240px;">
+              <input type="tel" inputmode="tel" id="test_fonnte_phone" class="fc" placeholder="Nomor WhatsApp (misal: 08123456789)" style="flex: 1; min-width: min(180px,100%);">
+              <input type="text" id="test_fonnte_msg" class="fc" placeholder="Pesan uji coba..." value="🔔 Tes Notifikasi Billing via Fonnte Gateway Berhasil!" style="flex: 2; min-width: min(240px,100%);">
               <button type="button" class="btn btn-p" onclick="sendTestFonnte()"><i class="bi bi-send"></i> Tes Kirim</button>
             </div>
             <div id="test_fonnte_result" style="margin-top: 8px; font-size: 12px; display: none;"></div>
@@ -231,7 +274,7 @@
           
           <div class="form-row mb12">
             <div class="fg">
-              <label class="fl">Meta Phone Number ID *</label>
+              <label class="fl">ID Nomor Telepon Meta (Phone Number ID) *</label>
               <input class="fc" name="meta_phone_number_id" value="<%= currentMetaSettings.meta_phone_number_id || '' %>" placeholder="Contoh: 100654321987654">
             </div>
             <div class="fg">
@@ -242,28 +285,76 @@
 
           <div class="fg mb12">
             <label class="fl">Meta Permanent Access Token *</label>
-            <input class="fc" type="password" autocomplete="new-password" name="meta_access_token" value="" placeholder="Kosong = tetap pakai yang tersimpan; isi untuk mengganti Permanent Access Token Meta">
+            <input class="fc" type="password" autocomplete="new-password" name="meta_access_token" value="" placeholder="<%= savedPlaceholder(waSecretSaved.meta_access_token || metaSecretStatus.accessTokenConfigured, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti Permanent Access Token Meta') %>">
+          </div>
+
+          <div class="fg mb12">
+            <label class="fl">Token Verifikasi Webhook (Verify Token)</label>
+            <input class="fc" type="password" autocomplete="new-password" name="meta_verify_token" value="" placeholder="<%= savedPlaceholder(waSecretSaved.meta_verify_token || metaSecretStatus.verifyTokenConfigured, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti Verify Token') %>">
           </div>
 
           <div class="fg">
-            <label class="fl">Webhook Verification Token (Verify Token)</label>
-            <input class="fc" type="password" autocomplete="new-password" name="meta_verify_token" value="" placeholder="Kosong = tetap pakai yang tersimpan; isi untuk mengganti Verify Token">
+            <label class="fl">Meta App Secret (wajib untuk webhook masuk Meta)</label>
+            <input class="fc" type="password" autocomplete="new-password" name="meta_app_secret" value="" placeholder="<%= savedPlaceholder(waSecretSaved.meta_app_secret || metaSecretStatus.appSecretConfigured, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti App Secret Meta') %>">
+            <div style="font-size:11px; color:var(--muted); margin-top:4px">App Secret dari Meta Developer Portal, dipakai server memeriksa tanda tangan webhook Meta. Nilai tersimpan tidak pernah ditampilkan di halaman ini.</div>
           </div>
+          <% if (currentWaGatewayType === 'meta' && (!metaSecretStatus.appSecretConfigured || !metaSecretStatus.verifyTokenConfigured)) { %>
+          <div role="alert" style="background:rgba(220,38,38,.12); border:2px solid #dc2626; color:var(--danger-text); padding:12px 14px; border-radius:10px; margin-top:12px; font-weight:700;">
+            ⚠️ PERINGATAN KERAS: Gateway Meta AKTIF tetapi <%= !metaSecretStatus.appSecretConfigured && !metaSecretStatus.verifyTokenConfigured ? 'App Secret dan Verify Token Meta sama-sama KOSONG' : (!metaSecretStatus.appSecretConfigured ? 'App Secret Meta KOSONG' : 'Verify Token Meta KOSONG') %>. Webhook masuk dari Meta akan DITOLAK server sampai keduanya diisi. Isi kolom di atas lalu simpan; tidak ada secret/token bawaan.
+          </div>
+          <% } %>
 
           <div style="font-size: 11.5px; margin-top: 10px; background: var(--bg2); padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border);">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-              <strong style="color: var(--primary);"><i class="bi bi-link-45deg"></i> Callback Webhook URL Meta Developer Portal:</strong>
+              <strong style="color: var(--primary);"><i class="bi bi-link-45deg"></i> URL Panggilan Balik Webhook Meta Developer Portal:</strong>
               <button type="button" class="btn btn-g btn-sm" onclick="copyWebhookUrl('meta_webhook_url')" style="padding: 2px 8px; font-size: 11px;"><i class="bi bi-clipboard"></i> Salin URL</button>
             </div>
             <input type="text" id="meta_webhook_url" class="fc" readonly value="http://<%= currentHost %>/api/meta-webhook" style="font-family: monospace; font-size: 12px; background: var(--bg3); cursor: pointer;" onclick="this.select();">
           </div>
         </div>
 
+        <div class="fg" style="margin-bottom:14px">
+          <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+            <input type="checkbox" id="confirmMoneySettingsWa" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none">
+            <span><strong>Konfirmasi perubahan secret gateway/webhook.</strong>
+            Centang ini bila mengisi/mengganti token Fonnte, secret webhook Fonnte, atau token/secret Meta di atas.
+            Tanpa centang, perubahan secret ditolak dan pengaturan lama tidak diubah. Kolom secret kosong = tetap memakai yang tersimpan.</span>
+          </label>
+          <div id="confirmMoneySettingsWaMsg" role="alert" style="display:none;margin-top:8px;color:var(--danger-text);font-weight:700;font-size:13px"></div>
+        </div>
         <button type="submit" class="btn btn-p"><i class="bi bi-save"></i> Simpan Pengaturan Gateway</button>
       </form>
+      <script>
+        (function () {
+          var form = document.getElementById('waGatewaySettingsForm');
+          if (!form) return;
+          form.addEventListener('submit', function (e) {
+            var secretNames = ['fonnte_token', 'fonnte_webhook_secret',
+              'meta_access_token', 'meta_verify_token', 'meta_app_secret'];
+            var changed = secretNames.some(function (n) {
+              var el = form.querySelector('[name="' + n + '"]');
+              return el && String(el.value || '').trim() !== '';
+            });
+            var box = document.getElementById('confirmMoneySettingsWa');
+            if (changed && box && !box.checked) {
+              e.preventDefault();
+              var msg = document.getElementById('confirmMoneySettingsWaMsg');
+              if (msg) {
+                msg.textContent = 'Anda mengisi secret gateway/webhook baru. Centang konfirmasi perubahan secret di atas lalu simpan lagi. Pengaturan lama belum diubah.';
+                msg.style.display = 'block';
+              }
+              box.focus();
+            }
+          });
+        })();
+      </script>
     </div>
 
     <script>
+  function escHtml(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
       function toggleGatewayFields() {
         const val = document.getElementById('wa_gateway_type').value;
         document.getElementById('fonnte_fields_container').style.display = val === 'fonnte' ? 'block' : 'none';
@@ -306,16 +397,16 @@
           });
           const data = await resp.json();
 
-          if (data.success) {
+          if (resp.ok && data.success === true) {
             resDiv.style.color = 'var(--success)';
             resDiv.innerHTML = '✅ <b>Berhasil!</b> Pesan tes telah dikirim via Fonnte. Silakan cek WhatsApp penerima.';
           } else {
             resDiv.style.color = 'var(--danger)';
-            resDiv.innerHTML = '❌ <b>Gagal:</b> ' + (data.error || 'Terjadi kesalahan saat menghubungi API Fonnte.');
+            resDiv.innerHTML = '❌ <b>Gagal:</b> ' + escHtml(gobesErrorText(data && (data.error || data.message), 'Terjadi kesalahan saat menghubungi API Fonnte.'));
           }
         } catch (err) {
           resDiv.style.color = 'var(--danger)';
-          resDiv.innerHTML = '❌ <b>Error:</b> ' + err.message;
+          resDiv.innerHTML = '❌ <b>Galat:</b> ' + escHtml(gobesErrorText(err));
         }
       }
     </script>
@@ -326,11 +417,11 @@
         <h6 style="margin:0; font-weight:700; color:var(--primary); font-size:15px;">
           <i class="bi bi-robot"></i> Mode & Kontrol Bot AI WhatsApp
         </h6>
-        <% if (currentAiMode === true || currentAiMode === 'true') { %>
+        <% if (currentAiMode===true||currentAiMode===1||['1','true','on','yes','ya','aktif'].includes(String(currentAiMode??'').trim().toLowerCase())) { %>
           <span class="badge" style="background:#e0f2fe; color:#0369a1; padding:6px 12px; border-radius:20px; font-weight:600; font-size:12px;">
             <i class="bi bi-broadcast"></i> Aktif untuk Semua (Admin & Pelanggan)<%= (typeof waConnection !== 'undefined' && waConnection && !waConnection.connected) ? ' — menunggu WhatsApp terhubung' : '' %>
           </span>
-        <% } else if (currentAiMode === false || currentAiMode === 'false') { %>
+        <% } else if (currentAiMode===false||currentAiMode===0||['0','false','off','no','tidak','nonaktif'].includes(String(currentAiMode??'').trim().toLowerCase())) { %>
           <span class="badge" style="background:#f1f5f9; color:#475569; padding:6px 12px; border-radius:20px; font-weight:600; font-size:12px;">
             <i class="bi bi-slash-circle"></i> Nonaktif Sepenuhnya
           </span>
@@ -347,16 +438,16 @@
 
       <form method="POST" action="/admin/whatsapp/ai-settings">
         <div style="display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end; margin-bottom:16px;">
-          <div style="flex:1; min-width:280px;">
+          <div style="flex:1; min-width:min(280px,100%);">
             <label style="display:block; font-size:12px; font-weight:600; margin-bottom:6px; color:var(--text);">Pilih Mode Respon Bot AI</label>
             <select class="fc" name="whatsapp_ai_enabled" style="font-weight:600; padding:10px 14px; height:auto; width:100%;">
               <option value="admin_only" <%= (currentAiMode === 'admin_only' || currentAiMode === undefined || currentAiMode === null) ? 'selected' : '' %>>
                 🔒 Khusus Admin Saja (Disarankan - CS Pelanggan Bebas Chat Manual)
               </option>
-              <option value="true" <%= (currentAiMode === true || currentAiMode === 'true') ? 'selected' : '' %>>
+              <option value="true" <%= (currentAiMode===true||currentAiMode===1||['1','true','on','yes','ya','aktif'].includes(String(currentAiMode??'').trim().toLowerCase())) ? 'selected' : '' %>>
                 🌐 Aktif untuk Semua (Admin & Pelanggan Otomatis Dijawab AI)
               </option>
-              <option value="false" <%= (currentAiMode === false || currentAiMode === 'false') ? 'selected' : '' %>>
+              <option value="false" <%= (currentAiMode===false||currentAiMode===0||['0','false','off','no','tidak','nonaktif'].includes(String(currentAiMode??'').trim().toLowerCase())) ? 'selected' : '' %>>
                 ⏸️ Nonaktif Sepenuhnya (Bot AI WhatsApp Mati Total)
               </option>
             </select>
@@ -404,13 +495,13 @@
         </div>
 
         <div class="mt-5" style="display:flex; justify-content:center; flex-wrap:wrap; gap:10px">
-          <button class="btn btn-g" onclick="checkStatus()"><i class="bi bi-arrow-clockwise"></i> <%= t('admin.whatsapp.refresh_status', 'Refresh Status') %></button>
+          <button class="btn btn-g" onclick="checkStatus()"><i class="bi bi-arrow-clockwise"></i> <%= t('admin.whatsapp.refresh_status', 'Muat Ulang Status') %></button>
           <% if (typeof isAdmin !== 'undefined' && isAdmin) { %>
           <form method="POST" action="/admin/whatsapp/test-notification" onsubmit="return confirm('<%= t('admin.whatsapp.confirm_test', 'Kirim uji notifikasi WhatsApp ke admin sekarang?') %>');">
-            <button class="btn btn-p" id="wa-test-btn" disabled title="Aktif sesudah WhatsApp terhubung"><i class="bi bi-send-check"></i> <%= t('admin.whatsapp.test_notification', 'Kirim Test Notif') %></button>
+            <button class="btn btn-p" id="wa-test-btn" disabled title="Aktif sesudah WhatsApp terhubung"><i class="bi bi-send-check"></i> <%= t('admin.whatsapp.test_notification', 'Kirim Uji Notifikasi') %></button>
           </form>
-          <form method="POST" action="/admin/whatsapp/repair-keys" onsubmit="return confirm('Bersihkan cache pre-keys & sesi usang untuk mengatasi masalah pesan pending / Bad-MAC tanpa perlu scan QR ulang?');">
-            <button class="btn btn-g" style="border-color: #3b82f6; color: #2563eb;"><i class="bi bi-wrench-adjustable"></i> Perbaiki Sesi (Anti Menunggu)</button>
+          <form method="POST" action="/admin/whatsapp/repair-keys" onsubmit="return confirm('Bersihkan cache pre-keys & sesi usang untuk mengatasi masalah pesan tertunda / Bad-MAC tanpa perlu scan QR ulang?');">
+            <button class="btn btn-g" style="border-color: #3b82f6; color: var(--accent-text);"><i class="bi bi-wrench-adjustable"></i> Perbaiki Sesi (Anti Menunggu)</button>
           </form>
           <form method="POST" action="/admin/whatsapp/reset" onsubmit="return confirm('<%= t('admin.whatsapp.confirm_reset', 'Apakah Anda yakin ingin menghapus sesi WhatsApp? Anda harus scan QR ulang setelah ini.') %>')">
             <button class="btn btn-d"><i class="bi bi-trash"></i> <%= t('admin.whatsapp.reset_session', 'Hapus Sesi / Reset') %></button>
@@ -429,20 +520,71 @@
     descQr: "<%= t('admin.whatsapp.desc_qr', 'Sesi tidak ditemukan atau kedaluwarsa.') %>",
     descOffPrefix: "<%= t('admin.whatsapp.disconnected_prefix', 'Terputus') %>",
     descOff: "<%= t('admin.whatsapp.desc_off', 'Bot WhatsApp sedang offline atau sedang mencoba menghubungkan ulang.') %>",
-    deviceFallback: "<%= t('admin.whatsapp.device_fallback', 'Device') %>",
+    deviceFallback: "<%= t('admin.whatsapp.device_fallback', 'Perangkat') %>",
     waitQrLib: "<%= t('admin.whatsapp.wait_qr_lib', 'Menunggu library QR Code...') %>",
-    qrFail: "<%= t('admin.whatsapp.qr_fail', 'Gagal memproses QR Code. Silakan cek konsol browser.') %>"
+    qrFail: "<%= t('admin.whatsapp.qr_fail', 'Gagal memproses QR Code. Silakan cek konsol browser.') %>",
+    statusUnknown: <%- JSON.stringify(t('admin.whatsapp.status_unknown','Status belum terbaca')) %>,
+    descUnknown: <%- JSON.stringify(t('admin.whatsapp.desc_unknown','Status WhatsApp belum terbaca dari server. Status lama tidak ditampilkan sebagai status sekarang; pemeriksaan diulang otomatis.')) %>,
+    connecting: <%- JSON.stringify(t('admin.whatsapp.connecting','Menghubungkan…')) %>,
+    descConnecting: <%- JSON.stringify(t('admin.whatsapp.desc_connecting','Autentikasi berhasil, sedang menyinkronkan chat WhatsApp. Harap tunggu beberapa detik.')) %>,
+    descStale: <%- JSON.stringify(t('admin.whatsapp.desc_stale','Bot WhatsApp terhubung menurut data terakhir, tetapi data itu sudah basi ({age} lalu). Periksa lagi sebelum mengandalkan status ini.')) %>,
+    descQrWaiting: <%- JSON.stringify(t('admin.whatsapp.desc_qr_waiting','Sesi perlu dipindai, tetapi kode QR belum terbaca dari server. Pemeriksaan diulang otomatis; jangan pindai kode lama.')) %>,
+    qrWaiting: <%- JSON.stringify(t('admin.whatsapp.qr_waiting','Kode QR belum terbaca — menunggu server…')) %>
   };
+  /* Audit36-6: kode koneksi mentah (close/off/...) dan ID mentah
+     (628xxx:12@s.whatsapp.net) tidak ditampilkan apa adanya;
+     gagal polling tidak diam membiarkan status basi tampil
+     seolah sekarang. */
+  let waStatusSeq = 0;
+  function waConnectionLabel(connection) {
+    const c = String(connection || '').trim().toLowerCase();
+    if (c === 'open') return document.body.dataset.connectedLabel || 'Terhubung';
+    if (c === 'qr') return document.body.dataset.needScanLabel || 'Perlu Pemindaian';
+    if (c === 'connecting') return I18N.connecting;
+    if (['close','closed','off','offline','disconnected','logout','logged_out'].includes(c)) {
+      return I18N.descOffPrefix;
+    }
+    return I18N.statusUnknown;
+  }
+  function waUserLabel(status) {
+    const name = status && status.user && status.user.name
+      ? String(status.user.name).trim() : '';
+    const digits = String((status && (status.phoneNumber || status.senderPhone ||
+      (status.user && status.user.id))) || '')
+      .split('@')[0].split(':')[0].replace(/\D/g, '');
+    const phone = digits.length >= 8 ? '+' + digits : '';
+    if (name && phone) return name + ' (' + phone + ')';
+    return name || phone || I18N.deviceFallback;
+  }
+  function showWaStatusUnknown() {
+    const icon = document.getElementById('status-icon');
+    const text = document.getElementById('status-text');
+    const desc = document.getElementById('status-desc');
+    const qrSection = document.getElementById('qr-section');
+    const infoSection = document.getElementById('info-section');
+    if (icon) icon.className = 'status-indicator status-close';
+    if (text) text.innerText = I18N.statusUnknown;
+    if (desc) desc.innerText = I18N.descUnknown;
+    if (qrSection) qrSection.style.display = 'none';
+    if (infoSection) infoSection.style.display = 'none';
+    const testBtn = document.getElementById('wa-test-btn');
+    if (testBtn) {
+      testBtn.disabled = true;
+      testBtn.title = 'Aktif sesudah WhatsApp terhubung';
+    }
+  }
 
   async function checkStatus() {
+    const seq = ++waStatusSeq;
     try {
       const res = await fetch('/admin/api/whatsapp/status');
-      if (!res.ok) {
-        console.error('API Status Error:', res.statusText);
-        return;
+      if (seq !== waStatusSeq) return;
+      if (!res.ok) { showWaStatusUnknown(); return; }
+      const status = await res.json().catch(function () { return null; });
+      if (seq !== waStatusSeq) return;
+      if (!status || typeof status !== 'object' || !status.connection) {
+        showWaStatusUnknown(); return;
       }
-      const status = await res.json();
-      console.log('[WA Status]', status);
       
       const icon = document.getElementById('status-icon');
       const text = document.getElementById('status-text');
@@ -473,7 +615,7 @@
         text.innerText = connectedLabel;
         desc.innerText = I18N.descOpen;
         infoSection.style.display = 'block';
-        document.getElementById('wa-user').innerText = status.user?.id || status.user?.name || I18N.deviceFallback;
+        document.getElementById('wa-user').innerText = waUserLabel(status);
         const senderInput = document.getElementById('meta_business_phone');
         if (senderInput && !senderInput.value.trim()) {
           const digits = String(status.phoneNumber || status.user?.id || '').split('@')[0].split(':')[0].replace(/\D/g, '');
@@ -481,6 +623,20 @@
         }
         const _waAt = status.lastUpdate ? new Date(status.lastUpdate) : null;
         const _waAgeMin = _waAt && !isNaN(_waAt) ? Math.floor((Date.now() - _waAt.getTime()) / 60000) : null;
+        if (_waAgeMin !== null && _waAgeMin >= 5) {
+          const ageText = _waAgeMin >= 60
+            ? Math.floor(_waAgeMin / 60) + ' jam ' + (_waAgeMin % 60) + ' menit'
+            : _waAgeMin + ' menit';
+          desc.innerText = I18N.descStale.replace('{age}', ageText);
+          icon.classList.remove('status-open');
+          icon.classList.add('status-qr');
+          /* Audit37 R3: data basi tidak boleh mengaktifkan tombol
+             uji seolah WhatsApp pasti terhubung sekarang. */
+          if (testBtn) {
+            testBtn.disabled = true;
+            testBtn.title = 'Status basi — muat ulang status dulu sebelum uji';
+          }
+        }
         document.getElementById('wa-time').innerText = _waAt && !isNaN(_waAt)
           ? _waAt.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) + ' WIB'
             + (_waAgeMin !== null && _waAgeMin >= 5 ? ' (data basi: ' + (_waAgeMin >= 60 ? Math.floor(_waAgeMin / 60) + ' jam ' + (_waAgeMin % 60) + ' menit' : _waAgeMin + ' menit') + ' lalu)' : '')
@@ -499,7 +655,7 @@
           img.style.width = '256px';
           img.style.height = '256px';
           img.style.borderRadius = '8px';
-          img.alt = 'Scan WhatsApp QR';
+          img.alt = 'Kode QR WhatsApp untuk dipindai';
           qrContainer.appendChild(img);
         } else if (typeof QRCode !== 'undefined' && status.qr) {
           QRCode.toCanvas(status.qr, { width: 256, margin: 2 }, function (error, canvas) {
@@ -507,24 +663,39 @@
               console.error('QR Generate Error:', error);
               qrContainer.innerText = I18N.qrFail;
             } else {
-              console.log('QR Code Canvas generated successfully.');
+              canvas.setAttribute('role', 'img');
+              canvas.setAttribute('aria-label', 'Kode QR WhatsApp untuk dipindai');
               qrContainer.appendChild(canvas);
             }
           });
         } else {
           qrContainer.innerText = I18N.waitQrLib;
         }
+      } else if (status.connection === 'qr') {
+        /* Audit37 R3: status qr tanpa qr/qrImage dulu jatuh ke
+           "Status belum terbaca" (menyesatkan) dan QR lama bisa
+           tertinggal. Tampil Perlu Pemindaian + QR belum terbaca,
+           wadah QR dikosongkan. */
+        icon.classList.add('status-qr');
+        text.innerText = needScanLabel;
+        desc.innerText = I18N.descQrWaiting;
+        qrSection.style.display = 'block';
+        qrContainer.innerText = I18N.qrWaiting;
       } else if (status.connection === 'connecting') {
         icon.classList.add('status-qr');
-        text.innerText = 'Menghubungkan...';
-        desc.innerText = status.loadingProgress || 'Autentikasi berhasil, sedang menyinkronkan chat WhatsApp Web... Harap tunggu beberapa detik.';
-      } else {
+        text.innerText = waConnectionLabel(status.connection);
+        desc.innerText = I18N.descConnecting;
+      } else if (['close','closed','off','offline','disconnected','logout','logged_out']
+          .includes(String(status.connection).toLowerCase())) {
         icon.classList.add('status-close');
-        text.innerText = I18N.descOffPrefix + ' (' + (status.connection || 'off') + ')';
+        text.innerText = waConnectionLabel(status.connection);
         desc.innerText = I18N.descOff;
+      } else {
+        /* Status asing: belum terbaca, bukan kode mentah. */
+        showWaStatusUnknown();
       }
     } catch (e) {
-      console.error('Failed to check WA status', e);
+      if (seq === waStatusSeq) showWaStatusUnknown();
     }
   }
 

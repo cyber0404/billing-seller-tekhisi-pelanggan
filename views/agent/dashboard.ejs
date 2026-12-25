@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <head>
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= t('agent.dashboard_title', 'Dashboard Agent') %> - <%= company %></title>
+  <title><%= t('agent.dashboard_title', 'Dasbor Seller Voucher') %> - <%= company %></title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <style>
@@ -67,7 +67,7 @@
       display:flex;align-items:center;justify-content:center;
       background: rgba(99, 102, 241, 0.12);
       border: 1px solid rgba(99, 102, 241, 0.35);
-      color: #c7d2fe;
+      color: var(--role-violet);
       flex: 0 0 auto;
     }
 
@@ -317,7 +317,7 @@
       position:absolute;
       top:8px;right:8px;
       width:20px;height:20px;
-      background:linear-gradient(135deg,#6366f1,#3b82f6);
+      background:linear-gradient(135deg,#4f46e5,#1d4ed8);
       border-radius:50%;
       display:flex;
       align-items:center;
@@ -339,12 +339,12 @@
       position:relative;
       z-index:1;
     }
-    .badge-qris{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff}
-    .badge-dana{background:linear-gradient(135deg,#3b82f6,#0ea5e9);color:#fff}
-    .badge-ovo{background:linear-gradient(135deg,#a855f7,#6366f1);color:#fff}
-    .badge-shopee{background:linear-gradient(135deg,#f97316,#f43f5e);color:#fff}
-    .badge-linkaja{background:linear-gradient(135deg,#ef4444,#f43f5e);color:#fff}
-    .badge-gopay{background:linear-gradient(135deg,#22c55e,#10b981);color:#fff}
+    .badge-qris{background:linear-gradient(135deg,#4f46e5,#6d28d9);color:#fff}
+    .badge-dana{background:linear-gradient(135deg,#1d4ed8,#0369a1);color:#fff}
+    .badge-ovo{background:linear-gradient(135deg,#7e22ce,#4f46e5);color:#fff}
+    .badge-shopee{background:linear-gradient(135deg,#c2410c,#be123c);color:#fff}
+    .badge-linkaja{background:linear-gradient(135deg,#b91c1c,#be123c);color:#fff}
+    .badge-gopay{background:linear-gradient(135deg,#15803d,#047857);color:#fff}
     .badge-bank{background:linear-gradient(135deg,#1e293b,#334155);color:#e2e8f0}
     
     .payment-name-agent{
@@ -400,9 +400,9 @@
     .bn-item.active{
       border-color: rgba(99, 102, 241, 0.55);
       background: rgba(99, 102, 241, 0.12);
-      color: #c7d2fe;
+      color: var(--role-violet);
     }
-    .bn-item.active i{ color: #c7d2fe; }
+    .bn-item.active i{ color: var(--role-violet); }
 
     .vgrid{
       display:grid;
@@ -467,7 +467,7 @@
     }
     .chip.g{ border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.10); color:#bbf7d0; }
     .chip.r{ border-color: rgba(239,68,68,0.35); background: rgba(239,68,68,0.10); color:#fecaca; }
-    .chip.b{ border-color: rgba(99,102,241,0.35); background: rgba(99,102,241,0.10); color:#c7d2fe; }
+    .chip.b{ border-color: rgba(99,102,241,0.35); background: rgba(99,102,241,0.10); color:var(--role-violet); }
 
     .df-tone-pulsa{ background: rgba(99,102,241,0.15); }
     .df-tone-data{ background: rgba(34,197,94,0.12); }
@@ -483,6 +483,7 @@
   </style>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/img/pwa-192.png">
+<%- include('../partials/theme_bootstrap') %>
 </head>
 <body>
   <div class="topbar">
@@ -490,15 +491,15 @@
       <div class="brand">
         <div class="icon"><i class="bi bi-person-badge"></i></div>
         <div style="min-width:0">
-          <p class="title"><%= t('admin.nav.agents', 'Agent') %>: <%= agent?.name || '-' %></p>
+          <p class="title" data-gobes-h1><%= t('admin.nav.agents', 'Seller Voucher') %>: <%= agent?.name || '-' %></p>
           <p class="sub"><%= company %></p>
         </div>
       </div>
-      <a href="/agent/logout" class="btn-logout"><i class="bi bi-box-arrow-right"></i></a>
+      <form method="POST" action="/agent/logout" style="display:inline;margin:0"><button type="submit" class="btn-logout" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-right"></i></button></form>
     </div>
   </div>
 
-  <div class="wrap" id="section-top">
+  <div class="wrap" id="section-top" data-gobes-main>
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='error' ? 'danger' : msg.type==='warning' ? 'warning' : msg.type==='info' ? 'info' : 'success' %> py-2 rounded-4" style="background: rgba(15,23,42,0.55); border:1px solid rgba(148,163,184,0.14); color: var(--text)">
         <%= msg.text %>
@@ -513,7 +514,7 @@
             <span class="pill"><i class="bi bi-clock"></i> <%= t('agent.new', 'Baru') %></span>
             <form method="POST" action="/agent/receipt/clear" style="margin:0">
               <button type="submit" class="btn-mini" style="text-decoration:none;display:inline-flex;align-items:center;gap:8px">
-                <i class="bi bi-x-lg"></i> Keluar
+                <i class="bi bi-x-lg"></i> Tutup
               </button>
             </form>
           </div>
@@ -521,63 +522,64 @@
         <div class="bd">
           <% if (receipt.type === 'invoice') { %>
             <table class="tbl">
-              <tr><td><%= t('agent.time', 'Waktu') %></td><td class="fw-bold"><%= receipt.created_at ? new Date(receipt.created_at).toLocaleString('id-ID') : '-' %></td></tr>
+              <tr><td><%= t('agent.time', 'Waktu') %></td><td class="fw-bold"><%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '-' %></td></tr>
               <tr><td><%= t('agent.customer', 'Pelanggan') %></td><td class="fw-bold"><%= receipt.customer_name || '-' %> <span style="color:var(--muted);font-size:12px"><%= receipt.customer_phone ? '('+receipt.customer_phone+')' : '' %></span></td></tr>
-              <tr><td><%= t('agent.invoice', 'Invoice') %></td><td>#<%= receipt.invoice_id %> • <%= t('agent.period', 'Periode') %> <%= receipt.period %></td></tr>
+              <tr><td><%= t('agent.invoice', 'Tagihan') %></td><td>#<%= receipt.invoice_id %> • <%= t('agent.period', 'Periode') %> <%= receipt.period %></td></tr>
               <tr><td><%= t('agent.amount', 'Nominal') %></td><td class="fw-bold">Rp <%= Number(receipt.amount||0).toLocaleString('id-ID') %></td></tr>
               <tr><td><%= t('agent.cut_balance', 'Potong Saldo') %></td><td class="fw-bold" style="color:var(--danger)">Rp <%= Number(receipt.cost||0).toLocaleString('id-ID') %></td></tr>
-              <tr><td><%= t('agent.fee', 'Fee') %></td><td class="fw-bold" style="color:var(--success)">Rp <%= Number(receipt.fee||0).toLocaleString('id-ID') %></td></tr>
-              <tr><td><%= t('agent.whatsapp', 'WhatsApp') %></td><td><span class="badgey <%= receipt.waSent ? 's' : 'w' %>"><i class="bi bi-whatsapp"></i> <%= receipt.waStatusLabel || (receipt.waSent ? t('agent.wa_sent','Terkirim') : t('agent.wa_not_sent','Tidak terkirim')) %></span></td></tr>
+              <tr><td><%= t('agent.fee', 'Komisi') %></td><td class="fw-bold" style="color:var(--success)">Rp <%= Number(receipt.fee||0).toLocaleString('id-ID') %></td></tr>
+              <tr><td><%= t('agent.whatsapp', 'WhatsApp') %></td><td><span class="badgey <%= receipt.waSent ? 's' : 'w' %>"><i class="bi bi-whatsapp"></i> <%= receipt.waStatusLabel || (receipt.waSent ? t('agent.wa_sent', 'Terkirim') : t('agent.wa_not_sent', 'Tidak terkirim')) %></span></td></tr>
             </table>
             <div class="d-flex gap-2 mt-3" style="flex-wrap:wrap">
               <% if (receipt.tx_id) { %>
                 <a class="btn-mini" href="/agent/print/tx/<%= receipt.tx_id %>" target="_blank" style="text-decoration:none;display:inline-flex;align-items:center;gap:8px">
-                  <i class="bi bi-printer"></i> <%= t('agent.print_thermal', 'Print Thermal') %>
+                  <i class="bi bi-printer"></i> <%= t('agent.print_thermal', 'Cetak Struk') %>
                 </a>
               <% } %>
-              <button type="button" class="btn-mini" data-copy="PEMBAYARAN TAGIHAN\nWaktu: <%= receipt.created_at ? new Date(receipt.created_at).toLocaleString('id-ID') : '' %>\nPelanggan: <%= receipt.customer_name || '-' %>\nInvoice: #<%= receipt.invoice_id %> (<%= receipt.period %>)\nNominal: Rp <%= Number(receipt.amount||0).toLocaleString('id-ID') %>">
-                <i class="bi bi-clipboard"></i> <%= t('agent.copy_all', 'Copy Semua') %>
+              <button type="button" class="btn-mini" data-copy="PEMBAYARAN TAGIHAN\nWaktu: <%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '' %>\nPelanggan: <%= receipt.customer_name || '-' %>\nInvoice: #<%= receipt.invoice_id %> (<%= receipt.period %>)\nNominal: Rp <%= Number(receipt.amount||0).toLocaleString('id-ID') %>">
+                <i class="bi bi-clipboard"></i> <%= t('agent.copy_all', 'Salin Semua') %>
               </button>
             </div>
           <% } else if (receipt.type === 'voucher') { %>
             <table class="tbl">
-              <tr><td><%= t('agent.time', 'Waktu') %></td><td class="fw-bold"><%= receipt.created_at ? new Date(receipt.created_at).toLocaleString('id-ID') : '-' %></td></tr>
+              <tr><td><%= t('agent.time', 'Waktu') %></td><td class="fw-bold"><%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '-' %></td></tr>
               <tr><td><%= t('agent.package', 'Paket') %></td><td class="fw-bold"><%= receipt.profile %></td></tr>
               <tr><td><%= t('agent.validity', 'Masa Aktif') %></td><td><%= receipt.validity_label || receipt.validity || '-' %></td></tr>
-              <tr><td><%= t('agent.user', 'User') %></td><td class="fw-bold"><code id="rc-code"><%= receipt.code %></code></td></tr>
-              <tr><td><%= t('agent.pass', 'Pass') %></td><td class="fw-bold"><code id="rc-pass"><%= receipt.password %></code></td></tr>
+              <tr><td><%= t('agent.user', 'Pengguna') %></td><td class="fw-bold"><code id="rc-code"><%= receipt.code %></code></td></tr>
+              <tr><td><%= t('agent.pass', 'Sandi') %></td><td class="fw-bold"><code id="rc-pass"><%= receipt.password %></code></td></tr>
               <tr><td><%= t('agent.price', 'Harga') %></td><td class="fw-bold">Rp <%= Number(receipt.sell_price||0).toLocaleString('id-ID') %></td></tr>
               <tr><td><%= t('agent.cut_balance', 'Potong Saldo') %></td><td class="fw-bold" style="color:var(--danger)">Rp <%= Number(receipt.buy_price||0).toLocaleString('id-ID') %></td></tr>
-              <tr><td><%= t('agent.profit', 'Profit') %></td><td class="fw-bold" style="color:var(--success)">Rp <%= Math.max(0, Number(receipt.sell_price||0) - Number(receipt.buy_price||0)).toLocaleString('id-ID') %></td></tr>
-              <tr><td><%= t('agent.whatsapp', 'WhatsApp') %></td><td><span class="badgey <%= receipt.waSent ? 's' : 'w' %>"><i class="bi bi-whatsapp"></i> <%= receipt.waStatusLabel || (receipt.waSent ? t('agent.wa_sent','Terkirim') : t('agent.wa_not_sent','Tidak terkirim')) %></span></td></tr>
+              <tr><td><%= t('agent.profit', 'Keuntungan') %></td><td class="fw-bold" style="color:var(--success)">Rp <%= Math.max(0, Number(receipt.sell_price||0) - Number(receipt.buy_price||0)).toLocaleString('id-ID') %></td></tr>
+              <tr><td><%= t('agent.whatsapp', 'WhatsApp') %></td><td><span class="badgey <%= receipt.waSent ? 's' : 'w' %>"><i class="bi bi-whatsapp"></i> <%= receipt.waStatusLabel || (receipt.waSent ? t('agent.wa_sent', 'Terkirim') : t('agent.wa_not_sent', 'Tidak terkirim')) %></span></td></tr>
             </table>
             <div class="d-flex gap-2 mt-3" style="flex-wrap:wrap">
               <% if (receipt.tx_id) { %>
                 <a class="btn-mini" href="/agent/print/tx/<%= receipt.tx_id %>" target="_blank" style="text-decoration:none;display:inline-flex;align-items:center;gap:8px">
-                  <i class="bi bi-printer"></i> <%= t('agent.print_thermal', 'Print Thermal') %>
+                  <i class="bi bi-printer"></i> <%= t('agent.print_thermal', 'Cetak Struk') %>
                 </a>
               <% } %>
-              <button type="button" class="btn-mini" data-copy="VOUCHER HOTSPOT\nWaktu: <%= receipt.created_at ? new Date(receipt.created_at).toLocaleString('id-ID') : '' %>\nPaket: <%= receipt.profile %><%= receipt.validity ? ' (' + (receipt.validity_label || receipt.validity) + ')' : '' %>\nUser: <%= receipt.code %>\nPass: <%= receipt.password %>\nHarga: Rp <%= Number(receipt.sell_price||0).toLocaleString('id-ID') %>">
-                <i class="bi bi-clipboard"></i> <%= t('agent.copy_all', 'Copy Semua') %>
+              <button type="button" class="btn-mini" data-copy="VOUCHER HOTSPOT\nWaktu: <%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '' %>\nPaket: <%= receipt.profile %><%= receipt.validity ? ' (' + (receipt.validity_label || receipt.validity) + ')' : '' %>\nUser: <%= receipt.code %>\nPass: <%= receipt.password %>\nHarga: Rp <%= Number(receipt.sell_price||0).toLocaleString('id-ID') %>">
+                <i class="bi bi-clipboard"></i> <%= t('agent.copy_all', 'Salin Semua') %>
               </button>
             </div>
           <% } else if (receipt.type === 'pulsa') { %>
             <table class="tbl">
-              <tr><td><%= t('agent.time', 'Waktu') %></td><td class="fw-bold"><%= receipt.created_at ? new Date(receipt.created_at).toLocaleString('id-ID') : '-' %></td></tr>
+              <tr><td><%= t('agent.time', 'Waktu') %></td><td class="fw-bold"><%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '-' %></td></tr>
               <tr><td>SKU</td><td class="fw-bold"><%= receipt.sku || '-' %></td></tr>
               <tr><td>Target</td><td class="fw-bold"><%= receipt.target || '-' %></td></tr>
               <tr><td>Ref ID</td><td><code><%= receipt.ref_id || '-' %></code></td></tr>
-              <tr><td>Status</td><td class="fw-bold"><%= String(receipt.status || '-').toUpperCase() %></td></tr>
+              <% const _pulsaStatus = ({ success:'Berhasil', sukses:'Berhasil', paid:'Berhasil', completed:'Selesai', done:'Selesai', pending:'Menunggu', processing:'Diproses', proses:'Diproses', failed:'Gagal', gagal:'Gagal', cancelled:'Dibatalkan', canceled:'Dibatalkan', expired:'Kedaluwarsa', refund:'Dana dikembalikan', refunded:'Dana dikembalikan' })[String(receipt.status || '').trim().toLowerCase()] || 'status belum terbaca'; %>
+              <tr><td>Status</td><td class="fw-bold"><%= _pulsaStatus %></td></tr>
               <tr><td>SN</td><td><code><%= receipt.sn || '-' %></code></td></tr>
               <tr><td>Harga Jual</td><td class="fw-bold">Rp <%= Number(receipt.sell_price||0).toLocaleString('id-ID') %></td></tr>
               <tr><td><%= t('agent.cut_balance', 'Potong Saldo') %></td><td class="fw-bold" style="color:var(--danger)">Rp <%= Number(receipt.buy_price||0).toLocaleString('id-ID') %></td></tr>
-              <tr><td><%= t('agent.profit', 'Profit') %></td><td class="fw-bold" style="color:var(--success)">Rp <%= Math.max(0, Number(receipt.sell_price||0) - Number(receipt.buy_price||0)).toLocaleString('id-ID') %></td></tr>
+              <tr><td><%= t('agent.profit', 'Keuntungan') %></td><td class="fw-bold" style="color:var(--success)">Rp <%= Math.max(0, Number(receipt.sell_price||0) - Number(receipt.buy_price||0)).toLocaleString('id-ID') %></td></tr>
               <tr><td>Pesan</td><td><%= receipt.message || '-' %></td></tr>
-              <tr><td><%= t('agent.whatsapp', 'WhatsApp') %></td><td><span class="badgey <%= receipt.waSent ? 's' : 'w' %>"><i class="bi bi-whatsapp"></i> <%= receipt.waStatusLabel || (receipt.waSent ? t('agent.wa_sent','Terkirim') : t('agent.wa_not_sent','Tidak terkirim')) %></span></td></tr>
+              <tr><td><%= t('agent.whatsapp', 'WhatsApp') %></td><td><span class="badgey <%= receipt.waSent ? 's' : 'w' %>"><i class="bi bi-whatsapp"></i> <%= receipt.waStatusLabel || (receipt.waSent ? t('agent.wa_sent', 'Terkirim') : t('agent.wa_not_sent', 'Tidak terkirim')) %></span></td></tr>
             </table>
             <div class="d-flex gap-2 mt-3" style="flex-wrap:wrap">
-              <button type="button" class="btn-mini" data-copy="TRANSAKSI PULSA\nWaktu: <%= receipt.created_at ? new Date(receipt.created_at).toLocaleString('id-ID') : '' %>\nSKU: <%= receipt.sku || '-' %>\nTarget: <%= receipt.target || '-' %>\nRef ID: <%= receipt.ref_id || '-' %>\nStatus: <%= String(receipt.status || '-').toUpperCase() %>\nSN: <%= receipt.sn || '-' %>\nPesan: <%= receipt.message || '-' %>">
-                <i class="bi bi-clipboard"></i> <%= t('agent.copy_all', 'Copy Semua') %>
+              <button type="button" class="btn-mini" data-copy="TRANSAKSI PULSA\nWaktu: <%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '' %>\nSKU: <%= receipt.sku || '-' %>\nTarget: <%= receipt.target || '-' %>\nRef ID: <%= receipt.ref_id || '-' %>\nStatus: <%= _pulsaStatus %>\nSN: <%= receipt.sn || '-' %>\nPesan: <%= receipt.message || '-' %>">
+                <i class="bi bi-clipboard"></i> <%= t('agent.copy_all', 'Salin Semua') %>
               </button>
             </div>
           <% } %>
@@ -594,15 +596,15 @@
         <div class="kpi">
           <div class="k">
             <div class="lbl"><%= t('agent.balance', 'Saldo') %></div>
-            <div class="val">Rp <%= Number(agent?.balance || 0).toLocaleString('id-ID') %></div>
+            <div class="val"><%= agent?.balance === null || agent?.balance === undefined ? 'Saldo belum terbaca' : 'Rp ' + Number(agent.balance).toLocaleString('id-ID') %></div>
           </div>
           <div class="k">
-            <div class="lbl"><%= t('agent.billing_fee', 'Fee Tagihan') %></div>
+            <div class="lbl"><%= t('agent.billing_fee', 'Komisi Tagihan') %></div>
             <div class="val">Rp <%= Number(agent?.billing_fee || 0).toLocaleString('id-ID') %></div>
           </div>
           <div class="k">
             <div class="lbl"><%= t('agent.account_status', 'Status Akun') %></div>
-            <div class="val"><%= agent?.is_active ? t('agent.active','Aktif') : t('agent.inactive','Nonaktif') %></div>
+            <div class="val"><%= agent?.is_active ? t('agent.active', 'Aktif') : t('agent.inactive', 'Nonaktif') %></div>
           </div>
           <div class="k">
             <div class="lbl"><%= t('agent.last_tx', 'Transaksi Terakhir') %></div>
@@ -614,7 +616,7 @@
 
     <div class="cardx" id="section-deposit">
       <div class="hd">
-        <h6><i class="bi bi-wallet2"></i> Deposit / Top-Up</h6>
+        <h6><i class="bi bi-wallet2"></i> Deposit / Isi Saldo</h6>
         <% if (paymentChannels && paymentChannels.length > 0) { %>
           <span class="pill"><i class="bi bi-credit-card"></i> <%= paymentChannels.length %> Metode</span>
         <% } else { %>
@@ -659,9 +661,10 @@
                   <label for="pm_<%= idx %>" class="payment-card-agent">
                     <div class="payment-icon-agent <%= badgeClass %>">
                       <% if (ch.icon_url) { %>
-                        <img src="<%= ch.icon_url %>" alt="<%= name %>" style="width:100%;height:100%;object-fit:contain;padding:6px">
+                        <img alt="" src="<%= ch.icon_url %>" style="width:100%;height:100%;object-fit:contain;padding:6px" onerror="this.style.display='none';this.nextElementSibling.style.display=''">
+                        <i class="bi <%= icon %>" style="display:none" aria-hidden="true"></i>
                       <% } else { %>
-                        <i class="<%= icon %>"></i>
+                        <i class="bi <%= icon %>" aria-hidden="true"></i>
                       <% } %>
                     </div>
                     <div class="payment-name-agent"><%= name %></div>
@@ -672,7 +675,7 @@
           <% } %>
           
           <button type="submit" class="btn-action">
-            <i class="bi bi-plus-circle me-2"></i>Top-Up Deposit
+            <i class="bi bi-plus-circle me-2"></i>Isi Deposit
           </button>
         </form>
         <div class="text-muted mt-2" style="color:var(--muted)!important;font-size:12px">
@@ -685,13 +688,19 @@
       <% 
         const pObj = activeTopup.payloadObj || {};
         const topupUniqueCode = Number(pObj.unique_code || 0);
-        const topupTotalAmount = Number(pObj.total_amount || activeTopup.amount);
+        const topupAmountRaw = (activeTopup.amount === null || activeTopup.amount === undefined || activeTopup.amount === '') ? null : Number(activeTopup.amount);
+        const topupTotalRaw = (pObj.total_amount === null || pObj.total_amount === undefined || pObj.total_amount === '') ? topupAmountRaw : Number(pObj.total_amount);
+        const topupAmountValid = Number.isFinite(topupAmountRaw) && topupAmountRaw > 0;
+        const topupTotalValid = Number.isFinite(topupTotalRaw) && topupTotalRaw > 0;
+        const topupTotalAmount = topupTotalValid ? topupTotalRaw : null;
         const topupQrImage = pObj.qr_image || '';
         const topupVaNumber = pObj.va_number || '';
         const topupBankName = pObj.bank_name || settings?.bank_name || 'BCA';
         const topupBankAccount = pObj.bank_account || settings?.bank_account_number || '';
         const topupBankHolder = pObj.bank_holder || settings?.bank_account_holder || '';
         const topupPayLink = activeTopup.payment_link || '';
+        const topupQrLabel = pObj.qr_label || (pObj.qr_string ? 'QRIS' : 'Tautan Pembayaran');
+        const topupQrWarning = pObj.qr_warning || '';
       %>
       <div class="modal fade show" id="modalTopupCheckout" tabindex="-1" style="display:block;background:rgba(0,0,0,0.75);z-index:9999" aria-modal="true" role="dialog">
         <div class="modal-dialog modal-dialog-centered" style="max-width:440px">
@@ -700,22 +709,27 @@
               <h6 class="modal-title d-flex align-items-center gap-2" style="font-weight:700;font-size:15px;color:#f8fafc">
                 <i class="bi bi-qr-code-scan text-primary"></i> Pembayaran Deposit Saldo
               </h6>
-              <a href="/agent" class="btn-close btn-close-white" style="font-size:12px"></a>
+              <a aria-label="Tutup" href="/agent" class="btn-close btn-close-white" style="font-size:12px"></a>
             </div>
             <div class="modal-body text-center" style="padding:24px 20px">
-              <% if (topupQrImage) { %>
+              <% if (topupTotalValid && topupQrImage) { %>
                 <div style="background:#fff;padding:14px;border-radius:16px;display:inline-block;margin-bottom:16px;box-shadow:0 10px 25px rgba(0,0,0,0.3)">
-                  <img src="<%= topupQrImage %>" alt="QRIS Dinamis" style="width:220px;height:220px;display:block;object-fit:contain">
+                  <img alt="<%= topupQrLabel %>" src="<%= topupQrImage %>" style="width:220px;height:220px;display:block;object-fit:contain">
                 </div>
                 <div style="font-size:12.5px;color:#94a3b8;margin-bottom:16px">
-                  <i class="bi bi-phone"></i> Pindai QRIS di atas dengan Mobile Banking atau E-Wallet apapun (GoPay, OVO, Dana, ShopeePay, BCA, Livin, dll).
+                  <i class="bi bi-phone"></i> Pindai <%= topupQrLabel %> di atas.<% if (topupQrWarning) { %> <span style="color:#fbbf24"><%= topupQrWarning %></span><% } %>
                 </div>
               <% } %>
 
+              <% if (!topupTotalValid) { %>
+                <div style="color:#fca5a5;font-weight:700;margin-bottom:16px">⚠️ Nominal belum terbaca — jangan bayar dulu. Periksa riwayat topup atau hubungi admin.</div>
+              <% } else if (!topupQrImage && !topupVaNumber && !topupBankAccount && !topupPayLink) { %>
+                <div style="color:#fca5a5;font-weight:700;margin-bottom:16px">⚠️ QR/cara bayar belum terbaca — jangan bayar dulu.</div>
+              <% } %>
               <div style="background:rgba(30,41,59,0.7);border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:14px;text-align:left;margin-bottom:16px">
                 <div class="d-flex justify-content-between mb-1" style="font-size:12px;color:#94a3b8">
                   <span>Nominal Deposit:</span>
-                  <span class="text-white fw-bold">Rp <%= Number(activeTopup.amount || 0).toLocaleString('id-ID') %></span>
+                  <span class="text-white fw-bold"><%= topupAmountValid ? 'Rp ' + topupAmountRaw.toLocaleString('id-ID') : 'nominal belum terbaca' %></span>
                 </div>
                 <% if (topupUniqueCode > 0) { %>
                   <div class="d-flex justify-content-between mb-1" style="font-size:12px;color:#38bdf8">
@@ -725,7 +739,7 @@
                 <% } %>
                 <div class="d-flex justify-content-between pt-2" style="border-top:1px dashed rgba(255,255,255,0.12);font-size:14px">
                   <span class="fw-bold text-white">TOTAL BAYAR:</span>
-                  <span class="fw-bold text-success" style="font-size:16px">Rp <%= topupTotalAmount.toLocaleString('id-ID') %></span>
+                  <span class="fw-bold <%= topupTotalValid ? 'text-success' : 'text-danger' %>" style="font-size:16px"><%= topupTotalValid ? 'Rp ' + topupTotalAmount.toLocaleString('id-ID') : 'nominal belum terbaca — jangan bayar dulu' %></span>
                 </div>
               </div>
 
@@ -750,9 +764,9 @@
                 </div>
               <% } %>
 
-              <% if (topupPayLink && !topupQrImage) { %>
+              <% if (topupTotalValid && topupPayLink && !topupQrImage) { %>
                 <a href="<%= topupPayLink %>" target="_blank" class="btn btn-primary w-100 mb-3" style="border-radius:12px;font-weight:600;padding:10px">
-                  <i class="bi bi-box-arrow-up-right me-1"></i> Buka Link Pembayaran Gateway
+                  <i class="bi bi-box-arrow-up-right me-1"></i> Buka Tautan Pembayaran Gerbang
                 </a>
               <% } %>
 
@@ -775,10 +789,12 @@
             try {
               const resp = await fetch('/agent/topup/status/' + topupId);
               const json = await resp.json();
-              if (json && json.success && json.status === 'paid') {
+              if (json && json.success && ['paid','lunas','success'].includes(String(json.status || '').trim().toLowerCase()) /* Audit46 #4 */) {
                 clearInterval(interval);
-                const credited = Number(json.totalAmount || json.amount || 0);
-                alert('✅ Pembayaran Berhasil Diterima!\nSaldo deposit Anda telah bertambah Rp ' + credited.toLocaleString('id-ID') + (json.uniqueCode > 0 ? ' (Termasuk Kode Unik +Rp ' + json.uniqueCode.toLocaleString('id-ID') + ')' : ''));
+                const creditedRaw = Number(json.totalAmount ?? json.amount);
+                const credited = Number.isFinite(creditedRaw) && creditedRaw > 0 ? creditedRaw : null;
+                const uniqueRaw = Number(json.uniqueCode);
+                alert('✅ Pembayaran Berhasil Diterima!\nSaldo deposit Anda telah bertambah ' + (credited === null ? '(nominal belum terbaca)' : 'Rp ' + credited.toLocaleString('id-ID')) + (Number.isFinite(uniqueRaw) && uniqueRaw > 0 ? ' (Termasuk Kode Unik +Rp ' + uniqueRaw.toLocaleString('id-ID') + ')' : ''));
                 window.location.href = '/agent';
               }
             } catch (_) {}
@@ -795,7 +811,7 @@
       <div class="bd">
         <form method="GET" action="/agent" class="d-flex gap-2" style="align-items:stretch">
           <input type="text" name="q" class="form-control" value="<%= q || '' %>" placeholder="<%= t('agent.search_placeholder', 'No HP / PPPoE / Tag / ID') %>">
-          <button class="btn-ghost" type="submit" style="min-width:84px"><i class="bi bi-search"></i></button>
+          <button aria-label="Cari" class="btn-ghost" type="submit" style="min-width:84px"><i class="bi bi-search"></i></button>
         </form>
 
         <% if (q && (!invoices || invoices.length === 0)) { %>
@@ -805,40 +821,37 @@
         <% if (invoices && invoices.length > 0) { %>
           <div class="listx mt-3">
             <% invoices.forEach(inv => { %>
-              <% const isPaid = String(inv.status || '').toLowerCase() === 'paid'; %>
+              <% const invStatusNorm = String(inv.status || '').trim().toLowerCase(); const isPaid = ['paid','lunas'].includes(invStatusNorm); const isUnpaid = invStatusNorm === 'unpaid'; %>
               <div class="itemx">
                 <div class="top">
                   <div style="min-width:0">
-                    <div class="t1"><%= inv.package_name || 'Internet' %> • <%= inv.period_month %>/<%= inv.period_year %></div>
-                    <div class="t2"><%= inv.customer_name || '-' %> <%= inv.customer_phone ? '('+inv.customer_phone+')' : '' %></div>
+                    <div class="t1"><%= inv.package_name || 'Internet' %> • <%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(inv.period_month+'/'+inv.period_year):'periode belum terbaca' %></div>
+                    <div class="t2"><%= inv.customer_name || 'Nama belum terbaca' %></div>
                   </div>
                   <div class="text-end">
-                    <div class="fw-bold">Rp <%= Number(inv.amount||0).toLocaleString('id-ID') %></div>
+                    <div class="fw-bold"><%= inv.amount === null || inv.amount === undefined ? 'Nominal belum terbaca' : 'Rp ' + Number(inv.amount).toLocaleString('id-ID') %></div>
                     <% if (isPaid) { %>
                       <span class="badgey s"><i class="bi bi-check-circle"></i> <%= t('agent.paid_badge', 'LUNAS') %></span>
                     <% } else { %>
-                      <span class="badgey d"><i class="bi bi-exclamation-circle"></i> <%= t('agent.unpaid_badge', 'BELUM BAYAR') %></span>
+                      <span class="badgey d"><i class="bi bi-exclamation-circle"></i> <%= isUnpaid ? t('agent.unpaid_badge', 'BELUM BAYAR') : 'STATUS BELUM TERBACA' %></span>
                     <% } %>
                   </div>
                 </div>
 
                 <table class="tbl mt-2">
-                  <tr><td>ID Pelanggan</td><td>#<%= inv.customer_id %></td></tr>
-                  <tr><td>PPPoE</td><td><%= inv.pppoe_username ? inv.pppoe_username : '-' %></td></tr>
-                  <tr><td>Tag</td><td><%= inv.genieacs_tag ? inv.genieacs_tag : '-' %></td></tr>
-                  <tr><td>IP Static</td><td><%= inv.static_ip ? inv.static_ip : '-' %></td></tr>
-                  <tr><td>Router</td><td><%= inv.router_name ? inv.router_name : (inv.router_id ? ('#' + inv.router_id) : '-') %></td></tr>
-                  <tr><td>Status</td><td><%= inv.customer_status ? inv.customer_status : '-' %><%= inv.isolate_day ? (' • Tgl ' + inv.isolate_day) : '' %></td></tr>
-                  <tr><td>Alamat</td><td><%= inv.customer_address ? inv.customer_address : '-' %></td></tr>
+                  <tr><td>Pelanggan</td><td><%= inv.customer_name || 'Nama belum terbaca' %></td></tr>
+                  <tr><td>Paket</td><td><%= inv.package_name || 'Paket belum terbaca' %></td></tr>
+                  <tr><td>Periode</td><td><%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(inv.period_month+'/'+inv.period_year):'periode belum terbaca' %></td></tr>
+                  <tr><td>Status tagihan</td><td><%= isPaid ? 'Lunas' : (isUnpaid ? 'Belum bayar' : 'Status belum terbaca') %></td></tr>
                 </table>
 
-                <form method="POST" action="/agent/pay-invoice" class="mt-3 js-confirm-submit" data-confirm="Bayar tagihan <%= inv.customer_name || 'pelanggan' %> Invoice #<%= inv.id %> sebesar Rp <%= Number(inv.amount||0).toLocaleString('id-ID') %>? Saldo seller akan dipotong sekali.">
-                  <input type="hidden" name="invoice_id" value="<%= inv.id %>">
-                  <input type="hidden" name="idempotency_key" value="<%= formToken %>-pay-<%= inv.id %>">
+                <form method="POST" action="/agent/pay-invoice" class="mt-3 js-confirm-submit" data-confirm="Bayar tagihan <%= inv.customer_name || 'pelanggan' %> Tagihan #<%= inv.invoice_id %> sebesar Rp <%= Number(inv.amount||0).toLocaleString('id-ID') %>? Saldo seller akan dipotong sekali.">
+                  <input type="hidden" name="invoice_id" value="<%= inv.invoice_id %>">
+                  <input type="hidden" name="idempotency_key" value="<%= formToken %>-pay-<%= inv.invoice_id %>">
                   <div class="d-grid gap-2">
                     <input type="text" name="note" class="form-control" placeholder="<%= t('agent.note_optional', 'Catatan (opsional)') %>" <%= isPaid ? 'disabled' : '' %>>
-                    <button type="submit" class="btn-action" <%= isPaid ? 'disabled style="opacity:.65"' : '' %>>
-                      <i class="bi bi-wallet2 me-2"></i><%= isPaid ? t('agent.already_paid', 'Sudah Lunas') : t('agent.process_pay_prefix', 'Proses Bayar') %> (Invoice #<%= inv.id %>)
+                    <button type="submit" class="btn-action" <%= isPaid ? 'disabled style="background:#475569;color:#fff;opacity:1;cursor:not-allowed"' : '' %>>
+                      <i class="bi bi-wallet2 me-2"></i><%= isPaid ? t('agent.already_paid', 'Sudah Lunas') : t('agent.process_pay_prefix', 'Proses Bayar') %> (Tagihan #<%= inv.invoice_id %>)
                     </button>
                   </div>
                 </form>
@@ -852,11 +865,11 @@
     <div class="cardx" id="section-voucher">
       <div class="hd">
         <h6><i class="bi bi-ticket-perforated"></i> <%= t('agent.sell_voucher', 'Jual Voucher Hotspot') %></h6>
-        <span class="pill"><i class="bi bi-lightning-charge"></i> <%= t('agent.instant', 'Instant') %></span>
+        <span class="pill"><i class="bi bi-lightning-charge"></i> <%= t('agent.instant', 'Instan') %></span>
       </div>
       <div class="bd">
         <% if (!prices || prices.length === 0) { %>
-          <div class="text-muted" style="color:var(--muted)!important;font-size:12px"><%= t('agent.no_voucher_profiles', 'Belum ada profile voucher untuk agent ini. Minta admin mengatur harga & profile.') %></div>
+          <div class="text-muted" style="color:var(--muted)!important;font-size:12px"><%= t('agent.no_voucher_profiles', 'Belum ada profil voucher untuk Seller Voucher ini. Minta admin mengatur harga & profil.') %></div>
         <% } else { %>
           <form method="POST" action="/agent/sell-voucher" class="d-grid gap-2 js-confirm-submit" id="voucherForm" data-confirm="Jual voucher ini? Saldo seller akan dipotong sekali.">
             <input type="hidden" name="price_id" id="priceIdInput" value="">
@@ -867,7 +880,7 @@
                    const buy = Number(p.buy_price || 0);
                    const profit = Math.max(0, sell - buy);
                 %>
-                <div class="vcard" role="button" tabindex="0" data-price-id="<%= p.id %>" data-title="<%= (p.profile_name||'') + (p.validity ? ' ('+(p.validity_label || p.validity)+')' : '') %>">
+                <div class="vcard" role="button" tabindex="0" data-price-id="<%= p.price_key || p.id %>" data-title="<%= (p.profile_name||'') + (p.validity ? ' ('+(p.validity_label || p.validity)+')' : '') %>">
                   <div class="t">
                     <div style="min-width:0">
                       <div class="nm"><%= p.profile_name %><%= p.validity ? ` (${p.validity_label || p.validity})` : '' %></div>
@@ -887,8 +900,8 @@
                 </div>
               <% }) %>
             </div>
-            <input type="text" name="buyer_phone" class="form-control" placeholder="<%= t('agent.buyer_phone_optional', 'No WhatsApp pembeli (opsional)') %>">
-            <button type="submit" class="btn-action" id="voucherSubmit" disabled style="opacity:.65">
+            <input type="tel" inputmode="tel" name="buyer_phone" class="form-control" placeholder="<%= t('agent.buyer_phone_optional', 'No WhatsApp pembeli (opsional)') %>">
+            <button type="submit" class="btn-action" id="voucherSubmit" disabled style="background:#475569;color:#fff;opacity:1;cursor:not-allowed">
               <i class="bi bi-plus-circle me-2"></i><span id="voucherBtnText"><%= t('agent.choose_voucher', 'Pilih paket voucher') %></span>
             </button>
           </form>
@@ -912,7 +925,7 @@
                   <div style="min-width:0">
                     <div class="t1">
                       <% if (tx.type === 'topup') { %>
-                        <%= t('agent.tx_type.topup', 'TOPUP') %>
+                        <%= t('agent.tx_type.topup', 'ISI SALDO') %>
                       <% } else if (tx.type === 'invoice_payment') { %>
                         <%= t('agent.tx_type.invoice', 'TAGIHAN') %>
                       <% } else if (tx.type === 'voucher_sale') { %>
@@ -922,11 +935,11 @@
                       <% } else { %>
                         <%= t('agent.tx_type.generic', 'TRANSAKSI') %>
                       <% } %>
-                      <span style="color:var(--muted);font-size:11px">• <%= tx.created_at ? new Date(tx.created_at).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '-' %></span>
+                      <span style="color:var(--muted);font-size:11px">• <%= tx.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(tx.created_at) : new Date(tx.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) : '-' %></span>
                     </div>
                     <div class="t2">
                       <% if (tx.type === 'invoice_payment') { %>
-                        Invoice #<%= tx.invoice_id %> • Rp <%= Number(tx.amount_invoice||0).toLocaleString('id-ID') %>
+                        Tagihan #<%= tx.invoice_id %> • Rp <%= Number(tx.amount_invoice||0).toLocaleString('id-ID') %>
                       <% } else if (tx.type === 'voucher_sale') { %>
                         <%= tx.profile_name %> • <code><%= tx.voucher_code %></code>
                       <% } else if (tx.type === 'pulsa') { %>
@@ -937,21 +950,24 @@
                     </div>
                   </div>
                   <div class="text-end">
-                    <div class="fw-bold">Rp <%= Number(tx.balance_after||0).toLocaleString('id-ID') %></div>
-                    <% if (tx.type === 'topup') { %>
-                      <span class="badgey s"><i class="bi bi-plus-circle"></i> +Rp <%= Number(tx.amount_buy||0).toLocaleString('id-ID') %></span>
-                    <% } else if (tx.type === 'pulsa') { %>
-                      <span class="badgey d"><i class="bi bi-dash-circle"></i> -Rp <%= Number(tx.amount_sell||0).toLocaleString('id-ID') %></span>
+                    <div class="fw-bold"><%= tx.balanceAfter === null || tx.balanceAfter === undefined ? 'Saldo belum terbaca' : 'Rp ' + Number(tx.balanceAfter).toLocaleString('id-ID') %></div>
+                    <% if (tx.delta === null || tx.delta === undefined) { %>
+                      <span class="badgey">Perubahan saldo belum terbaca</span>
+                    <% } else if (tx.delta > 0) { %>
+                      <span class="badgey s"><i class="bi bi-plus-circle"></i> +Rp <%= Number(tx.delta).toLocaleString('id-ID') %></span>
+                    <% } else if (tx.delta < 0) { %>
+                      <span class="badgey d"><i class="bi bi-dash-circle"></i> -Rp <%= Math.abs(Number(tx.delta)).toLocaleString('id-ID') %></span>
                     <% } else { %>
-                      <span class="badgey d"><i class="bi bi-dash-circle"></i> -Rp <%= Number(tx.amount_buy||0).toLocaleString('id-ID') %></span>
+                      <span class="badgey">Rp0 (tidak berubah)</span>
                     <% } %>
+                    <div style="color:var(--muted);font-size:11px"><%= tx.status_label || 'status belum terbaca' %><% if (tx.fee) { %> • Biaya Rp <%= Number(tx.fee).toLocaleString('id-ID') %><% } %></div>
                   </div>
                 </div>
                 <% if (tx.type === 'voucher_sale' || tx.type === 'invoice_payment' || tx.type === 'pulsa') { %>
                   <div class="tx-actions">
                     <% if (tx.type === 'voucher_sale' || tx.type === 'invoice_payment') { %>
                       <a class="btn-mini" href="/agent/print/tx/<%= tx.id %>" target="_blank" style="text-decoration:none;display:inline-flex;align-items:center;gap:8px">
-                        <i class="bi bi-printer"></i> <%= t('agent.print_thermal', 'Print Thermal') %>
+                        <i class="bi bi-printer"></i> <%= t('agent.print_thermal', 'Cetak Struk') %>
                       </a>
                     <% } %>
                       </div>
@@ -964,9 +980,11 @@
     </div>
   </div>
 
+  <div class="credit" style="text-align:center;font-size:12px;color:var(--role-muted);padding:18px 12px 28px">Created by Cyber 004</div>
+
   <nav class="bottom-nav">
     <div class="bn-wrap">
-      <a href="#section-top" class="bn-item active" data-scroll="top"><i class="bi bi-house"></i><%= t('agent.nav.home', 'Beranda') %></a>
+      <a href="#section-top" class="bn-item active" data-scroll="top" aria-current="location"><i class="bi bi-house"></i><%= t('agent.nav.home', 'Beranda') %></a>
       <a href="#section-bill" class="bn-item" data-scroll="bill"><i class="bi bi-receipt"></i><%= t('agent.nav.billing', 'Tagihan') %></a>
       <a href="#section-voucher" class="bn-item" data-scroll="voucher"><i class="bi bi-ticket-perforated"></i><%= t('agent.nav.voucher', 'Voucher') %></a>
       <a href="#section-history" class="bn-item" data-scroll="history"><i class="bi bi-clock-history"></i><%= t('agent.nav.history', 'Riwayat') %></a>
@@ -1050,6 +1068,10 @@
         form.querySelectorAll('button[type="submit"]').forEach(function (b) {
           b.disabled = true; b.style.opacity = '.65';
         });
+        // Isian terkunci menunggu hasil (sesudah data terkirim).
+        setTimeout(function () {
+          form.querySelectorAll('input,select,textarea').forEach(function (el) { el.disabled = true; });
+        }, 0);
       });
     });
   </script>
@@ -1064,7 +1086,14 @@
 
       const items = Array.from(document.querySelectorAll('.bn-item[data-scroll]'));
       const setActive = (key) => {
-        items.forEach(i => i.classList.toggle('active', i.getAttribute('data-scroll') === key));
+        items.forEach(i => {
+          const on = i.getAttribute('data-scroll') === key;
+          i.classList.toggle('active', on);
+          /* Audit38 R1: status aktif terbaca pembaca layar,
+             bukan hanya warna. */
+          if (on) i.setAttribute('aria-current', 'location');
+          else i.removeAttribute('aria-current');
+        });
       };
 
       const order = ['top', 'bill', 'voucher', 'history'].filter(k => sections[k]);

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <head>
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
@@ -24,6 +24,11 @@
     .badgey.w{color:#fde68a;border-color:rgba(245,158,11,.35);background:rgba(245,158,11,.1)}
     .tbl td{border-top:1px solid rgba(148,163,184,.12);padding:8px 0;font-size:12px;vertical-align:top}
     .tbl td:first-child{color:var(--muted);width:120px;padding-right:12px}
+    /* Audit32: riwayat ikut tema (dulu table-dark hitam di tema Terang,
+       teks muted kontras 2,52:1). Panel + token peran: muted >= 5,4:1. */
+    .collector-history{--bs-table-bg:transparent;--bs-table-color:var(--role-text,#e2e8f0);--bs-table-border-color:var(--role-border,rgba(148,163,184,.18));color:var(--role-text,#e2e8f0)}
+    .collector-history th,.collector-history td{background:transparent;color:var(--role-text,#e2e8f0);border-color:var(--role-border,rgba(148,163,184,.18))}
+    .collector-history .muted{color:var(--role-muted,#94a3b8)!important}
     .bn{position:fixed;left:0;right:0;bottom:0;z-index:2000;padding:10px 12px;background:rgba(15,23,42,.92);border-top:1px solid rgba(148,163,184,.14);backdrop-filter:blur(8px)}
     .bnw{max-width:980px;margin:0 auto;display:flex;gap:8px;justify-content:space-between}
     .bni{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 6px;border-radius:14px;text-decoration:none;color:var(--muted);border:1px solid rgba(148,163,184,.08);background:rgba(30,41,59,.35)}
@@ -34,26 +39,28 @@
   </style>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/img/pwa-192.png">
+<%- include('../partials/theme_bootstrap', { autoDefault: true }) %>
 </head>
 <body>
-  <div class="container" style="max-width:980px;padding-top:14px;padding-bottom:96px">
+  <div class="container" style="max-width:980px;padding-top:14px;padding-bottom:96px" data-gobes-main>
     <div class="d-flex justify-content-between align-items-center mb-3">
       <div>
-        <div style="font-weight:900;letter-spacing:-.02em">Kolektor: <%= session.collectorName || 'Penagih' %></div>
+        <div style="font-weight:900;letter-spacing:-.02em" data-gobes-h1>Kolektor: <%= session.collectorName || 'Penagih' %></div>
         <div class="muted" style="font-size:12px">
           <%= company %>
           <% if (session.collectorArea) { %>
             <span class="badge bg-indigo ms-1" style="background:rgba(99,102,241,0.2);color:#a5b4fc;border:1px solid rgba(99,102,241,0.3)"><i class="bi bi-geo-alt"></i> Area: <%= session.collectorArea %></span>
           <% } else { %>
-            <span class="badge bg-secondary ms-1" style="font-weight:normal;opacity:0.7"><i class="bi bi-globe"></i> Semua Area</span>
+            <span class="badge bg-secondary ms-1" style="font-weight:normal"><i class="bi bi-globe"></i> Semua Area</span>
           <% } %>
         </div>
       </div>
-      <div class="d-flex gap-2">
+      <div class="d-flex gap-2 flex-wrap justify-content-end">
+        <span data-gobes-theme-host></span>
         <a class="btn btn-outline-primary btn-sm d-flex align-items-center gap-1" href="/collector/attendance">
           <i class="bi bi-calendar-check"></i> Absensi
         </a>
-        <a class="btn btn-outline-light btn-sm" href="/collector/logout"><i class="bi bi-box-arrow-left"></i></a>
+        <form method="POST" action="/collector/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-outline-light btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
       </div>
     </div>
 
@@ -124,7 +131,7 @@
           <option value="multi" <%= String(scope)==='multi' ? 'selected' : '' %>>Menunggak &gt; 1 Bulan</option>
         </select>
         <input class="form-control" name="search" value="<%= search || '' %>" placeholder="Cari (opsional): nama / HP / PPPoE / TAG">
-        <button class="btn btn-primary" type="submit" style="min-width:90px"><i class="bi bi-funnel"></i></button>
+        <button aria-label="Terapkan saringan" class="btn btn-primary" type="submit" style="min-width:90px"><i class="bi bi-funnel"></i></button>
       </form>
       <div class="muted mt-2" style="font-size:12px">
         Menampilkan maks 500 tagihan periode <span style="font-weight:900"><%= String(month).padStart(2,'0') %>/<%= year %></span>.
@@ -139,7 +146,7 @@
         <div class="d-flex flex-column gap-2">
           <% invoices.forEach(inv => { 
                const invId = inv.invoice_id;
-               const isPaid = String(inv.invoice_status||'').toLowerCase()==='paid';
+               const isPaid = ['paid','lunas'].includes(String(inv.invoice_status||'').trim().toLowerCase());
                const reqRow = pendingMap && pendingMap.get ? (pendingMap.get('inv_' + invId) || pendingMap.get('cust_' + inv.customer_id)) : null;
                const reqStatus = reqRow ? String(reqRow.status||'') : '';
                const isPending = reqStatus === 'pending';
@@ -152,12 +159,12 @@
                   <div style="font-weight:900">
                     <%= inv.customer_name || '-' %>
                     <span class="muted" style="font-size:12px"><%= inv.customer_phone ? '('+inv.customer_phone+')' : '' %></span>
-                    <% if (inv.customer_status === 'suspended') { %>
+                    <% if (String(inv.customer_status || '').trim().toLowerCase() === 'suspended') { %>
                       <span class="badge bg-danger ms-1" style="font-size:10px"><i class="bi bi-pause-circle"></i> ISOLIR</span>
-                    <% } else if (inv.customer_status === 'active') { %>
-                      <span class="badge bg-success ms-1" style="font-size:10px;opacity:0.8"><i class="bi bi-check-circle"></i> Aktif</span>
+                    <% } else if (String(inv.customer_status || '').trim().toLowerCase() === 'active') { %>
+                      <span class="badge bg-success ms-1" style="font-size:10px"><i class="bi bi-check-circle"></i> Aktif</span>
                     <% } else { %>
-                      <span class="badge bg-secondary ms-1" style="font-size:10px;opacity:0.8"><%= inv.customer_status %></span>
+                      <span class="badge bg-secondary ms-1" style="font-size:10px"><%= inv.customer_status %></span>
                     <% } %>
                   </div>
                   <div class="muted" style="font-size:12px"><%= inv.package_name || 'Internet' %> <%= invId ? ('• Invoice #' + invId) : '• Belum Ada Invoice' %></div>
@@ -167,7 +174,7 @@
                   <% if (isPaid) { %>
                     <span class="badgey s"><i class="bi bi-check-circle"></i> LUNAS</span>
                   <% } else if (isPending) { %>
-                    <span class="badgey w"><i class="bi bi-hourglass"></i> MENUNGGU APPROVAL</span>
+                    <span class="badgey w"><i class="bi bi-hourglass"></i> Menunggu Persetujuan</span>
                   <% } else if (noInvoice) { %>
                     <span class="badgey w" style="background:rgba(99,102,241,0.15);color:#a5b4fc;border-color:rgba(99,102,241,0.3)"><i class="bi bi-file-earmark-plus"></i> BELUM TAGIHAN</span>
                   <% } else { %>
@@ -188,7 +195,7 @@
 
               <div class="d-flex flex-wrap gap-2 mt-2">
                 <% if (inv.lat && inv.lng) { %>
-                  <a class="btn btn-outline-light btn-sm" target="_blank" href="https://www.google.com/maps?q=<%= encodeURIComponent(inv.lat + ',' + inv.lng) %>"><i class="bi bi-geo-alt"></i> Map</a>
+                  <a class="btn btn-outline-light btn-sm" target="_blank" href="https://www.google.com/maps?q=<%= encodeURIComponent(inv.lat + ',' + inv.lng) %>"><i class="bi bi-geo-alt"></i> Peta</a>
                 <% } %>
                 <% if (isPaid && inv.invoice_id) { %>
                   <a class="btn btn-primary btn-sm fw-bold shadow-sm" target="_blank" href="/collector/invoice/<%= inv.invoice_id %>/print-thermal">
@@ -201,7 +208,7 @@
                     <i class="bi bi-whatsapp"></i> Kirim WA PDF
                   </button>
                 <% } else if (!isPaid && !isPending) { %>
-                  <form method="POST" action="/collector/payment-request" class="d-flex gap-2" style="flex:1;min-width:260px">
+                  <form method="POST" action="/collector/payment-request" class="d-flex gap-2" style="flex:1;min-width:min(260px,100%)">
                     <input type="hidden" name="customer_id" value="<%= inv.customer_id %>">
                     <input type="hidden" name="invoice_id" value="<%= inv.invoice_id || '' %>">
                     <input type="hidden" name="month" value="<%= month %>">
@@ -230,7 +237,7 @@
         <div class="muted" style="font-size:12px">Belum ada pengajuan.</div>
       <% } else { %>
         <div class="table-responsive">
-          <table class="table table-dark table-sm align-middle" style="margin:0">
+          <table class="table table-sm align-middle collector-history" style="margin:0">
             <thead>
               <tr>
                 <th>Waktu</th>
@@ -242,11 +249,11 @@
             </thead>
             <tbody>
               <% myReqs.forEach(r => { %>
-                <% const st = String(r.status||''); %>
+                <% const st = String(r.status||'').trim().toLowerCase(); %>
                 <tr>
                   <td style="font-size:12px"><%= r.created_at ? new Date(r.created_at).toLocaleString('id-ID') : '-' %></td>
                   <td style="font-size:12px"><%= r.customer_name || '-' %> <span class="muted"><%= r.customer_phone ? '('+r.customer_phone+')' : '' %></span></td>
-                  <td style="font-size:12px"><%= r.period_month %>/<%= r.period_year %></td>
+                  <td style="font-size:12px"><%= (r.period_month>=1&&r.period_month<=12&&r.period_year>=2000&&r.period_year<=2100)?(r.period_month+'/'+r.period_year):'periode belum terbaca' %></td>
                   <td class="text-end" style="font-size:12px">Rp <%= Number(r.amount||0).toLocaleString('id-ID') %></td>
                   <td style="font-size:12px">
                     <% if (st === 'approved') { %>
@@ -284,21 +291,22 @@
     const activeScope = String(scope || '');
     const activeStatus = String(status || '');
   %>
+  <div class="credit" style="text-align:center;font-size:12px;color:var(--role-muted);padding:4px 12px 104px">Created by Cyber 004</div>
   <div class="bn">
     <div class="bnw">
-      <a class="bni <%= (!activeScope && (activeStatus === 'all' || activeStatus === 'paid' || activeStatus === 'unpaid')) ? 'active' : '' %>" href="/collector?<%= qsAll %>#data-tagihan">
+      <a class="bni <%= (!activeScope && (activeStatus === 'all' || activeStatus === 'paid' || activeStatus === 'unpaid')) ? 'active' : '' %>" href="/collector?<%= qsAll %>#data-tagihan"<% if (!activeScope && (activeStatus === 'all' || activeStatus === 'paid' || activeStatus === 'unpaid')) { %> aria-current="page"<% } %>>
         <i class="bi bi-grid-3x3-gap"></i><span>Semua</span>
       </a>
-      <a class="bni <%= activeScope === 'today' ? 'active' : '' %>" href="/collector?<%= qsToday %>#data-tagihan">
+      <a class="bni <%= activeScope === 'today' ? 'active' : '' %>" href="/collector?<%= qsToday %>#data-tagihan"<% if (activeScope === 'today') { %> aria-current="page"<% } %>>
         <i class="bi bi-calendar-check"></i><span>Hari Ini</span>
       </a>
-      <a class="bni <%= activeScope === 'unpaid' ? 'active' : '' %>" href="/collector?<%= qsUnpaid %>#data-tagihan">
+      <a class="bni <%= activeScope === 'unpaid' ? 'active' : '' %>" href="/collector?<%= qsUnpaid %>#data-tagihan"<% if (activeScope === 'unpaid') { %> aria-current="page"<% } %>>
         <i class="bi bi-exclamation-circle"></i><span>Belum</span>
       </a>
-      <a class="bni <%= activeScope === 'isolir' ? 'active' : '' %>" href="/collector?<%= qsIsolir %>#data-tagihan">
+      <a class="bni <%= activeScope === 'isolir' ? 'active' : '' %>" href="/collector?<%= qsIsolir %>#data-tagihan"<% if (activeScope === 'isolir') { %> aria-current="page"<% } %>>
         <i class="bi bi-shield-exclamation"></i><span>Isolir</span>
       </a>
-      <a class="bni <%= activeScope === 'multi' ? 'active' : '' %>" href="/collector?<%= qsMulti %>#data-tagihan">
+      <a class="bni <%= activeScope === 'multi' ? 'active' : '' %>" href="/collector?<%= qsMulti %>#data-tagihan"<% if (activeScope === 'multi') { %> aria-current="page"<% } %>>
         <i class="bi bi-layers"></i><span>&gt;1 Bln</span>
       </a>
       <a class="bni" href="/collector/attendance">
@@ -323,9 +331,9 @@
       try {
         const res = await fetch('/collector/invoice/' + invId + '/send-pdf-wa', { method: 'POST' });
         const data = await res.json();
-        alert(data.message || (data.success ? 'Berhasil dikirim!' : 'Gagal mengirim'));
+        alert(gobesErrorText(data && data.message, res.ok && data.success === true ? 'Berhasil dikirim!' : 'Gagal mengirim'));
       } catch (e) {
-        alert('Galat: ' + e.message);
+        alert('Galat: ' + gobesErrorText(e));
       }
     }
   </script>

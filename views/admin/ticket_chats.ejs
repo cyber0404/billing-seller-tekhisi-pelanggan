@@ -31,7 +31,8 @@
     .tc-msg.customer{align-self:flex-start;background:var(--bg3);color:var(--text);border-bottom-left-radius:2px}
     .tc-msg.tech{align-self:flex-end;background:#2563eb;color:#fff;border-bottom-right-radius:2px}
     .tc-msg.admin{align-self:center;background:#b45309;color:#fff;border-radius:12px}
-    .tc-meta{font-size:10px;opacity:.8;margin-top:5px}
+    .tc-meta{font-size:10px;margin-top:5px}
+    .tc-msg.customer .tc-meta{color:var(--muted)}
     .tc-form{border-top:1px solid var(--border);padding:12px;display:flex;gap:10px}
     .tc-form textarea{flex:1;min-width:0;height:48px;resize:none;border-radius:8px;padding:10px 12px}
     .tc-empty{padding:28px;text-align:center;color:var(--muted)}
@@ -42,11 +43,11 @@
 <%- include('partials/sidebar', { activePage: 'ticket_chats', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-chat-left-dots-fill"></i> Chat Teknisi–Pelanggan</div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-chat-left-dots-fill"></i> Chat Teknisi–Pelanggan</div>
     <div class="tb-right">
       <% if (totalUnread > 0) { %><span class="tc-unread"><%= totalUnread %> belum terbaca</span><% } %>
       <a href="/admin/tickets" class="btn btn-g btn-sm"><i class="bi bi-headset"></i> Keluhan</a>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 <%
@@ -97,7 +98,7 @@
             <% if (!messages.length) { %><div class="tc-empty">Belum ada pesan pada tiket ini.</div><% } %>
             <% messages.forEach(function(m){ %>
               <div class="tc-msg <%= m.senderRole %><%= m.profanityFlagged ? ' flagged' : '' %>">
-                <b><%= m.senderName %></b> <span style="opacity:.85">(<%= m.senderRole === 'customer' ? 'Pelanggan' : m.senderRole === 'tech' ? 'Teknisi' : 'Admin' %>)</span>
+                <b><%= m.senderName %></b> <span>(<%= m.senderRole === 'customer' ? 'Pelanggan' : m.senderRole === 'tech' ? 'Teknisi' : 'Admin' %>)</span>
                 <div><%= m.message %></div>
                 <% if (m.profanityFlagged) { %><div class="tc-meta" style="font-weight:800">⚠️ Kata kasar terdeteksi: <%= (m.profanityWords || []).join(', ') %> — admin telah diberi notifikasi</div><% } %>
                 <div class="tc-meta"><%= _waktuWib(m.createdAt) %></div>

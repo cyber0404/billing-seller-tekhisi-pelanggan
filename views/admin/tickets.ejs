@@ -17,22 +17,22 @@
 <%- include('partials/sidebar', { activePage: 'tickets', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-headset"></i> <%= t('admin.nav.customer_tickets', 'Keluhan Pelanggan') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-headset"></i> <%= t('admin.nav.customer_tickets', 'Keluhan Pelanggan') %></div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
 
     <% if (msg) { %>
-    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>">
+    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>" data-flash="1" role="alert">
       <i class="bi bi-<%= msg.type==='success'?'check-circle':'exclamation-circle' %>"></i> <%= msg.text %>
     </div>
     <% } %>
 
     <!-- Summary Cards -->
-    <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+    <div class="stat-grid stat-grid-6">
       <div class="sc p"><i class="bi bi-ticket-detailed sc-icon"></i><div class="sc-label"><%= t('admin.tickets.stats.total', 'Total Tiket') %></div><div class="sc-val"><%= stats.total %></div></div>
       <div class="sc d"><i class="bi bi-exclamation-circle sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></div><div class="sc-val"><%= stats.open %></div></div>
       <div class="sc w"><i class="bi bi-tools sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.in_progress', 'Sedang Dikerjakan') %></div><div class="sc-val"><%= stats.inProgress %></div></div>
@@ -47,7 +47,7 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start">
         <div>
           <h2 style="font-size:16pt;font-weight:800;text-transform:uppercase;margin:0"><%= company %></h2>
-          <div style="font-size:10pt;color:#334155"><%= t('admin.nav.customer_tickets', 'Daftar Tiket Gangguan & Tugas Teknisi') %> &bull; Status: <%= ({open:'Belum Ditangani',in_progress:'Sedang Dikerjakan',pending:'Menunggu',resolved:'Selesai',closed:'Ditutup',all:'Semua'})[String(filterStatus || 'all').toLowerCase()] || 'Status tidak dikenal' %></div>
+          <div style="font-size:10pt;color:#334155"><%= t('admin.tickets.print_title', 'Daftar Tiket Gangguan & Tugas Teknisi') %> &bull; Status: <%= ({open:'Belum Ditangani',in_progress:'Sedang Dikerjakan',pending:'Menunggu',resolved:'Selesai',closed:'Ditutup',all:'Semua'})[String(filterStatus || 'all').toLowerCase()] || 'Status tidak dikenal' %></div>
         </div>
         <div style="text-align:right;font-size:8.5pt;color:#475569">
           <div>Dicetak: <%= typeof getNowLocal === 'function' ? getNowLocal() : (typeof formatDateLocal === 'function' ? formatDateLocal(new Date()) : new Date().toLocaleString('id-ID')) %></div>
@@ -115,7 +115,7 @@
                   <span class="text-muted small"><%= t('admin.tickets.no_technician', 'Belum ada') %></span>
                 <% } %>
                 <% if (ticket.rating_stars) { %>
-                  <div style="font-size:12px;color:#d97706" title="<%= ticket.rating_comment || '' %>">
+                  <div style="font-size:12px;color:var(--warning-text)" title="<%= ticket.rating_comment || '' %>">
                     <%= '★'.repeat(Number(ticket.rating_stars)) %><%= '☆'.repeat(Math.max(0, 5 - Number(ticket.rating_stars))) %>
                     <%= ticket.rating_stars %>/5
                     <% if (ticket.rating_comment) { %><span class="text-muted">— <%= ticket.rating_comment %></span><% } %>
@@ -134,7 +134,7 @@
                 <%}else{%><span class="badge bd">Status tidak dikenal</span><%}%>
               </td>
               <td>
-                <button class="btn btn-g btn-icon btn-sm update-btn" title="<%= t('admin.tickets.actions.update_status', 'Ubah Status') %>"
+                <button aria-label="<%= t('admin.tickets.actions.update_status', 'Ubah Status') %>" class="btn btn-g btn-icon btn-sm update-btn" title="<%= t('admin.tickets.actions.update_status', 'Ubah Status') %>"
                   data-id="<%= ticket.id %>"
                   data-status="<%= ticket.status %>"
                   data-message="<%= ticket.message %>"
@@ -148,7 +148,7 @@
                   <i class="bi bi-pencil"></i>
                 </button>
                 <% if ((ticket.photos && ticket.photos !== '' && ticket.photos !== '[]') || (ticket.customer_photos && ticket.customer_photos !== '' && ticket.customer_photos !== '[]')) { %>
-                  <button class="btn btn-p btn-icon btn-sm view-photos-btn" title="Lihat Foto"
+                  <button aria-label="Lihat Foto" class="btn btn-p btn-icon btn-sm view-photos-btn" title="Lihat Foto"
                     data-id="<%= ticket.id %>"
                     data-photos="<%= ticket.photos || '' %>"
                     data-customer-photos="<%= ticket.customer_photos || '' %>"
@@ -158,14 +158,14 @@
                   </button>
                 <% } %>
                 <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %>
-                <button class="btn btn-g btn-icon btn-sm chat-archive-btn" title="Arsip Chat Tiket"
+                <button aria-label="Arsip Chat Tiket" class="btn btn-g btn-icon btn-sm chat-archive-btn" title="Arsip Chat Tiket"
                   data-id="<%= ticket.id %>" data-customer="<%= ticket.customer_name %>"
                   data-subject="<%= ticket.subject %>">
                   <i class="bi bi-archive"></i>
                 </button>
                 <% } %>
-                <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %><form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus tiket #"+ticket.id+" \u201c"+(ticket.subject||"")+"\u201d dari "+(ticket.customer_name||"-")+"?").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                  <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
+                <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %><form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify("Hapus tiket #"+ticket.id+" \u201c"+(ticket.subject||"")+"\u201d dari "+(ticket.customer_name||"-")+"?").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))">
+                  <button aria-label="<%= t('common.delete', 'Hapus') %>" class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
                 </form><% } %>
               </td>
             </tr>
@@ -182,7 +182,7 @@
   <div class="mb">
     <div class="mh">
       <span class="mt"><i class="bi bi-plus-circle me-1"></i> Buat Tiket / Tugas Teknisi Baru</span>
-      <button class="mc" onclick="closeModal('createTicketModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('createTicketModal')">&times;</button>
     </div>
     <form method="POST" action="/admin/tickets/create">
       <div class="mbody">
@@ -236,13 +236,13 @@
 <!-- Modal Update -->
 <div class="mo" id="updateModal">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Keluhan</span><button class="mc" onclick="closeModal('updateModal')">&times;</button></div>
+    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Ubah Keluhan</span><button aria-label="Tutup" class="mc" onclick="closeModal('updateModal')">&times;</button></div>
     <form method="POST" id="updateForm">
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.tickets.table.customer', 'Pelanggan') %></label><input class="fc" id="upCustomer" readonly></div>
         <div class="fg"><label class="fl"><%= t('admin.tickets.table.issue', 'Kendala') %> / Subjek</label><input class="fc" id="upSubject" name="subject" required maxlength="200"></div>
         <div class="fg">
-          <label class="fl"><i class="bi bi-person-badge me-1"></i><%= t('admin.tickets.table.technician', 'Tugaskan ke Teknisi') %></label>
+          <label class="fl"><i class="bi bi-person-badge me-1"></i><%= t('admin.tickets.assign_technician', 'Tugaskan ke Teknisi') %></label>
           <select class="fs" name="technician_id" id="upTechnicianId">
             <option value="">-- Belum Ditugaskan (Bebas) --</option>
             <% if (typeof technicians !== 'undefined' && technicians) { %>
@@ -256,7 +256,7 @@
         <div class="fg"><label class="fl">Alasan mengubah subjek/pesan (wajib bila diubah)</label><input class="fc" id="upEditReason" name="edit_reason" maxlength="150" placeholder="Contoh: salah ketik subjek dari pelanggan"></div>
         <div class="fg" id="techNotesContainer" style="display:none;">
           <label class="fl"><i class="bi bi-pencil-square me-1"></i>Catatan Teknisi</label>
-          <textarea class="fc" id="upNotes" rows="3" readonly style="background:#f8f9fa"></textarea>
+          <textarea class="fc" id="upNotes" rows="3" readonly style="background:var(--bg3);color:var(--text)"></textarea>
         </div>
         <div class="fg">
           <label class="fl"><%= t('admin.tickets.actions.update_status', 'Ubah Status') %></label>
@@ -283,7 +283,7 @@
   <div class="mb" style="max-width:900px">
     <div class="mh">
       <span class="mt"><i class="bi bi-images"></i> Foto Pekerjaan</span>
-      <button class="mc" onclick="closeModal('photoModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('photoModal')">&times;</button>
     </div>
     <div class="mbody">
       <div class="mb-3">
@@ -304,7 +304,7 @@
   <div class="mb" style="max-width:820px">
     <div class="mh">
       <span class="mt"><i class="bi bi-archive"></i> Arsip Chat Per Tiket</span>
-      <button class="mc" onclick="closeModal('chatArchiveModal')">&times;</button>
+      <button aria-label="Tutup" class="mc" onclick="closeModal('chatArchiveModal')">&times;</button>
     </div>
     <div class="mbody">
       <div class="fw-bold" id="archiveTitle"></div>
@@ -333,13 +333,26 @@ document.addEventListener('click', function(e) {
   if (!btn) return;
   
   document.getElementById('updateForm').action = '/admin/tickets/' + btn.dataset.id + '/update';
-  document.getElementById('upStatus').value = btn.dataset.status;
+  (function(){ const sel=document.getElementById('upStatus'); const cur=btn.dataset.status||'';
+    if (cur && ![...sel.options].some(o=>o.value===cur)) {
+      const opt=document.createElement('option'); opt.value=cur;
+      opt.textContent='Status saat ini: '+cur+' (tidak dikenal)'; sel.appendChild(opt);
+    }
+    sel.value=cur;
+  })();
   document.getElementById('upMessage').value = btn.dataset.message;
   document.getElementById('upSubject').value = btn.dataset.subject;
   document.getElementById('upCustomer').value = btn.dataset.customer;
   document.getElementById('upEditReason').value = '';
   const upTechSelect = document.getElementById('upTechnicianId');
-  if (upTechSelect) upTechSelect.value = btn.dataset.techId || '';
+  if (upTechSelect) {
+    const tid=btn.dataset.techId||'';
+    if (tid && ![...upTechSelect.options].some(o=>String(o.value)===String(tid))) {
+      const opt=document.createElement('option'); opt.value=tid;
+      opt.textContent=(btn.dataset.tech||('Teknisi #'+tid))+' (teknisi saat ini)'; upTechSelect.appendChild(opt);
+    }
+    upTechSelect.value = tid;
+  }
   
   // Show technician notes if available
   const notes = btn.dataset.notes || '';
@@ -353,6 +366,35 @@ document.addEventListener('click', function(e) {
   
   openModal('updateModal');
 });
+
+// Kartu foto via DOM: URL foto dari data tiket tidak pernah
+// masuk innerHTML; skema selain http/https/data-image/blob/
+// relatif ditolak (javascript: dsb. tidak jadi tautan).
+function photoCard(photo, label, badgeClass, borderColor) {
+  const col = document.createElement('div');
+  col.className = 'col-md-4 col-6';
+  const wrap = document.createElement('div');
+  wrap.className = 'position-relative';
+  const raw = String(photo || '').trim();
+  const safe = /^(https?:\/\/|data:image\/|blob:|\/|\.\/)/i.test(raw)
+    ? raw : '';
+  const link = document.createElement('a');
+  if (safe) { link.href = safe; link.target = '_blank'; link.rel = 'noopener'; }
+  const img = document.createElement('img');
+  if (safe) img.src = safe;
+  img.alt = safe ? 'Foto tiket' : 'Foto tidak tersedia';
+  img.className = 'img-fluid rounded';
+  img.style.cssText = 'width:100%; height:200px; object-fit:cover; border:2px solid ' +
+    borderColor + '; cursor:pointer;';
+  link.appendChild(img);
+  const badge = document.createElement('span');
+  badge.className = 'position-absolute top-0 start-0 badge ' + badgeClass + ' m-2';
+  badge.textContent = label;
+  wrap.appendChild(link);
+  wrap.appendChild(badge);
+  col.appendChild(wrap);
+  return col;
+}
 
 // View photos
 document.addEventListener('click', function(e) {
@@ -383,17 +425,8 @@ document.addEventListener('click', function(e) {
       gallery.appendChild(customerSection);
       
       customerPhotos.forEach((photo, index) => {
-        const col = document.createElement('div');
-        col.className = 'col-md-4 col-6';
-        col.innerHTML = `
-          <div class="position-relative">
-            <a href="${photo}" target="_blank">
-              <img src="${photo}" class="img-fluid rounded" style="width:100%; height:200px; object-fit:cover; border:2px solid #3b82f6; cursor:pointer;">
-            </a>
-            <span class="position-absolute top-0 start-0 badge bg-primary m-2">P${index + 1}</span>
-          </div>
-        `;
-        gallery.appendChild(col);
+        gallery.appendChild(photoCard(photo, 'P' + (index + 1),
+          'bg-primary', '#3b82f6'));
       });
     }
     
@@ -405,17 +438,8 @@ document.addEventListener('click', function(e) {
       gallery.appendChild(techSection);
       
       techPhotos.forEach((photo, index) => {
-        const col = document.createElement('div');
-        col.className = 'col-md-4 col-6';
-        col.innerHTML = `
-          <div class="position-relative">
-            <a href="${photo}" target="_blank">
-              <img src="${photo}" class="img-fluid rounded" style="width:100%; height:200px; object-fit:cover; border:2px solid #10b981; cursor:pointer;">
-            </a>
-            <span class="position-absolute top-0 start-0 badge bg-success m-2">T${index + 1}</span>
-          </div>
-        `;
-        gallery.appendChild(col);
+        gallery.appendChild(photoCard(photo, 'T' + (index + 1),
+          'bg-success', '#10b981'));
       });
     }
   }
@@ -435,7 +459,7 @@ async function loadChatArchive() {
   try {
     const r = await fetch('/admin/tickets/' + archiveTicketId + '/chat-archive' + (q ? '?q=' + q : ''));
     const j = await r.json();
-    if (!j.success) throw new Error(j.message || 'Gagal memuat arsip.');
+    if (!j.success) throw new Error(gobesErrorText(j && j.message, 'Gagal memuat arsip.'));
     const a = j.data;
     meta.textContent = a.total_messages + ' pesan'
       + (a.archived ? ' • sudah diarsipkan ' + (a.archived_at || '') + ' oleh ' + (a.archived_by || 'Admin') : ' • belum di-snapshot')
@@ -460,7 +484,7 @@ async function loadChatArchive() {
         + ' (' + m.sender_role + ')';
       const body = document.createElement('div');
       body.style.whiteSpace = 'pre-wrap';
-      body.textContent = m.message || '';
+      body.textContent = typeof m.message === 'string' ? m.message : 'Pesan belum terbaca';
       item.appendChild(head); item.appendChild(body);
       if (m.attachment_path) {
         const att = document.createElement('div');
@@ -471,7 +495,7 @@ async function loadChatArchive() {
       box.appendChild(item);
     });
   } catch (e) {
-    box.textContent = 'Gagal memuat arsip: ' + e.message;
+    box.textContent = 'Gagal memuat arsip: ' + gobesErrorText(e);
   }
 }
 document.addEventListener('click', function(e) {
@@ -494,14 +518,14 @@ document.getElementById('archiveSaveBtn').addEventListener('click', async functi
   try {
     const r = await fetch('/admin/tickets/' + archiveTicketId + '/chat-archive', { method: 'POST' });
     const j = await r.json();
-    if (!j.success) throw new Error(j.message || 'Gagal menyimpan arsip.');
+    if (!j.success) throw new Error(gobesErrorText(j && j.message, 'Gagal menyimpan arsip.'));
     await loadChatArchive();
   } catch (e) {
-    document.getElementById('archiveMeta').textContent = 'Gagal menyimpan arsip: ' + e.message;
+    document.getElementById('archiveMeta').textContent = 'Gagal menyimpan arsip: ' + gobesErrorText(e);
   } finally { this.disabled = false; }
 });
 
-setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);
+setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.style.display='none'),5000); /* Audit33: error tidak hilang sendiri */
 </script>
 </body>
 </html>

@@ -81,6 +81,19 @@
   }
   if (['light','dim','dark'].indexOf(t) < 0) t = 'dim';
   document.documentElement.setAttribute('data-theme', t);
+  /* Audit32: meta theme-color admin dibuat/diupdate ikut tema. */
+  var _tc = { light: '#f4f1e8', dim: '#1c2739', dark: '#0b1220' }[t];
+  var _metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (!_metas.length && document.head) {
+    var _m = document.createElement('meta');
+    _m.setAttribute('name', 'theme-color');
+    document.head.appendChild(_m);
+    _metas = [_m];
+  }
+  Array.prototype.forEach.call(_metas, function (m) {
+    m.removeAttribute('media');
+    m.setAttribute('content', _tc);
+  });
   document.documentElement.setAttribute('data-palette', localStorage.getItem('gobes-palette') || 'gobes');
   document.documentElement.classList.toggle('gobes-dock', localStorage.getItem('gobes-dock-v2') === '1');
   document.documentElement.classList.toggle('light-theme', t === 'light');
@@ -162,14 +175,15 @@
   });
 })();
 </script>
+<a class="gobes-skip-link" href="#konten-utama">Lewati ke konten utama</a>
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
 <aside class="sidebar" id="sidebar">
   <div class="sb-brand">
     <div class="sb-brand-head">
-      <div class="sb-icon"><img src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="44" height="44"></div>
+      <div class="sb-icon"><img alt="Logo Gobes.Net" src="/img/logo-gn.png?v=gn20261220" width="44" height="44"></div>
       <div class="sb-brand-text">
         <div class="sb-name"><%= company %></div>
-        <div class="sb-sub"><%= t('admin.panel', 'Admin Panel') %></div>
+        <div class="sb-sub"><%= t('admin.panel', 'Panel Admin') %></div>
       </div>
       <button class="sb-close btn-g btn-sm" onclick="toggleSidebar()" aria-label="Tutup menu"><i class="bi bi-x-lg"></i></button>
     </div>
@@ -231,9 +245,10 @@
           class="sb-item <%= (item.activePages || []).includes(activePage) ? 'active' : '' %> <%= item.locked ? 'locked' : '' %>"
           data-label="<%= _itemLabel %><%= item.locked ? ' (terkunci)' : '' %>"
           aria-label="<%= _itemLabel %><%= item.locked ? ' (terkunci)' : '' %>"
+          <% if ((item.activePages || []).includes(activePage)) { %>aria-current="page"<% } %>
           <% if (item.locked) { %>
             data-locked="1" aria-disabled="true"
-            onclick='return showLockedMenuNotice(<%- JSON.stringify(item.lockedMessage) %>)'
+            onclick="return showLockedMenuNotice(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(item.lockedMessage)).replace(/'/g, '%27') %>')))"
           <% } %>
           <% if (item.target) { %>
             target="<%= item.target %>"<% if (item.target === '_blank') { %> rel="noopener"<% } %>
@@ -250,13 +265,13 @@
 
     <div class="sb-bottom">
     <div class="sb-section">KONTROL</div>
-    <a href="/admin/sidebar-settings" class="sb-item <%= activePage==='sidebar_settings' ? 'active' : '' %>" data-label="Pengaturan Sidebar" aria-label="Pengaturan Sidebar">
+    <a href="/admin/sidebar-settings" class="sb-item <%= activePage==='sidebar_settings' ? 'active' : '' %>" data-label="Pengaturan Sidebar" aria-label="Pengaturan Sidebar"<% if (activePage==='sidebar_settings') { %> aria-current="page"<% } %>>
       <i class="bi bi-layout-sidebar-inset"></i><span>Pengaturan Sidebar</span>
     </a>
 
-    <a href="/admin/logout" class="sb-item logout" data-label="<%= t('common.logout', 'Logout') %>" aria-label="<%= t('common.logout', 'Logout') %>">
-      <i class="bi bi-box-arrow-left"></i><span><%= t('common.logout', 'Logout') %></span>
-    </a>
+    <form method="POST" action="/admin/logout" style="margin:0"><button type="submit" class="sb-item logout" data-label="<%= t('common.logout', 'Keluar') %>" aria-label="<%= t('common.logout', 'Keluar') %>" style="width:100%;background:none;border-top:0;border-right:0;border-bottom:0;font:inherit;text-align:left;cursor:pointer">
+      <i class="bi bi-box-arrow-left"></i><span><%= t('common.logout', 'Keluar') %></span>
+    </button></form>
     <div class="sb-footer">
       <a href="https://github.com/cyber0404/billing-seller-tekhisi-pelanggan" target="_blank" rel="noopener" aria-label="GobesNet Billing System, Created by Cyber 004">
         <span class="sb-footer-long">GobesNet Billing System<br><span style="font-weight:400">Created by Cyber 004</span></span>
@@ -266,20 +281,21 @@
     </div>
   </nav>
 </aside>
+<%- include('maintenance_banner') %>
 
-<div id="lockedMenuModal" style="display:none;position:fixed;inset:0;z-index:1200;background:rgba(2,6,23,.72);backdrop-filter:blur(4px);padding:16px;align-items:center;justify-content:center">
+<div id="lockedMenuModal" role="dialog" aria-modal="true" aria-labelledby="lockedMenuModalTitle" tabindex="-1" style="display:none;position:fixed;inset:0;z-index:3100;background:rgba(2,6,23,.72);backdrop-filter:blur(4px);padding:16px;align-items:center;justify-content:center">
   <div style="width:min(100%,420px);background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:18px;box-shadow:0 24px 60px rgba(2,6,23,.45);overflow:hidden">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid rgba(148,163,184,.14)">
       <div style="display:flex;align-items:center;gap:10px">
-        <div style="width:40px;height:40px;border-radius:12px;background:rgba(245,158,11,.16);color:#fde68a;display:grid;place-items:center;font-size:18px">
+        <div style="width:40px;height:40px;border-radius:12px;background:rgba(245,158,11,.16);color:var(--warning-text);display:grid;place-items:center;font-size:18px">
           <i class="bi bi-lock-fill"></i>
         </div>
         <div>
-          <div style="font-weight:800;color:var(--text)">Menu Terkunci</div>
+          <div id="lockedMenuModalTitle" style="font-weight:800;color:var(--text)">Menu Terkunci</div>
           <div style="font-size:12px;color:var(--muted)">Aktivasi diperlukan untuk membuka fitur ini</div>
         </div>
       </div>
-      <button type="button" class="btn btn-g btn-sm" onclick="hideLockedMenuNotice()" style="padding:6px 10px">
+      <button aria-label="Tutup pemberitahuan" type="button" class="btn btn-g btn-sm" onclick="hideLockedMenuNotice()" style="padding:6px 10px">
         <i class="bi bi-x-lg"></i>
       </button>
     </div>
@@ -292,7 +308,7 @@
       </div>
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
         <a href="/donasi" target="_blank" class="btn btn-p" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(135deg,#f59e0b,#d97706);border:none;color:#0f172a;font-weight:800;box-shadow:0 8px 20px rgba(245,158,11,0.35);">
-          <i class="bi bi-heart-fill" style="color:#e11d48"></i> Donasi & Dapatkan Kode Aktivasi
+          <i class="bi bi-heart-fill" style="color:var(--danger-text)"></i> Donasi & Dapatkan Kode Aktivasi
         </a>
         <a href="/admin/sidebar-settings" class="btn btn-g" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px" onclick="hideLockedMenuNotice()">
           <i class="bi bi-layout-sidebar-inset"></i> Buka Pengaturan Sidebar
@@ -308,22 +324,73 @@
 </div>
 
 <script>
+  /* Audit34 S9: sidebar HP tertutup = inert + aria-hidden (tidak
+     terjangkau Tab), tombol pembuka aria-expanded; fokus masuk ke
+     tombol tutup saat dibuka dan kembali ke pembuka saat ditutup.
+     Desktop >992 sidebar selalu tampil, tidak pernah inert. */
+  var _sbReturnFocus = null;
+  function _sbIsMobile() { return window.matchMedia('(max-width: 992px)').matches; }
+  function _sbSync() {
+    var sb = document.getElementById('sidebar');
+    if (!sb) return;
+    var open = sb.classList.contains('open');
+    var hiddenMobile = _sbIsMobile() && !open;
+    if (hiddenMobile) {
+      sb.setAttribute('inert', '');
+      sb.setAttribute('aria-hidden', 'true');
+    } else {
+      sb.removeAttribute('inert');
+      sb.removeAttribute('aria-hidden');
+    }
+    document.querySelectorAll('.hb-menu,.bn-item[aria-controls="sidebar"]').forEach(function (b) {
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+      b.setAttribute('aria-controls', 'sidebar');
+    });
+  }
   function toggleSidebar() {
-    const sb = document.getElementById('sidebar');
-    const ov = document.getElementById('sidebarOverlay');
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var willOpen = !sb.classList.contains('open');
+    if (willOpen && document.activeElement && !sb.contains(document.activeElement)) {
+      _sbReturnFocus = document.activeElement;
+    }
     sb.classList.toggle('open');
     ov.classList.toggle('show');
+    _sbSync();
+    if (willOpen) {
+      var closeBtn = sb.querySelector('.sb-close');
+      if (closeBtn) closeBtn.focus();
+    } else if (_sbReturnFocus && document.contains(_sbReturnFocus)) {
+      _sbReturnFocus.focus();
+      _sbReturnFocus = null;
+    }
   }
+  document.addEventListener('DOMContentLoaded', _sbSync);
+  window.addEventListener('resize', _sbSync);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var sb = document.getElementById('sidebar');
+    if (sb && sb.classList.contains('open') && _sbIsMobile()) toggleSidebar();
+  });
 
+  var _lockedReturnFocus = null;
   function showLockedMenuNotice(message) {
     const modal = document.getElementById('lockedMenuModal');
     const messageBox = document.getElementById('lockedMenuModalMessage');
+    if (document.activeElement && modal && !modal.contains(document.activeElement)) {
+      _lockedReturnFocus = document.activeElement;
+    }
     if (messageBox) {
       messageBox.textContent = message || 'Menu ini sedang terkunci.';
     }
     if (modal) {
       modal.style.display = 'flex';
       document.body.style.overflow = 'hidden';
+      /* Audit34 R9: fokus masuk; perangkap Tab + Escape ditangani
+         sistem modal gobes-ui (#lockedMenuModal di MODAL_SEL),
+         fokus manual ini cadangan bila gobes-ui gagal dimuat. */
+      var first = modal.querySelector('button,a[href]');
+      if (first) first.focus(); else modal.focus();
     }
     return false;
   }
@@ -333,6 +400,10 @@
     if (modal) {
       modal.style.display = 'none';
       document.body.style.overflow = '';
+    }
+    if (_lockedReturnFocus && document.contains(_lockedReturnFocus)) {
+      _lockedReturnFocus.focus();
+      _lockedReturnFocus = null;
     }
   }
 
@@ -349,9 +420,10 @@
     <a
       href="<%= item.hrefResolved %>"
       class="bn-item <%= (item.activePages || []).includes(activePage) ? 'active' : '' %> <%= item.locked ? 'locked' : '' %>"
+      <% if ((item.activePages || []).includes(activePage)) { %>aria-current="page"<% } %>
       <% if (item.locked) { %>
         data-locked="1" aria-disabled="true"
-        onclick='return showLockedMenuNotice(<%- JSON.stringify(item.lockedMessage) %>)'
+        onclick="return showLockedMenuNotice(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(item.lockedMessage)).replace(/'/g, '%27') %>')))"
       <% } %>
       <% if (item.target) { %>
         target="<%= item.target %>"<% if (item.target === '_blank') { %> rel="noopener"<% } %>
@@ -361,7 +433,7 @@
       <span><%= item.labelKey ? t(item.labelKey, item.labelDefault) : item.labelDefault %></span>
     </a>
   <% }) %>
-  <button class="bn-item" onclick="toggleSidebar()">
+  <button type="button" class="bn-item" onclick="toggleSidebar()" aria-expanded="false" aria-controls="sidebar">
     <i class="bi bi-grid-3x3-gap"></i>
     <span><%= t('common.menu', 'Menu') %></span>
   </button>

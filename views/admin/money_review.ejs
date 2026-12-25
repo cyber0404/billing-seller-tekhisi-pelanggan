@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="<%= lang || 'id' %>">
+<head>
+  <meta name="color-scheme" content="dark light">
+  <style id="gobes-critical-bg">html{background:#1c2739;color-scheme:dark}html[data-theme="dark"]{background:#0b1220}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
+  <script>/* Tema sebelum CSS eksternal: refresh langsung gelap, tanpa blank putih */(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0)t='dim';var d=document.documentElement;if(!d)return;d.setAttribute('data-theme',t);d.setAttribute('data-palette',localStorage.getItem('gobes-palette')||'gobes');d.classList.toggle('light-theme',t==='light');d.classList.toggle('gobes-dock',localStorage.getItem('gobes-dock-v2')==='1');}catch(e){try{document.documentElement.setAttribute('data-theme','dim');}catch(_){}}})();</script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+  <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
+  <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
+  <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title><%= t('admin.money_review.title','Review Pembayaran') %> | <%= company %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <script src="/js/gobes-error-text.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=audit40' %>"></script>
+  <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
+  <style>
+    .mr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+    .mr-row{border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--bg2)}
+    .mr-row .mr-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+    .mr-amt{font-weight:800;font-size:16px}
+    .mr-meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin-top:2px}
+    .mr-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+    .mr-actions input{flex:1 1 180px;min-width:0}
+    .mr-actions .mr-amount{flex:0 1 150px}
+    .mr-actions select{flex:0 1 150px;min-width:0}
+    .mr-empty{color:var(--muted);font-size:13px;padding:8px 0}
+  </style>
+</head>
+<body>
+<%- include('partials/sidebar', { activePage: 'money_review', company }) %>
+<div class="mw">
+  <div class="topbar">
+    <div class="tb-title">
+      <button aria-label="<%= t('admin.money_review.open_menu','Buka menu') %>" aria-expanded="false" aria-controls="sidebar" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <i class="bi bi-shield-check"></i>
+      <span><%= t('admin.money_review.title','Review Pembayaran') %></span>
+    </div>
+    <div class="tb-right" style="display:flex;gap:8px;align-items:center">
+      <button type="button" class="btn btn-g btn-sm" id="mrReload"><i class="bi bi-arrow-clockwise"></i> <%= t('admin.money_review.reload','Muat Ulang') %></button>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="<%= t('admin.money_review.logout','Keluar') %>" title="<%= t('admin.money_review.logout','Keluar') %>" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
+    </div>
+  </div>
+  <div class="page">
+    <div class="alert alert-i" style="margin-bottom:14px">
+      <i class="bi bi-info-circle-fill"></i>
+      <%= t('admin.money_review.intro','Verifikasi manual khusus Admin: setujui hanya bila bukti bayar dan nominalnya cocok. Penolakan wajib alasan tercatat. Antrean review diselesaikan dengan alasan.') %>
+    </div>
+    <% if (typeof msg !== 'undefined' && msg && msg.text) { %>
+    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>" data-flash="1" role="alert" style="margin-bottom:14px"><%= msg.text %></div>
+    <% } %>
+    <div id="mrMsg" aria-live="polite"></div>
+    <div id="mrContent"><div class="card"><div class="card-bd"><%= t('admin.money_review.loading','Memuat data review…') %></div></div></div>
+    <div class="text-muted" style="font-size:12px;margin-top:14px">GobesNet Billing System • Created by Cyber 004</div>
+  </div>
+</div>
+<script>
+(function () {
+  var I18N = {
+    loading: <%- JSON.stringify(t('admin.money_review.loading','Memuat data review…')) %>,
+    approve: <%- JSON.stringify(t('admin.money_review.approve','Setujui')) %>,
+    reject: <%- JSON.stringify(t('admin.money_review.reject','Tolak')) %>,
+    resolve: <%- JSON.stringify(t('admin.money_review.resolve','Selesaikan')) %>,
+    reason: <%- JSON.stringify(t('admin.money_review.reason','Alasan (wajib bila menolak)')) %>,
+    reasonResolve: <%- JSON.stringify(t('admin.money_review.reason_resolve','Alasan penyelesaian (wajib)')) %>,
+    proof: <%- JSON.stringify(t('admin.money_review.proof','Lihat bukti bayar')) %>,
+    seller: <%- JSON.stringify(t('admin.money_review.seller','Seller')) %>,
+    customer: <%- JSON.stringify(t('admin.money_review.customer','Pelanggan')) %>,
+    period: <%- JSON.stringify(t('admin.money_review.period','Periode')) %>,
+    package: <%- JSON.stringify(t('admin.money_review.package','Paket')) %>,
+    gateway: <%- JSON.stringify(t('admin.money_review.gateway','Jalur bayar')) %>,
+    order: <%- JSON.stringify(t('admin.money_review.order','Order')) %>,
+    truncated: <%- JSON.stringify(t('admin.money_review.truncated','Menampilkan {shown} dari {total} baris (dibatasi 200 per kelompok).')) %>,
+    truncatedUnknown: <%- JSON.stringify(t('admin.money_review.truncated_unknown','Menampilkan {shown} baris pertama (dibatasi 200 per kelompok).')) %>,
+    truncatedGateway: <%- JSON.stringify(t('admin.money_review.truncated_gateway','Menampilkan {shown} dari {total} baris (dibatasi 200 per sumber: topup seller + topup pelanggan, gabungan maks 400).')) %>,
+    truncatedGatewayUnknown: <%- JSON.stringify(t('admin.money_review.truncated_gateway_unknown','Menampilkan {shown} baris pertama (dibatasi 200 per sumber: topup seller + topup pelanggan, gabungan maks 400).')) %>,
+    settle: <%- JSON.stringify(t('admin.money_review.settle','Setor')) %>,
+    debtSettle: <%- JSON.stringify(t('admin.money_review.debt_settle','Tandai Lunas')) %>,
+    piutang: <%- JSON.stringify(t('admin.money_review.piutang','Piutang Batch Fisik Belum Disetor')) %>,
+    debts: <%- JSON.stringify(t('admin.money_review.debts','Hutang Uang Terbuka')) %>,
+    queue: <%- JSON.stringify(t('admin.money_review.queue','Antrean Review Pembayaran')) %>,
+    agentTopups: <%- JSON.stringify(t('admin.money_review.agent_topups','Topup Seller Menunggu')) %>,
+    customerTopups: <%- JSON.stringify(t('admin.money_review.customer_topups','Topup Saldo Pelanggan Menunggu')) %>,
+    invoiceProofs: <%- JSON.stringify(t('admin.money_review.invoice_proofs','Bukti Bayar Tagihan')) %>,
+    voucherProofs: <%- JSON.stringify(t('admin.money_review.voucher_proofs','Bukti Bayar Voucher')) %>,
+    empty: <%- JSON.stringify(t('admin.money_review.empty','Tidak ada data menunggu.')) %>,
+    saved: <%- JSON.stringify(t('admin.money_review.saved','Keputusan tersimpan. Daftar dimuat ulang.')) %>,
+    resolved: <%- JSON.stringify(t('admin.money_review.resolved','Review diselesaikan. Daftar dimuat ulang.')) %>,
+    close: <%- JSON.stringify(t('admin.money_review.close','Tutup')) %>,
+    nameUnknown: <%- JSON.stringify(t('admin.money_review.name_unknown','nama belum terbaca')) %>,
+    status: <%- JSON.stringify(t('admin.money_review.status','Status')) %>,
+    kind: <%- JSON.stringify(t('admin.money_review.kind','Jenis')) %>,
+    owner: <%- JSON.stringify(t('admin.money_review.owner','Pemilik')) %>,
+    amountUnknown: <%- JSON.stringify(t('admin.money_review.amount_unknown','nominal belum terbaca')) %>,
+    timeUnknown: <%- JSON.stringify(t('admin.money_review.time_unknown','waktu belum terbaca')) %>,
+    statusPending: <%- JSON.stringify(t('admin.money_review.status_pending','Menunggu')) %>,
+    statusOpen: <%- JSON.stringify(t('admin.money_review.status_open','Terbuka')) %>,
+    gatewayManual: <%- JSON.stringify(t('admin.money_review.gateway_manual','Manual')) %>,
+    buyerVoucher: <%- JSON.stringify(t('admin.money_review.buyer_voucher',"Pembeli voucher")) %>,
+    proofStatus: <%- JSON.stringify(t('admin.money_review.proof_status',"Status bukti")) %>,
+    proofWaiting: <%- JSON.stringify(t('admin.money_review.proof_waiting','Menunggu verifikasi')) %>,
+    unknown: <%- JSON.stringify(t('admin.money_review.unknown',"belum terbaca")) %>,
+    reviewFallback: <%- JSON.stringify(t('admin.money_review.review_fallback',"Review pembayaran")) %>,
+    reasonUnknown: <%- JSON.stringify(t('admin.money_review.reason_unknown',"Alasan review belum terbaca")) %>,
+    debtReasonUnknown: <%- JSON.stringify(t('admin.money_review.debt_reason_unknown',"Alasan hutang belum terbaca")) %>,
+    batch: <%- JSON.stringify(t('admin.money_review.batch',"Batch")) %>,
+    debt: <%- JSON.stringify(t('admin.money_review.debt',"Hutang")) %>,
+    voucherUnit: <%- JSON.stringify(t('admin.money_review.voucher_unit',"voucher")) %>,
+    piutangNote: <%- JSON.stringify(t('admin.money_review.piutang_note',"Catatan setoran (boleh kosong)")) %>,
+    piutangNoteLabel: <%- JSON.stringify(t('admin.money_review.piutang_note_label',"Catatan setoran")) %>,
+    debtNote: <%- JSON.stringify(t('admin.money_review.debt_note',"Alasan/catatan pelunasan (wajib)")) %>,
+    debtNoteLabel: <%- JSON.stringify(t('admin.money_review.debt_note_label',"Alasan pelunasan hutang")) %>,
+    gatewayWaitingTitle: <%- JSON.stringify(t('admin.money_review.gateway_waiting_title',"Menunggu Kepastian Gerbang Pembayaran (belum bisa disetujui manual)")) %>,
+    gatewayWaitingReason: <%- JSON.stringify(t('admin.money_review.gateway_waiting_reason',"Menunggu kepastian gerbang pembayaran; belum bisa disetujui manual.")) %>,
+    gatewayFallback: <%- JSON.stringify(t('admin.money_review.gateway_fallback',"Gerbang pembayaran")) %>,
+    loadError: <%- JSON.stringify(t('admin.money_review.load_error',"Data review belum terbaca (HTTP {status}).")) %>,
+    loadErrorPrefix: <%- JSON.stringify(t('admin.money_review.load_error_prefix',"Data review belum terbaca: ")) %>,
+    loadRetry: <%- JSON.stringify(t('admin.money_review.load_retry',"Data review belum terbaca; muat ulang.")) %>,
+    decisionError: <%- JSON.stringify(t('admin.money_review.decision_error',"Keputusan belum terbaca cocok (HTTP {status}); muat ulang sebelum mencoba lagi.")) %>,
+    decisionRetry: <%- JSON.stringify(t('admin.money_review.decision_retry',"Keputusan belum tersimpan; muat ulang daftar.")) %>,
+    rejectReasonRequired: <%- JSON.stringify(t('admin.money_review.reject_reason_required',"Penolakan wajib alasan minimal 3 karakter. Tidak ada perubahan.")) %>,
+    resolveReasonRequired: <%- JSON.stringify(t('admin.money_review.resolve_reason_required',"Alasan penyelesaian review wajib minimal 3 karakter.")) %>,
+    debtReasonRequired: <%- JSON.stringify(t('admin.money_review.debt_reason_required',"Alasan pelunasan hutang wajib minimal 3 karakter.")) %>,
+    confirmDecision: <%- JSON.stringify(t('admin.money_review.confirm_decision',"{action} verifikasi #{id}? Keputusan ini tercatat.")) %>,
+    confirmResolve: <%- JSON.stringify(t('admin.money_review.confirm_resolve',"Selesaikan review #{id}? Keputusan ini tercatat.")) %>,
+    confirmPiutang: <%- JSON.stringify(t('admin.money_review.confirm_piutang',"Catat setoran piutang batch #{id}?")) %>,
+    confirmDebt: <%- JSON.stringify(t('admin.money_review.confirm_debt',"Tandai hutang #{id} lunas? Keputusan ini tercatat.")) %>,
+    piutangTotal: <%- JSON.stringify(t('admin.money_review.piutang_total',"Total piutang belum disetor: {amount} ({count} batch)")) %>,
+    piutangTotalShown: <%- JSON.stringify(t('admin.money_review.piutang_total_shown',"Total piutang pada baris yang tampil: {amount} ({count} batch)")) %>,
+    baseAmount: <%- JSON.stringify(t('admin.money_review.base_amount',"Nominal dasar")) %>,
+    uniqueCode: <%- JSON.stringify(t('admin.money_review.unique_code',"Kode unik")) %>,
+    totalTransfer: <%- JSON.stringify(t('admin.money_review.total_transfer',"Total transfer")) %>,
+    receivablesTotalAll: <%- JSON.stringify(t('admin.money_review.receivables_total_all',"Total piutang semua (batch + hutang): {amount}")) %>,
+    amountLabel: <%- JSON.stringify(t('admin.money_review.amount_label',"Nominal (Rp)")) %>,
+    methodLabel: <%- JSON.stringify(t('admin.money_review.method_label',"Metode")) %>,
+    methodCash: <%- JSON.stringify(t('admin.money_review.method_cash',"Tunai")) %>,
+    methodTransfer: <%- JSON.stringify(t('admin.money_review.method_transfer',"Transfer")) %>,
+    methodQris: <%- JSON.stringify(t('admin.money_review.method_qris',"QRIS")) %>,
+    methodBalance: <%- JSON.stringify(t('admin.money_review.method_balance',"Saldo pemilik")) %>,
+    methodForgiven: <%- JSON.stringify(t('admin.money_review.method_forgiven',"Diikhlaskan (nominal 0)")) %>,
+    amountRequired: <%- JSON.stringify(t('admin.money_review.amount_required',"Nominal wajib rupiah utuh lebih dari 0 (0 hanya untuk metode diikhlaskan). Tidak ada perubahan.")) %>,
+    forgivenAmountZero: <%- JSON.stringify(t('admin.money_review.forgiven_amount_zero',"Metode diikhlaskan nominalnya wajib 0. Bila ada uang masuk, pilih tunai/transfer/QRIS/saldo.")) %>,
+    duplicateSaved: <%- JSON.stringify(t('admin.money_review.duplicate_saved',"Sudah tercatat sebelumnya (retry dialog sama); tidak dicatat dobel. Daftar dimuat ulang.")) %>,
+    logout: <%- JSON.stringify(t('admin.money_review.logout',"Keluar")) %>,
+    idUnknown: <%- JSON.stringify(t('admin.money_review.id_unknown',"ID belum terbaca")) %>,
+    totalMismatch: <%- JSON.stringify(t('admin.money_review.total_mismatch',"total tidak cocok dengan nominal dasar + kode unik")) %>,
+    countUnknown: <%- JSON.stringify(t('admin.money_review.count_unknown',"jumlah belum terbaca")) %>,
+    openMenu: <%- JSON.stringify(t('admin.money_review.open_menu',"Buka menu")) %>
+  };
+  var content = document.getElementById('mrContent');
+  var msgBox = document.getElementById('mrMsg');
+  function esc(v) {
+    return String(v === null || v === undefined ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  /* Audit36-4: null/kosong/boolean bukan Rp0 palsu
+     (Number(null)===0, Number('')===0). Rp0 hanya bila server
+     benar mengirim angka 0. */
+  function amountOrNull(v) {
+    /* Audit37 R6: array/objek (Number([5])===5) dan string
+       berformat ribuan/desimal koma ("150.000" terbaca 150,
+       "150,5" NaN) bukan nominal sah; hanya angka asli atau
+       string angka polos dari server. */
+    if (v === null || v === undefined || typeof v === 'boolean' ||
+        typeof v === 'object') return null;
+    if (typeof v === 'string' &&
+        !/^-?\d+$/.test(v.trim())) return null;
+    var n = Number(v);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  /* Audit38 S6: ID/count/kode unik ketat. ID rusak bukan #0
+     dengan tombol yang pasti gagal/dobel; kode unik sah
+     0..999 (0 = tanpa kode). */
+  function intAtLeastOrNull(v, min) {
+    if (typeof v === 'number') {
+      return Number.isSafeInteger(v) && v >= min ? v : null;
+    }
+    if (typeof v === 'string' && /^\d+$/.test(v.trim())) {
+      var n = Number(v.trim());
+      return Number.isSafeInteger(n) && n >= min ? n : null;
+    }
+    return null;
+  }
+  function idOrNull(v) { return intAtLeastOrNull(v, 1); }
+  function countOrNull(v) { return intAtLeastOrNull(v, 0); }
+  function idLabel(v) {
+    var id = idOrNull(v);
+    return id === null ? I18N.idUnknown : '#' + id;
+  }
+  function uniqueCodeOrNull(v) {
+    var n = intAtLeastOrNull(v, 0);
+    return n !== null && n <= 999 ? n : null;
+  }
+  function rp(v) {
+    var n = amountOrNull(v);
+    return n === null ? I18N.amountUnknown : 'Rp ' + n.toLocaleString('id-ID');
+  }
+  /* Audit35 R6: tanggal Indonesia di zona waktu server
+     (settings.timezone / pending.timezone dari API), bukan
+     potongan string mentah + WIB karangan. Waktu naive
+     "2026-12-24 10:05" = jam dinding zona server; ISO ber-Z/
+     offset dikonversi ke zona itu. Rusak = waktu belum terbaca. */
+  var serverTimezone = <%- JSON.stringify((typeof settings !== 'undefined' && settings && settings.timezone) || (typeof timezone !== 'undefined' && timezone) || 'Asia/Jakarta') %>;
+  function tzLabel(tz) {
+    return ({ 'Asia/Jakarta': 'WIB', 'Asia/Pontianak': 'WIB',
+      'Asia/Makassar': 'WITA', 'Asia/Jayapura': 'WIT' })[tz] || tz;
+  }
+  function when(v) {
+    var s = String(v || '').trim();
+    if (!s) return I18N.timeUnknown;
+    var tz = serverTimezone || 'Asia/Jakarta';
+    var naive = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    if (naive && !/(Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+      var bulan = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+      var bln = bulan[Number(naive[2]) - 1];
+      /* Audit37 R6: tanggal mustahil (31 Feb) dan jam 25.99
+         bukan waktu sah; validasi kalender + jam/menit penuh. */
+      var yy = Number(naive[1]), mm = Number(naive[2]), dd = Number(naive[3]);
+      var hh = Number(naive[4]), mi = Number(naive[5]);
+      var probe = new Date(Date.UTC(yy, mm - 1, dd));
+      if (!bln || hh > 23 || mi > 59 ||
+          probe.getUTCFullYear() !== yy || probe.getUTCMonth() !== mm - 1 ||
+          probe.getUTCDate() !== dd) return I18N.timeUnknown;
+      return dd + ' ' + bln + ' ' + naive[1] + ' ' +
+        naive[4] + '.' + naive[5] + ' ' + tzLabel(tz);
+    }
+    var d = new Date(s);
+    if (isNaN(d)) return I18N.timeUnknown;
+    try {
+      return new Intl.DateTimeFormat('id-ID', { timeZone: tz, day: 'numeric',
+        month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+        hour12: false }).format(d).replace(':', '.') + ' ' + tzLabel(tz);
+    } catch (e) { return I18N.timeUnknown; }
+  }
+  /* Peta istilah mentah server -> Bahasa Indonesia. Nilai tak dikenal
+     tidak ditampilkan mentah; ditulis jujur belum terbaca. */
+  /* Audit34 R2: semua peta label lewat locale t(), EN tidak campur. */
+  var KIND = {
+    agent_topup: <%- JSON.stringify(t('admin.money_review.kind_agent_topup',"Topup seller")) %>,
+    customer_topup: <%- JSON.stringify(t('admin.money_review.kind_customer_topup',"Topup saldo pelanggan")) %>,
+    invoice: <%- JSON.stringify(t('admin.money_review.kind_invoice',"Tagihan pelanggan")) %>,
+    voucher_order: <%- JSON.stringify(t('admin.money_review.kind_voucher_order',"Pesanan voucher")) %>,
+    voucher: <%- JSON.stringify(t('admin.money_review.kind_voucher',"Voucher")) %>,
+    voucher_package: <%- JSON.stringify(t('admin.money_review.kind_voucher_package',"Paket voucher")) %>,
+    voucher_single: <%- JSON.stringify(t('admin.money_review.kind_voucher_single',"Voucher satuan")) %>,
+    topup: <%- JSON.stringify(t('admin.money_review.kind_topup',"Topup")) %>,
+    cash_in: <%- JSON.stringify(t('admin.money_review.kind_cash_in',"Kas masuk")) %>,
+    customer: <%- JSON.stringify(t('admin.money_review.kind_customer',"Pelanggan")) %>,
+    customer_balance: <%- JSON.stringify(t('admin.money_review.kind_customer_balance',"Saldo pelanggan")) %>,
+    agent: <%- JSON.stringify(t('admin.money_review.kind_agent',"Seller")) %>,
+    new_customer: <%- JSON.stringify(t('admin.money_review.kind_new_customer',"Pelanggan baru")) %>,
+    gateway_refund_done: <%- JSON.stringify(t('admin.money_review.kind_gateway_refund_done',"Pengembalian dana gerbang pembayaran selesai")) %>,
+    refund_invoice_not_paid: <%- JSON.stringify(t('admin.money_review.kind_refund_invoice_not_paid',"Pengembalian dana, tagihan belum lunas")) %>,
+    /* Audit38 integrasi: kind/entity antrean kelompok uang yang
+       belum berlabel (tampil "belum terbaca" padahal diketahui). */
+    refund_entity_not_paid: <%- JSON.stringify(t('admin.money_review.kind_refund_entity_not_paid',"Pengembalian dana, transaksi belum lunas")) %>,
+    donation: <%- JSON.stringify(t('admin.money_review.kind_donation',"Donasi")) %>,
+    agent_transaction: <%- JSON.stringify(t('admin.money_review.kind_agent_transaction',"Transaksi seller")) %>,
+    agent_voucher: <%- JSON.stringify(t('admin.money_review.kind_agent_voucher',"Voucher seller")) %>,
+    ewallet_event: <%- JSON.stringify(t('admin.money_review.kind_ewallet_event',"Kejadian e-wallet")) %>,
+    voucher_batch: <%- JSON.stringify(t('admin.money_review.kind_voucher_batch',"Batch voucher")) %>,
+    refund_unknown_order: <%- JSON.stringify(t('admin.money_review.kind_refund_unknown_order',"Pengembalian dana, order tidak dikenal")) %>,
+    superseded_link_paid: <%- JSON.stringify(t('admin.money_review.kind_superseded_link_paid',"Tautan lama terbayar")) %>,
+    voucher_fulfill_failed: <%- JSON.stringify(t('admin.money_review.kind_voucher_fulfill_failed',"Pembuatan voucher gagal")) %>,
+    voucher_fulfill_manual: <%- JSON.stringify(t('admin.money_review.kind_voucher_fulfill_manual',"Pembuatan voucher perlu manual")) %>,
+    voucher_gateway_uncertain: <%- JSON.stringify(t('admin.money_review.kind_voucher_gateway_uncertain',"Status voucher di gerbang pembayaran belum pasti")) %>,
+    voucher_orphan_check_failed: <%- JSON.stringify(t('admin.money_review.kind_voucher_orphan_check_failed',"Pemeriksaan voucher yatim gagal")) %>,
+    voucher_orphan_cleanup_failed: <%- JSON.stringify(t('admin.money_review.kind_voucher_orphan_cleanup_failed',"Pembersihan voucher yatim gagal")) %>,
+    voucher_revoke_mikrotik: <%- JSON.stringify(t('admin.money_review.kind_voucher_revoke_mikrotik',"Pencabutan voucher di MikroTik")) %>,
+    cashier_ledger_failed: <%- JSON.stringify(t('admin.money_review.kind_cashier_ledger_failed',"Catatan kas kasir gagal")) %>,
+    wa_money_command: <%- JSON.stringify(t('admin.money_review.kind_wa_money_command',"Perintah uang lewat WhatsApp")) %>,
+    physical_unsettled: <%- JSON.stringify(t('admin.money_review.kind_physical_unsettled',"Batch fisik belum disetor")) %>,
+    admin_stock: <%- JSON.stringify(t('admin.money_review.kind_admin_stock',"Stok admin")) %>,
+    batch_receivable_writeoff: <%- JSON.stringify(t('admin.money_review.kind_batch_receivable_writeoff',"Penghapusan piutang batch fisik")) %>,
+    batch_settlement: <%- JSON.stringify(t('admin.money_review.kind_batch_settlement',"Setoran batch fisik")) %>,
+    batch_settlement_difference: <%- JSON.stringify(t('admin.money_review.kind_batch_settlement_difference',"Selisih setoran batch fisik")) %>,
+    broadcast_qris_allocation_failed: <%- JSON.stringify(t('admin.money_review.kind_broadcast_qris_allocation_failed',"Alokasi QRIS broadcast gagal")) %>,
+    credit_balance: <%- JSON.stringify(t('admin.money_review.kind_credit_balance',"Saldo kredit")) %>,
+    debt_settlement: <%- JSON.stringify(t('admin.money_review.kind_debt_settlement',"Pelunasan hutang")) %>,
+    digiflazz_terminal_reversed: <%- JSON.stringify(t('admin.money_review.kind_digiflazz_terminal_reversed',"Transaksi Digiflazz dibalik")) %>,
+    ewallet_agent_topup_failed: <%- JSON.stringify(t('admin.money_review.kind_ewallet_agent_topup_failed',"Topup seller e-wallet gagal")) %>,
+    ewallet_ambiguous: <%- JSON.stringify(t('admin.money_review.kind_ewallet_ambiguous',"Pembayaran e-wallet ambigu")) %>,
+    ewallet_combined_ambiguous: <%- JSON.stringify(t('admin.money_review.kind_ewallet_combined_ambiguous',"Pembayaran e-wallet gabungan ambigu")) %>,
+    ewallet_combined_partial: <%- JSON.stringify(t('admin.money_review.kind_ewallet_combined_partial',"Pembayaran e-wallet gabungan sebagian")) %>,
+    ewallet_event_id_reused: <%- JSON.stringify(t('admin.money_review.kind_ewallet_event_id_reused',"ID kejadian e-wallet dipakai ulang")) %>,
+    ewallet_no_candidate: <%- JSON.stringify(t('admin.money_review.kind_ewallet_no_candidate',"Pembayaran e-wallet tanpa kandidat cocok")) %>,
+    gateway_refund_amount_mismatch: <%- JSON.stringify(t('admin.money_review.kind_gateway_refund_amount_mismatch',"Nominal pengembalian dana gerbang tidak cocok")) %>,
+    genieacs_tag_duplicate: <%- JSON.stringify(t('admin.money_review.kind_genieacs_tag_duplicate',"Tag perangkat ACS ganda")) %>,
+    isolir_mikrotik_gagal: <%- JSON.stringify(t('admin.money_review.kind_isolir_mikrotik_gagal',"Isolir MikroTik gagal")) %>,
+    payment_link: <%- JSON.stringify(t('admin.money_review.kind_payment_link',"Tautan pembayaran")) %>,
+    payment_link_save_failed: <%- JSON.stringify(t('admin.money_review.kind_payment_link_save_failed',"Penyimpanan tautan pembayaran gagal")) %>,
+    refund_digiflazz: <%- JSON.stringify(t('admin.money_review.kind_refund_digiflazz',"Pengembalian dana Digiflazz")) %>,
+    restore_reconciliation: <%- JSON.stringify(t('admin.money_review.kind_restore_reconciliation',"Rekonsiliasi sesudah restore")) %>,
+    telegram_money_command: <%- JSON.stringify(t('admin.money_review.kind_telegram_money_command',"Perintah uang lewat Telegram")) %>,
+    voucher_fulfilling_stuck: <%- JSON.stringify(t('admin.money_review.kind_voucher_fulfilling_stuck',"Pembuatan voucher macet")) %>,
+    voucher_proof_waiting_verification: <%- JSON.stringify(t('admin.money_review.kind_voucher_proof_waiting_verification',"Bukti bayar voucher menunggu verifikasi")) %>,
+    voucher_recovery_wa_failed: <%- JSON.stringify(t('admin.money_review.kind_voucher_recovery_wa_failed',"Pemulihan voucher lewat WhatsApp gagal")) %>,
+    voucher_uncertain: <%- JSON.stringify(t('admin.money_review.kind_voucher_uncertain',"Status voucher belum pasti")) %>,
+    wa_money_dedupe_failed: <%- JSON.stringify(t('admin.money_review.kind_wa_money_dedupe_failed',"Anti-dobel perintah uang WhatsApp gagal")) %>,
+    wa_pay_change: <%- JSON.stringify(t('admin.money_review.kind_wa_pay_change',"Kembalian pembayaran WhatsApp")) %>,
+    wa_pay_excess: <%- JSON.stringify(t('admin.money_review.kind_wa_pay_excess',"Kelebihan pembayaran WhatsApp")) %>
+  };
+  var STATUS = {
+    open: <%- JSON.stringify(t('admin.money_review.status_open','Terbuka')) %>,
+    pending: <%- JSON.stringify(t('admin.money_review.status_pending',"Menunggu")) %>,
+    submitted: <%- JSON.stringify(t('admin.money_review.status_submitted',"Bukti terkirim, menunggu verifikasi")) %>,
+    approved: <%- JSON.stringify(t('admin.money_review.status_approved',"Disetujui")) %>,
+    rejected: <%- JSON.stringify(t('admin.money_review.status_rejected',"Ditolak")) %>,
+    resolved: <%- JSON.stringify(t('admin.money_review.status_resolved',"Selesai")) %>,
+    paid: <%- JSON.stringify(t('admin.money_review.status_paid',"Lunas")) %>,
+    lunas: <%- JSON.stringify(t('admin.money_review.status_lunas',"Lunas")) %>,
+    unpaid: <%- JSON.stringify(t('admin.money_review.status_unpaid',"Belum lunas")) %>,
+    settled: <%- JSON.stringify(t('admin.money_review.status_settled',"Sudah disetor/lunas")) %>,
+    unsettled: <%- JSON.stringify(t('admin.money_review.status_unsettled',"Belum disetor")) %>,
+    physical_unsettled: <%- JSON.stringify(t('admin.money_review.status_physical_unsettled',"Belum disetor (fisik)")) %>,
+    failed: <%- JSON.stringify(t('admin.money_review.status_failed',"Gagal")) %>,
+    expired: <%- JSON.stringify(t('admin.money_review.status_expired',"Kedaluwarsa")) %>,
+    cancelled: <%- JSON.stringify(t('admin.money_review.status_cancelled',"Dibatalkan")) %>,
+    canceled: <%- JSON.stringify(t('admin.money_review.status_canceled',"Dibatalkan")) %>,
+    active: <%- JSON.stringify(t('admin.money_review.status_active',"Aktif")) %>,
+    suspended: <%- JSON.stringify(t('admin.money_review.status_suspended',"Terisolir")) %>
+  };
+  var OWNER = {
+    agent: <%- JSON.stringify(t('admin.money_review.owner_agent',"Seller")) %>,
+    seller: <%- JSON.stringify(t('admin.money_review.owner_seller',"Seller")) %>,
+    customer: <%- JSON.stringify(t('admin.money_review.owner_customer',"Pelanggan")) %>,
+    cashier: <%- JSON.stringify(t('admin.money_review.owner_cashier',"Kasir")) %>,
+    admin: <%- JSON.stringify(t('admin.money_review.owner_admin',"Admin")) %>,
+    technician: <%- JSON.stringify(t('admin.money_review.owner_technician',"Teknisi")) %>,
+    collector: <%- JSON.stringify(t('admin.money_review.owner_collector',"Kolektor")) %>
+  };
+  var GATEWAY = {
+    manual: <%- JSON.stringify(t('admin.money_review.gateway_manual',"Manual")) %>,
+    tripay: <%- JSON.stringify(t('admin.money_review.gateway_tripay',"Tripay")) %>,
+    midtrans: <%- JSON.stringify(t('admin.money_review.gateway_midtrans',"Midtrans")) %>,
+    xendit: <%- JSON.stringify(t('admin.money_review.gateway_xendit',"Xendit")) %>,
+    duitku: <%- JSON.stringify(t('admin.money_review.gateway_duitku',"Duitku")) %>,
+    qris: <%- JSON.stringify(t('admin.money_review.gateway_qris',"QRIS")) %>,
+    qris_static: <%- JSON.stringify(t('admin.money_review.gateway_qris_static',"QRIS statis")) %>,
+    dana: <%- JSON.stringify(t('admin.money_review.gateway_dana',"DANA")) %>,
+    ovo: <%- JSON.stringify(t('admin.money_review.gateway_ovo',"OVO")) %>,
+    gopay: <%- JSON.stringify(t('admin.money_review.gateway_gopay',"GoPay")) %>,
+    bank: <%- JSON.stringify(t('admin.money_review.gateway_bank',"Transfer bank")) %>,
+    cash: <%- JSON.stringify(t('admin.money_review.gateway_cash',"Tunai")) %>,
+    balance: <%- JSON.stringify(t('admin.money_review.gateway_balance',"Saldo")) %>
+  };
+  function label(map, v, fallback) {
+    var k = String(v || '').trim().toLowerCase();
+    if (!k) return fallback || I18N.unknown;
+    return map[k] || fallback || I18N.unknown;
+  }
+  function nameOf(r, keys, idKey, roleLabel) {
+    for (var i = 0; i < keys.length; i++) {
+      var v = r[keys[i]];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    var ownerId = idOrNull(r[idKey]);
+    return roleLabel + ' ' + I18N.nameUnknown +
+      (ownerId !== null ? ' (ID ' + ownerId + ')' : '');
+  }
+  function periodOf(r) {
+    var v = r.period_label || r.periodLabel || r.period || r.periode || r.period_text || '';
+    if (!v) {
+      var pm = intAtLeastOrNull(r.period_month, 1);
+      var py = intAtLeastOrNull(r.period_year, 2000);
+      if (pm !== null && pm <= 12 && py !== null && py <= 2100) v = pm + '/' + py;
+    }
+    return v ? ' • ' + I18N.period + ' ' + esc(v) : '';
+  }
+  function packageOf(r) {
+    var v = r.package_name || r.paket || r.profile_name || r.profileName || r.packageName || r.package || '';
+    return v ? ' • ' + I18N.package + ' ' + esc(v) : '';
+  }
+  /* Fakta pembayaran aman dari API Audit34: nominal dasar +
+     kode unik + total transfer + metode + waktu. Payload mentah
+     tidak pernah dirender. */
+  function factsOf(r) {
+    var parts = [];
+    var base = amountOrNull(r.baseAmount);
+    var code = uniqueCodeOrNull(r.uniqueCode);
+    var total = amountOrNull(r.totalTransfer);
+    if (r.baseAmount !== undefined)
+      parts.push(esc(I18N.baseAmount) + ' ' +
+        esc(base === null || base < 0 ? I18N.amountUnknown : rp(base)));
+    if (r.uniqueCode !== undefined && r.uniqueCode !== null &&
+        r.uniqueCode !== '' && r.uniqueCode !== 0 && r.uniqueCode !== '0') {
+      parts.push(esc(I18N.uniqueCode) + ' ' +
+        esc(code === null || code === 0 ? I18N.unknown : code));
+    }
+    if (r.totalTransfer !== undefined) {
+      var mismatch = total !== null && total >= 0 && base !== null &&
+        base >= 0 && code !== null && total !== base + code;
+      parts.push(esc(I18N.totalTransfer) + ' ' +
+        esc(total === null || total < 0 ? I18N.amountUnknown : rp(total)) +
+        (mismatch ? ' (' + esc(I18N.totalMismatch) + ')' : ''));
+    }
+    var method = r.method || r.payment_gateway || '';
+    if (method) parts.push(esc(I18N.gateway) + ' ' +
+      esc(label(GATEWAY, method, I18N.gatewayFallback)));
+    parts.push(esc(when(r.at || r.created_at)));
+    return parts.join(' • ');
+  }
+  function proofLink(url) {
+    var u = String(url || '').trim();
+    if (!u || !(/^\/[^/]/.test(u) || /^https:\/\//i.test(u))) return '';
+    return ' • <a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(I18N.proof) + '</a>';
+  }
+  function showMsg(type, text) {
+    msgBox.innerHTML = '<div class="alert alert-' + (type === 'success' ? 's' : 'd') +
+      '" role="alert" style="margin-bottom:14px"><span>' + esc(text) + '</span>' +
+      '<button type="button" class="gobes-alert-close" aria-label="' + esc(I18N.close) +
+      '" onclick="this.closest(\'.alert\').style.display=\'none\'">&times;</button></div>';
+  }
+  function decisionRow(entityType, row, title, meta) {
+    var id = idOrNull(row.id);
+    return '<div class="mr-row">' +
+      '<div class="mr-head"><strong>' + esc(title) + ' ' + esc(idLabel(row.id)) + '</strong>' +
+      '<span class="mr-amt">' + esc(rp(row.amount !== undefined ? row.amount : row.price)) + '</span></div>' +
+      '<div class="mr-meta">' + meta + '</div>' +
+      (id === null ? '</div>' :
+      '<div class="mr-actions">' +
+      '<input class="fc" type="text" maxlength="500" placeholder="' + esc(I18N.reason) + '" ' +
+      'aria-label="' + esc(I18N.reason) + '" id="mr-reason-' + entityType + '-' + id + '">' +
+      '<button type="button" class="btn btn-s btn-sm" data-mr-decide="approve" data-entity="' +
+      entityType + '" data-id="' + id + '"><i class="bi bi-check-lg"></i> ' + esc(I18N.approve) + '</button>' +
+      '<button type="button" class="btn btn-d btn-sm" data-mr-decide="reject" data-entity="' +
+      entityType + '" data-id="' + id + '"><i class="bi bi-x-lg"></i> ' + esc(I18N.reject) + '</button>' +
+      '</div></div>');
+  }
+  /* Batas per sumber: kelompok biasa 200; gateway gabungan
+     topup seller (200) + topup pelanggan (200) = maks 400,
+     teksnya menyebut per sumber agar tidak menyesatkan. */
+  function section(title, rowsHtml, shown, total, limit) {
+    var lim = countOrNull(limit);
+    lim = lim !== null && lim > 0 ? lim : 200;
+    var shownN = countOrNull(shown) || 0;
+    var totalN = countOrNull(total);
+    var note = '';
+    if (total !== null && total !== undefined && totalN === null) {
+      note = (lim > 200 ? I18N.truncatedGatewayUnknown : I18N.truncatedUnknown)
+        .replace('{shown}', shownN);
+    } else if (totalN !== null && totalN > shownN) {
+      note = (lim > 200 ? I18N.truncatedGateway : I18N.truncated)
+        .replace('{shown}', shownN).replace('{total}', totalN);
+    } else if (totalN !== null && totalN < shownN) {
+      note = (lim > 200 ? I18N.truncatedGatewayUnknown : I18N.truncatedUnknown)
+        .replace('{shown}', shownN);
+    } else if (totalN === null && shownN >= lim) {
+      note = (lim > 200 ? I18N.truncatedGatewayUnknown : I18N.truncatedUnknown)
+        .replace('{shown}', shownN);
+    }
+    return '<div class="card"><div class="card-hd"><h6 tabindex="-1" data-mr-section="' + esc(title) + '">' + esc(title) + '</h6></div>' +
+      '<div class="card-bd">' +
+      (note ? '<div class="alert alert-w" role="alert" style="margin-bottom:10px">' + esc(note) + '</div>' : '') +
+      (rowsHtml || '<div class="mr-empty">' + esc(I18N.empty) + '</div>') +
+      '</div></div>';
+  }
+  function totalOf(pending, key, altKeys) {
+    var totals = pending.totalCounts || pending.totals || pending.counts || {};
+    if (totals[key] !== undefined) return totals[key];
+    for (var i = 0; i < (altKeys || []).length; i++) {
+      if (pending[altKeys[i]] !== undefined) return pending[altKeys[i]];
+      if (totals[altKeys[i]] !== undefined) return totals[altKeys[i]];
+    }
+    return null;
+  }
+  /* Audit37 #1: pilihan metode dialog setor/pelunasan.
+     Piutang batch: uang masuk tunai/transfer/QRIS saja.
+     Hutang: + saldo pemilik + diikhlaskan. */
+  function methodOptions(kind, id) {
+    var opts = [['tunai', I18N.methodCash], ['transfer', I18N.methodTransfer],
+      ['qris', I18N.methodQris]];
+    if (kind === 'debt') {
+      opts.push(['saldo', I18N.methodBalance]);
+      opts.push(['ikhlas', I18N.methodForgiven]);
+    }
+    return '<select class="fc" data-mr-default="tunai" id="mr-' + kind + '-method-' + id + '" aria-label="' +
+      esc(I18N.methodLabel) + '">' + opts.map(function (o) {
+        return '<option value="' + o[0] + '">' + esc(o[1]) + '</option>';
+      }).join('') + '</select>';
+  }
+  function amountInput(kind, id, value) {
+    var v = amountOrNull(value);
+    if (v !== null && v < 0) v = null;
+    return '<input class="fc mr-amount" data-mr-default="' + (v !== null ? v : '') + '" type="number" min="0" step="1" inputmode="numeric" ' +
+      'placeholder="' + esc(I18N.amountLabel) + '" aria-label="' + esc(I18N.amountLabel) +
+      '" id="mr-' + kind + '-amount-' + id + '"' +
+      (v !== null ? ' value="' + v + '"' : '') + '>';
+  }
+  /* Kunci dialog: dibuat saat kirim pertama dialog ini dan
+     dipertahankan pada retry sesudah hasil tak pasti, agar
+     server mengenali retry yang sama (tidak dobel). Dialog
+     baru sesudah daftar dimuat ulang = kunci baru. */
+  function dialogKey(btn, kind, id) {
+    if (!btn.dataset.mrIdemKey) {
+      var rand = '';
+      try {
+        rand = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+          : Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+      } catch (e) { rand = Date.now().toString(36) + Math.random().toString(36).slice(2, 12); }
+      btn.dataset.mrIdemKey = 'mr-' + kind + '-' + id + '-' + rand;
+    }
+    return btn.dataset.mrIdemKey;
+  }
+  function readAmount(el) {
+    if (!el || String(el.value).trim() === '') return null;
+    var n = Number(el.value);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+  /* Audit37 S4: alasan/catatan yang sudah diketik di baris LAIN
+     tidak hilang saat daftar dimuat ulang sesudah satu baris
+     selesai/disetor/dilunasi (koordinasi kelompok uang: UI
+     setor/lunasi tidak ditimpa, hanya drafnya dipertahankan).
+     Draf baris yang baru selesai dibuang agar tidak muncul lagi
+     bila id yang sama tampil kembali. */
+  var mrDrafts = {};
+  function collectDrafts(exceptId) {
+    var except = Array.isArray(exceptId) ? exceptId : (exceptId ? [exceptId] : []);
+    content.querySelectorAll('input[id^="mr-"], select[id^="mr-"]')
+      .forEach(function (el) {
+        if (except.indexOf(el.id) !== -1) { delete mrDrafts[el.id]; return; }
+        /* Audit37 integrasi: hanya isian yang DIUBAH admin dari
+           nilai bawaan baris (nominal sisa/metode tunai/alasan
+           kosong) yang jadi draf. Nilai bawaan tidak disimpan,
+           jadi tidak menimpa sisa terbaru dari server; isian
+           nominal/metode baris lain tidak lagi hilang karena
+           field-nya terisi bawaan (bukan kosong). */
+        var dflt = el.dataset && el.dataset.mrDefault !== undefined
+          ? el.dataset.mrDefault : '';
+        if (String(el.value) !== String(dflt)) mrDrafts[el.id] = el.value;
+        else delete mrDrafts[el.id];
+      });
+    except.forEach(function (id) { delete mrDrafts[id]; });
+  }
+  function restoreDrafts() {
+    Object.keys(mrDrafts).forEach(function (id) {
+      var el = document.getElementById(id);
+      /* Draf = perubahan sadar admin: pulihkan walau field
+         terisi nilai bawaan baru (nominal sisa/metode). */
+      if (el) el.value = mrDrafts[id];
+    });
+  }
+  function render(pending) {
+    pending = pending && typeof pending === 'object' ? pending : {};
+    var rowsOf = function (v) {
+      return Array.isArray(v)
+        ? v.filter(function (r) { return r && typeof r === 'object'; }) : [];
+    };
+    var agentRows = rowsOf(pending.agentTopups);
+    var agent = agentRows.map(function (r) {
+      return decisionRow('agent_topup', r,
+        nameOf(r, ['agent_name','seller_name','ownerName','name'], 'agent_id', I18N.seller),
+        esc(I18N.seller) + (idOrNull(r.payment_order_id) !== null ? ' • ' + esc(I18N.order) + ' #' + idOrNull(r.payment_order_id) : '') +
+        periodOf(r) + packageOf(r) + '<br>' + factsOf(r) + proofLink(r.proof_url));
+    }).join('');
+    var custRows = rowsOf(pending.customerTopups);
+    var cust = custRows.map(function (r) {
+      return decisionRow('customer_topup', r,
+        nameOf(r, ['customer_name','ownerName','name'], 'customer_id', I18N.customer),
+        esc(I18N.customer) + (idOrNull(r.payment_order_id) !== null ? ' • ' + esc(I18N.order) + ' #' + idOrNull(r.payment_order_id) : '') +
+        periodOf(r) + packageOf(r) + '<br>' + factsOf(r) + proofLink(r.proof_url));
+    }).join('');
+    var invRows = rowsOf(pending.invoiceProofs);
+    var inv = invRows.map(function (r) {
+      return decisionRow('invoice', r,
+        nameOf(r, ['customer_name','ownerName','name'], 'customer_id', I18N.customer),
+        esc(I18N.customer) + periodOf(r) + packageOf(r) + ' • ' + esc(I18N.proofStatus) + ': ' +
+        esc(label(STATUS, r.proof_status, I18N.proofWaiting)) + '<br>' + factsOf(r) + proofLink(r.proof_url));
+    }).join('');
+    var vouRows = rowsOf(pending.voucherProofs);
+    var vou = vouRows.map(function (r) {
+      /* Audit34 S8: identitas tersamar + waktu dari API kelompok
+         uang (defensif banyak nama field); nama/nomor mentah dari
+         API lama disamarkan di UI, tidak ditampilkan utuh. */
+      var masked = r.buyerNameMasked || r.buyer_name_masked || r.buyer_masked || r.masked_name || '';
+      var maskedPhone = r.buyerPhoneMasked || r.buyer_phone_masked ||
+        r.phone_masked || r.whatsapp_masked || '';
+      var identity;
+      if (masked) identity = String(masked);
+      else if (r.buyer_name || r.customer_name || r.name) {
+        var nm = String(r.buyer_name || r.customer_name || r.name).trim();
+        var parts = nm.split(/\s+/);
+        identity = parts.length > 1 ? parts[0] + ' ***'
+          : (nm.slice(0, 2) + '***');
+      } else if (r.buyer_phone || r.phone || r.whatsapp) {
+        var digits = String(r.buyer_phone || r.phone || r.whatsapp).replace(/\D/g, '');
+        identity = digits.length >= 4 ? '****' + digits.slice(-4) : I18N.nameUnknown;
+      } else identity = I18N.buyerVoucher + ' ' + I18N.nameUnknown;
+      if (maskedPhone) identity += ' • ' + maskedPhone;
+      var vouTime = r.at || r.proof_submitted_at || r.submitted_at || r.created_at ||
+        r.createdAt || r.updated_at || r.paid_at || '';
+      var metaParts = [];
+      var pkg = packageOf(r).replace(/^ • /, '');
+      if (pkg) metaParts.push(pkg);
+      metaParts.push(esc(I18N.proofStatus) + ': ' +
+        esc(label(STATUS, r.proof_status, I18N.proofWaiting)));
+      metaParts.push(esc(when(vouTime)));
+      var per = periodOf(r).replace(/^ • /, '');
+      if (per) metaParts.push(per);
+      return decisionRow('voucher_order', r, identity,
+        metaParts.join(' • ') + '<br>' + factsOf(r) + proofLink(r.proof_url));
+    }).join('');
+    var queueRows = rowsOf(pending.reviewQueue);
+    var queue = queueRows.map(function (r) {
+      var id = idOrNull(r.id);
+      var who = r.ownerName || r.customer_name || r.agent_name || r.seller_name || r.name || '';
+      var queueAmt = r.totalTransfer !== undefined && r.totalTransfer !== null
+        ? r.totalTransfer : r.amount;
+      return '<div class="mr-row">' +
+        '<div class="mr-head"><strong>' + esc(label(KIND, r.kind, I18N.reviewFallback)) + ' ' + esc(idLabel(r.id)) + '</strong>' +
+        '<span class="mr-amt">' + esc(rp(queueAmt)) + '</span></div>' +
+        '<div class="mr-meta">' + (who ? esc(I18N.owner) + ': ' + esc(who) +
+          (r.buyerPhoneMasked ? ' • ' + esc(r.buyerPhoneMasked) : '') + '<br>' : '') +
+        esc(r.reason || I18N.reasonUnknown) +
+        ((r.entityType || r.entity_type) ? '<br>' + esc(I18N.kind) + ': ' +
+          esc(label(KIND, r.entityType || r.entity_type)) +
+          ' ' + esc(idLabel(r.entityId !== undefined ? r.entityId : r.entity_id)) : '') +
+        periodOf(r) + packageOf(r) +
+        ((r.orderId !== undefined || r.order_id !== undefined)
+          ? '<br>' + esc(I18N.order) + ': ' +
+            esc(idLabel(r.orderId !== undefined ? r.orderId : r.order_id)) : '') +
+        '<br>' + factsOf(r) +
+        '<br>' + esc(I18N.status) + ': ' + esc(label(STATUS, r.status, I18N.statusPending)) + '</div>' +
+        (id === null ? '</div>' :
+        '<div class="mr-actions">' +
+        '<input class="fc" type="text" maxlength="500" placeholder="' + esc(I18N.reasonResolve) + '" ' +
+        'aria-label="' + esc(I18N.reasonResolve) + '" id="mr-queue-reason-' + id + '">' +
+        '<button type="button" class="btn btn-p btn-sm" data-mr-resolve="' + id + '">' +
+        '<i class="bi bi-check2-square"></i> ' + esc(I18N.resolve) + '</button></div></div>');
+    }).join('');
+    /* Piutang batch fisik + hutang: tombol hanya bila API server
+       menyatakan bisa (can_settle/settle_url/flag kelompok), agar
+       tidak ada tombol yang pasti gagal. */
+    var piutangRaw = pending.physicalUnsettled || pending.physical_unsettled ||
+      pending.piutangBatch || pending.piutang_batch || pending.batchReceivables || [];
+    var piutangRows = rowsOf(Array.isArray(piutangRaw) ? piutangRaw : piutangRaw.rows);
+    var piutang = piutangRows.map(function (r) {
+      var rawId = r.id !== undefined ? r.id
+        : (r.batch_id !== undefined ? r.batch_id : r.batchId);
+      var id = idOrNull(rawId);
+      var qty = countOrNull(r.quantity !== undefined ? r.quantity : r.qty);
+      var can = r.can_settle !== false && id !== null;
+      return '<div class="mr-row"><div class="mr-head"><strong>' +
+        esc(nameOf(r, ['agent_name','agentName','seller_name','name'], 'agent_id', I18N.seller)) +
+        '</strong><span class="mr-amt">' + esc(rp(r.amountDue !== undefined ? r.amountDue : (r.amount !== undefined ? r.amount : r.total))) + '</span></div>' +
+        '<div class="mr-meta">' + esc(I18N.batch) + ' ' + esc(idLabel(rawId)) +
+        (qty !== null && qty > 0 ? ' • ' + qty.toLocaleString('id-ID') + ' ' + esc(I18N.voucherUnit) : '') +
+        packageOf(r) + periodOf(r) + '<br>' + esc(I18N.status) + ': ' +
+        esc(label(STATUS, r.status || r.settlementStatus || 'physical_unsettled')) + ' • ' + esc(when(r.created_at || r.createdAt)) + '</div>' +
+        (can ? '<div class="mr-actions">' +
+          amountInput('piutang', id, r.amountDue !== undefined ? r.amountDue : (r.amount !== undefined ? r.amount : r.total)) +
+          methodOptions('piutang', id) +
+          '<input class="fc" type="text" maxlength="500" ' +
+          'placeholder="' + esc(I18N.piutangNote) + '" aria-label="' + esc(I18N.piutangNoteLabel) + '" id="mr-piutang-reason-' + id + '">' +
+          '<button type="button" class="btn btn-p btn-sm" data-mr-settle-piutang="' + id + '" data-url="' +
+          esc(r.settle_url || '') + '"><i class="bi bi-cash-stack"></i> ' + esc(I18N.settle) + '</button></div>' : '') +
+        '</div>';
+    }).join('');
+    /* Total piutang: dari API bila ada, selain itu jumlah baris
+       tampil dan dilabeli sebagai baris tampil (tidak ditebak). */
+    var piutangTotalRaw = (piutangRaw && (piutangRaw.totalAmount !== undefined
+      ? piutangRaw.totalAmount : piutangRaw.total_amount));
+    var piutangTotalNote = '';
+    if (piutangRows.length) {
+      var piutangTotal = amountOrNull(piutangTotalRaw);
+      if (piutangTotal !== null && piutangTotal >= 0) {
+        var piutangCount = piutangRaw.totalCount !== undefined
+          ? countOrNull(piutangRaw.totalCount) : piutangRows.length;
+        piutangTotalNote = ' — ' + I18N.piutangTotal
+          .replace('{amount}', rp(piutangTotal))
+          .replace('{count}', piutangCount === null
+            ? I18N.countUnknown : piutangCount.toLocaleString('id-ID'));
+      } else {
+        var shownUnknown = false;
+        var shownSum = piutangRows.reduce(function (sum, r) {
+          var v = amountOrNull(r.amountDue !== undefined ? r.amountDue
+            : (r.amount !== undefined ? r.amount : r.total));
+          if (v === null || v < 0) { shownUnknown = true; return sum; }
+          return sum + v;
+        }, 0);
+        piutangTotalNote = ' — ' + I18N.piutangTotalShown
+          .replace('{amount}', shownUnknown ? I18N.amountUnknown : rp(shownSum))
+          .replace('{count}', piutangRows.length);
+      }
+    }
+    var receivablesTotal = amountOrNull(pending.receivablesTotal);
+    if (receivablesTotal !== null && receivablesTotal >= 0) {
+      piutangTotalNote += ' — ' + I18N.receivablesTotalAll
+        .replace('{amount}', rp(receivablesTotal));
+    }
+    var debtRows = rowsOf(pending.debts);
+    var debts = debtRows.map(function (r) {
+      var id = idOrNull(r.id);
+      var can = r.can_settle !== false && id !== null;
+      var who = r.ownerName || r.owner_name || r.customer_name || r.agent_name || r.seller_name || r.name || '';
+      return '<div class="mr-row"><div class="mr-head"><strong>' + esc(I18N.debt) + ' ' + esc(idLabel(r.id)) +
+        (who ? ' — ' + esc(who) : '') + '</strong><span class="mr-amt">' + esc(rp(r.amount)) + '</span></div>' +
+        '<div class="mr-meta">' + esc(I18N.owner) + ': ' + esc(label(OWNER, r.owner_type)) +
+        (who ? ' ' + esc(who) : (idOrNull(r.owner_id) !== null
+          ? ' (ID ' + idOrNull(r.owner_id) + ')' : '')) + '<br>' +
+        esc(r.reason || I18N.debtReasonUnknown) + periodOf(r) + packageOf(r) + '<br>' +
+        esc(when(r.created_at)) + ' • ' + esc(I18N.status) + ' ' + esc(label(STATUS, r.status, I18N.statusOpen)) + '</div>' +
+        (can ? '<div class="mr-actions">' +
+          amountInput('debt', id, r.amount) +
+          methodOptions('debt', id) +
+          '<input class="fc" type="text" maxlength="500" ' +
+          'placeholder="' + esc(I18N.debtNote) + '" aria-label="' + esc(I18N.debtNoteLabel) + '" id="mr-debt-reason-' + id + '">' +
+          '<button type="button" class="btn btn-p btn-sm" data-mr-settle-debt="' + id + '" data-url="' +
+          esc(r.settle_url || '') + '"><i class="bi bi-check2-square"></i> ' + esc(I18N.debtSettle) + '</button></div>' : '') +
+        '</div>';
+    }).join('');
+    var gw = pending.gatewayPending || {};
+    var gwRows = rowsOf([].concat(rowsOf(gw.agentTopups), rowsOf(gw.customerTopups)));
+    var gwHtml = gwRows.map(function (r) {
+      var who = r.ownerName || r.seller_name || r.customer_name || I18N.nameUnknown;
+      return '<div class="mr-row"><div class="mr-head"><strong>' + esc(who) + '</strong>' +
+        '<span class="mr-amt">' + esc(rp(r.amount)) + '</span></div>' +
+        '<div class="mr-meta">' + factsOf(r) + packageOf(r) + periodOf(r) + '<br>' +
+        esc(r.approveBlockedReason || I18N.gatewayWaitingReason) +
+        '</div></div>';
+    }).join('');
+    content.innerHTML = '<div class="mr-grid">' +
+      section(I18N.agentTopups, agent, agentRows.length, totalOf(pending, 'agentTopups', ['agentTopupsTotal'])) +
+      section(I18N.customerTopups, cust, custRows.length, totalOf(pending, 'customerTopups', ['customerTopupsTotal'])) +
+      section(I18N.invoiceProofs, inv, invRows.length, totalOf(pending, 'invoiceProofs', ['invoiceProofsTotal'])) +
+      section(I18N.voucherProofs, vou, vouRows.length, totalOf(pending, 'voucherProofs', ['voucherProofsTotal'])) +
+      section(I18N.queue, queue, queueRows.length, totalOf(pending, 'reviewQueue', ['reviewQueueTotal'])) +
+      (gwRows.length ? section(I18N.gatewayWaitingTitle, gwHtml, gwRows.length, totalOf(pending, 'gatewayPending', ['gatewayPendingTotal']), 400) : '') +
+      section(I18N.piutang + piutangTotalNote, piutang, piutangRows.length,
+        (piutangRaw && piutangRaw.totalCount !== undefined) ? piutangRaw.totalCount
+          : totalOf(pending, 'physicalUnsettled', ['physicalUnsettledTotal','piutangBatchTotal'])) +
+      section(I18N.debts, debts, debtRows.length, totalOf(pending, 'debts', ['debtsTotal'])) +
+      '</div>';
+    restoreDrafts();
+  }
+  /* Audit37 S4: muat berurutan (seq) — jawaban lama yang datang
+     belakangan tidak menimpa daftar yang lebih baru, dan galat
+     lama tidak menghapus daftar segar. */
+  var mrLoadSeq = 0;
+  async function load(focusSection, doneInputId) {
+    var seq = ++mrLoadSeq;
+    collectDrafts(doneInputId);
+    content.innerHTML = '<div class="card"><div class="card-bd">' + esc(I18N.loading) + '</div></div>';
+    try {
+      var res = await fetch('/admin/api/money-review', { headers: { 'Accept': 'application/json' } });
+      var data = await res.json().catch(function () { return null; });
+      if (seq !== mrLoadSeq) return;
+      if (!res.ok || !data || data.ok !== true) {
+        throw new Error(gobesErrorText(data && (data.error || data.message),
+          I18N.loadError.replace('{status}', res.status)));
+      }
+      if (data.timezone || (data.pending && data.pending.timezone)) {
+        serverTimezone = data.timezone || data.pending.timezone;
+      }
+      render(data.pending);
+      if (focusSection) {
+        var h = null;
+        content.querySelectorAll('[data-mr-section]').forEach(function (el) {
+          if (!h && el.getAttribute('data-mr-section') === focusSection) h = el;
+        });
+        if (!h) h = document.getElementById('mrReload');
+        if (h) h.focus();
+      }
+    } catch (e) {
+      if (seq !== mrLoadSeq) return;
+      content.innerHTML = '<div class="card"><div class="card-bd">' + esc(I18N.loadErrorPrefix) +
+        esc(gobesErrorText(e, I18N.loadRetry)) + '</div></div>';
+    }
+  }
+  /* Audit36-5: kunci SEMUA tombol + input dalam baris yang sama
+     (Setujui DAN Tolak, Selesaikan/Setor/Tandai Lunas), bukan
+     hanya tombol yang diklik — klik dobel Setujui+Tolak dulu
+     bisa mengirim dua keputusan. Sukses: tetap terkunci sampai
+     daftar dimuat ulang; gagal: dibuka lagi. */
+  function setRowBusy(btn, busy) {
+    var row = btn && btn.closest ? btn.closest('.mr-row') : null;
+    if (!row) { if (btn) btn.disabled = !!busy; return null; }
+    if (busy) row.dataset.mrBusy = '1'; else delete row.dataset.mrBusy;
+    row.setAttribute('aria-busy', busy ? 'true' : 'false');
+    row.querySelectorAll('button, input, select').forEach(function (el) {
+      el.disabled = !!busy;
+    });
+    return row;
+  }
+  function rowBusy(btn) {
+    var row = btn && btn.closest ? btn.closest('.mr-row') : null;
+    return !!(btn && btn.disabled) || !!(row && row.dataset.mrBusy === '1');
+  }
+  async function postJson(url, body, btn) {
+    if (rowBusy(btn) && btn.dataset.mrSending === '1') return null;
+    btn.dataset.mrSending = '1';
+    setRowBusy(btn, true);
+    try {
+      var res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify(body || {})
+      });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || data.ok !== true) {
+        throw new Error(gobesErrorText(data && (data.error || data.message),
+          I18N.decisionError.replace('{status}', res.status)));
+      }
+      return data;
+    } catch (e) {
+      delete btn.dataset.mrSending;
+      setRowBusy(btn, false);
+      throw e;
+    }
+  }
+  function sectionTitleOf(btn) {
+    var card = btn.closest('.card');
+    var h = card && card.querySelector('[data-mr-section]');
+    return h ? h.getAttribute('data-mr-section') : null;
+  }
+  content.addEventListener('click', async function (e) {
+    var decideBtn = e.target.closest('[data-mr-decide]');
+    var resolveBtn = e.target.closest('[data-mr-resolve]');
+    var piutangBtn = e.target.closest('[data-mr-settle-piutang]');
+    var debtBtn = e.target.closest('[data-mr-settle-debt]');
+    var btn = decideBtn || resolveBtn || piutangBtn || debtBtn;
+    if (!btn || rowBusy(btn)) return;
+    var focusSection = sectionTitleOf(btn);
+    try {
+      if (decideBtn) {
+        var entity = decideBtn.dataset.entity;
+        var id = decideBtn.dataset.id;
+        var decision = decideBtn.dataset.mrDecide;
+        var reasonEl = document.getElementById('mr-reason-' + entity + '-' + id);
+        var reason = reasonEl ? reasonEl.value.trim() : '';
+        if (decision === 'reject' && reason.length < 3) {
+          showMsg('error', I18N.rejectReasonRequired);
+          if (reasonEl) reasonEl.focus();
+          return;
+        }
+        setRowBusy(decideBtn, true);
+        if (!confirm(I18N.confirmDecision
+            .replace('{action}', decision === 'approve' ? I18N.approve : I18N.reject)
+            .replace('{id}', id))) { setRowBusy(decideBtn, false); return; }
+        await postJson('/admin/api/money-review/' + encodeURIComponent(entity) + '/' +
+          encodeURIComponent(id) + '/' + decision, { reason: reason }, decideBtn);
+        showMsg('success', I18N.saved);
+        await load(focusSection, 'mr-reason-' + entity + '-' + id);
+      } else if (resolveBtn) {
+        var qid = resolveBtn.dataset.mrResolve;
+        var qReasonEl = document.getElementById('mr-queue-reason-' + qid);
+        var qReason = qReasonEl ? qReasonEl.value.trim() : '';
+        if (qReason.length < 3) {
+          showMsg('error', I18N.resolveReasonRequired);
+          if (qReasonEl) qReasonEl.focus();
+          return;
+        }
+        /* Audit37 S4: Selesaikan wajib konfirmasi seperti
+           Setujui/Tolak/Setor/Tandai Lunas (dulu langsung kirim). */
+        setRowBusy(resolveBtn, true);
+        if (!confirm(I18N.confirmResolve.replace('{id}', qid))) {
+          setRowBusy(resolveBtn, false); return;
+        }
+        await postJson('/admin/api/money-review/queue/' + encodeURIComponent(qid) + '/resolve',
+          { reason: qReason }, resolveBtn);
+        showMsg('success', I18N.resolved);
+        await load(focusSection, 'mr-queue-reason-' + qid);
+      } else if (piutangBtn) {
+        var pid = piutangBtn.dataset.mrSettlePiutang;
+        var pReasonEl = document.getElementById('mr-piutang-reason-' + pid);
+        var pAmountEl = document.getElementById('mr-piutang-amount-' + pid);
+        var pMethodEl = document.getElementById('mr-piutang-method-' + pid);
+        var pAmount = readAmount(pAmountEl);
+        var pMethod = pMethodEl ? pMethodEl.value : '';
+        if (pAmount === null || pAmount <= 0 || !pMethod) {
+          showMsg('error', I18N.amountRequired);
+          if (pAmountEl) pAmountEl.focus();
+          return;
+        }
+        setRowBusy(piutangBtn, true);
+        if (!confirm(I18N.confirmPiutang.replace('{id}', pid) + '\n' +
+            I18N.amountLabel + ': ' + rp(pAmount) + ' • ' + I18N.methodLabel + ': ' +
+            (pMethodEl ? pMethodEl.options[pMethodEl.selectedIndex].text : pMethod))) {
+          setRowBusy(piutangBtn, false); return;
+        }
+        var pResult = await postJson(piutangBtn.dataset.url ||
+          '/admin/api/money-review/batch/' + encodeURIComponent(pid) + '/settle',
+          { amount: pAmount, method: pMethod,
+            idempotency_key: dialogKey(piutangBtn, 'piutang', pid),
+            note: pReasonEl ? pReasonEl.value.trim() : '',
+            reason: pReasonEl ? pReasonEl.value.trim() : '' }, piutangBtn);
+        showMsg('success', pResult && pResult.duplicate ? I18N.duplicateSaved : I18N.saved);
+        await load(focusSection, ['mr-piutang-reason-' + pid,
+          'mr-piutang-amount-' + pid, 'mr-piutang-method-' + pid]);
+      } else if (debtBtn) {
+        var did = debtBtn.dataset.mrSettleDebt;
+        var dReasonEl = document.getElementById('mr-debt-reason-' + did);
+        var dReason = dReasonEl ? dReasonEl.value.trim() : '';
+        var dAmountEl = document.getElementById('mr-debt-amount-' + did);
+        var dMethodEl = document.getElementById('mr-debt-method-' + did);
+        var dAmount = readAmount(dAmountEl);
+        var dMethod = dMethodEl ? dMethodEl.value : '';
+        if (dReason.length < 3) {
+          showMsg('error', I18N.debtReasonRequired);
+          if (dReasonEl) dReasonEl.focus();
+          return;
+        }
+        if (dAmount === null || !dMethod || (dAmount <= 0 && dMethod !== 'ikhlas')) {
+          showMsg('error', I18N.amountRequired);
+          if (dAmountEl) dAmountEl.focus();
+          return;
+        }
+        if (dMethod === 'ikhlas' && dAmount !== 0) {
+          showMsg('error', I18N.forgivenAmountZero);
+          if (dAmountEl) dAmountEl.focus();
+          return;
+        }
+        setRowBusy(debtBtn, true);
+        if (!confirm(I18N.confirmDebt.replace('{id}', did) + '\n' +
+            I18N.amountLabel + ': ' + rp(dAmount) + ' • ' + I18N.methodLabel + ': ' +
+            (dMethodEl ? dMethodEl.options[dMethodEl.selectedIndex].text : dMethod))) {
+          setRowBusy(debtBtn, false); return;
+        }
+        var dResult = await postJson(debtBtn.dataset.url ||
+          '/admin/api/money-review/debts/' + encodeURIComponent(did) + '/settle',
+          { amount: dAmount, method: dMethod,
+            idempotency_key: dialogKey(debtBtn, 'debt', did),
+            forgiven: dMethod === 'ikhlas' ? '1' : '',
+            note: dReason, reason: dReason }, debtBtn);
+        showMsg('success', dResult && dResult.duplicate ? I18N.duplicateSaved : I18N.saved);
+        await load(focusSection, ['mr-debt-reason-' + did,
+          'mr-debt-amount-' + did, 'mr-debt-method-' + did]);
+      }
+    } catch (err) {
+      showMsg('error', gobesErrorText(err, I18N.decisionRetry));
+      if (btn && document.contains(btn)) btn.focus();
+    }
+  });
+  document.getElementById('mrReload').addEventListener('click', function () { load(); });
+  load();
+})();
+</script>
+</body>
+</html>

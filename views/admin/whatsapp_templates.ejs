@@ -16,213 +16,449 @@
     .wa-tabs { display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
     .wa-tab { padding: 8px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); transition: all 0.2s; font-weight: 700; text-decoration: none; flex-shrink: 0; }
     .wa-tab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
-    .wa-tab.active { background: var(--primary); color: white; }
+    .wa-tab.active { background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)); color: white; }
     .template-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
     @media (max-width: 768px) {
       .template-grid { grid-template-columns: 1fr; }
       .wa-tab { padding: 6px 10px; font-size: 12px; }
     }
+    .tmpl-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+    .tmpl-toolbar input[type=search]{flex:1 1 200px;min-width:0}
+    details.tmpl-item{border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:14px;background:var(--bg2)}
+    details.tmpl-item>summary{cursor:pointer;font-weight:800;padding:6px 2px;overflow-wrap:anywhere}
+    details.tmpl-item .fg{margin-top:8px!important}
+    .tmpl-preview{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg3,var(--bg2));border:1px dashed var(--border);border-radius:10px;padding:10px;font-size:12px;line-height:1.55;margin-top:8px}
+    .tmpl-preview-hd{font-size:11px;font-weight:800;color:var(--muted);margin-top:10px;text-transform:uppercase;letter-spacing:.5px}
+    .badge-off{display:inline-block;background:var(--wdim);color:var(--warning-text);border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;margin-left:6px;vertical-align:middle}
   </style>
 </head>
 <body>
 <%- include('partials/sidebar', { activePage: 'whatsapp_templates', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-whatsapp"></i> <%= title %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-whatsapp"></i> <%= title %></div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
     <% const waTab = 'templates'; %>
     <% if (msg) { %>
-    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>">
+    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>" data-flash="1" role="alert">
       <i class="bi bi-<%= msg.type==='success'?'check-circle':'exclamation-circle' %>"></i> <%= msg.text %>
     </div>
     <% } %>
 
     <div class="wa-tabs">
-      <a href="/admin/whatsapp" class="wa-tab <%= waTab==='status' ? 'active' : '' %>"><i class="bi bi-phone"></i> Status WhatsApp</a>
-      <a href="/admin/whatsapp/broadcast" class="wa-tab <%= waTab==='broadcast' ? 'active' : '' %>"><i class="bi bi-megaphone"></i> Kirim Massal & Pengingat</a>
-      <a href="/admin/whatsapp/templates" class="wa-tab <%= waTab==='templates' ? 'active' : '' %>"><i class="bi bi-chat-left-quote"></i> Templat Pesan</a>
-      <a href="/admin/whatsapp/live-chat" class="wa-tab <%= waTab==='live_chat' ? 'active' : '' %>"><i class="bi bi-chat-dots-fill"></i> Chat Langsung</a>
+      <a href="/admin/whatsapp" class="wa-tab <%= waTab==='status' ? 'active' : '' %>"><i class="bi bi-phone"></i> <%= t('admin.wa_templates.tab_status','Status WhatsApp') %></a>
+      <a href="/admin/whatsapp/broadcast" class="wa-tab <%= waTab==='broadcast' ? 'active' : '' %>"><i class="bi bi-megaphone"></i> <%= t('admin.wa_templates.tab_broadcast','Kirim Massal & Pengingat') %></a>
+      <a href="/admin/whatsapp/templates" class="wa-tab <%= waTab==='templates' ? 'active' : '' %>"><i class="bi bi-chat-left-quote"></i> <%= t('admin.wa_templates.tab_templates','Templat Pesan') %></a>
+      <a href="/admin/whatsapp/live-chat" class="wa-tab <%= waTab==='live_chat' ? 'active' : '' %>"><i class="bi bi-chat-dots-fill"></i> <%= t('admin.wa_templates.tab_live','Chat Langsung') %></a>
     </div>
 
-    <form method="POST" action="/admin/whatsapp/templates">
+    <form method="POST" action="/admin/whatsapp/templates" id="waTemplatesForm" novalidate>
       <div class="card mb16">
         <div class="card-hd">
-          <h6><i class="bi bi-chat-left-quote-fill"></i> Pengaturan Template Notifikasi WhatsApp</h6>
+          <h6><i class="bi bi-chat-left-quote-fill"></i> <%= t('admin.wa_templates.heading','Pengaturan Templat Notifikasi WhatsApp') %></h6>
+        </div>
+
+        <div class="card-bd" style="padding-bottom:0">
+          <div class="tmpl-toolbar">
+            <input class="fc" type="search" id="tmplSearch" placeholder="<%= t('admin.wa_templates.search','Cari templat…') %>" aria-label="<%= t('admin.wa_templates.search','Cari templat…') %>">
+            <button type="button" class="btn btn-g btn-sm" onclick="fillOfficialReceiptPreset()"><i class="bi bi-receipt"></i> <%= t('admin.wa_templates.preset_receipt','Preset Struk Resmi') %></button>
+            <button type="button" class="btn btn-g btn-sm" onclick="fillSpintaxPreset()"><i class="bi bi-shield-check"></i> <%= t('admin.wa_templates.preset_spintax','Preset Anti-Ban (Spintax)') %></button>
+            <button type="button" class="btn btn-g btn-sm" onclick="showMetaConverter()"><i class="bi bi-clipboard-check"></i> <%= t('admin.wa_templates.meta','Salin Format Meta') %></button>
+          </div>
+          <div style="font-size:11px;color:var(--muted)" id="tmplSearchInfo"><%= t('admin.wa_templates.search_hint','Ketik nama templat untuk menyaring. Kosongkan untuk menampilkan semua.') %></div>
         </div>
         <div class="card-bd template-grid">
           <div>
             <div class="fg">
-              <label class="fl">Template Pengingat Tagihan (Bulanan / Manual)</label>
+              <label class="fl"><%= t('admin.wa_templates.label_auto_billing','Templat Pengingat Tagihan (Bulanan / Manual)') %></label>
               <textarea class="fc" id="tmpl_auto_billing" name="whatsapp_auto_billing_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_auto_billing_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px; display:flex; justify-between; align-items:center;">
-                <span><i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{periode}}</b>, <b>{{paket}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>.<br><b>{{tagihan}}</b> total tagihan; <b>{{qris_nominal}}</b> tampil berlabel <b>Nominal QRIS</b>. Template lama otomatis dirapikan saat ditampilkan, disimpan, dan dikirim.</span>
+                <span><i class="bi bi-info-circle"></i> <%= t('admin.wa_templates.vars_auto_billing','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{tagihan}}, {{qris_nominal}}, {{qris_kode}}, {{qris_qr}}, {{rincian}}, {{rincian_detail}}, {{periode}}, {{paket}}, {{link}}, {{link_portal}}. {{tagihan}} total tagihan; {{qris_nominal}} tampil berlabel Nominal QRIS. Template lama otomatis dirapikan saat ditampilkan, disimpan, dan dikirim.') %></span>
               </div>
             </div>
             
             <div class="fg" style="margin-top: 20px;">
-              <label class="fl">Template Tagihan QRIS (Manual)</label>
+              <label class="fl"><%= t('admin.wa_templates.label_billing_qris','Templat Tagihan QRIS (Manual)') %></label>
               <textarea class="fc" id="tmpl_billing_qris" name="whatsapp_billing_qris_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_billing_qris_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{paket}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>.<br><b>{{tagihan}}</b> total tagihan; <b>{{qris_nominal}}</b> tampil berlabel <b>Nominal QRIS (termasuk kode unik)</b>, satu <b>{{qris_qr}}</b> dan satu tautan portal. Template lama otomatis dirapikan saat ditampilkan, disimpan, dan dikirim.
+                <i class="bi bi-info-circle"></i> <%= t('admin.wa_templates.vars_billing_qris','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{tagihan}}, {{periode}}, {{rincian}}, {{rincian_detail}}, {{paket}}, {{qris_nominal}}, {{qris_kode}}, {{qris_qr}}, {{link}}, {{link_portal}}. {{tagihan}} total tagihan; {{qris_nominal}} tampil berlabel Nominal QRIS (termasuk kode unik), satu {{qris_qr}} dan satu tautan portal. Template lama otomatis dirapikan saat ditampilkan, disimpan, dan dikirim.') %>
               </div>
             </div>
           </div>
 
           <div>
             <div class="fg">
-              <label class="fl">Template Pembayaran Sukses (Lunas)</label>
+              <label class="fl"><%= t('admin.wa_templates.label_payment_success','Templat Pembayaran Sukses (Lunas)') %></label>
               <textarea class="fc" id="tmpl_payment_success" name="whatsapp_payment_success_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_payment_success_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel: <b>{{nama}}</b>, <b>{{no_invoice}}</b>, <b>{{username}}</b>, <b>{{paket}}</b>, <b>{{periode}}</b>, <b>{{waktu}}</b>, <b>{{metode}}</b>, <b>{{total}}</b>, <b>{{company}}</b>, <b>{{company_phone}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>, <b>{{tunggakan_info}}</b>.
+                <i class="bi bi-info-circle"></i> <%= t('admin.wa_templates.vars_payment_success','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{no_invoice}}, {{username}}, {{paket}}, {{periode}}, {{waktu}}, {{metode}}, {{total}}, {{company}}, {{company_phone}}, {{link}}, {{link_portal}}, {{tunggakan_info}}.') %>
               </div>
             </div>
 
             <div class="fg" style="margin-top: 20px;">
-              <label class="fl">Template Kabar Lunas Broadcast Tanggal 28 (Terpisah)</label>
+              <label class="fl"><%= t('admin.wa_templates.label_broadcast_paid','Templat Kabar Lunas Broadcast Tanggal 28 (Terpisah)') %></label>
               <textarea class="fc" id="tmpl_broadcast_paid" name="whatsapp_broadcast_paid_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_broadcast_paid_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Khusus pelanggan sudah lunas pada broadcast tanggal 28. Variabel: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{company}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>. Baris abaikan/Rp0/QRIS dan variabel tagihan/QRIS otomatis dibuang.
+                <i class="bi bi-info-circle"></i> <%= t('admin.wa_templates.vars_broadcast_paid','Khusus pelanggan sudah lunas pada broadcast tanggal 28. Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{paket}}, {{periode}}, {{rincian}}, {{company}}, {{link}}, {{link_portal}}. Baris abaikan/Rp0/QRIS dan variabel tagihan/QRIS otomatis dibuang.') %>
               </div>
             </div>
 
             <div class="fg" style="margin-top: 20px;">
-              <label class="fl">Template Pemberitahuan Isolir (Otomatis / Manual)</label>
+              <label class="fl"><%= t('admin.wa_templates.label_isolir','Templat Pemberitahuan Isolir (Otomatis / Manual)') %></label>
               <textarea class="fc" id="tmpl_isolir" name="whatsapp_isolir_message" rows="8" required style="width: 100%;"><%= templates.whatsapp_isolir_message %></textarea>
               <div style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                <i class="bi bi-info-circle"></i> Variabel yang terisi di template isolir: <b>{{nama}}</b>, <b>{{paket}}</b>, <b>{{tagihan}}</b>, <b>{{periode}}</b>, <b>{{rincian}}</b>, <b>{{rincian_detail}}</b>, <b>{{link}}</b>, <b>{{link_portal}}</b>, <b>{{qris_nominal}}</b>, <b>{{qris_kode}}</b>, <b>{{qris_qr}}</b>.
-                <br><b>{{tagihan}}</b> terisi total tunggakan; <b>{{qris_nominal}}</b> terisi nominal unik QRIS (termasuk kode unik) yang sama seperti broadcast tagihan. <b>{{qris_qr}}</b> satu baris instruksi scan gambar QRIS terlampir, tanpa mengulang link portal. Template lama yang dobel/kontradiktif otomatis dirapikan saat ditampilkan, disimpan, dan dikirim. Bila QRIS gagal dibuat, pesan teks mengarahkan ke portal pelanggan.
+                <i class="bi bi-info-circle"></i> <%= t('admin.wa_templates.vars_isolir','Variabel yang terisi di template isolir: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{paket}}, {{tagihan}}, {{periode}}, {{rincian}}, {{rincian_detail}}, {{link}}, {{link_portal}}, {{qris_nominal}}, {{qris_kode}}, {{qris_qr}}. {{tagihan}} terisi total tunggakan; {{qris_nominal}} terisi nominal unik QRIS (termasuk kode unik) yang sama seperti broadcast tagihan. {{qris_qr}} satu baris instruksi scan gambar QRIS terlampir, tanpa mengulang link portal. Template lama yang dobel/kontradiktif otomatis dirapikan saat ditampilkan, disimpan, dan dikirim. Bila QRIS gagal dibuat, pesan teks mengarahkan ke portal pelanggan.') %>
               </div>
             </div>
           </div>
         </div>
-        <div class="card-bd" style="border-top: 1px solid var(--border); background: var(--bg2); display: flex; flex-wrap:wrap; gap:10px; justify-content: space-between; align-items: center;">
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="fillOfficialReceiptPreset()"><i class="bi bi-receipt-cutoff"></i> Muat Template Struk Resmi Lengkap</button>
-            <button type="button" class="btn btn-g btn-sm" onclick="fillSpintaxPreset()"><i class="bi bi-magic"></i> Muat Template Ringkas (Spintax Anti-Ban)</button>
-            <button type="button" class="btn btn-w btn-sm" onclick="showMetaConverter()"><i class="bi bi-meta"></i> 🪄 Konversi Format Meta Cloud API</button>
+        <div class="card-bd" style="border-top:1px solid var(--border)">
+          <h6 style="margin-bottom:6px"><i class="bi bi-ticket-detailed-fill"></i> <%= t('admin.wa_templates.ticket_heading','Templat Tiket Keluhan ke Pelanggan (Chat + WhatsApp)') %></h6>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:14px">
+            <i class="bi bi-info-circle"></i> <%= t('admin.wa_templates.vars_ticket','Variabel: {sapaan} = sapaan lengkap "Assalamualaikum, selamat sore Kak Nama." mengikuti jam WIB saat kirim, {waktu_sapaan} = "selamat pagi/siang/sore/malam", {nama} = nama pelanggan, {tiket} = nomor tiket, {subjek}, {status}, {teknisi}, {rincian} = rincian tiket. Template lama tanpa sapaan otomatis ditambah sapaan di awal saat kirim (tidak dobel).') %>
           </div>
-          <button type="submit" class="btn btn-p"><i class="bi bi-save"></i> Simpan Template</button>
+          <div class="template-grid">
+            <div>
+              <div class="fg">
+                <label class="fl"><%= t('admin.wa_templates.label_ticket_new','Templat Tiket Diterima / Keluhan Masuk') %></label>
+                <textarea class="fc" id="tmpl_ticket_new" name="whatsapp_ticket_new_message" rows="9" style="width:100%"><%= templates.whatsapp_ticket_new_message %></textarea>
+              </div>
+              <div class="fg" style="margin-top:20px">
+                <label class="fl"><%= t('admin.wa_templates.label_ticket_assigned','Templat Tiket Ditugaskan ke Teknisi') %></label>
+                <textarea class="fc" id="tmpl_ticket_assigned" name="whatsapp_ticket_assigned_message" rows="9" style="width:100%"><%= templates.whatsapp_ticket_assigned_message %></textarea>
+              </div>
+            </div>
+            <div>
+              <div class="fg">
+                <label class="fl"><%= t('admin.wa_templates.label_ticket_status','Templat Perkembangan / Status Tiket') %></label>
+                <textarea class="fc" id="tmpl_ticket_status" name="whatsapp_ticket_status_message" rows="9" style="width:100%"><%= templates.whatsapp_ticket_status_message %></textarea>
+              </div>
+              <div class="fg" style="margin-top:20px">
+                <label class="fl"><%= t('admin.wa_templates.label_ticket_completed','Templat Tiket Selesai') %></label>
+                <textarea class="fc" id="tmpl_ticket_completed" name="whatsapp_ticket_completed_message" rows="9" style="width:100%"><%= templates.whatsapp_ticket_completed_message %></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card-bd" style="border-top:1px solid var(--border)">
+          <h6 style="margin-bottom:6px"><i class="bi bi-chat-heart-fill"></i> <%= t('admin.wa_templates.other_heading','Templat Sapaan Sopan Kelompok Lainnya') %></h6>
+          <div style="font-size:11px;color:var(--muted)">
+            <i class="bi bi-info-circle"></i> <%= t('admin.wa_templates.vars_other_intro','Semua template diawali {{sapaan}} = "Assalamualaikum, selamat pagi/siang/sore/malam Kak Nama." mengikuti jam WIB saat kirim. {{waktu_sapaan}} = "selamat pagi/siang/sore/malam", {{nama}} = nama pelanggan/penerima. Template lama tanpa sapaan otomatis ditambah sapaan + unsur sopan konteksnya saat kirim (tidak dobel).') %>
+          </div>
+<% /* Sapaan sopan semua kelompok (Imam): template diawali {{sapaan}}, variabel sama untuk semua. */ %>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_gangguan_message"><%= t('admin.wa_templates.label_gangguan','Broadcast Gangguan / Pemeliharaan') %></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_gangguan_message" name="whatsapp_gangguan_message" rows="7"><%= templates.whatsapp_gangguan_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_gangguan','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{rincian}} (isi gangguan/jadwal dari preset broadcast)') %></div>
+          </div>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_broadcast_message"><%= t('admin.wa_templates.label_broadcast','Broadcast Umum / Promo') %></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_broadcast_message" name="whatsapp_broadcast_message" rows="7"><%= templates.whatsapp_broadcast_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_broadcast','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{rincian}} (isi pengumuman/promo)') %></div>
+          </div>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_voucher_message"><%= t('admin.wa_templates.label_voucher','Voucher Terjual ke Pembeli') %></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_voucher_message" name="whatsapp_voucher_message" rows="7"><%= templates.whatsapp_voucher_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.voucher_vars','Kode/user voucher: {{kode}} • Kata sandi voucher: {{password}} • Harga: {{harga}} • Paket: {{paket}} • Masa aktif/kedaluwarsa: {{masa_aktif}} • Nama pembeli: {{nama}}') %></div>
+          </div>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_topup_message"><%= t('admin.wa_templates.label_topup','Topup Saldo Pelanggan') %></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_topup_message" name="whatsapp_topup_message" rows="7"><%= templates.whatsapp_topup_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_topup','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{nominal}}, {{saldo}}, {{rincian}}') %></div>
+          </div>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_registration_message"><%= t('admin.wa_templates.label_registration','Pendaftaran Baru ke Pelanggan') %></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_registration_message" name="whatsapp_registration_message" rows="7"><%= templates.whatsapp_registration_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_registration','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{paket}}, {{alamat}}, {{rincian}}') %></div>
+          </div>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_otp_message"><%= t('admin.wa_templates.label_otp','Kode Verifikasi (OTP)') %></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_otp_message" name="whatsapp_otp_message" rows="7"><%= templates.whatsapp_otp_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_otp','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{kode}}, {{masa_berlaku}} — jangan hapus {{kode}}') %></div>
+          </div>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_birthday_message"><%= t('admin.wa_templates.label_birthday','Ulang Tahun Pelanggan') %> <span class="badge-off"><%= t('admin.wa_templates.birthday_off','Nonaktif — tidak dikirim') %></span></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_birthday_message" name="whatsapp_birthday_message" rows="7"><%= templates.whatsapp_birthday_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_birthday','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{rincian}}') %></div>
+          </div>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_briefing_admin_message"><%= t('admin.wa_templates.label_briefing_admin','Briefing Pagi/Sore Admin/Owner (formal, termasuk nominal)') %></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_briefing_admin_message" name="whatsapp_briefing_admin_message" rows="7"><%= templates.whatsapp_briefing_admin_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_briefing_admin','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{peran}}, {{rincian}} (ringkasan lengkap termasuk nominal/omzet/tunggakan)') %></div>
+          </div>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_briefing_teknisi_message"><%= t('admin.wa_templates.label_briefing_teknisi','Briefing Pagi/Sore Teknisi (penyemangat, tanpa nominal)') %></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_briefing_teknisi_message" name="whatsapp_briefing_teknisi_message" rows="7"><%= templates.whatsapp_briefing_teknisi_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_briefing_teknisi','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{peran}}, {{rincian}} (tugas/tiket/absensi; tanpa nominal keuangan)') %></div>
+          </div>
+          <div class="fg" style="margin-top:20px">
+            <label class="fl" for="whatsapp_briefing_seller_message"><%= t('admin.wa_templates.label_briefing_seller','Briefing Pagi/Sore Seller (penyemangat jualan, data sendiri)') %></label>
+            <textarea class="fc" style="width:100%" id="whatsapp_briefing_seller_message" name="whatsapp_briefing_seller_message" rows="7"><%= templates.whatsapp_briefing_seller_message %></textarea>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_briefing_seller','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{peran}}, {{rincian}} (penjualan + saldo seller itu sendiri)') %></div>
+          </div>
+          <input type="hidden" name="whatsapp_briefing_message" value="<%= templates.whatsapp_briefing_message %>">
+        </div>
+        <div id="tmplFormMsg" class="alert alert-d" role="alert" style="display:none;margin:0 16px 12px"></div>
+        <div class="gobes-sticky-save">
+          <button type="button" class="btn btn-g" onclick="fillOfficialReceiptPreset()"><i class="bi bi-receipt"></i> <%= t('admin.wa_templates.preset_receipt','Preset Struk Resmi') %></button>
+          <button type="button" class="btn btn-g" onclick="fillSpintaxPreset()"><i class="bi bi-shield-check"></i> <%= t('admin.wa_templates.preset_spintax','Preset Anti-Ban (Spintax)') %></button>
+          <button type="button" class="btn btn-g" onclick="showMetaConverter()"><i class="bi bi-clipboard-check"></i> <%= t('admin.wa_templates.meta','Salin Format Meta') %></button>
+          <button type="submit" class="btn btn-p" id="waTemplatesSaveBtn"><i class="bi bi-save"></i> <%= t('admin.wa_templates.save','Simpan Templat') %></button>
         </div>
       </div>
     </form>
+  </div>
+</div>
 
-    <!-- MODAL META CONVERTER -->
-    <div class="mo" id="metaConverterModal">
-      <div class="mb" style="max-width: 680px;">
-        <div class="mh">
-          <span class="mt"><i class="bi bi-meta"></i> Tool Konversi Template Meta WhatsApp Cloud API</span>
-          <button type="button" class="mc" onclick="closeModal('metaConverterModal')">&times;</button>
-        </div>
-        <div class="mbody" style="max-height:70vh; overflow-y:auto;">
-          <div class="fg mb12">
-            <label class="fl">Pilih Template yang Akan Dikonversi ke Format Meta:</label>
-            <select class="fs" id="metaSourceSelect" onchange="convertCurrentTemplate()">
-              <option value="tmpl_auto_billing">Template Pengingat Tagihan</option>
-              <option value="tmpl_billing_qris">Template Tagihan QRIS</option>
-              <option value="tmpl_payment_success">Template Pembayaran Sukses</option>
-              <option value="tmpl_broadcast_paid">Template Kabar Lunas Broadcast Tanggal 28</option>
-              <option value="tmpl_isolir">Template Pemberitahuan Isolir</option>
-            </select>
-          </div>
-
-          <div class="fg mb12">
-            <label class="fl">Hasil Format Teks Template untuk Meta Business Manager (Placeholder {{1}}, {{2}}...):</label>
-            <textarea class="fc" id="metaFormattedResult" rows="6" readonly style="background:var(--bg3); font-family:monospace;"></textarea>
-          </div>
-
-          <div class="fg mb12">
-            <label class="fl">Daftar Variabel Urutan Parameter (Components Payload):</label>
-            <div id="metaParamMapping" style="background:var(--bg3); padding:10px 14px; border-radius:8px; font-size:12px; font-family:monospace;"></div>
-          </div>
-        </div>
-        <div class="mf">
-          <button type="button" class="btn btn-g" onclick="closeModal('metaConverterModal')">Tutup</button>
-          <button type="button" class="btn btn-p" onclick="copyMetaTemplateResult()"><i class="bi bi-clipboard-check"></i> Salin Teks Meta</button>
-        </div>
+<div class="mo" id="metaConverterModal" role="dialog" aria-modal="true" aria-labelledby="metaConverterTitle">
+  <div class="mb" style="max-width:640px;width:min(640px,calc(100vw - 16px));box-sizing:border-box">
+    <div class="mh">
+      <span class="mt" id="metaConverterTitle"><i class="bi bi-clipboard-check"></i> <%= t('admin.wa_templates.meta_title','Format Templat Meta WhatsApp') %></span>
+      <button type="button" aria-label="<%= t('admin.wa_templates.close','Tutup') %>" class="mc" onclick="closeModal('metaConverterModal')">&times;</button>
+    </div>
+    <div class="mbody">
+      <div class="fg">
+        <label class="fl" for="metaSourceSelect"><%= t('admin.wa_templates.meta_source','Templat sumber') %></label>
+        <select class="fs" id="metaSourceSelect" onchange="convertCurrentTemplate()" style="width:100%"></select>
       </div>
+      <div class="fg" style="margin-top:14px">
+        <label class="fl" for="metaFormattedResult"><%= t('admin.wa_templates.meta_result','Hasil format Meta (variabel jadi {{1}}, {{2}}, …)') %></label>
+        <textarea class="fc" id="metaFormattedResult" rows="9" readonly style="width:100%"></textarea>
+      </div>
+      <div id="metaParamMapping" style="font-size:12px;color:var(--muted);margin-top:10px;overflow-wrap:anywhere"></div>
+    </div>
+    <div class="mf">
+      <button type="button" class="btn btn-g" onclick="closeModal('metaConverterModal')"><%= t('admin.wa_templates.close','Tutup') %></button>
+      <button type="button" class="btn btn-p" onclick="copyMetaTemplateResult()"><i class="bi bi-clipboard-check"></i> <%= t('admin.wa_templates.meta_copy','Salin Teks Meta') %></button>
     </div>
   </div>
 </div>
 
 <script>
+  function escHtml(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+/* Audit34 S3: isi programatik preset harus menyegarkan pratinjau
+   (pendengar 'input') dan konverter Meta bila modalnya terbuka. */
+function refreshTemplatePreviews() {
+  document.querySelectorAll('textarea[name^="whatsapp_"]').forEach(function (ta) {
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  var modal = document.getElementById('metaConverterModal');
+  if (modal && modal.classList.contains('show') && typeof convertCurrentTemplate === 'function') {
+    convertCurrentTemplate();
+  }
+}
 function fillOfficialReceiptPreset() {
-  if (!confirm('Ganti template dengan Format Struk Pembayaran Resmi Lengkap (mencakup ID Pelanggan, Paket, Jam Bayar, Kop Perusahaan)?')) return;
+  if (!confirm(<%- JSON.stringify(t('admin.wa_templates.confirm_receipt','Ganti template dengan Format Struk Pembayaran Resmi Lengkap (mencakup ID Pelanggan, Paket, Jam Bayar, Kop Perusahaan)?')) %>)) return;
   const company = <%- JSON.stringify(company) %>;
-  document.querySelector('[name="whatsapp_payment_success_message"]').value = `🧾 *BUKTI PEMBAYARAN RESMI (LUNAS)*\n🏢 *{{company}}*\n────────────────────────────\nYth. Pelanggan *{{nama}}*,\n\nTerima kasih, pembayaran tagihan internet Anda telah kami terima dan diverifikasi.\n\n📋 *Rincian Pembayaran:*\n• *No. Invoice:* #INV-{{no_invoice}}\n• *ID Pelanggan:* {{username}}\n• *Paket Layanan:* {{paket}}\n• *Periode:* {{periode}}\n• *Waktu Bayar:* {{waktu}}\n• *Metode Bayar:* {{metode}}\n• *Total Bayar:* *Rp {{total}}*\n• *Status:* *LUNAS ✅*\n\n🌐 *Status Layanan:*\nLayanan internet Anda saat ini dalam status *AKTIF* dan dapat digunakan dengan nyaman.\n\n────────────────────────────\n🔗 *Cek Tagihan / Riwayat:*\n{{link_portal}}\n\n📞 *Bantuan & Layanan Pelanggan:*\nWhatsApp: {{company_phone}}\n\n_Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
+  document.querySelector('[name="whatsapp_payment_success_message"]').value = `🧾 *BUKTI PEMBAYARAN RESMI (LUNAS)*\n🏢 *{{company}}*\n────────────────────────────\n{{sapaan}}\n\n👤 *Pelanggan:* {{nama}}\n\nTerima kasih, pembayaran tagihan internet Anda telah kami terima dan diverifikasi.\n\n📋 *Rincian Pembayaran:*\n• *No. Tagihan:* #INV-{{no_invoice}}\n• *ID Pelanggan:* {{username}}\n• *Paket Layanan:* {{paket}}\n• *Periode:* {{periode}}\n• *Waktu Bayar:* {{waktu}}\n• *Metode Bayar:* {{metode}}\n• *Total Bayar:* *Rp {{total}}*\n• *Status:* *LUNAS ✅*\n\n🌐 *Status Layanan:*\nLayanan internet Anda saat ini dalam status *AKTIF* dan dapat digunakan dengan nyaman.\n\n────────────────────────────\n🔗 *Cek Tagihan / Riwayat:*\n{{link_portal}}\n\n📞 *Bantuan & Layanan Pelanggan:*\nWhatsApp: {{company_phone}}\n\n_Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
+  refreshTemplatePreviews();
 }
 
 function fillSpintaxPreset() {
-  if (!confirm('Isi otomatis form template dengan format Anti-Ban (Spintax)? Teks lama di form akan digantikan.')) return;
+  if (!confirm(<%- JSON.stringify(t('admin.wa_templates.confirm_spintax','Isi otomatis form template dengan format Anti-Ban (Spintax)? Teks lama di form akan digantikan.')) %>)) return;
   const company = <%- JSON.stringify(company) %>;
-  document.querySelector('[name="whatsapp_auto_billing_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Ini adalah|Berikut} pengingat {sebelum tanggal jatuh tempo|pembayaran tagihan internet} Anda.\n\n📌 *Paket:* {{paket}}\n📌 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📌 *Periode:* {{rincian}}\n\n{Mohon|Silakan} {segera lakukan|lakukan} pembayaran melalui portal pelanggan: {{link}}\n\n{Terima kasih atas perhatian dan kerja samanya.|Terima kasih.}\nSalam,\nAdmin ` + company;
+  document.querySelector('[name="whatsapp_auto_billing_message"]').value = `{{sapaan}}\n\n👤 *Pelanggan:* {{nama}},\n\n{Ini adalah|Berikut} pengingat {sebelum tanggal jatuh tempo|pembayaran tagihan internet} Anda.\n\n📌 *Paket:* {{paket}}\n📌 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS:* Rp {{qris_nominal}}\n📌 *Periode:* {{rincian}}\n\n{Mohon|Silakan} {segera lakukan|lakukan} pembayaran melalui portal pelanggan: {{link}}\n\n{Terima kasih atas perhatian dan kerja samanya.|Terima kasih.}\nSalam,\nAdmin ` + company;
 
-  document.querySelector('[name="whatsapp_billing_qris_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} pengingat tagihan internet Anda:\n📌 *Paket:* {{paket}}\n📌 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n📌 *Periode:* {{rincian}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
+  document.querySelector('[name="whatsapp_billing_qris_message"]').value = `{{sapaan}}\n\n👤 *Pelanggan:* {{nama}},\n\n{Berikut|Ini adalah} pengingat tagihan internet Anda:\n📌 *Paket:* {{paket}}\n📌 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n📌 *Periode:* {{rincian}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
 
-  document.querySelector('[name="whatsapp_payment_success_message"]').value = `🧾 *BUKTI PEMBAYARAN RESMI (LUNAS)*\n🏢 *{{company}}*\n────────────────────────────\nYth. Pelanggan *{{nama}}*,\n\nTerima kasih, pembayaran tagihan internet Anda telah kami terima dan diverifikasi.\n\n📋 *Rincian Pembayaran:*\n• *No. Invoice:* #INV-{{no_invoice}}\n• *ID Pelanggan:* {{username}}\n• *Paket Layanan:* {{paket}}\n• *Periode:* {{periode}}\n• *Waktu Bayar:* {{waktu}}\n• *Metode Bayar:* {{metode}}\n• *Total Bayar:* *Rp {{total}}*\n• *Status:* *LUNAS ✅*\n\n🌐 *Status Layanan:*\nLayanan internet Anda saat ini dalam status *AKTIF* dan dapat digunakan dengan nyaman.\n\n────────────────────────────\n🔗 *Cek Tagihan / Riwayat:*\n{{link_portal}}\n\n📞 *Bantuan & Layanan Pelanggan:*\nWhatsApp: {{company_phone}}\n\n_Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
+  document.querySelector('[name="whatsapp_payment_success_message"]').value = `🧾 *BUKTI PEMBAYARAN RESMI (LUNAS)*\n🏢 *{{company}}*\n────────────────────────────\n{{sapaan}}\n\n👤 *Pelanggan:* {{nama}}\n\nTerima kasih, pembayaran tagihan internet Anda telah kami terima dan diverifikasi.\n\n📋 *Rincian Pembayaran:*\n• *No. Tagihan:* #INV-{{no_invoice}}\n• *ID Pelanggan:* {{username}}\n• *Paket Layanan:* {{paket}}\n• *Periode:* {{periode}}\n• *Waktu Bayar:* {{waktu}}\n• *Metode Bayar:* {{metode}}\n• *Total Bayar:* *Rp {{total}}*\n• *Status:* *LUNAS ✅*\n\n🌐 *Status Layanan:*\nLayanan internet Anda saat ini dalam status *AKTIF* dan dapat digunakan dengan nyaman.\n\n────────────────────────────\n🔗 *Cek Tagihan / Riwayat:*\n{{link_portal}}\n\n📞 *Bantuan & Layanan Pelanggan:*\nWhatsApp: {{company_phone}}\n\n_Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
 
-  document.querySelector('[name="whatsapp_isolir_message"]').value = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini {ditangguhkan|terisolir sementara} karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
+  document.querySelector('[name="whatsapp_isolir_message"]').value = `{{sapaan}}\n\n👤 *Pelanggan:* {{nama}},\n\nLayanan internet Anda (Paket {{paket}}) saat ini {ditangguhkan|terisolir sementara} karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
+  refreshTemplatePreviews();
 }
 
-function closeModal(id){document.getElementById(id).classList.remove('show');}
+function closeModal(id){var el=document.getElementById(id);if(el)el.classList.remove('show');}
 function showMetaConverter() {
-  document.getElementById('metaConverterModal').classList.add('show');
+  var modal=document.getElementById('metaConverterModal');
+  if(!modal)return;
+  modal.classList.add('show');
   convertCurrentTemplate();
+  var sel=document.getElementById('metaSourceSelect'); if(sel)sel.focus();
 }
 
 function convertCurrentTemplate() {
   const selectId = document.getElementById('metaSourceSelect').value;
-  const sourceText = document.getElementById(selectId).value || '';
-
-  // Match all {{variable}} placeholders
-  const varMatches = [];
-  const regex = /\{\{([^}]+)\}\}/g;
-  let match;
-  let counter = 1;
-  const mapping = {};
-
-  let convertedText = sourceText;
-
-  // Clear spintax if present: {A|B|C} -> A
-  convertedText = convertedText.replace(/\{([^{}|]+\|[^{}]+)\}/g, (full, choices) => {
+  const sourceEl = document.getElementById(selectId);
+  const sourceText = sourceEl ? (sourceEl.value || '') : '';
+  // Spintax {A|B|C} -> A dulu, agar tidak dikira variabel.
+  let convertedText = sourceText.replace(/\{([^{}|]+\|[^{}]+)\}/g, (full, choices) => {
     return choices.split('|')[0];
   });
-
-  while ((match = regex.exec(sourceText)) !== null) {
-    const varName = match[1].trim();
-    if (!mapping[varName]) {
-      mapping[varName] = `{{${counter}}}`;
-      varMatches.push({ index: counter, name: varName });
-      counter++;
-    }
-  }
-
-  // Replace {{name}} with {{1}}, {{2}}, etc.
-  for (const [varName, metaPlaceholder] of Object.entries(mapping)) {
-    const replaceReg = new RegExp(`\\{\\{${varName}\\}\\}`, 'g');
-    convertedText = convertedText.replace(replaceReg, metaPlaceholder);
-  }
-
+  /* Audit34 R1: variabel kurung ganda {{nama}} DAN kurung tunggal
+     templat tiket {sapaan}/{nama}/... sama-sama jadi {{1}}, {{2}}.
+     Satu lintasan: urutan kemunculan, nama sama = nomor sama. */
+  const varMatches = [];
+  const mapping = {};
+  let counter = 1;
+  convertedText = convertedText.replace(
+    /\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}|\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}/g,
+    function (m, doubleName, singleName) {
+      const varName = (doubleName || singleName).trim();
+      if (!mapping[varName]) {
+        mapping[varName] = '{{' + counter + '}}';
+        varMatches.push({ index: counter, name: varName });
+        counter++;
+      }
+      return mapping[varName];
+    });
   document.getElementById('metaFormattedResult').value = convertedText;
-
   if (varMatches.length === 0) {
-    document.getElementById('metaParamMapping').innerHTML = `<span class="text-muted">Tidak ada variabel {{variabel}} dalam template ini.</span>`;
+    document.getElementById('metaParamMapping').innerHTML = '<span class="text-muted">' + <%- JSON.stringify(t('admin.wa_templates.meta_no_vars','Tidak ada variabel {{variabel}} dalam template ini.')) %> + '</span>';
   } else {
-    document.getElementById('metaParamMapping').innerHTML = varMatches.map(v => `<b>{{${v.index}}}</b> ➔ ${v.name}`).join('<br>');
+    document.getElementById('metaParamMapping').innerHTML = varMatches.map(v => `<b>{{${escHtml(v.index)}}}</b> ➔ ${escHtml(v.name)}`).join('<br>');
   }
 }
 
-function copyMetaTemplateResult() {
+/* Audit34 R1: sukses hanya bila clipboard/execCommand benar berhasil. */
+async function copyMetaTemplateResult() {
   const resultEl = document.getElementById('metaFormattedResult');
-  resultEl.select();
-  navigator.clipboard.writeText(resultEl.value).then(() => {
-    alert('Teks format Meta API berhasil disalin! Silakan paste di Meta Business Manager untuk pengajuan template.');
-  });
+  if(!resultEl)return;
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(resultEl.value);
+      ok = true;
+    }
+  } catch (e) { ok = false; }
+  if (!ok) {
+    try { resultEl.focus(); resultEl.select(); ok = document.execCommand('copy') === true; }
+    catch (e) { ok = false; }
+  }
+  if (ok) alert(<%- JSON.stringify(t('admin.wa_templates.copied','Teks format Meta berhasil disalin. Tempel di Meta Business Manager untuk pengajuan templat.')) %>);
+  else { resultEl.focus(); resultEl.select(); alert(<%- JSON.stringify(t('admin.wa_templates.copy_failed','Gagal menyalin otomatis. Teks sudah dipilih, salin manual (Ctrl+C) lalu tempel di Meta Business Manager.')) %>); }
 }
+
+/* Audit33: kelompok lipat + pencarian + pratinjau hasil akhir contoh
+   sapaan tetap, untuk semua templat (HP tidak scroll 19 kotak). */
+(function(){
+  var form=document.getElementById('waTemplatesForm'); if(!form)return;
+  var sample={sapaan:'Assalamualaikum, selamat sore Kak Nama.',waktu_sapaan:'selamat sore',nama:'Nama',
+    tagihan:'150.000',qris_nominal:'150.123',qris_kode:'123',qris_qr:'[Gambar QRIS terlampir — scan untuk membayar]',
+    rincian:'Januari 2027',rincian_detail:'',periode:'Januari 2027',paket:'Paket 20 Mbps',link:window.location.origin+'/customer/login',
+    link_portal:window.location.origin+'/customer/login',company:<%- JSON.stringify(company) %>,company_phone:'08xxxxxxxxxx',
+    no_invoice:'123',username:'nama.pelanggan',waktu:'01 Jan 2027 16.00 WIB',metode:'QRIS',total:'150.000',
+    tunggakan_info:'',kode:'VC-XXXX',password:'xxxxxx',harga:'10.000',masa_aktif:'1 hari',masa_berlaku:'5 menit',
+    nominal:'50.000',saldo:'75.000',alamat:'Alamat contoh',peran:'Admin',tiket:'#123',subjek:'Internet lambat',
+    status:'Selesai',teknisi:'Teknisi Contoh'};
+  function previewText(raw){
+    var v=String(raw||'').replace(/\{([^{}|]+\|[^{}]+)\}/g,function(m,c){return c.split('|')[0];});
+    v=v.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi,function(m,k){k=k.toLowerCase();return sample[k]!==undefined?sample[k]:m;});
+    v=v.replace(/\{\s*(sapaan|waktu_sapaan|nama|tiket|subjek|status|teknisi|rincian)\s*\}/gi,function(m,k){k=k.toLowerCase();return sample[k]!==undefined?sample[k]:m;});
+    return v.trim()||<%- JSON.stringify(t('admin.wa_templates.preview_empty','(templat kosong)')) %>;
+  }
+  var isPhone=window.matchMedia&&window.matchMedia('(max-width: 768px)').matches;
+  var items=[];
+  form.querySelectorAll('textarea[name^="whatsapp_"]').forEach(function(ta,idx){
+    var fg=ta.closest('.fg'); if(!fg||fg.closest('details.tmpl-item'))return;
+    var label=fg.querySelector('label');
+    var title=label?label.textContent.replace(/\s+/g,' ').trim():(ta.name||'Templat');
+    var det=document.createElement('details'); det.className='tmpl-item';
+    /* Audit35 R4: pencarian mencakup judul + isi templat +
+       petunjuk variabel, bukan judul saja; diperbarui saat ketik. */
+    function refreshSearchText(){
+      det.dataset.search=(title+' '+ta.name+' '+ta.value+' '+fg.textContent).toLowerCase();
+    }
+    refreshSearchText();
+    ta.addEventListener('input',refreshSearchText);
+    if(!isPhone||idx===0)det.open=true;
+    var sum=document.createElement('summary'); sum.textContent=title; det.appendChild(sum);
+    fg.parentNode.insertBefore(det,fg); det.appendChild(fg);
+    var hd=document.createElement('div'); hd.className='tmpl-preview-hd';
+    hd.textContent=<%- JSON.stringify(t('admin.wa_templates.preview','Pratinjau hasil akhir (contoh)')) %>;
+    var pre=document.createElement('div'); pre.className='tmpl-preview'; pre.setAttribute('aria-label',hd.textContent);
+    fg.appendChild(hd); fg.appendChild(pre);
+    function upd(){pre.textContent=previewText(ta.value);}
+    ta.addEventListener('input',upd); upd();
+    items.push(det);
+    var sel=document.getElementById('metaSourceSelect');
+    if(sel&&ta.id){var opt=document.createElement('option');opt.value=ta.id;opt.textContent=title;sel.appendChild(opt);}
+  });
+  var search=document.getElementById('tmplSearch'),info=document.getElementById('tmplSearchInfo');
+  /* Bagian (card-bd) yang semua templatnya tersaring ikut
+     disembunyikan, tidak menyisakan judul bagian kosong. */
+  var sections=[];
+  form.querySelectorAll('.card-bd').forEach(function(sec){
+    if(sec.querySelector('details.tmpl-item')){
+      sec.setAttribute('data-tmpl-section','1'); sections.push(sec);
+    }
+  });
+  function syncSections(){
+    sections.forEach(function(sec){
+      var anyVisible=Array.prototype.some.call(
+        sec.querySelectorAll('details.tmpl-item'),
+        function(det){return det.style.display!=='none';});
+      sec.style.display=anyVisible?'':'none';
+    });
+  }
+  /* Audit36-8: keadaan lipatan sebelum mencari diingat dan
+     dikembalikan saat pencarian dikosongkan (dulu semua templat
+     yang pernah cocok tetap terbuka). */
+  var openBeforeSearch=null;
+  if(search)search.addEventListener('input',function(){
+    var q=search.value.trim().toLowerCase(),shown=0;
+    if(q&&openBeforeSearch===null){
+      openBeforeSearch=items.map(function(det){return det.open;});
+    }
+    items.forEach(function(det,idx){var ok=!q||det.dataset.search.indexOf(q)!==-1;
+      det.style.display=ok?'':'none';
+      if(ok){shown++; if(q)det.open=true;}
+      if(!q&&openBeforeSearch)det.open=openBeforeSearch[idx];});
+    if(!q)openBeforeSearch=null;
+    syncSections();
+    if(info)info.textContent=q?(shown?(<%- JSON.stringify(t('admin.wa_templates.search_found','{shown} templat cocok. Kosongkan pencarian untuk menampilkan semua.')) %>).replace('{shown}',shown):<%- JSON.stringify(t('admin.wa_templates.search_none','Tidak ada templat yang cocok. Kosongkan pencarian untuk menampilkan semua.')) %>)
+      :<%- JSON.stringify(t('admin.wa_templates.search_hint','Ketik nama templat untuk menyaring. Kosongkan untuk menampilkan semua.')) %>;
+  });
+  /* Audit35 R4: templat wajib kosong yang tersembunyi di details
+     tertutup / tersaring pencarian dulu membuat simpan gagal
+     diam-diam ("invalid form control not focusable"). Sekarang:
+     pencarian dibersihkan, details dibuka, fokus + pesan jelas. */
+  var formMsg=document.getElementById('tmplFormMsg');
+  function revealRequired(ta){
+    if(search&&search.value){search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));}
+    var det=ta.closest('details.tmpl-item');
+    if(det){det.style.display='';det.open=true;}
+    syncSections();
+    var fg=ta.closest('.fg');
+    var label=fg&&fg.querySelector('label')
+      ? fg.querySelector('label').textContent.replace(/\s+/g,' ').trim() : ta.name;
+    if(formMsg){
+      formMsg.textContent='Templat wajib masih kosong: '+label+
+        '. Isi dulu lalu simpan lagi; belum ada yang tersimpan.';
+      formMsg.style.display='';
+    }
+    ta.scrollIntoView({behavior:'smooth',block:'center'});
+    setTimeout(function(){ta.focus();},60);
+  }
+  /* Audit37 R8: simpan templat tidak bisa terkirim dobel. */
+  var templatesSubmitting=false;
+  form.addEventListener('submit',function(e){
+    if(templatesSubmitting){e.preventDefault();return;}
+    var firstEmpty=null;
+    form.querySelectorAll('textarea[required]').forEach(function(ta){
+      if(!firstEmpty&&!ta.value.trim())firstEmpty=ta;
+    });
+    if(firstEmpty){e.preventDefault();revealRequired(firstEmpty);return;}
+    if(formMsg)formMsg.style.display='none';
+    templatesSubmitting=true;
+    var saveBtn=document.getElementById('waTemplatesSaveBtn');
+    if(saveBtn){saveBtn.disabled=true;
+      saveBtn.innerHTML='<i class="bi bi-hourglass-split"></i> Menyimpan…';}
+  });
+  form.addEventListener('invalid',function(e){
+    if(e.target&&e.target.matches&&e.target.matches('textarea[required]')){
+      e.preventDefault();revealRequired(e.target);
+    }
+  },true);
+  setTimeout(function(){document.querySelectorAll('.alert-s[data-flash]').forEach(function(a){a.style.display='none';});},5000);
+})();
 </script>
 </body>
 </html>

@@ -28,15 +28,22 @@
 
     .voice-wrapper {
       display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
+      grid-template-columns: minmax(0,1.15fr) minmax(0,0.85fr);
       gap: 20px;
       min-height: calc(100vh - 120px);
     }
 
     @media (max-width: 992px) {
       .voice-wrapper {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0,1fr);
       }
+      .call-stage,.side-panel{min-width:0;max-width:100%}
+      .call-stage{padding:22px 14px}
+      .avatar-switcher{flex-wrap:wrap;justify-content:center;max-width:100%}
+      .status-badge{max-width:100%;flex-wrap:wrap;justify-content:center;text-align:center}
+      .text-ask-row input{min-width:0}
+      .select-voice{max-width:100%;min-width:0}
+      .chip-item{overflow-wrap:anywhere;text-align:left}
     }
 
     /* KARTU PANGGILAN UTAMA (CALL STAGE) */
@@ -98,7 +105,7 @@
     .status-badge.listening {
       background: rgba(16, 185, 129, 0.15);
       border-color: rgba(16, 185, 129, 0.4);
-      color: #6ee7b7;
+      color: var(--success-text);
     }
     .status-badge.listening .dot {
       background: #10b981;
@@ -109,7 +116,7 @@
     .status-badge.thinking {
       background: rgba(139, 92, 246, 0.15);
       border-color: rgba(139, 92, 246, 0.4);
-      color: #c4b5fd;
+      color: var(--violet-text);
     }
     .status-badge.thinking .dot {
       background: #8b5cf6;
@@ -120,7 +127,7 @@
     .status-badge.speaking {
       background: rgba(236, 72, 153, 0.15);
       border-color: rgba(236, 72, 153, 0.4);
-      color: #f472b6;
+      color: var(--pink-text);
     }
     .status-badge.speaking .dot {
       background: #ec4899;
@@ -136,7 +143,7 @@
     /* THE AI ROBOT COMPANION STAGE */
     .orb-container {
       position: relative;
-      width: 280px;
+      width: min(280px, 100%);
       height: 270px;
       display: flex;
       align-items: center;
@@ -154,8 +161,8 @@
     }
 
     .orb-ring.r1 { width: 230px; height: 230px; }
-    .orb-ring.r2 { width: 290px; height: 290px; border-color: rgba(139, 92, 246, 0.16); }
-    .orb-ring.r3 { width: 350px; height: 350px; border-color: rgba(255, 255, 255, 0.06); }
+    .orb-ring.r2 { width: min(290px, calc(100vw - 48px)); height: min(290px, calc(100vw - 48px)); border-color: rgba(139, 92, 246, 0.16); }
+    .orb-ring.r3 { width: min(350px, calc(100vw - 32px)); height: min(350px, calc(100vw - 32px)); border-color: rgba(255, 255, 255, 0.06); }
 
     .voice-orb {
       width: 215px;
@@ -323,7 +330,7 @@
     }
     .avatar-pill-btn:hover { color: var(--text); }
     .avatar-pill-btn.active {
-      background: linear-gradient(135deg, #3b82f6, var(--gobes-primary));
+      background: var(--primary-strong);
       color: #ffffff;
       box-shadow: 0 4px 12px rgba(59, 130, 246, 0.45);
     }
@@ -425,8 +432,8 @@
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
-      width: 320px;
-      height: 320px;
+      width: min(320px, calc(100vw - 32px));
+      height: min(320px, calc(100vw - 32px));
       pointer-events: none;
       z-index: 1;
     }
@@ -466,7 +473,7 @@
     }
 
     .caption-hud .caption-text.interim {
-      color: #93c5fd;
+      color: var(--accent-text);
       font-style: italic;
     }
 
@@ -499,21 +506,21 @@
     }
 
     .btn-call-start {
-      background: linear-gradient(135deg, #10b981, #059669);
+      background: linear-gradient(135deg, #047857, #065f46);
       color: #ffffff;
     }
     .btn-call-start:hover {
-      background: linear-gradient(135deg, #059669, #047857);
+      background: linear-gradient(135deg, #065f46, #064e3b);
       transform: translateY(-2px);
       box-shadow: 0 12px 24px rgba(16, 185, 129, 0.4);
     }
 
     .btn-call-end {
-      background: linear-gradient(135deg, #ef4444, #dc2626);
+      background: linear-gradient(135deg, #b91c1c, #991b1b);
       color: #ffffff;
     }
     .btn-call-end:hover {
-      background: linear-gradient(135deg, #dc2626, #b91c1c);
+      background: linear-gradient(135deg, #991b1b, #7f1d1d);
       transform: translateY(-2px);
       box-shadow: 0 12px 24px rgba(239, 68, 68, 0.4);
     }
@@ -537,8 +544,8 @@
       transform: translateY(-2px);
     }
     .btn-call-sub.active {
-      background: #3b82f6;
-      border-color: #60a5fa;
+      background: #1d4ed8;
+      border-color: #2563eb;
       color: #ffffff;
       box-shadow: 0 0 15px rgba(59, 130, 246, 0.5);
     }
@@ -600,7 +607,7 @@
 
     .chat-bubble.user {
       align-self: flex-end;
-      background: var(--primary);
+      background: var(--primary-strong);
       color: #ffffff;
       border-bottom-right-radius: 3px;
     }
@@ -616,10 +623,11 @@
     .chat-bubble .speaker-name {
       font-size: 10px;
       font-weight: 700;
-      opacity: 0.75;
       margin-bottom: 2px;
       text-transform: uppercase;
     }
+    /* Audit41 S2: tanpa opacity; Cindy=muted tema, pengguna=putih. */
+    .chat-bubble.assistant .speaker-name { color: var(--muted); }
 
     /* SUGGESTION CHIPS */
     .chips-card {
@@ -717,12 +725,12 @@
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
-      <i class="bi bi-robot" style="color: #38bdf8;"></i> Cindy — Asisten AI GobesNet (Diskusi Suara)
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <i class="bi bi-robot" style="color: var(--accent-text);"></i> Cindy — Asisten AI GobesNet (Diskusi Suara)
     </div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= adminName %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -754,12 +762,12 @@
           <div class="orb-ring r1"></div>
           <div class="orb-ring r2"></div>
           <div class="orb-ring r3"></div>
-          <canvas id="visualizerCanvas" width="320" height="320"></canvas>
-          <div id="voiceOrb" class="voice-orb" onclick="toggleCall()" title="Klik Avatar AI untuk Mulai Berdiskusi">
+          <canvas id="visualizerCanvas" width="320" height="320" aria-hidden="true"></canvas>
+          <div id="voiceOrb" class="voice-orb" role="button" tabindex="0" aria-pressed="false" aria-label="Ketuk untuk berbicara dengan Cindy memakai mikrofon" onclick="toggleCall()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleCall();}" title="Ketuk Avatar AI untuk mulai berdiskusi">
             <!-- Photorealistic Human AI Avatar -->
             <div id="humanAvatarWrap" class="human-avatar-wrap">
               <div class="human-avatar-inner">
-                <img id="humanAvatarImg" class="human-avatar-img" src="/img/logo-gn.png?v=gn20261220" alt="Logo GobesNet" onerror="avatarImgGagal(this)" />
+                <img id="humanAvatarImg" class="human-avatar-img" alt="Logo GobesNet" src="/img/logo-gn.png?v=gn20261220" onerror="avatarImgGagal(this)" />
                 <div class="human-live-eq" id="humanLiveEq">
                   <span class="human-eq-bar" id="hEq1"></span>
                   <span class="human-eq-bar" id="hEq2"></span>
@@ -770,7 +778,7 @@
               </div>
             </div>
             <!-- Futuristic Animated Robot SVG (shown when avatar mode = 'robot') -->
-            <svg id="robotAvatarSvg" class="ai-robot-svg" style="display:none;" viewBox="0 0 220 230" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="AI Robot Assistant">
+            <svg id="robotAvatarSvg" class="ai-robot-svg" style="display:none;" viewBox="0 0 220 230" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Robot AI Cindy">
               <defs>
                 <linearGradient id="botShellGrad" x1="110" y1="36" x2="110" y2="165" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stop-color="#f8fafc"/>
@@ -862,15 +870,15 @@
             <span id="btnCallLabel">Mulai Panggilan</span>
           </button>
 
-          <button id="btnHandsfree" class="btn-call-sub active" onclick="toggleHandsfree()" title="Mode Telepon Otomatis (Handsfree Bicara)">
+          <button aria-label="Mode Telepon Otomatis (bicara tanpa pegang)" id="btnHandsfree" class="btn-call-sub active" onclick="toggleHandsfree()" title="Mode Telepon Otomatis (bicara tanpa pegang)">
             <i class="bi bi-arrow-repeat"></i>
           </button>
 
-          <button id="btnMuteAudio" class="btn-call-sub" onclick="toggleAudioMute()" title="Bisukan Suara AI">
+          <button aria-label="Bisukan Suara AI" id="btnMuteAudio" class="btn-call-sub" onclick="toggleAudioMute()" title="Bisukan Suara AI">
             <i id="iconMute" class="bi bi-volume-up-fill"></i>
           </button>
 
-          <button class="btn-call-sub" onclick="clearTranscript()" title="Bersihkan Catatan Percakapan">
+          <button aria-label="Bersihkan Catatan Percakapan" class="btn-call-sub" onclick="clearTranscript()" title="Bersihkan Catatan Percakapan">
             <i class="bi bi-trash"></i>
           </button>
         </div>
@@ -899,7 +907,7 @@
         <!-- Saran Pertanyaan Cepat -->
         <div class="chips-card">
           <div class="chips-title">
-            <i class="bi bi-stars" style="color: #f59e0b;"></i> Contoh Pertanyaan Cepat (Klik untuk coba)
+            <i class="bi bi-stars" style="color: var(--warning-text);"></i> Contoh Pertanyaan Cepat (Klik untuk coba)
           </div>
           <div class="chips-list">
             <div class="chip-item" onclick="sendVoiceQuestion('Berapa pelanggan yang belum bayar bulan ini?')">
@@ -922,7 +930,7 @@
           <!-- Opsi ketik manual darurat jika mic error / di tempat bising -->
           <div class="text-ask-row">
             <input type="text" id="manualTextInput" placeholder="Atau ketik pertanyaan di sini..." onkeypress="handleManualKey(event)">
-            <button class="btn btn-p btn-sm" onclick="sendManualText()"><i class="bi bi-send-fill"></i></button>
+            <button aria-label="Kirim pertanyaan" class="btn btn-p btn-sm" onclick="sendManualText()"><i class="bi bi-send-fill"></i></button>
           </div>
         </div>
 
@@ -931,7 +939,7 @@
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
             <div style="display: flex; align-items: center; gap: 8px;">
               <div style="width: 32px; height: 32px; border-radius: 8px; background: rgba(16, 185, 129, 0.2); display: flex; align-items: center; justify-content: center;">
-                <i class="bi bi-speaker-fill" style="color: #10b981; font-size: 16px;"></i>
+                <i class="bi bi-speaker-fill" style="color: var(--success-text); font-size: 16px;"></i>
               </div>
               <div>
                 <div style="font-size: 13px; font-weight: 700; color: var(--text);">Soundbox Kasir Otomatis</div>
@@ -984,6 +992,10 @@
 <audio id="ttsAudioPlayer" style="display:none;"></audio>
 
 <script>
+  function escHtml(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
   // SOUNDBOX EVENT LISTENER
   window.addEventListener('soundbox:event', function(e) {
     const ev = e.detail;
@@ -999,15 +1011,15 @@
       const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
       item.innerHTML = `
         <div style="display:flex;align-items:center;gap:8px;">
-          <i class="bi ${icon}" style="color:#10b981;"></i>
+          <i class="bi ${icon}" style="color:var(--success-text);"></i>
           <div>
-            <div style="font-weight:700;color:var(--text);">${ev.title || 'Transaksi Masuk'}</div>
-            <div style="font-size:10px;color:#94a3b8;">${ev.customer_name || ev.speech_text || ''}</div>
+            <div style="font-weight:700;color:var(--text);">${escHtml(ev.title || 'Transaksi Masuk')}</div>
+            <div style="font-size:10px;color:var(--muted);">${escHtml(ev.customer_name || ev.speech_text || '')}</div>
           </div>
         </div>
         <div style="text-align:right;">
-          <div style="font-weight:700;color:#10b981;">Rp ${Number(ev.amount || 0).toLocaleString('id-ID')}</div>
-          <div style="font-size:9px;color:#64748b;">${timeStr}</div>
+          <div style="font-weight:700;color:var(--success-text);">Rp ${Number(ev.amount || 0).toLocaleString('id-ID')}</div>
+          <div style="font-size:9px;color:var(--muted);">${timeStr}</div>
         </div>
       `;
       feed.insertBefore(item, feed.firstChild);
@@ -1251,6 +1263,10 @@
   // STATE CONTROLLER
   function setOrbState(state) {
     voiceOrb.className = 'voice-orb ' + state;
+    // Audit41 integrasi: aria-pressed sinkron status panggilan,
+    // sama mic NOC/APK Cindy.
+    voiceOrb.setAttribute('aria-pressed',
+      (state === 'listening' || isInCall) ? 'true' : 'false');
     statusBadge.className = 'status-badge ' + state;
     const labelActor = currentAvatarMode === 'robot' ? 'Robot AI' : 'Asisten AI';
 
@@ -1351,7 +1367,7 @@
 
       const data = await res.json();
       if (!data.ok) {
-        throw new Error(data.error || 'Gagal memproses AI');
+        throw new Error(gobesErrorText(data && data.error, 'Gagal memproses AI'));
       }
 
       // Tampilkan jawaban AI di riwayat
@@ -1363,7 +1379,7 @@
 
     } catch (err) {
       console.error('[Ask Error]:', err);
-      const errMsg = 'Maaf, terjadi kendala saat memproses jawaban: ' + err.message;
+      const errMsg = 'Maaf, terjadi kendala saat memproses jawaban: ' + gobesErrorText(err);
       appendChatBubble('assistant', errMsg);
       captionText.innerText = errMsg;
       await speakResponse(errMsg);

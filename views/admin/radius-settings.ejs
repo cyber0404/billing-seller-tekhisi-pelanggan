@@ -16,11 +16,11 @@
     .mtabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 20px; flex-wrap: wrap; }
     .mtab { display: inline-flex; align-items: center; gap: 7px; padding: 9px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--bg2); border: 1px solid var(--border); cursor: pointer; transition: all .2s; }
     .mtab:hover { color: var(--text); background: rgba(255,255,255,0.06); }
-    .mtab.active { color: #ffffff !important; background: var(--primary) !important; border-color: var(--primary) !important; box-shadow: 0 4px 12px var(--pdim); }
+    .mtab.active { color: #ffffff !important; background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)) !important; border-color: transparent !important; box-shadow: 0 4px 12px var(--pdim); }
     
-    html[data-theme="light"] .mtab { background: #fffdf7 !important; color: #64748b !important; border-color: #cbd5e1 !important; }
+    html[data-theme="light"] .mtab { background: #fffdf7 !important; color: var(--muted) !important; border-color: #cbd5e1 !important; }
     html[data-theme="light"] .mtab:hover { color: #0f172a !important; background: #f1f5f9 !important; }
-    html[data-theme="light"] .mtab.active { color: #ffffff !important; background: var(--gobes-primary) !important; border-color: var(--gobes-primary) !important; }
+    html[data-theme="light"] .mtab.active { color: #ffffff !important; background: linear-gradient(135deg, var(--gobes-accent2,#2563eb), color-mix(in srgb, var(--gobes-accent2,#2563eb) 68%, #000)) !important; border-color: transparent !important; }
 
     .settings-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 18px; }
     .settings-form-grid > .card { min-width: 0; margin-bottom: 0; }
@@ -122,17 +122,17 @@
   <!-- TOPBAR -->
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-broadcast"></i>
-      <span><%= t('admin.radius.title', 'Pengaturan RADIUS') %> &amp; Monitoring</span>
+      <span><%= t('admin.radius.title', 'Pengaturan RADIUS') %> &amp; Pemantauan</span>
     </div>
     <div class="tb-right">
-      <span class="adm-badge" style="font-size:12px;opacity:0.7;"><%= company %></span>
+      <span class="adm-badge" style="font-size:12px;"><%= company %></span>
       <span class="adm-badge">
         <i class="bi bi-person-fill"></i> 
         <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %>
       </span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -155,8 +155,8 @@
         <div class="sc-label" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
           <span>Status RADIUS Server</span>
           <form action="/admin/radius/restart" method="POST" style="margin:0;">
-            <button type="submit" class="btn btn-w btn-sm" style="font-size:10px;padding:2px 8px;height:auto;" title="Restart Service UDP RADIUS (1812/1813)">
-              <i class="bi bi-arrow-clockwise"></i> Restart
+            <button type="submit" class="btn btn-w btn-sm" style="font-size:10px;padding:2px 8px;height:auto;" title="Mulai ulang layanan UDP RADIUS (1812/1813)">
+              <i class="bi bi-arrow-clockwise"></i> Mulai Ulang
             </button>
           </form>
         </div>
@@ -172,7 +172,7 @@
 
       <div class="sc s">
         <i class="bi bi-wifi sc-icon"></i>
-        <div class="sc-label">Pengguna RADIUS Online</div>
+        <div class="sc-label">Pengguna RADIUS Terhubung</div>
         <div class="sc-val"><%= onlineSessions.length %></div>
         <div class="sc-sub">Sesi Aktif Terhubung Saat Ini</div>
       </div>
@@ -231,10 +231,10 @@
               </div>
 
               <div class="fg">
-                <label class="fl">Global Shared Secret RADIUS</label>
+                <label class="fl">Kunci Rahasia Bersama Global RADIUS</label>
                 <input type="text" autocomplete="off" id="radius-secret-input" name="radius_secret" class="fc" value="<%= radiusStatus.secret || '' %>" placeholder="Shared secret RADIUS" oninput="updateScriptSecret(this.value)">
                 <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">
-                  Secret default jika IP NAS tidak didaftarkan khusus. Tampil penuh khusus admin; kosong = tetap, isi hanya untuk mengganti (lalu samakan di MikroTik).
+                  Kunci rahasia bawaan jika IP NAS tidak didaftarkan khusus. Tampil penuh khusus admin; kosong = tetap, isi hanya untuk mengganti (lalu samakan di MikroTik).
                 </small>
               </div>
             </div>
@@ -271,7 +271,7 @@
               <div class="fg">
                 <label class="fl">Pembatasan Sesi Aktif Ganda (Simultaneous-Use)</label>
                 <select name="radius_limit_simultaneous" class="fs">
-                  <option value="1" <%= (typeof radiusStatus.limitSimultaneous === 'undefined' || radiusStatus.limitSimultaneous) ? 'selected' : '' %>>Aktif - Batasi 1 Akun 1 Sesi Online (Tolak Login Ganda)</option>
+                  <option value="1" <%= (typeof radiusStatus.limitSimultaneous === 'undefined' || radiusStatus.limitSimultaneous) ? 'selected' : '' %>>Aktif - Batasi 1 Akun 1 Sesi Terhubung (Tolak Login Ganda)</option>
                   <option value="0" <%= (typeof radiusStatus.limitSimultaneous !== 'undefined' && !radiusStatus.limitSimultaneous) ? 'selected' : '' %>>Non-Aktif - Bebas Multi-Login</option>
                 </select>
                 <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">
@@ -283,7 +283,7 @@
                 <label class="fl">Default Rate Limit (Fallback Kecepatan)</label>
                 <input type="text" name="radius_default_rate_limit" class="fc" value="<%= typeof radiusStatus.defaultRateLimit !== 'undefined' ? radiusStatus.defaultRateLimit : '5M/10M' %>" placeholder="Contoh: 5M/10M">
                 <small class="text-muted" style="font-size:11px;display:block;margin-top:4px;">
-                  Digunakan jika pengguna/pelanggan tidak terikat pada Paket Internet khusus. (Format: <code>Upload/Download</code>).
+                  Digunakan jika pengguna/pelanggan tidak terikat pada Paket Internet khusus. (Format: <code>Unggah/Unduh</code>).
                 </small>
               </div>
             </div>
@@ -292,7 +292,7 @@
           <!-- Card 3: Isolir Settings -->
           <div class="card mb16">
             <div class="card-hd">
-              <h6><i class="bi bi-shield-slash"></i> Isolir & Suspended Policy RADIUS</h6>
+              <h6><i class="bi bi-shield-slash"></i> Kebijakan Isolir RADIUS</h6>
             </div>
             <div class="card-bd">
               <div class="fg">
@@ -378,7 +378,7 @@
           <!-- Card 5: Panduan Firewall Linux UFW & Script MikroTik -->
           <div class="card mb16">
             <div class="card-hd radius-card-hd">
-              <h6 style="margin:0;"><i class="bi bi-terminal-fill"></i> Script Setup Otomatis MikroTik (RADIUS & Isolir)</h6>
+              <h6 style="margin:0;"><i class="bi bi-terminal-fill"></i> Skrip Penyiapan Otomatis MikroTik (RADIUS & Isolir)</h6>
               <div class="script-ip-row">
                 <label style="font-size:12px;margin:0;color:var(--muted);white-space:nowrap;">IP Server Billing:</label>
                 <input type="text" id="billing-ip-input" class="fc" value="<%= typeof serverIp !== 'undefined' ? serverIp : '' %>" placeholder="Isi IP server billing" oninput="updateScriptIp(this.value)" style="width:160px;height:30px;font-size:12px;padding:3px 8px;" title="IP server billing yang bisa dihubungi router; wajib diisi bila belum terdeteksi">
@@ -398,7 +398,7 @@
               <div class="fg" style="margin-bottom:0;">
                 <label class="fl">2. Script Integrasi RADIUS & Isolir di MikroTik (RouterOS Terminal)</label>
                 <small class="text-muted" style="font-size:11px;display:block;margin-bottom:6px;">Salin skrip ke <strong>Terminal MikroTik</strong>, secret di skrip sudah sama dengan yang tersimpan:</small>
-                <textarea id="mikrotik-script-area" class="fc" rows="14" style="font-family:monospace;font-size:11px;background:var(--bg3);color:#10b981;line-height:1.4;white-space:pre;" readonly># =========================================================
+                <textarea id="mikrotik-script-area" class="fc" rows="14" style="font-family:monospace;font-size:11px;background:var(--bg3);color:var(--success-text);line-height:1.4;white-space:pre;" readonly># =========================================================
 # SCRIPT SETUP OTOMATIS RADIUS BILLING & ISOLIR MIKROTIK
 # =========================================================
 
@@ -412,7 +412,7 @@
 /radius remove [find comment="RTRW-Billing-RADIUS"]
 /radius add service=ppp address=<%= (typeof serverIp !== 'undefined' && serverIp) ? serverIp : 'GANTI_IP_SERVER_BILLING' %> secret="<%= String(radiusStatus.secret || 'GANTI_SECRET_RADIUS').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$') %>" authentication-port=<%= radiusStatus.authPort %> accounting-port=<%= radiusStatus.acctPort %> timeout=3000ms comment="RTRW-Billing-RADIUS"
 
-# 4. Tambahkan IP Address Gateway Subnet Isolir RADIUS
+# 4. Tambahkan Alamat IP Gateway Subnet Isolir RADIUS
 /ip address remove [find comment="Gateway-Isolir-RADIUS"]
 :do { /ip address add address=<%= (typeof radiusStatus.isolirIpPoolStart !== 'undefined' ? radiusStatus.isolirIpPoolStart.replace(/\.\d+$/, '.1') : '10.10.99.1') %>/24 interface=([/interface find type=bridge]->0) comment="Gateway-Isolir-RADIUS" } on-error={ /ip address add address=<%= (typeof radiusStatus.isolirIpPoolStart !== 'undefined' ? radiusStatus.isolirIpPoolStart.replace(/\.\d+$/, '.1') : '10.10.99.1') %>/24 interface=([/interface find]->0) comment="Gateway-Isolir-RADIUS" }
 
@@ -445,7 +445,7 @@
                 <tr>
                   <th>Alamat IP NAS</th>
                   <th>Nama Singkat</th>
-                  <th>Shared Secret</th>
+                  <th>Kunci Rahasia Bersama</th>
                   <th>Keterangan</th>
                   <th>Status</th>
                   <th style="width:140px;text-align:right;">Aksi</th>
@@ -470,18 +470,18 @@
                         <!-- Toggle Status -->
                         <form action="/admin/radius/nas/toggle" method="POST" style="display:inline;">
                           <input type="hidden" name="id" value="<%= nas.id %>">
-                          <button type="submit" class="btn btn-g btn-sm" title="<%= nas.is_active ? 'Non-aktifkan NAS' : 'Aktifkan NAS' %>">
+                          <button aria-label="<%= nas.is_active ? 'Non-aktifkan NAS' : 'Aktifkan NAS' %>" type="submit" class="btn btn-g btn-sm" title="<%= nas.is_active ? 'Non-aktifkan NAS' : 'Aktifkan NAS' %>">
                             <i class="bi bi-<%= nas.is_active ? 'pause-circle-fill text-warning' : 'play-circle-fill text-success' %>"></i>
                           </button>
                         </form>
                         <!-- Edit NAS -->
-                        <button type="button" class="btn btn-p btn-sm" onclick="openEditNasModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(nas)) %>')))" title="Edit NAS Client">
+                        <button aria-label="Ubah Klien NAS" type="button" class="btn btn-p btn-sm" onclick="openEditNasModal(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(nas)).replace(/'/g, '%27') %>')))" title="Ubah Klien NAS">
                           <i class="bi bi-pencil"></i>
                         </button>
                         <!-- Hapus NAS -->
                         <form action="/admin/radius/nas/delete" method="POST" data-confirm="Hapus NAS <%= nas.nasname %>?" onsubmit="return confirm(this.dataset.confirm)" style="display:inline;">
                           <input type="hidden" name="id" value="<%= nas.id %>">
-                          <button type="submit" class="btn btn-d btn-sm" title="Hapus NAS"><i class="bi bi-trash"></i></button>
+                          <button aria-label="Hapus NAS" type="submit" class="btn btn-d btn-sm" title="Hapus NAS"><i class="bi bi-trash"></i></button>
                         </form>
                       </td>
                     </tr>
@@ -518,14 +518,14 @@
             <table class="dtbl">
               <thead>
                 <tr>
-                  <th>Username</th>
+                  <th>Nama Pengguna</th>
                   <th>Nama Pelanggan</th>
                   <th>IP Pelanggan (Framed)</th>
                   <th>NAS IP</th>
-                  <th>Upload Pelanggan</th>
-                  <th>Download Pelanggan</th>
+                  <th>Unggah Pelanggan</th>
+                  <th>Unduh Pelanggan</th>
                   <th>Durasi Sesi</th>
-                  <th>Waktu Update</th>
+                  <th>Waktu Perbaruan</th>
                   <th style="width:110px;text-align:right;">Aksi</th>
                 </tr>
               </thead>
@@ -535,8 +535,8 @@
                     <%
                       const totalIn = ((s.input_gigawords || 0) * 4294967296) + (s.input_octets || 0);
                       const totalOut = ((s.output_gigawords || 0) * 4294967296) + (s.output_octets || 0);
-                      const inMB = totalIn >= 1073741824 ? (totalIn / 1073741824).toFixed(2) + ' GB' : (totalIn / 1048576).toFixed(2) + ' MB';
-                      const outMB = totalOut >= 1073741824 ? (totalOut / 1073741824).toFixed(2) + ' GB' : (totalOut / 1048576).toFixed(2) + ' MB';
+                      const inMB = totalIn >= 1073741824 ? (totalIn / 1073741824).toFixed(2).replace('.', ',') + ' GB' : (totalIn / 1048576).toFixed(2).replace('.', ',') + ' MB';
+                      const outMB = totalOut >= 1073741824 ? (totalOut / 1073741824).toFixed(2).replace('.', ',') + ' GB' : (totalOut / 1048576).toFixed(2).replace('.', ',') + ' MB';
                       const st = s.session_time || 0;
                       const h = Math.floor(st / 3600);
                       const m = Math.floor((st % 3600) / 60);
@@ -588,12 +588,12 @@
               <thead>
                 <tr>
                   <th>ID</th>
-                  <th>Username</th>
+                  <th>Nama Pengguna</th>
                   <th>Session ID</th>
                   <th>NAS IP</th>
                   <th>Jenis Status</th>
-                  <th>Upload</th>
-                  <th>Download</th>
+                  <th>Unggah</th>
+                  <th>Unduh</th>
                   <th>Durasi Sesi</th>
                   <th>Waktu</th>
                 </tr>
@@ -604,8 +604,8 @@
                     <%
                       const logIn = ((log.input_gigawords || 0) * 4294967296) + (log.input_octets || 0);
                       const logOut = ((log.output_gigawords || 0) * 4294967296) + (log.output_octets || 0);
-                      const logInStr = logIn >= 1073741824 ? (logIn / 1073741824).toFixed(2) + ' GB' : (logIn / 1048576).toFixed(2) + ' MB';
-                      const logOutStr = logOut >= 1073741824 ? (logOut / 1073741824).toFixed(2) + ' GB' : (logOut / 1048576).toFixed(2) + ' MB';
+                      const logInStr = logIn >= 1073741824 ? (logIn / 1073741824).toFixed(2).replace('.', ',') + ' GB' : (logIn / 1048576).toFixed(2).replace('.', ',') + ' MB';
+                      const logOutStr = logOut >= 1073741824 ? (logOut / 1073741824).toFixed(2).replace('.', ',') + ' GB' : (logOut / 1048576).toFixed(2).replace('.', ',') + ' MB';
                       const lst = log.session_time || 0;
                       const lh = Math.floor(lst / 3600);
                       const lm = Math.floor((lst % 3600) / 60);
@@ -654,7 +654,7 @@
   <div class="mb">
     <div class="mh">
       <div class="mt"><i class="bi bi-plus-circle"></i> Tambah NAS Client RADIUS</div>
-      <button type="button" class="mc" onclick="closeModal('addNasModal')">&times;</button>
+      <button aria-label="Tutup" type="button" class="mc" onclick="closeModal('addNasModal')">&times;</button>
     </div>
     <form action="/admin/radius/nas/add" method="POST">
       <div class="mbody">
@@ -667,7 +667,7 @@
           <input type="text" name="shortname" class="fc" placeholder="Contoh: Router-Utama">
         </div>
         <div class="fg">
-          <label class="fl">Shared Secret Router</label>
+          <label class="fl">Kunci Rahasia Bersama Router</label>
           <input type="password" autocomplete="new-password" name="secret" class="fc" placeholder="Shared secret NAS" required>
         </div>
         <div class="fg">
@@ -687,8 +687,8 @@
 <div class="mo" id="editNasModal">
   <div class="mb">
     <div class="mh">
-      <div class="mt"><i class="bi bi-pencil-square"></i> Edit NAS Client RADIUS</div>
-      <button type="button" class="mc" onclick="closeModal('editNasModal')">&times;</button>
+      <div class="mt"><i class="bi bi-pencil-square"></i> Ubah Klien NAS RADIUS</div>
+      <button aria-label="Tutup" type="button" class="mc" onclick="closeModal('editNasModal')">&times;</button>
     </div>
     <form action="/admin/radius/nas/edit" method="POST">
       <input type="hidden" name="id" id="edit_nas_id">
@@ -702,7 +702,7 @@
           <input type="text" name="shortname" id="edit_nas_shortname" class="fc" placeholder="Contoh: Router-Utama">
         </div>
         <div class="fg">
-          <label class="fl">Shared Secret Router</label>
+          <label class="fl">Kunci Rahasia Bersama Router</label>
           <input type="text" autocomplete="off" name="secret" id="edit_nas_secret" class="fc" placeholder="Shared secret NAS">
         </div>
         <div class="fg">
@@ -777,7 +777,7 @@
     const el = document.getElementById('mikrotik-script-area');
     if (!el) return;
     if (el.value.includes('GANTI_SECRET_RADIUS')) {
-      alert('Isi dulu Global Shared Secret RADIUS di atas — script belum bisa dipakai sebelum secret-nya benar.');
+      alert('Isi dulu Kunci Rahasia Bersama Global RADIUS di atas — script belum bisa dipakai sebelum secret-nya benar.');
       document.getElementById('radius-secret-input')?.focus();
       return;
     }

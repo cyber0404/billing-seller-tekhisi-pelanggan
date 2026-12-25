@@ -45,10 +45,10 @@
     .card-hd h6, .issue-item, .warning-item, .dtbl td, .metric-card p { overflow-wrap: anywhere; }
     .err-log-box div { overflow-wrap: anywhere; }
     .mon-badge { white-space: normal; text-align: center; }
-    .mon-sev-critical { background: rgba(248,81,73,.20); color: #ffb4ab; border: 1px solid rgba(248,81,73,.55); }
-    .mon-sev-warning { background: rgba(210,153,34,.20); color: #ffd97a; border: 1px solid rgba(210,153,34,.55); }
-    .mon-sev-info { background: rgba(56,189,248,.18); color: #9adcff; border: 1px solid rgba(56,189,248,.5); }
-    .mon-sev-ok { background: rgba(63,185,80,.18); color: #8ff0a4; border: 1px solid rgba(63,185,80,.5); }
+    .mon-sev-critical { background: rgba(248,81,73,.20); color: var(--danger-text); border: 1px solid rgba(248,81,73,.55); }
+    .mon-sev-warning { background: rgba(210,153,34,.20); color: var(--warning-text); border: 1px solid rgba(210,153,34,.55); }
+    .mon-sev-info { background: rgba(56,189,248,.18); color: var(--info-text); border: 1px solid rgba(56,189,248,.5); }
+    .mon-sev-ok { background: rgba(63,185,80,.18); color: var(--success-text); border: 1px solid rgba(63,185,80,.5); }
     html[data-theme="light"] .mon-sev-critical { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
     html[data-theme="light"] .mon-sev-warning { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
     html[data-theme="light"] .mon-sev-info { background: #e0f2fe; color: #075985; border-color: #7dd3fc; }
@@ -57,9 +57,9 @@
     html[data-theme="light"] .health-warning { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
     html[data-theme="light"] .health-critical { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
     /* Badge koneksi (bs/bw/bd dari admin.css) diperkuat khusus halaman ini */
-    .badge.bs { background: rgba(63,185,80,.18); color: #8ff0a4; }
-    .badge.bw { background: rgba(210,153,34,.20); color: #ffd97a; }
-    .badge.bd { background: rgba(248,81,73,.20); color: #ffb4ab; }
+    .badge.bs { background: rgba(63,185,80,.18); color: var(--success-text); }
+    .badge.bw { background: rgba(210,153,34,.20); color: var(--warning-text); }
+    .badge.bd { background: rgba(248,81,73,.20); color: var(--danger-text); }
     html[data-theme="light"] .badge.bs { background: #dcfce7; color: #166534; }
     html[data-theme="light"] .badge.bw { background: #fef3c7; color: #92400e; }
     html[data-theme="light"] .badge.bd { background: #fee2e2; color: #991b1b; }
@@ -81,9 +81,15 @@
       color: #fff;
       transition: width .6s ease;
     }
-    .bg-success { background-color: var(--success); }
-    .bg-warning { background-color: var(--warning); }
-    .bg-danger { background-color: var(--danger); }
+    /* Isi progress bar latar gelap di semua tema: teks persen putih
+       tetap kontras (token --success/--warning/--danger cerah di
+       Gelap/Redup membuat teks putih pudar). */
+    .bg-success { background-color: #15803d; }
+    /* Audit38 S4: data belum terbaca = bar netral abu, bukan
+       hijau seolah sehat. */
+    .bg-unknown { background-color: #64748b; }
+    .bg-warning { background-color: #b45309; }
+    .bg-danger { background-color: #b91c1c; }
 
     /* Issue/Warning Items */
     .issue-item, .warning-item {
@@ -140,9 +146,9 @@
     @media (max-width: 768px) {
       .mon-grid { grid-template-columns: 1fr; }
     }
-    .chd-d { background: var(--ddim); color: var(--danger); border-bottom: 1px solid var(--danger); }
-    .chd-w { background: var(--wdim); color: var(--warning); border-bottom: 1px solid var(--warning); }
-    .stat-grid-3 { grid-template-columns: repeat(3, 1fr); }
+    .chd-d { background: color-mix(in srgb, var(--danger-text) 14%, var(--bg2)); color: var(--danger-text); border-bottom: 1px solid var(--danger-text); }
+    .chd-w { background: color-mix(in srgb, var(--warning-text) 14%, var(--bg2)); color: var(--warning-text); border-bottom: 1px solid var(--warning-text); }
+    .stat-grid-3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
     .mb0 { margin-bottom: 0; }
     .wb-all { word-break: break-all; }
     .fs11 { font-size: 11px; }
@@ -309,13 +315,24 @@
   </style>
 </head>
 <body>
+<% const pesanAmanMonitoring = (v, fb) => { let x = v, d = 0;
+  while (x && typeof x === 'object' && d < 4) { x = (x.message ?? x.error ?? x.warning ?? ''); d++; }
+  if (typeof x !== 'string') return fb;
+  const m = x.trim().replace(/\[object Object\]/gi,'belum terbaca').replace(/\bundefined\b/gi,'belum terbaca').replace(/\bnull\b/gi,'belum terbaca').replace(/Rp\s*NaN/g,'nominal belum terbaca').replace(/NaN/g,'belum terbaca');
+  if (!m || m === '-' || /^error$/i.test(m) || /^belum terbaca$/i.test(m)) return fb;
+  if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Koneksi ke server gagal — periksa internet lalu coba lagi.';
+  if (/abort|timeout|timed out/i.test(m)) return 'Permintaan terlalu lama — coba lagi.';
+  if (/unexpected token|is not valid json/i.test(m)) return 'Jawaban server belum terbaca — coba lagi.';
+  if (/cannot read propert|is not a function|is not defined/i.test(m)) return fb;
+  return m; }; %>
+
 <%- include('partials/sidebar', { activePage: activePage || 'monitoring', company }) %>
 
 <div class="mw">
   <!-- TOPBAR -->
   <div class="topbar">
     <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+      <button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-activity"></i>
       <span id="page-title">Monitoring Sistem</span>
     </div>
@@ -327,7 +344,7 @@
         <i class="bi bi-person-fill"></i> 
         <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %>
       </span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
 
@@ -341,8 +358,58 @@
     .replace(/(\d+)\.(\d+)(\s*\()/g, '$1,$2$3')
     .replace(/\(Load Average\)/g, '(beban rata-rata)')
     .replace(/\bcores\b/g, 'inti');
-  const fmtUkuran = (v) => (!v || v === 'N/A') ? 'belum terbaca'
-    : String(v).replace(/(\d)\.(\d)/g, '$1,$2').replace('Bytes', 'B');
+  // Audit28: 0 adalah ukuran sah (0 B), bukan belum terbaca;
+  // kosong/null/'N/A'/NaN tetap belum terbaca.
+  const fmtUkuran = (v) => {
+    if (v === null || v === undefined || v === '' || v === 'N/A' ||
+        typeof v === 'boolean' || typeof v === 'object') return 'belum terbaca';
+    if (typeof v === 'number') {
+      return Number.isFinite(v) && v >= 0
+        ? v.toLocaleString('id-ID') + ' B' : 'belum terbaca';
+    }
+    const teks = String(v).trim();
+    if (!/^\d+(\.\d+)?\s*(B|KB|MB|GB|TB|PB|Bytes?)?$/i.test(teks)) {
+      return 'belum terbaca';
+    }
+    return teks.replace(/(\d)\.(\d)/g, '$1,$2').replace(/Bytes?/i, 'B');
+  };
+  /* Audit38 S4: angka metrik ketat. Boolean/array/"12abc"/
+     "1.250" (ribuan terbaca 1,25) bukan persen sah; persen
+     di luar 0..100 dan beban negatif = belum terbaca. */
+  const angkaMonitoring = (v) => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (typeof v === 'string' && /^-?\d+(\.\d+)?%?$/.test(v.trim())) {
+      const n = Number(v.trim().replace(/%$/, ''));
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  };
+  const persenMonitoring = (v) => {
+    const n = angkaMonitoring(v);
+    return n === null || n < 0 || n > 100 ? null : n;
+  };
+  const fmtPersenCpu = (v) => {
+    const n = persenMonitoring(v);
+    return n === null ? 'belum terbaca'
+      : n.toLocaleString('id-ID', { maximumFractionDigits: 2 }) + '%';
+  };
+  const fmtPersen = fmtPersenCpu;
+  const fmtBeban = (v) => {
+    const n = angkaMonitoring(v);
+    return n === null || n < 0 ? 'belum terbaca'
+      : n.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+  };
+  /* Kelas + lebar bar dari nilai sah saja; belum terbaca =
+     netral lebar 0, bukan hijau. */
+  const kelasBarPersen = (v) => {
+    const n = persenMonitoring(v);
+    return n === null ? 'bg-unknown'
+      : n > 80 ? 'bg-danger' : n > 60 ? 'bg-warning' : 'bg-success';
+  };
+  const lebarBarPersen = (v) => {
+    const n = persenMonitoring(v);
+    return n === null ? 0 : n;
+  };
   const labelStatus = (st) => ({ online: 'Terhubung', warning: 'Peringatan',
     offline: 'Terputus', error: 'Galat', connecting: 'Menyambung',
     degraded: 'Terganggu', disabled: 'Nonaktif', unknown: 'Belum diketahui'
@@ -358,20 +425,20 @@
     admin_notify_state: 'Status Notifikasi Admin',
     admin_notify_stock_state: 'Status Notifikasi Stok',
     agent_hotspot_prices: 'Harga Hotspot Seller',
-    agent_topup_requests: 'Permintaan Top Up Seller',
+    agent_topup_requests: 'Permintaan Isi Saldo Seller',
     agent_transactions: 'Transaksi Seller', agents: 'Seller',
     ap_voucher_profiles: 'Profil AP Voucher', ap_voucher_state: 'Status AP Voucher',
     app_settings: 'Pengaturan Aplikasi', areas: 'Area', attendance: 'Absensi',
     audit_logs: 'Log Audit', audit_trail: 'Log Aktivitas', cash_in: 'Kas Masuk',
     cashiers: 'Kasir', collector_payment_requests: 'Permintaan Bayar Kolektor',
-    collectors: 'Kolektor', customer_topup_requests: 'Permintaan Top Up Pelanggan',
+    collectors: 'Kolektor', customer_topup_requests: 'Permintaan Isi Saldo Pelanggan',
     customer_usage: 'Pemakaian Pelanggan', customers: 'Pelanggan',
     expense_categories: 'Kategori Pengeluaran', expenses: 'Pengeluaran',
     genieacs_servers: 'Server ACS', inventory_categories: 'Kategori Inventaris',
     inventory_items: 'Barang Inventaris', inventory_logs: 'Log Inventaris',
     inventory_stock: 'Stok Inventaris', invoices: 'Tagihan', odps: 'ODP',
     olts: 'OLT', packages: 'Paket', payroll_settings: 'Pengaturan Gaji',
-    payroll_slips: 'Slip Gaji', promo_slides: 'Slide Promo',
+    payroll_slips: 'Slip Gaji', promo_slides: 'Gambar Promo',
     public_donation_orders: 'Pesanan Donasi Publik',
     public_ppob_orders: 'Pesanan PPOB Publik',
     public_voucher_orders: 'Pesanan Voucher Publik',
@@ -428,7 +495,7 @@
     public: 'Publik', private: 'Pribadi', system: 'Sistem',
     security: 'Keamanan', intrusion: 'Penyusupan', healing: 'Pemulihan',
     self: 'Otomatis', sidebar: 'Menu Samping', ewallet: 'E-Wallet',
-    webhook: 'Webhook', gateway: 'Gerbang', topup: 'Top Up',
+    webhook: 'Webhook', gateway: 'Gerbang', topup: 'Isi Saldo',
     donation: 'Donasi', donations: 'Donasi', voucher: 'Voucher',
     package: 'Paket', area: 'Area', areas: 'Area', router: 'Router',
     olt: 'OLT', odp: 'ODP', acs: 'ACS', radius: 'RADIUS' };
@@ -492,15 +559,15 @@
     </div>
 
     <!-- AI Self-Healing & Auto-Repair Card -->
-    <div class="card mb16" style="background: linear-gradient(135deg, rgba(30, 41, 59, 0.7), rgba(15, 23, 42, 0.9)); border: 1px solid rgba(56, 189, 248, 0.2);">
+    <div class="card mb16" style="background:var(--bg2); border: 1px solid rgba(56, 189, 248, 0.2);">
       <div class="card-bd" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
         <div>
           <div style="display:flex; align-items:center; gap:8px;">
-            <span style="background:rgba(56, 189, 248, 0.15); color:#38bdf8; padding:6px 10px; border-radius:8px; font-size:18px;">
+            <span style="background:rgba(56, 189, 248, 0.15); color:var(--accent-text); padding:6px 10px; border-radius:8px; font-size:18px;">
               <i class="bi bi-robot"></i>
             </span>
             <div>
-              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">Pemulihan Jaringan Otomatis</h6>
+              <h6 style="margin:0; font-size:15px; font-weight:700; color:var(--text);">Pemulihan Jaringan Otomatis</h6>
               <p class="text-muted fs12" style="margin:4px 0 0 0;">
                 Mendeteksi dan memperbaiki otomatis ketidaksesuaian status billing, secret PPPoE MikroTik, isolir macet, dan sesi macet.
               </p>
@@ -511,26 +578,26 @@
           <button id="btnAiDiagnose" onclick="runAiSelfHeal(false)" class="btn btn-g btn-sm">
             <i class="bi bi-search"></i> Pindai Anomali
           </button>
-          <button id="btnAiRepair" onclick="runAiSelfHeal(true)" class="btn btn-p btn-sm" style="background:#0284c7; border-color:#0284c7;">
+          <button id="btnAiRepair" onclick="runAiSelfHeal(true)" class="btn btn-p btn-sm" style="background:#0369a1; border-color:#0369a1;">
             <i class="bi bi-magic"></i> Perbaiki Otomatis
           </button>
         </div>
       </div>
       <div id="aiHealResultArea" style="display:none; padding:12px 16px; border-top:1px solid rgba(255,255,255,0.08); background:rgba(0,0,0,0.2);">
-        <div id="aiHealResultContent" class="fs12" style="color:#e2e8f0; line-height:1.6;"></div>
+        <div id="aiHealResultContent" class="fs12" style="color:var(--text); line-height:1.6;"></div>
       </div>
     </div>
 
     <!-- AI Security Watchdog & Voice Brute-Force Alert Card -->
-    <div class="card mb16" style="background: linear-gradient(135deg, rgba(30, 41, 59, 0.7), rgba(15, 23, 42, 0.9)); border: 1px solid rgba(239, 68, 68, 0.3);">
+    <div class="card mb16" style="background:var(--bg2); border: 1px solid rgba(239, 68, 68, 0.3);">
       <div class="card-bd" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
         <div>
           <div style="display:flex; align-items:center; gap:8px;">
-            <span style="background:rgba(239, 68, 68, 0.15); color:#ef4444; padding:6px 10px; border-radius:8px; font-size:18px;">
+            <span style="background:rgba(239, 68, 68, 0.15); color:var(--danger-text); padding:6px 10px; border-radius:8px; font-size:18px;">
               <i class="bi bi-shield-lock-fill"></i>
             </span>
             <div>
-              <h6 style="margin:0; font-size:15px; font-weight:700; color:#f8fafc;">Pengawas Keamanan & Peringatan Suara</h6>
+              <h6 style="margin:0; font-size:15px; font-weight:700; color:var(--text);">Pengawas Keamanan & Peringatan Suara</h6>
               <p class="text-muted fs12" style="margin:4px 0 0 0;">
                 Mendeteksi serangan tebak kata sandi (brute force) pada login aplikasi & MikroTik secara langsung, membunyikan sirine darurat suara Soundbox, memblokir IP penyerang, dan mengirim notifikasi WA/Telegram.
               </p>
@@ -541,13 +608,13 @@
           <button id="btnCheckSecurity" onclick="loadSecurityWatchdogStatus()" class="btn btn-g btn-sm">
             <i class="bi bi-shield-check"></i> Cek Status Keamanan
           </button>
-          <button id="btnTestSecurityAlert" onclick="testSecurityVoiceAlert()" class="btn btn-sm" style="background:rgba(239, 68, 68, 0.2); border:1px solid #ef4444; color:#fca5a5;">
+          <button id="btnTestSecurityAlert" onclick="testSecurityVoiceAlert()" class="btn btn-sm" style="background:rgba(239, 68, 68, 0.2); border:1px solid #ef4444; color:var(--danger-text);">
             <i class="bi bi-megaphone-fill"></i> Tes Sirine & Suara
           </button>
         </div>
       </div>
       <div id="securityStatusArea" style="display:none; padding:12px 16px; border-top:1px solid rgba(255,255,255,0.08); background:rgba(0,0,0,0.2);">
-        <div id="securityStatusContent" class="fs12" style="color:#e2e8f0; line-height:1.6;"></div>
+        <div id="securityStatusContent" class="fs12" style="color:var(--text); line-height:1.6;"></div>
       </div>
     </div>
 
@@ -598,10 +665,10 @@
           <!-- CPU -->
           <div class="metric-card">
             <p>Pemakaian CPU</p>
-            <h3><%= String(healthStatus.metrics.system.cpu.usage).replace('.', ',') %>%</h3>
+            <h3><%= fmtPersenCpu(healthStatus.metrics.system.cpu.usage) %></h3>
             <div class="progress mt-2 m10-0">
-              <div class="progress-bar <%= parseFloat(healthStatus.metrics.system.cpu.usage) > 80 ? 'bg-danger' : parseFloat(healthStatus.metrics.system.cpu.usage) > 60 ? 'bg-warning' : 'bg-success' %>"
-                   id="cpuProgressBar">
+              <div class="progress-bar <%= kelasBarPersen(healthStatus.metrics.system.cpu.usage) %>"
+                   id="cpuProgressBar" style="width:<%= lebarBarPersen(healthStatus.metrics.system.cpu.usage) %>%">
               </div>
             </div>
             <small class="text-muted fs10 db">
@@ -611,10 +678,10 @@
           <!-- Memory -->
           <div class="metric-card">
             <p>Pemakaian Memori</p>
-            <h3><%= String(healthStatus.metrics.system.memory.percentage).replace('.', ',') %>%</h3>
+            <h3><%= fmtPersen(healthStatus.metrics.system.memory.percentage) %></h3>
             <div class="progress mt-2 m10-0">
-              <div class="progress-bar <%= parseFloat(healthStatus.metrics.system.memory.percentage) > 80 ? 'bg-danger' : parseFloat(healthStatus.metrics.system.memory.percentage) > 60 ? 'bg-warning' : 'bg-success' %>"
-                   id="memoryProgressBar">
+              <div class="progress-bar <%= kelasBarPersen(healthStatus.metrics.system.memory.percentage) %>"
+                   id="memoryProgressBar" style="width:<%= lebarBarPersen(healthStatus.metrics.system.memory.percentage) %>%">
               </div>
             </div>
             <small class="text-muted fs10 db">
@@ -624,23 +691,29 @@
           <!-- Load Average -->
           <div class="metric-card">
             <p>Beban Rata-rata (1 menit)</p>
-            <h3><%= String(healthStatus.metrics.system.loadAverage['1min']).replace('.', ',') %></h3>
+            <h3><%= fmtBeban(healthStatus.metrics.system.loadAverage['1min']) %></h3>
             <div class="progress mt-2 m10-0">
-              <div class="progress-bar <%= parseFloat(healthStatus.metrics.system.loadAverage['1min']) > healthStatus.metrics.system.cpu.cores * 2 ? 'bg-danger' : parseFloat(healthStatus.metrics.system.loadAverage['1min']) > healthStatus.metrics.system.cpu.cores ? 'bg-warning' : 'bg-success' %>"
-                   id="loadProgressBar">
+              <% const _beban1 = angkaMonitoring(healthStatus.metrics.system.loadAverage['1min']);
+                 const _inti = angkaMonitoring(healthStatus.metrics.system.cpu.cores);
+                 const _bebanSah = _beban1 !== null && _beban1 >= 0 &&
+                   _inti !== null && _inti > 0;
+                 const _bebanPersen = _bebanSah
+                   ? Math.min(100, (_beban1 / _inti) * 100) : null; %>
+              <div class="progress-bar <%= !_bebanSah ? 'bg-unknown' : _beban1 > _inti * 2 ? 'bg-danger' : _beban1 > _inti ? 'bg-warning' : 'bg-success' %>"
+                   id="loadProgressBar" style="width:<%= _bebanPersen === null ? 0 : _bebanPersen %>%">
               </div>
             </div>
             <small class="text-muted fs10 db">
-              5 menit: <%= String(healthStatus.metrics.system.loadAverage['5min']).replace('.', ',') %> • 15 menit: <%= String(healthStatus.metrics.system.loadAverage['15min']).replace('.', ',') %>
+              5 menit: <%= fmtBeban(healthStatus.metrics.system.loadAverage['5min']) %> • 15 menit: <%= fmtBeban(healthStatus.metrics.system.loadAverage['15min']) %>
             </small>
           </div>
           <!-- Disk Usage -->
           <div class="metric-card">
             <p>Pemakaian Disk</p>
-            <h3><%= healthStatus.metrics.disk.percentage === 'N/A' ? 'belum terbaca' : String(healthStatus.metrics.disk.percentage).replace('.', ',') %></h3>
+            <h3><%= fmtPersen(healthStatus.metrics.disk.percentage) %></h3>
             <div class="progress mt-2 m10-0">
-              <div class="progress-bar <%= healthStatus.metrics.disk.percentage !== 'N/A' && parseFloat(healthStatus.metrics.disk.percentage.replace('%', '')) > 80 ? 'bg-danger' : healthStatus.metrics.disk.percentage !== 'N/A' && parseFloat(healthStatus.metrics.disk.percentage.replace('%', '')) > 60 ? 'bg-warning' : 'bg-success' %>"
-                   id="diskProgressBar">
+              <div class="progress-bar <%= kelasBarPersen(healthStatus.metrics.disk.percentage) %>"
+                   id="diskProgressBar" style="width:<%= lebarBarPersen(healthStatus.metrics.disk.percentage)%>%">
               </div>
             </div>
             <small class="text-muted fs10 db">
@@ -659,7 +732,7 @@
         </div>
         <div class="card-bd">
           <div class="chart-container">
-            <canvas id="cpuChart"></canvas>
+            <canvas id="cpuChart" role="img" aria-label="Grafik riwayat pemakaian CPU dalam persen, jam WIB"></canvas>
           </div>
         </div>
       </div>
@@ -669,7 +742,7 @@
         </div>
         <div class="card-bd">
           <div class="chart-container">
-            <canvas id="memoryChart"></canvas>
+            <canvas id="memoryChart" role="img" aria-label="Grafik riwayat pemakaian memori dalam persen, jam WIB"></canvas>
           </div>
         </div>
       </div>
@@ -740,15 +813,15 @@
             <table class="dtbl">
               <tr>
                 <td class="text-muted">CPU</td>
-                <td class="fw6"><%= String(performanceSummary.averages.cpu).replace('.', ',') %>%</td>
+                <td class="fw6"><%= fmtPersenCpu(performanceSummary.averages.cpu) %></td>
               </tr>
               <tr>
                 <td class="text-muted">Memori</td>
-                <td class="fw6"><%= String(performanceSummary.averages.memory).replace('.', ',') %>%</td>
+                <td class="fw6"><%= fmtPersen(performanceSummary.averages.memory) %></td>
               </tr>
               <tr>
                 <td class="text-muted">Beban (1 menit)</td>
-                <td class="fw6"><%= String(performanceSummary.averages.load1).replace('.', ',') %></td>
+                <td class="fw6"><%= fmtBeban(performanceSummary.averages.load1) %></td>
               </tr>
             </table>
           </div>
@@ -757,15 +830,15 @@
             <table class="dtbl">
               <tr>
                 <td class="text-muted">CPU</td>
-                <td class="fw6 text-danger"><%= String(performanceSummary.maximums.cpu).replace('.', ',') %>%</td>
+                <td class="fw6 text-danger"><%= fmtPersenCpu(performanceSummary.maximums.cpu) %></td>
               </tr>
               <tr>
                 <td class="text-muted">Memori</td>
-                <td class="fw6 text-danger"><%= String(performanceSummary.maximums.memory).replace('.', ',') %>%</td>
+                <td class="fw6 text-danger"><%= fmtPersen(performanceSummary.maximums.memory) %></td>
               </tr>
               <tr>
                 <td class="text-muted">Beban (1 menit)</td>
-                <td class="fw6 text-danger"><%= String(performanceSummary.maximums.load1).replace('.', ',') %></td>
+                <td class="fw6 text-danger"><%= fmtBeban(performanceSummary.maximums.load1) %></td>
               </tr>
             </table>
           </div>
@@ -796,13 +869,13 @@
           <p class="sc-label mb8">Layanan Terhubung</p>
           <table class="dtbl">
             <tr>
-              <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.genieacs.message %></div><% } %><% if (dependencies.genieacs.checkedAt) { %><div class="text-muted" style="font-size:11px">Dicek <%= new Date(dependencies.genieacs.checkedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) %> WIB • sumber sama dengan Dashboard/NOC</div><% } %></td>
+              <td>ACS TR-069<% if (dependencies.genieacs.message) { %><div class="text-muted" style="font-size:11px"><%= pesanAmanMonitoring(dependencies.genieacs.message, 'Pesan ACS belum terbaca') %></div><% } %><% if (dependencies.genieacs.checkedAt) { %><div class="text-muted" style="font-size:11px">Dicek <%= new Date(dependencies.genieacs.checkedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) %> WIB • sumber sama dengan Dashboard/NOC</div><% } %></td>
               <td class="text-right">
                 <span class="badge <%= kelasStatus(dependencies.genieacs.status) %>"><%= labelStatus(dependencies.genieacs.status) %></span>
               </td>
             </tr>
             <tr>
-              <td>Bot WhatsApp<% if (dependencies.whatsapp.message) { %><div class="text-muted" style="font-size:11px"><%= dependencies.whatsapp.message %></div><% } %></td>
+              <td>Bot WhatsApp<% if (dependencies.whatsapp.message) { %><div class="text-muted" style="font-size:11px"><%= pesanAmanMonitoring(dependencies.whatsapp.message, 'Pesan WhatsApp belum terbaca') %></div><% } %></td>
               <td class="text-right">
                 <span class="badge <%= kelasStatus(dependencies.whatsapp.status) %>"><%= labelStatus(dependencies.whatsapp.status) %></span>
               </td>
@@ -813,7 +886,7 @@
           <table class="dtbl">
             <% dependencies.mikrotik.forEach(r => { %>
             <tr>
-              <td><%= r.name %> (<%= r.host %>)<% if (r.error) { %><div class="text-muted" style="font-size:11px"><%= r.error %></div><% } %></td>
+              <td><%= r.name %> (<%= r.host %>)<% if (r.error) { %><div class="text-muted" style="font-size:11px"><%= pesanAmanMonitoring(r.error, 'Penyebab belum terbaca') %></div><% } %></td>
               <td class="text-right">
                 <span class="badge <%= kelasStatus(r.status) %>"><%= labelStatus(r.status) %></span>
               </td>
@@ -845,43 +918,11 @@
 
 <!-- Scripts -->
 <script>
-  // Set progress bar widths dynamically
-  document.addEventListener('DOMContentLoaded', function() {
-    // CPU Progress Bar
-    const cpuProgressBar = document.getElementById('cpuProgressBar');
-    if (cpuProgressBar) {
-      const cpuUsage = parseFloat('<%= parseFloat(healthStatus.metrics.system.cpu.usage) || 0 %>');
-      cpuProgressBar.style.width = cpuUsage + '%';
-    }
-
-    // Memory Progress Bar
-    const memoryProgressBar = document.getElementById('memoryProgressBar');
-    if (memoryProgressBar) {
-      const memoryUsage = parseFloat('<%= parseFloat(healthStatus.metrics.system.memory.percentage) || 0 %>');
-      memoryProgressBar.style.width = memoryUsage + '%';
-    }
-
-    // Load Progress Bar
-    const loadProgressBar = document.getElementById('loadProgressBar');
-    if (loadProgressBar) {
-      const load1 = parseFloat('<%= healthStatus.metrics.system.loadAverage["1min"] %>');
-      const cores = parseInt('<%= healthStatus.metrics.system.cpu.cores %>');
-      const loadPercent = Math.min((load1 / cores) * 100, 100);
-      loadProgressBar.style.width = loadPercent + '%';
-    }
-
-    // Disk Progress Bar
-    const diskProgressBar = document.getElementById('diskProgressBar');
-    if (diskProgressBar) {
-      const diskPercentage = '<%= healthStatus.metrics.disk.percentage %>';
-      if (diskPercentage !== 'N/A') {
-        diskProgressBar.style.width = diskPercentage;
-      } else {
-        diskProgressBar.style.width = '0%';
-      }
-    }
-  });
-
+  // Audit38 S4: lebar bar sudah dirender server dari nilai
+  // sah (belum terbaca = 0 + netral). Skrip tidak lagi
+  // menafsirkan ulang string mentah ("null" jadi lebar CSS,
+  // NaN jadi hijau) sesudah halaman tampil.
+  const _ct = window.gobesChartTheme ? gobesChartTheme() : {text:'#eef4fb',muted:'#b8c7da',grid:'rgba(191,219,254,.16)',accent:'#7dd3fc',violet:'#ddd6fe'};
   // CPU Chart
   const cpuCtx = document.getElementById('cpuChart').getContext('2d');
   const cpuChart = new Chart(cpuCtx, {
@@ -891,7 +932,7 @@
       datasets: [{
         label: 'Pemakaian CPU (%)',
         data: [],
-        borderColor: 'rgb(102, 126, 234)',
+        borderColor: _ct.accent,
         backgroundColor: 'rgba(102, 126, 234, 0.1)',
         tension: 0.4,
         fill: true
@@ -901,13 +942,14 @@
       responsive: true,
       maintainAspectRatio: false,
       scales: {
+        x: { ticks: { color: _ct.muted, maxTicksLimit: 6 }, grid: { color: _ct.grid } },
         y: {
           beginAtZero: true,
           max: 100,
-          ticks: { callback: (v) => String(v).replace('.', ',') + '%' }
+          ticks: { color: _ct.muted, callback: (v) => String(v).replace('.', ',') + '%' }, grid: { color: _ct.grid }
         }
       },
-      plugins: { tooltip: { callbacks: {
+      plugins: { legend: { labels: { color: _ct.text } }, tooltip: { callbacks: {
         label: (c) => ' ' + c.dataset.label + ': ' + Number(c.parsed.y).toFixed(2).replace('.', ',') + '%'
       } } }
     }
@@ -922,7 +964,7 @@
       datasets: [{
         label: 'Pemakaian Memori (%)',
         data: [],
-        borderColor: 'rgb(118, 75, 162)',
+        borderColor: _ct.violet,
         backgroundColor: 'rgba(118, 75, 162, 0.1)',
         tension: 0.4,
         fill: true
@@ -932,17 +974,36 @@
       responsive: true,
       maintainAspectRatio: false,
       scales: {
+        x: { ticks: { color: _ct.muted, maxTicksLimit: 6 }, grid: { color: _ct.grid } },
         y: {
           beginAtZero: true,
           max: 100,
-          ticks: { callback: (v) => String(v).replace('.', ',') + '%' }
+          ticks: { color: _ct.muted, callback: (v) => String(v).replace('.', ',') + '%' }, grid: { color: _ct.grid }
         }
       },
-      plugins: { tooltip: { callbacks: {
+      plugins: { legend: { labels: { color: _ct.text } }, tooltip: { callbacks: {
         label: (c) => ' ' + c.dataset.label + ': ' + Number(c.parsed.y).toFixed(2).replace('.', ',') + '%'
       } } }
     }
   });
+
+  // Ganti tema tanpa reload: kedua grafik ikut tema baru.
+  function segarkanTemaGrafikMonitoring() {
+    if (!window.gobesChartTheme) return;
+    const ct = gobesChartTheme();
+    cpuChart.data.datasets[0].borderColor = ct.accent;
+    memoryChart.data.datasets[0].borderColor = ct.violet;
+    [cpuChart, memoryChart].forEach(chart => {
+      chart.options.plugins.legend.labels.color = ct.text;
+      chart.options.scales.x.ticks.color = ct.muted;
+      chart.options.scales.x.grid.color = ct.grid;
+      chart.options.scales.y.ticks.color = ct.muted;
+      chart.options.scales.y.grid.color = ct.grid;
+      chart.update('none');
+    });
+  }
+  window.addEventListener('gobes-theme-change',
+    segarkanTemaGrafikMonitoring);
 
   // Load metrics history
   async function loadMetricsHistory() {
@@ -951,7 +1012,7 @@
       const history = (await response.json()).slice().reverse();
 
       const labels = history.map(m => new Date(m.timestamp).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }));
-      const cpuData = history.map(m => parseFloat(m.system.cpu.usage));
+      const cpuData = history.map(m => (m.system.cpu.usage === null || m.system.cpu.usage === undefined ? null : parseFloat(m.system.cpu.usage)));
       const memoryData = history.map(m => parseFloat(m.system.memory.percentage));
 
       cpuChart.data.labels = labels;
@@ -974,84 +1035,14 @@
     loadMetricsHistory();
   }, 30000);
 
-  // Modal Functions
-  function openGenieACSSettings() {
-    document.getElementById('genieacsModalOverlay').classList.add('show');
-    document.getElementById('genieacsModal').classList.add('show');
-  }
-
-  function closeGenieACSSettings() {
-    document.getElementById('genieacsModalOverlay').classList.remove('show');
-    document.getElementById('genieacsModal').classList.remove('show');
-  }
-
-  async function saveGenieACSSettingsModal() {
-    const formData = {
-      genieacs_timeout: parseInt(document.getElementById('genieacs_timeout_modal').value),
-      genieacs_rxpower_threshold: parseFloat(document.getElementById('genieacs_rxpower_threshold_modal').value),
-      genieacs_monitoring_interval: parseInt(document.getElementById('genieacs_monitoring_interval_modal').value),
-      genieacs_monitoring_enabled: document.getElementById('genieacs_monitoring_enabled_modal').checked
-    };
-
-    try {
-      const response = await fetch('/admin/api/genieacs/settings', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(formData)
-      });
-
-      const result = await response.json();
-      const messageDiv = document.getElementById('genieacsMessageModal');
-      
-      if (result.success) {
-        messageDiv.className = 'alert alert-success';
-        messageDiv.innerHTML = '<i class="bi bi-check-circle"></i> ' + result.message;
-        messageDiv.style.display = 'block';
-        
-        // Close modal after 2 seconds
-        setTimeout(() => {
-          closeGenieACSSettings();
-          location.reload();
-        }, 2000);
-      } else {
-        messageDiv.className = 'alert alert-danger';
-        messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> ' + result.message;
-        messageDiv.style.display = 'block';
-      }
-    } catch (error) {
-      const messageDiv = document.getElementById('genieacsMessageModal');
-      messageDiv.className = 'alert alert-danger';
-      messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> Galat: ' + error.message;
-      messageDiv.style.display = 'block';
-    }
-  }
-
-  async function testGenieACSConnectionModal() {
-    const messageDiv = document.getElementById('genieacsMessageModal');
-    messageDiv.className = 'alert alert-info';
-    messageDiv.innerHTML = '<i class="bi bi-hourglass-split"></i> Menguji koneksi ke ACS...';
-    messageDiv.style.display = 'block';
-
-    try {
-      const response = await fetch('/admin/api/genieacs/test');
-      const result = await response.json();
-      
-      if (result.success) {
-        messageDiv.className = 'alert alert-success';
-        messageDiv.innerHTML = '<i class="bi bi-check-circle"></i> ' + result.message + 
-                               (result.deviceCount !== undefined ? ' (' + result.deviceCount + ' perangkat)' : '');
-      } else {
-        messageDiv.className = 'alert alert-danger';
-        messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> ' + result.message;
-      }
-    } catch (error) {
-      messageDiv.className = 'alert alert-danger';
-      messageDiv.innerHTML = '<i class="bi bi-x-circle"></i> Galat: ' + error.message;
-    }
-  }
-
+  /* Audit30 tampilan: modal pengaturan ACS versi monitoring adalah
+     kode mati (markup modalnya tidak ada di halaman ini, tidak ada
+     tombol pemanggilnya; versi hidupnya ada di dashboard admin).
+     Fungsi buka/tutup/simpan/tes salinannya dihapus beserta handler
+     Escape di akhir berkas yang memanggil fungsi tutupnya tanpa
+     syarat sehingga setiap tombol Escape melempar TypeError
+     (elemen modalnya null). Escape untuk modal asli tetap
+     ditangani pengait aksesibilitas gobes-ui. */
   // Teks dari server tidak pernah ditempel mentah ke HTML: loloskan
   // karakter HTML dan buang JSON mentah (ambil field pesannya saja).
   function escHtml(v) {
@@ -1070,7 +1061,7 @@
     return teks.replace(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, '(rincian teknis di log server)');
   }
   function pesanGalatFetch(err) {
-    const teks = String((err && err.message) || err || '');
+    const teks = gobesErrorText(err, '');
     if (/failed to fetch|networkerror|load failed/i.test(teks)) return 'Koneksi ke server gagal';
     return teksBersih(teks) || 'Terjadi kesalahan sistem';
   }
@@ -1108,37 +1099,37 @@
         let html = `<div style="margin-bottom:8px;"><strong>Hasil ${autoRepair ? 'Perbaikan Otomatis' : 'Pemindaian'}:</strong> Selesai dalam ${durasiTeks}. Ditemukan: <span class="badge" style="background:#b45309; color:#fff; padding:2px 6px; border-radius:4px;">${Number(r.stats.anomaliesFound || 0).toLocaleString('id-ID')}</span>, Diperbaiki: <span class="badge" style="background:#15803d; color:#fff; padding:2px 6px; border-radius:4px;">${Number(r.stats.anomaliesRepaired || 0).toLocaleString('id-ID')}</span></div>`;
 
         if (r.repairs && r.repairs.length > 0) {
-          html += '<div style="color:#4ade80; margin-bottom:6px;"><strong>Perbaikan yang dieksekusi:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
+          html += '<div style="color:var(--success-text); margin-bottom:6px;"><strong>Perbaikan yang dieksekusi:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
           r.repairs.forEach(rep => { html += `<li>${escHtml(teksBersih(rep))}</li>`; });
           html += '</ul></div>';
         }
 
         if (r.issues && r.issues.length > 0 && !autoRepair) {
-          html += '<div style="color:#fde047; margin-bottom:6px;"><strong>Anomali yang ditemukan:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
+          html += '<div style="color:var(--warning-text); margin-bottom:6px;"><strong>Anomali yang ditemukan:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
           r.issues.forEach(iss => { html += `<li>${escHtml(teksBersih((iss && iss.description) || iss))}</li>`; });
           html += '</ul></div>';
         }
 
         if (r.warnings && r.warnings.length > 0) {
-          html += '<div style="color:#cbd5e1; font-size:11px;"><em>Catatan: ' + r.warnings.map((w) => escHtml(teksBersih(w))).join('; ') + '</em></div>';
+          html += '<div style="color:var(--muted); font-size:11px;"><em>Catatan: ' + r.warnings.map((w) => escHtml(teksBersih(w))).join('; ') + '</em></div>';
         }
 
         if (r.errors && r.errors.length > 0) {
-          html += '<div style="color:#fca5a5; margin-bottom:6px;"><strong>Galat:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
+          html += '<div style="color:var(--danger-text); margin-bottom:6px;"><strong>Galat:</strong><ul style="margin:4px 0 8px 16px; padding:0;">';
           r.errors.forEach(e => { html += `<li>${escHtml(teksBersih(e))}</li>`; });
           html += '</ul></div>';
         }
 
         if (r.stats.anomaliesFound === 0 && !(r.errors && r.errors.length) && !(r.warnings && r.warnings.length)) {
-          html += '<div style="color:#38bdf8;"><i class="bi bi-check-circle"></i> Seluruh status pelanggan dan router MikroTik sudah sinkron sempurna. Tidak ada anomali yang perlu diperbaiki.</div>';
+          html += '<div style="color:var(--accent-text);"><i class="bi bi-check-circle"></i> Seluruh status pelanggan dan router MikroTik sudah sinkron sempurna. Tidak ada anomali yang perlu diperbaiki.</div>';
         }
 
         resultContent.innerHTML = html;
       } else {
-        resultContent.innerHTML = `<span style="color:#fca5a5;">Gagal: ${escHtml(teksBersih(data.error) || 'Terjadi kesalahan sistem')}</span>`;
+        resultContent.innerHTML = `<span style="color:var(--danger-text);">Gagal: ${escHtml(teksBersih(data.error) || 'Terjadi kesalahan sistem')}</span>`;
       }
     } catch (err) {
-      resultContent.innerHTML = `<span style="color:#fca5a5;">Galat: ${escHtml(pesanGalatFetch(err))}</span>`;
+      resultContent.innerHTML = `<span style="color:var(--danger-text);">Galat: ${escHtml(pesanGalatFetch(err))}</span>`;
     } finally {
       btn.disabled = false;
       btn.innerHTML = origText;
@@ -1181,7 +1172,7 @@
             const safeRouter = item.router ? ` [${item.router}]` : '';
             const safeTimeout = item.timeout && item.timeout !== '-' ? ` • Sisa: ${escHtml(sisaWaktuId(item.timeout))}` : '';
             const rid = item.routerId ? item.routerId : 'null';
-            html += `<li style="margin-bottom:4px;"><code>${escHtml(item.address)}</code> <span style="color:#cbd5e1;font-size:11px;">(daftar blokir: ${escHtml(({BLACKLIST_BRUTEFORCE:'brute force',BLACKLIST_ANOMALY:'anomali'})[item.list] || item.list)}${escHtml(safeRouter)}${safeTimeout})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeAddr}', ${rid})">Buka Blokir</button></li>`;
+            html += `<li style="margin-bottom:4px;"><code>${escHtml(item.address)}</code> <span style="color:var(--muted);font-size:11px;">(daftar blokir: ${escHtml(({BLACKLIST_BRUTEFORCE:'brute force',BLACKLIST_ANOMALY:'anomali'})[item.list] || item.list)}${escHtml(safeRouter)}${safeTimeout})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeAddr}', ${rid})">Buka Blokir</button></li>`;
           });
           html += '</ul></div>';
         }
@@ -1192,7 +1183,7 @@
             const safeMac = String(item.mac || '').replace(/'/g, "\\'");
             const safeRouter = item.router ? ` [${item.router}]` : '';
             const rid = item.routerId ? item.routerId : 'null';
-            html += `<li style="margin-bottom:4px;"><code>${escHtml(item.mac)}</code> <span style="color:#cbd5e1;font-size:11px;">(IP: ${escHtml(item.address || '-')}${escHtml(safeRouter)})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeMac}', ${rid})">Buka Blokir</button></li>`;
+            html += `<li style="margin-bottom:4px;"><code>${escHtml(item.mac)}</code> <span style="color:var(--muted);font-size:11px;">(IP: ${escHtml(item.address || '-')}${escHtml(safeRouter)})</span> <button class="btn btn-xs" style="padding:6px 10px; font-size:11px; min-height:36px; margin-left:6px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="unblockSecurityTarget('${safeMac}', ${rid})">Buka Blokir</button></li>`;
           });
           html += '</ul></div>';
         }
@@ -1207,12 +1198,12 @@
         }
 
         if (!hasBlocks) {
-          html += '<div style="color:#cbd5e1;">Tidak ada IP atau MAC yang sedang diblokir di MikroTik maupun Portal.</div>';
+          html += '<div style="color:var(--muted);">Tidak ada IP atau MAC yang sedang diblokir di MikroTik maupun Portal.</div>';
         }
 
         html += `<div style="margin-top:10px; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-          <input id="manualUnblockInput" type="text" placeholder="Ketik IP atau MAC untuk buka blokir manual..." style="padding:4px 8px; font-size:12px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#f8fafc; min-width:240px;">
-          <button type="button" class="btn btn-xs" style="padding:8px 12px; font-size:12px; min-height:40px; background:#0ea5e9; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="manualUnblockSecurity()">Buka Blokir Manual</button>
+          <input id="manualUnblockInput" type="text" placeholder="Ketik IP atau MAC untuk buka blokir manual..." style="padding:4px 8px; font-size:12px; border-radius:4px; border:1px solid #475569; background:var(--bg3); color:var(--text); min-width:min(240px,100%);">
+          <button type="button" class="btn btn-xs" style="padding:8px 12px; font-size:12px; min-height:40px; background:#0369a1; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="manualUnblockSecurity()">Buka Blokir Manual</button>
         </div>`;
 
         if (d.recentAlerts && d.recentAlerts.length > 0) {
@@ -1226,10 +1217,10 @@
 
         content.innerHTML = html;
       } else {
-        content.innerHTML = '<span style="color:#fca5a5;">Gagal mengambil status keamanan</span>';
+        content.innerHTML = '<span style="color:var(--danger-text);">Gagal mengambil status keamanan</span>';
       }
     } catch (err) {
-      content.innerHTML = `<span style="color:#fca5a5;">Galat: ${escHtml(pesanGalatFetch(err))}</span>`;
+      content.innerHTML = `<span style="color:var(--danger-text);">Galat: ${escHtml(pesanGalatFetch(err))}</span>`;
     }
   }
 
@@ -1243,11 +1234,11 @@
         body: JSON.stringify({ target, ip: target, routerId })
       });
       const data = await res.json();
-      if (data.success) {
-        alert(data.message);
+      if (res.ok && data.success === true) {
+        alert(gobesErrorText(data && data.message, 'Blokir berhasil dibuka.'));
         loadSecurityWatchdogStatus();
       } else {
-        alert('Gagal: ' + data.message);
+        alert('Gagal: ' + gobesErrorText(data.message || data.error, 'Gagal membuka blokir.'));
       }
     } catch (e) {
       alert('Galat: ' + pesanGalatFetch(e));
@@ -1281,10 +1272,10 @@
         body: JSON.stringify({ ip: '192.168.1.99' })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success === true) {
         loadSecurityWatchdogStatus();
       } else {
-        alert('Gagal tes sirine: ' + (teksBersih(data.error) || 'Terjadi kesalahan sistem'));
+        alert('Gagal tes sirine: ' + gobesErrorText(teksBersih(data && data.error), 'Terjadi kesalahan sistem'));
       }
     } catch (e) {
       alert('Galat: ' + pesanGalatFetch(e));
@@ -1293,13 +1284,6 @@
       btn.innerHTML = orig;
     }
   }
-
-  // Close modal on ESC key
-  document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape') {
-      closeGenieACSSettings();
-    }
-  });
 </script>
 </body>
 </html>

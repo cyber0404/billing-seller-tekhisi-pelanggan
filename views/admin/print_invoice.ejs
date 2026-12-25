@@ -8,7 +8,7 @@
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Invoice #INV-<%= String(invoice.id).padStart(4, '0') %>-<%= getCurrentTimeInfo().year %> | <%= company %></title>
+  <title>Tagihan #INV-<%= String(invoice.id).padStart(4, '0') %>-<%= getCurrentTimeInfo().year %> | <%= company %></title>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
@@ -466,6 +466,28 @@
       background: var(--bg-light);
     }
 
+    /* Pratinjau HP: satu kolom, tabel tidak terpotong, tombol jempol. */
+    @media screen and (max-width: 640px) {
+      /* Bar tombol HP: 3 baris 48px + 2 celah 8px + bawah 12px = 172px;
+         ruang bawah 188px + safe-area agar footer tidak tertimpa. */
+      .invoice-wrapper { margin: 10px 10px calc(188px + env(safe-area-inset-bottom)); border-radius: 10px; }
+      .invoice-container { padding: 18px 14px; }
+      .invoice-header { flex-direction: column; gap: 12px; }
+      .invoice-title-block { text-align: left; }
+      .doc-type { font-size: 19px; }
+      .billing-grid, .bottom-layout { grid-template-columns: 1fr; gap: 12px; }
+      .info-card { padding: 12px 14px; }
+      .items-table-container { overflow-x: auto; }
+      .items-table th, .items-table td { padding: 8px; overflow-wrap: anywhere; }
+      .items-table th { width: auto !important; }
+      .watermark-stamp { font-size: 42px; letter-spacing: 3px; }
+      .invoice-footer { flex-direction: column; align-items: stretch; gap: 18px; }
+      .signature-area { min-width: 0; width: 170px; margin-left: auto; }
+      .print-controls { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      .btn-action { flex: 1; min-height: 48px; justify-content: center; padding: 12px 10px; text-align: center; }
+      .btn-action:last-child { grid-column: 1 / -1; }
+    }
+
     @media print {
       @page {
         size: A4 portrait;
@@ -497,6 +519,7 @@
       }
     }
   </style>
+<script src="/js/gobes-error-text.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=audit40' %>"></script>
 </head>
 <body>
 
@@ -504,11 +527,26 @@
   const mns = (lang || 'id') === 'en'
     ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
     : ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des'];
-  const isPaid = invoice.status === 'paid';
+  const isPaid = (typeof isPaidInvoice !== 'undefined')
+    ? Boolean(isPaidInvoice)
+    : ['paid', 'lunas'].includes(String(invoice.status || '').trim().toLowerCase());
   const companyInitial = (company || 'A').charAt(0).toUpperCase();
   const customerInitial = (customer.name || 'P').charAt(0).toUpperCase();
   const invNo = 'INV-' + String(invoice.id).padStart(4, '0') + '-' + getCurrentTimeInfo().year;
-  const periodStr = mns[invoice.period_month - 1] + ' ' + invoice.period_year;
+  const periodStr = (invoice.period_month>=1&&invoice.period_month<=12&&invoice.period_year>=2000&&invoice.period_year<=2100) ? (mns[invoice.period_month - 1] + ' ' + invoice.period_year) : 'periode belum terbaca';
+  /* Audit34 R6: tanggal dari data tagihan, bukan hari ini;
+     metode dipetakan Indonesia, kosong = belum terbaca (tidak ditebak). */
+  const _invDateRaw = isPaid ? (invoice.paid_at || '')
+    : (invoice.created_at || invoice.issued_at || invoice.due_date || invoice.tanggal_tagihan || '');
+  const invDateStr = _invDateRaw ? formatDateLocal(_invDateRaw) : 'tanggal belum terbaca';
+  const _methodKey = String(invoice.payment_gateway || invoice.payment_method || invoice.metode || '').trim().toLowerCase();
+  const methodStr = ({
+    cash: 'Tunai', tunai: 'Tunai', bank: 'Transfer bank', transfer: 'Transfer bank',
+    qris: 'QRIS', qris_static: 'QRIS statis', tripay: 'Tripay', midtrans: 'Midtrans',
+    xendit: 'Xendit', duitku: 'Duitku', dana: 'DANA', ovo: 'OVO', gopay: 'GoPay',
+    balance: 'Saldo', manual: 'Manual', agent: 'Lewat seller', seller: 'Lewat seller',
+    cashier: 'Lewat kasir', collector: 'Lewat kolektor'
+  })[_methodKey] || (_methodKey ? 'metode belum terbaca' : 'belum terbaca');
 %>
 
 <div class="invoice-wrapper">
@@ -520,8 +558,8 @@
     <div class="invoice-header">
       <div class="brand-section">
         <div class="logo-container">
-          <img src="/img/logo.png?v=<%= Date.now() %>"
-               alt="<%= company %> Logo"
+          <img alt="Logo <%= company %>" src="/img/logo.png?v=<%= Date.now() %>"
+              
                class="company-logo"
                onerror="this.style.display='none'; document.getElementById('companyAvatar').style.display='flex';">
           <div class="company-avatar-fallback" id="companyAvatar" style="display:none;"><%= companyInitial %></div>
@@ -573,7 +611,7 @@
         <div class="summary-list">
           <div class="summary-item">
             <span class="label">Tanggal <%= isPaid ? 'Pembayaran' : 'Tagihan' %></span>
-            <span class="value"><%= isPaid && invoice.paid_at ? formatDateLocal(invoice.paid_at) : getNowLocal() %></span>
+            <span class="value"><%= invDateStr %></span>
           </div>
           <div class="summary-item">
             <span class="label">Periode Tagihan</span>
@@ -585,7 +623,7 @@
           </div>
           <div class="summary-item" style="margin-top:6px;">
             <span class="label">Metode Pembayaran</span>
-            <span class="value"><%= invoice.payment_gateway ? invoice.payment_gateway.toUpperCase() : 'Tunai / Transfer' %></span>
+            <span class="value"><%= methodStr %></span>
           </div>
         </div>
       </div>
@@ -616,7 +654,7 @@
               <div class="item-sub">Langganan bulanan internet high-speed</div>
             </td>
             <td><%= periodStr %></td>
-            <td class="text-right" style="font-weight:700;">Rp <%= Number(invoice.amount || 0).toLocaleString('id-ID') %></td>
+            <td class="text-right" style="font-weight:700;"><%= (invoice.amount===null||invoice.amount===undefined||invoice.amount==='')?'nominal belum terbaca':'Rp '+Number(invoice.amount).toLocaleString('id-ID') %></td>
           </tr>
         </tbody>
       </table>
@@ -635,7 +673,7 @@
       <div class="totals-card">
         <div class="total-line">
           <span class="lbl">Subtotal</span>
-          <span class="val">Rp <%= Number(invoice.amount || 0).toLocaleString('id-ID') %></span>
+          <span class="val"><%= (invoice.amount===null||invoice.amount===undefined||invoice.amount==='')?'nominal belum terbaca':'Rp '+Number(invoice.amount).toLocaleString('id-ID') %></span>
         </div>
         <div class="total-line">
           <span class="lbl">Diskon / Potongan</span>
@@ -643,7 +681,7 @@
         </div>
         <div class="total-line grand-total">
           <span class="lbl">Total Bayar</span>
-          <span class="val">Rp <%= Number(invoice.amount || 0).toLocaleString('id-ID') %></span>
+          <span class="val"><%= (invoice.amount===null||invoice.amount===undefined||invoice.amount==='')?'nominal belum terbaca':'Rp '+Number(invoice.amount).toLocaleString('id-ID') %></span>
         </div>
       </div>
     </div>
@@ -654,6 +692,7 @@
         <div style="font-weight:700; color:var(--text-dark);"><%= company %></div>
         <div><%= settings.company_address || 'Pusat Layanan Internet' %></div>
         <div>Dicetak Otomatis pada <%= getNowLocal() %></div>
+        <div>Created by Cyber 004</div>
       </div>
 
       <div class="signature-area">
@@ -672,14 +711,14 @@
   <button class="btn-action btn-print" onclick="window.print();" title="Cetak Faktur A4">
     <span>🖨️</span> Cetak A4
   </button>
-  <a href="/admin/billing/<%= invoice.id %>/print-thermal" target="_blank" class="btn-action btn-print" style="text-decoration:none; background: linear-gradient(135deg, #0284c7, #06b6d4);" title="Cetak Struk Bluetooth Thermal 58mm/80mm">
+  <a href="/admin/billing/<%= invoice.id %>/print-thermal" target="_blank" class="btn-action btn-print" style="text-decoration:none; background: linear-gradient(135deg, #0369a1, #155e75);" title="Cetak Struk Bluetooth Thermal 58mm/80mm">
     <span>🧾</span> Struk Thermal
   </a>
-  <a href="/admin/billing/<%= invoice.id %>/pdf" target="_blank" class="btn-action btn-print" style="text-decoration:none; background: linear-gradient(135deg, #059669, #10b981);">
+  <a href="/admin/billing/<%= invoice.id %>/pdf" target="_blank" class="btn-action btn-print" style="text-decoration:none; background: linear-gradient(135deg, #047857, #065f46);">
     <span>📥</span> Unduh PDF
   </a>
   <% if (customer && customer.phone) { %>
-  <button class="btn-action btn-print" id="btnSendWaPdf" onclick="sendInvoicePdfWa('<%= invoice.id %>')" style="background: linear-gradient(135deg, #25d366, #128c7e);">
+  <button class="btn-action btn-print" id="btnSendWaPdf" onclick="sendInvoicePdfWa('<%= invoice.id %>')" style="background: linear-gradient(135deg, #15803d, #166534);">
     <span>📱</span> Kirim PDF WA
   </button>
   <% } %>
@@ -709,13 +748,13 @@
         headers: { 'Content-Type': 'application/json' }
       });
       const data = await res.json();
-      if (data.success) {
-        alert('✅ ' + data.message);
+      if (res.ok && data.success === true) {
+        alert('✅ ' + gobesErrorText(data && data.message, 'Tagihan berhasil dikirim lewat WhatsApp.'));
       } else {
-        alert('❌ ' + data.message);
+        alert('❌ ' + gobesErrorText(data.message || data.error, 'Gagal mengirim tagihan lewat WhatsApp.'));
       }
     } catch (err) {
-      alert('❌ Galat: ' + err.message);
+      alert('❌ Galat: ' + gobesErrorText(err));
     } finally {
       btn.disabled = false;
       btn.innerHTML = oldText;

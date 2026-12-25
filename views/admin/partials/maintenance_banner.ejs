@@ -1,0 +1,162 @@
+<% /*
+  Audit35 S3: banner mode pemeliharaan restore GLOBAL admin web.
+  Dipasang lewat sidebar (semua halaman admin, minimal halaman
+  uang) — dulu hanya halaman Cadangan yang menampilkannya, halaman
+  uang lain diam saja padahal pembayaran ditolak server.
+  Data defensif: maintenance / moneyMaintenance / maintenanceState
+  / settings.maintenance dari server (bentuk moneyAudit34Service:
+  {active, reason, startedAt, backupName}). Bila server belum
+  mengirim data ini ke halaman selain Backup, banner tidak tampil
+  (tidak mengarang status).
+*/ %>
+<%
+  const _maintRaw = (typeof maintenance !== 'undefined' && maintenance) ? maintenance
+    : (typeof moneyMaintenance !== 'undefined' && moneyMaintenance) ? moneyMaintenance
+    : (typeof maintenanceState !== 'undefined' && maintenanceState) ? maintenanceState
+    : (typeof settings !== 'undefined' && settings && settings.maintenance) ? settings.maintenance
+    : null;
+  const _maint = (_maintRaw && typeof _maintRaw === 'object') ? _maintRaw : null;
+  const _maintActive = !!(_maint && (_maint.active === true || _maint.active === 1 ||
+    _maint.active === '1' || _maint.active === 'true'));
+  /* Audit38 S7: alasan server tampil Bahasa Indonesia;
+     alasan bebas Bahasa Indonesia dipertahankan. */
+  const _maintReasonRaw = _maint ? String(_maint.reason || '').trim() : '';
+  const _maintReason = (() => {
+    const lower = _maintReasonRaw.toLowerCase();
+    if (!lower) return '';
+    const waiting = /menunggu restart|waiting restart|pending restart/.test(lower);
+    if (lower.startsWith('restore database') ||
+        lower.startsWith('database restore') ||
+        ['restore','backup_restore','database_restore','restore_database',
+         'maintenance','pemeliharaan'].includes(lower)) {
+      return 'Pemulihan basis data dari berkas cadangan' +
+        (waiting ? ' (menunggu server dimulai ulang)' : '');
+    }
+    if (/^[a-z0-9]+(_[a-z0-9]+)+$/.test(lower)) return 'alasan belum terbaca';
+    return _maintReasonRaw;
+  })();
+  const _maintStarted = _maint ? String(_maint.startedAt || _maint.started_at || '').trim() : '';
+  const _maintBackup = _maint ? String(_maint.backupName || _maint.backup_name || '').trim() : '';
+  const _maintWhen = (() => {
+    if (!_maintStarted) return 'waktu belum terbaca';
+    const bulan = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    const naive = _maintStarted.match(
+      /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/);
+    const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(_maintStarted);
+    /* Audit38 S7: kalender nyata; 31 Feb / jam 25.99 / sisa
+       teks rusak = waktu belum terbaca, bukan tanggal karangan. */
+    const validDate = (y, mo, d, h, mi, sec) => {
+      if (h > 23 || mi > 59 || sec > 59) return false;
+      const probe = new Date(Date.UTC(y, mo - 1, d));
+      return probe.getUTCFullYear() === y && probe.getUTCMonth() === mo - 1 &&
+        probe.getUTCDate() === d;
+    };
+    if (naive && !hasZone) {
+      const y = Number(naive[1]), mo = Number(naive[2]), d = Number(naive[3]);
+      const h = Number(naive[4]), mi = Number(naive[5]);
+      const sec = naive[6] === undefined ? 0 : Number(naive[6]);
+      if (!bulan[mo - 1] || !validDate(y, mo, d, h, mi, sec)) {
+        return 'waktu belum terbaca';
+      }
+      return `${d} ${bulan[mo - 1]} ${naive[1]} ${naive[4]}.${naive[5]} WIB`;
+    }
+    if (!hasZone) return 'waktu belum terbaca';
+    const zoned = _maintStarted.match(
+      /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i);
+    if (!zoned || !validDate(Number(zoned[1]), Number(zoned[2]),
+        Number(zoned[3]), Number(zoned[4]), Number(zoned[5]),
+        zoned[6] === undefined ? 0 : Number(zoned[6]))) {
+      return 'waktu belum terbaca';
+    }
+    const d = new Date(_maintStarted);
+    if (isNaN(d)) return 'waktu belum terbaca';
+    return d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric',
+      month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+      hour12: false }).replace(':', '.') + ' WIB';
+  })();
+%>
+<% if (_maintActive) { %>
+<div id="gobesMaintenanceBanner" role="alert" style="position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2900;max-width:860px;margin:0 auto;background:color-mix(in srgb,var(--danger,#dc2626) 16%,var(--bg2,#24334d));border:2px solid var(--danger,#dc2626);color:var(--text,#eef4fb);border-radius:14px;padding:12px 16px;box-shadow:0 16px 40px rgba(0,0,0,.45);font-size:13px;line-height:1.55;overflow-wrap:anywhere">
+  <strong><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Mode pemeliharaan pemulihan AKTIF.</strong>
+  Pembayaran, pemberitahuan otomatis dari penyedia pembayaran, dan kiriman uang ditolak sementara sampai pemulihan dan mulai ulang server selesai. Jangan memproses uang dulu.
+  <% if (_maintReason) { %><br>Alasan: <%= _maintReason %><% } %>
+  <% if (_maintWhen) { %><br>Mulai: <%= _maintWhen %><% } %>
+  <% if (_maintBackup) { %><br>Berkas cadangan: <%= _maintBackup %><% } %>
+  <% /* Audit38 S1 kelas sama web: kasir tidak diarahkan ke
+       Cadangan khusus Admin utama. */ %>
+  <% if (typeof session !== 'undefined' && session && session.isCashier) { %>
+  <br>Hubungi Admin utama untuk pemulihan; jangan memproses uang dulu.
+  <% } else { %>
+  <br><a href="/admin/backup" style="font-weight:800;color:inherit;text-decoration:underline">Buka halaman Cadangan &amp; Pemulihan</a>
+  <% } %>
+</div>
+<style>
+  /* Audit36-1: banner fixed dulu menutup tombol Simpan (sticky
+     save + tombol akhir halaman) di HP 320px. Sekarang tinggi
+     banner diukur (--gobes-maintenance-h) dan ruang bawah halaman
+     + posisi sticky-save digeser di atas banner, jadi tombol
+     simpan selalu bisa dicapai/ditekan. Banner sendiri dibatasi
+     tingginya dan bisa digeser isinya di layar kecil. */
+  #gobesMaintenanceBanner { max-height: min(46dvh, 340px); overflow-y: auto; overscroll-behavior: contain; }
+  html.gobes-maintenance-active .mw {
+    padding-bottom: calc(var(--gobes-maintenance-h, 180px) + 36px + env(safe-area-inset-bottom)) !important;
+  }
+  html.gobes-maintenance-active .gobes-sticky-save {
+    bottom: calc(var(--gobes-maintenance-h, 180px) + 24px + env(safe-area-inset-bottom)) !important;
+  }
+  /* Audit37 S6: di laptop banner fixed kiri 12px menutup sidebar
+     (logo/menu/Keluar di bawah). Geser mulai sesudah sidebar:
+     --sw 240px mode lebar, 84px mode ikon; mode fokus sidebar
+     sembunyi jadi kembali ke tepi kiri. */
+  @media (min-width: 993px) {
+    #gobesMaintenanceBanner {
+      left: calc(var(--sw, 240px) + 12px) !important;
+      right: 12px !important;
+    }
+    html.gobes-focus-mode #gobesMaintenanceBanner { left: 12px !important; }
+  }
+  @media print { #gobesMaintenanceBanner { display: none !important; } }
+  /* Audit38 R6: drawer HP terbuka (z 400/overlay 390) tidak
+     boleh tertutup banner (z 2900) di bagian bawah menu/Keluar.
+     Selama drawer terbuka banner disembunyikan; tutup drawer
+     banner tampil lagi. Banner adalah saudara sesudah aside. */
+  @media (max-width: 992px) {
+    .sidebar.open ~ #gobesMaintenanceBanner {
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+  }
+  /* HP: banner di atas nav bawah admin agar tidak tertutup. */
+  @media (max-width: 768px) {
+    #gobesMaintenanceBanner { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+    html.gobes-maintenance-active .mw {
+      padding-bottom: calc(var(--gobes-maintenance-h, 200px) + 108px + env(safe-area-inset-bottom)) !important;
+    }
+    html.gobes-maintenance-active .gobes-sticky-save {
+      bottom: calc(var(--gobes-maintenance-h, 200px) + 96px + env(safe-area-inset-bottom)) !important;
+    }
+  }
+  @media (max-width: 400px) {
+    #gobesMaintenanceBanner {
+      left: 8px !important; right: 8px !important;
+      padding: 10px 12px !important; font-size: 12px !important;
+      max-height: 38dvh;
+    }
+  }
+</style>
+<script>
+  (function () {
+    var banner = document.getElementById('gobesMaintenanceBanner');
+    if (!banner) return;
+    document.documentElement.classList.add('gobes-maintenance-active');
+    function measure() {
+      var h = Math.ceil(banner.getBoundingClientRect().height) || 180;
+      document.documentElement.style.setProperty('--gobes-maintenance-h', h + 'px');
+    }
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+    if (window.ResizeObserver) new ResizeObserver(measure).observe(banner);
+  })();
+</script>
+<% } %>

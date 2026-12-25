@@ -38,16 +38,16 @@
 <%- include('partials/sidebar', { activePage: 'packages', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-box-seam"></i> <%= t('admin.packages.title', 'Paket Internet') %></div>
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-box-seam"></i> <%= t('admin.packages.title', 'Paket Internet') %></div>
     <div class="tb-right">
       <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
     </div>
   </div>
   <div class="page">
 
     <% if (msg) { %>
-    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>">
+    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>" data-flash="1" role="alert">
       <i class="bi bi-<%= msg.type==='success'?'check-circle':'exclamation-circle' %>"></i> <%= msg.text %>
     </div>
     <% } %>
@@ -100,30 +100,50 @@
           <% if (packages.length===0) { %>
             <tr><td colspan="10" class="text-center text-muted" style="padding:32px"><%= t('admin.packages.empty', 'Belum ada paket. Tambah paket pertama!') %></td></tr>
           <% } %>
-          <% const fmtSpeed = (kbps) => { const v = Number(kbps) || 0; if (v <= 0) return '-'; if (v < 1000) return v + ' Kbps'; const m = v / 1000; return (Number.isInteger(m) ? m : m.toFixed(1).replace(/\.0$/, '')) + ' Mbps'; }; %>
+          <% const fmtSpeed = (kbps) => { if (kbps === null || kbps === undefined || kbps === '') return 'belum terbaca'; const v = Number(kbps); if (!Number.isFinite(v) || v < 0) return 'belum terbaca'; if (v === 0) return '0 Mbps'; if (v < 1000) return v + ' Kbps'; let m = (v / 1000).toFixed(3); if (m.includes('.')) m = m.replace(/0+$/, '').replace(/\.$/, ''); return m.replace('.', ',') + ' Mbps'; }; %>
+          <% /* Audit42 R1: persen PPN/USO desimal id-ID (1,75% bukan 1.75%);
+                null/rusak/negatif/>100 jujur 'belum terbaca', bukan null%/0 karangan. */
+             const fmtPersen = (v) => {
+               if (v === null || v === undefined || typeof v === 'boolean' || typeof v === 'object') return 'belum terbaca';
+               if (typeof v === 'string' && !/^\d+(\.\d+)?$/.test(v.trim())) return 'belum terbaca';
+               const n = Number(v);
+               if (!Number.isFinite(n) || n < 0 || n > 100) return 'belum terbaca';
+               return n.toLocaleString('id-ID', { maximumFractionDigits: 2 }) + '%';
+             };
+             /* Boolean legacy satu definisi server: 'false'/'nonaktif'
+                BUKAN aktif (truthiness string menipu badge). */
+             const pkgFlag = (v) => v === true || v === 1 ||
+               ['1','true','on','yes','ya','aktif'].includes(
+                 String(v ?? '').trim().toLowerCase());
+             const pkgPrepaid = (v) => ['prepaid','prabayar','pre-paid','pre_paid','pra bayar']
+               .includes(String(v ?? '').trim().toLowerCase());
+             const pkgDurasi = (v) => {
+               const n = Number(v);
+               return Number.isInteger(n) && n > 0 ? n + ' Hari' : 'durasi belum terbaca';
+             }; %>
           <% packages.forEach((p,i)=>{ %>
             <tr>
               <td class="text-muted"><%= i+1 %></td>
               <td class="fw6">
                 <div><%= p.name %></div>
                 <div style="margin-top:3px">
-                  <% if (p.billing_type === 'prepaid') { %>
-                    <span class="badge bs" style="font-size:10px;padding:2px 6px;font-weight:700;"><i class="bi bi-clock-history"></i> Prabayar (<%= p.duration_days || 30 %> Hari)</span>
+                  <% if (pkgPrepaid(p.billing_type)) { %>
+                    <span class="badge bs" style="font-size:10px;padding:2px 6px;font-weight:700;"><i class="bi bi-clock-history"></i> Prabayar (<%= pkgDurasi(p.duration_days) %>)</span>
                   <% } else { %>
                     <span class="badge bp" style="font-size:10px;padding:2px 6px;font-weight:600;"><i class="bi bi-calendar-check"></i> Pascabayar</span>
                   <% } %>
                 </div>
               </td>
               <td class="fw6" style="color:var(--success)">
-                Rp <%= Number(p.price||0).toLocaleString('id-ID') %><div style="font-size:11px;color:var(--muted)"><%= p.billing_type === 'prepaid' ? ('/ ' + (p.duration_days || 30) + ' hari') : '/ bulan' %></div>
-                <% if (p.use_ppn) { %><br><span class="badge bp" style="font-size:9px;padding:2px 4px;margin-top:2px;display:inline-block">+ PPN <%= p.ppn_percentage %>%</span><% } %>
-                <% if (p.use_uso) { %><br><span class="badge bm" style="font-size:9px;padding:2px 4px;margin-top:2px;display:inline-block">+ USO <%= p.uso_percentage %>%</span><% } %>
+                Rp <%= Number(p.price||0).toLocaleString('id-ID') %><div style="font-size:11px;color:var(--muted)"><%= pkgPrepaid(p.billing_type) ? ('/ ' + pkgDurasi(p.duration_days).toLowerCase()) : '/ bulan' %></div>
+                <% if (pkgFlag(p.use_ppn)) { %><br><span class="badge bp" style="font-size:9px;padding:2px 4px;margin-top:2px;display:inline-block">+ PPN <%= fmtPersen(p.ppn_percentage) %></span><% } %>
+                <% if (pkgFlag(p.use_uso)) { %><br><span class="badge bm" style="font-size:9px;padding:2px 4px;margin-top:2px;display:inline-block">+ USO <%= fmtPersen(p.uso_percentage) %></span><% } %>
               </td>
               <td style="font-size:11px;max-width:160px">
                 <% if (p.promo_cycles > 0 && p.promo_price != null && p.promo_price !== '') { %>
                   <span class="badge bp">Promo</span> Rp <%= Number(p.promo_price).toLocaleString('id-ID') %> × <%= p.promo_cycles %> bln
                 <% } else { %><span class="text-muted">—</span><% } %>
-                <% if (p.prorate_first_invoice) { %><br><span class="badge bs" style="margin-top:4px;display:inline-block">Prorata 1×</span><% } %>
+                <% if (pkgFlag(p.prorate_first_invoice)) { %><br><span class="badge bs" style="margin-top:4px;display:inline-block">Prorata 1×</span><% } %>
               </td>
               <td>
                 <% if (p.speed_down) { %>
@@ -144,11 +164,11 @@
               <td style="color:var(--muted);font-size:12px"><%= p.description||'-' %></td>
               <td><% const _pr = (typeof routers !== 'undefined' && routers) ? routers.find(r => Number(r.id) === Number(p.router_id)) : null; %><%= p.router_id ? (_pr ? _pr.name : ('Router #' + p.router_id)) : 'Semua router' %></td>
               <td class="text-center"><span class="badge bm"><%= Number(p.customer_count||0) %> <%= t('admin.packages.customers_suffix', 'pelanggan') %></span></td>
-              <td><% if(p.is_active){%><span class="badge bs"><%= t('common.active', 'Aktif') %></span><%}else{%><span class="badge bd"><%= t('common.inactive', 'Nonaktif') %></span><% if (Number(p.customer_count || 0) > 0) { %><div style="margin-top:5px;font-size:11px;font-weight:700;color:var(--danger,#ef4444)"><i class="bi bi-exclamation-triangle-fill"></i> Masih dipakai <%= Number(p.customer_count || 0) %> pelanggan</div><% } %><%}%></td>
+              <td><% if(pkgFlag(p.is_active)){%><span class="badge bs"><%= t('common.active', 'Aktif') %></span><%}else{%><span class="badge bd"><%= t('common.inactive', 'Nonaktif') %></span><% if (Number(p.customer_count || 0) > 0) { %><div style="margin-top:5px;font-size:11px;font-weight:700;color:var(--danger,#ef4444)"><i class="bi bi-exclamation-triangle-fill"></i> Masih dipakai <%= Number(p.customer_count || 0) %> pelanggan</div><% } %><%}%></td>
               <td>
-                <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %><button class="btn btn-g btn-icon btn-sm" data-idx="<%= i %>" type="button" onclick="editPkg(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
-                <form method="POST" action="/admin/packages/<%= p.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify("Hapus paket \u201c"+p.name+"\u201d? Pelanggan yang menggunakan paket ini akan kehilangan referensi paket.").replace(/</g,"\\u003c") %> onsubmit="return confirm(this.dataset.confirmMsg)">
-                  <button class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
+                <% if (!(typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin)) { %><button aria-label="Ubah paket" class="btn btn-g btn-icon btn-sm" data-idx="<%= i %>" type="button" onclick="editPkg(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
+                <form method="POST" action="/admin/packages/<%= p.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify("Hapus paket \u201c"+p.name+"\u201d? Pelanggan yang menggunakan paket ini akan kehilangan referensi paket.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))">
+                  <button aria-label="Hapus paket" class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
                 </form><% } else { %><span class="text-muted">Lihat saja</span><% } %>
               </td>
             </tr>
@@ -167,7 +187,7 @@
     <form method="POST" action="/admin/packages" id="packageForm">
       <div class="mbody" style="max-height:70vh; overflow-y:auto; padding-right:6px;">
         <div class="fg">
-          <label class="fl"><%= t('admin.packages.form.name_profile', 'Nama Paket (Profile MikroTik)') %> *</label>
+          <label class="fl"><%= t('admin.packages.form.name_profile', 'Nama Paket (Profil MikroTik)') %> *</label>
           <input class="fc" name="name" id="pkg_name" list="mikrotikProfiles" required autocomplete="off" placeholder="Ketik nama paket atau pilih profil MikroTik">
           <datalist id="mikrotikProfiles"></datalist>
           <small class="text-muted" style="font-size:11px">Satu kolom saja: ketik manual atau pilih saran profil MikroTik.</small>
@@ -209,11 +229,11 @@
         <!-- Kecepatan Berdampingan (Download & Upload) -->
         <div class="form-row" style="background:rgba(59,130,246,0.04);padding:12px 14px;border-radius:10px;margin-top:10px;border:1px solid rgba(59,130,246,0.12);">
           <div class="fg">
-            <label class="fl" style="color:var(--primary);font-weight:700;"><i class="bi bi-download"></i> Kecepatan Download (Mbps) *</label>
+            <label class="fl" style="color:var(--primary);font-weight:700;"><i class="bi bi-download"></i> Kecepatan Unduh (Mbps) *</label>
             <input class="fc" name="speed_down" id="pkg_down" type="number" step="any" min="0" placeholder="Contoh: 10" required>
           </div>
           <div class="fg">
-            <label class="fl" style="color:var(--info);font-weight:700;"><i class="bi bi-upload"></i> Kecepatan Upload (Mbps) *</label>
+            <label class="fl" style="color:var(--info);font-weight:700;"><i class="bi bi-upload"></i> Kecepatan Unggah (Mbps) *</label>
             <input class="fc" name="speed_up" id="pkg_up" type="number" step="any" min="0" placeholder="Contoh: 5" required>
           </div>
         </div>
@@ -223,16 +243,16 @@
           <div class="fw6" style="font-size:12px;margin-bottom:8px;color:var(--success)"><i class="bi bi-speedometer2"></i> Fitur Kecepatan Hingga / Max Rate (Opsional)</div>
           <div class="form-row">
             <div class="fg">
-              <label class="fl">Download Hingga (Mbps)</label>
+              <label class="fl">Unduh Hingga (Mbps)</label>
               <input class="fc" name="speed_down_upto" id="pkg_down_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 20)">
             </div>
             <div class="fg">
-              <label class="fl">Upload Hingga (Mbps)</label>
+              <label class="fl">Unggah Hingga (Mbps)</label>
               <input class="fc" name="speed_up_upto" id="pkg_up_upto" type="number" step="any" min="0" placeholder="Kosongkan jika tanpa Hingga (mis: 10)">
             </div>
           </div>
           <small class="text-muted" style="font-size:11px;display:block;margin-top:2px;">
-            Bila diisi, paket akan tampil sebagai: <strong>10 Mbps (Up to 20 Mbps)</strong> di invoice & portal pelanggan.
+            Bila diisi, paket akan tampil sebagai: <strong>10 Mbps (Up to 20 Mbps)</strong> di tagihan & portal pelanggan.
           </small>
         </div>
         <div style="background: rgba(34,197,94,0.06); padding: 12px 14px; border-radius: 10px; margin-top: 10px;">
@@ -285,12 +305,12 @@
           </div>
           <div id="pkg_night_fields" style="display:none">
             <div class="fg">
-              <label class="fl">Nama Profile Malam (MikroTik)</label>
+              <label class="fl">Nama Profil Malam (MikroTik)</label>
               <input class="fc" name="night_profile_name" id="pkg_night_profile" list="mikrotikProfiles" autocomplete="off" placeholder="Ketik manual atau pilih profil MikroTik">
             </div>
             <div class="form-row">
-              <div class="fg"><label class="fl">Download Malam (Mbps)</label><input class="fc" name="night_speed_down" id="pkg_night_down" type="number" step="any" min="0" placeholder="20"></div>
-              <div class="fg"><label class="fl">Upload Malam (Mbps)</label><input class="fc" name="night_speed_up" id="pkg_night_up" type="number" step="any" min="0" placeholder="10"></div>
+              <div class="fg"><label class="fl">Unduh Malam (Mbps)</label><input class="fc" name="night_speed_down" id="pkg_night_down" type="number" step="any" min="0" placeholder="20"></div>
+              <div class="fg"><label class="fl">Unggah Malam (Mbps)</label><input class="fc" name="night_speed_up" id="pkg_night_up" type="number" step="any" min="0" placeholder="10"></div>
             </div>
             <div style="font-size: 10px; color: var(--muted); margin-top: 4px;">Sistem akan ganti profile ppp pelanggan ke profile ini pada jam 00:00 - 06:00.</div>
           </div>
@@ -303,7 +323,7 @@
           </div>
           <div id="pkg_fup_fields" style="display:none">
             <div class="fg">
-              <label class="fl">Nama Profile FUP (MikroTik)</label>
+              <label class="fl">Nama Profil FUP (MikroTik)</label>
               <input class="fc" name="fup_profile_name" id="pkg_fup_profile" list="mikrotikProfiles" autocomplete="off" placeholder="Ketik manual atau pilih profil MikroTik">
             </div>
             <div class="form-row">
@@ -311,6 +331,16 @@
               <div class="fg"><label class="fl">Speed Setelah FUP (Mbps)</label><input class="fc" name="fup_speed_down" id="pkg_fup_speed" type="number" step="any" min="0" placeholder="2"></div>
             </div>
           </div>
+        </div>
+        <% /* Audit35 R1: checkbox konfirmasi DI DALAM .mbody
+             (padding 18px) sejajar kolom lain di HP/desktop,
+             bukan menempel tepi modal di luar mbody. */ %>
+        <div class="fg" style="margin-top:14px">
+          <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+            <input type="checkbox" id="confirmMoneySettingsPkg" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none">
+            <span><strong>Konfirmasi field uang paket.</strong> Centang bila membuat paket baru atau mengubah harga, promo, prorata, tipe/durasi billing, PPN/USO, status aktif, atau router. Tanpa centang, data lama tidak diubah.</span>
+          </label>
+          <div id="confirmMoneySettingsPkgMsg" role="alert" style="display:none;margin-top:8px;color:var(--danger-text);font-weight:700;font-size:13px"></div>
         </div>
       </div>
       <div class="mf">
@@ -327,15 +357,20 @@ const packagesData = JSON.parse(document.getElementById('packages-data').textCon
 const pkgForm = document.getElementById('packageForm');
 const pkgModal = document.getElementById('packageModal');
 function setPkg(id, value) { const el=document.getElementById(id); if(el) el.value = value ?? ''; }
-function setPkgChecked(id, value) { const el=document.getElementById(id); if(el) el.checked = !!value; }
+function pkgBool42(v){return v===true||v===1||['1','true','on','yes','aktif'].includes(String(v??'').trim().toLowerCase());}
+function setPkgChecked(id, value) { const el=document.getElementById(id); if(el) el.checked = pkgBool42(value); }
 function showPkg(id, show) { const el=document.getElementById(id); if(el) el.style.display = show ? 'block' : 'none'; }
 function togglePackageBillingType(val) { showPkg('pkg_duration_days_fg', val === 'prepaid'); }
 function togglePackageNight() { showPkg('pkg_night_fields', document.getElementById('pkg_use_night').checked); }
 function togglePackageFup() { showPkg('pkg_fup_fields', document.getElementById('pkg_use_fup').checked); }
 function openModal(id){const m=document.getElementById(id);if(m)m.classList.add('show');}
 function closeModal(id){const m=document.getElementById(id);if(m)m.classList.remove('show');}
+let pkgOriginalPrice = null; let pkgOriginalPromo = null; let pkgOriginalMoney = null;
+function pkgMoneySnapshot42(){const v=(id)=>String(document.getElementById(id)?.value??'');const c=(id)=>document.getElementById(id)?.checked?'1':'0';return JSON.stringify([v('pkg_price'),v('pkg_promo_price'),v('pkg_promo_cycles'),c('pkg_prorate'),v('pkg_billing_type'),v('pkg_duration_days'),c('pkg_use_ppn'),v('pkg_ppn_percentage'),c('pkg_use_uso'),v('pkg_uso_percentage'),v('pkg_active'),v('pkg_router')]);}
 function resetPackageForm() {
   pkgForm.reset(); pkgForm.action='/admin/packages';
+  pkgOriginalPrice = null; pkgOriginalPromo = null; pkgOriginalMoney = null;
+  const cmsg=document.getElementById('confirmMoneySettingsPkgMsg'); if(cmsg)cmsg.style.display='none';
   document.getElementById('packageModalTitle').innerHTML='<i class="bi bi-plus-square"></i> Tambah Paket';
   document.getElementById('packageSubmitText').textContent='Simpan';
   setPkg('pkg_duration_days',30); setPkg('pkg_promo_cycles',0);
@@ -353,35 +388,50 @@ window.editPkg = function(idx) {
   pkgForm.action='/admin/packages/'+p.id+'/update';
   document.getElementById('packageModalTitle').innerHTML='<i class="bi bi-pencil"></i> Edit Paket';
   document.getElementById('packageSubmitText').textContent='Simpan Perubahan';
+  pkgOriginalPrice = String(p.price ?? ''); pkgOriginalPromo = String(p.promo_price ?? '');
   setPkg('pkg_name',p.name||''); setPkg('pkg_price',p.price||0);
   setPkg('pkg_promo_price',(p.promo_price != null && p.promo_price !== '') ? p.promo_price : '');
-  setPkg('pkg_promo_cycles',p.promo_cycles != null ? p.promo_cycles : 0);
+  setPkg('pkg_promo_cycles',p.promo_cycles != null ? p.promo_cycles : '');
   setPkgChecked('pkg_prorate',p.prorate_first_invoice);
-  setPkgChecked('pkg_use_ppn',p.use_ppn); setPkg('pkg_ppn_percentage',p.ppn_percentage != null ? p.ppn_percentage : 11.0);
-  setPkgChecked('pkg_use_uso',p.use_uso); setPkg('pkg_uso_percentage',p.uso_percentage != null ? p.uso_percentage : 1.75);
-  setPkg('pkg_down',p.speed_down ? p.speed_down/1000 : 0);
-  setPkg('pkg_up',p.speed_up ? p.speed_up/1000 : 0);
-  setPkg('pkg_down_upto',p.speed_down_upto ? p.speed_down_upto/1000 : '');
-  setPkg('pkg_up_upto',p.speed_up_upto ? p.speed_up_upto/1000 : '');
-  setPkg('pkg_night_down',p.night_speed_down ? p.night_speed_down/1000 : 0);
-  setPkg('pkg_night_up',p.night_speed_up ? p.night_speed_up/1000 : 0);
+  // Persen lama kosong dibiarkan kosong (belum terbaca), bukan
+  // diisi default 11/1,75 yang jadi perubahan uang diam-diam.
+  setPkgChecked('pkg_use_ppn',p.use_ppn); setPkg('pkg_ppn_percentage',p.ppn_percentage != null ? p.ppn_percentage : '');
+  setPkgChecked('pkg_use_uso',p.use_uso); setPkg('pkg_uso_percentage',p.uso_percentage != null ? p.uso_percentage : '');
+  setPkg('pkg_down',p.speed_down == null ? '' : String(p.speed_down/1000));
+  setPkg('pkg_up',p.speed_up == null ? '' : String(p.speed_up/1000));
+  setPkg('pkg_down_upto',p.speed_down_upto == null ? '' : String(p.speed_down_upto/1000));
+  setPkg('pkg_up_upto',p.speed_up_upto == null ? '' : String(p.speed_up_upto/1000));
+  setPkg('pkg_night_down',p.night_speed_down == null ? '' : String(p.night_speed_down/1000));
+  setPkg('pkg_night_up',p.night_speed_up == null ? '' : String(p.night_speed_up/1000));
   setPkg('pkg_night_profile',p.night_profile_name || '');
   setPkgChecked('pkg_use_night',p.use_night_speed); showPkg('pkg_night_fields',!!p.use_night_speed);
   setPkg('pkg_fup_limit',p.fup_limit_gb || 0);
-  setPkg('pkg_fup_speed',p.fup_speed_down ? p.fup_speed_down/1000 : 0);
+  setPkg('pkg_fup_speed',p.fup_speed_down == null ? '' : String(p.fup_speed_down/1000));
   setPkg('pkg_fup_profile',p.fup_profile_name || '');
   setPkgChecked('pkg_use_fup',p.use_fup); showPkg('pkg_fup_fields',!!p.use_fup);
-  setPkg('pkg_active',p.is_active?'1':'0'); setPkg('pkg_desc',p.description||''); setPkg('pkg_router',p.router_id ? String(p.router_id) : '');
-  const isPrepaid = p.billing_type === 'prepaid';
+  setPkg('pkg_active',pkgBool42(p.is_active)?'1':'0'); setPkg('pkg_desc',p.description||''); setPkg('pkg_router',p.router_id ? String(p.router_id) : '');
+  const isPrepaid = ['prepaid','prabayar'].includes(String(p.billing_type||'').trim().toLowerCase());
   setPkg('pkg_billing_type',isPrepaid ? 'prepaid' : 'postpaid');
-  setPkg('pkg_duration_days',p.duration_days || 30);
+  setPkg('pkg_duration_days',p.duration_days != null ? p.duration_days : '');
   showPkg('pkg_duration_days_fg',isPrepaid);
+  pkgOriginalMoney = pkgMoneySnapshot42();
   pkgModal.classList.add('show');
   setTimeout(()=>document.getElementById('pkg_name')?.focus(),30);
 };
+pkgForm.addEventListener('submit', function (e) {
+  const isNew = pkgOriginalPrice === null;
+  const priceChanged = isNew || pkgMoneySnapshot42() !== pkgOriginalMoney;
+  const box = document.getElementById('confirmMoneySettingsPkg');
+  if (priceChanged && box && !box.checked) {
+    e.preventDefault();
+    const msg = document.getElementById('confirmMoneySettingsPkgMsg');
+    if (msg) { msg.textContent = 'Anda membuat paket baru / mengubah field uang paket. Centang konfirmasi field uang paket di atas lalu simpan lagi. Data lama belum diubah.'; msg.style.display = 'block'; }
+    box.focus();
+  }
+});
 document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('show')}));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.mo.show').forEach(m=>m.classList.remove('show'));});
-setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),4000);
+setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.style.display='none'),5000); /* Audit33: error tidak hilang sendiri */
 if (window.__pkgPending) {
   const pending=window.__pkgPending; window.__pkgPending=null;
   if (pending.mode==='edit') window.editPkg(pending.idx); else window.openPackageModal();
