@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.193928",
-  "notes": "balas BUKA brute-force diperbaiki parser format asli",
+  "version": "2026.12.25.194830",
+  "notes": "bersihkan sampah backup instalasi chunk APK lama rotasi ketat",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "ac35257207693e43cc81ce1b8880256c202eb75ee74dde19d732abbb0a532950",
-      "size": 187156
+      "sha256": "a181bec5ef4ccd7a48fe86e69f9eff40f7a22f58d7eb07830d5e4ad6a42fd25e",
+      "size": 188806
     },
     {
       "path": "config/customerTag.js",
@@ -116,8 +116,8 @@
     },
     {
       "path": "config/logger.js",
-      "sha256": "2c6b15e760b24f8f8a000f7849cf906a72e965a85ec43cba5bd476570935ea45",
-      "size": 4649
+      "sha256": "247583973d6d58e0ef30a4db28704235685f6e5d46fdce5765988b5b961b041e",
+      "size": 4684
     },
     {
       "path": "config/premiumActivation.js",
@@ -126,8 +126,8 @@
     },
     {
       "path": "config/settingsAudit.js",
-      "sha256": "66e330179620a92d01add7efa7d8a4a4351a9a2f9bfe4cb37a0296910b9617aa",
-      "size": 7041
+      "sha256": "35891a7f25c6c62bfb9e029fc3f93f60e421a961f35adcfea52079317b62f3a8",
+      "size": 7212
     },
     {
       "path": "config/settingsEncryption.js",
@@ -163,831 +163,6 @@
       "path": "docs/PORTAL-ISOLIR-MIKROTIK.md",
       "sha256": "62218cbec8edb122a98185cfacbfc499d5fc29f58ddc2bcd8515fa90cf094a39",
       "size": 3179
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.01.txt",
-      "sha256": "2df0974fe5a955ac0321fd3cc50ffd7be1b45498a26037fb5f7c0c6c01371c76",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.02.txt",
-      "sha256": "90c60c197db0a6424d8c24d7c7d44a783e1dd3e0076a8ec8bba051e48b6d5556",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.03.txt",
-      "sha256": "0b9999c077f2fd7ee113780420be56dee8e42666d4bf97bbd4b0b1a6ab94438e",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.04.txt",
-      "sha256": "91594308916ca89a39160831929aed730dbe8a799c8f9a4bf9da532d35b6b466",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.05.txt",
-      "sha256": "9d89f5a28990f4c629b8c8a12bb5164e416c1329f47dbcd6372de50b0eac04f9",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.06.txt",
-      "sha256": "5393997f43025416370c7504e67ad0691134a4f293aeb141526515043e5cdd43",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.07.txt",
-      "sha256": "74dfeb15a698135c15241169503269c81e0bd739da9b37f12a4c5a16fbff0756",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.08.txt",
-      "sha256": "77b9a0fbfb0e65bbce3a16376c18a29c49b1d1d5e8ec462ec4fe31bf2b02f4c0",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.09.txt",
-      "sha256": "cc054a176bf6d759588991b268d4ad9cbcec04db29412a6b197aa1e6f97f1fb8",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.b64.10.txt",
-      "sha256": "7b3259aee41f5702f3810c67b5b9383e17081c986e0743027121c688763e1039",
-      "size": 276997
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v153.json",
-      "sha256": "7e4e373d8eb351f1309c8720b3569b91b66a71b106a5fd5c093f2cef6612776b",
-      "size": 155
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.01.txt",
-      "sha256": "2df0974fe5a955ac0321fd3cc50ffd7be1b45498a26037fb5f7c0c6c01371c76",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.02.txt",
-      "sha256": "90c60c197db0a6424d8c24d7c7d44a783e1dd3e0076a8ec8bba051e48b6d5556",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.03.txt",
-      "sha256": "0b9999c077f2fd7ee113780420be56dee8e42666d4bf97bbd4b0b1a6ab94438e",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.04.txt",
-      "sha256": "91594308916ca89a39160831929aed730dbe8a799c8f9a4bf9da532d35b6b466",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.05.txt",
-      "sha256": "605070177545d60c3f26e60253a1873154567f847b6d5b2a3ce9f417d7a49e02",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.06.txt",
-      "sha256": "0836463a73fb74cd2f32d01166f63c45f107e1b9c4a4d3d73da1443bab76ccdd",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.07.txt",
-      "sha256": "e0ddadd5b09a23f059e92b25a675402763e3a3cdd8ab263fd0eddb7230fa357a",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.08.txt",
-      "sha256": "b964599fbba80266849a465d1acfe3f51d721c349dd4ffbaabfa11f9eff8f4fa",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.09.txt",
-      "sha256": "e0a7491717288d521400aaabf5e6cb982bde766169a25e390d7f7c05cd52049e",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.b64.10.txt",
-      "sha256": "4aaa3bd4733ca96d6c6a1066207f0a7c532f640a4fed5e09d51e0d9779e94e0f",
-      "size": 282021
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v154.json",
-      "sha256": "2a5dd229462f1b688700527a4a035c31f267aba354abc4a278dd62fe17a4c019",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.01.txt",
-      "sha256": "c68b8fb55a001c1305ec032e7b9a1f251a178c9d6fe39cab6d4c26f4504cb08c",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.02.txt",
-      "sha256": "90c60c197db0a6424d8c24d7c7d44a783e1dd3e0076a8ec8bba051e48b6d5556",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.03.txt",
-      "sha256": "0b9999c077f2fd7ee113780420be56dee8e42666d4bf97bbd4b0b1a6ab94438e",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.04.txt",
-      "sha256": "91594308916ca89a39160831929aed730dbe8a799c8f9a4bf9da532d35b6b466",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.05.txt",
-      "sha256": "cf32a0b945cb8f081fb80a4e85daa3cc9b7fec815cca5e127e08318c5e1f1371",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.06.txt",
-      "sha256": "ead544f7217e694555dc838858bed200d31e56dca612fa7e8725f976ecc65c42",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.07.txt",
-      "sha256": "94846a5d70cd77bcbe844f1c95c12f626353fb34dd5928dc6ec279c5574b5dcc",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.08.txt",
-      "sha256": "3ab19d1f1046ea1a0f6381e278f3b89fb133b73f0fa2683f49e321f40073f60a",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.09.txt",
-      "sha256": "b1d50d6e035870472238ee68cf167164b04f3c8a02f2b08376b1a285a0dfca5a",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.b64.10.txt",
-      "sha256": "1cb972e9fa3fcdb02a20414e1f340d419fb86ab31e1d50ff0f673138a0ec86bb",
-      "size": 284633
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v155.json",
-      "sha256": "a0d2cff835ea22d861c8bf60755afc58acd1b427825de288f581a58bda1c7af8",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.01.txt",
-      "sha256": "f8500ef51b131c9905cd02d8ff548eaec2ab514d8c39c946f4716c93be095e58",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.02.txt",
-      "sha256": "92f3e953f73410b6f659ef210638308b948c531ae270d040d9e40991683a0537",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.03.txt",
-      "sha256": "2e528843e45aac863a4395822c14a37d197764176021bdf6926070b77db00c6d",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.04.txt",
-      "sha256": "76c6cf39693782381bef4f68b7c208b5e6810308d1529d5f18d5ab6fbae7af6d",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.05.txt",
-      "sha256": "b7105cb9b398c14f26849d9128ac5737fa65be3a8eb304cd67f5df0e3c25cba7",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.06.txt",
-      "sha256": "40e058612e23456611066d19040e3c35f0b53c7dbec632bb227f63e0119ecf81",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.07.txt",
-      "sha256": "880e1bd4e2f49dc3354b3108b75e682c066ce86ded036d66c49bc33f53918024",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.08.txt",
-      "sha256": "b15e7b84eda05ebb2fbafe445d611ce6ad89a72f4d44e58ef8a67a6dc38bd53f",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.09.txt",
-      "sha256": "c84d3459c20a6c6f1cc5a2e50fae64c15fbc08d3294ad4b85b4e9012d475c5f5",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.b64.10.txt",
-      "sha256": "3c12288a1551022ea292b55645b16d90974e8a91ba0e7760491be28d19096142",
-      "size": 313377
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v156.json",
-      "sha256": "9a9f42dbfabf10a8cc5e50490fa1066ceb2ca8201b3fe5a071358a2b2db4193f",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.01.txt",
-      "sha256": "5586719a0b76e94517d44ca528dc5f1253a7c6bc74b4ea6bb483dee4d4f7bfab",
-      "size": 931946
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.02.txt",
-      "sha256": "eb055945a70a67e9de42bc7292035c8daf8bf185ee0608af668e4a7be6555bc1",
-      "size": 931946
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.03.txt",
-      "sha256": "f3f5becf5e293d5bf020a2fc4d9c1a18b43203724625db6ae2d620f5b3abe515",
-      "size": 931946
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.04.txt",
-      "sha256": "b45a897896a5bab86dc1d96d3943d5c3aa7096b73f05d517cde6f71977dd86df",
-      "size": 931946
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.05.txt",
-      "sha256": "5bc6f515db8ceb1b56a67264d5d610f93f02d732801c081999001ed5a934c85d",
-      "size": 931946
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.06.txt",
-      "sha256": "7b56c98d3f7ed8985843ee473cd50affc2a393669465e767018edb6599c82423",
-      "size": 931946
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.07.txt",
-      "sha256": "29b05847dd6db5b65d3c71a51e9b2f4538e73dad9f58092cdc1c4151a21f506f",
-      "size": 931946
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.08.txt",
-      "sha256": "e3bbdec34c4b792d834dbbb5269ba9f9c809e32527ecff4a5ba0fc895af0a293",
-      "size": 931946
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.09.txt",
-      "sha256": "11ecab565f966faa3b31ef9fa69b51d2215ad421a3bab41ffe4d1de290f40b08",
-      "size": 931946
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.b64.10.txt",
-      "sha256": "14a55b32909f2bca5e0cdcd7e68c42b6eac346dd74352d18480768b904f8537f",
-      "size": 931942
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v157.json",
-      "sha256": "4fbd1c2aec16da22f7dc0a89b3000f6cf60ff8aec1882ff2931964529040cd3a",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.01.txt",
-      "sha256": "93b033c1216ea399835b09dfc18abc0df6b1dced8cdb384b5f24c385a84607c1",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.02.txt",
-      "sha256": "9d508e736b1af56c71f1df9fcec5d3e9344131b74a84603a4f69cae2de64a713",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.03.txt",
-      "sha256": "c48b6d69bba5b6f7decc36faec31ee36ec56f5bc7b5f04a231ffe8e7814b6cf9",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.04.txt",
-      "sha256": "f30a0c3815e2c2097b8a805b9725d31be28949a5aac8981a68763989146112de",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.05.txt",
-      "sha256": "7407f10ff76e5e9192104609dbb971b3e3a396f13173cdd89c0823e51ede3634",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.06.txt",
-      "sha256": "e936d34e857059d1aaf2647bfdb04ccbef3c4d2c0139b896c600f3bb15da4900",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.07.txt",
-      "sha256": "8842657892d4e6dff21df3ff250f5a71f704defaf90d5e6a3418848cb6b2051e",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.08.txt",
-      "sha256": "28f0d3b9e2a6c4c2cc90ed295708dd5f7568b9f5d1d17f34d95ce65b1ef78b84",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.09.txt",
-      "sha256": "18b6cb210023a4132c72df7a8d7ea89612bec0d7f2e65809fdb46f827c64dbb9",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.b64.10.txt",
-      "sha256": "7dd55b2a22db33f915e87f7f5be38e9cde5a170cd282a4e30588f0e8b155ade8",
-      "size": 931336
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v158.json",
-      "sha256": "e9aa220a9b6dd06cf5c05ba8bfa0e03d4cff0c133b7e907b98e88952d5cb4995",
-      "size": 155
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.01.txt",
-      "sha256": "5a433f03705dcb7dc406f37846824c6d45d2e34eb039dc079b2fe8126957635a",
-      "size": 933491
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.02.txt",
-      "sha256": "f34a285c003d7c0e321ac6fd761649dd11d5aa6b6e6c113e7be3f113b4e9790a",
-      "size": 933491
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.03.txt",
-      "sha256": "fd3f5812742922b33c02870a6c005d63db5c1e5d1537b472b40fbef48205b654",
-      "size": 933491
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.04.txt",
-      "sha256": "0836438ce444977af948945fb2d3afa806f550eac2bf011555ab2e222277dfc2",
-      "size": 933491
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.05.txt",
-      "sha256": "a9acd1a30220b0fd054b3ec164c7ea2b15eac6bda559c7b58dd9a51dcf1e95d0",
-      "size": 933491
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.06.txt",
-      "sha256": "7a2bb028c338e8ac8576da605f0bd2ff0766b5d0f558fb6c84158c05e8928b1c",
-      "size": 933491
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.07.txt",
-      "sha256": "f8be411e2d74fb1388f08b574a6c2ac5f1916e5dee01a9f37943da17cea65591",
-      "size": 933491
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.08.txt",
-      "sha256": "9076c7c813d805c4ab2bc5e1edc48b84141d9139c52d9ceb5ee87aff50548031",
-      "size": 933491
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.09.txt",
-      "sha256": "9f77a5a0079a9540ab6b183366fdecae490cae9a5000b4fccf0d886b9066d27d",
-      "size": 933491
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.b64.10.txt",
-      "sha256": "92821491d7c2c1ff4df5de8a65d2c05a036490c9c27c62f1fc85e52603b62e47",
-      "size": 933489
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v159.json",
-      "sha256": "caf0bb94a8ad1d40555f4e2048d7f89118c386b2dc7a6c9745f4f59e3bf6d692",
-      "size": 155
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.01.txt",
-      "sha256": "eab69cdc061eb684e65c97b145235a22d9cda1ed1bbec83a1786e4fd2ad794ee",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.02.txt",
-      "sha256": "48e01568ffd806bff6e2483d209b0a9edacef0e656e825aa156c02de86fac47f",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.03.txt",
-      "sha256": "d2982014f041e8585defbc48b3e161c8f05e2a998b3efa46eae7304d0289b13f",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.04.txt",
-      "sha256": "d60878a5ad7b08fcff91a77b8897b21e783d2280c3ef93b65f2e81b680c4384e",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.05.txt",
-      "sha256": "77c2844a8da735ba95ac83d570cb39f3fe3d8d55da18507fa1714b27157cba28",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.06.txt",
-      "sha256": "5875d79ed93c08121513b50d6accd239130bdc099ff5632dfd3372d0b8df3bb1",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.07.txt",
-      "sha256": "1a052994e75cdd4f345eeac7f0f07adf0a3683a708a8389a4ca7c9258959f2a9",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.08.txt",
-      "sha256": "3312b3db0818c52633ac9f462ed221b52e9723a6b9352cddb3203da3c6b7dca3",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.09.txt",
-      "sha256": "2a4a3297f4249d68ad323eecead635bcb8980fd5ce463c2469a3ecd128d35db8",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.b64.10.txt",
-      "sha256": "06fcc578186daaf61f9660e1efd6b0c78d4dd240554633e2ad41a55e7b89c1e9",
-      "size": 933880
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v160.json",
-      "sha256": "8276eaa522779fa488218f9dc3bb21a91f4e229d034ef7108d09c47f0d3ec983",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.01.txt",
-      "sha256": "da017ad6a5abef09038f60ec95104f24877bbdef04a4a2a52aa72af79630aeca",
-      "size": 936162
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.02.txt",
-      "sha256": "5e3cfaf282edeb0c84987fc003b6d51515ffc660332b2dbb3fd2949ae3fd6748",
-      "size": 936162
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.03.txt",
-      "sha256": "c9c2d3cd603ee0d68ef7ede1235da3ad473fc2e30a8844111c818d69f2c89e47",
-      "size": 936162
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.04.txt",
-      "sha256": "11b3676c59670089f01a8f079f15fe495e407024f59cd5b3f34aa47f30023e92",
-      "size": 936162
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.05.txt",
-      "sha256": "6d8c58b3cae5d499ca03ca3438d368817fd11edb576e905d461b834374fbdecf",
-      "size": 936162
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.06.txt",
-      "sha256": "d0dd12e202478f335e3576b4077367648a0e30f63863ebf8ad37cf59f3d54cf2",
-      "size": 936162
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.07.txt",
-      "sha256": "09986af923994a02b393d09c3756759bfb0211927c4008de2cfb1e9e298b4953",
-      "size": 936162
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.08.txt",
-      "sha256": "2b3fc7acf81c00467efcce638053689bf04e56733ad7ebfdaad7076ae2209664",
-      "size": 936162
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.09.txt",
-      "sha256": "30e6acddbfe7b23c4abb0caba6075b1f978d54e05794e7ba3bface21fb6f4ce7",
-      "size": 936162
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.b64.10.txt",
-      "sha256": "a8eed06589cce49134344100ca13d0a504b813c771dc6f1db2b41d5adb4de820",
-      "size": 936154
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v161.json",
-      "sha256": "0df18a8d344a5204c68a33e5ce87480d859da1ec2cd98479eecaae005fec41fb",
-      "size": 155
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.01.txt",
-      "sha256": "270e304a30b4cc12aebf5386c4dcd59d59ed481a4e0ebdb2fbf4d503167cd6d4",
-      "size": 987684
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.02.txt",
-      "sha256": "7eb7bee5f505fb4711b0191683424f4ffafcc67a9ca364bb6044d921425e42a0",
-      "size": 987684
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.03.txt",
-      "sha256": "a8c33a407ad777ae6c36bc91b7885a72468d66b69e953923ba3c9aae51faa283",
-      "size": 987684
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.04.txt",
-      "sha256": "4acbfef526f257cf1b89a9eb4ab922f26d861b26454c09286f810705ad608249",
-      "size": 987684
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.05.txt",
-      "sha256": "60a0816ac5a43371d77ebee3237a89514f39bde68a3a95b2d00be9b1a6c692fa",
-      "size": 987684
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.06.txt",
-      "sha256": "a164d56741c1f6b46992c935c4c9577893936f99b1f1e5b31544c9c2eaef6437",
-      "size": 987684
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.07.txt",
-      "sha256": "6c9821a335a6dc98125dfd298a89d1495a7e55ef7f7990161de777f6c8ffd09e",
-      "size": 987684
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.08.txt",
-      "sha256": "59a99b3b81b50d9e9f5334bfc239b2ea173668bfe2ffcaeb7530bdfff0a102f2",
-      "size": 987684
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.09.txt",
-      "sha256": "6d51be06d537a98c31fe1e540e413dccb1b6070d8609c4ace90db67e88f2bcbe",
-      "size": 987684
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.b64.10.txt",
-      "sha256": "2dd781754604e700168f3e3e5c7d8e7b4436411707e26f952c0e9b898969095b",
-      "size": 987680
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v162.json",
-      "sha256": "193f8f7c06a32e6526ee5e1f3c3a52cd31f735b6a47f02f35ed26f98e775a459",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.01.txt",
-      "sha256": "7b02ebd2800d92f1cdab2477c6b7bf623534a3902db758c05f9268e549fbfd48",
-      "size": 988593
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.02.txt",
-      "sha256": "57fe71becc75e23a8ea3441053bf7a5f0a0bd3cc03c17f2c979f44791d7bb91a",
-      "size": 988593
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.03.txt",
-      "sha256": "cf7e52cb2d2d5abee3dce101a280907792405cea5af5a1d8b24ca5066ad50418",
-      "size": 988593
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.04.txt",
-      "sha256": "09ece74b95107bf2e51f92c2b4058eb38e93a08acf7a58eecffcbcf40c96d5b8",
-      "size": 988593
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.05.txt",
-      "sha256": "876022521c8ce8df4be4dd8a7961be345b82d3c1ab285279e1fb399d9c4c0952",
-      "size": 988593
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.06.txt",
-      "sha256": "80de644d88805414c9469694614642a3cccf78ecd8ee612e0b9a870407495f23",
-      "size": 988593
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.07.txt",
-      "sha256": "57e5d586ddbdc1e9bdf891efd2f02d387bda95231916c3560b8baa3b1320005a",
-      "size": 988593
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.08.txt",
-      "sha256": "e7f190c9d5032635617a2dea2746364ba46b21002ecee54258ae72fe8b81d1c9",
-      "size": 988593
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.09.txt",
-      "sha256": "ca73d6fc4bacafcd2098f728097be73a1ea6d48da454804866c332bc1893a20a",
-      "size": 988593
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.b64.10.txt",
-      "sha256": "1f7c7d3b9e1b9d843d8604cd4bba7eaa261dc55270336e27f59e77df37c25296",
-      "size": 988591
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v163.json",
-      "sha256": "d5c99c9dd46670295c170f2d4c1b81d265de026306f2f7d213b9db3af30a41a7",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.01.txt",
-      "sha256": "94ae2376220e2ce87be7aeab94dd991384fc69baabb3afaa32d83b2ff5c4b32d",
-      "size": 989404
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.02.txt",
-      "sha256": "6df0375510cfb80098896711fa22962e04879836f8e7ab4908eb1b5f96b2435a",
-      "size": 989404
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.03.txt",
-      "sha256": "fe58bd7462bf041854608f533da98d37f2ede14526a8f8a98ae0712598fb9086",
-      "size": 989404
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.04.txt",
-      "sha256": "1198c12a74bd0d5f06b53dcd4f69571f7b07c09e1302422b1fa32fdab6bcb7ee",
-      "size": 989404
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.05.txt",
-      "sha256": "75466ae4cd4bf604193d8e0fb1147bea19df6ed50565b1573738ce4b1ca7e64f",
-      "size": 989404
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.06.txt",
-      "sha256": "c08cc4e772d3198fa27c229356f1b45a79cbf4c9a8b9f12c4da0445051756cf2",
-      "size": 989404
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.07.txt",
-      "sha256": "1bfed6dcf7c1019d733ad667058e29efc6f31b94bb1e4f2a26b98b4e3d5c0407",
-      "size": 989404
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.08.txt",
-      "sha256": "16b6bd63410c75c5741bda6ce64b3924a459e9b1ee8de8cdcb4f497816141e0d",
-      "size": 989404
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.09.txt",
-      "sha256": "a8cb508de510bc3c856da095fd5dd6fd208cd2cbed0e81547800084ce007ce12",
-      "size": 989404
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.b64.10.txt",
-      "sha256": "08eb8fccb06e76d0512d51c64efcc5ff9afb796441b75bf027a1fad8a227311d",
-      "size": 989396
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v164.json",
-      "sha256": "00159685e49339b6940666acbdf64b599adf710fbf8695a79e079906fc7924ec",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.01.txt",
-      "sha256": "a381d1254ce2d2540b48af61f5a3ee46202229cd324b3143a17efdd96e28c51c",
-      "size": 989427
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.02.txt",
-      "sha256": "dd9d47094a503e3461dff32d3500a0ed915521eccdda01234b1f9b2945d14245",
-      "size": 989427
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.03.txt",
-      "sha256": "d830331d73c495d79d16a3b5df8311fb8bb340bc7ebdfef7e04318bd5360a351",
-      "size": 989427
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.04.txt",
-      "sha256": "20aa07ea7e28b65df689fa20decf668b778864110614b27151536d9fe6b5015d",
-      "size": 989427
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.05.txt",
-      "sha256": "4b0e6e777afe3de29b34635cd6d6da4a9105d030e7a3763a9c7697e76c9c8406",
-      "size": 989427
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.06.txt",
-      "sha256": "18385b6e10c3349fbc3e4cc7224d1e3b37cd00331a38e7782e7e18abfb447115",
-      "size": 989427
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.07.txt",
-      "sha256": "0cc6338f1178a73f25c7fe7071542de60c5441f1264c78442801ba9c5329fe64",
-      "size": 989427
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.08.txt",
-      "sha256": "8e7783cb3d35b36a765d5a869f94706a3a52e2ed2b02c459a7a5996e8dd7eab1",
-      "size": 989427
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.09.txt",
-      "sha256": "ba70e3817f4d8f0ce2474be672e809b5fa994fa9e39722aeb8222f584b674ae2",
-      "size": 989427
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.b64.10.txt",
-      "sha256": "0fa6e6de98eabee0adec276c8d444488bcc1fadac709aa1d05e887c803654a2a",
-      "size": 989425
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v165.json",
-      "sha256": "d40b52c198bc743ccd9db73849e79bba6e32a2caffdb3a86f1417af93f41dfa8",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.01.txt",
-      "sha256": "5e3969d4b2c06b99e16ca84daa94cec113767994af1ebd540e32138617312cde",
-      "size": 989778
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.02.txt",
-      "sha256": "d720f2bc18b8a261bad738f46126a9d0e1647393982264de1279bb0d6fc0cda4",
-      "size": 989778
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.03.txt",
-      "sha256": "95186ca610c32a8d55645e668b061141d98f159dfd48dc0eacb666134e968150",
-      "size": 989778
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.04.txt",
-      "sha256": "f35eec78301bc12b88138162d3557d65aa215d0bcea2797e90c012adedd95395",
-      "size": 989778
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.05.txt",
-      "sha256": "3f1e974056f4c03bbb9084df76cf427d8039f10e87246305ae52298e54d96943",
-      "size": 989778
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.06.txt",
-      "sha256": "a7edc5be963c2c08d752ba9bff60ab669ae0f8c27fb403a673fcf9de2f875c71",
-      "size": 989778
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.07.txt",
-      "sha256": "d54b0d94df201f5707dd799afa7c70c275f2419e6a885b5537d9b0e536992d86",
-      "size": 989778
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.08.txt",
-      "sha256": "5fe40fc6c8b5bc029b0064cbfd01908790b883189fcfc4277e3accf95fd00563",
-      "size": 989778
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.09.txt",
-      "sha256": "11651f6f89f621508ef7e40b2a277c0c9d353445b8f0891f1bf40cb6e34baa6c",
-      "size": 989778
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.b64.10.txt",
-      "sha256": "92579472605fdc3c7bf2549ad3712f3007164c4b2ba59a2fea77f898f6d239bf",
-      "size": 989770
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v166.json",
-      "sha256": "fcf7999ff7216a3cc42841bfef72acd0b78a0f498daba0ad2828ad0d4ba47c29",
-      "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.01.txt",
-      "sha256": "e7d6aae85aca845eec317c8f893f7c4f70018caf9e143906fd2b414a2521f92f",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.02.txt",
-      "sha256": "4e2bc87c57a807381a066210913ae00a3b89178e758f3f49eeaaf14ede7ff5ac",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.03.txt",
-      "sha256": "c8f48c3fbb26e023f0749d961525e137e4ad32d661235cf49980a2b3b78da6ed",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.04.txt",
-      "sha256": "223a9fecd425fdd9e2ff8dd554ef0e0a88fdfad2437812c8dd34e71fe6ce08f5",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.05.txt",
-      "sha256": "0fc12c5d799acabd013e10e9c9deacac8d0291ef8a11270b39813233a3746c71",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.06.txt",
-      "sha256": "05096cdeeed2ecd5ae939f25e1450aba5d717519329fef1bd5d44581ee54f7fb",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.07.txt",
-      "sha256": "bde13ee2c0bfe421c2ff400567607da52d82d86bf880879e46a662c6437c6fd8",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.08.txt",
-      "sha256": "e4c0a50025aaae852292641acda1524609c6cd45d460ef45d8a8720a2a221c17",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.09.txt",
-      "sha256": "c1994ddb7e8e5b9b051dea1c9ba036e7b06b0e7f6df110f9fbf976574f61a73d",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.b64.10.txt",
-      "sha256": "c47a95525a984f9143b78eeb99adf5ee791bdd64ea3ba09fb5c425c33d615851",
-      "size": 990326
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v167.json",
-      "sha256": "eb615cb17c367dce4a7e8c5570358796e0807f6fe41aa45cce44bc3c1f95ca90",
-      "size": 156
     },
     {
       "path": "docs/apk/gobesnet-billing-v168.b64.01.txt",
@@ -1043,46 +218,6 @@
       "path": "docs/apk/gobesnet-billing-v168.json",
       "sha256": "ef5ad2a16b17dcab4c4bb8d8b5bc129026c0541eea6eaa3dda9f097c1128d945",
       "size": 156
-    },
-    {
-      "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
-      "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-noc-tv-v109.b64.02.txt",
-      "sha256": "24560f72a286051a0c5c9ee18e17166a1be83ad13a66751233581118fe0b3e5e",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-noc-tv-v109.b64.03.txt",
-      "sha256": "9e5be32d28998f8810e83019b487c4be15de54d46cad622d3cc8326aac60ff3b",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-noc-tv-v109.b64.04.txt",
-      "sha256": "f35d6ef2867e79a6821fa06e8864187b0e609e24b76e3c2ada74044fe289083c",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-noc-tv-v109.b64.05.txt",
-      "sha256": "b67049695efa554128f1f0644e88157be2569dda21fc9a09ac92bbca3f211e26",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-noc-tv-v109.b64.06.txt",
-      "sha256": "6c5bd6b60b69d84590a14808614092774603ad8456fc7958d11fb24a1e16d8dd",
-      "size": 1000001
-    },
-    {
-      "path": "docs/apk/gobesnet-noc-tv-v109.b64.07.txt",
-      "sha256": "f3ab1cbffb42e4eedf250ae347d2f754fbe5ceb9f74efbba3ee184ab05fa02ad",
-      "size": 587649
-    },
-    {
-      "path": "docs/apk/gobesnet-noc-tv-v109.json",
-      "sha256": "6e6087f7ed09c31598785933fefaf0836dfba36f1fa159d8b0dacd5aa0031298",
-      "size": 153
     },
     {
       "path": "docs/apk/gobesnet-noc-tv-v110.b64.01.txt",
@@ -1389,8 +524,8 @@
     },
     {
       "path": "scripts/generate-gobesnet-update-manifest.js",
-      "sha256": "444706cf1e4199152da46635a1e10ef7aa5a6ed104b19464c866a36573631d84",
-      "size": 15402
+      "sha256": "319d0043ab0aed8663159dd8849d3047b519ae911a9695a89e022fd61c8aded6",
+      "size": 16040
     },
     {
       "path": "scripts/security-audit.sh",
@@ -1399,8 +534,8 @@
     },
     {
       "path": "scripts/sysadmin-upgrade.sh",
-      "sha256": "25be999d97047b0fb7108a2a35551b73096975108d4f73ad3327a6459e738e37",
-      "size": 4162
+      "sha256": "7e3f1c71b3f4a1e36ecadfb219e660d627994c89e863432edd6e1b525518f610",
+      "size": 4415
     },
     {
       "path": "scripts/test-acs-noc-public-status.js",
@@ -2133,6 +1268,11 @@
       "size": 7829
     },
     {
+      "path": "scripts/test-disk-cleanup-sampah-20261225.js",
+      "sha256": "7b24e4f37d4271975968a9c6ddf41778b0036103f2fcd3c027cf0e28080443ee",
+      "size": 19178
+    },
+    {
       "path": "scripts/test-donation-qris.js",
       "sha256": "78775b20878f5ea00a21da11acb20fb4860e61e397406a86a2e734e1dc1b1879",
       "size": 13289
@@ -2759,8 +1899,8 @@
     },
     {
       "path": "services/backupService.js",
-      "sha256": "4d1906a270f7d17f4465bd249c096684fe034d7b7b255259cd78cd4f4e748b84",
-      "size": 65463
+      "sha256": "0abb30f9b3398a092a9a0dec8dfb2d2ac0e4b6048364bcbc7cc86419e9581e10",
+      "size": 66429
     },
     {
       "path": "services/billingService.js",
@@ -2808,19 +1948,24 @@
       "size": 17623
     },
     {
+      "path": "services/diskCleanupService.js",
+      "sha256": "4390b7c0d3468bcb7b664eebe21f6af62b1a651d4dc0ce422a4e5f58f70a4689",
+      "size": 21447
+    },
+    {
       "path": "services/fonnteWhatsappService.js",
       "sha256": "048a8be31945a192afaeac168bd410d20d03d5243ac44fddbafa9501298de23f",
       "size": 10550
     },
     {
       "path": "services/gobesnetUpdateHelper.js",
-      "sha256": "ed6e85718ca378193eb6dab374550ab36af23813e7e4055fc04f0557d3325cb1",
-      "size": 12245
+      "sha256": "5ebdff6423cced7c23fede9329abfa5c248299cecb51a3aeea9a671ceb93a9b4",
+      "size": 14894
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "9f267f8e0164cec349823793b3dadd6416916bc1b4d2a203883c0e49ff6ba9c4",
-      "size": 84929
+      "sha256": "bbb589106f4803fcbc57c459350965f7b85d8858962135fa69fdc8e7e7452927",
+      "size": 78491
     },
     {
       "path": "services/hourlyReportService.js",
@@ -2894,8 +2039,8 @@
     },
     {
       "path": "services/oltService.js",
-      "sha256": "5933a640035d00fd17b4157d37c5a4eaed8df654526528f6e850f04b8e612b99",
-      "size": 137186
+      "sha256": "be38c87b32fc1372af9bb5871eddcb23997e4b17f06f304181d093deca6156fb",
+      "size": 137256
     },
     {
       "path": "services/onuProvisionService.js",
@@ -2954,8 +2099,8 @@
     },
     {
       "path": "services/sysadminService.js",
-      "sha256": "874933b0f7ec1fbc78f2e1fa2a6d5334f6100de0c0cfb9a210f016e725a94bed",
-      "size": 10381
+      "sha256": "daebbec7408a25f2c2656e2552088b58e3889cf044c016126170b85b70d06a3b",
+      "size": 10832
     },
     {
       "path": "services/techBatteryService.js",
