@@ -2804,7 +2804,7 @@ async function renderVoucherSalesReport(req, res, agentId) {
   // penuh untuk admin login (Imam 2026-12-22), tidak disensor.
   const txs = txRows.map((tx) => ({ ...tx }));
   const years = [];
-  for (let y = nowParts.year; y >= nowParts.year - 3; y--) years.push(y);
+  for (let y = Math.max(2040, nowParts.year + 14); y >= nowParts.year - 3; y--) years.push(y);
   if (!years.includes(year)) years.push(year);
   res.render('admin/agent_reports', {
     title: seller ? `Laporan Seller ${seller.name}` : 'Laporan Omzet Voucher',
@@ -5241,7 +5241,7 @@ router.get('/billing', requireAdminSession, requireSidebarMenuAccess('billing'),
   const _m = parseInt(req.query.month, 10);
   const filterMonth = (_m >= 1 && _m <= 12) ? _m : '';
   const _y = parseInt(req.query.year, 10);
-  const filterYear = (_y >= 2000 && _y <= timeInfo.year + 2) ? _y : timeInfo.year;
+  const filterYear = (_y >= 2000 && _y <= Math.max(2040, timeInfo.year + 14)) ? _y : timeInfo.year;
   const filterStatus = ['all', 'paid', 'unpaid'].includes(String(req.query.status || 'all')) ? String(req.query.status || 'all') : 'all';
   const search = String(req.query.search || '').slice(0, 100);
   const summary = billingSvc.getInvoiceSummary(filterMonth || null, filterYear);
@@ -6354,7 +6354,7 @@ function voucherOmzetForReportMonth(year, month, currentOmzet) {
 router.get('/reports', requireAdminSession, requireSidebarMenuAccess('reports'), async (req, res) => {
   const now = new Date();
   const _ry = parseInt(req.query.year, 10);
-  const filterYear = (_ry >= 2000 && _ry <= now.getFullYear() + 2) ? _ry : now.getFullYear();
+  const filterYear = (_ry >= 2000 && _ry <= Math.max(2040, now.getFullYear() + 14)) ? _ry : now.getFullYear();
   const _rm = parseInt(req.query.month, 10);
   const filterMonth = (_rm >= 1 && _rm <= 12) ? _rm : (filterYear === now.getFullYear() ? (now.getMonth() + 1) : 1);
   const recentPayments = billingSvc.getRecentPayments(10);
@@ -8967,6 +8967,9 @@ router.get('/mikrotik/display', requireAdminSession, (req, res) => {
     msg: flashMsg(req),
     settings: {},
     isPublicNoc: false,
+    // Halaman ini wajib sesi admin/kasir: suara+popup notifikasi
+    // web (pembayaran lunas nama+nominal, kritis) ikut dimuat.
+    nocNotifyEnabled: true,
     nocApiUrl: '/admin/api/mikrotik/monitoring-display-data',
     lang: req.session?.lang || 'id'
   });

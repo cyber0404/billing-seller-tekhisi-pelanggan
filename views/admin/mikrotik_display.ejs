@@ -5030,6 +5030,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
 
     // Toggle Suara AI Aktif / OFF
     function toggleNocVoice(forceState) {
+      if (window.GobesAudio) window.GobesAudio.unlock();
       if (typeof forceState === 'boolean') {
         isNocVoiceEnabled = forceState;
       } else {
@@ -6481,6 +6482,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
 
     // Audio Alert Toggle
     function toggleAudioAlert() {
+      if (window.GobesAudio) window.GobesAudio.unlock();
       isAudioAlertEnabled = !isAudioAlertEnabled;
       const btn = document.getElementById('audio-toggle-btn');
       const icon = document.getElementById('audio-btn-icon');
@@ -7872,5 +7874,13 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
       }
     }
   </script>
+  <% if (typeof nocNotifyEnabled !== 'undefined' && nocNotifyEnabled) { %>
+  <!-- Notifikasi+suara NOC bersesi admin/kasir: pembayaran lunas
+       popup nama+nominal+bunyi, kritis bunyi, jam tenang, klaim
+       tepat-sekali. NOC publik/TV tanpa login tidak memuat ini. -->
+  <script src="/js/gobes-audio.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=20261225wn3' %>"></script>
+  <script src="/js/soundbox.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=20261225wn3' %>"></script>
+  <script src="/js/web-notifications.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=20261225wn3' %>"></script>
+  <% } %>
 </body>
 </html>
