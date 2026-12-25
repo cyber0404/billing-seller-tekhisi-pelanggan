@@ -35,7 +35,7 @@ const customerTicketRatings = require('../services/customerTicketRatingService')
 const ticketChat = require('../services/ticketChatService');
 const techChatTemplates = require('../utils/techChatTemplates');
 const attendanceSelfie = require('../utils/attendanceSelfie');
-const { validateAttendanceGpsMeta, sanitizeImageBuffer, assertNotMockGps } = require('../utils/attendanceRules');
+const { validateAttendanceGpsMeta, sanitizeImageBuffer, assertMockFlagPresent, assertSelfieLooksLikePhoto } = require('../utils/attendanceRules');
 const { generateUniqueVoucherCodes, normalizeVoucherCharset,
   voucherCodeMetadata, resolveVoucherCodeOptions,
   generateVoucherCode, batchFinalStatus } = require('../utils/voucherBatchCodes');
@@ -2853,7 +2853,7 @@ function staffAttendanceInput(body, prefix, employeeType, employeeId) {
   validateAttendanceGpsMeta(body || {});
   // Audit42 #5: parser mock sama persis web (alias + nilai
   // tidak dikenal ditolak), bukan _boolOrNull longgar.
-  try { assertNotMockGps(body || {}); }
+  try { assertMockFlagPresent(body || {}); }
   catch (e) { throw techErr(400, e.message); }
   const photoBuffer = decodeBase64Image(body?.photo, 'Foto absensi');
   if (!photoBuffer) throw techErr(400, 'Foto absensi wajib dikirim.');
@@ -7014,7 +7014,7 @@ router.get(['/app/admin/reports/voucher-omzet', '/app/admin/voucher-omzet-report
         routerId: txRouterId, type: null
       });
       const years = [];
-      for (let y = nowParts.year; y >= nowParts.year - 3; y--) years.push(y);
+      for (let y = Math.max(2040, nowParts.year + 14); y >= nowParts.year - 3; y--) years.push(y);
       if (!years.includes(year)) years.push(year);
       const reportRows = Array.isArray(report.rows) ? report.rows : [];
       const unmatchedItems = Array.isArray(report.unmatched) ? report.unmatched : [];
@@ -7092,16 +7092,17 @@ router.get(['/app/tech/dashboard', '/app/tech/dasbor'], requireTechApiAuth, (req
         // Ringkasan API teknisi lengkap; rincian di GET /app/tech/dashboard/full
         summary: (() => { try { const d = techDashboardData(techId); return { counts: d.counts, definitions: d.definitions, terlambat: d.terlambat, jadwalHariIni: d.jadwalHariIni }; } catch (_) { return null; } })(),
         // Sering Terputus Hari Ini (sumber sama panel NOC).
-        seringTerputus: (() => { try {
+        // Umur/hari snapshot diperiksa: basi/kemarin/belum
+        // teramati = null (belum terbaca), bukan "tidak ada".
+        ...(() => { try {
           const snap = require('../services/nocService').getCachedNocSnapshot();
-          const rows = snap?.payload?.topPanels?.frequentOffline;
-          if (!Array.isArray(rows)) return null;
-          return rows.slice(0, 5).map(r => ({
-            nama: r.label || null, secret: r.secret || null,
-            kaliTerputus: r.offlineCount ?? null,
-            online: r.online === true,
-            fetchedAt: snap.payload.topPanels.fetchedAt || null }));
-        } catch (_) { return null; } })()
+          const { frequentOfflineForTech } = require('../utils/nocTopPanels');
+          const result = frequentOfflineForTech(snap);
+          return { seringTerputus: result.rows,
+            seringTerputusMeta: result.meta };
+        } catch (_) {
+          return { seringTerputus: null, seringTerputusMeta: null };
+        } })()
       }
     });
   } catch (e) {
@@ -8130,6 +8131,11 @@ function validateStaffSelfie(body, employeeType, employeeId, photoBuffer, opts =
     accountId: employeeId,
     queued: Boolean(opts.idempotent)
   });
+  // Server tidak membuktikan wajah (tanpa library deteksi wajah;
+  // APK FaceGuard tepat-satu-wajah): gambar terlalu kecil/polos
+  // bukan selfie ditolak jujur, wajah asli tidak ditolak.
+  try { assertSelfieLooksLikePhoto(photoBuffer); }
+  catch (e) { throw techErr(400, e.message); }
   // Hash dari buffer tersanitasi (EXIF dibuang): foto sama dengan
   // EXIF berbeda tetap terdeteksi dipakai ulang (audit 13 #29).
   const sha256 = crypto.createHash('sha256')
@@ -8167,7 +8173,7 @@ function attendanceCheckinCore(actor, body = {}, fileBuffer = null, opts = {}) {
     // GPS wajib dari perangkat; koordinat kantor tidak dipakai sebagai pengganti.
     const gps = techLatLng(body?.lat, body?.lng, true);
     validateAttendanceGpsMeta(body || {});
-    try { assertNotMockGps(body || {}); }
+    try { assertMockFlagPresent(body || {}); }
     catch (e) { throw techErr(400, e.message); }
     const lat = String(gps.lat);
     const lng = String(gps.lng);
@@ -8270,7 +8276,7 @@ function attendanceCheckoutCore(actor, body = {}, fileBuffer = null, opts = {}) 
     // GPS wajib dari perangkat; koordinat kantor tidak dipakai sebagai pengganti.
     const gps = techLatLng(body?.lat, body?.lng, true);
     validateAttendanceGpsMeta(body || {});
-    try { assertNotMockGps(body || {}); }
+    try { assertMockFlagPresent(body || {}); }
     catch (e) { throw techErr(400, e.message); }
     const lat = String(gps.lat);
     const lng = String(gps.lng);
