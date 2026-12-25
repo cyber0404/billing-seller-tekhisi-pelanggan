@@ -1032,92 +1032,16 @@ router.get('/app/version', (req, res) => {
 router.get(['/app/admin/dashboard', '/app/admin/dasbor'], requireAdminApiAuth, async (req, res) => {
   try {
     const snapshot = await adminDashboardSnapshot();
-    const billing = snapshot.billing;
-    const custStats = snapshot.custStats;
-    const deferredCount = Number(custStats.deferred || 0);
-    
-    // Perangkat ONU dari sumber ACS yang sama dengan Dashboard/NOC/
-    // Monitoring. Dulu total dari tabel lokal acs_devices dan online
-    // dikarang sama dengan total (offline selalu 0).
-    let acsStats = null;
-    try {
-      acsStats = await Promise.race([
-        require('../services/nocService').getAcsStatsCached(),
-        new Promise((resolve) => setTimeout(() => resolve(null), 2500))
-      ]);
-    } catch (_) { acsStats = null; }
-    const onuTotal = acsStats && Number.isFinite(Number(acsStats.total)) ? Number(acsStats.total) : null;
-    const onuOnline = acsStats && Number.isFinite(Number(acsStats.online)) ? Number(acsStats.online) : null;
-    
-    const finance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
-      ? snapshot.finance : null;
-
-    res.json({
-      success: true,
-      data: {
-        snapshot: snapshotMeta(snapshot),
-        finance,
-        billing: {
-          // Legacy: thisMonth/todayRevenue = DITERIMA menurut paid_at.
-          // Angka berlabel eksplisit ada di finance.periodBill
-          // (tagihan periode ini lunas + voucher bulan ini) dan
-          // finance.received (diterima bulan/hari ini). Jangan campur.
-          thisMonth: finance ? finance.thisMonth : null,
-          receivedMonth: finance ? finance.received.total.month.amount : null,
-          receivedToday: finance ? finance.received.total.today.amount : null,
-          periodBillTotal: finance ? finance.periodBill.total.amount : null,
-          periodMonth: billing.periodMonth, periodYear: billing.periodYear,
-          periodLabel: finance ? finance.periodBill.periodLabel : null,
-          periodPaidAmount: finance ? Number(billing.periodPaid || 0) : null,
-          periodPaidCount: Number(billing.periodPaidCount || 0),
-          periodTotalCount: Number(billing.periodCount || 0),
-          totalRevenue: finance ? Number(billing.totalRevenue || 0) : null,
-          todayRevenue: finance ? finance.todayRevenue : null,
-          // Belum bayar tertagih s.d. periode ini (due). Pelanggan
-          // unik SESUAI kelompok ini, bukan semua periode.
-          pendingAmount: finance ? Number(billing.duePendingAmount ?? billing.pendingAmount ?? 0) : null,
-          unpaidCount: Number(billing.dueUnpaidCount ?? billing.unpaidCount ?? 0),
-          unpaidCustomers: Number(billing.dueUnpaidCustomers || 0),
-          periodUnpaidAmount: finance ? Number(billing.periodUnpaid || 0) : null,
-          periodUnpaidCount: Number(billing.periodUnpaidCount || 0),
-          periodUnpaidCustomers: Number(billing.periodUnpaidCustomers || 0),
-          futurePendingAmount: finance ? Number(billing.futurePendingAmount || 0) : null,
-          futureUnpaidCount: Number(billing.futureUnpaidCount || 0),
-          futureUnpaidCustomers: Number(billing.futureUnpaidCustomers || 0),
-          allPendingAmount: finance ? Number(billing.allPendingAmount ?? billing.pendingAmount ?? 0) : null,
-          allUnpaidCount: Number(billing.allUnpaidCount ?? billing.unpaidCount ?? 0),
-          allUnpaidCustomers: Number(billing.allUnpaidCustomers || 0)
-        },
-        custStats: {
-          total: Number(custStats.total || 0),
-          active: Number(custStats.active || 0),
-          // suspended = suspended+isolated, sama Dashboard/NOC.
-          suspended: Number(custStats.suspended || 0),
-          suspendedOnly: Number(custStats.suspendedOnly || 0),
-          isolated: Number(custStats.isolated || 0),
-          deferred: Number(deferredCount || 0),
-          ditangguhkan: Number(custStats.ditangguhkan || 0),
-          inactive: Number(custStats.inactive || 0),
-          other: Number(custStats.other || 0),
-          available: custStats.available !== false
-        },
-        onuStats: {
-          total: onuTotal,
-          online: onuOnline,
-          offline: (onuTotal !== null && onuOnline !== null)
-            ? Math.max(0, onuTotal - onuOnline) : null,
-          configured: acsStats ? Boolean(acsStats.configured) : null,
-          available: acsStats ? Boolean(acsStats.available) : false,
-          partial: acsStats ? Boolean(acsStats.partial) : null,
-          pending: acsStats ? Boolean(acsStats.pending) : true,
-          stale: acsStats ? Boolean(acsStats.stale) : null,
-          ageMs: acsStats ? (acsStats.ageMs ?? null) : null,
-          rxKnown: acsStats ? (acsStats.rxKnown ?? null) : null,
-          rxUnknown: acsStats ? (acsStats.rxUnknown ?? null) : null,
-          source: 'ACS'
-        }
-      }
+    // Kontrak satu bentuk dengan dashboard/full + web: billing,
+    // custStats, finance (omzet/belum bayar), onuStats semua dari
+    // snapshot yang sama. Dulu ONU dibaca ulang terpisah lewat
+    // getAcsStatsCached() tanpa enrich PPPoE (online APK < web)
+    // dan finance dashboard tanpa alias rata milik full.
+    const contract = dashboardSnapshotSvc.dashboardContract(snapshot, {
+      includeFinance: req.admin?.role === 'admin'
+        || req.admin?.role === 'root'
     });
+    res.json({ success: true, data: contract });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -1129,10 +1053,15 @@ router.get(['/app/admin/dashboard', '/app/admin/dasbor'], requireAdminApiAuth, a
 router.get(['/app/admin/dashboard/full', '/app/admin/dasbor/full'], requireAdminApiAuth, async (req, res) => {
   try {
     const snapshot = await adminDashboardSnapshot();
-    const billing = snapshot.billing;
     const isCashierDashboard = req.admin?.role === 'cashier';
-    const dashboardFinance = (req.admin?.role === 'admin' || req.admin?.role === 'root')
-      ? snapshot.finance : null;
+    // Kontrak angka yang sama persis dengan dashboard (billing,
+    // custStats, finance, onuStats dari snapshot ber-id sama);
+    // full hanya menambah monitoring/tiket/absen/stok/backup/WA.
+    // Dulu full tanpa billing/onuStats dan custStats mentah.
+    const contract = dashboardSnapshotSvc.dashboardContract(snapshot, {
+      includeFinance: req.admin?.role === 'admin'
+        || req.admin?.role === 'root'
+    });
     // techMonitoring gagal/unknown/0 mencurigakan -> fallback snapshot
     // NOC cache segar dengan label sumber+umur; belum terbaca = null,
     // bukan 0 palsu. Kegagalan monitoring tidak menggagalkan dashboard.
@@ -1144,7 +1073,7 @@ router.get(['/app/admin/dashboard/full', '/app/admin/dasbor/full'], requireAdmin
       monitoringRaw = {
         serverTime: Date.now(), routersConfigured: 0, anyRouterUp: false,
         counts: {
-          total: null, online: null, offline: null, isolated: null, unknown: null,
+          total: null, online: null, offline: null, isolated: null, deferred: null, unknown: null,
           pppoeActive: null, voucherActive: null, voucherUsersOnline: null,
           available: false, partial: true, source: 'techMonitoring', ageMs: null
         },
@@ -1195,28 +1124,11 @@ router.get(['/app/admin/dashboard/full', '/app/admin/dasbor/full'], requireAdmin
       success: true,
       data: {
         serverTime: Date.now(),
-        snapshot: snapshotMeta(snapshot),
-        custStats: snapshot.custStats,
-        finance: dashboardFinance ? {
-          ...dashboardFinance,
-          totalRevenue: Number(billing.totalRevenue || 0),
-          // Belum bayar: unpaid* = tertagih s.d. periode ini (due),
-          // pelanggan unik sesuai kelompok itu. Periode ini, periode
-          // depan (belum tertagih) dan semua periode terpisah berlabel
-          // di finance.unpaid.{period,due,future,all}.
-          unpaidAmount: Number(dashboardFinance.unpaid.due.amount),
-          unpaidCount: Number(dashboardFinance.unpaid.due.count),
-          unpaidCustomers: Number(dashboardFinance.unpaid.due.customers),
-          periodUnpaidAmount: Number(dashboardFinance.unpaid.period.amount),
-          periodUnpaidCount: Number(dashboardFinance.unpaid.period.count),
-          periodUnpaidCustomers: Number(dashboardFinance.unpaid.period.customers),
-          futureUnpaidAmount: Number(dashboardFinance.unpaid.future.amount),
-          futureUnpaidCount: Number(dashboardFinance.unpaid.future.count),
-          futureUnpaidCustomers: Number(dashboardFinance.unpaid.future.customers),
-          allUnpaidAmount: Number(dashboardFinance.unpaid.all.amount),
-          allUnpaidCount: Number(dashboardFinance.unpaid.all.count),
-          allUnpaidCustomers: Number(dashboardFinance.unpaid.all.customers)
-        } : null,
+        snapshot: contract.snapshot,
+        custStats: contract.custStats,
+        billing: contract.billing,
+        finance: contract.finance,
+        onuStats: contract.onuStats,
         monitoringMeta: isCashierDashboard ? null : (monitoring.monitoringMeta || null),
         counts: isCashierDashboard ? null : monitoring.counts,
         apVoucher: isCashierDashboard ? null : (monitoring.apVoucher || null),
