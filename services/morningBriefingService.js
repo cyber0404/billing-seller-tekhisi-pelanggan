@@ -809,20 +809,41 @@ class MorningBriefingService {
     const d = this.sellerBriefingData(seller.id, dateWib, metrics);
     const rp = (n) => n === null || n === undefined ||
         !Number.isFinite(Number(n)) ? 'belum terbaca'
-      : 'Rp ' + Math.round(Number(n)).toLocaleString('id-ID');
+      : 'Rp' + Math.round(Number(n)).toLocaleString('id-ID');
     const cnt = (n) => n === null || n === undefined ||
         !Number.isFinite(Number(n)) ? 'belum terbaca' : String(n);
-    const sore = normalizeBriefingSlot44(slotName) === 'sore'; // Audit44 #7
+    const sore = normalizeBriefingSlot44(slotName) === 'sore';
+    if (sore) {
+      // Imam 25 Des: briefing sore seller khusus 20.00, format
+      // persis ini; tanpa bulan/stok/target.
+      const fisik = d.physicalAvailable ? d.todayFisik : null;
+      const aplikasi = d.physicalAvailable
+        ? d.todayGenerate : d.todayCount;
+      const total = d.physicalAvailable ? d.todayCount : null;
+      const nama = String(seller.name || '').trim();
+      return [
+        `Assalamualaikum, selamat sore Kak ${nama}.`,
+        'Ini pesan sistem Billing Gobes Net.',
+        '',
+        'BRIEFING SORE SELLER — GOBES NET',
+        `Voucher fisik hari ini: ${cnt(fisik)} voucher`,
+        `Voucher aplikasi hari ini: ${cnt(aplikasi)} voucher`,
+        `Total hari ini: ${cnt(total)} voucher`,
+        `Saldo aplikasi Kakak: ${rp(d.balance)}`,
+        '',
+        'Terima kasih atas penjualan hari ini. Istirahat yang cukup, besok kita lanjutkan lagi dengan semangat. Terima kasih sudah menjadi mitra Gobes Net.',
+        '',
+        'Salam, Tim Gobes Net'
+      ].join('\n');
+    }
     const rincian = [
-      `${sore ? '🌇' : '☀️'} *BRIEFING ${sore ? 'SORE' : 'PAGI'} SELLER — GOBES NET*`,
-      `📦 Penjualan Voucher Kakak ${sore ? 'Hari Ini' : 'Kemarin'}: *${cnt(sore ? d.todayCount : d.yesterdayCount)} voucher* (${rp(sore ? d.todaySell : d.yesterdaySell)})`,
+      `☀️ *BRIEFING PAGI SELLER — GOBES NET*`,
+      `📦 Penjualan Voucher Kakak Kemarin: *${cnt(d.yesterdayCount)} voucher* (${rp(d.yesterdaySell)})`,
       `📅 Penjualan Bulan Ini: *${cnt(d.monthCount)} voucher* (${rp(d.monthSell)})`,
       `💳 Saldo Kakak: *${rp(d.balance)}*`,
       d.physicalAvailable ? 'Sudah termasuk voucher fisik dan aplikasi.' : 'Voucher fisik belum terbaca, angka di atas dari aplikasi.',
       '',
-      sore
-        ? 'Terima kasih atas penjualan hari ini. Istirahat yang cukup, besok kita lanjutkan lagi dengan semangat.'
-        : 'Semoga hari ini banyak pelanggan terbantu dan penjualan Kakak laris.'
+      'Semoga hari ini banyak pelanggan terbantu dan penjualan Kakak laris.'
     ].join('\n');
     const slotDate = slotDateTime(dateWib, slotName);
     try {
@@ -844,7 +865,8 @@ class MorningBriefingService {
   }
 
   /**
-   * Mengirim briefing pagi 07.30 + sore 17.00 per peran (Imam):
+   * Mengirim briefing pagi 07.30 + sore admin/teknisi 17.00,
+   * seller sore khusus 20.00 (Imam 25 Des):
    * ADMIN formal lengkap bernominal, TEKNISI penyemangat tanpa
    * nominal, SELLER penyemangat jualan data sendiri. Saluran:
    * WA + popup aplikasi per peran (admin juga) + Telegram admin
@@ -869,6 +891,17 @@ class MorningBriefingService {
       const slotName = normalizeBriefingSlot44(opts.slotName) ||
         normalizeBriefingSlot44(opts.slot) ||
         (channel === 'telegram' ? 'sore' : 'pagi'); // Audit44 #7
+      const onlyRoles = Array.isArray(opts.onlyRoles)
+        ? opts.onlyRoles.map((r) => String(r).toLowerCase()) : null;
+      const excludeRoles = Array.isArray(opts.excludeRoles)
+        ? opts.excludeRoles.map((r) => String(r).toLowerCase()) : [];
+      const roleWanted = (role) => {
+        const r = String(role || '').toLowerCase();
+        const group = ['owner','noc','admin'].includes(r) ? 'admin' : r;
+        return (!onlyRoles || onlyRoles.includes(group) ||
+          onlyRoles.includes(r)) && !excludeRoles.includes(group) &&
+          !excludeRoles.includes(r);
+      };
       const dateWib = /^\d{4}-\d{2}-\d{2}$/
           .test(String(opts.dateWib || ''))
         ? opts.dateWib : jakartaDateString(new Date(nowMs));
@@ -989,7 +1022,7 @@ class MorningBriefingService {
       const adminText = this.formatBriefingMessage(metrics,
         { role: 'admin', slotName, dateWib });
       try {
-        const created = adminNotify.notify({
+        const created = roleWanted('admin') && adminNotify.notify({
           dedupeKey: `briefing:admin:${dateWib}:${slotName}:popup`,
           telegramDedupeKey: `briefing-${slotName}:${dateWib}`,
           type: `briefing_admin_${slotName}`,
@@ -1011,6 +1044,7 @@ class MorningBriefingService {
         logger.error('[Briefing] popup+Telegram admin gagal: ' + e.message);
       }
       for (const t of techs) {
+        if (!roleWanted('teknisi')) break;
         try {
           const created = adminNotify.notify({
             dedupeKey: `briefing:tech:${t.id}:${dateWib}:${slotName}:popup`,
@@ -1029,6 +1063,7 @@ class MorningBriefingService {
         }
       }
       for (const a of sellers) {
+        if (!roleWanted('seller')) break;
         try {
           const created = adminNotify.notify({
             dedupeKey: `briefing:seller:${a.id}:${dateWib}:${slotName}:popup`,
@@ -1038,7 +1073,7 @@ class MorningBriefingService {
             body: briefingPopupSummary('seller', metrics,
               this.sellerBriefingData(a.id, dateWib, metrics), slotName),
             speech: `Briefing ${slotName} seller sudah dibuat.`,
-            payload: { agentId: a.id, date: dateWib, slotName, slotHour: slotName === 'sore' ? 17 : 7 }
+            payload: { agentId: a.id, date: dateWib, slotName, slotHour: slotName === 'sore' ? 20 : 7 }
           });
           if (created) sent++; else skipped++;
         } catch (e) {
@@ -1052,8 +1087,9 @@ class MorningBriefingService {
       // pending/sent/uncertain/held (Audit34 #7).
       const waGuard = require('../utils/waGuard');
       const expiresAt = slotDateTime(dateWib, slotName).getTime() +
-        BRIEFING_WINDOW_MS;
+        BRIEFING_WINDOW_MS + (slotName === 'sore' ? 3 * 3600 * 1000 : 0);
       for (const rec of byPhone.values()) {
+        if (!roleWanted(rec.role)) continue;
         const dedupeKey =
           `briefing:${rec.userKey}:${dateWib}:${slotName}:whatsapp`;
         const text = textFor(rec);

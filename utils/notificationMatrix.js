@@ -797,8 +797,14 @@ function briefingPopupSummary(role, m = {}, seller = null,
     const d = seller || {};
     const sore = ['sore', 'sore hari', 'petang', 'evening', 'afternoon', '17:00', '17.00', 'jam 17.00', '17 sore'] // Audit45 #8
       .includes(String(slotName || '').trim().toLowerCase()); // Audit44 #7
+    if (sore) return [
+      `Voucher fisik hari ini: ${num(d.todayFisik)} voucher`,
+      `Voucher aplikasi hari ini: ${num(d.todayGenerate)} voucher`,
+      `Total hari ini: ${num(d.todayCount)} voucher`,
+      `Saldo aplikasi Kakak: ${rp(d.balance)}`
+    ].join('\n');
     return [
-      `📦 Penjualan ${sore ? 'hari ini' : 'kemarin'}: ${num(sore ? d.todayCount : d.yesterdayCount)} voucher (${rp(sore ? d.todaySell : d.yesterdaySell)})`,
+      `📦 Penjualan kemarin: ${num(d.yesterdayCount)} voucher (${rp(d.yesterdaySell)})`,
       `📅 Bulan ini: ${num(d.monthCount)} voucher (${rp(d.monthSell)})`,
       `💳 Saldo Kakak: ${rp(d.balance)}`
     ].join('\n');

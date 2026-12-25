@@ -1139,7 +1139,7 @@ function startCronJobs() {
     }
   });
 
-  // 12. Briefing harian: pagi 07.30 WhatsApp admin, sore 17.00 Telegram saja
+  // 12. Briefing: pagi 07.30 semua, sore admin/teknisi 17.00, seller 20.00
   // Audit34 slot17: cron kirim slot eksplisit pagi/sore + tanggal
   // WIB ke briefing service (kelompok teknisi menyesuaikan service);
   // report jam 17.00 ditahan bila briefing sore dibuat (metrik sekali).
@@ -1148,9 +1148,9 @@ function startCronJobs() {
   // sebagian = report mengisi peran yang belum dapat (coalesce
   // per peran di hourlyReportService berdasar popup terbukti).
   let briefingSoreState36 = { date: '', status: 'idle' };
-  [['30 7 * * *', 'pagi'], ['0 17 * * *', 'sore']].forEach(([expr, slot]) => scheduleJob(expr, async () => {
+  [['30 7 * * *', 'pagi', null], ['0 17 * * *', 'sore', { excludeRoles: ['seller'] }], ['0 20 * * *', 'sore', { onlyRoles: ['seller'] }]].forEach(([expr, slot, roleOpts]) => scheduleJob(expr, async () => {
     const wibDate = getWibDateString(new Date());
-    if (slot === 'sore') {
+    if (slot === 'sore' && roleOpts && roleOpts.excludeRoles) {
       briefingSoreState36 = { date: wibDate, status: 'running' };
     }
     try {
@@ -1158,12 +1158,12 @@ function startCronJobs() {
       if (isEnabled) {
         const morningBriefing = require('./morningBriefingService');
         await morningBriefing.sendMorningBriefing(
-          { slot, slotName: slot, dateWib: wibDate });
+          { slot, slotName: slot, dateWib: wibDate, ...(roleOpts || {}) });
       }
     } catch (e) {
       logger.error(`[CRON-MORNING-BRIEFING] Error: ${e.message}`);
     } finally {
-      if (slot === 'sore') {
+      if (slot === 'sore' && roleOpts && roleOpts.excludeRoles) {
         briefingSoreState36 = { date: wibDate, status: 'done' };
       }
     }
