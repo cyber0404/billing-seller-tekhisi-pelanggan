@@ -79,7 +79,8 @@
                         android:id="@+id/btn_isolation_quick_qris"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="48dp"
                         android:layout_marginTop="12dp"
                         android:backgroundTint="#DC2626"
                         android:text="⚡ BAYAR CEPAT VIA QRIS"
@@ -238,7 +239,8 @@
                     <Button
                         android:id="@+id/btn_quick_pay"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="48dp"
                         android:layout_marginTop="14dp"
                         android:backgroundTint="@color/primary"
                         android:text=" Bayar Tagihan Sekarang (QRIS)"
@@ -309,7 +311,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="(SSID Saja)"
                                 android:textColor="@color/accent"
-                                android:textSize="10sp" />
+                                android:textSize="11sp" />
                         </LinearLayout>
                     </androidx.cardview.widget.CardView>
 
@@ -351,9 +353,9 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="(Password Saja)"
+                                android:text="(Kata sandi Saja)"
                                 android:textColor="@color/success"
-                                android:textSize="10sp" />
+                                android:textSize="11sp" />
                         </LinearLayout>
                     </androidx.cardview.widget.CardView>
                 </LinearLayout>
@@ -395,7 +397,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Restart Modem"
+                                android:text="Mulai ulang Modem"
                                 android:textColor="@color/text_white"
                                 android:textSize="12sp"
                                 android:textStyle="bold" />
@@ -403,9 +405,9 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Reboot TR-069"
+                                android:text="Mulai ulang TR-069"
                                 android:textColor="@color/text_muted"
-                                android:textSize="10sp" />
+                                android:textSize="11sp" />
                         </LinearLayout>
                     </androidx.cardview.widget.CardView>
 
@@ -447,9 +449,9 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Ping &amp; Latency"
+                                android:text="Ping &amp; Waktu Respons"
                                 android:textColor="@color/accent"
-                                android:textSize="10sp" />
+                                android:textSize="11sp" />
                         </LinearLayout>
                     </androidx.cardview.widget.CardView>
                 </LinearLayout>
@@ -558,7 +560,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="QRIS Otomatis"
                                 android:textColor="@color/success"
-                                android:textSize="10sp" />
+                                android:textSize="11sp" />
                         </LinearLayout>
                     </androidx.cardview.widget.CardView>
                 </LinearLayout>
@@ -700,7 +702,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Uptime Modem:"
+                                android:text="Waktu aktif Modem:"
                                 android:textColor="@color/text_muted"
                                 android:textSize="11sp" />
                             <TextView
@@ -728,7 +730,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="User PPPoE:"
+                                android:text="Pengguna PPPoE:"
                                 android:textColor="@color/text_muted"
                                 android:textSize="11sp" />
                             <TextView
@@ -750,7 +752,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="IP Address ONT:"
+                                android:text="Alamat IP ONT:"
                                 android:textColor="@color/text_muted"
                                 android:textSize="11sp" />
                             <TextView

@@ -260,7 +260,7 @@ router.get('/', requireCollectorSession, (req, res) => {
     ? monthRaw : (now.getMonth() + 1);
   const yearRaw = Number(req.query.year || now.getFullYear());
   const year = Number.isInteger(yearRaw) && yearRaw >= now.getFullYear() - 2 &&
-    yearRaw <= now.getFullYear() + 1 ? yearRaw : now.getFullYear();
+    yearRaw <= Math.max(2040, now.getFullYear() + 14) ? yearRaw : now.getFullYear();
   const status = String(req.query.status || 'all').trim().toLowerCase(); // all, unpaid, paid
   const search = String(req.query.search || '').trim();
   const scope = String(req.query.scope || '').trim().toLowerCase(); // today, unpaid, isolir, multi, all

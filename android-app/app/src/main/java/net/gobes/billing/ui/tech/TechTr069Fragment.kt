@@ -472,7 +472,7 @@ class TechTr069Fragment : Fragment() {
                         net.gobes.billing.util.JsonRows.successTrue(resJson) && echoOk
                     // Audit 30: pesan server termasuk sukses
                     // sebagian per band wajib sampai ke teknisi.
-                    Toast.makeText(requireContext(), strictStr(resJson, "message").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: if (ok) "SSID diperbarui" else "SSID belum terbukti berubah; muat ulang perangkat.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(requireContext(), net.gobes.billing.util.JsonRows.serverToastText(strictStr(resJson, "message"), "").takeIf { it.isNotEmpty() } ?: if (ok) "SSID diperbarui" else "SSID belum terbukti berubah; muat ulang perangkat.", Toast.LENGTH_LONG).show()
                     if (ok) loadTr069Devices()
                 }
             } catch (e: Exception) {
@@ -569,7 +569,7 @@ class TechTr069Fragment : Fragment() {
                         net.gobes.billing.util.JsonRows.successTrue(resJson) &&
                         strictStr(echo, "tag") == tag &&
                         strictStr(echo, "action") == "password"
-                    Toast.makeText(requireContext(), strictStr(resJson, "message").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: if (ok) "Kata sandi diperbarui" else "Kata sandi belum terbukti berubah; muat ulang perangkat.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(requireContext(), net.gobes.billing.util.JsonRows.serverToastText(strictStr(resJson, "message"), "").takeIf { it.isNotEmpty() } ?: if (ok) "Kata sandi diperbarui" else "Kata sandi belum terbukti berubah; muat ulang perangkat.", Toast.LENGTH_LONG).show()
                     if (ok) loadTr069Devices()
                 }
             } catch (e: Exception) {
@@ -634,7 +634,7 @@ class TechTr069Fragment : Fragment() {
                         net.gobes.billing.util.JsonRows.successTrue(resJson) &&
                         strictStr(echo, "tag") == tag &&
                         strictStr(echo, "action") == "reboot"
-                    Toast.makeText(requireContext(), if (ok) "Perintah mulai ulang diterima server" else strictStr(resJson, "message").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) } ?: "Mulai ulang belum terbukti terkirim; periksa perangkat.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(requireContext(), if (ok) "Perintah mulai ulang diterima server" else net.gobes.billing.util.JsonRows.serverToastText(strictStr(resJson, "message"), "").takeIf { it.isNotEmpty() } ?: "Mulai ulang belum terbukti terkirim; periksa perangkat.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

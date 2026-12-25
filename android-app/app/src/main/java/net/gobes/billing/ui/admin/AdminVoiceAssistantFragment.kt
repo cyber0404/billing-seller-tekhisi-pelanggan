@@ -144,14 +144,26 @@ class AdminVoiceAssistantFragment : Fragment() {
     private val answerCache = LinkedHashMap<String, Pair<String, Long>>()
     private var answerCacheBytes = 0
     private fun isDynamicQuestion(q: String): Boolean {
+        // Perintah dinamis (angka/status berubah) TIDAK pernah
+        // masuk cache 90 detik: cek/server/mikrotik/modem/voucher/
+        // seller/kasir/system/sistem/jaringan/olt/pppoe/acs/wifi
+        // dan kawan-kawannya selalu ditanya segar ke server.
         val t = q.lowercase()
-        return listOf("status", "online", "offline", "tagihan", "isolir",
-            "router", "pelanggan", "berapa", "hari ini", "sekarang",
+        val tokens = t.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+            .toSet()
+        val dynamicWords = setOf(
+            "cek", "server", "mikrotik", "modem", "voucher", "seller",
+            "kasir", "system", "sistem", "jaringan", "olt", "pppoe",
+            "acs", "wifi", "status", "online", "offline", "tagihan",
+            "isolir", "router", "pelanggan", "berapa", "sekarang",
             "stok", "tiket", "omzet", "saldo", "terputus", "terhubung",
             "gangguan", "pembayaran", "lunas", "tunggakan", "absen",
-            "siapa yang", "terbaru", "terakhir", "kemarin", "besok",
-            "jadwal", "sisa", "jumlah", "total", "rx", "sinyal")
-            .any { t.contains(it) }
+            "terbaru", "terakhir", "kemarin", "besok", "jadwal",
+            "sisa", "jumlah", "total", "rx", "sinyal", "redaman",
+            "ont", "onu", "hotspot", "barang", "penjualan", "aktif",
+            "gudang", "kehadiran", "pendapatan", "agen", "perangkat")
+        if (tokens.any { it in dynamicWords }) return true
+        return listOf("hari ini", "siapa yang").any { t.contains(it) }
     }
     private fun purgeExpiredAnswerCache(nowMs: Long) {
         val it = answerCache.entries.iterator()
@@ -663,8 +675,9 @@ class AdminVoiceAssistantFragment : Fragment() {
             )
             session.isTech() -> listOf(
                 "Cek" to "cek",
-                "Offline" to "offline",
-                "Online" to "online",
+                "Terputus" to "offline",
+                "Terhubung" to "online",
+                "Server" to "server",
                 "MikroTik" to "mikrotik",
                 "Modem" to "modem",
                 "RX" to "rx",
@@ -674,8 +687,8 @@ class AdminVoiceAssistantFragment : Fragment() {
             )
             else -> listOf(
                 "Cek" to "cek",
-                "Offline" to "offline",
-                "Online" to "online",
+                "Terputus" to "offline",
+                "Terhubung" to "online",
                 "Server" to "server",
                 "MikroTik" to "mikrotik",
                 "Modem" to "modem",

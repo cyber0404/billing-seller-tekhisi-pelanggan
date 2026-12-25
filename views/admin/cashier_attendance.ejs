@@ -551,8 +551,9 @@
     formData.append('note', note);
     formData.append('gpsAccuracy', location.accuracy != null ? String(location.accuracy) : '');
     formData.append('gpsTimestamp', location.timestamp ? String(location.timestamp) : '');
-    formData.append('gpsAgeMs', location.timestamp ? String(Math.max(0, Date.now() - location.timestamp)) : '');
+    formData.append('gpsAgeMs', location.timestamp ? String(Math.max(1, Date.now() - location.timestamp)) : '');
     formData.append('clientVersion', 'web-audit34');
+    formData.append('attendanceClientVersion', '2');
     const originalSelfie = document.getElementById(photoInputId)?.files?.[0] || null;
     formData.append('photoCapturedAt', originalSelfie ? String(originalSelfie.lastModified || '') : '');
     formData.append('photoAccountId', '<%= typeof cashierId !== "undefined" ? cashierId : "" %>');

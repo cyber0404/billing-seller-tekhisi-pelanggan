@@ -9,11 +9,13 @@ import android.util.Log
 import net.gobes.billing.CustomerApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -37,11 +39,17 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             val title: String,
             val content: String,
             var status: String = "Mengirim...",
-            var serverResponse: String = ""
+            var serverResponse: String = "",
+            val scope: String = ""
         )
 
         fun addEvent(event: CapturedEvent) {
-            recentCapturedEvents.add(event)
+            // Berbatas + ter-scope akun (audit 15).
+            recentCapturedEvents.add(event.copy(
+                service = event.service.take(80),
+                packageName = event.packageName.take(160),
+                title = event.title.take(200),
+                content = event.content.take(500)))
             while (recentCapturedEvents.size > 30) {
                 recentCapturedEvents.poll()
             }
@@ -52,19 +60,61 @@ class PaymentNotificationListenerService : NotificationListenerService() {
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(false).followSslRedirects(false)
         .build()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        Log.i(TAG, "NotificationListenerService Connected & Ready.")
+        Log.i(TAG, "NotificationListenerService Terhubung & Ready.")
+        // Antrean persisten dari proses sebelumnya dilanjutkan.
+        val snap = snapshotOf(CustomerApplication.sessionManager)
+        scope.launch { processQueue(snap) }
+        // Ringkasan pembayaran tertunda jam tenang tampil pagi.
+        try {
+            showHeldSummary(snap)
+        } catch (_: Exception) {}
         try {
             SoundboxSpeakerHelper.init(applicationContext)
         } catch (_: Exception) {}
     }
 
+    private fun showHeldSummary(snap: Snapshot) {
+        if (NotificationPolicy.inQuietHours() ||
+            !NotificationPolicy.isSoundEnabled(applicationContext, snap.scope)) return
+        val hp = queuePrefs(snap.scope)
+        val heldIds = (hp.getString("payment_held_ids", "") ?: "")
+            .split(",").filter { it.isNotBlank() }
+        val held = maxOf(heldIds.size, hp.getInt("payment_held_count", 0))
+        if (held <= 0) return
+        val heldKey = "payment-held-summary:" + hp.getLong("payment_held_until", 0L)
+        val state = NotificationPolicy.outboxState(applicationContext, heldKey, snap.scope)
+        if (state == "spoken" || state == "queued") {
+            hp.edit().remove("payment_held_count").remove("payment_held_until")
+                .remove("payment_held_ids").commit()
+            return
+        }
+        if (!NotificationPolicy.claimOutbox(applicationContext, heldKey, snap.scope)) return
+        NotificationPolicy.markOutboxQueued(applicationContext, heldKey, snap.scope)
+        SoundboxSpeakerHelper.speak(applicationContext,
+            if (held == 1) "Ada satu pembayaran masuk tertunda jam tenang yang sudah cocok."
+            else "Ada $held pembayaran masuk tertunda jam tenang yang sudah cocok.",
+            onComplete = {
+                NotificationPolicy.markOutboxSpoken(applicationContext, heldKey, snap.scope)
+            },
+            onError = { msg ->
+                if (!msg.startsWith("SUPERSEDED")) {
+                    NotificationPolicy.releaseOutbox(applicationContext, heldKey, snap.scope)
+                }
+            })
+        if (!hp.edit().remove("payment_held_count").remove("payment_held_until")
+                .remove("payment_held_ids").commit()) {
+            Log.w(TAG, "Hapus held pembayaran gagal; outbox menahan dobel")
+        }
+    }
+
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        Log.w(TAG, "NotificationListenerService Disconnected.")
+        Log.w(TAG, "NotificationListenerService Terputus.")
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -72,10 +122,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         if (sbn == null) return
 
         val session = CustomerApplication.sessionManager
-        // Hanya proses jika fitur gateway diaktifkan oleh Admin
-        if (!session.isGatewayEnabled()) {
-            return
-        }
+        val snapshot = snapshotOf(session)
+        if (!snapshot.enabled) return
 
         val pkgName = sbn.packageName ?: return
         // Abaikan notifikasi dari aplikasi sendiri
@@ -102,27 +150,42 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         }
 
         val extras: Bundle = sbn.notification.extras ?: return
-        val title = (extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "").trim()
-        val text = (extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: "").trim()
-        val bigText = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: "").trim()
-        val subText = (extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString() ?: "").trim()
+        val title = (extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "").trim().take(500)
+        val text = (extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: "").trim().take(2000)
+        val bigText = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: "").trim().take(2000)
+        val subText = (extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString() ?: "").trim().take(500)
+        // EXTRA_TEXT_LINES + EXTRA_MESSAGES (audit 14): notifikasi
+        // gaya pesan/inbox membawa isi pembayaran di sini, bukan
+        // selalu di EXTRA_TEXT.
+        val textLines = try {
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                ?.take(20)?.map { it.toString().trim().take(500) } ?: emptyList()
+        } catch (_: Exception) { emptyList() }
+        val messageTexts = try {
+            @Suppress("DEPRECATION")
+            val msgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            msgs?.take(20)?.mapNotNull { parcel ->
+                (parcel as? Bundle)?.getCharSequence("text")?.toString()?.trim()?.take(500)
+            } ?: emptyList()
+        } catch (_: Exception) { emptyList() }
 
-        // Gabungkan semua teks relevan
-        val textParts = listOf(title, text, bigText, subText).filter { it.isNotEmpty() }.distinct()
+        val textParts = (listOf(title, text, bigText, subText) + textLines + messageTexts)
+            .filter { it.isNotEmpty() }.distinct()
         val fullContent = textParts.joinToString(" • ")
 
         if (fullContent.isEmpty()) return
 
-        val selectedPackages = session.getGatewaySelectedPackages()
-        val monitorAll = session.isGatewayMonitorAll()
+        val selectedPackages = snapshot.selectedPackages
+        val monitorAll = snapshot.monitorAll
         val isWhitelisted = selectedPackages.contains(pkgName)
 
         val containsFinancialKeywords = containsPaymentKeyword(fullContent)
 
-        // Harus memenuhi syarat: masuk daftar whitelist ATAU (monitor all & ada keyword pembayaran) ATAU (belum ada package terpilih & ada keyword pembayaran)
-        if (!isWhitelisted && !(monitorAll && containsFinancialKeywords) && !(selectedPackages.isEmpty() && containsFinancialKeywords)) {
-            return
-        }
+        // Keyword pembayaran masuk wajib untuk semua jalur.
+        // Pilihan package kosong + monitor-all mati = tidak memonitor.
+        if (!containsFinancialKeywords) return
+        if (!isWhitelisted && !monitorAll) return
+        if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         // Hindari duplikasi spam: jika notifikasi hanya berupa update progres atau terlalu pendek
         if (fullContent.length < 5) return
@@ -130,75 +193,426 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         val serviceName = mapPackageToServiceName(pkgName)
         val timeStr = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date())
 
+        // Dedupe isi+nominal+jendela 15 menit (audit 13 #16):
+        // repost ID/key baru tetap dobel; pembayaran sah berulang
+        // sesudah jendela tetap bisa masuk.
+        val amountValue = Regex("(?i)rp\\.?\\s*([0-9][0-9.]*)")
+            .find(fullContent)?.groupValues?.get(1)?.replace(".", "")?.toLongOrNull() ?: 0L
+        val normalizedContent = fullContent.lowercase(Locale.ROOT)
+            .replace(Regex("\\s+"), " ").trim()
+        val dedupeKey = sha256(pkgName + "|" + normalizedContent + "|" + amountValue)
+        val amountHint = Regex("(?i)rp\\s*[\\d.]+").find(fullContent)?.value ?: ""
         val event = CapturedEvent(
             time = timeStr,
             service = serviceName,
-            packageName = pkgName,
-            title = title,
-            content = fullContent,
-            status = "Mengirim ke server..."
+            packageName = pkgName.take(160),
+            title = serviceName,
+            content = if (amountHint.isNotEmpty())
+                "Notifikasi pembayaran $amountHint (isi lengkap disembunyikan)"
+            else "Notifikasi pembayaran (isi lengkap disembunyikan)",
+            status = "Mengirim ke server...",
+            scope = snapshot.scope
         )
+        if (monitorAll && !isWhitelisted) {
+            event.status = "⚠️ MONITOR SEMUA AKTIF — notifikasi dari aplikasi di luar daftar pilihan ikut dikirim ke server. Matikan Monitor Semua bila tidak disengaja."
+        }
+        // Antrean PERSISTEN ditulis (commit) sebelum kirim: proses
+        // mati/jaringan putus tidak menghilangkan pembayaran.
+        val nowMs = System.currentTimeMillis()
+        val postTime = if (sbn.postTime in (nowMs - 7 * 24 * 3600 * 1000L)..(nowMs + 5 * 60 * 1000L))
+            sbn.postTime else nowMs
+        val queued = QueuedPayment(dedupeKey, serviceName.take(80), pkgName.take(160),
+            title, fullContent.take(4000), postTime, 0, 0L)
+        if (!enqueuePayment(snapshot, queued, amountValue)) return
         addEvent(event)
+        Log.i(TAG, "Captured payment notification from $serviceName")
+        scope.launch { processQueue(snapshot, event, dedupeKey) }
+    }
 
-        Log.i(TAG, "Captured payment notification: [$serviceName] $fullContent")
+    private fun sha256(v: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(v.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
-        // Kirim ke server backend
-        scope.launch {
-            sendWebhookPayload(session, serviceName, pkgName, title, fullContent, event)
+    private data class QueuedPayment(
+        val eventId: String, val service: String, val pkgName: String,
+        val title: String, val content: String, val postTime: Long,
+        var attempts: Int, var nextRetryAt: Long
+    )
+
+    // Snapshot scope+base+token+secret di awal (audit 13 #16):
+    // ganti akun di tengah tidak mengirim antrean lama dengan
+    // kredensial akun baru / menulis hasil ke scope baru.
+    private data class Snapshot(
+        val scope: String, val base: String, val token: String,
+        val secret: String, val customUrl: String,
+        val enabled: Boolean = false,
+        val selectedPackages: Set<String> = emptySet(),
+        val monitorAll: Boolean = false
+    )
+    private fun snapshotOf(session: net.gobes.billing.data.pref.SessionManager) = Snapshot(
+        session.accountScopeKey(), session.getServerBaseUrl().trimEnd('/'),
+        session.getAuthToken(), session.getGatewaySecret(),
+        session.getGatewayCustomUrl(), session.isGatewayEnabled(),
+        try { session.getGatewaySelectedPackages() } catch (_: Exception) { emptySet() },
+        try { session.isGatewayMonitorAll() } catch (_: Exception) { false })
+
+    private fun queuePrefs(scope: String) =
+        getSharedPreferences("payment_listener_queue_" + scope, Context.MODE_PRIVATE)
+
+    @Synchronized
+    private fun loadQueue(scope: String): MutableList<QueuedPayment> {
+        val prefs = queuePrefs(scope)
+        val raw = prefs.getString("queue", "[]") ?: "[]"
+        val out = mutableListOf<QueuedPayment>()
+        try {
+            val arr = JSONArray(raw)
+            val corruptItems = JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i)
+                val postTime = net.gobes.billing.util.JsonRows.strictLong(o, "postTime")
+                val attempts = net.gobes.billing.util.JsonRows.strictCount(o, "attempts")
+                val nextRetry = net.gobes.billing.util.JsonRows.strictLong(o, "nextRetryAt")
+                if (o == null || net.gobes.billing.util.JsonRows.clean(o, "eventId").isBlank() ||
+                    postTime == null || attempts == null || nextRetry == null) {
+                    // Karantina persisten, tidak ditimpa save berikut.
+                    corruptItems.put(arr.opt(i)?.toString()?.take(2000) ?: "null")
+                    continue
+                }
+                out.add(QueuedPayment(
+                    net.gobes.billing.util.JsonRows.clean(o, "eventId"), net.gobes.billing.util.JsonRows.clean(o, "service"),
+                    net.gobes.billing.util.JsonRows.clean(o, "pkgName"), net.gobes.billing.util.JsonRows.clean(o, "title"),
+                    net.gobes.billing.util.JsonRows.clean(o, "content"), postTime,
+                    attempts.coerceIn(0L, 1000L).toInt(), nextRetry))
+            }
+            if (corruptItems.length() > 0) {
+                val oldQ = try {
+                    JSONArray(prefs.getString("queue_quarantine", "[]") ?: "[]")
+                } catch (_: Exception) { JSONArray() }
+                for (i in 0 until corruptItems.length()) oldQ.put(corruptItems.get(i))
+                val trimmedQ = JSONArray()
+                for (i in maxOf(0, oldQ.length() - 200) until oldQ.length()) {
+                    trimmedQ.put(oldQ.get(i))
+                }
+                prefs.edit().putString("queue_quarantine", trimmedQ.toString()).commit()
+            }
+        } catch (_: Exception) {
+            val first = NotificationPolicy.backupCorruptQueue(prefs, "queue", raw)
+            if (first) {
+                addEvent(CapturedEvent(
+                    time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date()),
+                    service = "Gateway", packageName = "",
+                    title = "Antrean pembayaran rusak",
+                    content = "Salinan cadangan antrean pembayaran disimpan.",
+                    status = "⚠️ Antrean pembayaran rusak, cadangan disimpan"))
+                NotificationPolicy.recordHistory(applicationContext,
+                    CustomerApplication.sessionManager.getPortalType(),
+                    "Antrean pembayaran rusak",
+                    "Salinan cadangan antrean pembayaran disimpan.")
+            }
+        }
+        return out
+    }
+
+    @Synchronized
+    private fun saveQueue(scope: String, items: List<QueuedPayment>): Boolean {
+        val arr = JSONArray()
+        for (q in items) arr.put(JSONObject().apply {
+            put("eventId", q.eventId); put("service", q.service)
+            put("pkgName", q.pkgName); put("title", q.title)
+            put("content", q.content); put("postTime", q.postTime)
+            put("attempts", q.attempts); put("nextRetryAt", q.nextRetryAt)
+        })
+        return queuePrefs(scope).edit().putString("queue", arr.toString()).commit()
+    }
+
+    @Synchronized
+    private fun enqueuePayment(snapshot: Snapshot, item: QueuedPayment,
+                               amountValue: Long = 0L): Boolean {
+        val prefs = queuePrefs(snapshot.scope)
+        val now = System.currentTimeMillis()
+        val editor = prefs.edit()
+        for ((k, v) in prefs.all) {
+            if (k.startsWith("done_") || k.startsWith("seen_") ||
+                k.startsWith("overflow_seen_")) {
+                val ts = (v as? Number)?.toLong() ?: 0L
+                if (ts > now + 5 * 60 * 1000L ||
+                    now - ts > 7 * 24 * 60 * 60 * 1000L) editor.remove(k)
+            }
+        }
+        if (!editor.commit()) return false
+        // Jendela dedupe 15 menit dari pertama terlihat.
+        val seenAt = prefs.getLong("seen_" + item.eventId, 0L)
+        if (seenAt > 0 && now - seenAt < 15 * 60 * 1000L) return false
+        val items = loadQueue(snapshot.scope)
+        if (items.any { it.eventId == item.eventId }) return false
+        if (items.size >= 200) {
+            // Overflow IDEMPOTEN per event (audit 14): repost yang
+            // sama tidak menggandakan hitungan; daftar tinjau
+            // persisten menyimpan event yang belum terantre.
+            if (prefs.getLong("overflow_seen_" + item.eventId, 0L) > 0) return false
+            val count = minOf(prefs.getInt("overflow_count", 0) + 1, 1_000_000)
+            val total = try {
+                Math.addExact(prefs.getLong("overflow_amount_total", 0L), amountValue)
+            } catch (_: Exception) { Long.MAX_VALUE }
+            val reviewRaw = prefs.getString("overflow_review", "[]") ?: "[]"
+            val review = try { JSONArray(reviewRaw) } catch (_: Exception) {
+                NotificationPolicy.backupCorruptQueue(prefs, "overflow_review", reviewRaw)
+                JSONArray()
+            }
+            // Payload PENUH agar overflow bisa dipromosikan ke
+            // antrean saat ruang kosong (audit 15).
+            review.put(JSONObject()
+                .put("eventId", item.eventId).put("service", item.service)
+                .put("pkgName", item.pkgName).put("title", item.title)
+                .put("content", item.content).put("postTime", item.postTime)
+                .put("amount", amountValue).put("at", now)
+                .put("status", "belum_terantre_antrean_penuh"))
+            val reviewTrimmed = JSONArray()
+            for (i in maxOf(0, review.length() - 200) until review.length()) {
+                reviewTrimmed.put(review.get(i))
+            }
+            val overflowSaved = prefs.edit().putInt("overflow_count", count)
+                .putLong("overflow_amount_total", total)
+                .putLong("overflow_last_at", now)
+                .putLong("overflow_seen_" + item.eventId, now)
+                .putString("overflow_review", reviewTrimmed.toString()).commit()
+            if (!overflowSaved) return false
+            addEvent(CapturedEvent(
+                time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date()),
+                service = item.service, packageName = item.pkgName,
+                title = "Antrean pembayaran penuh",
+                content = "Antrean penuh: $count pembayaran belum terantre, total nominal tercatat $total. Periksa koneksi server.",
+                status = "⚠️ Antrean pembayaran penuh (200), pembayaran baru diringkas"))
+            NotificationPolicy.recordHistory(applicationContext,
+                CustomerApplication.sessionManager.getPortalType(),
+                "Antrean pembayaran penuh",
+                "$count pembayaran belum terantre karena antrean penuh. Periksa koneksi server.")
+            Log.w(TAG, "Antrean pembayaran penuh (200); diringkas overflow=$count")
+            return false
+        }
+        items.add(item)
+        if (!saveQueue(snapshot.scope, items)) return false
+        return prefs.edit().putLong("seen_" + item.eventId, now).commit()
+    }
+
+    // Processing PER SCOPE (audit 14): antrean akun lain tidak
+    // ikut terkunci; scope yang sama dijadwal ulang, bukan hilang.
+    private val processingScopes = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val rerunScopes = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** Retry manual daftar gagal permanen (attempts >= 20). */
+    fun retryFailedManually() {
+        val snapshot = snapshotOf(CustomerApplication.sessionManager)
+        synchronized(this) {
+            val items = loadQueue(snapshot.scope)
+            var changed = false
+            for (q in items) if (q.attempts >= 20) {
+                q.attempts = 0; q.nextRetryAt = 0L; changed = true
+                queuePrefs(snapshot.scope).edit()
+                    .remove("failed_surfaced_" + q.eventId).commit()
+            }
+            if (changed) saveQueue(snapshot.scope, items)
+        }
+        scope.launch { processQueue(snapshot) }
+    }
+
+    @Synchronized
+    private fun promoteOverflow(scopeKey: String) {
+        val prefs = queuePrefs(scopeKey)
+        val items = loadQueue(scopeKey)
+        if (items.size >= 200) return
+        val review = try {
+            JSONArray(prefs.getString("overflow_review", "[]") ?: "[]")
+        } catch (_: Exception) { return }
+        if (review.length() == 0) return
+        val remaining = JSONArray()
+        var promoted = 0
+        for (i in 0 until review.length()) {
+            val o = review.optJSONObject(i)
+            val eventId = net.gobes.billing.util.JsonRows.clean(o, "eventId")
+            val content = net.gobes.billing.util.JsonRows.clean(o, "content")
+            if (o == null || eventId.isBlank() || content.isBlank() ||
+                items.size >= 200 || items.any { it.eventId == eventId }) {
+                if (o != null) remaining.put(o)
+                continue
+            }
+            items.add(QueuedPayment(eventId,
+                net.gobes.billing.util.JsonRows.clean(o, "service"),
+                net.gobes.billing.util.JsonRows.clean(o, "pkgName"),
+                net.gobes.billing.util.JsonRows.clean(o, "title"), content,
+                net.gobes.billing.util.JsonRows.strictLong(o, "postTime")
+                    ?: System.currentTimeMillis(), 0, 0L))
+            promoted++
+        }
+        if (promoted > 0 && saveQueue(scopeKey, items)) {
+            prefs.edit().putString("overflow_review", remaining.toString())
+                .putInt("overflow_count", remaining.length()).commit()
+        }
+    }
+
+    private suspend fun processQueue(
+        snapshot: Snapshot,
+        firstEvent: CapturedEvent? = null,
+        firstEventId: String = ""
+    ) {
+        synchronized(this) {
+            if (snapshot.scope in processingScopes) {
+                rerunScopes.add(snapshot.scope)
+                return
+            }
+            processingScopes.add(snapshot.scope)
+        }
+        try {
+            showHeldSummary(snapshot)
+            promoteOverflow(snapshot.scope)
+            var eventForNext = firstEvent
+            var eventForNextId = firstEventId
+            while (true) {
+                val items = loadQueue(snapshot.scope)
+                val now = System.currentTimeMillis()
+                val due = items.firstOrNull { it.attempts < 20 && it.nextRetryAt <= now }
+                if (due == null) {
+                    // Gagal 20x ditampilkan sekali per event (#16).
+                    val prefs = queuePrefs(snapshot.scope)
+                    for (q in items.filter { it.attempts >= 20 }) {
+                        if (prefs.getBoolean("failed_surfaced_" + q.eventId, false)) continue
+                        prefs.edit().putBoolean("failed_surfaced_" + q.eventId, true).commit()
+                        addEvent(CapturedEvent(
+                            time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date()),
+                            service = q.service, packageName = q.pkgName,
+                            title = "Pembayaran gagal terkirim 20 kali",
+                            content = "Pembayaran dari ${q.service} gagal terkirim 20 kali dan tetap di antrean HP. Periksa server/secret gateway.",
+                            status = "⚠️ Gagal 20 kali, tetap di antrean"))
+                        NotificationPolicy.recordHistory(applicationContext,
+                            CustomerApplication.sessionManager.getPortalType(),
+                            "Pembayaran gagal terkirim 20 kali",
+                            "Pembayaran dari ${q.service} tetap di antrean HP. Periksa server/secret gateway.")
+                    }
+                    val nextAt = items.filter { it.attempts < 20 }
+                        .minOfOrNull { it.nextRetryAt }
+                    if (nextAt != null && nextAt > now) {
+                        scope.launch {
+                            delay((nextAt - now).coerceIn(1000L, 30 * 60 * 1000L))
+                            processQueue(snapshot)
+                        }
+                    }
+                    return
+                }
+                val event = (if (eventForNextId == due.eventId) eventForNext else null)
+                    ?: CapturedEvent(
+                    time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date()),
+                    service = due.service, packageName = due.pkgName,
+                    title = due.service,
+                    content = "Notifikasi pembayaran (isi lengkap disembunyikan)",
+                    status = "Mengirim ulang dari antrean (percobaan ${due.attempts + 1})..."
+                ).also { addEvent(it) }
+                eventForNext = null; eventForNextId = ""
+                val outcome = sendWebhookPayload(snapshot, due.service, due.pkgName,
+                    due.title, due.content, event, due.eventId, due.postTime)
+                val done = outcome == SendResult.DONE
+                // Transisi antrean satu lock dengan enqueue/retry.
+                val after = synchronized(this) { loadQueue(snapshot.scope) }
+                if (done) {
+                    val saved = synchronized(this) {
+                        after.removeAll { it.eventId == due.eventId }
+                        saveQueue(snapshot.scope, after) &&
+                            queuePrefs(snapshot.scope).edit()
+                                .putLong("done_" + due.eventId, System.currentTimeMillis())
+                                .commit()
+                    }
+                    if (!saved) {
+                        // Save gagal: jeda, jangan kirim ulang rapat.
+                        scope.launch { delay(60_000); processQueue(snapshot) }
+                        return
+                    }
+                    promoteOverflow(snapshot.scope)
+                } else {
+                    val backoffMs = when (due.attempts) {
+                        0 -> 30_000L; 1 -> 60_000L; 2 -> 120_000L
+                        3 -> 300_000L; 4 -> 600_000L; else -> 1_800_000L
+                    }
+                    val savedAttempts = synchronized(this) {
+                        for (q in after) if (q.eventId == due.eventId) {
+                            q.attempts += 1
+                            q.nextRetryAt = System.currentTimeMillis() + backoffMs
+                        }
+                        saveQueue(snapshot.scope, after)
+                    }
+                    if (!savedAttempts) {
+                        scope.launch { delay(60_000); processQueue(snapshot) }
+                        return
+                    }
+                    event.status = "⚠️ Belum terkirim — tersimpan di antrean HP, dicoba lagi otomatis (${backoffMs / 1000} detik)."
+                    if (outcome == SendResult.UNMATCHED_CONTINUE) {
+                        // Audit 16 #3: satu pembayaran belum cocok
+                        // tidak memblokir antrean belakang. Backoff
+                        // item ini sudah tersimpan; lanjut item due
+                        // berikutnya. Jadwal retry item ini diambil
+                        // cabang tidak-ada-due dari nextRetryAt.
+                        continue
+                    }
+                    // Jaringan/auth/server belum siap: berhenti agar
+                    // attempts semua item tidak terbakar berurutan.
+                    scope.launch {
+                        delay(backoffMs)
+                        processQueue(snapshot)
+                    }
+                    return
+                }
+            }
+        } finally {
+            val rerun = synchronized(this) {
+                processingScopes.remove(snapshot.scope)
+                rerunScopes.remove(snapshot.scope)
+            }
+            if (rerun) scope.launch { processQueue(snapshot) }
         }
     }
 
     private fun containsPaymentKeyword(text: String): Boolean {
         val lower = text.lowercase(Locale.ROOT)
-
-        // Deteksi dan abaikan chat/reaksi pesan/kutipan tagihan
         val chatOrInvoiceHints = listOf(
             "bereaksi", "reacted", "membalas", "tagihan manual", "kode bayar qris",
             "rincian tagihan", "portal pelanggan", "silakan scan", "mohon scan",
-            "link login", "pengingat tagihan", "halo pelanggan", "yth. pelanggan",
+            "silakan pindai", "mohon pindai", "link login", "link masuk", "pengingat tagihan", "halo pelanggan", "yth. pelanggan",
             "paket internet anda", "sebelum tanggal jatuh tempo"
         )
-        if (chatOrInvoiceHints.any { lower.contains(it) }) {
-            return false
-        }
-
+        if (chatOrInvoiceHints.any { lower.contains(it) }) return false
+        // Wajib nominal Rp atau penanda kredit CR: kata "masuk"/
+        // "diterima" telanjang terlalu umum (chat/iklan) (audit 14).
+        val hasAmount = Regex("(?i)rp\\.?\\s*[0-9]").containsMatchIn(lower)
+        val hasCreditMarker = Regex("\\bcr\\b").containsMatchIn(lower)
+        if (!hasAmount && !hasCreditMarker) return false
         val outgoingHints = listOf(
             "telah dikirim", "berhasil kirim", "transfer ke", "bayar ke",
-            "pembelian", "belanja", "kamu membayar", "transaksi keluar", "dikenakan biaya"
+            "pembelian", "belanja", "kamu membayar", "transaksi keluar",
+            "dikenakan biaya", "pembayaran berhasil", "berhasil bayar",
+            "berhasil membayar", "saldo berkurang", "uang keluar"
         )
-        val isIncomingOverride = lower.contains("diterima") ||
-            lower.contains("masuk") ||
-            lower.contains("kamu menerima") ||
-            lower.contains("berhasil menerima") ||
-            lower.contains("terima transfer") ||
-            lower.contains("pembayaran berhasil diterima")
-
-        val hasOutbound = outgoingHints.any {
-            if (isIncomingOverride && (it == "pembayaran berhasil" || it == "berhasil bayar")) false
-            else lower.contains(it)
-        }
-        if (hasOutbound) return false
-
-        val keywords = listOf(
+        // Frasa masuk SPESIFIK, bukan kata tunggal umum.
+        val incomingPhrases = listOf(
             "transfer masuk", "dana masuk", "uang masuk", "pembayaran masuk",
-            "pembayaran diterima", "saldo masuk", "saldo bertambah", "berhasil top up",
-            "top up berhasil", "topup berhasil", "terima uang", "telah diterima dari",
-            "diterima dari", "qris berhasil", "qris sukses", "qr berhasil", "qr sukses",
-            "payment received", "kamu menerima", "berhasil menerima", "uang diterima",
-            "diterima", "berhasil diterima", "kamu dapat", "kamu dapet", "masuk ke rekening",
-            "masuk"
+            "pembayaran diterima", "saldo masuk", "saldo bertambah",
+            "berhasil top up", "top up berhasil", "topup berhasil",
+            "terima uang", "telah diterima dari", "diterima dari",
+            "qris berhasil diterima", "pembayaran qris diterima",
+            "payment received", "kamu menerima", "berhasil menerima",
+            "uang diterima", "masuk ke rekening", "dana diterima",
+            "transfer diterima", "saldo kamu bertambah"
         )
-        val hasInboundKeyword = keywords.any { lower.contains(it) }
-
-        val hasQrisInbound = lower.contains("qris") && (
-            lower.contains("masuk") || lower.contains("diterima") || lower.contains("sukses") ||
-            lower.contains("berhasil") || lower.contains("payment") || lower.contains("transaksi") ||
-            lower.contains("rp") || lower.contains("cr") || lower.contains("dana") || lower.contains("uang")
-        )
-
-        val hasBcaInbound = lower.contains("m-transfer") && (lower.contains("cr") || lower.contains("qris"))
-
-        return hasInboundKeyword || hasQrisInbound || hasBcaInbound
+        val hasIncoming = incomingPhrases.any { lower.contains(it) } ||
+            (lower.contains("qris") && (lower.contains("diterima") ||
+                lower.contains("masuk") || hasCreditMarker)) ||
+            (lower.contains("m-transfer") && hasCreditMarker)
+        if (!hasIncoming) return false
+        // Keluar menang kecuali frasa masuk spesifik juga ada dan
+        // penanda keluarnya hanya "pembayaran berhasil" generik.
+        val strongOutgoing = outgoingHints.filter {
+            it != "pembayaran berhasil" && it != "berhasil bayar"
+        }.any { lower.contains(it) }
+        if (strongOutgoing) return false
+        return true
     }
 
     private fun mapPackageToServiceName(pkg: String): String {
@@ -228,11 +642,9 @@ class PaymentNotificationListenerService : NotificationListenerService() {
      * atau token tidak berhak, kembalikan "" dan admin mengisi manual di
      * menu Auto-Payment Gateway (tersimpan lokal per server).
      */
-    private fun fetchSecretFromServer(
-        session: net.gobes.billing.data.pref.SessionManager
-    ): String {
-        val base = session.getServerBaseUrl().trimEnd('/')
-        val token = session.getAuthToken()
+    private fun fetchSecretFromServer(snapshot: Snapshot): String {
+        val base = snapshot.base
+        val token = snapshot.token
         if (base.isEmpty() || token.isBlank()) return ""
         return try {
             val req = Request.Builder()
@@ -240,49 +652,86 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                 .addHeader("Authorization", "Bearer $token")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return ""
-                val body = resp.body?.string() ?: return ""
-                JSONObject(body).optJSONObject("data")
-                    ?.optString("webhook_secret", "")?.trim() ?: ""
+                val rawBody = resp.body ?: return ""
+                if (rawBody.contentLength() > 256 * 1024) return ""
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                rawBody.byteStream().use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        if (out.size() + n > 256 * 1024) return ""
+                        out.write(buf, 0, n)
+                    }
+                }
+                val root = JSONObject(out.toString(Charsets.UTF_8.name()))
+                if (!net.gobes.billing.util.JsonRows.httpSuccess(resp.code, root)) return ""
+                val data = root.optJSONObject("data") ?: return ""
+                if (!data.has("webhook_secret") || data.isNull("webhook_secret")) return ""
+                val synced = data.opt("webhook_secret") as? String ?: return ""
+                if (synced != synced.trim() || synced.length > 512 ||
+                    synced.any { it.isWhitespace() || it.isISOControl() }) return ""
+                // Simpan hanya bila akun masih sama dengan snapshot.
+                val session = CustomerApplication.sessionManager
+                if (session.accountScopeKey() == snapshot.scope) {
+                    session.setGatewaySecret(synced)
+                }
+                synced
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Gagal sinkron secret webhook dari server: ${e.message}")
+            Log.w(TAG, "Gagal sinkron secret webhook dari server")
             ""
         }
     }
 
+    private enum class SendResult { DONE, UNMATCHED_CONTINUE, RETRY_STOP }
+
+    /** DONE selesai terbukti; UNMATCHED_CONTINUE server memproses
+     * tetapi belum cocok tepat satu transaksi (lanjut antrean
+     * belakang sesudah backoff); RETRY_STOP kegagalan lain. */
     private fun sendWebhookPayload(
-        session: net.gobes.billing.data.pref.SessionManager,
+        snapshot: Snapshot,
         service: String,
         pkgName: String,
         title: String,
         content: String,
-        event: CapturedEvent
-    ) {
+        event: CapturedEvent,
+        dedupeKey: String,
+        postTime: Long
+    ): SendResult {
         try {
-            val customUrl = session.getGatewayCustomUrl()
-            val usesConfiguredServer = customUrl.isEmpty()
-            val baseUrl = if (customUrl.isNotEmpty()) customUrl else session.getServerBaseUrl().trimEnd('/')
+            // Secret hanya ke server terkonfigurasi; URL custom lama
+            // yang beda origin dibuang, tidak dipakai.
+            val session = CustomerApplication.sessionManager
+            if (snapshot.customUrl.isNotEmpty() &&
+                session.accountScopeKey() == snapshot.scope) {
+                session.setGatewayCustomUrl("")
+            }
+            val usesConfiguredServer = true
+            val baseUrl = snapshot.base
             if (baseUrl.isEmpty()) {
                 event.status = "⚠️ Server belum dikonfigurasi"
                 event.serverResponse = "Isi alamat server dulu di Konfigurasi Server"
                 Log.w(TAG, "Webhook dibatalkan: server belum dikonfigurasi")
-                return
+                return SendResult.RETRY_STOP
             }
             val endpoint = if (baseUrl.endsWith("/api/webhook/v1/payment-notif")) baseUrl else "$baseUrl/api/webhook/v1/payment-notif"
 
             // Secret hanya dari sinkronisasi server / isian manual admin
             // yang tersimpan lokal; tidak ada fallback hardcoded.
-            var secretKey = session.getGatewaySecret().trim()
+            var secretKey = snapshot.secret
             if (secretKey.isEmpty() && usesConfiguredServer) {
-                secretKey = fetchSecretFromServer(session)
-                if (secretKey.isNotEmpty()) session.setGatewaySecret(secretKey)
+                secretKey = fetchSecretFromServer(snapshot)
+                if (secretKey.isNotEmpty() &&
+                    session.accountScopeKey() == snapshot.scope) {
+                    session.setGatewaySecret(secretKey)
+                }
             }
             if (secretKey.isEmpty()) {
-                event.status = "⚠️ Secret webhook belum tersinkron"
-                event.serverResponse = "Buka menu Auto-Payment Gateway sebagai admin untuk sinkron secret dari server, atau isi manual"
+                event.status = "⚠️ Kunci rahasia webhook belum tersinkron"
+                event.serverResponse = "Buka menu Gerbang Pembayaran Otomatis sebagai admin untuk sinkron secret dari server, atau isi manual"
                 Log.w(TAG, "Webhook dibatalkan: secret belum tersinkron dari server / belum diisi manual")
-                return
+                return SendResult.RETRY_STOP
             }
 
             fun attempt(secret: String): Pair<Int, String> {
@@ -293,7 +742,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                     put("secret_key", secret)
                     put("title", title)
                     put("content", content)
-                    put("timestamp", System.currentTimeMillis())
+                    put("timestamp", postTime)
+                    put("event_id", dedupeKey)
                 }
                 val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                 val request = Request.Builder()
@@ -304,7 +754,21 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                     .post(body)
                     .build()
                 return httpClient.newCall(request).execute().use { response ->
-                    Pair(response.code, response.body?.string() ?: "")
+                    val rawBody = response.body
+                    val text = if (rawBody == null) "" else {
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        rawBody.byteStream().use { input ->
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                if (out.size() + n > 64 * 1024) break
+                                out.write(buf, 0, n)
+                            }
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                    Pair(response.code, text)
                 }
             }
 
@@ -313,43 +777,96 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             // Secret di server mungkin baru dirotasi: sinkron ulang sekali
             // lalu coba lagi, hanya untuk endpoint server terkonfigurasi
             // (bukan URL custom manual).
-            if (respCode == 403 && usesConfiguredServer) {
-                val fresh = fetchSecretFromServer(session)
+            if ((respCode == 403 || respCode == 401) && usesConfiguredServer) {
+                val fresh = fetchSecretFromServer(snapshot)
                 if (fresh.isNotEmpty() && fresh != secretKey) {
-                    session.setGatewaySecret(fresh)
+                    if (session.accountScopeKey() == snapshot.scope) {
+                        session.setGatewaySecret(fresh)
+                    }
                     val retry = attempt(fresh)
                     respCode = retry.first
                     respBody = retry.second
                 }
             }
 
-            if (respCode in 200..299) {
-                event.status = "✅ Sukses (HTTP $respCode)"
-                event.serverResponse = respBody.take(150)
-                Log.i(TAG, "Webhook dispatched successfully: HTTP $respCode - $respBody")
-
-                if (session.isSoundboxSpeakerEnabled()) {
-                    var spoken = "Pembayaran $service berhasil diterima."
-                    try {
-                        val respJson = JSONObject(respBody)
-                        val amt = respJson.optInt("amount", 0)
-                        if (amt > 0) {
-                            val formatted = amt.toString()
-                                .replace(Regex("(\\d)(?=(\\d{3})+$)")) { it.groupValues[1] + "." }
-                            spoken = "Pembayaran $service sebesar $formatted rupiah berhasil diterima."
-                        }
-                    } catch (_: Exception) {}
-                    SoundboxSpeakerHelper.speak(applicationContext, spoken)
-                }
-            } else {
-                event.status = "❌ Gagal (HTTP $respCode)"
-                event.serverResponse = respBody.take(150)
-                Log.e(TAG, "Webhook server error: HTTP $respCode - $respBody")
+            val respJson = try { JSONObject(respBody) } catch (_: Exception) { null }
+            val parsed = net.gobes.billing.util.JsonRows.strictBoolean(respJson, "parsed")
+            val amount = net.gobes.billing.util.JsonRows.strictMoney(respJson, "amount")
+            val matchedKeys = listOf(
+                "matched_invoice_id", "matched_voucher_order_id",
+                "matched_donation_order_id", "matched_topup_request_id"
+            )
+            val matchedInvalid = matchedKeys.any { k ->
+                respJson?.has(k) == true && !respJson.isNull(k) &&
+                    net.gobes.billing.util.JsonRows.strictIdLong(respJson, k) == null
             }
+            val matchedIds = matchedKeys.mapNotNull { k ->
+                if (respJson?.has(k) == true && !respJson.isNull(k))
+                    net.gobes.billing.util.JsonRows.strictIdLong(respJson, k) else null
+            }.distinct()
+            val processed = !matchedInvalid && respCode in 200..299 && respJson != null &&
+                net.gobes.billing.util.JsonRows.clean(respJson, "status") == "processed" &&
+                parsed == true && amount != null
+            if (processed && matchedIds.size == 1) {
+                event.status = "✅ Cocok & Terverifikasi Server"
+                event.serverResponse = "Pembayaran cocok dengan satu transaksi."
+                Log.i(TAG, "Webhook matched one transaction")
+                // Suara payment: jam tenang + saklar per akun +
+                // klaim bersama tepat-sekali (audit 14).
+                val voiceKey = "payment-voice:" + dedupeKey
+                if (NotificationPolicy.isSoundEnabled(applicationContext, snapshot.scope) &&
+                    NotificationPolicy.claimSound(applicationContext, voiceKey, scope = snapshot.scope)) {
+                    val formatted = amount!!.toString()
+                        .replace(Regex("(\\d)(?=(\\d{3})+$)")) { it.groupValues[1] + "." }
+                    if (NotificationPolicy.inQuietHours()) {
+                        // Held IDEMPOTEN per event (audit 15): resend
+                        // matched tidak menggandakan hitungan, klaim
+                        // suara tidak dilepas.
+                        val hp = queuePrefs(snapshot.scope)
+                        val heldIds = (hp.getString("payment_held_ids", "") ?: "")
+                            .split(",").filter { it.isNotBlank() }.toMutableList()
+                        if (dedupeKey !in heldIds) heldIds.add(dedupeKey)
+                        hp.edit().putInt("payment_held_count", heldIds.size)
+                            .putString("payment_held_ids",
+                                heldIds.takeLast(500).joinToString(","))
+                            .putLong("payment_held_until", NotificationPolicy.nextMorningMillis())
+                            .commit()
+                    } else {
+                        SoundboxSpeakerHelper.speak(applicationContext,
+                            "Pembayaran $service sebesar $formatted rupiah berhasil diterima.",
+                            onError = { msg ->
+                                if (!msg.startsWith("SUPERSEDED")) {
+                                    NotificationPolicy.playRingtoneFallback(applicationContext, critical = false)
+                                }
+                                NotificationPolicy.releaseClaim(applicationContext, voiceKey, snapshot.scope)
+                            })
+                    }
+                }
+            } else if (processed) {
+                // Belum cocok BUKAN selesai (audit 14): tetap antre
+                // retry (transaksi pasangannya bisa baru muncul),
+                // sesudah 20x masuk daftar gagal untuk retry manual.
+                event.status = "⚠️ Diterima Server, Belum Cocok"
+                event.serverResponse = "Nominal terbaca tetapi belum cocok tepat satu transaksi; tetap di antrean untuk dicoba lagi dan ditinjau manual."
+                Log.w(TAG, "Webhook processed without single match")
+                return SendResult.UNMATCHED_CONTINUE
+            } else {
+                event.status = "❌ Belum Terverifikasi (HTTP $respCode)"
+                event.serverResponse = "Respons server belum membuktikan pembayaran cocok."
+                Log.e(TAG, "Webhook not verified: HTTP $respCode")
+                // 401/404/422/403/429 = bisa pulih (secret rotasi,
+                // endpoint pindah, data belum siap): retry, jangan
+                // buang. 4xx lain = penolakan pasti payload ini.
+                return if (respCode in 400..499 &&
+                    respCode !in setOf(401, 403, 404, 422, 429))
+                    SendResult.DONE else SendResult.RETRY_STOP
+            }
+            return SendResult.DONE
         } catch (e: Exception) {
-            event.status = "⚠️ Error Koneksi"
-            event.serverResponse = e.message ?: "Network error"
-            Log.e(TAG, "Failed to send webhook: ${e.message}", e)
+            event.status = "⚠️ Koneksi Gagal"
+            event.serverResponse = "Koneksi ke server terkonfigurasi gagal."
+            Log.e(TAG, "Failed to send webhook")
+            return SendResult.RETRY_STOP
         }
     }
 

@@ -74,13 +74,23 @@ class AdminHomeFragment : Fragment() {
     private var snapshotGeneratedAtMs: Long? = null
     private var snapshotServerOffsetMs: Long = 0
     private var snapshotNote: String? = null
+    private var snapshotNoteUntilMs: Long = 0
+    // Belum pernah selesai memuat = "memuat…", bukan "belum
+    // terbaca" (itu hanya sesudah muat gagal/tanpa jam data).
+    private var snapshotLoadedOnce: Boolean = false
 
     private fun renderSnapshotLabel() {
         if (_binding == null) return
         val generatedAt = snapshotGeneratedAtMs
+        val note = snapshotNote?.takeIf {
+            System.currentTimeMillis() < snapshotNoteUntilMs
+        }
         if (generatedAt == null) {
             binding.tvSnapshotLabel.text =
-                "Terakhir diperbarui: belum terbaca"
+                (if (snapshotLoadedOnce)
+                    "Terakhir diperbarui: belum terbaca"
+                else "Terakhir diperbarui: memuat…") +
+                    (note?.let { " • $it" } ?: "")
             return
         }
         val serverNow = System.currentTimeMillis() + snapshotServerOffsetMs
@@ -95,7 +105,7 @@ class AdminHomeFragment : Fragment() {
         }.format(Date(generatedAt))
         binding.tvSnapshotLabel.text =
             "Terakhir diperbarui: $jam ($ageText) • otomatis tiap 30 detik" +
-                (snapshotNote?.let { " • $it" } ?: "")
+                (note?.let { " • $it" } ?: "")
     }
 
     private fun renderNotices() {
@@ -355,7 +365,8 @@ class AdminHomeFragment : Fragment() {
             // monitoring, tim, server dan audit.
             // Header kategori yang semua tombolnya khusus Admin ikut
             // disembunyikan; jangan tinggal judul kosong untuk Kasir.
-            listOf(binding.tvHeaderKeuangan, binding.tvHeaderTim, binding.tvHeaderServer)
+            listOf(binding.tvHeaderJaringan, binding.tvHeaderKeuangan,
+                    binding.tvHeaderTim, binding.tvHeaderServer)
                 .forEach { it.visibility = View.GONE }
             val cashierHiddenButtons = listOf(
                 binding.btnMenuPackages, binding.btnMenuReports,
@@ -437,9 +448,10 @@ class AdminHomeFragment : Fragment() {
             val responseStr = outcome.body
 
             if (_binding == null || seq != dashSeq) return@launch
+            snapshotLoadedOnce = true
             binding.swipeRefresh.isRefreshing = false
             binding.btnRefreshSnapshot.isEnabled = true
-            binding.btnRefreshSnapshot.text = "Refresh"
+            binding.btnRefreshSnapshot.text = "Perbarui"
             // Sebab jujur di banner atas (401/timeout/HTTP/jaringan),
             // atau catatan fallback publik; sukses LAN membersihkan.
             dashNotice = when {
@@ -480,19 +492,28 @@ class AdminHomeFragment : Fragment() {
                         val generatedAt = snap?.let {
                             JsonRows.strictCount(it, "generatedAt")
                         }
+                        // Catatan throttle berlaku walau jam data
+                        // belum terbaca, dan bertahan beberapa detik
+                        // (tidak terhapus render umur tiap detik).
+                        val refresh = data.optJSONObject("refresh")
+                        if (refresh != null &&
+                            JsonRows.strictBoolean(refresh, "throttled") == true) {
+                            snapshotNote =
+                                "baru saja diperbarui, coba lagi sebentar"
+                            snapshotNoteUntilMs =
+                                System.currentTimeMillis() + 10_000
+                        } else if (manual) {
+                            snapshotNote = null
+                            snapshotNoteUntilMs = 0
+                        }
                         if (generatedAt != null && generatedAt > 0) {
                             snapshotGeneratedAtMs = generatedAt
                             val serverTime = JsonRows
                                 .strictCount(snap, "serverTime")
                             snapshotServerOffsetMs = if (serverTime != null)
                                 serverTime - System.currentTimeMillis() else 0
-                            val refresh = data.optJSONObject("refresh")
-                            snapshotNote = if (refresh != null &&
-                                JsonRows.strictBoolean(refresh, "throttled") == true)
-                                "baru saja diperbarui, coba lagi sebentar"
-                            else null
-                            renderSnapshotLabel()
                         }
+                        renderSnapshotLabel()
                         val billing = data.optJSONObject("billing")
                         val custStats = data.optJSONObject("custStats")
                         val onuStats = data.optJSONObject("onuStats")

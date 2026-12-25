@@ -549,8 +549,22 @@ async function scanOnce(now = Date.now()) {
             dedupeKey: payKey, telegramDedupeKey: payKey,
             type: 'payment', severity: 'info', immediate: true,
             title: `💰 ${r.title || 'Pembayaran masuk'}`,
-            body: r.speech_text || `${r.customer_name || ''} ${rupiah(r.amount)}`.trim(),
+            // Popup web/NOC admin wajib nama + nominal angka, bukan
+            // hanya terbilang di speech_text. Payload membawa
+            // amount + soundboxId agar klien bisa mengklaim
+            // tepat-sekali antar jalur notifikasi vs soundbox.
+            body: (() => {
+              const base = r.speech_text ||
+                `${r.customer_name || ''} ${rupiah(r.amount)}`.trim();
+              return Number(r.amount) > 0 && !/Rp\s?[\d.]/.test(base)
+                ? `${base} (${rupiah(r.amount)})` : base;
+            })(),
             speech: r.speech_text || 'Pembayaran masuk diterima.',
+            payload: {
+              amount: Number(r.amount) || 0,
+              customerName: r.customer_name || '',
+              soundboxId: r.id
+            },
             telegramText: `✅ *PEMBAYARAN MASUK*\n\n${r.speech_text || r.title || 'Pembayaran diterima.'}\n💰 *Nominal:* ${rupiah(r.amount)}`
           });
           if (createdPay) created.push('payment');

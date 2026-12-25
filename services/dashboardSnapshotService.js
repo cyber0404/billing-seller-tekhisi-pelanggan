@@ -122,6 +122,56 @@ function customerStatsFromDb(db) {
   return stats;
 }
 
+/**
+ * Router MikroTik PPPoE + Voucher untuk snapshot bersama:
+ * nama + peran saja (tanpa host/kredensial), klasifikasi satu
+ * definisi dengan penjaga voucher (pengaturan eksplisit, nama,
+ * bukti pemakaian DB). Tabel kosong/gagal baca = available
+ * false jujur, bukan daftar karangan.
+ */
+function routersFromDb(db, settings) {
+  try {
+    const rows = db.prepare(
+      'SELECT id, name, description, is_active FROM routers ORDER BY id ASC'
+    ).all() || [];
+    if (!rows.length) {
+      return { available: false, pppoe: [], voucher: [], unknown: [] };
+    }
+    let cfg = settings;
+    if (!cfg) {
+      try { cfg = require('../config/settingsManager').getSettingsWithCache() || {}; }
+      catch (_) { cfg = {}; }
+    }
+    const usage = { voucherRouterIds: new Set(), pppoeRouterIds: new Set() };
+    const collect = (sql, set) => {
+      try {
+        for (const row of db.prepare(sql).all()) {
+          if (row.router_id !== null && row.router_id !== undefined) {
+            set.add(String(row.router_id));
+          }
+        }
+      } catch (_) {}
+    };
+    collect('SELECT DISTINCT router_id FROM voucher_packages WHERE router_id IS NOT NULL', usage.voucherRouterIds);
+    collect('SELECT DISTINCT router_id FROM voucher_batches WHERE router_id IS NOT NULL', usage.voucherRouterIds);
+    collect('SELECT DISTINCT router_id FROM vouchers WHERE router_id IS NOT NULL', usage.voucherRouterIds);
+    collect("SELECT DISTINCT router_id FROM customers WHERE router_id IS NOT NULL AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''", usage.pppoeRouterIds);
+    const { classifyVoucherRouters } = require('../utils/voucherRouterGuard');
+    const c = classifyVoucherRouters(rows, cfg, usage);
+    const shape = (list) => list.map((r) => ({
+      id: r.id, name: r.name || null, role: r.role || null
+    }));
+    return {
+      available: true,
+      pppoe: shape(c.pppoeRouters),
+      voucher: shape(c.voucherRouters),
+      unknown: shape(c.unknownRouters)
+    };
+  } catch (_) {
+    return { available: false, pppoe: [], voucher: [], unknown: [] };
+  }
+}
+
 function numOrNull(v) {
   return v === null || v === undefined || v === '' ||
     !Number.isFinite(Number(v)) ? null : Number(v);
@@ -693,6 +743,7 @@ async function buildSnapshot(deps, timeoutMs, hasDeps = false, forceSources = fa
     voucherStock: stock || null,
     acs,
     olt,
+    routers: routersFromDb(db, deps.settings),
     onuStats: onuStatsFromAcs(acs)
   };
 }
@@ -855,6 +906,7 @@ module.exports = {
   acsAlertsFromStats,
   resetDashboardSnapshotCache,
   customerStatsFromDb,
+  routersFromDb,
   withSellerRankAliases,
   onuStatsFromAcs,
   reconcileBillingWithFinance,

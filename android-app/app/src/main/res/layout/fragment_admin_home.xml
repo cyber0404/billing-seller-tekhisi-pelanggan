@@ -57,9 +57,9 @@
                 <Button
                     android:id="@+id/btn_refresh_snapshot"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
                     android:minHeight="48dp"
-                    android:text="Refresh" />
+                    android:text="Perbarui" />
             </LinearLayout>
 
             <!-- Sebab dasbor gagal dimuat (401/timeout/HTTP/jaringan)
@@ -91,7 +91,7 @@
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="6dp"
                 android:id="@+id/tv_billing_stats_header"
-                android:text="📊 RINGKASAN BILLING &amp; PENDAPATAN"
+                android:text="📊 RINGKASAN TAGIHAN &amp; PENDAPATAN"
                 android:textColor="#38BDF8"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -448,7 +448,8 @@
                 <Button
                     android:id="@+id/btn_action_customers"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#2563EB"
@@ -460,12 +461,13 @@
                 <Button
                     android:id="@+id/btn_action_billing"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#3B82F6"
                     app:cornerRadius="12dp"
-                    android:text="🧾 Billing &amp; Kasir"
+                    android:text="🧾 Tagihan &amp; Kasir"
                     android:textColor="#FFFFFF"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -479,7 +481,8 @@
                 <Button
                     android:id="@+id/btn_action_history"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#1D4ED8"
@@ -491,7 +494,8 @@
                 <Button
                     android:id="@+id/btn_menu_packages"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0284C7"
@@ -510,7 +514,8 @@
                 <Button
                     android:id="@+id/btn_menu_tickets"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0369A1"
@@ -522,7 +527,8 @@
                 <Button
                     android:id="@+id/btn_menu_areas"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#1E40AF"
@@ -535,6 +541,7 @@
 
             <!-- KATEGORI 2: JARINGAN & INFRASTRUKTUR -->
             <TextView
+                android:id="@+id/tv_header_jaringan"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
@@ -554,7 +561,8 @@
                 <Button
                     android:id="@+id/btn_action_mikrotik"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0D9488"
@@ -566,7 +574,8 @@
                 <Button
                     android:id="@+id/btn_menu_routers"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0891B2"
@@ -587,7 +596,8 @@
                 <Button
                     android:id="@+id/btn_menu_olt"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0F766E"
@@ -599,7 +609,8 @@
                 <Button
                     android:id="@+id/btn_menu_odp"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#155E75"
@@ -618,7 +629,8 @@
                 <Button
                     android:id="@+id/btn_action_tr069"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0284C7"
@@ -630,7 +642,8 @@
                 <Button
                     android:id="@+id/btn_menu_vouchers"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#059669"
@@ -649,7 +662,8 @@
                 <Button
                     android:id="@+id/btn_menu_map_pppoe"
                     android:layout_width="0dp"
-                    android:layout_height="64dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="64dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#2563EB"
@@ -666,7 +680,8 @@
                 <Button
                     android:id="@+id/btn_menu_map_voucher"
                     android:layout_width="0dp"
-                    android:layout_height="64dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="64dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#059669"
@@ -704,7 +719,8 @@
                 <Button
                     android:id="@+id/btn_menu_reports"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#16A34A"
@@ -716,7 +732,8 @@
                 <Button
                     android:id="@+id/btn_menu_expenses"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#DC2626"
@@ -735,7 +752,8 @@
                 <Button
                     android:id="@+id/btn_menu_cashin"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#15803D"
@@ -747,7 +765,8 @@
                 <Button
                     android:id="@+id/btn_menu_approval"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#D97706"
@@ -780,7 +799,8 @@
                 <Button
                     android:id="@+id/btn_menu_tech"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#7C3AED"
@@ -792,7 +812,8 @@
                 <Button
                     android:id="@+id/btn_menu_agent"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#9333EA"
@@ -813,7 +834,8 @@
                 <Button
                     android:id="@+id/btn_menu_cashier"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#6366F1"
@@ -825,7 +847,8 @@
                 <Button
                     android:id="@+id/btn_menu_collector"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#6D28D9"
@@ -844,7 +867,8 @@
                 <Button
                     android:id="@+id/btn_menu_inventory"
                     android:layout_width="match_parent"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:backgroundTint="#475569"
                     app:cornerRadius="12dp"
                     android:text="📦 Gudang &amp; Inventaris Barang"
@@ -875,7 +899,8 @@
                 <Button
                     android:id="@+id/btn_menu_monitoring"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#334155"
@@ -887,12 +912,13 @@
                 <Button
                     android:id="@+id/btn_menu_whatsapp"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#15803D"
                     app:cornerRadius="12dp"
-                    android:text="💬 WhatsApp Bot"
+                    android:text="💬 Bot WhatsApp"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -906,7 +932,8 @@
                 <Button
                     android:id="@+id/btn_menu_settings"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_weight="1"
                     android:backgroundTint="#0F766E"
                     app:cornerRadius="12dp"
@@ -924,7 +951,8 @@
                 <Button
                     android:id="@+id/btn_menu_backup"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#2563EB"
@@ -936,7 +964,8 @@
                 <Button
                     android:id="@+id/btn_menu_audit"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="56dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:backgroundTint="#374151"
@@ -951,7 +980,8 @@
             <Button
                 android:id="@+id/btn_admin_logout"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
                 android:layout_marginTop="24dp"
                 android:layout_marginBottom="32dp"
                 android:backgroundTint="#991B1B"

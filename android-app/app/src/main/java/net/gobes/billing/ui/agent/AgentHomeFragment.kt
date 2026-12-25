@@ -747,6 +747,8 @@ class AgentHomeFragment : Fragment() {
         }
     }
 
+    fun openTopupDialog() = showTopupDialog()
+
     private fun showTopupDialog() {
         val ctx = context ?: return
         val layout = LinearLayout(ctx).apply {

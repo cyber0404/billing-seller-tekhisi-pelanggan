@@ -417,12 +417,35 @@ class TechHomeFragment : Fragment() {
                         binding.tvCountResolved.text =
                             if (resolvedArr == null) "—" else allResolvedTasks.size.toString()
                         // Sering Terputus Hari Ini (sumber sama NOC).
+                        // Kosong tanpa meta segar = belum terbaca,
+                        // bukan "tidak ada". Jam data selalu tampil.
                         val stArr = data.optJSONArray("seringTerputus")
+                        val stMeta = data.optJSONObject("seringTerputusMeta")
+                        val stFetchedAt = net.gobes.billing.util.JsonRows
+                            .clean(stMeta, "fetchedAt")
+                            .ifBlank {
+                                if (stArr != null && stArr.length() > 0)
+                                    net.gobes.billing.util.JsonRows.clean(
+                                        stArr.optJSONObject(0), "fetchedAt")
+                                else ""
+                            }
+                        val stJam = net.gobes.billing.util
+                            .parseTanggalIdMillis(stFetchedAt)?.let { ms ->
+                                "Data jam " + java.text.SimpleDateFormat(
+                                    "HH.mm", java.util.Locale("id", "ID"))
+                                    .apply {
+                                        timeZone = java.util.TimeZone
+                                            .getTimeZone("Asia/Jakarta")
+                                    }.format(java.util.Date(ms)) + " WIB."
+                            } ?: "Jam data belum terbaca."
+                        val stStale = stMeta == null ||
+                            stMeta.optBoolean("stale", true) ||
+                            !stMeta.optBoolean("available", false)
                         binding.tvSeringTerputus.text = when {
-                            stArr == null ->
-                                "🔁 Sering Terputus Hari Ini: belum terbaca dari server."
+                            stArr == null || stStale ->
+                                "🔁 Sering Terputus Hari Ini: belum terbaca dari server. " + stJam
                             stArr.length() == 0 ->
-                                "🔁 Sering Terputus Hari Ini: tidak ada pelanggan terputus hari ini."
+                                "🔁 Sering Terputus Hari Ini: tidak ada pelanggan terputus hari ini. " + stJam
                             else -> buildString {
                                 append("🔁 Sering Terputus Hari Ini\n")
                                 for (i in 0 until stArr.length()) {
@@ -437,8 +460,9 @@ class TechHomeFragment : Fragment() {
                                     append(" — " + (kali?.let { "$it kali terputus" }
                                         ?: "jumlah terputus belum terbaca"))
                                     append(if (o.optBoolean("online")) " • sekarang terhubung" else " • sekarang terputus")
-                                    if (i < stArr.length() - 1) append("\n")
+                                    append("\n")
                                 }
+                                append(stJam)
                             }
                         }
                         updateFilterButtonStyles()

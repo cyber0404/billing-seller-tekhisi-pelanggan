@@ -28,6 +28,7 @@ import net.gobes.billing.util.setPaddingDp
 class AdminAllMenusFragment : Fragment() {
 
     private var searchSeq = 0
+    private var currentQuery = ""
 
     data class MenuItem(val title: String, val category: String, val colorHex: String, val cashierAllowed: Boolean = false, val iconRes: Int = 0, val fragmentProvider: () -> Fragment)
 
@@ -41,13 +42,13 @@ class AdminAllMenusFragment : Fragment() {
         MenuItem("📍 Area Wilayah", "UTAMA", "#1E40AF") { AdminAreasFragment() },
 
         // Jaringan — dua peta selalu satu baris berdampingan
-        MenuItem("Peta PPPoE", "MONITORING", "#2563EB", iconRes = R.drawable.ic_menu_map_pppoe) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("pppoe") },
-        MenuItem("Peta Voucher", "MONITORING", "#047857", iconRes = R.drawable.ic_menu_map_voucher) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("voucher") },
-        MenuItem("⚡ MikroTik Langsung", "MONITORING", "#0F766E") { TechMikrotikFragment() },
-        MenuItem("Daftar Router", "MONITORING", "#155E75", iconRes = R.drawable.ic_menu_router) { AdminRoutersFragment() },
-        MenuItem("📡 OLT PON", "MONITORING", "#0F766E") { TechOltFragment() },
-        MenuItem("🗃️ ODP Lapangan", "MONITORING", "#155E75") { TechOdpFragment() },
-        MenuItem("📡 TR-069 Jarak Jauh", "MONITORING", "#0369A1") { TechTr069Fragment() },
+        MenuItem("Peta PPPoE", "PEMANTAUAN", "#2563EB", iconRes = R.drawable.ic_menu_map_pppoe) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("pppoe") },
+        MenuItem("Peta Voucher", "PEMANTAUAN", "#047857", iconRes = R.drawable.ic_menu_map_voucher) { net.gobes.billing.ui.map.NetworkMapFragment.newInstance("voucher") },
+        MenuItem("⚡ MikroTik Langsung", "PEMANTAUAN", "#0F766E") { TechMikrotikFragment() },
+        MenuItem("Daftar Router", "PEMANTAUAN", "#155E75", iconRes = R.drawable.ic_menu_router) { AdminRoutersFragment() },
+        MenuItem("📡 OLT PON", "PEMANTAUAN", "#0F766E") { TechOltFragment() },
+        MenuItem("🗃️ ODP Lapangan", "PEMANTAUAN", "#155E75") { TechOdpFragment() },
+        MenuItem("📡 TR-069 Jarak Jauh", "PEMANTAUAN", "#0369A1") { TechTr069Fragment() },
         MenuItem("🎟️ Voucher Hotspot", "UTAMA", "#047857") { AdminVouchersFragment() },
 
         // Keuangan
@@ -66,14 +67,14 @@ class AdminAllMenusFragment : Fragment() {
         MenuItem("📦 Gudang & Stok", "ADMINISTRASI", "#475569") { AdminInventoryFragment() },
 
         // Server
-        MenuItem("🖥️ Kesehatan Server", "MONITORING", "#334155") { AdminMonitoringFragment() },
-        MenuItem("⚡ Auto-Payment Gateway", "ADMINISTRASI", "#B45309") { AdminWebhookGatewayFragment() },
-        MenuItem("🎙️ Voice AI & Soundbox", "ADMINISTRASI", "#6D28D9") { AdminVoiceAssistantFragment() },
-        MenuItem("💬 WhatsApp Bot", "ADMINISTRASI", "#15803D") { AdminWhatsAppFragment() },
+        MenuItem("🖥️ Kesehatan Server", "PEMANTAUAN", "#334155") { AdminMonitoringFragment() },
+        MenuItem("⚡ Gerbang Pembayaran Otomatis", "ADMINISTRASI", "#B45309") { AdminWebhookGatewayFragment() },
+        MenuItem("🎙️ Asisten Suara Cindy & Speaker Kasir", "ADMINISTRASI", "#6D28D9") { AdminVoiceAssistantFragment() },
+        MenuItem("💬 Bot WhatsApp", "ADMINISTRASI", "#15803D") { AdminWhatsAppFragment() },
         MenuItem("⚙️ Pengaturan Aplikasi", "ADMINISTRASI", "#0F766E", cashierAllowed = true) { net.gobes.billing.ui.profile.ProfileFragment() },
         MenuItem("⚙️ Pengaturan ISP", "ADMINISTRASI", "#475569") { AdminSettingsFragment() },
         MenuItem("💾 Cadangan Basis Data", "ADMINISTRASI", "#2563EB") { AdminBackupFragment() },
-        MenuItem("⬆️ Cek Update Aplikasi", "ADMINISTRASI", "#0369A1", cashierAllowed = true) { net.gobes.billing.ui.profile.ProfileFragment() },
+        MenuItem("⬆️ Cek Pembaruan Aplikasi", "ADMINISTRASI", "#0369A1", cashierAllowed = true) { net.gobes.billing.ui.profile.ProfileFragment() },
         MenuItem("📋 Catatan Audit", "ADMINISTRASI", "#374151") { AdminAuditLogFragment() }
     )
 
@@ -344,6 +345,7 @@ class AdminAllMenusFragment : Fragment() {
     }
 
     private fun renderMenuGrid(ctx: android.content.Context, q: String) {
+        currentQuery = q
         gridContainer.removeAllViews()
 
         val roleMenus = if (CustomerApplication.sessionManager.isCashier())
@@ -390,10 +392,25 @@ class AdminAllMenusFragment : Fragment() {
             }
         }
 
+        if (filtered.isEmpty()) {
+            gridContainer.addView(TextView(ctx).apply {
+                text = "Tidak ada menu yang cocok dengan \"$q\". " +
+                    "Coba kata lain, atau kosongkan pencarian untuk melihat semua menu."
+                setTextColor(Color.parseColor("#FBBF24")); textSize = 13f
+                setBackgroundColor(Color.parseColor("#1E293B"))
+                setPaddingDp(18, 14, 18, 14)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMarginsDp(0, 12, 0, 10) }
+            })
+            return
+        }
+
         // Kategori diturunkan dari menu yang tampil, tanpa dobel:
         // dulu daftar tetap berisi ADMINISTRASI 3x sehingga seluruh
         // kategori itu tampil tiga kali berturut-turut.
-        val categoryOrder = listOf("UTAMA", "MONITORING", "ADMINISTRASI")
+        val categoryOrder = listOf("UTAMA", "PEMANTAUAN", "ADMINISTRASI")
         val categories = (categoryOrder + filtered.map { it.category }).distinct()
             .filter { cat -> filtered.any { it.category == cat } }
 
@@ -412,7 +429,7 @@ class AdminAllMenusFragment : Fragment() {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMarginsDp(0, 12, 0, 10) }
             })
 
-            if (cat == "MONITORING") {
+            if (cat == "PEMANTAUAN") {
                 gridContainer.addView(TextView(ctx).apply {
                     text = "Skematik: Server → OLT → ODC → ODP → Pelanggan / AP Voucher"
                     setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f
@@ -473,7 +490,9 @@ class AdminAllMenusFragment : Fragment() {
                     if (nowPinned) "⭐ Disematkan ke Favorit: " + item.title
                     else "Favorit dilepas: " + item.title,
                     android.widget.Toast.LENGTH_SHORT).show()
-                renderMenuGrid(ctx, "")
+                // Favorit berubah: pencarian yang sedang diketik
+                // dipertahankan, tidak direset ke semua menu.
+                renderMenuGrid(ctx, currentQuery)
                 true
             }
         }

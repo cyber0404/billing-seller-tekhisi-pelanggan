@@ -589,7 +589,10 @@ const PAYLOAD_ALLOW = new Set([
   // kunci klaim bersama tidak terbentuk dan popup/riwayat
   // dobel tergantung urutan poller. Baris gangguan sendiri
   // tetap hanya terlihat Admin/Teknisi (roleCanSee).
-  'monitorEventId','monitorDedupeKey','monitorType'
+  'monitorEventId','monitorDedupeKey','monitorType',
+  // ID event soundbox pembayaran: kunci klaim tepat-sekali antar
+  // jalur notifikasi web vs soundbox, bukan data sensitif.
+  'soundboxId'
 ]);
 const PAYLOAD_MONEY_ALLOW = new Set([
   'amount','total','totalAmount','amountPaid','paidAmount','balance','saldo',
@@ -912,6 +915,40 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
   };
 }
 
+/**
+ * Presentasi WEB + NOC (bukan APK): di APK pembayaran admin bunyi
+ * lewat jalur soundbox aplikasi, sedangkan popup matriks admin
+ * untuk pembayaran badge-saja. Di web jalur soundbox terpisah dan
+ * gampang terblokir autoplay, sehingga pembayaran lunas admin di
+ * web/NOC tidak bunyi dan tidak popup (laporan Imam 25 Des 2026).
+ * Khusus web: pembayaran admin popup + bunyi nama+nominal seperti
+ * APK, tetap tunduk jam tenang 21.00-06.00 (ditunda, bukan bunyi
+ * malam) dan klaim tepat-sekali antar jalur di klien. Peran lain
+ * dan info admin lain tidak berubah; APK tidak berubah.
+ */
+const WEB_ADMIN_PAYMENT_CATEGORIES = new Set([
+  'pembayaran', 'pembayaran_pppoe', 'voucher_sale', 'topup', 'setoran'
+]);
+function adjustWebPresented(role, presented) {
+  if (!presented || typeof presented !== 'object') return presented;
+  if (normalizeRole(role) !== 'admin') return presented;
+  if (!WEB_ADMIN_PAYMENT_CATEGORIES.has(presented.category)) return presented;
+  const popup = presented.popup || {};
+  if (popup.critical) return presented;
+  const held = Boolean(popup.holdUntil);
+  return {
+    ...presented,
+    popup: {
+      ...popup,
+      show: !held,
+      badgeOnly: false,
+      sound: !held && !popup.quietHours,
+      priority: popup.priority === 'critical' ? 'critical' : 'high',
+      webAdminPayment: true
+    }
+  };
+}
+
 module.exports = {
   normalizeRole, normalizeNotificationType, categoryOf, roleCanSee, isCriticalPopup,
   isQuietHours, quietHoldUntil, deepLinkFor, scrubMoneyText,
@@ -919,5 +956,6 @@ module.exports = {
   isQuietExemptType, QUIET_EXEMPT_TYPES, ownerExactly, flag44,
   hourlyReportFresh, briefingFresh, briefingPopupSummary, eventTsMs,
   isOwnBriefingOrHourly, isBriefingOrHourlyType,
+  adjustWebPresented, WEB_ADMIN_PAYMENT_CATEGORIES,
   TECH_CATEGORIES, CASHIER_CATEGORIES, SELLER_CATEGORIES, COLLECTOR_CATEGORIES
 };
