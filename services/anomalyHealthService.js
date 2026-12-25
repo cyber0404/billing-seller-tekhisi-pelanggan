@@ -1,3 +1,4 @@
+/* Audit42 #15: token uang legacy beda huruf/spasi tetap terhitung sekali. */
 'use strict';
 // Peringatan aneh/anomali + cek kesehatan berbasis data real.
 // Baca saja: tidak mengubah data, pembayaran, atau pengaturan.
@@ -6,6 +7,7 @@ const tls = require('tls');
 const path = require('path');
 const db = require('../config/database');
 const receivablePeriod = require('../utils/receivablePeriod');
+const cashInReport = require('../utils/cashInReport');
 const ewalletLog = require('../utils/ewalletLog');
 const { voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { parseBooleanSetting } = require('../utils/backupSchedule');
@@ -101,22 +103,22 @@ function getAnomalies(now = new Date()) {
 
   const lowStock = safeCount(`SELECT COUNT(*) AS c FROM (
     SELECT i.id FROM inventory_items i
-    LEFT JOIN inventory_stock s ON s.item_id = i.id AND s.status = 'available'
+    LEFT JOIN inventory_stock s ON s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'available'
     GROUP BY i.id HAVING COALESCE(SUM(s.quantity), 0) <= COALESCE(i.min_stock, 5))`);
   if (lowStock > 0) add('warning', 'Stok kritis', `${lowStock} barang stok tersedia di bawah/sama ambang minimum. WA admin 1x saat masuk kritis/habis + ringkasan harian bila masih kritis. Periksa Inventaris sebelum kehabisan.`, '/admin/inventory');
-  const pendingStockReports = safeCount("SELECT COUNT(*) AS c FROM tech_stock_reports WHERE status = 'pending'");
+  const pendingStockReports = safeCount("SELECT COUNT(*) AS c FROM tech_stock_reports WHERE REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_'),'__','_'),'__','_') = 'pending'");
   if (pendingStockReports > 0) add('warning', 'Laporan stok teknisi menunggu verifikasi', `${pendingStockReports} laporan pengeluaran/penggunaan stok teknisi belum diverifikasi admin (WA admin 1x per laporan). Stok sudah berkurang; periksa foto dan jumlahnya.`, '/admin/inventory?tab=tech-stock');
 
   const rejectedStockNeedsCorrection = safeCount(`
     SELECT COUNT(DISTINCT t.id) AS c
     FROM tickets t
-    JOIN tech_stock_reports r ON r.ticket_id = t.id AND r.status = 'rejected'
+    JOIN tech_stock_reports r ON r.ticket_id = t.id AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(r.status,''))),'-','_'),' ','_'),'__','_'),'__','_') = 'rejected'
     WHERE t.technician_id IS NOT NULL
-      AND t.status IN ('resolved', 'closed')
+      AND LOWER(TRIM(COALESCE(t.status,''))) IN ('resolved','closed','done','completed','selesai','ditutup')
       AND NOT EXISTS (
         SELECT 1 FROM tech_stock_reports v
         WHERE v.ticket_id = t.id
-          AND v.status IN ('pending', 'verified')
+          AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(v.status,''))),'-','_'),' ','_'),'__','_'),'__','_') IN ('pending', 'verified')
           AND TRIM(COALESCE(v.photo_path, '')) != ''
       )`);
   if (rejectedStockNeedsCorrection > 0) add('critical', 'Laporan stok ditolak perlu koreksi',
@@ -126,13 +128,13 @@ function getAnomalies(now = new Date()) {
   // Tiket belum selesai >4 jam (umur dari dibuat/jadwal, bukan jatuh tempo).
   const staleTickets = safeCount(`
     SELECT COUNT(*) AS c FROM tickets
-    WHERE LOWER(COALESCE(status, 'open')) NOT IN ('resolved', 'closed', 'cancelled', 'canceled', 'batal')
+    WHERE REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_'),'__','_'),'__','_') IN ('open','in_progress','pending')
       AND (julianday(NOW_LOCAL()) - julianday(
         CASE WHEN scheduled_at IS NOT NULL AND scheduled_at > created_at
              THEN scheduled_at ELSE created_at END)) * 24 * 60 >= 239.5`);
   const staleTickets24h = safeCount(`
     SELECT COUNT(*) AS c FROM tickets
-    WHERE LOWER(COALESCE(status, 'open')) NOT IN ('resolved', 'closed', 'cancelled', 'canceled', 'batal')
+    WHERE REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_'),'__','_'),'__','_') IN ('open','in_progress','pending')
       AND (julianday(NOW_LOCAL()) - julianday(
         CASE WHEN scheduled_at IS NOT NULL AND scheduled_at > created_at
              THEN scheduled_at ELSE created_at END)) * 24 * 60 >= 1439.5`);
@@ -253,7 +255,7 @@ function getHealthChecks(monitoringHealth) {
   if (monitoringHealth && monitoringHealth.metrics) {
     const cpu = parseFloat(monitoringHealth.metrics.system?.cpu?.usage);
     const mem = parseFloat(monitoringHealth.metrics.system?.memory?.percentage);
-    checks.push({ name: 'CPU server', status: cpu > 85 ? 'critical' : cpu > 65 ? 'warning' : 'ok', detail: Number.isFinite(cpu) ? `${fmtDesimal(cpu, 2)}%` : 'belum terbaca' });
+    checks.push({ name: 'CPU server', status: !Number.isFinite(cpu) ? 'warning' : cpu > 85 ? 'critical' : cpu > 65 ? 'warning' : 'ok', detail: Number.isFinite(cpu) ? `${fmtDesimal(cpu, 2)}%` : 'belum terbaca' });
     checks.push({ name: 'Memori server', status: mem > 85 ? 'critical' : mem > 70 ? 'warning' : 'ok', detail: Number.isFinite(mem) ? `${fmtDesimal(mem, 2)}%` : 'belum terbaca' });
     const disk = monitoringHealth.metrics.disk?.percentage;
     const diskN = disk && disk !== 'N/A' ? parseFloat(String(disk).replace('%', '')) : null;
@@ -270,7 +272,9 @@ function getHealthChecks(monitoringHealth) {
 }
 
 // Laporan mingguan: 7 hari terakhir vs 7 hari sebelumnya (tanggal WIB
-// dari pemanggil). Definisi kas sama laporan keuangan (5 komponen).
+// dari pemanggil). Definisi kas sama laporan keuangan
+// (utils/cashInReport: termasuk topup saldo pelanggan + kode
+// unik QRIS statis terbukti, audit31).
 function weeklyRange(todayWib) {
   const end = new Date(Date.UTC(todayWib.getFullYear(), todayWib.getMonth(), todayWib.getDate()));
   const start = new Date(end); start.setUTCDate(start.getUTCDate() - 6);
@@ -280,20 +284,30 @@ function weeklyRange(todayWib) {
   return { start: fmt(start), end: fmt(end), prevStart: fmt(prevStart), prevEnd: fmt(prevEnd) };
 }
 function cashComponentsBetween(start, end) {
-  const direct = safeSum(`SELECT SUM(amount) AS t FROM invoices WHERE status='paid' AND date(paid_at) BETWEEN ? AND ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')`, [start, end]) || 0;
-  const agentTopup = safeSum(`SELECT SUM(amount_buy) AS t FROM agent_transactions WHERE type='topup' AND date(created_at) BETWEEN ? AND ?`, [start, end]) || 0;
-  const voucherSellerRecorded = safeSum(`SELECT SUM(amount_sell) AS t FROM agent_transactions WHERE type='voucher_sale' AND date(created_at) BETWEEN ? AND ?`, [start, end]) || 0;
-  const voucher = safeSum(`SELECT SUM(price) AS t FROM public_voucher_orders WHERE status IN ('paid','fulfilled') AND date(COALESCE(paid_at, fulfilled_at, created_at)) BETWEEN ? AND ?`, [start, end]) || 0;
-  const donation = safeSum(`SELECT SUM(COALESCE(qris_amount_unique, amount)) AS t FROM public_donation_orders WHERE status='paid' AND date(COALESCE(paid_at, created_at)) BETWEEN ? AND ?`, [start, end]) || 0;
-  const manual = safeSum(`SELECT SUM(amount) AS t FROM cash_in WHERE date(date) BETWEEN ? AND ?`, [start, end]) || 0;
+  const cash = cashInReport.cashInComponents(db, start, end);
+  const voucherSellerRecorded = safeSum(`SELECT SUM(amount_sell) AS t FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,'')))='voucher_sale' AND date(created_at) BETWEEN ? AND ?`, [start, end]) || 0;
   const expense = (safeSum(`SELECT SUM(amount) AS t FROM expenses WHERE date(date) BETWEEN ? AND ?`, [start, end]) || 0)
-    + (safeSum(`SELECT SUM(digi_price) AS t FROM agent_transactions WHERE type='pulsa' AND digi_status='sukses' AND date(created_at) BETWEEN ? AND ?`, [start, end]) || 0);
-  const paidInvoices = safeCount(`SELECT COUNT(*) AS c FROM invoices WHERE status='paid' AND date(paid_at) BETWEEN ? AND ?`, [start, end]) || 0;
+    + (safeSum(`SELECT SUM(digi_price) AS t FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,'')))='pulsa' AND digi_status='sukses' AND date(created_at) BETWEEN ? AND ?`, [start, end]) || 0);
+  const paidInvoices = safeCount(`SELECT COUNT(*) AS c FROM invoices WHERE LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') AND date(paid_at) BETWEEN ? AND ?`, [start, end]) || 0;
   const newCustomers = safeCount(`SELECT COUNT(*) AS c FROM customers WHERE date(created_at) BETWEEN ? AND ?`, [start, end]);
   const tickets = safeCount(`SELECT COUNT(*) AS c FROM tickets WHERE date(created_at) BETWEEN ? AND ?`, [start, end]);
   const loginFailed = safeCount(`SELECT COUNT(*) AS c FROM audit_trail WHERE action='LOGIN_FAILED' AND date(created_at) BETWEEN ? AND ?`, [start, end]);
-  const total = direct + agentTopup + voucher + donation + manual;
-  return { direct, agentTopup, voucher, voucherSellerRecorded, voucherOmzetRecorded: voucher + voucherSellerRecorded, donation, manual, total, expense, net: total - expense, paidInvoices, newCustomers, tickets, loginFailed };
+  // Audit38 #4: mingguan memuat semua komponen total kas.
+  return { direct: cash.direct, agentTopup: cash.agent_topup,
+    customerTopup: cash.customer_topup, voucher: cash.voucher,
+    voucherSellerRecorded,
+    voucherOmzetRecorded: cash.voucher + voucherSellerRecorded,
+    donation: cash.donation, manual: cash.manual,
+    qrisUnique: cash.qris_unique,
+    voucherSingleCash: cash.voucherSingleCash,
+    batchSettlementCash: cash.batchSettlementCash,
+    waPayExcessCash: cash.waPayExcessCash,
+    debtSettlementCash: cash.debtSettlementCash,
+    refundCash: cash.refundCash,
+    components: cashInReport.cashComponentRows(cash),
+    total: cash.total,
+    expense, net: cash.total - expense,
+    paidInvoices, newCustomers, tickets, loginFailed };
 }
 function getWeeklyReport(todayWib = getCurrentDateInTimezone()) {
   const range = weeklyRange(todayWib);

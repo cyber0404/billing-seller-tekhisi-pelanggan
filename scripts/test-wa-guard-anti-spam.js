@@ -78,7 +78,14 @@ const guard = require('../utils/waGuard');
   ok((bot.match(/__waGuarded/g) || []).length >= 6, 'sendWA/Image/Document terjaga');
   ok(bot.includes("category: 'reply'"), 'balasan bot kategori reply');
   ok(bot.includes("category: 'broadcast'"), 'broadcast bot kategori broadcast');
-  ok(!/await sock\.sendMessage\(targetJid, \{ text \}\)/.test(bot), 'notifyCustomer tidak bypass');
+  // notifyCustomer: satu-satunya sendMessage(targetJid) harus di
+  // dalam waGuard.run kategori notification (bukan bypass), dan
+  // tidak ada sendMessage lain di fungsi itu.
+  const notifySeg = bot.slice(bot.indexOf('async function notifyCustomer'),
+    bot.indexOf('function getMenuText'));
+  ok((notifySeg.match(/sock\.sendMessage/g) || []).length === 1 &&
+     /waGuard\.run\(\{ to: targetJid, text: greetedText, category: options\.category \|\| 'notification'/.test(notifySeg),
+    'notifyCustomer tidak bypass: sendMessage hanya di dalam waGuard');
   const svc = read('services/whatsappService.js');
   ok(svc.includes("require('../utils/waGuard')"), 'gateway Fonnte/Meta terjaga');
   ok(read('services/cronService.js').includes("category: 'broadcast'"), 'broadcast tagihan terjaga');

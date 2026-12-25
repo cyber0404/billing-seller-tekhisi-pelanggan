@@ -11,8 +11,9 @@ try { logger = require('../config/logger').logger || console; } catch (_) {}
 let getSetting = (key, fallback) => fallback;
 let getCurrentDateInTimezone = () => new Date();
 let getNowLocalISO = () => new Date().toISOString();
+let getNowLocal = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 try {
-  ({ getSetting, getCurrentDateInTimezone, getNowLocalISO } =
+  ({ getSetting, getCurrentDateInTimezone, getNowLocalISO, getNowLocal } =
     require('../config/settingsManager'));
 } catch (_) {}
 const {
@@ -21,6 +22,27 @@ const {
   telegramBackupState: telegramBackupStateFromSettings, backupHealthStatus
 } = require('../utils/backupSchedule');
 
+// Daftar sensitif sama config/settingsEncryption, disalin agar
+// modul ini tetap bisa dimuat fixture tanpa logger/winston.
+const SENSITIVE_FIELDS = new Set([
+  'genieacs_password','admin_password','admin_api_key','mikrotik_password',
+  'tripay_api_key','tripay_private_key','midtrans_server_key',
+  'telegram_bot_token','xendit_api_key','xendit_callback_token',
+  'duitku_api_key','session_secret','webhook_secret','digiflazz_api_key',
+  'digiflazz_webhook_secret','gemini_api_key','openai_api_key',
+  'deepseek_api_key','groq_api_key','openrouter_api_key','custom_ai_api_key',
+  'fonnte_token','fonnte_webhook_secret','meta_access_token','meta_verify_token',
+  'meta_app_secret','radius_secret',
+  'olt_password','voice_api_token','qris_static_payload','donation_qris_payload',
+  // Audit45 #1: alias payload QRIS yang dibaca jalur topup
+  // (qris_string/qris_payload) sama sensitifnya; restore tidak
+  // boleh mengalihkan pembayaran ke QRIS lain lewat alias.
+  'qris_string','qris_payload','donation_qris_string',
+]);
+const SENSITIVE_KEY_PATTERN = /(password|secret|api_?key|private_?key|server_?key|access_?token|bot_?token|verify_?token|callback_?token|_token|_payload)$/i;
+function isSensitiveField(field) {
+  return SENSITIVE_FIELDS.has(field) || SENSITIVE_KEY_PATTERN.test(String(field || ''));
+}
 const projectRoot = path.join(__dirname, '..');
 const backupDir = path.join(projectRoot, 'backups');
 const dbPath = path.join(projectRoot, 'database', 'billing.db');
@@ -45,11 +67,32 @@ function getBackupTimestamp() {
   return `${year}${month}${day}_${hours}${minutes}${seconds}`;
 }
 
+/** Audit36 #11: cap titik backup di DALAM file backup
+ * (backup_meta.created_at = waktu mulai backup, dinding
+ * lokal) agar rekonsiliasi restore tidak menebak dari isi. */
+function stampBackupMeta(backupFilePath, createdAtLocal) {
+  if (!Database) return false;
+  let bdb = null;
+  try {
+    bdb = new Database(backupFilePath);
+    bdb.exec(`CREATE TABLE IF NOT EXISTS backup_meta (
+      key TEXT PRIMARY KEY, value TEXT DEFAULT '')`);
+    bdb.prepare(`INSERT INTO backup_meta (key, value) VALUES ('created_at', ?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
+      .run(String(createdAtLocal || getNowLocal()).slice(0, 19));
+    return true;
+  } catch (e) {
+    logger.warn('[Backup] Gagal menulis backup_meta: ' + e.message);
+    return false;
+  } finally { if (bdb) { try { bdb.close(); } catch (_) {} } }
+}
+
 /**
  * Backup database SQLite dengan WAL Checkpoint & Atomic Online Backup
  */
 async function backupDatabase() {
   try {
+    const backupStartedAtLocal = getNowLocal();
     const timestamp = getBackupTimestamp();
     const backupFileName = `billing_db_${timestamp}.db`;
     const backupFilePath = path.join(backupDir, backupFileName);
@@ -70,6 +113,7 @@ async function backupDatabase() {
       fs.copyFileSync(dbPath, backupFilePath);
     }
 
+    stampBackupMeta(backupFilePath, backupStartedAtLocal);
     const stats = fs.statSync(backupFilePath);
     const sizeKB = Math.round(stats.size / 1024);
 
@@ -146,6 +190,11 @@ async function backupAll() {
  */
 async function restoreDatabase(backupFileName) {
   let testDb = null;
+  // Audit34 F3: mode berhenti total selama restore.
+  let m34 = null;
+  try { m34 = require('./moneyAudit34Service'); } catch (_) {}
+  let maintenanceOn = false;
+  let restoreDone35 = false;
   try {
     const safeName = path.basename(backupFileName);
     const backupFilePath = path.join(backupDir, safeName);
@@ -165,9 +214,14 @@ async function restoreDatabase(backupFileName) {
       if (!check || check.length === 0 || check[0].integrity_check !== 'ok') {
         throw new Error('Integritas SQLite gagal (file backup corrupt).');
       }
-      const tableCheck = testDb.prepare("SELECT count(*) as c FROM sqlite_master WHERE type='table' AND name IN ('customers', 'invoices', 'users')").get();
-      if (!tableCheck || tableCheck.c < 3) {
-        throw new Error('Struktur database tidak cocok (tabel sistem billing tidak ditemukan).');
+      // Audit34 F3: periksa skema uang lengkap, bukan 3 tabel saja.
+      if (m34) {
+        const schemaCheck = m34.validateMoneySchema(testDb);
+        if (!schemaCheck.ok) throw new Error('Skema uang backup tidak lengkap; tabel hilang: ' +
+          schemaCheck.missing.join(', ') + (schemaCheck.missingCols.length ? '; kolom hilang: ' + schemaCheck.missingCols.join(', ') : ''));
+      } else {
+        const tableCheck = testDb.prepare("SELECT count(*) as c FROM sqlite_master WHERE type='table' AND name IN ('customers', 'invoices', 'users')").get();
+        if (!tableCheck || tableCheck.c < 3) throw new Error('Struktur database tidak cocok.');
       }
     } catch (valErr) {
       if (testDb) { try { testDb.close(); } catch(_) {} }
@@ -177,10 +231,42 @@ async function restoreDatabase(backupFileName) {
       };
     }
 
+    // Audit36 #11: maintenance lock DULU, baru daftar
+    // rekonsiliasi dihitung; pembayaran di celah antara hitung
+    // dan lock tidak hilang tertimpa restore.
+    if (m34) {
+      try {
+        m34.beginMaintenance(require('../config/database'), {
+          reason: 'restore database ' + safeName, actor: 'admin',
+          backupName: safeName });
+        maintenanceOn = true;
+      } catch (e) {
+        if (testDb) { try { testDb.close(); } catch(_) {} }
+        return { success: false, error: e.message };
+      }
+    }
+    let reconciliation = [];
+    try {
+      const m35 = require('./moneyAudit35Service');
+      const backupAtLocal = m35.backupContentTime(testDb);
+      if (!backupAtLocal)
+        throw new Error('titik waktu backup tidak terbaca (backup_meta/isi kosong)');
+      if (m34)
+        reconciliation = m34.paymentsAfterBackup(require('../config/database'), backupAtLocal);
+    } catch (e) {
+      if (testDb) { try { testDb.close(); } catch(_) {} }
+      if (m34 && maintenanceOn) {
+        try { m34.endMaintenance(require('../config/database')); maintenanceOn = false; } catch (_) {}
+      }
+      return { success: false,
+        error: 'Restore dibatalkan: daftar rekonsiliasi belum terbaca (' + e.message + '); database aktif tidak disentuh.' };
+    }
     // 2. Buat backup keselamatan (pre-restore backup) dari database saat ini
     const preRestoreBackup = await backupDatabase();
     if (!preRestoreBackup.success) {
       if (testDb) { try { testDb.close(); } catch(_) {} }
+      // Audit35 T4: backup keselamatan gagal = lock dibuka lagi.
+      if (m34 && maintenanceOn) { try { m34.endMaintenance(require('../config/database')); maintenanceOn = false; } catch (_) {} }
       return { success: false, error: 'Restore dibatalkan: backup keselamatan gagal dibuat: ' + (preRestoreBackup.error || '-') };
     }
 
@@ -221,6 +307,7 @@ async function restoreDatabase(backupFileName) {
     const stats = fs.statSync(dbPath);
     const sizeKB = Math.round(stats.size / 1024);
 
+    restoreDone35 = true;
     logger.info(`[Backup] Database restored successfully from: ${safeName} (${sizeKB} KB)`);
     
     // 5. Jadwalkan reload PM2 otomatis jika di lingkungan server produksi
@@ -235,22 +322,259 @@ async function restoreDatabase(backupFileName) {
       }, 1500);
     }
 
+    // Lock ditulis ulang ke DB hasil restore (lock lama tertimpa
+    // restore); dibuka di startup sesudah restart terbukti.
+    if (m34 && maintenanceOn) {
+      try { m34.beginMaintenance(require('../config/database'), {
+        reason: 'restore database ' + safeName + ' (menunggu restart)', actor: 'admin',
+        backupName: safeName }); } catch (_) {}
+    }
+    // Antrekan rekonsiliasi pembayaran sesudah backup ke Money Review.
+    let reconQueued35 = 0; let reconRemaining35 = 0;
+    if (m34 && reconciliation.length) {
+      try {
+        // Audit35 S14: antre SEMUA secara persisten, drain per
+        // batch; sisa pending dilanjutkan cron, tidak hilang >100.
+        const m35 = require('./moneyAudit35Service');
+        const activeDb35 = require('../config/database');
+        m35.enqueueRestoreReconciliation(activeDb35, reconciliation, { backupName: safeName });
+        const drained = m35.drainRestoreReconciliation(activeDb35, { limit: 200 });
+        reconQueued35 = drained.queued; reconRemaining35 = drained.remaining;
+      } catch (_) {}
+    }
     return {
       success: true,
       fileName: safeName,
       size: stats.size,
       timestamp: getNowLocalISO(),
       preRestoreBackup: preRestoreBackup.fileName || null,
-      isPm2
+      isPm2,
+      maintenance: true,
+      reconciliationCount: reconciliation.length,
+      reconciliationQueued: reconQueued35,
+      reconciliationRemaining: reconRemaining35,
+      message: 'Restore selesai. Sistem dalam mode pemeliharaan sampai restart selesai; ' +
+        reconciliation.length + ' pembayaran sesudah backup masuk daftar rekonsiliasi Money Review.'
     };
   } catch (e) {
     if (testDb) { try { testDb.close(); } catch(_) {} }
+    // Gagal restore: buka lock agar pembayaran tidak macet permanen.
+    // Restore yang sudah terpasang tetap lock menunggu restart.
+    if (m34 && maintenanceOn && !restoreDone35) { try { m34.endMaintenance(require('../config/database')); } catch (_) {} }
     logger.error(`[Backup] Failed to restore database: ${e.message}`);
     return {
       success: false,
       error: e.message
     };
   }
+}
+
+/**
+ * Gabung settings hasil restore dengan settings aktif.
+ * Field sensitif (secret/token/password/payload) TIDAK pernah
+ * diambil dari file backup: nilai aktif dipertahankan, dan bila
+ * aktif tidak punya, field backup dibuang. Kunci yang hilang di
+ * backup tidak menghapus nilai aktif. Kunci berbahaya ditolak.
+ */
+// Field yang tidak pernah diambil dari file restore: identitas
+// admin, alamat/port server, cookie/proxy, URL QRIS, dan gateway.
+// Nilai aktif dipertahankan; bila aktif tidak punya, dibuang dan
+// dilaporkan, tidak diterima diam-diam.
+const RESTORE_PROTECTED_KEYS = new Set([
+  'admin_username', 'public_base_url', 'app_url', 'server_port',
+  'cookie_secure', 'trust_proxy', 'trusted_proxies', 'qris_static_qr_url',
+  'donation_qris_qr_url', 'default_gateway',
+  // Identitas admin/kontak: file restore tidak boleh mengalihkan
+  // notifikasi/perintah admin ke nomor/ID lain.
+  'whatsapp_admin_numbers', 'whatsapp_owner_numbers',
+  'whatsapp_noc_numbers', 'admins', 'admin_phone',
+  'telegram_admin_id', 'telegram_admin_chat_id', 'telegram_chat_id',
+  'company_phone', 'company_header', 'company_name',
+  'company_address', 'company_email', 'company_manager',
+  // Endpoint/host/user layanan: restore tidak boleh mengarahkan
+  // aplikasi ke MikroTik/ACS/AI/Fonnte/Meta milik pihak lain.
+  'mikrotik_host', 'mikrotik_port', 'mikrotik_user',
+  'genieacs_url', 'genieacs_username', 'acs_url', 'acs_host',
+  'custom_ai_base_url', 'custom_ai_model',
+  'fonnte_api_url', 'meta_api_url', 'meta_phone_number_id',
+  'meta_business_account_id', 'hotspot_dns',
+  'default_router_id', 'noc_voucher_router_id', 'noc_pppoe_router_id',
+  'voucher_router_id', 'pppoe_router_id', 'office_lat', 'office_lng',
+  // Path berkas/folder lokal: restore tidak boleh mengarahkan
+  // folder sesi WA (target rmSync rekursif) atau berkas peta LID
+  // ke database/aplikasi (audit putaran 20).
+  'whatsapp_auth_folder', 'whatsapp_lid_map_file', 'noc_tv_ips',
+  // Kontak/rekening (audit putaran 21): file restore tidak boleh
+  // mengalihkan CS/pembayaran manual ke nomor/rekening lain.
+  'company_whatsapp', 'feature_contact_phone', 'meta_business_phone',
+  'bank_name', 'bank_account_number', 'bank_account_holder',
+  // Keamanan/ACS/OTP/AI publik/QRIS: restore tidak boleh
+  // menghidupkan ACS bawaan, mematikan OTP/auto-block/alert
+  // brute-force/jeda darurat WA, membuka AI ke semua orang,
+  // atau mematikan QRIS yang sedang aktif.
+  'use_builtin_acs', 'login_otp_enabled',
+  'whatsapp_ai_enabled', 'telegram_group_ai_enabled',
+  'ai_provider', 'ai_self_healing_enabled',
+  'qris_static_enabled', 'donation_qris_enabled',
+  'qris_string', 'qris_payload', 'donation_qris_string',
+  'wa_send_paused', 'telegram_notify_bruteforce_enabled',
+  'automation_enabled', 'attendance_geofencing', 'radius_enabled',
+  // Absensi + jam tenang anti-spam (audit putaran 22): radius
+  // raksasa dari restore = geofencing mati diam-diam, dan
+  // guard quiet mati = notifikasi WA/Telegram spam tengah malam.
+  'attendance_radius',
+  'telegram_guard_quiet_disabled', 'wa_guard_quiet_disabled',
+  'wa_guard_quiet_start', 'wa_guard_quiet_end', 'wa_guard_paused',
+  'wa_guard_min_gap_ms', 'whatsapp_broadcast_delay',
+  // Zona waktu (audit putaran 23): restore yang menggeser timezone
+  // ikut menggeser jam tenang WA/Telegram, jadwal cron/isolir/
+  // broadcast/backup, dan tanggal tagihan. Nilai aktif dipertahankan.
+  'timezone', 'time_zone', 'tz',
+  // Templat cetak voucher = HTML yang dirender mentah di halaman
+  // cetak admin: dari restore = stored XSS (audit putaran 21).
+  'voucher_print_template_header', 'voucher_print_template_row',
+  'voucher_print_template_footer', 'voucher_print_default_style',
+  'voucher_print_use_template',
+  // Saklar kanal notifikasi + laporan/briefing + backup otomatis
+  // + mode multi-router (audit putaran 24): file restore tidak
+  // boleh mematikan WA/Telegram/outage/briefing/laporan harian
+  // teknisi/backup otomatis diam-diam atau menggeser jadwalnya,
+  // dan tidak boleh mengubah mode router yang sedang berjalan.
+  'whatsapp_enabled', 'telegram_enabled',
+  // Saklar broadcast/tagihan WA (audit putaran 28): restore tidak
+  // boleh menghidupkan broadcast tagihan tgl 28 diam-diam (spam
+  // massal = nomor WA kena banned) atau mematikan kirim tagihan
+  // ke pelanggan. Saklar sambutan Telegram sekelas ikut tertahan.
+  'whatsapp_auto_billing_enabled',
+  'whatsapp_billing_to_customer_enabled',
+  'telegram_welcome_enabled', 'wa_gateway_type',
+  'telegram_notify_outage_enabled', 'telegram_notify_outage',
+  'tech_daily_admin_report_enabled', 'tech_daily_admin_report_time',
+  'tech_daily_admin_report', 'morning_briefing_enabled',
+  'morning_briefing', 'auto_backup_enabled', 'auto_backup_schedule',
+  'multi_router_mode',
+  // Audit44 #6: report 1 jam + markup/bonus uang tidak diubah
+  // file restore diam-diam (markup mengubah harga jual seller,
+  // bonus mengubah gaji, hourly report mematikan/menghidupkan
+  // popup+suara report admin/teknisi).
+  'hourly_report_enabled', 'hourly_report',
+  'digiflazz_markup', 'bonus_per_ticket', 'ticket_bonus',
+  'overtime_bonus', 'payroll_bonus_per_ticket'
+]);
+// Kelas field terlindungi, bukan hanya nama persisnya: varian
+// kontak/rekening/keamanan/AI/ACS/QRIS/social/templat lain yang
+// muncul kelak ikut tertahan, nilai aktif dipertahankan.
+const RESTORE_PROTECTED_PATTERN = new RegExp([
+  '^(tripay|midtrans|xendit|duitku)_|gateway|qris.*(url|string|payload)',
+  '(^|_)(host|hostname|base_url|api_url|endpoint|webhook_url|callback_url|server_url|acs_url|router_id|router_ids)$',
+  '^(whatsapp|telegram)_(admin|owner|noc)_',
+  '^(mikrotik|genieacs|acs|custom_ai|fonnte|meta)_(host|port|user|username|url|base_url|api_url|endpoint|phone_number_id|business_account_id)$',
+  '^whatsapp_.*(_folder|_file|_path|_dir)$',
+  // Identitas/kontak perusahaan + nomor kontak/WA mana pun.
+  '^company_|^contact_|(_phone|_whatsapp|_wa_number|_numbers)$',
+  '^whatsapp_.*_numbers$|^(telegram|whatsapp)_.*(_chat_id|_admin_id)$',
+  // Rekening/e-wallet tujuan pembayaran manual.
+  '^(bank|rekening|ewallet)_|(_account_number|_account_holder)$',
+  // Keamanan: auto-block + ambangnya, OTP, alert brute-force,
+  // jeda darurat WA, geofencing absen, otomasi isolir/tagihan.
+  '^security_|otp|bruteforce|^wa_send_paused$|^automation_enabled$',
+  '^attendance_geofencing$|^auto_isolate_|^isolir_',
+  // Keamanan absensi sekelas: radius/jarak/geofence/GPS/selfie/
+  // verifikasi lokasi tidak dilonggarkan file restore.
+  '^attendance_.*(radius|distance|geofenc|gps|location|photo|selfie|strict|verif|security|required|enabled|disabled)',
+  '^office_(lat|lng|radius|location)',
+  // Penjaga anti-spam WA/Telegram sekelas: jam tenang (quiet),
+  // pause, jeda antar kirim, dan batas laju tidak dimatikan/
+  // dilonggarkan file restore (audit putaran 22).
+  '(^|_)guard(_|$)|quiet|_paused$|anti_?spam',
+  '(_broadcast_delay|_min_gap|_send_delay|_rate_limit|_send_limit|_daily_limit)(_|$)',
+  // Zona waktu sekelas: varian nama apa pun tidak menggeser jadwal.
+  '^(timezone|time_zone|tz|zoneinfo)(_|$)',
+  // AI publik/otonom + pilihan provider/model (biaya & data).
+  '^ai_|_ai_(enabled|mode|access)$|^(whatsapp|telegram)_(.*_)?ai(_|$)',
+  '^(gemini|openai|deepseek|groq|openrouter|custom_ai)_model$',
+  // ACS/RADIUS: mode bawaan + seluruh konfigurasi layanannya.
+  '^use_builtin_acs$|^(genieacs|acs|radius|mikrotik|custom_ai)_',
+  // QRIS enabled (statis/donasi/varian lain) tidak dimatikan restore.
+  'qris.*enabled',
+  // Tautan social publik + templat/gaya cetak voucher.
+  '^social_|^voucher_print_(template|default_style|use_template)',
+  // Kelas saklar notifikasi/laporan/backup/mode router (audit
+  // putaran 24): varian nama apa pun ikut tertahan, nilai aktif
+  // dipertahankan. Templat/teks WA-Telegram biasa tidak ikut
+  // terblokir karena pola ini hanya saklar/jadwal/laporannya.
+  '^(whatsapp|telegram)_enabled$|^(whatsapp|telegram)_notify_',
+  // Kelas saklar WA/Telegram mana pun (audit putaran 28): varian
+  // *_enabled/*_disabled baru (auto-billing, billing ke pelanggan,
+  // sambutan, dst) ikut tertahan; teks/templat biasa tidak ikut
+  // terblokir karena pola ini hanya akhiran saklarnya.
+  '^(whatsapp|telegram|wa)_.*(_enabled|_disabled)$',
+  '^tech_daily_admin_report(_|$)|^(morning|evening)_briefing(_|$)',
+  '^auto_backup(_|$)|^multi_router(_|$)',
+  // Audit44 #6 kelas report/markup/bonus varian nama apa pun.
+  '^hourly_report(_|$)|(^|_)(markup|bonus)(_|$)'
+].join('|'), 'i');
+// Allowlist restore: kunci yang sudah dikenal settings aktif, atau
+// keluarga pengaturan aman yang dikenal aplikasi. Kunci asing lain
+// dibuang + dilaporkan. Keluarga terlindungi di atas TIDAK ada di
+// sini dan pagar pola diperiksa lebih dulu, jadi kunci aktif yang
+// dikenal pun tetap tidak tertimpa file restore.
+const RESTORE_ALLOWED_PREFIXES = [
+  'portal_', 'whatsapp_', 'telegram_',
+  'noc_', 'attendance_', 'tech_daily_',
+  'gemini_', 'openai_', 'deepseek_', 'groq_', 'openrouter_',
+  'auto_backup_', 'voucher_', 'sidebar_'
+];
+const RESTORE_ALLOWED_KEYS = new Set([
+  'operational_hours', 'footer_info'
+]);
+function mergeRestoredSettings(current, backup) {
+  const cur = (current && typeof current === 'object' && !Array.isArray(current)) ? current : {};
+  const bak = (backup && typeof backup === 'object' && !Array.isArray(backup)) ? backup : null;
+  if (!bak || !Object.keys(bak).length) {
+    return { ok: false, error: 'settings kosong/bukan objek' };
+  }
+  const out = { ...cur };
+  const preservedSensitive = [];
+  const droppedSensitive = [];
+  const droppedProtected = [];
+  const droppedUnknown = [];
+  // Field yang benar-benar berubah nilainya sesudah restore,
+  // agar admin melihat persis apa yang diganti file backup
+  // (bukan hanya yang dibuang). Nilai tidak ikut dilaporkan.
+  const changed = [];
+  for (const [key, value] of Object.entries(bak)) {
+    if (!/^[A-Za-z0-9_.-]{1,120}$/.test(key) ||
+        key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      return { ok: false, error: 'Kunci settings tidak sah: ' + key };
+    }
+    // Audit44 integrasi: kunci varian pemisah (hourly-report-
+    // enabled / whatsapp.enabled) tidak lolos pagar pola
+    // underscore; pemeriksaan memakai bentuk ternormalkan.
+    const normKey44 = key.replace(/[.-]+/g, '_');
+    if (isSensitiveField(key) || isSensitiveField(normKey44)) {
+      if (Object.prototype.hasOwnProperty.call(cur, key)) preservedSensitive.push(key);
+      else droppedSensitive.push(key);
+      continue;
+    }
+    if (RESTORE_PROTECTED_KEYS.has(key) || RESTORE_PROTECTED_KEYS.has(normKey44) || RESTORE_PROTECTED_PATTERN.test(key) || RESTORE_PROTECTED_PATTERN.test(normKey44)) {
+      droppedProtected.push(key);
+      continue;
+    }
+    const allowed = Object.prototype.hasOwnProperty.call(cur, key) ||
+      RESTORE_ALLOWED_KEYS.has(key) || RESTORE_ALLOWED_KEYS.has(normKey44) ||
+      RESTORE_ALLOWED_PREFIXES.some(prefix => key.startsWith(prefix) || normKey44.startsWith(prefix));
+    if (!allowed) { droppedUnknown.push(key); continue; }
+    if (!Object.prototype.hasOwnProperty.call(cur, key) ||
+        JSON.stringify(cur[key]) !== JSON.stringify(value)) changed.push(key);
+    out[key] = value;
+  }
+  // Secret aktif yang tidak ada di backup tetap dipertahankan.
+  for (const key of Object.keys(cur)) {
+    if (isSensitiveField(key) && !Object.prototype.hasOwnProperty.call(bak, key) &&
+        !preservedSensitive.includes(key)) preservedSensitive.push(key);
+  }
+  return { ok: true, settings: out, changed, preservedSensitive, droppedSensitive, droppedProtected, droppedUnknown };
 }
 
 /**
@@ -268,24 +592,32 @@ function restoreSettings(backupFileName) {
       };
     }
 
-    // 1. Verifikasi validitas JSON
-    const content = fs.readFileSync(backupFilePath, 'utf8');
+    // 1. Verifikasi + gabung: secret aktif tidak tertimpa backup.
+    let parsed;
     try {
-      const parsed = JSON.parse(content);
-      if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object' || !Object.keys(parsed).length) throw new Error('settings kosong/bukan objek');
+      parsed = JSON.parse(fs.readFileSync(backupFilePath, 'utf8'));
     } catch (jsonErr) {
-      return {
-        success: false,
-        error: `File settings tidak valid (JSON error: ${jsonErr.message})`
-      };
+      return { success: false, error: `File settings tidak valid (JSON error: ${jsonErr.message})` };
     }
+    let current = {};
+    try {
+      if (fs.existsSync(settingsPath)) {
+        current = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+      }
+    } catch (_) {
+      return { success: false, error: 'Settings aktif tidak terbaca; restore dibatalkan agar secret aktif tidak hilang.' };
+    }
+    const merged = mergeRestoredSettings(current, parsed);
+    if (!merged.ok) return { success: false, error: merged.error };
 
     // 2. Buat pre-restore backup settings
     const preRestoreBackup = backupSettings();
     if (!preRestoreBackup.success) return { success: false, error: 'Restore dibatalkan: backup keselamatan settings gagal dibuat.' };
 
-    // 3. Restore file
-    fs.copyFileSync(backupFilePath, settingsPath);
+    // 3. Tulis atomik hasil gabungan (bukan salin mentah backup).
+    const tmpPath = settingsPath + '.restore-' + process.pid + '.tmp';
+    fs.writeFileSync(tmpPath, JSON.stringify(merged.settings, null, 2), { mode: 0o600 });
+    fs.renameSync(tmpPath, settingsPath);
 
     const stats = fs.statSync(settingsPath);
     const sizeKB = Math.round(stats.size / 1024);
@@ -297,7 +629,13 @@ function restoreSettings(backupFileName) {
       fileName: safeName,
       size: stats.size,
       timestamp: getNowLocalISO(),
-      preRestoreBackup: preRestoreBackup.fileName || null
+      preRestoreBackup: preRestoreBackup.fileName || null,
+      changedKeys: merged.changed,
+      preservedSensitiveKeys: merged.preservedSensitive,
+      droppedSensitiveKeys: merged.droppedSensitive,
+      droppedProtectedKeys: merged.droppedProtected,
+      droppedUnknownKeys: merged.droppedUnknown,
+      message: 'Settings dipulihkan. Secret/token, kontak/rekening, keamanan/ACS/OTP/AI, QRIS, social, templat cetak, zona waktu/jam tenang, saklar WhatsApp/Telegram (termasuk broadcast tagihan), identitas admin, alamat/port server, dan gateway aktif dipertahankan dan tidak diambil dari file backup.'
     };
   } catch (e) {
     logger.error(`[Backup] Failed to restore settings: ${e.message}`);
@@ -388,6 +726,11 @@ function restoreUploadsFromTar(backupFileName, options = {}) {
     // membatalkan semuanya sebelum ada file live yang berubah.
     const files = [];
     let skippedProtected = 0;
+    let skippedExtension = 0;
+    // Allowlist ekstensi sama dengan penyajian /uploads: restore
+    // tidak boleh menanam .html/.js/.php/.htaccess dsb ke uploads.
+    const RESTORE_UPLOAD_EXTS = new Set(
+      ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.svg']);
     let totalBytes = 0;
     const walk = (dir, rel) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -400,6 +743,9 @@ function restoreUploadsFromTar(backupFileName, options = {}) {
         if (st.isDirectory()) { walk(full, childRel); continue; }
         const top = childRel.split('/')[0];
         if (top === 'payment_proofs' || top === 'qris') { skippedProtected++; continue; }
+        if (!RESTORE_UPLOAD_EXTS.has(path.extname(entry.name).toLowerCase())) {
+          skippedExtension++; continue;
+        }
         if (st.size > 100 * 1024 * 1024) {
           throw new Error(`Arsip ditolak: "${childRel}" melebihi 100 MB.`);
         }
@@ -439,10 +785,10 @@ function restoreUploadsFromTar(backupFileName, options = {}) {
       restoredBytes += f.size;
     }
     logger.info(`[Backup] Uploads restored from tar: ${safeName} ` +
-      `(${restored} file, ${skippedProtected} payment/qris dilewati, ${skippedUnsafe} tidak aman dilewati)`);
+      `(${restored} file, ${skippedProtected} payment/qris dilewati, ${skippedExtension} ekstensi ditolak, ${skippedUnsafe} tidak aman dilewati)`);
     return {
       success: true, fileName: safeName, restored,
-      skippedProtected, skippedUnsafe, bytes: restoredBytes,
+      skippedProtected, skippedExtension, skippedUnsafe, bytes: restoredBytes,
       timestamp: getNowLocalISO()
     };
   } catch (e) {
@@ -845,8 +1191,12 @@ async function runScheduledBackupInner(options = {}) {
   const tarPath = path.join(backupDir, tarName);
   try {
     const { execFileSync } = require('child_process');
-    const waFolderRaw = String(getSetting('whatsapp_auth_folder', 'auth_info_baileys') || 'auth_info_baileys');
-    const waFolder = path.isAbsolute(waFolderRaw) ? path.relative(projectRoot, waFolderRaw) : waFolderRaw;
+    // Folder sesi WA hanya yang sah di dalam aplikasi; nilai
+    // berbahaya (mis. 'database') tidak ikut diarsipkan/dikirim.
+    const { resolveWaAuthFolder } = require('../utils/waSessionPath');
+    const waFolderAbs = resolveWaAuthFolder(projectRoot,
+      getSetting('whatsapp_auth_folder', 'auth_info_baileys'));
+    const waFolder = waFolderAbs ? path.relative(projectRoot, waFolderAbs) : '';
     const items = [path.join('backups', result.database.fileName), path.join('backups', result.settings.fileName), waFolder, path.join('public','uploads')]
       .filter(x => x && !x.startsWith('..') && fs.existsSync(path.join(projectRoot, x)));
     execFileSync('tar', ['-czf', tarPath, '-C', projectRoot, ...items]);
@@ -1005,11 +1355,13 @@ async function verifyRestoreBackup(backupFileName) {
 
 module.exports = {
   verifyRestoreBackup,
+  stampBackupMeta,
   backupDatabase,
   backupSettings,
   backupAll,
   restoreDatabase,
   restoreSettings,
+  mergeRestoredSettings,
   restoreUploadsFromTar,
   listBackups,
   classifyBackupFile,

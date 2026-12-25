@@ -20,7 +20,7 @@ const count = (s, re) => (String(s).match(re) || []).length;
 const wa = read('services/whatsappService.js');
 const start = wa.indexOf('const DEFAULT_REMINDER_TEMPLATE');
 const end = wa.indexOf('const INDONESIAN_MONTH_NAMES');
-const ctx = {};
+const ctx = { ticketGreeting: require('../utils/ticketGreeting') };
 vm.createContext(ctx);
 vm.runInContext(wa.slice(start, end) +
   '\nthis.normalizeReminderTemplate = normalizeReminderTemplate;' +
@@ -74,9 +74,9 @@ ok(totalIsQris.includes('💰 *Total Tagihan:* Rp {{tagihan}}') &&
    totalIsQris.includes('💰 *Nominal QRIS:* Rp {{qris_nominal}}'),
   'pengingat: Total Tagihan memakai {{tagihan}}, nominal QRIS terpisah');
 const spintax = reminder('{Halo|Yth.} Pelanggan {{nama}},\n📌 *Total Tagihan:* Rp {{tagihan}}\n📌 *Periode:* {{rincian}}\n{Mohon|Silakan} bayar melalui portal pelanggan: {{link}}');
-ok(spintax.includes('{Halo|Yth.}') && spintax.includes('{Mohon|Silakan}') &&
+ok(spintax.startsWith('{{sapaan}}') && !spintax.includes('{Halo|Yth.}') && spintax.includes('{Mohon|Silakan}') &&
    spintax.includes('💰 *Nominal QRIS:* Rp {{qris_nominal}}'),
-  'pengingat: spintax dipertahankan, Nominal QRIS ditambah berlabel');
+  'pengingat: sapaan wajib di awal, spintax isi dipertahankan, Nominal QRIS ditambah berlabel');
 const dupLink = reminder('Total Rp {{tagihan}}\nPortal pelanggan: {{link}}\n{{link_portal}}\nPortal pelanggan: {{link}}');
 ok(count(dupLink, /\{\{link(?:_portal)?\}\}/g) === 1,
   'pengingat: tautan portal dobel tampil sekali');
@@ -120,6 +120,12 @@ function render(tpl, qrisText) {
   return tpl
     .replace(/\{\{nama\}\}/gi, 'Budi')
     .replace(/\{\{paket\}\}/gi, '10 Mbps')
+    .replace(/\{\{sapaan\}\}|\{sapaan\}/gi,
+      require('../utils/ticketGreeting').sapaanPelanggan('Budi'))
+    .replace(/\{\{waktu_sapaan\}\}|\{waktu_sapaan\}/gi,
+      require('../utils/ticketGreeting').waktuSapaan())
+    .replace(/\{\{nama\}\}/gi, 'Budi')
+    .replace(/\{\{paket\}\}/gi, 'Paket 20 Mbps')
     .replace(/\{\{tagihan\}\}/gi, '150.000')
     .replace(/\{\{qris_nominal\}\}/gi, '150.123')
     .replace(/\{\{qris_kode\}\}/gi, '123')

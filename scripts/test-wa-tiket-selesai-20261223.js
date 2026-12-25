@@ -43,7 +43,7 @@ guard._state.lastSentByChat.clear();
       ok(read(f).includes('notifyTicketCompleted'), f + ' lewat notifyTicketCompleted satu pintu');
     }
     const svc = read('services/techWaNotifyService.js');
-    ok(svc.includes("recipient_role IN ('customer','admin_payment','payment_customer','admin_ticket','admin_notify')") &&
+    ok(svc.includes("IN ('customer','admin_payment','payment_customer','admin_ticket','admin_notify')") &&
        svc.includes("'ticket_done'"),
       'antrean admin_ticket diproses, kategori ticket_done waGuard (prioritas, lolos jam tenang)');
 

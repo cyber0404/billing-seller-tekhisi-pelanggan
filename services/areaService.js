@@ -1,4 +1,8 @@
 const db = require('../config/database');
+// Audit44 integrasi: wilayah hyphen/underscore/tab=spasi sama
+// teknisi/kolektor/pelanggan (Audit44 #4) di master area juga:
+// hitungan, duplikat, rename, rekonsiliasi tidak lagi 0/salah.
+const { normalizeAreaName, areaSql } = require('./techService');
 
 /**
  * Get all areas with customer and collector statistics
@@ -6,9 +10,9 @@ const db = require('../config/database');
 function getAllAreas() {
   const sql = `
     SELECT a.*,
-           (SELECT COUNT(*) FROM customers c WHERE LOWER(TRIM(c.area)) = LOWER(TRIM(a.name))) as customer_count,
-           (SELECT COUNT(*) FROM collectors col WHERE LOWER(TRIM(col.area)) = LOWER(TRIM(a.name))) as collector_count,
-           (SELECT COUNT(*) FROM technicians t WHERE LOWER(TRIM(t.area)) = LOWER(TRIM(a.name))) as technician_count
+           (SELECT COUNT(*) FROM customers c WHERE ${areaSql('c.area')} = ${areaSql('a.name')}) as customer_count,
+           (SELECT COUNT(*) FROM collectors col WHERE ${areaSql('col.area')} = ${areaSql('a.name')}) as collector_count,
+           (SELECT COUNT(*) FROM technicians t WHERE ${areaSql('t.area')} = ${areaSql('a.name')}) as technician_count
     FROM areas a
     ORDER BY a.name ASC
   `;
@@ -29,7 +33,7 @@ function createArea(data) {
   const name = String(data.name || '').trim();
   if (!name) throw new Error('Nama Area / Wilayah tidak boleh kosong');
 
-  const existing = db.prepare('SELECT id FROM areas WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))').get(name);
+  const existing = db.prepare(`SELECT id FROM areas WHERE ${areaSql('name')} = ?`).get(normalizeAreaName(name));
   if (existing) throw new Error(`Area "${name}" sudah ada.`);
 
   const stmt = db.prepare('INSERT INTO areas (name, description) VALUES (?, ?)');
@@ -46,16 +50,16 @@ function updateArea(id, data) {
   const newName = String(data.name || '').trim();
   if (!newName) throw new Error('Nama Area / Wilayah tidak boleh kosong');
 
-  const existing = db.prepare('SELECT id FROM areas WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND id != ?').get(newName, id);
+  const existing = db.prepare(`SELECT id FROM areas WHERE ${areaSql('name')} = ? AND id != ?`).get(normalizeAreaName(newName), id);
   if (existing) throw new Error(`Nama Area "${newName}" sudah digunakan oleh area lain.`);
 
   const description = String(data.description || '').trim();
 
   // If area name changed, update references in customers, collectors, technicians
   if (oldArea.name !== newName) {
-    db.prepare('UPDATE customers SET area = ? WHERE LOWER(TRIM(area)) = LOWER(TRIM(?))').run(newName, oldArea.name);
-    db.prepare('UPDATE collectors SET area = ? WHERE LOWER(TRIM(area)) = LOWER(TRIM(?))').run(newName, oldArea.name);
-    db.prepare('UPDATE technicians SET area = ? WHERE LOWER(TRIM(area)) = LOWER(TRIM(?))').run(newName, oldArea.name);
+    db.prepare(`UPDATE customers SET area = ? WHERE ${areaSql('area')} = ?`).run(newName, normalizeAreaName(oldArea.name));
+    db.prepare(`UPDATE collectors SET area = ? WHERE ${areaSql('area')} = ?`).run(newName, normalizeAreaName(oldArea.name));
+    db.prepare(`UPDATE technicians SET area = ? WHERE ${areaSql('area')} = ?`).run(newName, normalizeAreaName(oldArea.name));
   }
 
   const stmt = db.prepare('UPDATE areas SET name = ?, description = ? WHERE id = ?');
@@ -85,14 +89,14 @@ function getAreaReconciliation() {
     SELECT COUNT(*) AS total,
       SUM(CASE WHEN area IS NULL OR TRIM(area) = '' THEN 1 ELSE 0 END) AS empty_area,
       SUM(CASE WHEN area IS NOT NULL AND TRIM(area) != '' AND NOT EXISTS
-        (SELECT 1 FROM areas a WHERE LOWER(TRIM(a.name)) = LOWER(TRIM(customers.area)))
+        (SELECT 1 FROM areas a WHERE ${areaSql('a.name')} = ${areaSql('customers.area')})
         THEN 1 ELSE 0 END) AS unknown_area
     FROM customers`);
   const col = one(`
     SELECT COUNT(*) AS total,
       SUM(CASE WHEN area IS NULL OR TRIM(area) = '' THEN 1 ELSE 0 END) AS empty_area,
       SUM(CASE WHEN area IS NOT NULL AND TRIM(area) != '' AND NOT EXISTS
-        (SELECT 1 FROM areas a WHERE LOWER(TRIM(a.name)) = LOWER(TRIM(collectors.area)))
+        (SELECT 1 FROM areas a WHERE ${areaSql('a.name')} = ${areaSql('collectors.area')})
         THEN 1 ELSE 0 END) AS unknown_area
     FROM collectors`);
   const num = (v) => Number(v || 0);

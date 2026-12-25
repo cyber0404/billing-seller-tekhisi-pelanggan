@@ -21,6 +21,7 @@ const AUDIT_ACTION_LABELS = {
   UPDATE: 'Diperbarui',
   DELETE: 'Dihapus',
   MARK_INVOICE_PAID: 'Tagihan Ditandai Lunas',
+  MARK_INVOICE_UNPAID: 'Lunas Tagihan Dibatalkan',
   DELETE_INVOICE: 'Tagihan Dihapus',
   UPDATE_SSID: 'SSID Diperbarui',
   UPDATE_PASSWORD: 'Password WiFi Diperbarui',
@@ -40,7 +41,8 @@ const AUDIT_ACTION_LABELS = {
   verify_tech_stock_report: 'Laporan Stok Teknisi Diverifikasi',
   tech_stock_issue: 'Stok Teknisi Dikeluarkan',
   tech_stock_return: 'Stok Teknisi Dikembalikan',
-  cancel_tech_stock_transfer: 'Serah Terima Stok Dibatalkan'
+  cancel_tech_stock_transfer: 'Serah Terima Stok Dibatalkan',
+  WA_MANUAL_SEND: 'Kirim WA Manual/Template'
 };
 const AUDIT_ENTITY_LABELS = {
   admin_login: 'Login Admin',
@@ -74,7 +76,8 @@ const AUDIT_ENTITY_LABELS = {
   cashier: 'Kasir',
   collector: 'Kolektor',
   admin: 'Admin',
-  system: 'Sistem'
+  system: 'Sistem',
+  whatsapp: 'WhatsApp'
 };
 const AUDIT_ACTOR_LABELS = {
   admin: 'Admin',
@@ -111,26 +114,44 @@ const AUDIT_WORD_LABELS = {
   provision: 'Provisioning', package: 'Paket', inventory: 'Inventaris',
   sidebar: 'Sidebar', update_: 'Update', unknown: 'Tidak Diketahui'
 };
-function humanizeAuditCode(value) {
+// Singkatan yang memang tampil apa adanya dalam Bahasa Indonesia.
+const AUDIT_ACRONYMS = new Set(['SSID', 'API', 'MAC', 'IP', 'ONU', 'ODP',
+  'ACS', 'OTP', 'WA', 'ID']);
+function humanizeAuditCode(value, fallback = 'Aktivitas lain (belum terbaca)') {
   const raw = String(value || '').trim();
-  if (!raw) return '-';
-  return raw.split(/[_\-\s]+/).filter(Boolean)
-    .map((w) => AUDIT_WORD_LABELS[w.toLowerCase()] ||
-      (w.length <= 4 && w === w.toUpperCase() ? w : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()))
-    .join(' ');
+  if (!raw) return fallback;
+  const words = raw.split(/[_\-\s]+/).filter(Boolean);
+  // Aksi asing yang kata-katanya tidak dikenal TIDAK di-humanize
+  // jadi Inggris berkapital (mis. "Foo Bar Baz"): label generik
+  // Indonesia. Hanya gabungan kata yang semua dikenal yang
+  // diterjemahkan kata per kata.
+  const labels = [];
+  for (const w of words) {
+    const known = AUDIT_WORD_LABELS[w.toLowerCase()];
+    if (known) labels.push(known);
+    else if (AUDIT_ACRONYMS.has(w.toUpperCase())) labels.push(w.toUpperCase());
+    else return fallback;
+  }
+  return labels.length ? labels.join(' ') : fallback;
 }
 function auditActionLabel(action) {
-  return AUDIT_ACTION_LABELS[action] || humanizeAuditCode(action);
+  return AUDIT_ACTION_LABELS[action] ||
+    humanizeAuditCode(action, 'Aktivitas lain (belum terbaca)');
 }
 function auditEntityLabel(entityType) {
   const raw = String(entityType || '').trim();
   if (AUDIT_ENTITY_LABELS[raw]) return AUDIT_ENTITY_LABELS[raw];
-  // Portal login baru: "<portal>_login" -> "Login <Portal>".
-  if (raw.endsWith('_login')) return 'Login ' + humanizeAuditCode(raw.slice(0, -6));
-  return humanizeAuditCode(raw);
+  // Portal login baru: "<portal>_login" -> "Login <Portal>" hanya
+  // bila portalnya dikenal; asing = label generik.
+  if (raw.endsWith('_login')) {
+    const portal = humanizeAuditCode(raw.slice(0, -6), '');
+    return portal ? 'Login ' + portal : 'Login lain (belum terbaca)';
+  }
+  return humanizeAuditCode(raw, 'Data lain (belum terbaca)');
 }
 function auditActorLabel(actorType) {
-  return AUDIT_ACTOR_LABELS[actorType] || humanizeAuditCode(actorType);
+  return AUDIT_ACTOR_LABELS[actorType] ||
+    humanizeAuditCode(actorType, 'Pengguna lain (belum terbaca)');
 }
 // Pesan detail lama berisi kode alasan mentah; terjemahkan untuk tampilan
 // tanpa mengubah isi details yang tersimpan.
@@ -147,7 +168,8 @@ function auditMessageLabel(details) {
   if (!message) return '';
   return message
     .replace(/\(([a-z0-9_]+)\):\s*([a-z0-9_]+)\s*$/i, (m, portal, reason) =>
-      '(' + auditActorLabel(portal) + '): ' + (AUDIT_REASON_LABELS[reason] || humanizeAuditCode(reason).toLowerCase()))
+      '(' + auditActorLabel(portal) + '): ' + (AUDIT_REASON_LABELS[reason] ||
+        humanizeAuditCode(reason, 'alasan belum terbaca').toLowerCase()))
     .replace(/->/g, '→');
 }
 
@@ -283,8 +305,10 @@ function logAuditTrail(data) {
     );
 
     logger.info(`[Audit Trail] ${data.action} ${data.entity_type} by ${data.actor_type} - ${data.actor_name}`);
+    return true;
   } catch (e) {
     logger.error(`[Audit Trail] Gagal mencatat audit: ${e.message}`);
+    return false;
   }
 }
 

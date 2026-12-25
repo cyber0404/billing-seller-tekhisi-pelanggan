@@ -7,6 +7,10 @@ const crypto = require('crypto');
 const { getSetting } = require('../config/settingsManager');
 const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
 const { sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
+const { generateVoucherCode, resolveVoucherCodeOptions } = require('../utils/voucherBatchCodes');
+const moneyPolicy = require('../utils/moneyRolePolicy');
+const moneyStatus42 = require('../utils/moneyStatus');
+const agentPriceBatch = require('../utils/agentPriceBatch');
 const { agentTransactionFilter, summarizeAgentTransactions: summarizeAgentTx } = require('../utils/agentTransactionSummary');
 
 const DIGIFLAZZ_URL = 'https://api.digiflazz.com/v1';
@@ -176,86 +180,163 @@ function listDigiflazzBrands(category = '') {
 }
 
 function authenticate(username, password) {
-  return db
-    .prepare('SELECT * FROM agents WHERE username = ? AND password = ? AND is_active = 1')
-    .get(username, password);
+  // Banding timing-safe di JS (bukan '=' SQL). Password seller
+  // tetap terbaca Admin sesuai keputusan Imam (halaman admin),
+  // jadi tidak di-hash di sini; token lama tetap dicabut lewat
+  // sidik password di token API.
+  const row = db
+    .prepare(`SELECT * FROM agents WHERE username = ? AND ${moneyStatus42.moneyBooleanSql('is_active')}` /* Audit45 #2 */)
+    .get(String(username || ''));
+  if (!row) return undefined;
+  return moneyPolicy.timingSafeStringEqual(row.password, typeof password === 'string' ? password : '')
+    ? row : undefined;
 }
 
+function normalizeAgentActive46(row) {
+  // Audit46 #3: badge/form seller is_active legacy satu
+  // definisi login; string 'tidak'/'0' bukan Aktif.
+  return row ? { ...row,
+    is_active: moneyStatus42.isMoneyBooleanTrue(row.is_active) ? 1 : 0 } : row;
+}
 function getAllAgents() {
   return db.prepare(`
     SELECT a.*, r.name AS router_name
     FROM agents a
     LEFT JOIN routers r ON r.id = a.router_id
     ORDER BY a.created_at DESC
-  `).all();
+  `).all().map(normalizeAgentActive46);
 }
 
 function getAgentById(id) {
-  return db.prepare(`
+  return normalizeAgentActive46(db.prepare(`
     SELECT a.*, r.name AS router_name
     FROM agents a
     LEFT JOIN routers r ON r.id = a.router_id
     WHERE a.id = ?
-  `).get(id);
+  `).get(id));
 }
 
 function normalizePhoneDigits(v) {
-  let digits = String(v || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-  return digits;
+  // Satu normalisasi nomor Indonesia (0/8/+62 -> 62…).
+  return moneyPolicy.normalizePhoneId(v);
 }
 
+/**
+ * Seller dari nomor WhatsApp pengirim (audit25): cocok PERSIS
+ * sesudah normalisasi, tidak pernah akhiran/awalan. Nomor seller
+ * tersimpan terpotong (mis. 8 digit terakhir) dulu bisa dikenali
+ * dari nomor WA orang lain yang berakhiran sama, lalu saldo/
+ * voucher seller itu dipakai pengirim asing. Lebih dari satu
+ * seller aktif bernomor sama = ambigu, ditolak (null), tidak
+ * ditebak yang pertama.
+ */
 function getAgentByPhone(phone) {
   const input = normalizePhoneDigits(phone);
   if (!input) return null;
-  const agents = getAllAgents();
-  for (const a of (agents || [])) {
-    if (!a || !a.is_active) continue;
-    const ap = normalizePhoneDigits(a.phone);
-    if (!ap) continue;
-    if (ap === input) return a;
-    if (ap.endsWith(input) || input.endsWith(ap)) return a;
-  }
-  return null;
+  const hits = (getAllAgents() || []).filter((a) =>
+    a && moneyStatus42.isMoneyBooleanTrue(a.is_active) && normalizePhoneDigits(a.phone) === input);
+  return hits.length === 1 ? hits[0] : null;
 }
 
+/**
+ * Validasi nomor WA seller saat dibuat/diubah (audit25): kosong
+ * boleh (seller tanpa WA), terisi wajib nomor seluler Indonesia
+ * utuh dan tidak dipakai seller AKTIF lain (bentuk 08/628/+628
+ * dianggap nomor yang sama). Mengembalikan nomor ter-trim atau
+ * melempar pesan ramah; tidak menulis apa pun.
+ */
+function validateAgentPhone(rawPhone, { selfId = 0, isActive = true } = {}) {
+  const phone = String(rawPhone ?? '').trim();
+  if (!phone) return '';
+  const stripped = phone.replace(/[\s.()-]/g, '');
+  if (!/^\+?[\d\s.()-]+$/.test(phone) ||
+      !/^(\+62|62|0)?8\d{7,12}$/.test(stripped)) {
+    throw new Error('Nomor WhatsApp seller tidak valid. Contoh yang benar: 081234567890.');
+  }
+  if (isActive) {
+    const wanted = normalizePhoneDigits(phone);
+    const rows = db.prepare(
+      `SELECT id, phone FROM agents WHERE ${moneyStatus42.moneyBooleanSql('is_active')} AND id <> ?`
+    ).all(Number(selfId) || 0);
+    if (rows.some((r) => normalizePhoneDigits(r.phone) === wanted)) {
+      throw new Error('Nomor WhatsApp itu sudah dipakai seller aktif lain. Satu nomor hanya untuk satu seller aktif.');
+    }
+  }
+  return phone;
+}
+
+
+function strictAgentMoney(raw, label, { min = 0 } = {}) {
+  const n = (typeof raw === 'number' && Number.isSafeInteger(raw)) ? raw
+    : (/^-?\d+$/.test(String(raw ?? '').trim()) ? Number(String(raw).trim()) : NaN);
+  if (!Number.isSafeInteger(n) || n < min || n > 100000000)
+    throw new Error(label + ' wajib rupiah bulat ' + min + '..100.000.000.');
+  return n;
+}
+// Audit44 #3: router seller wajib ID bulat positif yang ada;
+// '1abc'/1.5/true/hantu tidak dipotong Number jadi router lain.
+function strictAgentRouterId(raw, existingId) {
+  if (raw === undefined) return existingId ?? null;
+  if (raw === null || raw === '' || raw === 0 || raw === '0') return null;
+  const id = customerSvc.strictPositiveId(raw);
+  if (id === null) throw new Error('Router seller tidak valid. Pilih router yang ada atau kosongkan.');
+  let row = null;
+  try { row = db.prepare('SELECT id FROM routers WHERE id=?').get(id); } catch (_) {}
+  if (!row) throw new Error('Router seller tidak ditemukan. Muat ulang daftar router.');
+  return id;
+}
 function createAgent(data) {
-  const routerId = data.router_id !== undefined && data.router_id !== null && String(data.router_id).trim() !== ''
-    ? Number(data.router_id)
-    : null;
-  return db
-    .prepare(
+  const routerId = strictAgentRouterId(data.router_id, null);
+  const phone = validateAgentPhone(data.phone, { isActive: true });
+  const balance = strictAgentMoney(data.balance ?? 0, 'Saldo awal seller');
+  const fee = strictAgentMoney(data.billing_fee ?? 0, 'Fee seller');
+  let result;
+  db.transaction(() => {
+    result = db.prepare(
       'INSERT INTO agents (username, password, name, phone, balance, billing_fee, is_active, router_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?)'
-    )
-    .run(
-      String(data.username || '').trim(),
-      String(data.password || ''),
-      String(data.name || '').trim(),
-      String(data.phone || '').trim(),
-      Math.max(0, Number(data.balance || 0) || 0),
-      Math.max(0, Number(data.billing_fee || 0) || 0),
-      routerId
-    );
+    ).run(String(data.username || '').trim(), String(data.password || ''),
+      String(data.name || '').trim(), phone, balance, fee, routerId);
+    if (balance > 0) {
+      db.prepare(`INSERT INTO agent_transactions (agent_id, type, amount_buy, amount_sell, fee, balance_before, balance_after, note)
+        VALUES (?, 'opening_balance', ?, ?, 0, 0, ?, 'Saldo awal seller (tercatat ledger, bukan kas masuk)')`)
+        .run(result.lastInsertRowid, balance, balance, balance);
+    }
+  })();
+  return result;
 }
 
 function updateAgent(id, data) {
   const existing = getAgentById(id);
   if (!existing) throw new Error('Agent tidak ditemukan');
+  if (data.balance !== undefined && strictAgentMoney(data.balance, 'Saldo seller') !== Number(existing.balance))
+    throw new Error('Saldo seller tidak diubah lewat edit profil; pakai Topup/Penyesuaian agar tercatat ledger.');
 
-  const routerId = data.router_id !== undefined
-    ? (data.router_id !== null && String(data.router_id).trim() !== '' ? Number(data.router_id) : null)
-    : existing.router_id;
+  // Router lama hantu yang tidak diganti tidak menjebak edit profil.
+  const routerId = (data.router_id !== undefined &&
+      customerSvc.strictPositiveId(data.router_id) !== null &&
+      customerSvc.strictPositiveId(data.router_id) === Number(existing.router_id))
+    ? existing.router_id
+    : strictAgentRouterId(data.router_id, existing.router_id);
 
   const next = {
     username: String(data.username ?? existing.username).trim(),
     password: String(data.password || '').trim() || existing.password,
     name: String(data.name ?? existing.name).trim(),
     phone: String(data.phone ?? existing.phone).trim(),
-    billing_fee: Math.max(0, Number(data.billing_fee ?? existing.billing_fee) || 0),
-    is_active: data.is_active !== undefined ? (String(data.is_active) === '1' ? 1 : 0) : existing.is_active,
+    billing_fee: strictAgentMoney(data.billing_fee ?? existing.billing_fee, 'Fee seller'),
+    is_active: moneyStatus42.strictMoneyBooleanInt(data.is_active, 'is_active seller', existing.is_active),
     router_id: routerId
   };
+
+  // Nomor divalidasi bila memang dikirim form atau seller
+  // diaktifkan kembali; update sebagian (mis. billing_fee saja)
+  // tidak ditolak gara-gara nomor lama yang tidak disentuh.
+  const activating = Boolean(next.is_active) && !moneyStatus42.moneyBooleanInt(existing.is_active, 0);
+  if (data.phone !== undefined || activating) {
+    next.phone = validateAgentPhone(next.phone, {
+      selfId: id, isActive: Boolean(next.is_active)
+    });
+  }
 
   return db
     .prepare(
@@ -265,7 +346,31 @@ function updateAgent(id, data) {
 }
 
 function deleteAgent(id) {
-  return db.prepare('DELETE FROM agents WHERE id = ?').run(id);
+  const agent = getAgentById(id);
+  if (!agent) { const e = new Error('Seller tidak ditemukan.'); e.statusCode = 404; throw e; }
+  const tx = db.prepare('SELECT COUNT(*) c FROM agent_transactions WHERE agent_id=?').get(id);
+  let pending = { c: 0 };
+  try { pending = db.prepare("SELECT COUNT(*) c FROM agent_topup_requests WHERE agent_id=? AND LOWER(TRIM(COALESCE(status,'')))='pending'").get(id); } catch (_) {}
+  if (Number(agent.balance || 0) !== 0 || Number(tx?.c || 0) > 0 || Number(pending?.c || 0) > 0) {
+    const e = new Error('Seller tidak boleh dihapus: masih ada saldo/riwayat transaksi/topup pending. Nonaktifkan saja agar riwayat utuh.');
+    e.statusCode = 409; throw e;
+  }
+  const r = db.prepare('DELETE FROM agents WHERE id = ?').run(id);
+  if (r.changes !== 1) { const e = new Error('Seller berubah saat dihapus.'); e.statusCode = 409; throw e; }
+  return r;
+}
+/* Audit42 #3: hapus seller dari web = nonaktifkan; saldo dan
+ * seluruh riwayat transaksi/topup tetap utuh. */
+function deactivateAgent(id) {
+  const agent = getAgentById(id);
+  if (!agent) { const e = new Error('Seller tidak ditemukan.'); e.statusCode = 404; throw e; }
+  const wasActive = moneyStatus42.moneyBooleanInt(agent.is_active, 0);
+  const r = wasActive
+    ? db.prepare('UPDATE agents SET is_active=0 WHERE id=?').run(id)
+    : { changes: 0 };
+  return { changes: r.changes, alreadyInactive: !wasActive,
+    row: { id: agent.id, username: agent.username, name: agent.name,
+      is_active: wasActive, balance: agent.balance } };
 }
 
 function getAgentPrices(agentId, { includeInactive = false } = {}) {
@@ -282,7 +387,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
           SELECT vp.*, r.name AS router_name
           FROM voucher_packages vp
           LEFT JOIN routers r ON r.id = vp.router_id
-          WHERE vp.is_active = 1 AND (vp.router_id = ? OR vp.router_id IS NULL)
+          WHERE ${moneyStatus42.moneyBooleanSql('vp.is_active')} AND (vp.router_id = ? OR vp.router_id IS NULL)
           ORDER BY vp.price ASC, vp.profile_name ASC
         `
         )
@@ -294,7 +399,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
           SELECT vp.*, r.name AS router_name
           FROM voucher_packages vp
           LEFT JOIN routers r ON r.id = vp.router_id
-          WHERE vp.is_active = 1
+          WHERE ${moneyStatus42.moneyBooleanSql('vp.is_active')}
           ORDER BY vp.price ASC, vp.profile_name ASC
         `
         )
@@ -329,7 +434,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
       const custom = customMap.get(key);
 
       if (custom) {
-        if (custom.is_active || includeInactive) {
+        if (moneyStatus42.isMoneyBooleanTrue(custom.is_active) || includeInactive) {
           result.push({
             id: custom.id,
             price_key: `custom:${custom.id}`,
@@ -343,8 +448,8 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
             validity_label: formatVoucherValidity(mp.validity),
             duration_mismatch: voucherNameDurationMismatch(mp.profile_name, mp.validity),
             buy_price: Math.max(0, Number(custom.buy_price || 0)),
-            sell_price: Math.max(0, Number(custom.sell_price || mp.price)),
-            is_active: custom.is_active ? 1 : 0,
+            sell_price: Math.max(0, Number(custom.sell_price || 0)), // Audit32: Rp0 tampil apa adanya, jual ditolak
+            is_active: moneyStatus42.isMoneyBooleanTrue(custom.is_active) ? 1 : 0,
             has_custom: true,
             router_name: mp.router_name || custom.router_name || 'Hotspot',
             prefix: mp.prefix || '',
@@ -385,57 +490,86 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
 
   // Fallback jika voucher_packages masih kosong: kembalikan customPrices yang aktif
   return (customPrices || [])
-    .filter(cp => cp && (includeInactive || cp.is_active))
+    .filter(cp => cp && (includeInactive || moneyStatus42.isMoneyBooleanTrue(cp.is_active)))
     .filter(cp => !agent?.router_id || !cp.router_id || Number(cp.router_id) === Number(agent.router_id))
     .map(cp => ({ ...cp, price_key: `custom:${cp.id}`, price_id: `custom:${cp.id}`, custom_id: cp.id,
       validity_label: formatVoucherValidity(cp.validity),
       duration_mismatch: voucherNameDurationMismatch(cp.profile_name, cp.validity), has_custom: true }));
 }
 
-function resetAgentHotspotPrices(agentId) {
-  return db.prepare('DELETE FROM agent_hotspot_prices WHERE agent_id = ?').run(agentId);
+function resetAgentHotspotPrices(agentId, opts = {}) {
+  // Audit40 #3: reset harga seller = perubahan harga: maintenance
+  // + konfirmasi + audit, hapus+audit satu transaksi.
+  require('./moneyAudit34Service')
+    .assertNotMaintenance(db, 'reset harga seller');
+  const agent = getAgentById(agentId);
+  if (!agent) { const e = new Error('Seller Voucher tidak ditemukan'); e.statusCode = 404; throw e; }
+  const rows = db.prepare('SELECT * FROM agent_hotspot_prices WHERE agent_id = ?')
+    .all(agentId);
+  if (rows.length && !opts.confirm) {
+    const e = new Error('Reset harga seller wajib konfirmasi pengaturan ' +
+      'pembayaran (confirm_money_settings). Harga lama tidak diubah.');
+    e.statusCode = 409; e.confirmRequired = true; throw e;
+  }
+  let result;
+  db.transaction(() => {
+    result = db.prepare('DELETE FROM agent_hotspot_prices WHERE agent_id = ?')
+      .run(agentId);
+    if (rows.length) {
+      const logged = require('./moneyAudit35Service').logMoneyAudit(db, {
+        action: 'AGENT_PRICE_RESET', entity_type: 'agent',
+        entity_id: String(agentId),
+        actor_type: opts.actor?.type || 'admin',
+        actor_name: String(opts.actor?.name || opts.actor || 'Admin'),
+        details: { agentId: Number(agentId), removedCount: rows.length,
+          removed: rows.map((r) => ({ profile: r.profile_name,
+            routerId: r.router_id, buyPrice: Number(r.buy_price),
+            sellPrice: Number(r.sell_price) })) } });
+      if (!logged) throw new Error('Audit reset harga seller gagal; reset dibatalkan.');
+    }
+  })();
+  return result;
 }
 
-function upsertAgentHotspotPrice(agentId, data) {
-  const routerId = data.router_id !== undefined && data.router_id !== null && String(data.router_id).trim() !== ''
-    ? Number(data.router_id)
-    : null;
-  const profileName = String(data.profile_name || '').trim();
-  if (!profileName) throw new Error('Profile hotspot wajib diisi');
-
-  const buyPrice = Math.max(0, Number(data.buy_price || 0) || 0);
-  const sellPrice = Math.max(0, Number(data.sell_price || 0) || 0);
-  const validity = String(data.validity || '').trim();
-  if (validity && !(parseVoucherValiditySeconds(validity) > 0)) {
-    throw new Error('Masa aktif tidak valid. Contoh: 12h, 1d, 7d, 4w, 4w2d.');
-  }
-  const isActive = data.is_active !== undefined ? (String(data.is_active) === '1' ? 1 : 0) : 1;
-
-  const existing = db
-    .prepare(
-      'SELECT id FROM agent_hotspot_prices WHERE agent_id = ? AND router_id IS ? AND profile_name = ?'
-    )
-    .get(agentId, routerId, profileName);
-
-  if (existing) {
-    return db
-      .prepare(
-        'UPDATE agent_hotspot_prices SET validity=?, buy_price=?, sell_price=?, is_active=? WHERE id=?'
-      )
-      .run(validity, buyPrice, sellPrice, isActive, existing.id);
-  }
-
-  return db
-    .prepare(
-      'INSERT INTO agent_hotspot_prices (agent_id, router_id, profile_name, validity, buy_price, sell_price, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    )
-    .run(agentId, routerId, profileName, validity, buyPrice, sellPrice, isActive);
+function upsertAgentHotspotPrice(agentId, data, opts = {}) {
+  // Audit40 #3: satu harga pun lewat batch atomik yang sama
+  // (maintenance + validasi + konfirmasi bila berubah + audit).
+  return agentPriceBatch.applyAgentPriceBatch(db, agentId,
+    { items: [data] }, opts);
 }
 
-function deleteAgentHotspotPrice(agentId, priceId) {
-  return db
-    .prepare('DELETE FROM agent_hotspot_prices WHERE id = ? AND agent_id = ?')
-    .run(priceId, agentId);
+function updateAgentPricesBatch(agentId, payload, opts = {}) {
+  return agentPriceBatch.applyAgentPriceBatch(db, agentId, payload, opts);
+}
+
+function deleteAgentHotspotPrice(agentId, priceId, opts = {}) {
+  require('./moneyAudit34Service')
+    .assertNotMaintenance(db, 'hapus harga seller');
+  const row = db.prepare(
+    'SELECT * FROM agent_hotspot_prices WHERE id = ? AND agent_id = ?')
+    .get(priceId, agentId);
+  if (!row) { const e = new Error('Kustomisasi harga tidak ditemukan'); e.statusCode = 404; throw e; }
+  if (!opts.confirm) {
+    const e = new Error('Hapus harga seller wajib konfirmasi pengaturan ' +
+      'pembayaran (confirm_money_settings). Harga lama tidak diubah.');
+    e.statusCode = 409; e.confirmRequired = true; throw e;
+  }
+  let result;
+  db.transaction(() => {
+    result = db.prepare('DELETE FROM agent_hotspot_prices WHERE id = ? AND agent_id = ?')
+      .run(priceId, agentId);
+    if (result.changes !== 1) throw new Error('Harga seller berubah saat dihapus.');
+    const logged = require('./moneyAudit35Service').logMoneyAudit(db, {
+      action: 'AGENT_PRICE_DELETE', entity_type: 'agent',
+      entity_id: String(agentId),
+      actor_type: opts.actor?.type || 'admin',
+      actor_name: String(opts.actor?.name || opts.actor || 'Admin'),
+      details: { agentId: Number(agentId), priceId: Number(priceId),
+        profile: row.profile_name, routerId: row.router_id,
+        buyPrice: Number(row.buy_price), sellPrice: Number(row.sell_price) } });
+    if (!logged) throw new Error('Audit hapus harga seller gagal; hapus dibatalkan.');
+  })();
+  return result;
 }
 
 function listAgentTransactions({ agentId = null, limit = 300,
@@ -486,30 +620,21 @@ function getAgentTransactionById(agentId, txId) {
 }
 
 function topupAgent(agentId, amount, note, actorName = 'Admin') {
-  const delta = Math.floor(Number(amount) || 0);
-  if (!Number.isFinite(delta) || delta <= 0) throw new Error('Nominal topup tidak valid');
+  const delta = moneyPolicy.parsePositiveIntMoney(amount);
+  if (delta === null || delta > 100000000) throw moneyPolicy.noEffectError('Nominal topup wajib angka bulat Rp1..100.000.000.');
 
   const agent = getAgentById(agentId);
-  if (!agent) throw new Error('Agent tidak ditemukan');
+  if (!agent) throw moneyPolicy.noEffectError('Agent tidak ditemukan', 404);
 
-  const run = db.transaction(() => {
-    const fresh = getAgentById(agentId);
-    const before = Number(fresh.balance || 0);
-    const after = before + delta;
-
-    db.prepare('UPDATE agents SET balance = ? WHERE id = ?').run(after, agentId);
-    const ins = db.prepare(
-      `
-      INSERT INTO agent_transactions (
-        agent_id, type, amount_buy, amount_sell, fee, balance_before, balance_after, note
-      ) VALUES (?, 'topup', ?, ?, 0, ?, ?, ?)
-    `
-    ).run(agentId, delta, delta, before, after, `${actorName}: ${note || 'Topup saldo'}`);
-
-    return { before, after, txId: Number(ins.lastInsertRowid) };
-  });
-
-  const result = run();
+  // Audit34 T5: satu fungsi pusat, offset hutang tertua + ledger sisa.
+  // agent_topup manual belum terbukti kas riil (T11): proven=false.
+  const credited = require('./moneyAudit34Service').creditBalanceWithDebtOffset(db, {
+    ownerType: 'agent', ownerId: agentId, amount: delta, actorName,
+    source: 'manual', note: note || 'Topup saldo', cashProven: false });
+  const lastTx = db.prepare(`SELECT id FROM agent_transactions WHERE agent_id=? AND LOWER(TRIM(COALESCE(type,'')))='topup' ORDER BY id DESC LIMIT 1`).get(agentId);
+  const result = { before: credited.balanceBefore, after: credited.balanceAfter,
+    txId: Number(lastTx?.id || 0), offsetTotal: credited.offsetTotal,
+    creditAfterOffset: credited.creditAfterOffset };
   // Pembayaran/top-up wajib WA admin + Telegram + aplikasi, seller WA.
   try {
     require('./paymentNotifyService').notifyPaymentAdmin({
@@ -521,35 +646,68 @@ function topupAgent(agentId, amount, note, actorName = 'Admin') {
       text: `✅ *TOP-UP DEPOSIT SELLER*\n\n👤 *Seller:* ${agent.name}\n💰 *Nominal:* Rp ${delta.toLocaleString('id-ID')}\n💳 *Saldo sekarang:* Rp ${result.after.toLocaleString('id-ID')}\n🏷️ *Oleh:* ${actorName}${note ? `\n📝 *Keterangan:* ${note}` : ''}`
     });
     if (agent.phone) require('./techWaNotifyService').enqueuePaymentCustomer({
-      dedupeBase: `agent-topup-manual:${result.txId}`, phone: agent.phone, type: 'payment',
+      dedupeBase: `agent-topup-manual:${result.txId}`, phone: agent.phone, type: 'payment_seller_topup',
       message: `✅ *TOP-UP DEPOSIT BERHASIL*\n\n👤 *Nama:* ${agent.name}\n💰 *Nominal:* Rp ${delta.toLocaleString('id-ID')}\n💳 *Saldo sekarang:* Rp ${result.after.toLocaleString('id-ID')}`
     });
   } catch (_) {}
   return result;
 }
 
-async function payInvoiceAsAgent(agentId, invoiceId, note = '') {
+async function payInvoiceAsAgent(agentId, invoiceId, note = '', actor = null) {
+  // Audit35 integrasi: guard eksplisit di pintu service (web
+  // seller + API + WA bot), bukan hanya markAsPaid di tengah tx.
+  try {
+    require('./moneyAudit34Service').assertNotMaintenance(db, 'pembayaran tagihan seller');
+  } catch (e) { e.definiteNoEffect = true; throw e; }
   const inv = billingSvc.getInvoiceById(invoiceId);
-  if (!inv) throw new Error('Tagihan tidak ditemukan');
-  if (billingSvc.isPaidInvoiceStatus(inv.status)) throw new Error('Tagihan sudah lunas');
+  if (!inv) throw moneyPolicy.noEffectError('Tagihan tidak ditemukan', 404);
+  const guard0 = moneyPolicy.invoicePayableGuard(inv);
+  if (!guard0.ok) {
+    const e = moneyPolicy.noEffectError(guard0.message, 409);
+    e.alreadyPaid = Boolean(guard0.alreadyPaid);
+    throw e;
+  }
 
   const agent = getAgentById(agentId);
-  if (!agent || !agent.is_active) throw new Error('Akun agent tidak aktif');
+  if (!agent || !moneyStatus42.isMoneyBooleanTrue(agent.is_active)) throw moneyPolicy.noEffectError('Akun agent tidak aktif', 403);
 
-  const fee = Math.max(0, Number(agent.billing_fee || 0) || 0);
-  const cost = Math.max(0, Number(inv.amount || 0) - fee);
   const safeNote = String(note || '').trim();
 
   const run = db.transaction(() => {
+    // Hitung ulang fee/cost dari invoice + seller SEGAR di dalam
+    // transaksi. Fee >= nominal (cost Rp0) DITOLAK: seller tidak
+    // boleh melunaskan tagihan tanpa potong saldo.
     const freshInv = billingSvc.getInvoiceById(inv.id);
-    if (!freshInv) throw new Error('Tagihan tidak ditemukan');
-    if (billingSvc.isPaidInvoiceStatus(freshInv.status)) throw new Error('Tagihan sudah lunas');
+    const guard = moneyPolicy.invoicePayableGuard(freshInv);
+    if (!guard.ok) {
+      const e = moneyPolicy.noEffectError(guard.message, 409);
+      e.alreadyPaid = Boolean(guard.alreadyPaid);
+      throw e;
+    }
     const fresh = getAgentById(agentId);
-    const before = Number(fresh.balance || 0);
-    if (before < cost) throw new Error('Saldo agent tidak cukup');
+    if (!fresh || !moneyStatus42.isMoneyBooleanTrue(fresh.is_active)) throw moneyPolicy.noEffectError('Akun agent tidak aktif', 403);
+    const feeRaw = Number(fresh.billing_fee ?? 0);
+    if (!Number.isSafeInteger(feeRaw) || feeRaw < 0) {
+      throw moneyPolicy.noEffectError('Fee seller belum terbaca utuh; pembayaran dibatalkan.', 409);
+    }
+    const fee = feeRaw;
+    const amount = guard.amount;
+    if (fee >= amount) {
+      throw moneyPolicy.noEffectError(
+        'Fee seller (Rp' + fee.toLocaleString('id-ID') + ') sama/lebih besar dari nominal tagihan (Rp' +
+        amount.toLocaleString('id-ID') + '); pembayaran seller ditolak agar tidak lunas tanpa potong saldo. Minta Admin memeriksa fee.', 409);
+    }
+    const cost = amount - fee;
+    const before = Number(fresh.balance);
+    if (!Number.isSafeInteger(before) || before < 0) {
+      throw moneyPolicy.noEffectError('Saldo seller belum terbaca utuh; pembayaran dibatalkan.', 409);
+    }
+    if (before < cost) throw moneyPolicy.noEffectError('Saldo agent tidak cukup', 409);
 
     const after = before - cost;
-    db.prepare('UPDATE agents SET balance = ? WHERE id = ?').run(after, agentId);
+    const upd = db.prepare(`UPDATE agents SET balance = ? WHERE id = ? AND balance = ? AND ${moneyStatus42.moneyBooleanSql('is_active')}`)
+      .run(after, agentId, before);
+    if (!upd.changes) throw moneyPolicy.noEffectError('Saldo seller berubah bersamaan; muat ulang.', 409);
 
     const ins = db.prepare(
       `
@@ -561,18 +719,18 @@ async function payInvoiceAsAgent(agentId, invoiceId, note = '') {
     `
     ).run(
       agentId,
-      inv.id,
-      inv.customer_id,
-      inv.amount,
+      freshInv.id,
+      freshInv.customer_id,
+      amount,
       cost,
-      inv.amount,
+      amount,
       fee,
       before,
       after,
       safeNote
     );
 
-    const paidByName = `Agent ${agent.name} (@${agent.username})`;
+    const paidByName = `Agent ${fresh.name} (@${fresh.username})`;
     const notesParts = [
       'Via Agent',
       `Fee: Rp ${fee.toLocaleString('id-ID')}`,
@@ -581,40 +739,84 @@ async function payInvoiceAsAgent(agentId, invoiceId, note = '') {
     if (safeNote) notesParts.push(safeNote);
     const notes = notesParts.join(' | ');
 
-    const paidRes = billingSvc.markAsPaid(inv.id, paidByName, notes);
-    if (!paidRes.changes) throw new Error('Tagihan sudah lunas');
+    const paidRes = billingSvc.markAsPaid(freshInv.id, paidByName, notes, {
+      type: 'agent', id: agentId, name: actor?.name || paidByName,
+      expectedCustomerId: freshInv.customer_id, expectedAmount: amount, deferNotify: true
+    });
+    if (!paidRes.changes) {
+      // Transaksi rollback: saldo + ledger ikut batal (atomik).
+      const e = moneyPolicy.noEffectError(
+        paidRes.alreadyPaid ? 'Tagihan sudah lunas' : (paidRes.error || 'Tagihan berubah saat dibayar'), 409);
+      e.alreadyPaid = Boolean(paidRes.alreadyPaid);
+      throw e;
+    }
 
-    return { id: Number(ins.lastInsertRowid), before, after, cost, fee };
+    return { id: Number(ins.lastInsertRowid), before, after, cost, fee, paidEventNo: paidRes.paidEventNo || 1 };
   });
 
-  const tx = run();
-
+  const tx = billingSvc.withDeferredPaidEffects ? billingSvc.withDeferredPaidEffects(run) : run();
+  // Audit32: notifikasi SESUDAH transaksi luar commit.
+  try {
+    const payNotify = require('./paymentNotifyService');
+    payNotify.notifyPaymentAdmin({
+      dedupeKey: require('./moneyAudit34Service').invoicePaidDedupeKey(inv.id, tx.paidEventNo || 1), type: 'payment',
+      title: `💰 Pembayaran lunas INV-${inv.id}`,
+      body: `${inv.customer_name || 'Pelanggan'} ${payNotify.rupiah(inv.amount)} via Agent ${agent.name}.`,
+      speech: `Pembayaran tagihan lunas via seller.`,
+      payload: { invoiceId: inv.id, customerId: inv.customer_id, amount: inv.amount },
+      text: `✅ *PEMBAYARAN LUNAS*\n\n🧾 *Invoice:* INV-${inv.id}\n💰 *Nominal:* ${payNotify.rupiah(inv.amount)}\n🏷️ *Via:* Agent ${agent.name}`
+    });
+  } catch (_) {}
   const customer = customerSvc.getCustomerById(inv.customer_id);
-  if (customer && customer.status === 'suspended') {
+  let unisolated = false;
+  let unisolateStatus = 'tidak_perlu';
+  if (!customer) {
+    unisolated = null; unisolateStatus = 'belum_terbaca';
+  } else if (require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status)) { // Audit46 #1
     const freshCustomer = customerSvc.getAllCustomers().find(c => c.id === inv.customer_id);
-    if (freshCustomer && freshCustomer.unpaid_count === 0) {
-      await customerSvc.activateCustomer(inv.customer_id);
+    if (!freshCustomer || freshCustomer.unpaid_count === null ||
+        freshCustomer.unpaid_count === undefined) {
+      unisolated = null; unisolateStatus = 'belum_terbaca';
+    } else if (freshCustomer.unpaid_count > 0) {
+      unisolateStatus = 'masih_ada_tunggakan';
+    } else {
+      try {
+        const act42 = require('../utils/activateResult')
+          .interpretActivateResult(
+            await customerSvc.activateCustomer(inv.customer_id));
+        unisolated = act42.unisolated;
+        unisolateStatus = act42.status;
+      } catch (_) {
+        // Pembayaran + potong saldo SUDAH tercatat: gagal buka
+        // isolir dilaporkan, bukan melempar error seolah gagal bayar.
+        unisolated = false; unisolateStatus = 'gagal';
+      }
     }
   }
 
-  return { invoice: inv, agent: getAgentById(agentId), tx };
+  return { invoice: billingSvc.getInvoiceById(inv.id) || inv,
+    agent: getAgentById(agentId), tx, unisolated, unisolateStatus };
 }
 
 
+// Panjang tepat satu sumber web/API (tanpa lantai 4).
 function genCode(len, charset) {
-  const n = Math.max(4, Math.min(16, Number(len) || 6));
-  let chars = '0123456789';
-  if (charset === 'letters') chars = 'abcdefghjkmnpqrstuvwxyz';
-  else if (charset === 'mixed') chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < n; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
-  if (charset === 'numbers' && out[0] === '0') out = '1' + out.slice(1);
-  return out;
+  return generateVoucherCode(len, charset);
 }
 
 async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
+  // Audit35 integrasi: maintenance sebelum saldo/MikroTik.
+  try {
+    require('./moneyAudit34Service').assertNotMaintenance(db, 'penjualan voucher seller');
+  } catch (e) { e.definiteNoEffect = true; throw e; }
+  // Uang integer-safe (audit16): ID/harga/saldo pecahan atau di luar
+  // safe-integer ditolak SEBELUM user MikroTik dibuat / saldo dipotong.
+  if (!Number.isSafeInteger(Number(agentId)) || Number(agentId) <= 0) {
+    throw new Error('Akun agent tidak aktif');
+  }
+  agentId = Number(agentId);
   const agent = getAgentById(agentId);
-  if (!agent || !agent.is_active) throw new Error('Akun agent tidak aktif');
+  if (!agent || !moneyStatus42.isMoneyBooleanTrue(agent.is_active)) throw new Error('Akun agent tidak aktif');
 
   let price = null;
   let pkgMeta = null;
@@ -627,6 +829,9 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   const nsMatch = rawPriceId.match(/^(custom|pkg|package):(\d+)$/i);
   let source = nsMatch ? (nsMatch[1].toLowerCase() === 'custom' ? 'custom' : 'pkg') : null;
   let numericPriceId = nsMatch ? Number(nsMatch[2]) : Number(rawPriceId);
+  if (!Number.isSafeInteger(numericPriceId) || numericPriceId <= 0) {
+    throw new Error('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
+  }
   if (!source && numericPriceId > 0) {
     const listed = getAgentPrices(agentId).filter(r =>
       Number(String(r.price_key || r.id).split(':').pop()) === numericPriceId);
@@ -643,7 +848,7 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
       SELECT p.*, r.name AS router_name
       FROM agent_hotspot_prices p
       LEFT JOIN routers r ON r.id = p.router_id
-      WHERE p.id = ? AND p.agent_id = ? AND p.is_active = 1
+      WHERE p.id = ? AND p.agent_id = ? AND ${moneyStatus42.moneyBooleanSql('p.is_active')}
     `).get(numericPriceId, agentId);
     if (price) price = { ...price, price_key: `custom:${price.id}`, price_id: `custom:${price.id}`, custom_id: price.id };
   } else {
@@ -651,7 +856,7 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
       SELECT vp.*, r.name AS router_name
       FROM voucher_packages vp
       LEFT JOIN routers r ON r.id = vp.router_id
-      WHERE vp.id = ? AND vp.is_active = 1
+      WHERE vp.id = ? AND ${moneyStatus42.moneyBooleanSql('vp.is_active')}
     `).get(numericPriceId);
     if (vp) {
       // Paket custom seller untuk router+profile ini menang atas harga
@@ -661,11 +866,11 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
         LEFT JOIN routers r ON r.id = p.router_id
         WHERE p.agent_id = ? AND p.router_id IS ? AND LOWER(TRIM(p.profile_name)) = LOWER(TRIM(?))
       `).get(agentId, vp.router_id ?? null, vp.profile_name);
-      if (custom && !custom.is_active) {
+      if (custom && !moneyStatus42.isMoneyBooleanTrue(custom.is_active)) {
         throw new Error('Paket voucher ini dinonaktifkan untuk seller ini.');
       }
       pkgMeta = vp;
-      const sellPrice = Math.max(0, Number(custom?.sell_price || vp.price || 0));
+      const sellPrice = custom ? Math.max(0, Number(custom.sell_price || 0)) : Math.max(0, Number(vp.price || 0));
       const agentFee = Math.max(0, Number(agent.billing_fee || 0));
       const discount = agentFee > 0 && agentFee < sellPrice ? agentFee : Math.floor(sellPrice * 0.10);
       const buyPrice = custom
@@ -694,7 +899,7 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
 
   if (price && !pkgMeta) {
     const master = db.prepare('SELECT is_active FROM voucher_packages WHERE router_id IS ? AND profile_name=? LIMIT 1').get(price.router_id ?? null, price.profile_name);
-    if (master && !master.is_active) throw new Error('Paket voucher ini nonaktif dan tidak bisa dijual.');
+    if (master && !moneyStatus42.isMoneyBooleanTrue(master.is_active)) throw new Error('Paket voucher ini nonaktif dan tidak bisa dijual.');
   }
   if (!price) throw new Error('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
   // Router seller terkunci: harga router lain tidak boleh dipakai,
@@ -704,9 +909,17 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
     throw new Error('Paket voucher ini untuk router lain, bukan router seller ini.');
   }
 
-  const buyPrice = Math.max(0, Number(price.buy_price || 0) || 0);
-  const sellPrice = Math.max(0, Number(price.sell_price || 0) || 0);
-  if (buyPrice <= 0) throw new Error('Harga beli belum valid');
+  const buyPrice = Number(price.buy_price);
+  const sellPrice = Number(price.sell_price);
+  if (!Number.isSafeInteger(buyPrice) || buyPrice <= 0) {
+    throw new Error('Harga beli belum valid (wajib rupiah bulat). Periksa paket voucher.');
+  }
+  if (!Number.isSafeInteger(sellPrice) || sellPrice <= 0) {
+    throw new Error('Harga jual voucher belum valid (wajib rupiah bulat di atas Rp0). Periksa paket voucher.');
+  }
+  if (buyPrice > sellPrice) throw new Error('Harga beli seller lebih besar dari harga jual; penjualan ditolak, periksa harga paket.');
+  if (!String(price.validity || '').trim() || !(parseVoucherValiditySeconds(price.validity) > 0))
+    throw new Error('Masa aktif paket voucher tidak valid; penjualan ditolak sebelum saldo dipotong.');
 
   // Seller generate diarahkan ke MikroTik Voucher paketnya; paket
   // yang terlanjur menunjuk PPPoE ditolak sebelum saldo terpotong.
@@ -714,33 +927,42 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
     price.router_id ?? agent.router_id ?? null);
   // Cek saldo SEBELUM membuat user MikroTik: saldo kurang tidak boleh
   // meninggalkan voucher yatim yang belum terbayar.
-  if (Number(agent.balance || 0) < buyPrice) throw new Error('Saldo agent tidak cukup');
+  const agentBalance = Number(agent.balance);
+  if (!Number.isSafeInteger(agentBalance)) throw new Error('Saldo seller belum terbaca utuh (wajib rupiah bulat); voucher tidak dibuat dan saldo tidak dipotong.');
+  if (agentBalance < buyPrice) throw new Error('Saldo agent tidak cukup');
   const profileName = String(price.profile_name || '').trim();
 
-  let validity = String(price.validity || '').trim();
-  let profileMeta = null;
-  try {
-    const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
-    const prof = (profiles || []).find(p => p && p.name === profileName);
-    profileMeta = parseMikhmonOnLogin(prof?.onLogin || prof?.['on-login'] || '');
-    if (profileMeta?.validity) validity = profileMeta.validity;
-  } catch (e) {}
+  // Audit32: validity dari paket tujuan saja (on-login MikroTik
+  // tidak mengalahkan paket); profile wajib terbukti ada.
+  const validity = String(price.validity || '').trim();
+  const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
+  const prof = (profiles || []).find(p => p && p.name === profileName);
+  if (!prof) throw new Error('Profile hotspot paket tidak ditemukan di router tujuan; voucher tidak dibuat.');
 
-  const charset = opts.charset || price.charset || pkgMeta?.charset || 'numbers';
-  const prefix = sanitizeVoucherPrefix(opts.prefix || price.prefix || pkgMeta?.prefix || '', charset);
-  const length = Math.max(4, Math.min(16, Number(opts.code_length || price.code_length || pkgMeta?.code_length) || 8));
+  // Inti kode seller wajib kuat (sama kasir/fulfillment): paket
+  // berprefix panjang/kode pendek ditolak SEBELUM MikroTik/saldo,
+  // bukan dibuatkan voucher mudah ditebak.
+  const codeOpts = resolveVoucherCodeOptions(
+    { charset: opts.charset, prefix: opts.prefix, code_length: opts.code_length },
+    { charset: price.charset || pkgMeta?.charset,
+      prefix: price.prefix || pkgMeta?.prefix,
+      code_length: price.code_length || pkgMeta?.code_length },
+    { strongCore: true });
+  const charset = codeOpts.charset;
+  const prefix = codeOpts.prefix;
+  const length = codeOpts.codeLength;
 
   let created = null;
   let attempt = 0;
   while (attempt < 10) {
     attempt++;
-    const code = prefix + genCode(Math.max(4, length - prefix.length), charset);
+    const code = prefix + genCode(length - prefix.length, charset); // total tepat length
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yy = String(now.getFullYear()).slice(-2);
     const agentName = String(agent.name || agent.username || 'Agent').trim().replace(/\s+/g, '_');
-    const comment = `vc-${agentName}-${dd}.${mm}.${yy}`;
+    const comment = `vc-${agentName}-${dd}.${mm}.${yy}` + (validity ? ` ${validity}` : '');
     const password = code; // untuk hotspot voucher, username = password = code
     const userData = { server: 'all', name: code, password, profile: profileName, comment };
     if (validity) userData['limit-uptime'] = validity;
@@ -753,18 +975,82 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
       const msg = String(e?.message || e || '').toLowerCase();
       const isDup = msg.includes('already') || msg.includes('exist') || msg.includes('duplicate');
       if (isDup) continue;
+      // Audit32 timeout: user mungkin sudah tercipta. Cek keberadaan
+      // kode yang sama sebelum retry/buat baru (idempoten per kode).
+      try {
+        const existingUser = await mikrotikSvc.getHotspotUserByName(code, routerId);
+        if (existingUser && String(existingUser.comment || '') === comment) {
+          created = { code, password, comment }; break;
+        }
+        if (existingUser) continue;
+      } catch (_) {
+        try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+          kind: 'voucher_orphan_check_failed', entityType: 'agent_voucher', entityId: agentId,
+          reason: 'Pembuatan voucher seller timeout dan keberadaan user MikroTik belum terbaca; periksa orphan sebelum retry.',
+          dedupeKey: 'orphan-agent:' + code }); } catch (_) {}
+      }
       throw e;
     }
   }
   if (!created) throw new Error('Gagal membuat voucher (kode duplikat terlalu sering)');
 
   const run = db.transaction(() => {
+    // Cek ulang di transaksi akhir (audit16): seller/paket bisa
+    // dinonaktifkan selagi user MikroTik dibuat; saldo dibaca ulang
+    // integer-safe dan update bersyarat saldo+aktif persis, jadi
+    // perubahan bersamaan tidak tertimpa diam-diam.
     const fresh = getAgentById(agentId);
-    const before = Number(fresh.balance || 0);
+    if (!fresh || !moneyStatus42.isMoneyBooleanTrue(fresh.is_active)) throw new Error('Akun agent tidak aktif');
+    const priceStillActive = price.custom_id
+      ? db.prepare(`SELECT id FROM agent_hotspot_prices WHERE id = ? AND agent_id = ? AND ${moneyStatus42.moneyBooleanSql('is_active')}`)
+          .get(price.custom_id, agentId)
+      : (price.package_id
+        ? db.prepare(`SELECT id FROM voucher_packages WHERE id = ? AND ${moneyStatus42.moneyBooleanSql('is_active')}`)
+            .get(price.package_id)
+        : null);
+    if (!priceStillActive) {
+      throw new Error('Paket voucher ini baru saja dinonaktifkan; voucher dibatalkan dan saldo tidak dipotong.');
+    }
+    // Audit32: harga/profile/router/validity/fee berubah selama
+    // pembuatan MikroTik = batalkan (orphan dibersihkan pemanggil).
+    const freshPriceRow = price.custom_id
+      ? db.prepare('SELECT * FROM agent_hotspot_prices WHERE id=? AND agent_id=?').get(price.custom_id, agentId)
+      : (price.package_id ? db.prepare('SELECT * FROM voucher_packages WHERE id=?').get(price.package_id) : null);
+    if (freshPriceRow) {
+      const fpBuy = price.custom_id ? Number(freshPriceRow.buy_price) : buyPrice;
+      const fpSell = price.custom_id ? Number(freshPriceRow.sell_price) : Number(freshPriceRow.price);
+      if (fpBuy !== buyPrice || fpSell !== sellPrice ||
+          String(freshPriceRow.profile_name || '') !== profileName ||
+          String(freshPriceRow.validity || '') !== validity ||
+          Number(freshPriceRow.router_id || 0) !== Number(price.router_id || 0)) {
+        throw new Error('Harga/profile/router/masa aktif paket berubah saat voucher dibuat; dibatalkan, muat ulang daftar harga.');
+      }
+      if (!price.custom_id && Number(fresh.billing_fee || 0) !== Number(agent.billing_fee || 0)) {
+        throw new Error('Fee seller berubah saat voucher dibuat; dibatalkan, muat ulang.');
+      }
+    }
+    if (!price.package_id) {
+      const master = db.prepare(
+        'SELECT is_active FROM voucher_packages WHERE router_id IS ? AND profile_name = ? LIMIT 1'
+      ).get(price.router_id ?? null, price.profile_name);
+      if (master && !moneyStatus42.isMoneyBooleanTrue(master.is_active)) {
+        throw new Error('Paket voucher ini baru saja dinonaktifkan; voucher dibatalkan dan saldo tidak dipotong.');
+      }
+    }
+    const before = Number(fresh.balance);
+    if (!Number.isSafeInteger(before)) throw new Error('Saldo seller belum terbaca utuh (wajib rupiah bulat); saldo tidak dipotong.');
     if (before < buyPrice) throw new Error('Saldo agent tidak cukup');
 
     const after = before - buyPrice;
-    db.prepare('UPDATE agents SET balance = ? WHERE id = ?').run(after, agentId);
+    if (!Number.isSafeInteger(after) || after < 0) {
+      throw new Error('Saldo sesudah potong tidak sah; saldo tidak dipotong.');
+    }
+    const upd = db.prepare(
+      `UPDATE agents SET balance = ? WHERE id = ? AND ${moneyStatus42.moneyBooleanSql('is_active')} AND balance = ?`
+    ).run(after, agentId, before);
+    if (!upd || upd.changes !== 1) {
+      throw new Error('Saldo/status seller berubah bersamaan; voucher dibatalkan dan saldo tidak dipotong.');
+    }
 
     const insertTx = db.prepare(
       `
@@ -804,7 +1090,12 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
       if (orphan && String(orphan.comment || '') === created.comment) {
         await mikrotikSvc.deleteHotspotUser(orphan.id || orphan['.id'], routerId);
       }
-    } catch (_) { /* saldo tidak terpotong; error DB tetap dilaporkan */ }
+    } catch (_) {
+      try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+        kind: 'voucher_orphan_cleanup_failed', entityType: 'agent_voucher', entityId: agentId,
+        reason: 'Voucher seller gagal tercatat DB dan pembersihan user MikroTik belum terbukti; hapus orphan manual.',
+        dedupeKey: 'orphan-cleanup-agent:' + created.code }); } catch (_) {}
+    }
     throw dbErr;
   }
 
@@ -842,24 +1133,26 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
 
 function genDigiflazzRefId(agentId) {
   const aId = Number(agentId || 0) || 0;
-  return `AG-${aId}-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  return `AG-${aId}-${Date.now()}-${crypto.randomInt(10000, 100000)}`;
 }
 
 function refundAgentBalance(agentId, amount, note) {
-  const delta = Math.floor(Number(amount) || 0);
-  if (!Number.isFinite(delta) || delta <= 0) return null;
+  const delta = (typeof amount === 'number' && Number.isSafeInteger(amount)) ? amount : NaN;
+  if (!Number.isSafeInteger(delta) || delta <= 0 || delta > 100000000) return null;
 
   const run = db.transaction(() => {
     const fresh = getAgentById(agentId);
     if (!fresh) throw new Error('Agent tidak ditemukan');
     const before = Number(fresh.balance || 0);
+    if (!Number.isSafeInteger(before) || before < 0) throw new Error('Saldo seller belum terbaca utuh.');
     const after = before + delta;
-    db.prepare('UPDATE agents SET balance = ? WHERE id = ?').run(after, agentId);
+    if (db.prepare('UPDATE agents SET balance = ? WHERE id = ? AND balance=?').run(after, agentId, before).changes !== 1)
+      throw new Error('Saldo seller berubah bersamaan.');
     const ins = db.prepare(
       `
       INSERT INTO agent_transactions (
         agent_id, type, amount_buy, amount_sell, fee, balance_before, balance_after, note
-      ) VALUES (?, 'topup', ?, ?, 0, ?, ?, ?)
+      ) VALUES (?, 'refund', ?, ?, 0, ?, ?, ?)
     `
     ).run(agentId, delta, delta, before, after, String(note || 'Refund'));
     return { id: Number(ins.lastInsertRowid || 0), before, after };
@@ -870,7 +1163,7 @@ function refundAgentBalance(agentId, amount, note) {
 
 async function buyPulsaAsAgent(agentId, sku, target, opts = {}) {
   const agent = getAgentById(agentId);
-  if (!agent || !agent.is_active) throw new Error('Akun agent tidak aktif');
+  if (!agent || !moneyStatus42.isMoneyBooleanTrue(agent.is_active)) throw new Error('Akun agent tidak aktif');
 
   const safeSku = String(sku || '').trim();
   const safeTarget = String(target || '').trim().replace(/\s+/g, '');
@@ -975,9 +1268,14 @@ async function buyPulsaAsAgent(agentId, sku, target, opts = {}) {
         const row = db.prepare('SELECT id, amount_sell, digi_refunded, digi_ref_id FROM agent_transactions WHERE id=? AND agent_id=?')
           .get(localTx.id, agentId);
         if (!row) return;
-        if (Number(row.digi_refunded || 0) === 1) return;
+        // Audit35 S15: klaim refund atomik SEBELUM kredit saldo.
+        const claim35 = db.prepare('UPDATE agent_transactions SET digi_refunded = 1 WHERE id = ? AND agent_id = ? AND COALESCE(digi_refunded,0)=0').run(localTx.id, agentId);
+        if (claim35.changes !== 1) return;
         refundAgentBalance(agentId, Number(row.amount_sell || 0), `REFUND Digiflazz gagal (tx#${row.id} ref=${row.digi_ref_id || refId})`);
-        db.prepare('UPDATE agent_transactions SET digi_refunded = 1 WHERE id = ? AND agent_id = ?').run(localTx.id, agentId);
+        try { require('./moneyAudit34Service').recordCashLedger(db, {
+          kind: 'refund_digiflazz', amount: -Number(row.amount_sell || 0),
+          entityType: 'agent_transaction', entityId: row.id,
+          dedupeKey: 'cash:digi-refund:' + row.id, note: 'Refund Digiflazz historis' }); } catch (_) {}
       });
       refundRun();
     }
@@ -1013,6 +1311,17 @@ async function checkPulsaStatusAsAgent(agentId, txId) {
 
   const vendor = await digiflazzCreateTransaction({ sku, target, refId });
   const nextStatus = normalizeDigiflazzStatus(vendor?.status);
+  // Audit35 S15: status terminal sukses tidak berbalik gagal/refund.
+  const term35 = require('./moneyAudit35Service').digiflazzTerminalDecision({
+    currentStatus: tx.digi_status, nextStatus, refunded: tx.digi_refunded });
+  if (term35.action === 'review') {
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'digiflazz_terminal_reversed', entityType: 'agent_transaction',
+      entityId: tx.id, amount: tx.amount_sell, reason: term35.message,
+      dedupeKey: 'digi-terminal:' + tx.id + ':' + nextStatus }); } catch (_) {}
+    return { agent: getAgentById(agentId), tx: getAgentTransactionById(agentId, tx.id),
+      vendor, review: true, message: term35.message };
+  }
   const nextMsg = String(vendor?.message || '').trim();
   const vendorPrice = Math.max(0, Math.floor(Number(vendor?.price || 0) || 0));
 
@@ -1038,9 +1347,13 @@ async function checkPulsaStatusAsAgent(agentId, txId) {
       const row = db.prepare('SELECT id, amount_sell, digi_refunded, digi_ref_id FROM agent_transactions WHERE id=? AND agent_id=?')
         .get(tx.id, agentId);
       if (!row) return;
-      if (Number(row.digi_refunded || 0) === 1) return;
+      const claim35 = db.prepare('UPDATE agent_transactions SET digi_refunded = 1 WHERE id = ? AND agent_id = ? AND COALESCE(digi_refunded,0)=0').run(tx.id, agentId);
+      if (claim35.changes !== 1) return;
       refundAgentBalance(agentId, Number(row.amount_sell || 0), `REFUND Digiflazz gagal (tx#${row.id} ref=${row.digi_ref_id || refId})`);
-      db.prepare('UPDATE agent_transactions SET digi_refunded = 1 WHERE id = ? AND agent_id = ?').run(tx.id, agentId);
+      try { require('./moneyAudit34Service').recordCashLedger(db, {
+        kind: 'refund_digiflazz', amount: -Number(row.amount_sell || 0),
+        entityType: 'agent_transaction', entityId: row.id,
+        dedupeKey: 'cash:digi-refund:' + row.id, note: 'Refund Digiflazz historis' }); } catch (_) {}
     });
     refundRun();
   }
@@ -1050,7 +1363,7 @@ async function checkPulsaStatusAsAgent(agentId, txId) {
 
 function makeStaffRefId(prefix = 'ADM') {
   const p = String(prefix || 'ADM').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 6) || 'ADM';
-  return `${p}${Date.now()}${Math.floor(100 + Math.random() * 900)}`;
+  return `${p}${Date.now()}${crypto.randomInt(100, 1000)}`;
 }
 
 function getDigiflazzStaffTransactionById(id) {
@@ -1144,13 +1457,15 @@ module.exports = {
   getAllAgents,
   getAgentById,
   getAgentByPhone,
+  validateAgentPhone,
   createAgent,
   updateAgent,
-  deleteAgent,
+  deleteAgent, deactivateAgent,
   topupAgent,
   getAgentPrices,
   resetAgentHotspotPrices,
   upsertAgentHotspotPrice,
+  updateAgentPricesBatch,
   deleteAgentHotspotPrice,
   listAgentTransactions,
   summarizeAgentTransactions,

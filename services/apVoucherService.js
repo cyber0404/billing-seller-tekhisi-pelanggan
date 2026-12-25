@@ -1,3 +1,4 @@
+/* Audit42 #15: token uang legacy beda huruf/spasi tetap terhitung sekali. */
 'use strict';
 /**
  * AP Voucher GobesNet.
@@ -39,6 +40,13 @@ function ensureTables() {
       created_at DATETIME DEFAULT (NOW_LOCAL()),
       updated_at DATETIME DEFAULT (NOW_LOCAL()),
       UNIQUE(router_key, secret_name)
+    );
+    CREATE TABLE IF NOT EXISTS ap_voucher_dispatch_outbox (
+      dedupe_key TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_retry_ts INTEGER NOT NULL DEFAULT 0,
+      created_ts INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS ap_voucher_state (
       router_key TEXT NOT NULL DEFAULT '',
@@ -97,10 +105,24 @@ function apMode(v) {
   const m = key(v);
   return AP_MODES[m] ? m : 'voucher';
 }
+// Audit43 #11: VLAN ketat 1-4094 integer; boolean/array/
+// '200.5'/9999/'200abc' bukan VLAN (dulu Number(true)=1 dan
+// finiteOrNull menerima pecahan/di luar rentang untuk peta).
+function strictVlan(v) {
+  if (typeof v === 'number') {
+    return Number.isInteger(v) && v >= 1 && v <= 4094 ? v : null;
+  }
+  if (typeof v === 'string' && /^\d+$/.test(v.trim())) {
+    const n = Number(v.trim());
+    return n >= 1 && n <= 4094 ? n : null;
+  }
+  return null;
+}
 function vlanOrNull(v, label) {
-  if (v === null || v === undefined || String(v).trim() === '') return null;
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < 1 || n > 4094) throw new Error(`${label} harus angka 1-4094.`);
+  if (v === null || v === undefined ||
+      (typeof v === 'string' && v.trim() === '')) return null;
+  const n = strictVlan(v);
+  if (n === null) throw new Error(`${label} harus angka 1-4094.`);
   return n;
 }
 function ssidOrEmpty(v, label) {
@@ -135,13 +157,16 @@ function compareName(a, b) {
   return String(a || '').localeCompare(String(b || ''), 'id-ID',
     { numeric: true, sensitivity: 'base' });
 }
-function sellers() {
+function sellers(opts = {}) {
   try {
     // Seller aktif dulu, lalu urutan nama wajar (bukan biner SQLite:
     // "Seller 2" sebelum "Seller 10", kapital tidak memisah urutan).
+    // Audit 13 #37: teknisi menerima seller TANPA phone/username.
+    const includePhone = opts.includePhone !== false;
     return db.prepare(`SELECT id, name, username, phone, is_active FROM agents`).all()
       .sort((a, b) => Number(b.is_active || 0) - Number(a.is_active || 0) ||
-        compareName(a.name, b.name) || Number(a.id) - Number(b.id));
+        compareName(a.name, b.name) || Number(a.id) - Number(b.id))
+      .map(a => includePhone ? a : { id: a.id, name: a.name, is_active: a.is_active });
   } catch (_) { return []; }
 }
 function salesBySeller() {
@@ -151,11 +176,11 @@ function salesBySeller() {
   const map = new Map();
   try {
     const rows = db.prepare(`SELECT agent_id,
-        SUM(CASE WHEN date(created_at)=date('now','localtime') THEN 1 ELSE 0 END) AS today_count,
-        SUM(CASE WHEN date(created_at)=date('now','localtime') THEN amount_sell ELSE 0 END) AS today_amount,
-        SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END) AS month_count,
-        SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN amount_sell ELSE 0 END) AS month_amount
-      FROM agent_transactions WHERE type='voucher_sale' GROUP BY agent_id`).all();
+        SUM(CASE WHEN date(datetime(created_at,'+7 hours'))=date(datetime('now','+7 hours')) THEN 1 ELSE 0 END) AS today_count,
+        SUM(CASE WHEN date(datetime(created_at,'+7 hours'))=date(datetime('now','+7 hours')) THEN amount_sell ELSE 0 END) AS today_amount,
+        SUM(CASE WHEN strftime('%Y-%m',datetime(created_at,'+7 hours'))=strftime('%Y-%m',datetime('now','+7 hours')) THEN 1 ELSE 0 END) AS month_count,
+        SUM(CASE WHEN strftime('%Y-%m',datetime(created_at,'+7 hours'))=strftime('%Y-%m',datetime('now','+7 hours')) THEN amount_sell ELSE 0 END) AS month_amount
+      FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,'')))='voucher_sale' GROUP BY agent_id`).all();
     for (const r of rows) map.set(Number(r.agent_id), {
       todayCount: Number(r.today_count || 0), todayAmount: Number(r.today_amount || 0),
       monthCount: Number(r.month_count || 0), monthAmount: Number(r.month_amount || 0),
@@ -284,71 +309,99 @@ function classify(input = {}) {
     for (const pr of voucherApProfiles) { const k = fn(pr); if (k) m.set(k, (m.get(k) || 0) + 1); }
     return m;
   };
-  const vlanUse = countBy(pr => finiteOrNull(pr.vlan_voucher) ? String(Number(pr.vlan_voucher)) : '');
+  const vlanUse = countBy(pr => strictVlan(pr.vlan_voucher) ? String(strictVlan(pr.vlan_voucher)) : '');
   const ssidUse = countBy(pr => key(pr.ssid_voucher));
   const vlanComplete = voucherApProfiles.length > 0 &&
-    voucherApProfiles.every(pr => finiteOrNull(pr.vlan_voucher));
+    voucherApProfiles.every(pr => strictVlan(pr.vlan_voucher));
   const ssidComplete = voucherApProfiles.length > 0 &&
     voucherApProfiles.every(pr => key(pr.ssid_voucher));
   const ifaceVlan = new Map();
   for (const i of input.voucherInterfaces || []) {
-    const vid = finiteOrNull(i.vlanId ?? i['vlan-id']) ||
-      ((String(i.name || '').match(/vlan(\d+)/i) || [])[1] ? Number(String(i.name).match(/vlan(\d+)/i)[1]) : null);
+    const vid = strictVlan(i.vlanId ?? i['vlan-id']) ||
+      strictVlan((String(i.name || '').match(/vlan(\d+)/i) || [])[1]);
     if (i.name && vid) ifaceVlan.set(key(i.name), String(vid));
   }
   const serverIface = new Map((input.hotspotServers || [])
     .filter(r => r.name && r.interface).map(r => [key(r.name), key(r.interface)]));
   function voucherUsersFor(profile) {
     if (!voucherRows) return { count: null, note: 'Belum bisa dipetakan per AP dari data hotspot.' };
-    const vid = finiteOrNull(profile.vlan_voucher) ? String(Number(profile.vlan_voucher)) : '';
+    const vid = strictVlan(profile.vlan_voucher) ? String(strictVlan(profile.vlan_voucher)) : '';
     const ssid = key(profile.ssid_voucher);
     const uniqueVlan = vid && vlanComplete && vlanUse.get(vid) === 1;
     const uniqueSsid = ssid && ssidComplete && ssidUse.get(ssid) === 1;
     if (!uniqueVlan && !uniqueSsid) {
       return { count: null, note: 'Belum bisa dipetakan per AP: perlu VLAN voucher unik per AP atau Called-Station-Id berisi SSID unik, dan identitas semua AP voucher terisi. VLAN/SSID sama di banyak AP atau profil AP lain belum lengkap tidak dihitung per AP; total user hotspot tampil di kartu atas.' };
     }
-    const users = new Set();
-    // Identitas harus terlihat pada metode yang dipakai: baris yang
-    // hanya membawa Called-Station-Id tidak membuktikan pemetaan
-    // VLAN (dan sebaliknya), jadi 0 dari metode yang identitasnya
-    // tidak pernah terkirim adalah 0 palsu berlabel "dipetakan".
-    let vlanIdentitySeen = false;
-    let ssidIdentitySeen = false;
+    // Identitas harus terlihat pada SEMUA sesi beruser untuk metode
+    // yang dipakai: baris yang hanya membawa Called-Station-Id tidak
+    // membuktikan pemetaan VLAN (dan sebaliknya). Audit akhir v162:
+    // satu baris beridentitas AP lain + baris lain tanpa identitas
+    // dulu menghasilkan 0/1 berlabel "dipetakan", padahal sesi tanpa
+    // identitas bisa milik AP mana pun. Cakupan parsial = null.
+    const rows = [];
     for (const r of voucherRows) {
-      const rowVlan = finiteOrNull(r.vlanId ?? r['vlan-id'] ?? r.vlan)
-        ? String(Number(r.vlanId ?? r['vlan-id'] ?? r.vlan))
+      const identity = key(r.user || r.name) ||
+        key(r['mac-address'] || r.macAddress);
+      if (!identity) continue; // baris tanpa user+MAC bukan user hantu
+      const rowVlan = strictVlan(r.vlanId ?? r['vlan-id'] ?? r.vlan)
+        ? String(strictVlan(r.vlanId ?? r['vlan-id'] ?? r.vlan))
         : ifaceVlan.get(key(r.interface)) ||
           ifaceVlan.get(serverIface.get(key(r.server)) || '') || '';
       const called = norm(r['called-station-id'] || r.calledStationId);
-      const calledSsid = ssid && key(called).endsWith(':' + ssid) ? ssid : '';
-      if (rowVlan) vlanIdentitySeen = true;
-      // Called-Station-Id berisi SSID hanya bila ada bagian sesudah
-      // MAC (AA:BB:CC:DD:EE:FF:SSID) atau persis SSID-nya; MAC saja
-      // tidak membawa identitas AP.
-      if (calledSsid || key(called) === ssid ||
-          /^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}[:\-].+/i.test(called)) {
-        ssidIdentitySeen = true;
+      // SSID dari Called-Station-Id: sesudah MAC 6 oktet
+      // (AA:BB:CC:DD:EE:FF:SSID), persis SSID, atau akhiran
+      // ":SSID" yang bukan oktet MAC. MAC saja bukan identitas AP.
+      let calledSsidValue = '';
+      if (ssid && (key(called) === ssid || key(called).endsWith(':' + ssid))) {
+        calledSsidValue = ssid;
       }
-      if ((uniqueVlan && rowVlan === vid) || (uniqueSsid && calledSsid === ssid)) {
-        // Kapital diabaikan (user sama beda huruf bukan dua user)
-        // dan baris tanpa user+MAC bukan user hantu.
-        const identity = key(r.user || r.name) ||
-          key(r['mac-address'] || r.macAddress);
-        if (identity) users.add(identity);
+      const macSsid = calledSsidValue ? null
+        : called.match(/^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}[:\-](.+)$/i);
+      if (macSsid) calledSsidValue = key(macSsid[1]);
+      else if (!calledSsidValue && called &&
+          !/^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i.test(called)) {
+        const tail = called.includes(':')
+          ? called.slice(called.lastIndexOf(':') + 1) : called;
+        if (tail && !/^[0-9a-f]{2}$/i.test(tail)) calledSsidValue = key(tail);
+        else if (!called.includes(':')) calledSsidValue = key(called);
       }
+      rows.push({ identity, rowVlan, calledSsidValue });
     }
-    const vlanMapped = Boolean(uniqueVlan && vlanIdentitySeen);
-    const ssidMapped = Boolean(uniqueSsid && ssidIdentitySeen);
+    const vlanMapped = Boolean(uniqueVlan && rows.length > 0 &&
+      rows.every((r) => r.rowVlan));
+    const ssidMapped = Boolean(uniqueSsid && rows.length > 0 &&
+      rows.every((r) => r.calledSsidValue));
     if (!vlanMapped && !ssidMapped) {
       return { count: null, note: 'Belum bisa dipetakan per AP: hotspot tidak mengirim identitas ' +
         (uniqueVlan ? 'VLAN' : 'SSID (Called-Station-Id)') +
-        ' pada sesi aktif, jadi jumlah per AP belum terbaca (bukan 0).' };
+        ' pada semua sesi aktif, jadi jumlah per AP belum terbaca (bukan 0).' };
+    }
+    const users = new Set();
+    for (const r of rows) {
+      // Kapital diabaikan (user sama beda huruf bukan dua user).
+      if ((vlanMapped && r.rowVlan === vid) ||
+          (ssidMapped && r.calledSsidValue === ssid)) {
+        users.add(r.identity);
+      }
     }
     return { count: users.size, note: vlanMapped
       ? `User voucher dipetakan dari VLAN voucher unik ${vid}.`
       : 'User voucher dipetakan dari Called-Station-Id SSID unik.' };
   }
   const seen = new Set();
+  // Secret yang hanya beda kapital ("AP1" vs "ap1") = ambigu:
+  // sesi/profil/state berkunci huruf kecil tidak bisa dibuktikan
+  // milik yang mana. Keduanya tampil berlabel ambigu, tidak
+  // dihitung online/offline dari tebakan (audit 14).
+  const secretKeyCounts = new Map();
+  for (const secret of input.secrets || []) {
+    const svc0 = key(secret.service);
+    if (!(svc0 === 'pppoe' || svc0 === 'any' || svc0 === '')) continue;
+    const n0 = norm(secret.name);
+    if (n0) secretKeyCounts.set(key(n0), (secretKeyCounts.get(key(n0)) || 0) + 1);
+  }
+  const ambiguousSecretKeys = new Set(
+    [...secretKeyCounts.entries()].filter(([, n]) => n > 1).map(([k]) => k));
   const aps = [];
   let billingSecretOnline = 0, billingSecretTotal = 0, disabledTotal = 0;
   let secretOnline = 0, secretDisabledOnline = 0;
@@ -357,10 +410,37 @@ function classify(input = {}) {
     const svc = key(secret.service);
     if (!(svc === 'pppoe' || svc === 'any' || svc === '')) continue;
     const name = norm(secret.name);
-    if (!name || seen.has(key(name))) continue;
-    seen.add(key(name));
+    if (!name) continue;
+    const ambiguousSecret = ambiguousSecretKeys.has(key(name));
+    if (!ambiguousSecret && seen.has(key(name))) continue;
+    if (seen.has(name)) continue; // duplikat persis sama
+    seen.add(key(name)); seen.add(name);
     const disabled = boolVal(secret.disabled);
     if (disabled) disabledTotal++;
+    if (ambiguousSecret) {
+      // Tetap tampil satu baris per secret persis, status ambigu.
+      aps.push({
+        profileId: null, cablePath: '', secretName: name,
+        displayName: (/^ap(?:[\s_-]|$)/i.test(name) ? name : 'AP ' + name),
+        profileName: norm(secret.profile) || null, comment: null,
+        disabled, status: 'unknown', online: false, ambiguousSecret: true,
+        hasActiveSession: false, sessionCount: 0, address: null,
+        uptime: null, callerId: null, locationName: null,
+        sellerAgentId: null, sellerName: null, sellerActive: null,
+        latitude: null, longitude: null, notes: null,
+        apMode: 'voucher', apModeLabel: AP_MODES.voucher,
+        ssidPppoe: null, ssidVoucher: null, vlanPppoe: null,
+        vlanVoucher: null, odpId: null, odpName: null,
+        odpCapacity: null, odpUsed: null, odpRemaining: null,
+        odpDistanceMeters: null, configured: false,
+        lastSeenTs: null, offlineSinceTs: null, offlineDuration: null,
+        offlineMs: null, voucherUsersOnline: null,
+        voucherUsersNote: 'Secret AP duplikat hanya beda huruf besar/kecil: identitas ambigu, periksa nama secret di MikroTik.',
+        traffic: null, sales: null,
+        salesNote: 'Secret ambigu, penjualan tidak dipetakan.'
+      });
+      continue;
+    }
     // Penyebut/pembilang secret harus satu definisi dengan AP/pelanggan:
     // secret nonaktif tidak masuk online (sesi lamanya dicatat terpisah),
     // supaya online + offline = enabled dan total = enabled + nonaktif.
@@ -422,8 +502,8 @@ function classify(input = {}) {
       apModeLabel: AP_MODES[apMode(profile.ap_mode)],
       ssidPppoe: norm(profile.ssid_pppoe) || null,
       ssidVoucher: norm(profile.ssid_voucher) || null,
-      vlanPppoe: finiteOrNull(profile.vlan_pppoe),
-      vlanVoucher: finiteOrNull(profile.vlan_voucher),
+      vlanPppoe: strictVlan(profile.vlan_pppoe),
+      vlanVoucher: strictVlan(profile.vlan_voucher),
       odpId: profile.odp_id ? Number(profile.odp_id) : null,
       odpName: norm(profile.odp_name || (odpById.get(Number(profile.odp_id)) || {}).name) || null,
       odpCapacity: finiteOrNull((odpById.get(Number(profile.odp_id)) || {}).port_capacity),
@@ -434,8 +514,8 @@ function classify(input = {}) {
         profile.odp_lng ?? (odpById.get(Number(profile.odp_id)) || {}).lng),
       configured: Boolean(norm(profile.location_name) || sellerAgentId ||
         finiteOrNull(profile.latitude) !== null || norm(profile.ssid_pppoe) ||
-        norm(profile.ssid_voucher) || finiteOrNull(profile.vlan_pppoe) !== null ||
-        finiteOrNull(profile.vlan_voucher) !== null || Boolean(profile.odp_id)),
+        norm(profile.ssid_voucher) || strictVlan(profile.vlan_pppoe) !== null ||
+        strictVlan(profile.vlan_voucher) !== null || Boolean(profile.odp_id)),
       lastSeenTs: status === 'online' ? now : (Number(state.last_seen_ts) || null),
       offlineSinceTs: offlineSince,
       offlineDuration: offlineSince ? fmtDuration(now - offlineSince) : null,
@@ -526,6 +606,7 @@ function classify(input = {}) {
     routerKey: input.routerKey ?? null,
     routerName: input.routerName || null,
     total: aps.length,
+    unknown: aps.filter(a => a.status === 'unknown').length,
     enabled: enabled.length,
     online: enabled.filter(a => a.online).length,
     offline: enabled.filter(a => a.status === 'offline').length,
@@ -538,11 +619,14 @@ function classify(input = {}) {
     },
     configured: aps.filter(a => a.configured).length,
     unconfigured: aps.filter(a => !a.configured).length,
-    secretTotal: seen.size,
-    secretEnabled: seen.size - disabledTotal,
+    secretTotal: secretKeyCounts.size +
+      [...ambiguousSecretKeys].reduce((a, k) => a + (secretKeyCounts.get(k) - 1), 0),
+    secretEnabled: (secretKeyCounts.size +
+      [...ambiguousSecretKeys].reduce((a, k) => a + (secretKeyCounts.get(k) - 1), 0)) - disabledTotal,
     secretOnline,
     secretDisabledOnline,
-    secretOffline: (seen.size - disabledTotal) - secretOnline,
+    secretOffline: ((secretKeyCounts.size +
+      [...ambiguousSecretKeys].reduce((a, k) => a + (secretKeyCounts.get(k) - 1), 0)) - disabledTotal) - secretOnline,
     billingSecretTotal,
     billingSecretOnline,
     billingSessionOnline,
@@ -576,9 +660,11 @@ function processPresence(summary, opts = {}) {
   if (!summary || summary.available === false || !(Number(summary.secretTotal) > 0)) return [];
   const now = Number(opts.now) || Date.now();
   const routerKey = String(summary.routerKey ?? '');
-  const isBaselineScan = !baselineDoneRouters.has(routerKey);
-  baselineDoneRouters.add(routerKey);
   const prevRows = stateRows(routerKey);
+  // Baseline persisten (audit 14): state yang sudah ada di DB =
+  // baseline sudah lewat sebelum restart; bukan baseline baru.
+  const isBaselineScan = !baselineDoneRouters.has(routerKey) && prevRows.length === 0;
+  baselineDoneRouters.add(routerKey);
   const prevBy = new Map(prevRows.map(r => [key(r.secret_name), r]));
   const events = [];
   const upsert = db.prepare(`INSERT INTO ap_voucher_state
@@ -615,10 +701,10 @@ function processPresence(summary, opts = {}) {
       if (status === 'online') {
         if (!isBaselineScan && prev.state === 'offline' && notified) {
           events.push({
-            type: 'ap_voucher_online', secretName: ap.secretName,
+            type: 'ap_voucher_online', secretName: ap.secretName, routerKey,
             locationName: ap.locationName, sellerName: ap.sellerName,
             offlineSince, duration: offlineSince ? fmtDuration(now - offlineSince) : null,
-            dedupeKey: `ap_voucher_online:${routerKey}:${key(ap.secretName)}:${offlineSince}`
+            dedupeKey: `ap_voucher_online:${opaqueSecretKey(routerKey, ap.secretName, offlineSince)}`
           });
         }
         offlineSince = 0; notified = 0; lastSeen = now;
@@ -634,13 +720,20 @@ function processPresence(summary, opts = {}) {
           notified = notified || now; lastAlert = lastAlert || now;
         } else if (due && cooldownOk) {
           events.push({
-            type: 'ap_voucher_offline', secretName: ap.secretName,
+            type: 'ap_voucher_offline', secretName: ap.secretName, routerKey,
             locationName: ap.locationName, sellerName: ap.sellerName,
             offlineSince, duration: fmtDuration(now - offlineSince),
-            dedupeKey: `ap_voucher_offline:${routerKey}:${key(ap.secretName)}:${offlineSince}:${Math.floor(now / ALERT_COOLDOWN_MS)}`
+            dedupeKey: `ap_voucher_offline:${opaqueSecretKey(routerKey, ap.secretName, offlineSince + ':' + Math.floor(now / ALERT_COOLDOWN_MS))}`
           });
           notified = now; lastAlert = now;
         }
+      } else if (status === 'unknown') {
+        // Ambigu/belum terbaca: timer offline/notified lama
+        // dipertahankan, state lama tidak direset (audit 14).
+        upsert.run(routerKey, ap.secretName, prev.state || 'unknown',
+          Number(prev.since_ts) || now, lastSeen, offlineSince,
+          notified, lastAlert, now);
+        continue;
       } else {
         offlineSince = 0; notified = 0;
       }
@@ -648,58 +741,148 @@ function processPresence(summary, opts = {}) {
         prev.state === status ? (Number(prev.since_ts) || now) : now,
         lastSeen, offlineSince, notified, lastAlert, now);
     }
+    // Outbox dispatch SATU transaksi dengan state/notified
+    // (audit 15): crash sesudah commit tidak menghilangkan event
+    // yang sudah ditandai ternotifikasi.
+    if (opts.dispatch) enqueueDispatchOutbox(buildDispatchUnits(events), now);
   });
   tx();
   return events;
 }
 
-function dispatchEvents(events) {
-  // AP offline/pulih: Telegram + notifikasi aplikasi Admin/Teknisi
-  // (adminNotifyService meneruskan ke telegramGuard). WhatsApp
-  // internal hanya brute-force + briefing pagi: AP tidak pernah
-  // mengantre WA, jadi scan QR/reconnect WA tidak bisa meledakkan
-  // spam "AP VOUCHER PULIH" beruntun lagi.
-  if (!events || !events.length) return { app: 0, whatsappQueued: 0 };
-  let app = 0;
-  const notifyApp = (ev) => {
-    try {
-      const adminNotify = require('./adminNotifyService');
-      if (adminNotify.notify(ev)) app++;
-    } catch (e) { logger.warn('[APVoucher] notif aplikasi: ' + e.message); }
-  };
-  // Massal sejenis dalam satu scan diringkas SATU notifikasi aplikasi.
+function opaqueSecretKey(routerKey, secretName, extra) {
+  return require('crypto').createHash('sha256')
+    .update(`${routerKey}|${key(secretName)}|${extra || ''}`)
+    .digest('hex').slice(0, 16);
+}
+/**
+ * Dispatch AP dengan outbox persisten (audit 14): event ditulis ke
+ * outbox DULU, dihapus hanya sesudah adminNotify terbukti menerima
+ * (baru dibuat atau duplikat dedupe yang sama). Gagal kirim tidak
+ * menghilangkan event walau presence sudah menandai notified;
+ * panggilan berikutnya mengulang outbox yang jatuh tempo.
+ * Label aman teknisi: nama secret AP tidak tampil di judul/isi/
+ * speech; hanya lokasi (bila ada) atau "AP Voucher", kunci buram
+ * hash di payload/dedupe.
+ */
+function safeApLabel(ev) {
+  const loc = norm(ev && ev.locationName);
+  const secret = norm(ev && ev.secretName);
+  if (!loc) return 'AP Voucher';
+  if (secret && loc.toLowerCase().includes(secret.toLowerCase())) return 'AP Voucher';
+  return loc.slice(0, 160);
+}
+function stableApHash(routerKey, secretName) {
+  return opaqueSecretKey(routerKey || '', secretName, 'ap-identity');
+}
+function buildDispatchUnits(events) {
+  const units = [];
   const byType = new Map();
-  for (const ev of events) {
+  for (const ev of events || []) {
+    if (!ev || !ev.type) continue;
     if (!byType.has(ev.type)) byType.set(ev.type, []);
     byType.get(ev.type).push(ev);
   }
   for (const [type, list] of byType) {
     const offline = type === 'ap_voucher_offline';
     if (list.length > 5) {
-      const names = list.slice(0, 5).map(ev => ev.locationName || ev.secretName).join(', ');
-      notifyApp({
-        dedupeKey: `${type}_mass:${list.map(ev => ev.dedupeKey).sort().join('|')}`,
+      const names = list.slice(0, 5).map(safeApLabel).join(', ');
+      const hashes = list.map(ev => stableApHash(ev.routerKey, ev.secretName));
+      const listKey = require('crypto').createHash('sha256')
+        .update(list.map(ev => ev.dedupeKey).sort().join('|'))
+        .digest('hex').slice(0, 16);
+      units.push({
+        dedupeKey: `${type}_mass:${listKey}`,
         type, severity: offline ? 'warning' : 'info',
         title: offline ? `📡 ${list.length} AP Voucher offline` : `🟢 ${list.length} AP Voucher pulih`,
         body: `${list.length} AP voucher ${offline ? 'offline lebih dari 15 menit' : 'online kembali'}, antara lain ${names}. Ini AP voucher, bukan pelanggan tagihan.`,
         speech: offline ? `Peringatan. ${list.length} AP voucher offline.` : `${list.length} AP voucher online kembali.`,
-        payload: { count: list.length, secretNames: list.map(ev => ev.secretName) }
+        // Payload HANYA hash buram, tanpa secretName terang.
+        payload: { count: list.length, secretKeyHashes: hashes }
       });
       continue;
     }
     for (const ev of list) {
-      const label = ev.locationName || ev.secretName;
-      notifyApp({
-        dedupeKey: ev.dedupeKey, type: ev.type,
+      const label = safeApLabel(ev);
+      units.push({
+        dedupeKey: `${ev.type}:${opaqueSecretKey(ev.routerKey || '', ev.secretName, ev.dedupeKey)}`,
+        type: ev.type,
         severity: offline ? 'warning' : 'info',
         title: offline ? `📡 AP Voucher offline: ${label}` : `🟢 AP Voucher pulih: ${label}`,
         body: offline
-          ? `AP voucher ${label} (${ev.secretName}) offline ${ev.duration || 'lebih dari 15 menit'}${ev.sellerName ? `. Seller: ${ev.sellerName}` : ''}. Ini AP voucher, bukan pelanggan tagihan.`
-          : `AP voucher ${label} (${ev.secretName}) online kembali${ev.duration ? ` sesudah offline ${ev.duration}` : ''}.`,
+          ? `AP voucher ${label} offline ${ev.duration || 'lebih dari 15 menit'}${ev.sellerName ? `. Seller: ${ev.sellerName}` : ''}. Ini AP voucher, bukan pelanggan tagihan.`
+          : `AP voucher ${label} online kembali${ev.duration ? ` sesudah offline ${ev.duration}` : ''}.`,
         speech: offline ? `Peringatan. AP voucher ${label} offline.` : `AP voucher ${label} online kembali.`,
-        payload: { secretName: ev.secretName, locationName: ev.locationName || null }
+        payload: { locationName: label === 'AP Voucher' ? null : label,
+          secretKeyHash: stableApHash(ev.routerKey, ev.secretName) }
       });
     }
+  }
+  return units;
+}
+function enqueueDispatchOutbox(units, now = Date.now()) {
+  const ins = db.prepare(`INSERT OR IGNORE INTO ap_voucher_dispatch_outbox
+    (dedupe_key, payload_json, attempts, next_retry_ts, created_ts)
+    VALUES (?, ?, 0, 0, ?)`);
+  for (const u of units || []) {
+    const json = JSON.stringify(u);
+    const info = ins.run(u.dedupeKey, json, now);
+    if (info.changes === 0) {
+      // Dedupe sama isi beda tidak tertelan: perbarui + reset retry.
+      const row = db.prepare(
+        'SELECT payload_json FROM ap_voucher_dispatch_outbox WHERE dedupe_key = ?').get(u.dedupeKey);
+      if (row && row.payload_json !== json) {
+        db.prepare(`UPDATE ap_voucher_dispatch_outbox
+          SET payload_json = ?, attempts = 0, next_retry_ts = 0 WHERE dedupe_key = ?`)
+          .run(json, u.dedupeKey);
+      }
+    }
+  }
+}
+function dispatchEvents(events, opts = {}) {
+  ensureTables();
+  const now = Number(opts.now) || Date.now();
+  try { enqueueDispatchOutbox(buildDispatchUnits(events), now); }
+  catch (e) { logger.warn('[APVoucher] outbox tulis: ' + e.message); }
+  let app = 0;
+  let pending = [];
+  try {
+    pending = db.prepare(`SELECT * FROM ap_voucher_dispatch_outbox
+      WHERE next_retry_ts <= ? ORDER BY created_ts ASC LIMIT 100`).all(now);
+  } catch (_) {}
+  for (const row of pending) {
+    let unit = null;
+    try { unit = JSON.parse(row.payload_json || '{}'); } catch (_) {}
+    if (!unit || !unit.dedupeKey) {
+      // Karantina, bukan hapus diam-diam: payload dipertahankan
+      // untuk diperiksa, tidak dicoba kirim berulang.
+      try {
+        db.prepare(`UPDATE ap_voucher_dispatch_outbox
+          SET attempts = 999, next_retry_ts = ? WHERE dedupe_key = ?`)
+          .run(now + 30 * 24 * 3600 * 1000, row.dedupe_key);
+      } catch (_) {}
+      continue;
+    }
+    let proven = false;
+    try {
+      const adminNotify = require('./adminNotifyService');
+      const created = adminNotify.notify(unit);
+      proven = created === true || created === false;
+      if (created) app++;
+    } catch (e) {
+      logger.warn('[APVoucher] notif aplikasi gagal, outbox dipertahankan: ' + e.message);
+    }
+    try {
+      if (proven) {
+        db.prepare(`DELETE FROM ap_voucher_dispatch_outbox
+          WHERE dedupe_key = ? AND payload_json = ?`).run(row.dedupe_key, row.payload_json);
+      } else {
+        const attempts = Number(row.attempts || 0) + 1;
+        db.prepare(`UPDATE ap_voucher_dispatch_outbox
+          SET attempts = ?, next_retry_ts = ? WHERE dedupe_key = ? AND payload_json = ?`)
+          .run(attempts, now + Math.min(attempts, 15) * 60 * 1000, row.dedupe_key, row.payload_json);
+      }
+    } catch (_) {}
   }
   return { app, whatsappQueued: 0, telegramViaAdminNotify: true };
 }
@@ -717,9 +900,10 @@ function summarizeFromNoc(input = {}) {
   });
   if (input.available !== false && input.processPresence !== false) {
     try {
-      const events = processPresence(summary, { now: input.now });
+      const events = processPresence(summary,
+        { now: input.now, dispatch: input.dispatch !== false });
       summary.events = events;
-      if (input.dispatch !== false) dispatchEvents(events);
+      if (input.dispatch !== false) dispatchEvents([]); // flush outbox
       // Durasi offline sesudah state pertama dicatat.
       const fresh = classify({
         ...input, customers: input.customers || billingCustomers(),
@@ -831,11 +1015,12 @@ function outageHistory(limit = 300) {
     for (const row of rows) {
       let payload = {};
       try { payload = JSON.parse(row.payload_json || '{}') || {}; } catch (_) {}
-      const names = Array.isArray(payload.secretNames) && payload.secretNames.length
-        ? payload.secretNames
-        : (payload.secretName ? [payload.secretName] : []);
-      for (const name of names) {
-        const k = key(name);
+      const hashes = Array.isArray(payload.secretKeyHashes) && payload.secretKeyHashes.length
+        ? payload.secretKeyHashes
+        : (payload.secretKeyHash ? [payload.secretKeyHash]
+          : (Array.isArray(payload.secretNames) ? payload.secretNames : [payload.secretName])
+            .filter(Boolean).map(n => stableApHash('', n)));
+      for (const k of hashes) {
         if (!k) continue;
         if (!out[k]) out[k] = [];
         if (out[k].length >= 5) continue;
@@ -854,7 +1039,8 @@ function attachOutageHistory(summary) {
   if (!summary || !Array.isArray(summary.items)) return summary;
   const history = outageHistory();
   for (const item of summary.items) {
-    item.outageHistory = history[key(item.secretName)] || [];
+    item.outageHistory = history[stableApHash(summary.routerKey ?? '', item.secretName)] ||
+      history[stableApHash('', item.secretName)] || [];
   }
   return summary;
 }
@@ -869,11 +1055,9 @@ function publicSummary(summary) {
   };
 }
 function stripSales(summary) {
-  if (!summary) return summary;
-  return {
-    ...summary,
-    items: (summary.items || []).map(({ sales, ...rest }) => ({ ...rest, sales: null }))
-  };
+  // Untuk teknisi: bukan hanya penjualan yang dibuang, secret AP dan
+  // nama turunan secret juga tidak boleh bocor.
+  return require('../utils/techMapPrivacy').safeTechApSummary(summary);
 }
 
 module.exports = {
@@ -881,6 +1065,6 @@ module.exports = {
   saveProfile, sellers, profiles, salesBySeller, publicSummary, stripSales,
   outageHistory, attachOutageHistory,
   OFFLINE_ALERT_MS, ALERT_COOLDOWN_MS, AP_MODES, AP_MIXED_PRESET,
-  _internals: { interfaceForSecret, interfacesForSecret, fmtDuration, billingCustomers, distanceMeters,
+  _internals: { strictVlan, vlanOrNull, interfaceForSecret, interfacesForSecret, fmtDuration, billingCustomers, distanceMeters, buildDispatchUnits, enqueueDispatchOutbox, stableApHash, safeApLabel,
     resetPresenceBaseline: () => baselineDoneRouters.clear() }
 };

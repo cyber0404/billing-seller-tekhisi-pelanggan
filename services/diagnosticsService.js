@@ -8,7 +8,7 @@ const mikrotikService = require('./mikrotikService');
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
-const { resolveAcsSources, normalizeAcsUrl } = require('../utils/acsSources');
+const { resolveAcsSources, normalizeAcsUrl, isLocalAcsUrl } = require('../utils/acsSources');
 
 /**
  * Status ACS TR-069 dari SEMUA sumber yang benar-benar dikonfigurasi
@@ -22,12 +22,13 @@ const { resolveAcsSources, normalizeAcsUrl } = require('../utils/acsSources');
  */
 async function checkAcsStatus({ builtinEnabled, builtinCount, sources }) {
   const all = Array.isArray(sources) ? sources : [];
-  // Baris "local"/sumber builtin = ACS bawaan eksplisit, sama seperti
-  // Dashboard/NOC (utils/acsSources). Dulu Monitoring melewatkannya.
+  // ACS bawaan hanya oleh use_builtin_acs (sumber builtin dari
+  // utils/acsSources). Baris "local" mentah tidak menghidupkannya
+  // dan tidak dihitung sumber eksternal (audit putaran 21).
   const hasBuiltin = Boolean(builtinEnabled) ||
-    all.some(s => s && (s.source === 'builtin' || normalizeAcsUrl(s.url) === 'local'));
+    all.some(s => s && s.source === 'builtin');
   const list = all.filter(s => s && String(s.url || '').trim() &&
-    normalizeAcsUrl(s.url) !== 'local');
+    !isLocalAcsUrl(s.url));
   const checkedAt = Date.now();
   if (list.length === 0) {
     if (hasBuiltin) {
@@ -181,7 +182,8 @@ async function checkDependencies() {
         'SELECT * FROM genieacs_servers WHERE status = ?').all('active');
     } catch (_) { /* tabel server tambahan belum ada */ }
     // Daftar sumber yang sama persis dengan Dashboard/NOC, termasuk
-    // env GENIEACS_URL dan baris "local" (utils/acsSources).
+    // env GENIEACS_URL; baris "local" hanya bawaan bila
+    // use_builtin_acs aktif (utils/acsSources).
     let settings = {};
     try { settings = getSettings() || {}; } catch (_) {}
     if (!settings.genieacs_url) settings = { ...settings, genieacs_url: getSetting('genieacs_url', '') };
@@ -398,7 +400,7 @@ async function diagnoseCustomer(customerId) {
   };
 
   // 1. Billing Check
-  const unpaid = db.prepare("SELECT COUNT(*) as count FROM invoices WHERE customer_id = ? AND status = 'unpaid'").get(customerId);
+  const unpaid = db.prepare("SELECT COUNT(*) as count FROM invoices WHERE customer_id = ? AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid'").get(customerId);
   report.billing.unpaidCount = unpaid.count;
   if (unpaid.count > 0) report.billing.status = 'warning';
 

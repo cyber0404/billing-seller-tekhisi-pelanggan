@@ -1,3 +1,4 @@
+/* Audit42 #15: token uang legacy beda huruf/spasi tetap terhitung sekali. */
 /**
  * ──────────────────────────────────────────────────────────────────────────────
  * Service: Morning Executive Briefing
@@ -15,6 +16,7 @@ const db = require('../config/database');
 const { logger } = require('../config/logger');
 const { getSetting, getCurrentDateInTimezone } = require('../config/settingsManager');
 const receivablePeriod = require('../utils/receivablePeriod');
+const moneyPolicy = require('../utils/moneyRolePolicy');
 
 function normalizeWaNumber(raw) {
   let d = String(raw || '').replace(/\D/g, '');
@@ -43,6 +45,355 @@ function briefingSlot(now = new Date(), tz = 'Asia/Jakarta') {
   return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
+/** Tanggal dinding Asia/Jakarta YYYY-MM-DD dari epoch/Date. */
+function jakartaDateString(now = new Date()) {
+  return new Date(now).toLocaleDateString('en-CA',
+    { timeZone: 'Asia/Jakarta' });
+}
+/** Geser tanggal YYYY-MM-DD sebanyak hari (aritmetika UTC
+ *  murni pada tanggal kalender, tanpa zona OS server). */
+function addDaysDateString(dateStr, days) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d) + days * 86400000);
+  return t.toISOString().slice(0, 10);
+}
+/** Batas dinding WIB [awal, akhir) untuk tanggal/bulan:
+ *  kolom tersimpan NOW_LOCAL (dinding Jakarta), jadi batas
+ *  eksplisit string dinding — bukan date()/strftime()/
+ *  localtime zona OS (Audit34 #10). */
+function wibDayBounds(dateStr) {
+  return { start: `${dateStr} 00:00:00`,
+    end: `${addDaysDateString(dateStr, 1)} 00:00:00` };
+}
+function wibMonthBounds(dateStr) {
+  const [y, m] = String(dateStr).split('-').map(Number);
+  const start = `${y}-${String(m).padStart(2, '0')}-01`;
+  const end = m === 12 ? `${y + 1}-01-01`
+    : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  return { start: `${start} 00:00:00`, end: `${end} 00:00:00` };
+}
+/** Data briefing seller dari db mana pun (uji perilaku):
+ *  batas hari/bulan WIB eksplisit + reversal mengurangi
+ *  omzet pada periode reversal (definisi kelompok uang,
+ *  sama adminDashboardFinance). */
+function querySellerBriefingData(dbx, agentId, dateWib) {
+  const id = Number(agentId);
+  const out = { balance: 0, todayCount: 0, todaySell: 0,
+    yesterdayCount: 0, yesterdaySell: 0, monthCount: 0,
+    monthSell: 0 };
+  const agent = dbx.prepare(
+    'SELECT balance FROM agents WHERE id=?').get(id);
+  // Audit akhir WA: seller tidak ditemukan / saldo rusak =
+  // belum terbaca (null), bukan Rp0 palsu.
+  out.balance = agent && agent.balance !== null &&
+    agent.balance !== undefined && agent.balance !== '' &&
+    Number.isFinite(Number(agent.balance))
+    ? Number(agent.balance) : null;
+  const yesterday = addDaysDateString(dateWib, -1);
+  const day = (dateStr) => {
+    const b = wibDayBounds(dateStr);
+    return dbx.prepare(`
+      SELECT COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_')='voucher_sale_reversal'
+          THEN -1 ELSE 1 END),0) c,
+        COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_')='voucher_sale_reversal'
+          THEN -amount_sell ELSE amount_sell END),0) sell
+      FROM agent_transactions
+      WHERE agent_id=? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_') IN
+        ('voucher_sale','voucher_sale_reversal')
+        AND created_at >= ? AND created_at < ?`)
+      .get(id, b.start, b.end);
+  };
+  const today = day(dateWib);
+  const yday = day(yesterday);
+  out.todayCount = today.c; out.todaySell = today.sell;
+  out.yesterdayCount = yday.c; out.yesterdaySell = yday.sell;
+  const mb = wibMonthBounds(dateWib);
+  const month = dbx.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_')='voucher_sale_reversal'
+        THEN -1 ELSE 1 END),0) c,
+      COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_')='voucher_sale_reversal'
+        THEN -amount_sell ELSE amount_sell END),0) sell
+    FROM agent_transactions
+    WHERE agent_id=? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_') IN
+      ('voucher_sale','voucher_sale_reversal')
+      AND created_at >= ? AND created_at < ?`)
+    .get(id, mb.start, mb.end);
+  out.monthCount = month.c; out.monthSell = month.sell;
+  return out;
+}
+
+/** Audit39 #5: selesai kemarin dari completed_at (cadangan
+ *  updated_at baris lama), bukan updated_at. */
+function countClosedYesterday(dbx, start, end) {
+  let doneExpr = 'updated_at';
+  try {
+    if (dbx.prepare('PRAGMA table_info(tickets)').all()
+      .some((c) => c.name === 'completed_at')) {
+      doneExpr = "COALESCE(NULLIF(TRIM(completed_at), ''), NULLIF(TRIM(updated_at), ''))";
+    }
+  } catch (_) {}
+  const row = dbx.prepare(
+    `SELECT COUNT(*) count FROM tickets
+     WHERE REPLACE(REPLACE(LOWER(TRIM(COALESCE(status, ''))),'-','_'),' ','_') IN ('closed','resolved','done','completed','selesai','ditutup')
+       AND ${doneExpr} >= ? AND ${doneExpr} < ?`).get(start, end);
+  return row ? row.count : 0;
+}
+/** Audit39 #4: absensi briefing per ORANG tanggal itu,
+ *  termasuk sesi kemarin yang masih aktif/pulang hari ini;
+ *  sesi ganda tidak dobel, pulang hanya bila tak ada aktif. */
+function queryAttendanceToday(dbx, dateWib) {
+  // Audit40 #6/#9: sama definisi report harian — hanya
+  // teknisi AKTIF, sesi lewat tengah malam maksimal masuk
+  // kemarin (zombie >1 hari tidak dihitung absen hari ini),
+  // check_out '' = belum pulang.
+  const rows = dbx.prepare(`
+    SELECT att.id, att.employee_id, att.employee_name,
+           att.check_in_time, att.check_out_time,
+           att.work_duration_minutes, att.status
+    FROM attendance att
+    JOIN technicians tech ON tech.id = att.employee_id
+      AND LOWER(TRIM(COALESCE(tech.is_active, '1')))
+        IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t')
+    WHERE REPLACE(REPLACE(LOWER(TRIM(COALESCE(att.employee_type, ''))),'-','_'),' ','_')
+        IN ('technician','teknisi','tech')
+      AND (date(att.check_in_time) = ?
+        OR (date(att.check_in_time) = date(?, '-1 day')
+          AND (NULLIF(TRIM(att.check_out_time), '') IS NULL
+            OR date(att.check_out_time) >= ?)))
+    ORDER BY att.employee_id ASC, att.check_in_time ASC, att.id ASC
+  `).all(dateWib, dateWib, dateWib);
+  const agg = require('./attendanceService')
+    .aggregateAttendanceRows(rows);
+  return { total: agg.size,
+    done: [...agg.values()].filter(a => a.done).length };
+}
+
+// Audit44 #7: slot legacy (' Sore '/evening/17:00/morning)
+// + status store legacy (' Sent '/'PENDING') dinormalkan;
+// dedupe tetap kunci kanonis pagi/sore.
+function normalizeBriefingSlot44(v) {
+  // Audit45 #8: slot Indonesia ('pagi hari','petang',
+  // 'jam 17.00','7 pagi','17 sore') sama pagi/sore.
+  const s = String(v ?? '').trim().toLowerCase()
+    .replace(/[\s_-]+/g, '_').replace(/^jam_/, '');
+  if (['sore', 'sore_hari', 'petang', 'evening', 'afternoon',
+       '17', '17:00', '17.00', '17_sore', '5_sore', '17:00_wib',
+       '17.00_wib'].includes(s)) return 'sore';
+  if (['pagi', 'pagi_hari', 'morning', '07:30', '07.30',
+       '7:30', '7.30', '7_pagi', '07_pagi', '07:30_wib',
+       '07.30_wib'].includes(s)) return 'pagi';
+  return null;
+}
+function normalizeBriefingStatus44(v) {
+  // Audit45 #8: status Indonesia sama kanonis store;
+  // 'terkirim' tidak dikirim ulang, 'ditahan' retry held.
+  const s = String(v || '').trim().toLowerCase()
+    .replace(/[\s-]+/g, '_').replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return ({
+    terkirim: 'sent', sudah_terkirim: 'sent', selesai: 'sent',
+    sukses: 'sent', berhasil: 'sent',
+    menunggu: 'pending', sedang_dikirim: 'pending',
+    proses: 'pending', antre: 'pending',
+    ditahan: 'held', tertahan: 'held', menunggu_pagi: 'held',
+    gagal: 'failed', gagal_kirim: 'failed',
+    kedaluwarsa: 'expired', kadaluarsa: 'expired',
+    lewat: 'expired',
+    tidak_pasti: 'uncertain', belum_pasti: 'uncertain'
+  })[s] || s;
+}
+/** Waktu slot briefing (pagi 07.30 / sore 17.00 WIB) sebagai
+ *  Date; tanggal kosong = hari ini WIB. */
+function slotDateTime(dateWib, slotName) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateWib || ''))
+    ? dateWib : jakartaDateString();
+  const hhmm = normalizeBriefingSlot44(slotName) === 'sore' ? '17:00:00' : '07:30:00';
+  return new Date(`${date}T${hhmm}+07:00`);
+}
+
+/* ── Claim WA briefing persisten (Audit34 #7) ──────────────
+ * Status per dedupeKey: pending (sedang dikirim, lease),
+ * sent, uncertain (hasil tak pasti / proses mati di tengah:
+ * TIDAK dikirim ulang membabi buta), held (waGuard menahan:
+ * pause/batas/jam tenang — terbukti BELUM terkirim, antre
+ * persisten + retry terbatas saat pulih), failed (gagal
+ * terbukti, retry terbatas), expired (lewat jendela slot).
+ * Dulu claim boolean sebelum kirim: proses mati = briefing
+ * hilang permanen; held tanpa retry juga hilang. */
+const BRIEFING_STORE_KEY = 'briefing_sent_v2';
+const BRIEFING_LEASE_MS = 10 * 60 * 1000;
+const BRIEFING_MAX_ATTEMPTS = 12;
+const BRIEFING_WINDOW_MS = 6 * 3600 * 1000;
+function briefingStore(dbx) {
+  const raw = dbx.getAppSetting(BRIEFING_STORE_KEY, {}) || {};
+  return raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? raw : {};
+}
+function saveBriefingStore(dbx, store, nowMs) {
+  const cutoff = nowMs - 7 * 24 * 3600 * 1000;
+  for (const [k, v] of Object.entries(store)) {
+    const ts = v && Number(v.updatedAt);
+    if (!Number.isFinite(ts) || ts < cutoff) delete store[k];
+  }
+  // Audit35 #3: saveAppSetting asli mengembalikan false saat
+  // gagal (tidak throw). Return false WAJIB dianggap gagal:
+  // dulu claim/settle mengira tersimpan, restart bisa WA
+  // dobel (claim hilang) atau held hilang (settle hilang).
+  // Return bukan true hanya diterima bila baca-balik terbukti
+  // sama persis (stub lama yang menyimpan tanpa return).
+  const result = dbx.saveAppSetting(BRIEFING_STORE_KEY, store);
+  if (result === false) {
+    throw new Error('saveAppSetting briefing mengembalikan false');
+  }
+  if (result !== true) {
+    let back = null;
+    try { back = dbx.getAppSetting(BRIEFING_STORE_KEY, null); }
+    catch (_) { back = null; }
+    if (JSON.stringify(back) !== JSON.stringify(store)) {
+      throw new Error(
+        'saveAppSetting briefing tidak terbukti tersimpan');
+    }
+  }
+  return true;
+}
+/** Backoff retry briefing (Audit35 #6): held (pause/jam
+ *  tenang/batas, terbukti belum terkirim) TIDAK membakar
+ *  attempts; attempts hanya gagal kirim nyata (failed).
+ *  nextRetryAt tidak pernah melewati expiresAt jendela slot:
+ *  kesempatan terakhir tepat di batas jendela, sesudah itu
+ *  expired jujur. */
+const BRIEFING_HELD_BACKOFF_MS = [60 * 1000, 5 * 60 * 1000,
+  15 * 60 * 1000, 30 * 60 * 1000, 60 * 60 * 1000];
+// Cap 30 menit: 12 attempts gagal nyata tetap muat di
+// jendela slot 6 jam (1+5+15+30x8 = 261 menit).
+const BRIEFING_FAILED_BACKOFF_MS = [60 * 1000, 5 * 60 * 1000,
+  15 * 60 * 1000, 30 * 60 * 1000];
+function briefingNextRetryAt(statusIn, count, nowMs, expiresAt) {
+  const status = normalizeBriefingStatus44(statusIn);
+  const table = status === 'held'
+    ? BRIEFING_HELD_BACKOFF_MS : BRIEFING_FAILED_BACKOFF_MS;
+  const backoff = table[Math.min(Math.max(count - 1, 0),
+    table.length - 1)];
+  const at = nowMs + backoff;
+  return expiresAt && expiresAt > nowMs
+    ? Math.min(at, expiresAt) : at;
+}
+/** Klaim untuk mencoba kirim. Mengembalikan {action}:
+ *  send | skip-sent | skip-pending | skip-uncertain |
+ *  skip-expired | store-error. Entri v1 lama (boolean/ts)
+ *  dianggap sent agar update tidak mengirim ulang. */
+function claimBriefing(dbx, dedupeKey, meta, nowMs = Date.now()) {
+  let store;
+  try { store = briefingStore(dbx); } catch (_) {
+    return { action: 'store-error' };
+  }
+  // Migrasi v1: kunci yang sudah terkirim versi lama.
+  try {
+    const v1 = dbx.getAppSetting('briefing_sent_v1', {}) || {};
+    if (v1 && v1[dedupeKey] && !store[dedupeKey]) {
+      store[dedupeKey] = { status: 'sent',
+        updatedAt: Number(v1[dedupeKey]) || nowMs, attempts: 1 };
+    }
+  } catch (_) {}
+  const cur = store[dedupeKey];
+  if (cur && cur.status !== undefined) {
+    cur.status = normalizeBriefingStatus44(cur.status);
+  }
+  const expiresAt = meta.expiresAt || (nowMs + BRIEFING_WINDOW_MS);
+  if (cur) {
+    if (cur.status === 'sent') return { action: 'skip-sent', cur };
+    if (cur.status === 'uncertain') {
+      return { action: 'skip-uncertain', cur };
+    }
+    if (cur.status === 'pending' &&
+        nowMs - Number(cur.updatedAt || 0) < BRIEFING_LEASE_MS) {
+      return { action: 'skip-pending', cur };
+    }
+    if (cur.status === 'pending') {
+      // Lease lewat: proses mungkin mati DI TENGAH kirim.
+      // Jujur uncertain, jangan kirim ulang membabi buta.
+      cur.status = 'uncertain'; cur.updatedAt = nowMs;
+      cur.text = undefined; cur.phone = undefined;
+      cur.reason = 'proses berhenti di tengah pengiriman';
+      try { saveBriefingStore(dbx, store, nowMs); }
+      catch (e) {
+        logger.error('[Briefing] Simpan status uncertain gagal: ' +
+          e.message);
+      }
+      return { action: 'skip-uncertain', cur };
+    }
+    if ((cur.attempts || 0) >= BRIEFING_MAX_ATTEMPTS ||
+        nowMs > expiresAt) {
+      cur.status = 'expired'; cur.updatedAt = nowMs;
+      cur.text = undefined; cur.phone = undefined;
+      cur.nextRetryAt = undefined;
+      try { saveBriefingStore(dbx, store, nowMs); }
+      catch (e) {
+        logger.error('[Briefing] Simpan status expired gagal: ' +
+          e.message);
+      }
+      return { action: 'skip-expired', cur };
+    }
+    // Audit35 #6: backoff dihormati semua pemanggil (timer
+    // 5 menit + cron 15 menit tidak menggandakan laju entry
+    // yang sama); belum waktunya = skip-backoff, bukan claim.
+    if (Number(cur.nextRetryAt) > nowMs) {
+      return { action: 'skip-backoff', cur,
+        nextRetryAt: Number(cur.nextRetryAt) };
+    }
+  } else if (nowMs > expiresAt) {
+    return { action: 'skip-expired' };
+  }
+  // Audit35 #6: claim TIDAK menaikkan attempts. Attempts
+  // hanya naik di settle 'failed' (gagal kirim nyata);
+  // held berulang selama WA pause/jam tenang tidak lagi
+  // menghabiskan 12 attempts dalam 45-60 menit lalu expired
+  // sebelum jendela 6 jam berakhir.
+  const entry = { status: 'pending',
+    attempts: cur ? Number(cur.attempts) || 0 : 0,
+    heldCount: cur ? Number(cur.heldCount) || 0 : 0,
+    updatedAt: nowMs, expiresAt, nextRetryAt: undefined,
+    phone: meta.phone, text: meta.text, role: meta.role,
+    slotName: meta.slotName, dateWib: meta.dateWib };
+  store[dedupeKey] = entry;
+  try { saveBriefingStore(dbx, store, nowMs); }
+  catch (_) { return { action: 'store-error' }; }
+  return { action: 'send', entry };
+}
+function settleBriefing(dbx, dedupeKey, statusIn, reason,
+    nowMs = Date.now()) {
+  const status = normalizeBriefingStatus44(statusIn); // Audit44 #7
+  try {
+    const store = briefingStore(dbx);
+    const cur = store[dedupeKey] || {};
+    // Audit35 #6: attempts hanya gagal kirim nyata; held
+    // dihitung terpisah untuk backoff saja.
+    const attempts = (Number(cur.attempts) || 0) +
+      (status === 'failed' ? 1 : 0);
+    const heldCount = (Number(cur.heldCount) || 0) +
+      (status === 'held' ? 1 : 0);
+    const retryable = status === 'held' || status === 'failed';
+    store[dedupeKey] = { ...cur, status, attempts, heldCount,
+      reason: reason ? String(reason).slice(0, 200) : undefined,
+      updatedAt: nowMs,
+      nextRetryAt: retryable
+        ? briefingNextRetryAt(status,
+            status === 'held' ? heldCount : attempts,
+            nowMs, Number(cur.expiresAt) || 0)
+        : undefined,
+      // Teks hanya disimpan selama masih bisa di-retry.
+      text: retryable ? cur.text : undefined,
+      phone: retryable ? cur.phone : undefined };
+    // Audit35 #3: hasil settle sebenarnya dikembalikan;
+    // save false = false (pemanggil wajib mencatatnya).
+    return saveBriefingStore(dbx, store, nowMs) === true;
+  } catch (e) {
+    logger.error(`[Briefing] Settle ${status} tidak tersimpan: ` +
+      e.message);
+    return false;
+  }
+}
+
 class MorningBriefingService {
 
   /**
@@ -51,27 +402,31 @@ class MorningBriefingService {
   async collectBriefingMetrics() {
     const metrics = {
       timestamp: new Date(),
-      invoices: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 }, unpaid: { count: 0, total: 0 } },
+      invoices: { today: { count: 0, total: 0 }, yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 }, unpaid: { count: 0, total: 0 } },
       vouchers: { yesterday: { count: 0, total: 0 }, thisMonth: { count: 0, total: 0 } },
       network: { activePppoe: 0, categories: null, totalAcs: 0, onlineAcs: 0, offlineAcs: 0, criticalOptical: [], offlineOnt: [], offlineOntTotal: 0, criticalCount: 0, staleCritical: 0, rxUnknown: 0, weakCount: 0, losCount: 0, losFresh: 0, redamanOk: false, nocAlerts: [], acsConfigured: false, acsAvailable: false, acsPartial: false },
       security: { autoBlock: true, blockedIps: 0, blockedMacs: 0, attacksLast24h: 0 },
       tickets: { openCount: 0, sampleTickets: [], closedYesterday: 0 }, customers: { total: 0, active: 0, suspended: 0 }, system: { cpuLoad: '-', ramUsed: '-', diskUsed: '-' }, olt: null, newYesterday: 0, waConnected: null, backupOk: null
     };
 
-    // 1. KEUANGAN & INVOICE
+    // 1. KEUANGAN & INVOICE — paid_at dinding Asia/Jakarta
+    // (NOW_LOCAL setting); tanggal acuan Jakarta, bukan zona OS
+    // server (Audit33 #6, server UTC tidak menggeser hari).
     try {
-      const yesterdayInv = db.prepare(`
-        SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total 
-        FROM invoices 
-        WHERE status = 'paid' AND date(paid_at) = date('now', '-1 day', 'localtime')
-      `).get();
+      const todayWib = new Date().toLocaleDateString('en-CA',
+        { timeZone: 'Asia/Jakarta' });
+      const yesterdayWib = addDaysDateString(todayWib, -1);
+      const invRange = (b) => db.prepare(`
+        SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total
+        FROM invoices
+        WHERE LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas')
+          AND paid_at >= ? AND paid_at < ?
+      `).get(b.start, b.end);
+      const todayInv = invRange(wibDayBounds(todayWib));
+      if (todayInv) metrics.invoices.today = todayInv;
+      const yesterdayInv = invRange(wibDayBounds(yesterdayWib));
       if (yesterdayInv) metrics.invoices.yesterday = yesterdayInv;
-
-      const thisMonthInv = db.prepare(`
-        SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total 
-        FROM invoices 
-        WHERE status = 'paid' AND strftime('%Y-%m', paid_at) = strftime('%Y-%m', 'now', 'localtime')
-      `).get();
+      const thisMonthInv = invRange(wibMonthBounds(todayWib));
       if (thisMonthInv) metrics.invoices.thisMonth = thisMonthInv;
 
       const _split = receivablePeriod.getReceivableSplit(db, getCurrentDateInTimezone());
@@ -212,7 +567,7 @@ class MorningBriefingService {
     try {
       const securityWatchdog = require('./securityWatchdogService');
       const secStatus = await securityWatchdog.getDetailedSecurityStatus().catch(() => ({}));
-      metrics.security.autoBlock = secStatus.policy ? secStatus.policy.autoBlockEnabled : getSetting('security_auto_block_enabled', true);
+      metrics.security.autoBlock = secStatus.policy ? secStatus.policy.autoBlockEnabled : require('../utils/backupSchedule').parseBooleanSetting(getSetting('security_auto_block_enabled', true), true); // Audit44 #2
       metrics.security.blockedIps = secStatus.mikrotikBlockedIps ? secStatus.mikrotikBlockedIps.length : 0;
       metrics.security.blockedMacs = secStatus.mikrotikBlockedMacs ? secStatus.mikrotikBlockedMacs.length : 0;
 
@@ -230,12 +585,12 @@ class MorningBriefingService {
         SELECT t.id, t.subject, t.status, COALESCE(c.name, 'Umum') as customer_name
         FROM tickets t
         LEFT JOIN customers c ON t.customer_id = c.id
-        WHERE t.status IN ('open', 'in_progress', 'pending')
+        WHERE REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status, ''))),'-','_'),' ','_'),'__','_'),'__','_') IN ('open', 'in_progress', 'pending')
         ORDER BY t.created_at DESC LIMIT 5
       `).all() || [];
 
       const totalOpenTix = db.prepare(`
-        SELECT COUNT(*) as count FROM tickets WHERE status IN ('open', 'in_progress', 'pending')
+        SELECT COUNT(*) as count FROM tickets WHERE REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(status, ''))),'-','_'),' ','_'),'__','_'),'__','_') IN ('open', 'in_progress', 'pending')
       `).get();
 
       metrics.tickets.openCount = totalOpenTix ? totalOpenTix.count : 0;
@@ -243,12 +598,21 @@ class MorningBriefingService {
     } catch (_) {}
 
     try {
-      const c = db.prepare(`SELECT COUNT(*) total, SUM(status='active') active, SUM(status IN ('suspended','isolated','isolir','ditangguhkan')) suspended FROM customers`).get();
+      const c = db.prepare(`SELECT COUNT(*) total, SUM(REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') IN ('active','aktif')) active, SUM(REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') IN ('suspended','isolated','isolir','terisolir','ditangguhkan')) suspended FROM customers`).get(); // Audit44 #7 alias status
       if (c) metrics.customers = { total: c.total||0, active: c.active||0, suspended: c.suspended||0 };
-      const t = db.prepare(`SELECT COUNT(*) count FROM tickets WHERE status IN ('closed','resolved','done') AND date(updated_at)=date('now','-1 day','localtime')`).get();
-      metrics.tickets.closedYesterday = t ? t.count : 0;
-      const nc = db.prepare(`SELECT COUNT(*) count FROM customers WHERE date(created_at)=date('now','-1 day','localtime')`).get(); metrics.newYesterday = nc ? nc.count : 0;
-      try { const mmdd = new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'}).slice(5); metrics.birthdays = db.prepare("SELECT name,birth_date FROM customers WHERE substr(birth_date,6,5)=? AND status='active'").all(mmdd); } catch(e) { metrics.birthdays = []; }
+      // Kemarin = tanggal WIB eksplisit (Audit34 #10), bukan
+      // localtime zona OS server yang bisa UTC.
+      const yb = wibDayBounds(addDaysDateString(
+        jakartaDateString(), -1));
+      metrics.tickets.closedYesterday =
+        countClosedYesterday(db, yb.start, yb.end);
+      const nc = db.prepare(`SELECT COUNT(*) count FROM customers WHERE created_at >= ? AND created_at < ?`).get(yb.start, yb.end); metrics.newYesterday = nc ? nc.count : 0;
+      try { const mmdd = new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'}).slice(5); metrics.birthdays = db.prepare("SELECT name,birth_date FROM customers WHERE substr(birth_date,6,5)=? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') IN ('active','aktif')").all(mmdd); } catch(e) { metrics.birthdays = []; }
+      try {
+        const todayWib = new Date().toLocaleDateString('en-CA',
+          { timeZone: 'Asia/Jakarta' });
+        metrics.attendanceToday = queryAttendanceToday(db, todayWib);
+      } catch (_) { metrics.attendanceToday = null; }
     } catch (_) {}
     try {
       const oltSvc = require('./oltService');
@@ -275,14 +639,19 @@ class MorningBriefingService {
   /**
    * Format metrik menjadi pesan Markdown Telegram yang rapi dan elegan
    */
-  formatBriefingMessage(m) {
+  formatBriefingMessage(m, recipient = {}) {
     const tz = getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta';
     const now = new Date();
     const dateStr = now.toLocaleDateString('id-ID', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const timeStr = now.toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).replace('.', ':');
     const problem = (m.network.acsConfigured && !m.network.acsAvailable) || (m.network.offlineAcs > 0) || ((m.network.criticalCount || m.network.criticalOptical.length) > 0) || ((m.network.weakCount || 0) > 0) || ((m.network.nocAlerts || []).length > 0) || (m.olt && m.olt.offline > 0);
-    const sore = Number(now.toLocaleString('en-US',{timeZone:tz,hour:'numeric',hour12:false})) >= 12;
-    let msg = `${sore?'🌇 *BRIEFING SORE':'☀️ *BRIEFING PAGI'} — GOBES NET*\n📅 *${dateStr}* | ⏰ *${timeStr} WIB*\n${problem ? '🟡 *KONDISI: PERLU PERHATIAN*' : '🟢 *KONDISI: NORMAL*'}\n\n${sore?'Selamat sore':'Selamat pagi'} Owner, NOC, dan Teknisi Gobes Net.\n\n`;
+    // Slot eksplisit dari cron menang atas jam berjalan:
+    // briefing pagi yang terlambat jalan siang tetap pagi
+    // (Audit34 #7), bukan berubah jadi sore.
+    const sore = (recipient.slotName || recipient.slot)
+      ? normalizeBriefingSlot44(recipient.slotName || recipient.slot) === 'sore'
+      : Number(now.toLocaleString('en-US',{timeZone:tz,hour:'numeric',hour12:false})) >= 12;
+    let msg = `${sore?'🌇 *BRIEFING SORE':'☀️ *BRIEFING PAGI'} — GOBES NET*\n📅 *${dateStr}* | ⏰ *${timeStr} WIB*\n${problem ? '🟡 *KONDISI: PERLU PERHATIAN*' : '🟢 *KONDISI: NORMAL*'}\n\n`;
     const cat = m.network.categories || {};
     msg += `📡 *JARINGAN*\n`;
     msg += `• Pelanggan Tagihan: *${m.customers.active} aktif* | Terisolir *${m.customers.suspended}*\n`;
@@ -328,129 +697,580 @@ class MorningBriefingService {
     msg += `• RX Kritis/LOS segar: *${m.network.criticalCount || 0}*${m.network.losFresh ? ` (LOS: ${m.network.losFresh})` : ''} | Lemah segar (-27 < RX ≤ -25): *${m.network.weakCount || 0}*${m.network.staleCritical ? ` | Kritis data basi: *${m.network.staleCritical}*` : ''}${m.network.rxUnknown ? ` | RX belum terbaca: *${m.network.rxUnknown}*` : ''}\n`;
     m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer || d.displayLabel || d.label || 'Belum cocok akun PPPoE'}: ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'}${d.odp ? ` [ODP: ${d.odp}]` : ''}\n`; });
     msg += `\n👥 *PELANGGAN TAGIHAN*\n• Total terinput: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;
+    const roleEarly = String(recipient.role || 'teknisi').toLowerCase();
+    if (['admin', 'owner', 'noc'].includes(roleEarly)) {
+      // Admin/owner/NOC: formal ringkas lengkap termasuk nominal
+      // yang memang hak admin (Imam). Teknisi tidak pernah sampai
+      // sini dan tetap disaring stripMoneyFromBriefing di bawah.
+      const rp = (n) => 'Rp ' + Math.round(Number(n) || 0)
+        .toLocaleString('id-ID');
+      msg += `💰 *KEUANGAN*\n` +
+        `• Pemasukan Tagihan Kemarin: *${rp(m.invoices.yesterday.total)}* (${m.invoices.yesterday.count} tagihan)\n` +
+        `• Pemasukan Tagihan Bulan Ini: *${rp(m.invoices.thisMonth.total)}* (${m.invoices.thisMonth.count} tagihan)\n` +
+        `• Tunggakan Jatuh Tempo: *${rp(m.invoices.unpaid.total)}* (${m.invoices.unpaid.count} tagihan)\n` +
+        `• Omzet Voucher Kemarin: *${rp(m.vouchers.yesterday.total)}* (${m.vouchers.yesterday.count} transaksi)\n` +
+        `• Omzet Voucher Bulan Ini: *${rp(m.vouchers.thisMonth.total)}* (${m.vouchers.thisMonth.count} transaksi)\n\n`;
+    }
     msg += `🎫 *TUGAS HARI INI*\n• Tiket Aktif: *${m.tickets.openCount}*\n• Tiket Selesai Kemarin: *${m.tickets.closedYesterday}*\n`;
+    if (m.attendanceToday) msg += `• Absensi Teknisi Hari Ini: *${m.attendanceToday.total} masuk* | Sudah pulang *${m.attendanceToday.done}*\n`;
     const ticketStatusLabel = { open: 'Belum ditangani', in_progress: 'Sedang dikerjakan', pending: 'Menunggu', resolved: 'Selesai', closed: 'Ditutup' };
     m.tickets.sampleTickets.slice(0,5).forEach((t,i)=>{ msg += `  ${i+1}. ${t.customer_name} — ${t.subject} (${ticketStatusLabel[String(t.status || '').toLowerCase()] || 'Status tidak dikenal'})\n`; });
     msg += `\n🖥️ *SISTEM*\n• Server: Beban CPU *${m.system.cpuLoad}* | RAM *${m.system.ramUsed}* | Disk *${m.system.diskUsed}*\n• Keamanan: *${m.security.autoBlock?'🟢 Aktif':'🔴 Nonaktif'}*, ${m.security.attacksLast24h} serangan ditangkal 24 jam\n• Blacklist MikroTik: *${m.security.blockedIps} IP* | *${m.security.blockedMacs} MAC Hotspot*\n`;
     if (m.birthdays && m.birthdays.length) { msg += `\n🎂 *ULANG TAHUN HARI INI*\n`; m.birthdays.forEach(c=>{ msg += `• ${c.name}\n`; }); }
     msg += `\n📌 *PRIORITAS*\n${m.tickets.openCount ? '• Selesaikan tiket aktif' : '• Pantau jaringan, tidak ada tiket aktif'}\n${problem ? '• Tangani ONT/ONU offline dan RX kritis\n' : ''}`;
-    msg += `\n══════════════════════════════\n_Semoga hari ini lancar, jaringan stabil, dan semua pekerjaan selesai dengan baik. 🙏_`;
-    return msg;
+    msg += sore
+      ? `\n══════════════════════════════\n_Terima kasih atas kerja hari ini. Istirahat yang cukup, semoga besok jaringan tetap stabil. 🙏_`
+      : `\n══════════════════════════════\n_Semoga hari ini lancar, jaringan stabil, dan semua pekerjaan selesai dengan baik. 🙏_`;
+    // Briefing pegawai (Owner/NOC/Teknisi) TANPA nominal keuangan:
+    // saringan terakhir membuang baris Rp/omzet/saldo/tunggakan
+    // walau metrik/format berubah di kemudian hari. Berlaku juga
+    // untuk admin/owner: isi briefing memang tanpa nominal.
+    const isAdminRole = ['admin', 'owner', 'noc']
+      .includes(String(recipient.role || '').toLowerCase());
+    const rincian = isAdminRole ? msg
+      : moneyPolicy.stripMoneyFromBriefing(msg);
+    // Sapaan penyemangat per peran (Imam): teknisi "Kak {nama}",
+    // admin/owner sapaan sopan per peran. Template bisa diedit di
+    // WhatsApp -> Templat Pesan; template lama ditambah sapaan
+    // tanpa dobel oleh renderer.
+    const role = String(recipient.role || 'teknisi').toLowerCase();
+    const roleLabel = role === 'owner' ? 'Owner'
+      : role === 'noc' ? 'NOC'
+      : role === 'admin' ? 'Admin' : 'Teknisi';
+    // Nama admin dari data pengguna bila ada (Audit33 #11):
+    // recipient.name, lalu setting nama admin/owner/manajer.
+    // Tanpa nama cukup "Kak", bukan "Kak Admin".
+    const settingName = isAdminRole && recipient.name === undefined
+      ? String(getSetting('admin_name', '') ||
+          getSetting('owner_name', '') ||
+          getSetting('company_manager', '') || '').trim()
+      : '';
+    const name = String(recipient.name || '').trim() || settingName ||
+      (recipient.group ? 'Owner, NOC, dan Teknisi' : '');
+    const templateKey = isAdminRole
+      ? 'whatsapp_briefing_admin_message'
+      : 'whatsapp_briefing_teknisi_message';
+    const slotDate = slotDateTime(recipient.dateWib,
+      normalizeBriefingSlot44(recipient.slotName || recipient.slot) ||
+        (sore ? 'sore' : 'pagi'));
+    try {
+      return require('./whatsappService').renderCustomerTemplateMessage(
+        templateKey, { nama: name, peran: roleLabel, rincian },
+        { date: slotDate });
+    } catch (_) {
+      const greeting = require('../utils/ticketGreeting');
+      return greeting.ensureCustomerMessage(rincian,
+        { name, date: slotDate, context: isAdminRole ? 'briefing_admin'
+          : 'briefing_teknisi' });
+    }
   }
 
   /**
    * Menghasilkan teks briefing langsung
    */
-  async getFormattedBriefing() {
+
+  /**
+   * Briefing seller: hanya data seller itu sendiri (penjualan
+   * voucher sendiri, saldo sendiri). Query selalu agent_id = id
+   * seller penerima; data seller/pelanggan lain tidak ikut.
+   */
+  sellerBriefingData(agentId, dateWib) {
+    try {
+      return querySellerBriefingData(db, agentId,
+        dateWib || jakartaDateString());
+    } catch (_) {
+      // Audit akhir WA: query gagal = belum terbaca, bukan 0.
+      return { balance: null, todayCount: null, todaySell: null,
+        yesterdayCount: null, yesterdaySell: null,
+        monthCount: null, monthSell: null };
+    }
+  }
+
+  formatSellerBriefing(seller, slotName, dateWib) {
+    const d = this.sellerBriefingData(seller.id, dateWib);
+    const rp = (n) => n === null || n === undefined ||
+        !Number.isFinite(Number(n)) ? 'belum terbaca'
+      : 'Rp ' + Math.round(Number(n)).toLocaleString('id-ID');
+    const cnt = (n) => n === null || n === undefined ||
+        !Number.isFinite(Number(n)) ? 'belum terbaca' : String(n);
+    const sore = normalizeBriefingSlot44(slotName) === 'sore'; // Audit44 #7
+    const rincian = [
+      `${sore ? '🌇' : '☀️'} *BRIEFING ${sore ? 'SORE' : 'PAGI'} SELLER — GOBES NET*`,
+      `📦 Penjualan Voucher Kakak ${sore ? 'Hari Ini' : 'Kemarin'}: *${cnt(sore ? d.todayCount : d.yesterdayCount)} voucher* (${rp(sore ? d.todaySell : d.yesterdaySell)})`,
+      `📅 Penjualan Bulan Ini: *${cnt(d.monthCount)} voucher* (${rp(d.monthSell)})`,
+      `💳 Saldo Kakak: *${rp(d.balance)}*`,
+      '',
+      sore
+        ? 'Terima kasih atas penjualan hari ini. Istirahat yang cukup, besok kita lanjutkan lagi dengan semangat.'
+        : 'Semoga hari ini banyak pelanggan terbantu dan penjualan Kakak laris.'
+    ].join('\n');
+    const slotDate = slotDateTime(dateWib, slotName);
+    try {
+      return require('./whatsappService').renderCustomerTemplateMessage(
+        'whatsapp_briefing_seller_message',
+        { nama: seller.name || '', peran: 'Seller', rincian },
+        { date: slotDate });
+    } catch (_) {
+      return require('../utils/ticketGreeting')
+        .ensureCustomerMessage(rincian,
+          { name: seller.name || '', date: slotDate,
+            context: 'briefing_seller' });
+    }
+  }
+
+  async getFormattedBriefing(recipient = {}) {
     const metrics = await this.collectBriefingMetrics();
-    return this.formatBriefingMessage(metrics);
+    return this.formatBriefingMessage(metrics, recipient);
   }
 
   /**
-   * Mengirim briefing: pagi 07.30 WA Admin + Telegram + aplikasi,
-   * sore 17.00 Telegram + aplikasi. Dedupe per slot+saluran+penerima.
+   * Mengirim briefing pagi 07.30 + sore 17.00 per peran (Imam):
+   * ADMIN formal lengkap bernominal, TEKNISI penyemangat tanpa
+   * nominal, SELLER penyemangat jualan data sendiri. Saluran:
+   * WA + popup aplikasi per peran (admin juga) + Telegram admin
+   * tetap. Anti-dobel persisten per peran+pengguna+tanggal+
+   * pagi/sore per saluran; retry/restart tidak dobel. WA lewat
+   * waGuard existing (kategori briefing, jam tenang dihormati).
    */
-  async sendMorningBriefing() {
+  /**
+   * opts (Audit34 #2/#7, cron kelompok uang): { slotName:
+   * 'pagi'|'sore', dateWib: 'YYYY-MM-DD', metrics } slot
+   * eksplisit menang atas jam berjalan (pagi terlambat tidak
+   * jadi sore); metrik bersama dipakai apa adanya.
+   * Injeksi uji: { db, sendWa, notify, recipients, techs,
+   * sellers, nowMs, skipSoundbox }.
+   */
+  async sendMorningBriefing(opts = {}) {
     try {
+      const dbx = opts.db || db;
+      const nowMs = Number(opts.nowMs) || Date.now();
       const tz = getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta';
-      const channel = briefingChannel(new Date(), tz);
-      logger.info(`[Briefing] Mempersiapkan briefing ${channel === 'telegram' ? 'sore (Telegram)' : 'pagi (WhatsApp)'}...`);
-      const msg = await this.getFormattedBriefing();
-      const slot = briefingSlot(new Date(), tz);
-      let sent = 0, skipped = 0;
-      // Salinan Telegram + aplikasi selalu (pagi maupun sore),
-      // dedupe per slot; WA pagi di bawah tetap seperti aturan Imam.
-      try {
-        require('./adminNotifyService').notify({
-          dedupeKey: `briefing:${channel}:${slot}`,
-          telegramDedupeKey: `briefing-${channel === 'telegram' ? 'sore' : 'pagi'}:${slot}`,
-          type: channel === 'telegram' ? 'briefing_sore' : 'briefing_pagi',
-          severity: 'info', immediate: true,
-          title: channel === 'telegram' ? '🌇 Briefing sore Gobes Net' : '☀️ Briefing pagi Gobes Net',
-          body: msg.replace(/\*/g, '').slice(0, 500),
-          speech: channel === 'telegram' ? 'Briefing sore GobesNet sudah dibuat.' : 'Briefing pagi GobesNet sudah dibuat.',
-          payload: { slot, channel },
-          telegramText: msg
-        });
-      } catch (e) { logger.warn('[Briefing] salinan Telegram+aplikasi gagal: ' + e.message); }
-
-      const claim = (dedupeKey) => {
+      const channel = briefingChannel(new Date(nowMs), tz);
+      const slotName = normalizeBriefingSlot44(opts.slotName) ||
+        normalizeBriefingSlot44(opts.slot) ||
+        (channel === 'telegram' ? 'sore' : 'pagi'); // Audit44 #7
+      const dateWib = /^\d{4}-\d{2}-\d{2}$/
+          .test(String(opts.dateWib || ''))
+        ? opts.dateWib : jakartaDateString(new Date(nowMs));
+      logger.info(`[Briefing] Mempersiapkan briefing ${slotName} per peran (WA+popup+Telegram admin)...`);
+      const metrics = opts.metrics ||
+        await this.collectBriefingMetrics();
+      const slot = `${dateWib} ${slotName === 'sore' ? '17:00' : '07:30'}`;
+      let sent = 0, skipped = 0, held = 0, uncertain = 0;
+      let failed = 0, settleFailed = 0;
+      const recipientErrors = [];
+      // Retry antrean held/failed slot sebelumnya dulu
+      // (pause/batas pulih -> briefing tidak hilang).
+      if (!opts._isRetry) {
         try {
-          const store = db.getAppSetting('briefing_sent_v1', {}) || {};
-          const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
-          for (const [k, v] of Object.entries(store)) if (!Number.isFinite(v) || v < cutoff) delete store[k];
-          if (store[dedupeKey]) return false;
-          store[dedupeKey] = Date.now();
-          db.saveAppSetting('briefing_sent_v1', store);
-          return true;
-        } catch (_) { return true; }
-      };
-      const unclaim = (dedupeKey) => {
-        try {
-          const store = db.getAppSetting('briefing_sent_v1', {}) || {};
-          delete store[dedupeKey];
-          db.saveAppSetting('briefing_sent_v1', store);
+          await this.retryPendingBriefings(opts);
         } catch (_) {}
-      };
+      }
 
-      if (channel === 'telegram') {
-        const dedupeKey = `${slot}|telegram`;
-        if (!claim(dedupeKey)) {
-          skipped++;
-        } else {
-          const guard = require('../utils/telegramGuard');
-          const r = guard.enqueue({
-            dedupeKey: `briefing-sore:${slot}`, type: 'briefing_sore',
-            severity: 'info', text: msg, immediate: true
-          });
-          if (r.queued) sent = 1;
-          else {
-            unclaim(dedupeKey);
-            logger.warn(`[Briefing] Briefing sore tidak masuk Telegram: ${r.reason || 'ditahan'}. Tanpa fallback WA.`);
-          }
-        }
-      } else {
-        const admins = getSetting('whatsapp_admin_numbers', []);
-        const list = (Array.isArray(admins) ? admins : String(admins || '').split(/[,;\s]+/)).filter(Boolean);
-        const targets = list.length ? list : [getSetting('admin_phone') || getSetting('company_phone')].filter(Boolean);
-        const { sendWhatsAppMessage } = require('./whatsappService');
-        for (const phone of [...new Set(targets.map(normalizeWaNumber).filter(Boolean))]) {
-          const dedupeKey = `${slot}|whatsapp|${phone}`;
-          if (!claim(dedupeKey)) { skipped++; continue; }
-          try {
-            const r = await sendWhatsAppMessage(phone, msg, { category: 'briefing' });
-            if (r === false || r?.success === false) throw new Error(r?.message || 'WA gagal');
-            sent++;
-          } catch (e) {
-            unclaim(dedupeKey);
-            logger.warn(`[Briefing] Gagal WA briefing pagi: ${e.message}`);
-          }
+      const sendWhatsAppMessage = opts.sendWa ||
+        require('./whatsappService').sendWhatsAppMessage;
+      const adminNotify = opts.notify
+        ? { notify: opts.notify }
+        : require('./adminNotifyService');
+      // Ringkasan popup khusus per peran (Audit33 #5): angka
+      // kunci baris pertama, bukan potongan 6 baris sapaan.
+      const { briefingPopupSummary } =
+        require('../utils/notificationMatrix');
+
+      // Penerima per peran. Satu nomor satu WA; peran tertinggi
+      // menang (admin > teknisi > seller), nama dari data orangnya.
+      const byPhone = new Map();
+      const addRecipient = (rec) => {
+        if (!rec.phone) return;
+        const existing = byPhone.get(rec.phone);
+        if (!existing) { byPhone.set(rec.phone, rec); return; }
+        if (!existing.name && rec.name) existing.name = rec.name;
+      };
+      const admins = getSetting('whatsapp_admin_numbers', []);
+      const list = (Array.isArray(admins) ? admins
+        : String(admins || '').split(/[,;\s]+/)).filter(Boolean);
+      const targets = list.length ? list
+        : [getSetting('admin_phone') || getSetting('company_phone')]
+          .filter(Boolean);
+      const ownerNums = new Set([getSetting('owner_phone'),
+        getSetting('whatsapp_owner_number')].filter(Boolean)
+        .map(normalizeWaNumber));
+      const nocNums = new Set([].concat(getSetting('noc_phone') || [],
+        getSetting('whatsapp_noc_numbers') || [])
+        .flatMap((x) => String(x).split(/[,;\s]+/))
+        .filter(Boolean).map(normalizeWaNumber));
+      const adminSettingName = targets.length === 1
+        ? String(getSetting('admin_name', '') ||
+            getSetting('owner_name', '') ||
+            getSetting('company_manager', '') || '').trim()
+        : '';
+      for (const phone of (Array.isArray(opts.recipients)
+          ? [] : targets.map(normalizeWaNumber).filter(Boolean))) {
+        addRecipient({ phone, name: adminSettingName,
+          userKey: 'admin:' + phone,
+          role: ownerNums.has(phone) ? 'owner'
+            : nocNums.has(phone) ? 'noc' : 'admin' });
+      }
+      // Audit35 #1 FATAL: skema technicians TIDAK punya kolom
+      // status (punya is_active); query lama error dan ditelan
+      // daftar kosong sehingga popup/WA teknisi tidak pernah
+      // dibuat. Audit35 #8: daftar popup = SEMUA teknisi aktif
+      // (tanpa nomor tetap popup aplikasi), daftar WA hanya
+      // yang bernomor (addRecipient menyaring phone kosong).
+      // Error query penerima dicatat keras + dilaporkan di
+      // hasil (recipientErrors/partial), tidak ditelan.
+      let techs = Array.isArray(opts.techs) ? opts.techs : [];
+      if (!Array.isArray(opts.techs)) {
+        try {
+          techs = dbx.prepare(`SELECT id, name, phone
+            FROM technicians
+            WHERE LOWER(TRIM(COALESCE(is_active,'1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t')`).all(); // Audit45 #4
+        } catch (e) {
+          recipientErrors.push('teknisi: ' + e.message);
+          logger.error('[Briefing] Query penerima teknisi ' +
+            'GAGAL, popup/WA teknisi tidak dibuat: ' + e.message);
         }
       }
-      if (skipped) logger.info(`[Briefing] ${skipped} penerima dilewati: briefing slot ${slot} sudah terkirim.`);
-      if (sent) logger.info(`[Briefing] Briefing ${channel} terkirim/terantre (${sent}).`);
-      else logger.warn(`[Briefing] Briefing ${channel} gagal terkirim.`);
+      for (const t of techs) {
+        addRecipient({ phone: normalizeWaNumber(t.phone),
+          name: t.name || '', role: 'teknisi', techId: t.id,
+          userKey: 'tech:' + t.id });
+      }
+      // Sama teknisi: popup seller semua aktif, WA bernomor saja.
+      let sellers = Array.isArray(opts.sellers) ? opts.sellers : [];
+      if (!Array.isArray(opts.sellers)) {
+        try {
+          sellers = dbx.prepare(`SELECT id, name, phone
+            FROM agents
+            WHERE LOWER(TRIM(COALESCE(is_active,'1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t')`).all(); // Audit45 #4
+        } catch (e) {
+          recipientErrors.push('seller: ' + e.message);
+          logger.error('[Briefing] Query penerima seller ' +
+            'GAGAL, popup/WA seller tidak dibuat: ' + e.message);
+        }
+      }
+      for (const a of sellers) {
+        addRecipient({ phone: normalizeWaNumber(a.phone),
+          name: a.name || '', role: 'seller', agentId: a.id,
+          userKey: 'seller:' + a.id });
+      }
+
+      if (Array.isArray(opts.recipients)) {
+        for (const rec of opts.recipients) addRecipient(rec);
+      }
+      const textFor = (rec) => rec.role === 'seller'
+        ? this.formatSellerBriefing(
+            { id: rec.agentId, name: rec.name }, slotName, dateWib)
+        : this.formatBriefingMessage(metrics,
+            { ...rec, slotName, dateWib });
+
+      // Popup aplikasi per peran+pengguna (admin satu baris peran
+      // admin; teknisi/seller per orang, payload pemilik wajib).
+      const adminText = this.formatBriefingMessage(metrics,
+        { role: 'admin', slotName, dateWib });
+      try {
+        const created = adminNotify.notify({
+          dedupeKey: `briefing:admin:${dateWib}:${slotName}:popup`,
+          telegramDedupeKey: `briefing-${slotName}:${dateWib}`,
+          type: `briefing_admin_${slotName}`,
+          severity: 'info', immediate: true,
+          title: `${slotName === 'sore' ? '🌇' : '☀️'} Briefing ${slotName} Gobes Net`,
+          body: briefingPopupSummary('admin', metrics, null, slotName),
+          speech: `Briefing ${slotName} GobesNet sudah dibuat.`,
+          payload: { slot, channel, date: dateWib, slotName,
+            slotHour: slotName === 'sore' ? 17 : 7,
+            tvActive: (() => { try {
+              return require('./nocVoiceService')
+                .tvActiveRecently(nowMs);
+            } catch (_) { return false; } })() },
+          telegramText: adminText
+        });
+        if (created) sent++; else skipped++;
+      } catch (e) {
+        failed++;
+        logger.error('[Briefing] popup+Telegram admin gagal: ' + e.message);
+      }
+      for (const t of techs) {
+        try {
+          const created = adminNotify.notify({
+            dedupeKey: `briefing:tech:${t.id}:${dateWib}:${slotName}:popup`,
+            type: `briefing_tech_${slotName}`,
+            severity: 'info', telegram: false,
+            title: `${slotName === 'sore' ? '🌇' : '☀️'} Briefing ${slotName} Teknisi`,
+            body: briefingPopupSummary('teknisi', metrics, null, slotName),
+            speech: `Briefing ${slotName} teknisi sudah dibuat.`,
+            payload: { technicianId: t.id, date: dateWib, slotName, slotHour: slotName === 'sore' ? 17 : 7 }
+          });
+          if (created) sent++; else skipped++;
+        } catch (e) {
+          failed++;
+          logger.error('[Briefing] popup penerima gagal: ' +
+            e.message);
+        }
+      }
+      for (const a of sellers) {
+        try {
+          const created = adminNotify.notify({
+            dedupeKey: `briefing:seller:${a.id}:${dateWib}:${slotName}:popup`,
+            type: `briefing_seller_${slotName}`,
+            severity: 'info', telegram: false,
+            title: `${slotName === 'sore' ? '🌇' : '☀️'} Briefing ${slotName} Seller`,
+            body: briefingPopupSummary('seller', metrics,
+              this.sellerBriefingData(a.id, dateWib), slotName),
+            speech: `Briefing ${slotName} seller sudah dibuat.`,
+            payload: { agentId: a.id, date: dateWib, slotName, slotHour: slotName === 'sore' ? 17 : 7 }
+          });
+          if (created) sent++; else skipped++;
+        } catch (e) {
+          failed++;
+          logger.error('[Briefing] popup penerima gagal: ' +
+            e.message);
+        }
+      }
+
+      // WA pagi + sore semua peran, claim persisten
+      // pending/sent/uncertain/held (Audit34 #7).
+      const waGuard = require('../utils/waGuard');
+      const expiresAt = slotDateTime(dateWib, slotName).getTime() +
+        BRIEFING_WINDOW_MS;
+      for (const rec of byPhone.values()) {
+        const dedupeKey =
+          `briefing:${rec.userKey}:${dateWib}:${slotName}:whatsapp`;
+        const text = textFor(rec);
+        const claim = claimBriefing(dbx, dedupeKey, {
+          phone: rec.phone, text, role: rec.role,
+          slotName, dateWib, expiresAt }, nowMs);
+        if (claim.action !== 'send') {
+          if (claim.action === 'skip-backoff') {
+            // Masih antre held/failed, belum waktunya retry:
+            // bukan terkirim, bukan gagal baru.
+            held++;
+          } else if (claim.action === 'store-error') {
+            failed++;
+            logger.error('[Briefing] Claim WA tidak tersimpan; ' +
+              'kiriman ditahan agar tidak dobel.');
+          } else {
+            skipped++;
+            if (claim.action === 'skip-uncertain') uncertain++;
+          }
+          continue;
+        }
+        // Audit35 #3: settle hasil sebenarnya diperiksa.
+        const settle = (status, reason) => {
+          if (!settleBriefing(dbx, dedupeKey, status, reason,
+              nowMs)) {
+            settleFailed++;
+            logger.error('[Briefing] Settle ' + status +
+              ' briefing tidak tersimpan; status persisten ' +
+              'tidak terbukti, periksa penyimpanan.');
+            return false;
+          }
+          return true;
+        };
+        try {
+          const r = await sendWhatsAppMessage(rec.phone, text,
+            { category: 'briefing', dedupeKey });
+          if (!r || r.sent !== true) {
+            throw new Error('WA briefing belum terbukti terkirim');
+          }
+          settle('sent', null);
+          sent++;
+        } catch (e) {
+          if (waGuard.isHeldError(e)) {
+            // Ditahan pause/batas/jam tenang: terbukti belum
+            // terkirim -> antre persisten, retry saat pulih.
+            settle('held', e.heldReason || e.message);
+            held++;
+            this._scheduleBriefingRetry(opts);
+          } else if (waGuard.isUncertainError(e)) {
+            settle('uncertain', e.message);
+            uncertain++;
+          } else {
+            settle('failed', e.message);
+            failed++;
+            this._scheduleBriefingRetry(opts);
+          }
+          logger.warn(`[Briefing] Gagal WA briefing ${slotName} ${rec.role}: ${e.message}`);
+        }
+      }
+      if (skipped) logger.info(`[Briefing] ${skipped} salinan dilewati: briefing ${slotName} ${dateWib} sudah terkirim (dedupe).`);
+      if (held) logger.warn(`[Briefing] ${held} WA briefing ditahan penjaga; antre persisten, retry otomatis saat pulih.`);
+      if (uncertain) logger.warn(`[Briefing] ${uncertain} WA briefing hasil tidak pasti; tidak dikirim ulang membabi buta, periksa manual.`);
+      if (failed || recipientErrors.length) {
+        logger.error(`[Briefing] Briefing ${slotName} SEBAGIAN GAGAL: ${failed} gagal, penerima error: ${recipientErrors.join('; ') || '-'}.`);
+      }
+      if (sent) logger.info(`[Briefing] Briefing ${slotName} terkirim/terantre (${sent} salinan WA+popup).`);
+      else if (skipped && !held && !failed && !uncertain &&
+          !recipientErrors.length) {
+        logger.info(`[Briefing] Briefing ${slotName} sudah terkirim sebelumnya (dedupe), tidak dikirim ulang.`);
+      } else if (!held) {
+        logger.warn(`[Briefing] Briefing ${slotName} gagal terkirim.`);
+      }
 
       try {
-        const soundboxSvc = require('./soundboxService');
-        soundboxSvc.queueSoundboxEvent({
+        if (opts.skipSoundbox) throw new Error('skip');
+        // Audit35 #13: semua skipped dedupe (sent 0) BUKAN
+        // gagal: briefing sudah terkirim sebelumnya, jangan
+        // peringatan palsu "gagal dikirim". Held = ditahan
+        // antre; gagal nyata/uncertain/penerima error saja
+        // yang disebut gagal/perlu periksa.
+        const speechText = (failed || recipientErrors.length)
+          ? `Briefing ${slotName} GobesNet sebagian gagal dikirim; periksa koneksi WhatsApp, Telegram, dan data penerima.`
+          : uncertain
+            ? `Briefing ${slotName} GobesNet hasil pengirimannya tidak pasti; periksa manual agar tidak dobel.`
+            : sent
+              ? `Briefing ${slotName} GobesNet telah dikirim ke WhatsApp, Telegram admin, dan aplikasi per peran.`
+              : held
+                ? `Briefing ${slotName} GobesNet ditahan penjaga WhatsApp dan antre; akan dikirim otomatis saat pulih.`
+                : skipped
+                  ? `Briefing ${slotName} GobesNet sudah terkirim sebelumnya; tidak dikirim ulang agar tidak dobel.`
+                  : `Briefing ${slotName} GobesNet gagal dikirim; periksa koneksi WhatsApp dan Telegram.`;
+        const queueSoundbox = opts.soundbox ||
+          require('./soundboxService').queueSoundboxEvent;
+        queueSoundbox({
           type: 'morning_briefing',
-          title: channel === 'telegram' ? 'Briefing Sore' : 'Morning Briefing',
-          speechText: sent
-            ? `Briefing GobesNet telah dikirim ke ${channel === 'telegram' ? 'Telegram dan aplikasi' : 'WhatsApp, Telegram, dan aplikasi'} Anda.`
-            : `Briefing GobesNet gagal dikirim ke ${channel === 'telegram' ? 'Telegram' : 'WhatsApp'}, salinan aplikasi dan Telegram tetap diantre.`,
+          title: slotName === 'sore' ? 'Briefing Sore' : 'Morning Briefing',
+          speechText,
           amount: 0,
           customerName: 'System'
         });
       } catch (_) {}
 
-      return sent > 0;
+      const partial = failed > 0 || settleFailed > 0 ||
+        recipientErrors.length > 0;
+      return { ok: sent + skipped > 0, partial, sent, skipped,
+        held, uncertain, failed, settleFailed, recipientErrors,
+        slotName, dateWib, metrics };
     } catch (err) {
       logger.error(`[Briefing] Error eksekusi briefing: ${err.message}`);
-      return false;
+      // Kontrak return selalu objek briefing (cron coalesce 17).
+      const slotName = normalizeBriefingSlot44(opts.slotName) ||
+        normalizeBriefingSlot44(opts.slot) || 'pagi'; // Audit44 #7
+      return { ok: false, partial: true, sent: 0, skipped: 0, held: 0, uncertain: 0, failed: 1, settleFailed: 0, recipientErrors: [],
+        slotName, dateWib: /^\d{4}-\d{2}-\d{2}$/.test(String(opts.dateWib || ''))
+          ? opts.dateWib : jakartaDateString(new Date()),
+        error: err.message };
+    }
+  }
+
+  /** Jadwalkan retry held/failed (timer unref, satu saja).
+   *  Audit35 #6: jeda mengikuti nextRetryAt backoff entry
+   *  terdekat (dibatasi expiresAt di settle), bukan tetap
+   *  5 menit yang berlomba dengan cron 15 menit. */
+  _scheduleBriefingRetry(opts = {}) {
+    if (this._briefingRetryTimer || opts._noTimer) return;
+    let delayMs = 5 * 60 * 1000;
+    try {
+      const dbx = opts.db || db;
+      const nowMs = Number(opts.nowMs) || Date.now();
+      const dues = Object.values(briefingStore(dbx))
+        .filter((e) => e && ['held', 'failed'].includes(normalizeBriefingStatus44(e.status)) &&
+          Number(e.nextRetryAt) > nowMs)
+        .map((e) => Number(e.nextRetryAt) - nowMs);
+      if (dues.length) {
+        delayMs = Math.min(...dues);
+      }
+    } catch (_) {}
+    delayMs = Math.min(Math.max(delayMs, 1000), 60 * 60 * 1000);
+    this._briefingRetryTimer = setTimeout(() => {
+      this._briefingRetryTimer = null;
+      this.retryPendingBriefings(opts).catch(() => {});
+    }, delayMs);
+    if (this._briefingRetryTimer.unref) {
+      this._briefingRetryTimer.unref();
+    }
+  }
+
+  /**
+   * Retry antrean persisten held/failed yang masih dalam
+   * jendela slot (Audit34 #7). Cron memanggil berkala; juga
+   * dipanggil awal tiap briefing + timer backoff sesudah
+   * held. Audit35 #6: mutex proses mencegah timer+cron
+   * mengklaim entry yang sama bersamaan, dan claim
+   * menghormati nextRetryAt backoff. Uncertain/pending-basi
+   * tidak pernah dikirim ulang dari sini.
+   */
+  async retryPendingBriefings(opts = {}) {
+    if (this._briefingRetryRunning) {
+      return { retried: 0, sent: 0, held: 0, failed: 0,
+        skipped: true, reason: 'retry briefing sedang berjalan' };
+    }
+    this._briefingRetryRunning = true;
+    try {
+      const dbx = opts.db || db;
+      const nowMs = Number(opts.nowMs) || Date.now();
+      let store;
+      try { store = briefingStore(dbx); } catch (e) {
+        logger.error('[Briefing] Baca antrean retry gagal: ' +
+          e.message);
+        return { retried: 0, sent: 0, held: 0, failed: 1,
+          error: e.message };
+      }
+      const sendWhatsAppMessage = opts.sendWa ||
+        require('./whatsappService').sendWhatsAppMessage;
+      const waGuard = require('../utils/waGuard');
+      let retried = 0, sentCount = 0, heldCount = 0;
+      let failedCount = 0, settleFailed = 0, backoff = 0;
+      for (const [dedupeKey, entry] of Object.entries(store)) {
+        if (!entry || !['held', 'failed'].includes(normalizeBriefingStatus44(entry.status))) {
+          continue;
+        }
+        if (!entry.phone || !entry.text) continue;
+        const claim = claimBriefing(dbx, dedupeKey, {
+          phone: entry.phone, text: entry.text, role: entry.role,
+          slotName: entry.slotName, dateWib: entry.dateWib,
+          expiresAt: entry.expiresAt }, nowMs);
+        if (claim.action === 'skip-backoff') { backoff++; continue; }
+        if (claim.action !== 'send') continue;
+        retried++;
+        const settle = (status, reason) => {
+          if (!settleBriefing(dbx, dedupeKey, status, reason,
+              nowMs)) {
+            settleFailed++;
+            logger.error('[Briefing] Settle retry ' + status +
+              ' tidak tersimpan.');
+          }
+        };
+        try {
+          const r = await sendWhatsAppMessage(entry.phone,
+            entry.text, { category: 'briefing', dedupeKey });
+          if (!r || r.sent !== true) {
+            throw new Error('WA briefing belum terbukti terkirim');
+          }
+          settle('sent', null);
+          sentCount++;
+        } catch (e) {
+          if (waGuard.isHeldError(e)) {
+            settle('held', e.heldReason || e.message);
+            heldCount++;
+            this._scheduleBriefingRetry(opts);
+          } else if (waGuard.isUncertainError(e)) {
+            settle('uncertain', e.message);
+            failedCount++;
+          } else {
+            settle('failed', e.message);
+            failedCount++;
+            this._scheduleBriefingRetry(opts);
+          }
+        }
+      }
+      if (retried) {
+        logger.info(`[Briefing] Retry antrean WA: ${sentCount}/${retried} terkirim.`);
+      }
+      return { retried, sent: sentCount, held: heldCount,
+        failed: failedCount, settleFailed, backoff };
+    } finally {
+      this._briefingRetryRunning = false;
     }
   }
 }
 
 module.exports = new MorningBriefingService();
-module.exports._internals = { normalizeWaNumber, briefingSlot, briefingChannel };
+module.exports._internals = { normalizeWaNumber, briefingSlot,
+  briefingChannel, jakartaDateString, addDaysDateString,
+  wibDayBounds, wibMonthBounds, querySellerBriefingData,
+  countClosedYesterday, queryAttendanceToday,
+  slotDateTime, claimBriefing, settleBriefing, briefingStore,
+  normalizeBriefingSlot44, normalizeBriefingStatus44,
+  saveBriefingStore, briefingNextRetryAt,
+  BRIEFING_STORE_KEY, BRIEFING_MAX_ATTEMPTS, BRIEFING_WINDOW_MS };

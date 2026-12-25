@@ -1,0 +1,522 @@
+'use strict';
+/**
+ * Audit32 kelompok UANG — pagar terpusat.
+ * Semua fungsi DB menerima db eksplisit (atau lazy config/database)
+ * agar bisa diuji fixture in-memory dan dipanggil dari migrasi
+ * config/database.js tanpa sirkular saat load.
+ * Prinsip: idempoten persisten, tidak kredit dobel, saldo tidak
+ * negatif diam-diam (kekurangan = hutang/review), ambigu = review
+ * admin, bukan tebakan.
+ */
+const crypto = require('crypto');
+
+const MAX_MONEY = 100000000; // Rp100 jt batas atas satu transaksi/notifikasi
+const CASHIER_DAILY_CUSTOMER_BALANCE_MAX = 1000000; // per kasir per hari WIB
+const CASHIER_DAILY_VOUCHER_MAX = 2000000; // nilai voucher satuan kasir/hari
+const CASHIER_DAILY_VOUCHER_COUNT_MAX = 50;
+
+function getDb(db) { return db || require('../config/database'); }
+function tableExists(db, name) {
+  try { return !!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name); }
+  catch (_) { return false; }
+}
+function columns(db, table) {
+  try { return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(r => String(r.name))); }
+  catch (_) { return new Set(); }
+}
+function hasCol(db, table, col) { return columns(db, table).has(col); }
+function nowLocal(db) {
+  try { const r = db.prepare('SELECT NOW_LOCAL() AS n').get(); if (r && r.n) return String(r.n); } catch (_) {}
+  // Asia/Jakarta tegas, bukan zona OS.
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+  const p = {}; for (const x of parts) p[x.type] = x.value;
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+}
+function strictMoney(raw, { min = 0, max = MAX_MONEY } = {}) {
+  let n = null;
+  if (typeof raw === 'number') n = Number.isSafeInteger(raw) ? raw : null;
+  else if (typeof raw === 'string' && /^-?\d+$/.test(raw.trim())) { const v = Number(raw.trim()); n = Number.isSafeInteger(v) ? v : null; }
+  if (n === null || n < min || n > max) return null;
+  return n;
+}
+function moneyError(message, status = 409) {
+  const e = new Error(message); e.statusCode = status; e.definiteNoEffect = true; return e;
+}
+
+/** Normalisasi kunci guard kasir: HEAD=GET, path lowercase, buang trailing slash (kecuali root), buang query, decode aman, runtuhkan // . */
+function normalizeGuardKey(method, rawPath) {
+  let m = String(method || 'GET').trim().toUpperCase();
+  if (m === 'HEAD') m = 'GET';
+  let p = String(rawPath || '/').split('?')[0].split('#')[0];
+  try { p = decodeURIComponent(p); } catch (_) {}
+  p = p.toLowerCase().replace(/\/{2,}/g, '/');
+  if (!p.startsWith('/')) p = '/' + p;
+  if (p.length > 1) p = p.replace(/\/+$/, '');
+  return `${m} ${p}`;
+}
+
+/**
+ * Parser nominal MASUK e-wallet.
+ * - Pilih nominal dekat kata masuk/diterima/transfer/kredit, bukan
+ *   Rp pertama (saldo akhir/saldo Anda diabaikan).
+ * - 50.123 dan 50,123 = 50123 (pemisah ribuan 3 digit).
+ * - 50.000,00 / 50,00 = 50000/50 (desimal ,00/.00 saja);
+ *   sen bukan nol ditolak (uang integer).
+ * - Batas atas MAX_MONEY; ambigu dua nominal masuk beda = null.
+ */
+function parseRupiahToken(tok) {
+  const t = String(tok || '').trim().replace(/\s/g, '');
+  if (!/^\d[\d.,]*$/.test(t)) return null;
+  let intPart = t;
+  const dec = t.match(/^(.*)[.,](\d{1,2})$/);
+  // 50,123 -> grup 3 digit = ribuan, bukan desimal.
+  if (dec && !/^\d{1,3}([.,]\d{3})+$/.test(t)) {
+    if (!/^0+$/.test(dec[2])) return null;
+    intPart = dec[1];
+  }
+  if (/^\d{1,3}([.,]\d{3})+$/.test(intPart)) intPart = intPart.replace(/[.,]/g, '');
+  else if (/[.,]/.test(intPart)) return null;
+  if (!/^\d+$/.test(intPart)) return null;
+  const n = Number(intPart);
+  return Number.isSafeInteger(n) && n > 0 && n <= MAX_MONEY ? n : null;
+}
+function parseIncomingEwalletAmount(text) {
+  const s = String(text || '');
+  if (!s.trim()) return null;
+  const lower = s.toLowerCase();
+  // Tolak arah keluar tegas bila tidak ada kata masuk.
+  const incomingWords = /(masuk|diterima|terima|kredit|transfer\s+dari|pembayaran\s+diterima|top\s*up\s+berhasil|received|credited)/i;
+  const outgoingWords = /(keluar|terkirim|kirim\s+ke|pembayaran\s+berhasil|bayar\s+berhasil|debit|withdraw|tarik\s+tunai)/i;
+  const amounts = [];
+  const re = /(?:rp\.?\s*|idr\s*)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    const raw = m[0]; const tok = m[1];
+    const hasRp = /rp|idr/i.test(raw);
+    const val = parseRupiahToken(tok);
+    if (val === null) continue;
+    const start = Math.max(0, m.index - 60);
+    const ctxBefore = lower.slice(start, m.index);
+    const ctxAfter = lower.slice(m.index + raw.length, m.index + raw.length + 40);
+    const ctx = ctxBefore + ' ' + ctxAfter;
+    const isBalance = /(saldo|balance|sisa)/.test(ctxBefore.slice(-35));
+    const isFee = /(biaya|fee|admin)/.test(ctxBefore.slice(-35));
+    if (isBalance || isFee) continue;
+    // Angka polos kecil tanpa Rp & tanpa kata masuk = bukan nominal (OTP/tanggal).
+    if (!hasRp && !incomingWords.test(ctx)) continue;
+    if (!hasRp && val < 1000) continue;
+    let score = hasRp ? 1 : 0;
+    if (incomingWords.test(ctx)) score += 3;
+    if (/(sebesar|nominal|jumlah|amount)/.test(ctx)) score += 2;
+    amounts.push({ val, score, index: m.index });
+  }
+  if (!amounts.length) return null;
+  if (!incomingWords.test(lower) && outgoingWords.test(lower)) return null;
+  amounts.sort((a, b) => b.score - a.score || a.index - b.index);
+  const top = amounts[0];
+  // Dua nominal sama kuat berbeda nilai = ambigu, jangan tebak.
+  const rival = amounts.find(a => a.score === top.score && a.val !== top.val);
+  if (rival && top.score < 4) return null;
+  if (rival && rival.score >= 4) return null;
+  return top.val;
+}
+function fingerprint(parts) {
+  const norm = (Array.isArray(parts) ? parts : [parts]).map(x => String(x ?? '').trim().toLowerCase().replace(/\s+/g, ' ')).join('|');
+  return crypto.createHash('sha256').update(norm).digest('hex');
+}
+
+/** Skema pagar Audit32. Idempoten; duplikat existing tidak crash: index dilewati + dicatat ke money_schema_warnings. */
+const _schemaCache = new WeakMap();
+function ensureMoneyAudit32Schema(dbIn, opts = {}) {
+  const db = getDb(dbIn);
+  // Audit33 R3: sekali per proses/koneksi. Drop/recreate trigger +
+  // warning bengkak tiap operasi dihentikan; startup config/database
+  // yang menjalankan pertama. force=true hanya migrasi/tes eksplisit.
+  if (!opts.force && _schemaCache.has(db)) return _schemaCache.get(db);
+  const warnings = [];
+  const execSafe = (sql, label) => { try { db.exec(sql); } catch (e) { warnings.push({ label, error: String(e.message || e) }); } };
+  execSafe(`CREATE TABLE IF NOT EXISTS money_schema_warnings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT, detail TEXT,
+    created_at DATETIME DEFAULT (NOW_LOCAL()))`, 'warnings-table');
+  execSafe(`CREATE TABLE IF NOT EXISTS money_dedupe_events (
+    dedupe_key TEXT PRIMARY KEY, kind TEXT DEFAULT '', entity_type TEXT DEFAULT '',
+    entity_id TEXT DEFAULT '', payload_hash TEXT DEFAULT '', result_json TEXT DEFAULT '',
+    created_at DATETIME DEFAULT (NOW_LOCAL()))`, 'dedupe');
+  execSafe(`CREATE TABLE IF NOT EXISTS money_review_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT DEFAULT '', entity_type TEXT DEFAULT '',
+    entity_id TEXT DEFAULT '', order_id TEXT DEFAULT '', amount INTEGER,
+    reason TEXT DEFAULT '', payload_json TEXT DEFAULT '', status TEXT DEFAULT 'pending',
+    dedupe_key TEXT UNIQUE, created_at DATETIME DEFAULT (NOW_LOCAL()),
+    resolved_at DATETIME, resolved_by TEXT DEFAULT '', resolution TEXT DEFAULT '')`, 'review');
+  execSafe(`CREATE TABLE IF NOT EXISTS money_reversals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, reversal_key TEXT UNIQUE NOT NULL,
+    kind TEXT DEFAULT '', entity_type TEXT DEFAULT '', entity_id TEXT DEFAULT '',
+    order_id TEXT DEFAULT '', amount INTEGER DEFAULT 0, status TEXT DEFAULT 'done',
+    detail_json TEXT DEFAULT '', created_at DATETIME DEFAULT (NOW_LOCAL()))`, 'reversals');
+  execSafe(`CREATE TABLE IF NOT EXISTS money_debts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, owner_type TEXT DEFAULT '', owner_id TEXT DEFAULT '',
+    amount INTEGER NOT NULL DEFAULT 0, reason TEXT DEFAULT '', status TEXT DEFAULT 'open',
+    dedupe_key TEXT UNIQUE, created_at DATETIME DEFAULT (NOW_LOCAL()),
+    settled_at DATETIME, settled_by TEXT DEFAULT '')`, 'debts');
+  execSafe(`CREATE TABLE IF NOT EXISTS payment_link_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT DEFAULT '', entity_id TEXT DEFAULT '',
+    gateway TEXT DEFAULT '', method TEXT DEFAULT '', order_id TEXT DEFAULT '',
+    link TEXT DEFAULT '', amount INTEGER, status TEXT DEFAULT 'active',
+    expires_at TEXT DEFAULT '', created_at DATETIME DEFAULT (NOW_LOCAL()),
+    superseded_at DATETIME, supersede_reason TEXT DEFAULT '')`, 'link-history');
+  execSafe(`CREATE UNIQUE INDEX IF NOT EXISTS idx_plh_order ON payment_link_history(order_id) WHERE order_id <> ''`, 'link-order-unique');
+  execSafe(`CREATE INDEX IF NOT EXISTS idx_plh_entity ON payment_link_history(entity_type, entity_id, status)`, 'link-entity');
+  execSafe(`CREATE TABLE IF NOT EXISTS proof_hash_registry (
+    proof_hash TEXT PRIMARY KEY, entity_type TEXT DEFAULT '', entity_id TEXT DEFAULT '',
+    created_at DATETIME DEFAULT (NOW_LOCAL()))`, 'proof-hash');
+  execSafe(`CREATE TABLE IF NOT EXISTS cashier_money_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, cashier_key TEXT DEFAULT '', kind TEXT DEFAULT '',
+    entity_type TEXT DEFAULT '', entity_id TEXT DEFAULT '', amount INTEGER DEFAULT 0,
+    dedupe_key TEXT UNIQUE, note TEXT DEFAULT '',
+    created_at DATETIME DEFAULT (NOW_LOCAL()))`, 'cashier-ledger');
+  execSafe(`CREATE TABLE IF NOT EXISTS broadcast_send_log (
+    dedupe_key TEXT PRIMARY KEY, phone TEXT DEFAULT '', period_key TEXT DEFAULT '',
+    status TEXT DEFAULT 'claimed', payload_json TEXT DEFAULT '', period TEXT DEFAULT '',
+    customer_ids TEXT DEFAULT '', updated_at DATETIME,
+    created_at DATETIME DEFAULT (NOW_LOCAL()), sent_at DATETIME)`, 'broadcast-log');
+
+  execSafe(`CREATE TABLE IF NOT EXISTS payment_link_claims (
+    claim_key TEXT PRIMARY KEY, entity_type TEXT DEFAULT '', entity_id TEXT DEFAULT '',
+    gateway TEXT DEFAULT '', method TEXT DEFAULT '', status TEXT DEFAULT 'claimed',
+    expires_at_ms INTEGER DEFAULT 0, created_at DATETIME DEFAULT (NOW_LOCAL()),
+    updated_at DATETIME)`, 'link-claims');
+  execSafe(`CREATE TABLE IF NOT EXISTS batch_settlements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER NOT NULL,
+    agent_id INTEGER, amount INTEGER NOT NULL DEFAULT 0, actor TEXT DEFAULT '',
+    note TEXT DEFAULT '', dedupe_key TEXT UNIQUE,
+    created_at DATETIME DEFAULT (NOW_LOCAL()))`, 'batch-settlements');
+
+  // Kolom bantu (bila tabel ada).
+  const addCol = (table, col, ddl) => {
+    if (tableExists(db, table) && !hasCol(db, table, col)) execSafe(`ALTER TABLE ${table} ADD COLUMN ${ddl}`, `${table}.${col}`);
+  };
+  addCol('invoices', 'payment_method', "payment_method TEXT DEFAULT ''");
+  addCol('invoices', 'proof_url', "proof_url TEXT DEFAULT ''");
+  addCol('invoices', 'proof_status', "proof_status TEXT DEFAULT ''");
+  addCol('invoices', 'proof_hash', "proof_hash TEXT DEFAULT ''");
+  addCol('customer_topup_requests', 'proof_url', "proof_url TEXT DEFAULT ''");
+  addCol('customer_topup_requests', 'proof_status', "proof_status TEXT DEFAULT ''");
+  addCol('customer_topup_requests', 'proof_hash', "proof_hash TEXT DEFAULT ''");
+  addCol('agent_topup_requests', 'proof_url', "proof_url TEXT DEFAULT ''");
+  addCol('agent_topup_requests', 'proof_status', "proof_status TEXT DEFAULT ''");
+  addCol('agent_topup_requests', 'proof_hash', "proof_hash TEXT DEFAULT ''");
+  addCol('public_voucher_orders', 'proof_status', "proof_status TEXT DEFAULT ''");
+  addCol('public_voucher_orders', 'proof_hash', "proof_hash TEXT DEFAULT ''");
+  addCol('customers', 'balance', 'balance INTEGER DEFAULT 0');
+  addCol('voucher_batches', 'settlement_status', "settlement_status TEXT DEFAULT ''");
+  addCol('voucher_batches', 'created_by_agent_id', 'created_by_agent_id INTEGER');
+  addCol('agent_topup_requests', 'qris_unique_code', 'qris_unique_code INTEGER');
+  addCol('agent_topup_requests', 'qris_amount_unique', 'qris_amount_unique INTEGER');
+  addCol('agent_topup_requests', 'qris_assigned_at', 'qris_assigned_at DATETIME');
+  addCol('broadcast_send_log', 'period', "period TEXT DEFAULT ''");
+  addCol('broadcast_send_log', 'customer_ids', "customer_ids TEXT DEFAULT ''");
+  addCol('broadcast_send_log', 'updated_at', 'updated_at DATETIME');
+  addCol('cashier_money_ledger', 'status', "status TEXT DEFAULT 'recorded'");
+  addCol('voucher_batches', 'settled_at', 'settled_at DATETIME');
+  addCol('voucher_batches', 'settled_by', "settled_by TEXT DEFAULT ''");
+  addCol('voucher_batches', 'settled_amount', 'settled_amount INTEGER');
+  addCol('voucher_batches', 'settlement_note', "settlement_note TEXT DEFAULT ''");
+  addCol('public_voucher_orders', 'idempotency_key', "idempotency_key TEXT DEFAULT ''");
+  addCol('money_debts', 'settlement_note', "settlement_note TEXT DEFAULT ''");
+  if (tableExists(db, 'public_voucher_orders') && hasCol(db, 'public_voucher_orders', 'idempotency_key')) {
+    try {
+      const dup = db.prepare(`SELECT idempotency_key, COUNT(*) c FROM public_voucher_orders
+        WHERE idempotency_key IS NOT NULL AND idempotency_key<>'' GROUP BY idempotency_key HAVING c>1 LIMIT 1`).get();
+      if (dup) warnings.push({ label: 'uniq-voucher-idempotency', error: 'duplikat existing, index dilewati' });
+      else db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_audit33_voucher_idem ON public_voucher_orders(idempotency_key)
+        WHERE idempotency_key IS NOT NULL AND idempotency_key<>''`);
+    } catch (e) { warnings.push({ label: 'uniq-voucher-idempotency', error: String(e.message || e) }); }
+  }
+  for (const t of ['invoices','customer_topup_requests','agent_topup_requests','public_voucher_orders','public_donation_orders']) {
+    addCol(t, 'payment_expires_at', 'payment_expires_at DATETIME');
+    addCol(t, 'qris_unique_code', 'qris_unique_code INTEGER');
+    addCol(t, 'qris_amount_unique', 'qris_amount_unique INTEGER');
+    addCol(t, 'payment_order_id', "payment_order_id TEXT DEFAULT ''");
+    addCol(t, 'payment_link', "payment_link TEXT DEFAULT ''");
+    addCol(t, 'payment_gateway', "payment_gateway TEXT DEFAULT ''");
+    addCol(t, 'payment_payload', 'payment_payload TEXT');
+  }
+
+  // UNIQUE index hanya bila tidak ada duplikat; bila ada, catat & lewati (jangan crash live).
+  const uniqueIfClean = (label, dupSql, ddl) => {
+    try {
+      const dup = db.prepare(dupSql).get();
+      if (dup) { warnings.push({ label, error: 'duplikat existing, index dilewati: ' + JSON.stringify(dup) }); return; }
+      db.exec(ddl);
+    } catch (e) { warnings.push({ label, error: String(e.message || e) }); }
+  };
+  if (tableExists(db, 'invoices')) {
+    uniqueIfClean('uniq-invoice-period',
+      `SELECT customer_id, period_month, period_year, COUNT(*) c FROM invoices GROUP BY customer_id, period_month, period_year HAVING c>1 LIMIT 1`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_audit32_invoice_period ON invoices(customer_id, period_month, period_year)`);
+    if (hasCol(db, 'invoices', 'payment_order_id')) uniqueIfClean('uniq-invoice-order',
+      `SELECT payment_order_id, COUNT(*) c FROM invoices WHERE payment_order_id IS NOT NULL AND payment_order_id<>'' GROUP BY payment_order_id HAVING c>1 LIMIT 1`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_audit32_invoice_order ON invoices(payment_order_id) WHERE payment_order_id IS NOT NULL AND payment_order_id<>''`);
+    if (hasCol(db, 'invoices', 'qris_amount_unique')) uniqueIfClean('uniq-invoice-qris-active',
+      `SELECT qris_amount_unique, COUNT(*) c FROM invoices WHERE LOWER(TRIM(COALESCE(status,'')))='unpaid' AND qris_amount_unique IS NOT NULL GROUP BY qris_amount_unique HAVING c>1 LIMIT 1`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_audit32_invoice_qris ON invoices(qris_amount_unique) WHERE LOWER(TRIM(COALESCE(status,'')))='unpaid' AND qris_amount_unique IS NOT NULL`);
+  }
+  for (const t of ['public_voucher_orders', 'customer_topup_requests', 'public_donation_orders']) {
+    if (!tableExists(db, t)) continue;
+    if (hasCol(db, t, 'payment_order_id')) uniqueIfClean(`uniq-${t}-order`,
+      `SELECT payment_order_id, COUNT(*) c FROM ${t} WHERE payment_order_id IS NOT NULL AND payment_order_id<>'' GROUP BY payment_order_id HAVING c>1 LIMIT 1`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_audit32_${t}_order ON ${t}(payment_order_id) WHERE payment_order_id IS NOT NULL AND payment_order_id<>''`);
+    if (hasCol(db, t, 'qris_amount_unique')) uniqueIfClean(`uniq-${t}-qris-active`,
+      `SELECT qris_amount_unique, COUNT(*) c FROM ${t} WHERE LOWER(TRIM(COALESCE(status,'')))='pending' AND qris_amount_unique IS NOT NULL GROUP BY qris_amount_unique HAVING c>1 LIMIT 1`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_audit32_${t}_qris ON ${t}(qris_amount_unique) WHERE LOWER(TRIM(COALESCE(status,'')))='pending' AND qris_amount_unique IS NOT NULL`);
+  }
+  if (tableExists(db, 'collector_payment_requests')) {
+    uniqueIfClean('uniq-collector-pending-invoice',
+      `SELECT invoice_id, COUNT(*) c FROM collector_payment_requests WHERE LOWER(TRIM(COALESCE(status,'')))='pending' GROUP BY invoice_id HAVING c>1 LIMIT 1`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_audit32_collector_pending ON collector_payment_requests(invoice_id) WHERE LOWER(TRIM(COALESCE(status,'')))='pending'`);
+  }
+  // CHECK via trigger untuk tabel existing (insert+update).
+  const guardTrigger = (table, name, whenSql, msg) => {
+    if (!tableExists(db, table)) return;
+    execSafe(`DROP TRIGGER IF EXISTS ${name}_ins`, name);
+    execSafe(`DROP TRIGGER IF EXISTS ${name}_upd`, name);
+    execSafe(`CREATE TRIGGER ${name}_ins BEFORE INSERT ON ${table} WHEN ${whenSql.replaceAll('NEW.', 'NEW.')} BEGIN SELECT RAISE(ABORT, '${msg}'); END`, name + '-ins');
+    execSafe(`CREATE TRIGGER ${name}_upd BEFORE UPDATE ON ${table} WHEN ${whenSql} BEGIN SELECT RAISE(ABORT, '${msg}'); END`, name + '-upd');
+  };
+  if (tableExists(db, 'invoices') && hasCol(db, 'invoices', 'amount'))
+    guardTrigger('invoices', 'trg_audit32_invoice_amount',
+      `NEW.amount IS NULL OR NEW.amount < 0 OR NEW.amount <> CAST(NEW.amount AS INTEGER) OR NEW.amount > ${MAX_MONEY}`,
+      'nominal tagihan wajib integer 0..100jt');
+  for (const [t, col] of [['customers', 'balance'], ['agents', 'balance']]) {
+    if (tableExists(db, t) && hasCol(db, t, col))
+      guardTrigger(t, `trg_audit32_${t}_balance`,
+        `NEW.${col} IS NOT NULL AND (NEW.${col} < 0 OR NEW.${col} <> CAST(NEW.${col} AS INTEGER))`,
+        'saldo tidak boleh negatif/desimal');
+  }
+  for (const t of ['expenses', 'cash_in', 'agent_topup_requests', 'public_voucher_orders', 'voucher_packages', 'packages']) {
+    const col = t === 'packages' || t === 'voucher_packages' ? 'price' : 'amount';
+    if (tableExists(db, t) && hasCol(db, t, col))
+      guardTrigger(t, `trg_audit32_${t}_amount`,
+        `NEW.${col} IS NOT NULL AND (NEW.${col} < 0 OR NEW.${col} <> CAST(NEW.${col} AS INTEGER) OR NEW.${col} > ${MAX_MONEY})`,
+        'nominal wajib integer >=0');
+  }
+  // FK cascade tidak bisa diubah tanpa rebuild tabel (berisiko live);
+  // pagar aplikasi: trigger cegah hapus pelanggan/seller berriwayat.
+  if (tableExists(db, 'customers') && tableExists(db, 'invoices')) {
+    execSafe(`DROP TRIGGER IF EXISTS trg_audit32_customer_delete_guard`, 'cust-del');
+    execSafe(`CREATE TRIGGER trg_audit32_customer_delete_guard BEFORE DELETE ON customers
+      WHEN EXISTS (SELECT 1 FROM invoices WHERE customer_id=OLD.id)
+        OR EXISTS (SELECT 1 FROM collector_payment_requests WHERE customer_id=OLD.id)
+      BEGIN SELECT RAISE(ABORT, 'pelanggan berriwayat tagihan tidak boleh dihapus'); END`, 'cust-del');
+  }
+  if (tableExists(db, 'agents') && tableExists(db, 'agent_transactions')) {
+    execSafe(`DROP TRIGGER IF EXISTS trg_audit32_agent_delete_guard`, 'agent-del');
+    execSafe(`CREATE TRIGGER trg_audit32_agent_delete_guard BEFORE DELETE ON agents
+      WHEN EXISTS (SELECT 1 FROM agent_transactions WHERE agent_id=OLD.id)
+        OR COALESCE(OLD.balance,0) <> 0
+      BEGIN SELECT RAISE(ABORT, 'seller berriwayat/saldo tidak boleh dihapus'); END`, 'agent-del');
+  }
+  for (const w of warnings) {
+    try { db.prepare('INSERT INTO money_schema_warnings (label, detail) VALUES (?,?)').run(w.label, w.error); } catch (_) {}
+    try { console.warn('[Audit32] skema:', w.label, w.error); } catch (_) {}
+  }
+  const out = { warnings };
+  _schemaCache.set(db, out);
+  return out;
+}
+
+function claimDedupe(dbIn, key, kind = '', entityType = '', entityId = '') {
+  const db = getDb(dbIn); ensureMoneyAudit32Schema(db);
+  // Audit33 F1: kontrak tunggal. Argumen ke-3 boleh objek
+  // {kind, entityType, entityId} (pemanggil WA) atau posisi lama.
+  // Return SELALU boolean; error non-unique dilempar (pemanggil
+  // wajib menahan perintah, bukan menelan).
+  if (kind && typeof kind === 'object') {
+    entityId = kind.entityId ?? entityId;
+    entityType = kind.entityType ?? entityType;
+    kind = kind.kind ?? '';
+  }
+  const k = String(key || '').trim(); if (!k) return false;
+  try {
+    const r = db.prepare('INSERT INTO money_dedupe_events (dedupe_key, kind, entity_type, entity_id) VALUES (?,?,?,?)')
+      .run(k, String(kind || ''), String(entityType || ''), String(entityId ?? ''));
+    return r.changes === 1;
+  } catch (e) { if (/unique|constraint/i.test(String(e.message))) return false; throw e; }
+}
+function queueReview(dbIn, { kind, entityType, entityId, orderId, amount, reason, payload, dedupeKey } = {}) {
+  const db = getDb(dbIn); ensureMoneyAudit32Schema(db);
+  const dk = dedupeKey || fingerprint([kind, entityType, entityId, orderId, amount, reason]);
+  try {
+    const r = db.prepare(`INSERT INTO money_review_queue (kind, entity_type, entity_id, order_id, amount, reason, payload_json, dedupe_key)
+      VALUES (?,?,?,?,?,?,?,?)`).run(String(kind || ''), String(entityType || ''), String(entityId ?? ''),
+      String(orderId || ''), strictMoney(amount, { min: 0 }) , String(reason || ''),
+      JSON.stringify(payload || {}).slice(0, 4000), dk);
+    return { queued: r.changes === 1, id: r.lastInsertRowid, dedupeKey: dk };
+  } catch (e) {
+    if (/unique|constraint/i.test(String(e.message))) return { queued: false, duplicate: true, dedupeKey: dk };
+    throw e;
+  }
+}
+function alertAdminReview(db, info) {
+  // Alert best-effort; antrean review persisten adalah bukti utama.
+  try {
+    require('./paymentNotifyService').notifyPaymentAdmin({
+      dedupeKey: 'money-review:' + (info.dedupeKey || fingerprint([info.kind, info.entityId, info.orderId, info.reason])),
+      type: 'payment_failed', severity: 'warning',
+      title: '⚠️ Pembayaran perlu review admin',
+      body: String(info.reason || 'Perlu review pembayaran.').slice(0, 500),
+      speech: 'Pembayaran perlu review admin.',
+      payload: { kind: info.kind || '', entityType: info.entityType || '', entityId: info.entityId ?? null, amount: info.amount ?? null },
+      text: `⚠️ *PEMBAYARAN PERLU REVIEW ADMIN*\n\n🧾 *Jenis:* ${info.kind || '-'}\n🔖 *Order/Entitas:* ${info.orderId || info.entityId || '-'}\n💰 *Nominal:* Rp ${Number(info.amount || 0).toLocaleString('id-ID')}\n📌 *Sebab:* ${info.reason || '-'}\n\nTidak dikredit otomatis. Periksa menu review pembayaran.`
+    });
+  } catch (_) {}
+}
+function queueReviewAndAlert(db, info) {
+  const q = queueReview(db, info);
+  if (q.queued) alertAdminReview(db, { ...info, dedupeKey: q.dedupeKey });
+  return q;
+}
+
+/** Catat link aktif; link lama entity+method lain/force ditandai superseded. */
+function recordPaymentLink(dbIn, { entityType, entityId, gateway, method, orderId, link, amount, expiresAt } = {}) {
+  const db = getDb(dbIn); ensureMoneyAudit32Schema(db);
+  const oid = String(orderId || '').trim(); if (!oid) return null;
+  let out = null;
+  db.transaction(() => {
+    db.prepare(`UPDATE payment_link_history SET status='superseded', superseded_at=(NOW_LOCAL()),
+      supersede_reason='link baru diterbitkan' WHERE entity_type=? AND entity_id=? AND LOWER(TRIM(COALESCE(status,'')))='active' AND order_id<>?`)
+      .run(String(entityType || ''), String(entityId ?? ''), oid);
+    const r = db.prepare(`INSERT INTO payment_link_history (entity_type, entity_id, gateway, method, order_id, link, amount, status, expires_at)
+      VALUES (?,?,?,?,?,?,?,'active',?) ON CONFLICT(order_id) WHERE order_id <> '' DO UPDATE SET status='active', link=excluded.link,
+      gateway=excluded.gateway, method=excluded.method, amount=excluded.amount, expires_at=excluded.expires_at`)
+      .run(String(entityType || ''), String(entityId ?? ''), String(gateway || ''), String(method || ''),
+        oid, String(link || ''), strictMoney(amount, { min: 0 }), String(expiresAt || ''));
+    out = { changes: r.changes, orderId: oid };
+  })();
+  return out;
+}
+function paymentLinkState(dbIn, orderId) {
+  const db = getDb(dbIn);
+  if (!tableExists(db, 'payment_link_history')) return null;
+  return db.prepare('SELECT * FROM payment_link_history WHERE order_id=?').get(String(orderId || '')) || null;
+}
+function reusablePaymentLink(dbIn, { entityType, entityId, gateway, method } = {}) {
+  const db = getDb(dbIn); ensureMoneyAudit32Schema(db);
+  const row = db.prepare(`SELECT * FROM payment_link_history WHERE entity_type=? AND entity_id=? AND LOWER(TRIM(COALESCE(status,'')))='active'
+    ORDER BY id DESC LIMIT 1`).get(String(entityType || ''), String(entityId ?? ''));
+  if (!row || !row.link) return null;
+  if (gateway && String(row.gateway || '').toLowerCase() !== String(gateway).toLowerCase()) return null;
+  if (method && String(row.method || '').toLowerCase() !== String(method).toLowerCase()) return null;
+  if (row.expires_at) {
+    const exp = Date.parse(row.expires_at);
+    if (Number.isFinite(exp) && exp <= Date.now()) {
+      try { db.prepare("UPDATE payment_link_history SET status='expired' WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))='active'").run(row.id); } catch (_) {}
+      return null;
+    }
+  }
+  return row;
+}
+
+/** Batas harian kasir + ledger. kind: customer_balance|voucher_single */
+function cashierDailyUsage(dbIn, cashierKey, kind) {
+  const db = getDb(dbIn); ensureMoneyAudit32Schema(db);
+  const day = nowLocal(db).slice(0, 10);
+  const r = db.prepare(`SELECT COALESCE(SUM(amount),0) total, COUNT(*) c FROM cashier_money_ledger
+    WHERE cashier_key=? AND kind=? AND substr(created_at,1,10)=?
+      AND COALESCE(status,'recorded') <> 'released'`).get(String(cashierKey || ''), String(kind || ''), day);
+  return { total: Number(r?.total || 0), count: Number(r?.c || 0), day };
+}
+function assertAndRecordCashierMoney(dbIn, opts = {}) {
+  return reserveCashierMoney(dbIn, { ...opts, status: 'recorded' });
+}
+/**
+ * Audit33 F7: reservasi batas harian kasir ATOMIK (cek usage +
+ * insert ledger satu transaksi sinkron) SEBELUM efek eksternal
+ * (await topup/MikroTik). Paralel tidak bisa sama-sama lolos cek.
+ * status: reserved (sebelum efek) -> recorded (efek terbukti) |
+ * released (hanya terbukti tanpa efek). Usage menghitung
+ * reserved+recorded, bukan released.
+ */
+function reserveCashierMoney(dbIn, { cashierKey, cashierName, kind, amount, entityType, entityId, dedupeKey, note, status = 'reserved' } = {}) {
+  cashierKey = cashierKey || cashierName || '';
+  if (kind === 'cashier_voucher') kind = 'voucher_single';
+  const db = getDb(dbIn);
+  const amt = strictMoney(amount, { min: 1 });
+  if (amt === null) throw moneyError('Nominal kasir tidak valid.', 400);
+  ensureMoneyAudit32Schema(db);
+  const dk = dedupeKey || fingerprint(['cashier', cashierKey, kind, entityType, entityId, amt, nowLocal(db), Math.random()]);
+  const limits = { customer_balance: CASHIER_DAILY_CUSTOMER_BALANCE_MAX, voucher_single: CASHIER_DAILY_VOUCHER_MAX };
+  const limit = limits[kind];
+  let out = null;
+  const run = () => {
+    const existing = db.prepare('SELECT * FROM cashier_money_ledger WHERE dedupe_key=?').get(dk);
+    if (existing && String(existing.status || 'recorded') !== 'released') {
+      out = { recorded: false, reserved: false, duplicate: true, dedupeKey: dk, id: existing.id };
+      return;
+    }
+    if (limit) {
+      const usage = cashierDailyUsage(db, cashierKey, kind);
+      if (kind === 'voucher_single' && usage.count >= CASHIER_DAILY_VOUCHER_COUNT_MAX)
+        throw moneyError(`Batas voucher satuan kasir hari ini tercapai (${CASHIER_DAILY_VOUCHER_COUNT_MAX} voucher). Minta Admin.`, 403);
+      if (usage.total + amt > limit)
+        throw moneyError(`Batas harian kasir tercapai (maks Rp ${limit.toLocaleString('id-ID')}/hari untuk ini, sudah Rp ${usage.total.toLocaleString('id-ID')}). Minta Admin.`, 403);
+    }
+    if (existing) { // released lama dipakai lagi untuk percobaan sah berikutnya
+      const r = db.prepare(`UPDATE cashier_money_ledger SET cashier_key=?, kind=?, entity_type=?,
+        entity_id=?, amount=?, note=?, status=?, created_at=(NOW_LOCAL()) WHERE id=? AND status='released'`)
+        .run(String(cashierKey || ''), String(kind || ''), String(entityType || ''),
+          String(entityId ?? ''), amt, String(note || ''), status, existing.id);
+      out = { recorded: r.changes === 1, reserved: r.changes === 1, dedupeKey: dk, id: existing.id };
+      return;
+    }
+    const r = db.prepare(`INSERT INTO cashier_money_ledger (cashier_key, kind, entity_type, entity_id, amount, dedupe_key, note, status)
+      VALUES (?,?,?,?,?,?,?,?)`).run(String(cashierKey || ''), String(kind || ''), String(entityType || ''),
+      String(entityId ?? ''), amt, dk, String(note || ''), status);
+    out = { recorded: r.changes === 1, reserved: r.changes === 1, dedupeKey: dk, id: Number(r.lastInsertRowid) };
+  };
+  if (typeof db.transaction === 'function') db.transaction(run)(); else run();
+  return out;
+}
+function confirmCashierReservation(dbIn, dedupeKey) {
+  const db = getDb(dbIn); ensureMoneyAudit32Schema(db);
+  const r = db.prepare(`UPDATE cashier_money_ledger SET status='recorded'
+    WHERE dedupe_key=? AND COALESCE(status,'recorded')='reserved'`).run(String(dedupeKey || ''));
+  return { changes: r.changes };
+}
+function releaseCashierReservation(dbIn, dedupeKey, provenNoEffect) {
+  // Lepas HANYA terbukti tanpa efek; tanpa bukti reservasi tetap
+  // mengikat batas (lebih aman daripada tembus batas).
+  if (provenNoEffect !== true) return { changes: 0, held: true };
+  const db = getDb(dbIn); ensureMoneyAudit32Schema(db);
+  const r = db.prepare(`UPDATE cashier_money_ledger SET status='released'
+    WHERE dedupe_key=? AND COALESCE(status,'recorded')='reserved'`).run(String(dedupeKey || ''));
+  return { changes: r.changes };
+}
+
+/** Registrasi hash bukti bayar lintas entitas. true=baru, false=sudah dipakai entitas lain/sama. */
+function claimProofHash(dbIn, hash, entityType, entityId) {
+  const db = getDb(dbIn); ensureMoneyAudit32Schema(db);
+  const h = String(hash || '').trim().toLowerCase();
+  if (!h) return { ok: true, duplicateSame: false };
+  const existing = db.prepare('SELECT * FROM proof_hash_registry WHERE proof_hash=?').get(h);
+  if (existing) {
+    const same = String(existing.entity_type) === String(entityType) &&
+      String(existing.entity_id) === String(entityId);
+    return { ok: same, duplicateSame: same, duplicateOther: !same };
+  }
+  try {
+    db.prepare('INSERT INTO proof_hash_registry (proof_hash, entity_type, entity_id) VALUES (?,?,?)')
+      .run(h, String(entityType || ''), String(entityId ?? ''));
+    return { ok: true, duplicateSame: false };
+  } catch (_) { return { ok: false, duplicateSame: false, duplicateOther: true }; }
+}
+
+module.exports = {
+  MAX_MONEY, CASHIER_DAILY_CUSTOMER_BALANCE_MAX, CASHIER_DAILY_VOUCHER_MAX, CASHIER_DAILY_VOUCHER_COUNT_MAX,
+  getDb, tableExists, columns, hasCol, nowLocal, strictMoney, moneyError,
+  normalizeGuardKey, parseRupiahToken, parseIncomingEwalletAmount, fingerprint,
+  ensureMoneyAudit32Schema, claimDedupe, queueReview, queueReviewAndAlert, alertAdminReview,
+  recordPaymentLink, paymentLinkState, reusablePaymentLink,
+  cashierDailyUsage, assertAndRecordCashierMoney, reserveCashierMoney,
+  confirmCashierReservation, releaseCashierReservation, claimProofHash,
+};

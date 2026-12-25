@@ -81,6 +81,247 @@ const SOAP_ENC_NS = 'http://schemas.xmlsoap.org/soap/encoding/';
 const SESSION_TIMEOUT_MS = 120_000; // 120 seconds
 
 // ═══════════════════════════════════════════════════════════════════════════════
+//  PAGAR ACS BAWAAN (audit putaran 20)
+//  Imam memakai ACS Rust eksternal; ACS bawaan mati = endpoint
+//  CWMP tidak ada (404), task/CR tidak jalan. Bila diaktifkan:
+//  rate limit per IP peer, CR URL anti-SSRF, dan task sensitif
+//  tidak diserahkan pada Inform pertama perangkat tak dikenal.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function isBuiltinAcsEnabled() {
+  try {
+    const v = getSetting('use_builtin_acs', false);
+    return v === true || v === 'true' || v === 1 || v === '1';
+  } catch (_) { return false; }
+}
+
+// Task bawaan tidak boleh menggantung selamanya lalu terkirim
+// belakangan (mis. reboot/ganti WiFi berhari-hari kemudian, atau
+// sesudah ACS bawaan dimatikan lalu dihidupkan lagi): pending/
+// in_progress kedaluwarsa 24 jam sejak dibuat, dan dibatalkan
+// saat ACS bawaan mati (audit putaran 21).
+const ACS_TASK_TTL_MS = 24 * 60 * 60 * 1000;
+function parseAcsTaskTime(value) {
+  const s = String(value || '').trim();
+  if (!s) return NaN;
+  const naive = s.match(/^(\d{4})-(\d{2})-(\d{2})[ ](\d{2}):(\d{2}):(\d{2})/);
+  if (naive) {
+    return new Date(Number(naive[1]), Number(naive[2]) - 1, Number(naive[3]),
+      Number(naive[4]), Number(naive[5]), Number(naive[6])).getTime();
+  }
+  return Date.parse(s);
+}
+function isAcsTaskExpired(task, nowMs = Date.now()) {
+  if (!task || !['pending', 'in_progress'].includes(String(task.status || ''))) return false;
+  const createdMs = parseAcsTaskTime(task.created_at);
+  return Number.isFinite(createdMs) && (nowMs - createdMs) > ACS_TASK_TTL_MS;
+}
+function finishStaleBuiltinTasks(status, reason, options = {}) {
+  const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  try {
+    const rows = options.deviceId
+      ? db.prepare("SELECT id, status, created_at FROM acs_tasks WHERE device_id = ? AND status IN ('pending','in_progress')").all(options.deviceId)
+      : db.prepare("SELECT id, status, created_at FROM acs_tasks WHERE status IN ('pending','in_progress')").all();
+    const targets = status === 'expired'
+      ? rows.filter((r) => isAcsTaskExpired(r, nowMs)) : rows;
+    if (!targets.length) return 0;
+    const upd = db.prepare(
+      "UPDATE acs_tasks SET status = ?, result = ?, updated_at = ? WHERE id = ? AND status IN ('pending','in_progress')");
+    let changed = 0;
+    for (const row of targets) {
+      const res = upd.run(status,
+        JSON.stringify({ error: reason, at: nowIso }), nowIso, row.id);
+      changed += Number(res.changes || 0);
+    }
+    if (changed) logger.info(`[ACS] ${changed} task bawaan ${status}: ${reason}`);
+    return changed;
+  } catch (err) {
+    logger.warn(`[ACS] Gagal menandai task ${status}: ${err.message}`);
+    return 0;
+  }
+}
+function expireStaleBuiltinTasks(options = {}) {
+  return finishStaleBuiltinTasks('expired',
+    'Task kedaluwarsa (lebih dari 24 jam belum terkirim); buat ulang bila masih perlu.', options);
+}
+function cancelPendingBuiltinTasks(options = {}) {
+  return finishStaleBuiltinTasks('cancelled',
+    'Task dibatalkan karena ACS bawaan nonaktif; tidak akan terkirim belakangan.', options);
+}
+// Saat modul dimuat: bawaan mati = task lama dibatalkan sekarang
+// juga; bawaan aktif = yang basi kedaluwarsa. Sekali per proses,
+// sesudah tabel acs_tasks dipastikan ada oleh config/database.
+try {
+  if (isBuiltinAcsEnabled()) expireStaleBuiltinTasks();
+  else cancelPendingBuiltinTasks();
+} catch (_) { /* tabel belum ada di fixture tertentu */ }
+
+function normalizePeerIp(ip) {
+  let raw = String(ip || '').trim().toLowerCase();
+  if (raw.startsWith('[') && raw.endsWith(']')) raw = raw.slice(1, -1);
+  raw = raw.split('%')[0].replace(/^::ffff:/, '');
+  return raw;
+}
+function isLoopbackIp(ip) {
+  const raw = normalizePeerIp(ip);
+  return raw === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(raw);
+}
+
+// Rate limit CWMP: sesi bootstrap modem sah bisa puluhan POST
+// beruntun, jadi batas per IP longgar tetapi banjir ditolak.
+const ACS_RATE_WINDOW_MS = 60_000;
+const ACS_RATE_MAX_PER_IP = 300;
+const ACS_RATE_MAX_GLOBAL = 6000;
+const acsRateBuckets = new Map();
+function acsRateLimitAllow(peerIp, now = Date.now()) {
+  const key = normalizePeerIp(peerIp) || 'unknown';
+  for (const k of [key, '__global__']) {
+    const max = k === '__global__' ? ACS_RATE_MAX_GLOBAL : ACS_RATE_MAX_PER_IP;
+    let bucket = acsRateBuckets.get(k);
+    if (!bucket || now - bucket.windowStart >= ACS_RATE_WINDOW_MS) {
+      bucket = { windowStart: now, count: 0 };
+      acsRateBuckets.set(k, bucket);
+    }
+    if (bucket.count >= max) return false;
+  }
+  for (const k of [key, '__global__']) acsRateBuckets.get(k).count++;
+  if (acsRateBuckets.size > 10000) {
+    for (const [k, b] of acsRateBuckets) {
+      if (now - b.windowStart >= ACS_RATE_WINDOW_MS) acsRateBuckets.delete(k);
+    }
+  }
+  return true;
+}
+
+/**
+ * ConnectionRequestURL yang sah untuk dihubungi server:
+ * http/https, host IP literal saja (tanpa DNS = tanpa rebinding
+ * ke metadata), bukan loopback/link-local/metadata/reserved,
+ * port bukan layanan sensitif. LAN modem (privat/CGNAT/ULA)
+ * dan IP publik modem diizinkan.
+ */
+function isSafeConnectionRequestUrl(rawUrl) {
+  let url;
+  try { url = new URL(String(rawUrl || '').trim()); } catch (_) { return false; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  if (url.username || url.password) return false;
+  const port = url.port ? Number(url.port) : (url.protocol === 'https:' ? 443 : 80);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+  const blockedPorts = new Set([22, 23, 25, 53, 161, 445, 3306, 5432,
+    6379, 8291, 8728, 8729, 27017]);
+  if (blockedPorts.has(port)) return false;
+  if (port < 1024 && port !== 80 && port !== 443) return false;
+  const host = normalizePeerIp(url.hostname);
+  if (!host || host === 'localhost' || host.endsWith('.localhost') ||
+      host === 'metadata.google.internal') return false;
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b, c] = v4.slice(1).map(Number);
+    if (v4.slice(1).some((n) => Number(n) > 255)) return false;
+    if (a === 0 || a === 127 || a >= 224) return false; // this-net/loopback/multicast-reserved
+    if (a === 169 && b === 254) return false; // link-local + metadata 169.254.169.254
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return false;
+    if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return false;
+    if (a === 203 && b === 0 && c === 113) return false;
+    return true;
+  }
+  if (host.includes(':')) {
+    if (host === '::1' || host === '::') return false;
+    const first = parseInt(host.split(':')[0] || '0', 16);
+    if (Number.isNaN(first)) return false;
+    if ((first & 0xffc0) === 0xfe80) return false; // link-local fe80::/10
+    if ((first & 0xff00) === 0xff00) return false; // multicast
+    if (host.startsWith('2001:db8:') || host === '2001:db8::') return false;
+    // ULA fc00::/7 (LAN modem) atau global unicast 2000::/3 saja.
+    return (first & 0xfe00) === 0xfc00 || (first & 0xe000) === 0x2000;
+  }
+  return false; // hostname DNS tidak diterima
+}
+
+/**
+ * Task yang boleh diserahkan pada Inform pertama perangkat yang
+ * belum pernah dikenal: hanya baca/bootstrap + set PeriodicInform.
+ * Task admin sensitif (setParameterValues lain, reboot,
+ * factoryReset, addObject) menunggu Inform berikutnya, agar
+ * Inform palsu pertama tidak langsung menerima kredensial WiFi.
+ */
+function isDeliverableOnFirstInform(task) {
+  if (!task) return false;
+  if (['getParameterValues', 'getParameterNames', 'refreshObject']
+    .includes(task.name)) return true;
+  if (task.name !== 'setParameterValues') return false;
+  let payload = {};
+  try { payload = JSON.parse(task.payload || '{}'); } catch (_) { return false; }
+  const pvs = payload.parameterValues || payload.values || [];
+  return Array.isArray(pvs) && pvs.length > 0 && pvs.every((pv) =>
+    pv && /ManagementServer\.PeriodicInform(Enable|Interval)$/
+      .test(String(pv[0] || '')));
+}
+
+/**
+ * Ikatan task sensitif ke perangkat dikenal (audit putaran 23).
+ * Inform palsu yang meniru serial perangkat dikenal dari IP lain
+ * tidak boleh mencuri task sensitif (ganti WiFi/reboot/factory
+ * reset/dll). Sesi sensitif hanya sah bila:
+ *  - IP peer Inform sama dengan IP Inform terakhir perangkat
+ *    (peta memori, atau sesudah restart IP/CR host tersimpan DB), atau
+ *  - Inform datang dalam jendela sesi connection-request yang
+ *    baru saja berhasil menghubungi ConnectionRequestURL tersimpan
+ *    perangkat itu (modem sah yang IP/NAT-nya berubah wajar:
+ *    admin membuat task -> CR ke alamat lama -> modem Inform dari
+ *    IP baru -> dipercaya dan IP tepercaya diperbarui).
+ * IP beda tanpa CR: task sensitif DITAHAN (tetap pending), hanya
+ * task baca/bootstrap yang jalan, dan IP/CR tersimpan tidak
+ * ditimpa Inform tak tepercaya itu.
+ * Catatan jujur: ini ikatan IP, bukan autentikasi CWMP. Penyerang
+ * di IP/NAT/tunnel loopback yang sama dengan modem, atau yang
+ * balapan persis dalam jendela CR, tidak terbedakan oleh pagar
+ * ini; modem sah yang IP-nya berubah dan CR-nya tidak terjangkau
+ * task sensitifnya tertahan sampai CR berhasil/admin memeriksa.
+ */
+const trustedInformIpByDevice = new Map(); // deviceId -> peer IP Inform tepercaya terakhir
+const connectionRequestAtByDevice = new Map(); // deviceId -> ts CR berhasil
+const CR_SESSION_WINDOW_MS = 120_000;
+function connectionRequestHostOf(rawUrl) {
+  try { return normalizePeerIp(new URL(String(rawUrl || '')).hostname); }
+  catch (_) { return ''; }
+}
+function trustedIpsForDevice(deviceId, knownRow) {
+  const ips = new Set();
+  const mem = trustedInformIpByDevice.get(deviceId);
+  if (mem) ips.add(normalizePeerIp(mem));
+  if (knownRow) {
+    if (knownRow.ip_address) ips.add(normalizePeerIp(knownRow.ip_address));
+    const crHost = connectionRequestHostOf(knownRow.connection_request_url);
+    if (crHost) ips.add(crHost);
+  }
+  ips.delete('');
+  return ips;
+}
+/**
+ * Putusan kepercayaan Inform perangkat dikenal.
+ * knownRow null = perangkat belum dikenal (firstInform lama).
+ */
+function decideInformTrust(deviceId, peerIp, knownRow, now = Date.now()) {
+  const peer = normalizePeerIp(peerIp);
+  if (!knownRow) return { trusted: false, reason: 'perangkat-baru', peer };
+  const crAt = connectionRequestAtByDevice.get(deviceId) || 0;
+  if (crAt && now - crAt >= 0 && now - crAt <= CR_SESSION_WINDOW_MS) {
+    return { trusted: true, reason: 'connection-request', peer };
+  }
+  const anchors = trustedIpsForDevice(deviceId, knownRow);
+  if (peer && anchors.has(peer)) {
+    return { trusted: true, reason: 'ip-sama', peer };
+  }
+  if (!anchors.size) return { trusted: false, reason: 'tanpa-jangkar-ip', peer };
+  return { trusted: false, reason: 'ip-beda', peer };
+}
+function markConnectionRequestSession(deviceId, now = Date.now()) {
+  if (deviceId) connectionRequestAtByDevice.set(deviceId, now);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 //  IN-MEMORY SESSION STORE
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -414,7 +655,11 @@ function escapeXml(str) {
 /**
  * Upsert device from Inform data.
  */
-function upsertDevice(deviceId, deviceInfo, params, ipAddress) {
+function upsertDevice(deviceId, deviceInfo, params, ipAddress, options = {}) {
+  // Inform tak tepercaya (IP beda, tanpa CR): jangan timpa
+  // ip_address/connection_request_* tersimpan, agar penyerang
+  // tidak mengalihkan CR berikutnya ke dirinya.
+  const preserveConnection = Boolean(options.preserveConnection);
   const now = nowLocal();
 
   // Extract well-known parameters
@@ -435,12 +680,19 @@ function upsertDevice(deviceId, deviceInfo, params, ipAddress) {
   const connReqPass = params['InternetGatewayDevice.ManagementServer.ConnectionRequestPassword']
     || params['Device.ManagementServer.ConnectionRequestPassword']
     || '';
+  // CR URL berbahaya (loopback/metadata/non-http/DNS) dari Inform
+  // tidak disimpan: server tidak akan menghubungi alamat itu.
+  const safeConnReqUrl = isSafeConnectionRequestUrl(connReqUrl) ? connReqUrl : '';
+  if (connReqUrl && !safeConnReqUrl) {
+    params['InternetGatewayDevice.ManagementServer.ConnectionRequestURL'] = '';
+    params['Device.ManagementServer.ConnectionRequestURL'] = '';
+  }
 
   // Extract IP address from connection request URL if valid, to bypass NAT/masquerade
   let ipToSave = ipAddress;
-  if (connReqUrl) {
+  if (safeConnReqUrl) {
     try {
-      const cleanUrl = connReqUrl.trim();
+      const cleanUrl = safeConnReqUrl.trim();
       if (cleanUrl.startsWith('http')) {
         const urlObj = new URL(cleanUrl);
         if (urlObj.hostname && urlObj.hostname !== '0.0.0.0' && urlObj.hostname !== '127.0.0.1' && !urlObj.hostname.startsWith('169.254.')) {
@@ -477,10 +729,13 @@ function upsertDevice(deviceId, deviceInfo, params, ipAddress) {
         oui = ?,
         software_version = ?,
         hardware_version = ?,
-        ip_address = ?,
-        connection_request_url = CASE WHEN ? != '' THEN ? ELSE connection_request_url END,
-        connection_request_user = CASE WHEN ? != '' THEN ? ELSE connection_request_user END,
-        connection_request_pass = CASE WHEN ? != '' THEN ? ELSE connection_request_pass END,
+        ip_address = CASE WHEN ? THEN ip_address ELSE ? END,
+        connection_request_url = CASE WHEN ? THEN connection_request_url
+          WHEN ? != '' THEN ? ELSE connection_request_url END,
+        connection_request_user = CASE WHEN ? THEN connection_request_user
+          WHEN ? != '' THEN ? ELSE connection_request_user END,
+        connection_request_pass = CASE WHEN ? THEN connection_request_pass
+          WHEN ? != '' THEN ? ELSE connection_request_pass END,
         params = ?,
         last_inform = ?,
         updated_at = ?
@@ -492,10 +747,10 @@ function upsertDevice(deviceId, deviceInfo, params, ipAddress) {
       deviceInfo.OUI,
       swVer,
       hwVer,
-      ipToSave,
-      connReqUrl, connReqUrl,
-      connReqUser, connReqUser,
-      connReqPass, connReqPass,
+      preserveConnection ? 1 : 0, ipToSave,
+      preserveConnection ? 1 : 0, safeConnReqUrl, safeConnReqUrl,
+      preserveConnection ? 1 : 0, connReqUser, connReqUser,
+      preserveConnection ? 1 : 0, connReqPass, connReqPass,
       JSON.stringify(mergedParams),
       now,
       now,
@@ -518,7 +773,7 @@ function upsertDevice(deviceId, deviceInfo, params, ipAddress) {
       swVer,
       hwVer,
       ipToSave,
-      connReqUrl,
+      safeConnReqUrl,
       connReqUser,
       connReqPass,
       JSON.stringify(params),
@@ -550,6 +805,7 @@ function mergeDeviceParams(deviceId, newParams) {
  * and if so, queue a getParameterValues task to bootstrap them.
  */
 function queueBootstrapTasksIfNeeded(deviceId, currentParams) {
+  if (!isBuiltinAcsEnabled()) return;
   try {
     // Check if device is already tagged as bootstrapped to avoid infinite loops on unsupported features
     const device = db.prepare('SELECT tags FROM acs_devices WHERE id = ?').get(deviceId);
@@ -702,6 +958,7 @@ function queueBootstrapTasksIfNeeded(deviceId, currentParams) {
 }
 
 function queueRealtimeMonitoringTasks(deviceId, currentParams) {
+  if (!isBuiltinAcsEnabled()) return;
   try {
     const pending = db.prepare("SELECT COUNT(*) as c FROM acs_tasks WHERE device_id = ? AND name IN ('getParameterValues','getParameterNames','refreshObject') AND status IN ('pending','in_progress')").get(deviceId);
     if (pending && pending.c > 0) return;
@@ -750,6 +1007,8 @@ function queueRealtimeMonitoringTasks(deviceId, currentParams) {
  * Get the next pending task for a device.
  */
 function getNextPendingTask(deviceId) {
+  // Task basi tidak pernah diserahkan ke modem.
+  expireStaleBuiltinTasks({ deviceId });
   return db.prepare(
     `SELECT * FROM acs_tasks
      WHERE device_id = ? AND status = 'pending'
@@ -784,6 +1043,7 @@ function applyTemplateVariables(value, templateVars) {
 }
 
 function enqueueFollowupTasks(deviceId, followupTasks, templateVars) {
+  if (!isBuiltinAcsEnabled()) return 0;
   if (!deviceId || !Array.isArray(followupTasks) || followupTasks.length === 0) return 0;
   const now = nowLocal();
   const insertTask = db.prepare(
@@ -824,8 +1084,11 @@ function enqueueFollowupTasks(deviceId, followupTasks, templateVars) {
  */
 function completeTask(taskId, result) {
   const now = nowLocal();
+  // Task yang sudah kedaluwarsa/dibatalkan tidak hidup lagi oleh
+  // respons terlambat.
   db.prepare(
-    `UPDATE acs_tasks SET status = 'completed', result = ?, updated_at = ? WHERE id = ?`
+    `UPDATE acs_tasks SET status = 'completed', result = ?, updated_at = ?
+     WHERE id = ? AND status IN ('pending','in_progress')`
   ).run(result ? JSON.stringify(result) : null, now, taskId);
 }
 
@@ -835,7 +1098,8 @@ function completeTask(taskId, result) {
 function failTask(taskId, error) {
   const now = nowLocal();
   db.prepare(
-    `UPDATE acs_tasks SET status = 'failed', result = ?, retry_count = retry_count + 1, updated_at = ? WHERE id = ?`
+    `UPDATE acs_tasks SET status = 'failed', result = ?, retry_count = retry_count + 1, updated_at = ?
+     WHERE id = ? AND status IN ('pending','in_progress')`
   ).run(error ? JSON.stringify(error) : null, now, taskId);
 }
 
@@ -939,7 +1203,19 @@ function buildDeviceId(deviceInfo) {
  * Must be mounted with:
  *   app.post('/acs', express.raw({ type: ['text/xml', 'application/soap+xml', 'application/xml'] }), handleCwmpRequest);
  */
+let lastDisabledCancelAt = 0;
 const handleCwmpRequest = async (req, res) => {
+  // ACS bawaan mati (Imam memakai ACS Rust eksternal): endpoint
+  // CWMP dianggap tidak ada, Inform tidak diproses sama sekali.
+  // Task pending lama dibatalkan (dithrottle) agar tidak terkirim
+  // belakangan bila bawaan dihidupkan lagi.
+  if (!isBuiltinAcsEnabled()) {
+    if (Date.now() - lastDisabledCancelAt > 60_000) {
+      lastDisabledCancelAt = Date.now();
+      cancelPendingBuiltinTasks();
+    }
+    return res.status(404).set('Content-Type', 'text/plain; charset=utf-8').send('Not Found');
+  }
   try {
     // Get body as string
     let body = '';
@@ -951,10 +1227,15 @@ const handleCwmpRequest = async (req, res) => {
       body = String(req.body);
     }
 
-    // Determine CPE IP address
-    const cpeIp = req.headers['x-forwarded-for']
-      ? String(req.headers['x-forwarded-for']).split(',')[0].trim()
-      : req.socket?.remoteAddress || req.ip || '';
+    // IP CPE hanya dari socket peer. X-Forwarded-For kiriman
+    // klien tidak dipercaya (bisa memalsukan identitas perangkat
+    // untuk inferensi sesi/task).
+    const cpeIp = normalizePeerIp(
+      req.socket?.remoteAddress || req.connection?.remoteAddress || '');
+    if (!acsRateLimitAllow(cpeIp)) {
+      return res.status(429).set('Content-Type', 'text/plain; charset=utf-8')
+        .set('Retry-After', '60').send('Too Many Requests');
+    }
 
     // Get or create session
     const { sid, session } = getOrCreateSession(req, res);
@@ -972,28 +1253,28 @@ const handleCwmpRequest = async (req, res) => {
     // ── RESPONSE TO A TASK ─────────────────────────────────────────────────
     // Check for known response types
     if (hasCwmpMethod(body, 'SetParameterValuesResponse')) {
-      return handleTaskResponse(body, session, sid, 'setParameterValues', res);
+      return handleTaskResponse(body, session, sid, 'setParameterValues', res, cpeIp);
     }
     if (hasCwmpMethod(body, 'RebootResponse')) {
-      return handleTaskResponse(body, session, sid, 'reboot', res);
+      return handleTaskResponse(body, session, sid, 'reboot', res, cpeIp);
     }
     if (hasCwmpMethod(body, 'FactoryResetResponse')) {
-      return handleTaskResponse(body, session, sid, 'factoryReset', res);
+      return handleTaskResponse(body, session, sid, 'factoryReset', res, cpeIp);
     }
     if (hasCwmpMethod(body, 'GetParameterValuesResponse')) {
-      return handleGetParameterValuesResponse(body, session, sid, res);
+      return handleGetParameterValuesResponse(body, session, sid, res, cpeIp);
     }
     if (hasCwmpMethod(body, 'GetParameterNamesResponse')) {
-      return handleGetParameterNamesResponse(body, session, sid, res);
+      return handleGetParameterNamesResponse(body, session, sid, res, cpeIp);
     }
     if (hasCwmpMethod(body, 'AddObjectResponse')) {
-      return handleAddObjectResponse(body, session, sid, res);
+      return handleAddObjectResponse(body, session, sid, res, cpeIp);
     }
 
     // ── FAULT ──────────────────────────────────────────────────────────────
     const fault = parseFault(body);
     if (fault) {
-      return handleFault(fault, session, sid, res);
+      return handleFault(fault, session, sid, res, cpeIp);
     }
 
     // ── UNKNOWN / UNRECOGNIZED ─────────────────────────────────────────────
@@ -1025,10 +1306,25 @@ function handleInform(body, session, sid, cpeIp, res) {
 
   logger.info(`[ACS] Inform from ${deviceId} (${deviceInfo.Manufacturer} ${deviceInfo.ProductClass}) IP=${cpeIp}`);
 
+  let knownRow = null;
+  try {
+    knownRow = db.prepare(
+      'SELECT id, ip_address, connection_request_url FROM acs_devices WHERE id = ?'
+    ).get(deviceId) || null;
+  } catch (_) { knownRow = null; }
+  const knownDevice = Boolean(knownRow);
+  // Putusan SEBELUM upsert menimpa IP/CR tersimpan.
+  const trust = decideInformTrust(deviceId, cpeIp, knownRow);
+  const untrustedKnown = knownDevice && !trust.trusted;
+  if (untrustedKnown) {
+    logger.warn(`[ACS] Inform perangkat dikenal ${deviceId} dari IP beda (${trust.reason}); task sensitif ditahan, IP/CR tersimpan tidak ditimpa.`);
+  }
+
   // Upsert device in database
   let mergedParams = params;
   try {
-    upsertDevice(deviceId, deviceInfo, params, cpeIp);
+    upsertDevice(deviceId, deviceInfo, params, cpeIp,
+      { preserveConnection: untrustedKnown });
     const existing = db.prepare('SELECT params FROM acs_devices WHERE id = ?').get(deviceId);
     if (existing) {
       mergedParams = JSON.parse(existing.params || '{}');
@@ -1037,11 +1333,14 @@ function handleInform(body, session, sid, cpeIp, res) {
     logger.error(`[ACS] Failed to upsert device ${deviceId}: ${err.message}`);
   }
 
-  // Queue bootstrap parameter fetch if needed
-  queueBootstrapTasksIfNeeded(deviceId, mergedParams);
-  queueRealtimeMonitoringTasks(deviceId, mergedParams);
+  // Queue bootstrap parameter fetch if needed. Inform tak
+  // tepercaya tidak menumpuk task baru untuk perangkat itu.
+  if (!untrustedKnown) {
+    queueBootstrapTasksIfNeeded(deviceId, mergedParams);
+    queueRealtimeMonitoringTasks(deviceId, mergedParams);
+  }
 
-  if (cpeIp) {
+  if (!untrustedKnown && cpeIp && !isLoopbackIp(cpeIp)) {
     lastDeviceByIp.set(String(cpeIp), { deviceId, ts: Date.now() });
     if (lastDeviceByIp.size > 5000) {
       const now = Date.now();
@@ -1051,8 +1350,23 @@ function handleInform(body, session, sid, cpeIp, res) {
     }
   }
 
+  // IP tepercaya hanya diperbarui Inform tepercaya / perangkat
+  // baru (jangkar awal; task sensitif sesi pertama tetap ditahan
+  // firstInform). Sesi CR yang terpakai dikonsumsi agar jendelanya
+  // tidak dipakai ulang Inform lain.
+  if (!untrustedKnown && trust.peer) {
+    trustedInformIpByDevice.set(deviceId, trust.peer);
+  }
+  if (trust.reason === 'connection-request') {
+    connectionRequestAtByDevice.delete(deviceId);
+  }
+
   // Update session
   session.deviceId = deviceId;
+  session.firstInform = !knownDevice;
+  session.sensitiveHeld = untrustedKnown;
+  session.informIp = trust.peer || '';
+  session.trustReason = trust.reason;
   session.step = 'informed';
   session.currentTaskId = null;
   session.lastActivity = Date.now();
@@ -1067,19 +1381,54 @@ function handleInform(body, session, sid, cpeIp, res) {
 function handleEmptyPost(session, sid, res, cpeIp = '') {
   if (!session.deviceId) {
     const ipKey = String(cpeIp || '').trim();
-    if (ipKey) {
+    // Inferensi dari IP hanya peer LAN langsung; loopback adalah
+    // tunnel bersama banyak perangkat, tidak boleh menebak task.
+    if (ipKey && !isLoopbackIp(ipKey)) {
       const rec = lastDeviceByIp.get(ipKey);
       if (rec && rec.deviceId && (Date.now() - (rec.ts || 0)) < SESSION_TIMEOUT_MS) {
         session.deviceId = rec.deviceId;
         session.step = 'inferred';
+        session.informIp = normalizePeerIp(ipKey);
+        // Sesi tebakan IP tetap dinilai terhadap jangkar perangkat:
+        // IP yang menebak bukan IP Inform terakhir = sensitif tahan.
+        let knownRow = null;
+        try {
+          knownRow = db.prepare(
+            'SELECT id, ip_address, connection_request_url FROM acs_devices WHERE id = ?'
+          ).get(rec.deviceId) || null;
+        } catch (_) {}
+        const trust = decideInformTrust(rec.deviceId, ipKey, knownRow);
+        session.sensitiveHeld = Boolean(knownRow && !trust.trusted);
+        session.trustReason = trust.reason;
         logger.info(`[ACS] Inferred session deviceId=${rec.deviceId} from IP=${ipKey}`);
       }
     }
     if (!session.deviceId) return res.status(204).set('Content-Type', 'text/xml; charset=utf-8').send('');
   }
 
-  // Look for a pending task for this device
-  const task = getNextPendingTask(session.deviceId);
+  // Cookie sesi yang dipakai dari IP lain daripada Inform-nya
+  // juga kehilangan hak task sensitif sesi ini.
+  const peerNow = normalizePeerIp(cpeIp);
+  if (peerNow && session.informIp && peerNow !== session.informIp) {
+    session.sensitiveHeld = true;
+    session.trustReason = 'ip-sesi-beda';
+  }
+
+  // Look for a pending task for this device. Pada Inform
+  // pertama perangkat tak dikenal, dan pada Inform perangkat
+  // dikenal dari IP beda tanpa sesi CR, task sensitif ditahan
+  // (tetap pending) dan hanya bootstrap/baca yang diserahkan.
+  let task = getNextPendingTask(session.deviceId);
+  const sensitiveHeld = Boolean(session.firstInform || session.sensitiveHeld);
+  if (task && sensitiveHeld && !isDeliverableOnFirstInform(task)) {
+    const pending = db.prepare(
+      `SELECT * FROM acs_tasks WHERE device_id = ? AND status = 'pending'
+       ORDER BY id ASC LIMIT 50`).all(session.deviceId);
+    task = pending.find(isDeliverableOnFirstInform) || null;
+    if (!task) {
+      logger.warn(`[ACS] Task sensitif untuk ${session.deviceId} ditahan (${session.firstInform ? 'Inform pertama perangkat tak dikenal' : 'IP Inform beda tanpa sesi connection-request'}).`);
+    }
+  }
   if (!task) {
     // No more tasks – signal end of session
     logger.debug(`[ACS] No pending tasks for ${session.deviceId}, sending 204`);
@@ -1115,7 +1464,7 @@ function handleEmptyPost(session, sid, res, cpeIp = '') {
 //  HANDLER: Task Responses
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function handleTaskResponse(body, session, sid, taskType, res) {
+function handleTaskResponse(body, session, sid, taskType, res, cpeIp = '') {
   const taskId = session.currentTaskId;
 
   if (taskId) {
@@ -1159,10 +1508,10 @@ function handleTaskResponse(body, session, sid, taskType, res) {
   session.lastActivity = Date.now();
 
   // Check for next task
-  return handleEmptyPost(session, sid, res);
+  return handleEmptyPost(session, sid, res, cpeIp);
 }
 
-function handleGetParameterValuesResponse(body, session, sid, res) {
+function handleGetParameterValuesResponse(body, session, sid, res, cpeIp = '') {
   const taskId = session.currentTaskId;
   const params = parseGetParameterValuesResponse(body);
 
@@ -1184,10 +1533,10 @@ function handleGetParameterValuesResponse(body, session, sid, res) {
   session.currentTaskId = null;
   session.lastActivity = Date.now();
 
-  return handleEmptyPost(session, sid, res);
+  return handleEmptyPost(session, sid, res, cpeIp);
 }
 
-function handleGetParameterNamesResponse(body, session, sid, res) {
+function handleGetParameterNamesResponse(body, session, sid, res, cpeIp = '') {
   const taskId = session.currentTaskId;
   const names = parseGetParameterNamesResponse(body);
 
@@ -1251,10 +1600,10 @@ function handleGetParameterNamesResponse(body, session, sid, res) {
   session.currentTaskId = null;
   session.lastActivity = Date.now();
 
-  return handleEmptyPost(session, sid, res);
+  return handleEmptyPost(session, sid, res, cpeIp);
 }
 
-function handleAddObjectResponse(body, session, sid, res) {
+function handleAddObjectResponse(body, session, sid, res, cpeIp = '') {
   const taskId = session.currentTaskId;
   const result = parseAddObjectResponse(body);
   const taskRow = taskId ? getTaskById(taskId) : null;
@@ -1286,14 +1635,14 @@ function handleAddObjectResponse(body, session, sid, res) {
   session.currentTaskId = null;
   session.lastActivity = Date.now();
 
-  return handleEmptyPost(session, sid, res);
+  return handleEmptyPost(session, sid, res, cpeIp);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  HANDLER: SOAP Fault
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function handleFault(fault, session, sid, res) {
+function handleFault(fault, session, sid, res, cpeIp = '') {
   const taskId = session.currentTaskId;
 
   try {
@@ -1326,7 +1675,7 @@ function handleFault(fault, session, sid, res) {
   session.lastActivity = Date.now();
 
   // Try next task
-  return handleEmptyPost(session, sid, res);
+  return handleEmptyPost(session, sid, res, cpeIp);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1355,6 +1704,9 @@ const activeTriggers = new Map();
 const lastTriggerTimes = new Map();
 
 async function triggerConnectionRequest(deviceId) {
+  if (!isBuiltinAcsEnabled()) {
+    return { success: false, message: 'ACS bawaan nonaktif; connection request tidak dikirim.' };
+  }
   if (activeTriggers.has(deviceId)) {
     clearTimeout(activeTriggers.get(deviceId));
   }
@@ -1441,6 +1793,10 @@ async function performConnectionRequest(deviceId) {
     if (!crUrl) {
       return { success: false, message: `No ConnectionRequestURL for device ${deviceId}` };
     }
+    if (!isSafeConnectionRequestUrl(crUrl)) {
+      logger.warn(`[ACS] Connection request ke ${deviceId} ditolak: URL tidak aman.`);
+      return { success: false, message: 'ConnectionRequestURL tidak aman (loopback/link-local/metadata/non-http/DNS ditolak).' };
+    }
 
     logger.info(`[ACS] Triggering connection request to ${deviceId} → ${crUrl}`);
 
@@ -1492,6 +1848,10 @@ async function performConnectionRequest(deviceId) {
             return;
           }
 
+          // CR benar-benar sampai perangkat tersimpan: Inform
+          // berikutnya dalam jendela pendek adalah sesi CR, sah
+          // menerima task sensitif walau IP/NAT modem berubah.
+          if (resp.statusCode < 400) markConnectionRequestSession(deviceId);
           resolve({ success: resp.statusCode < 400, message: `Connection request completed with HTTP ${resp.statusCode}` });
         });
 
@@ -1531,6 +1891,8 @@ async function performConnectionRequest(deviceId) {
  * @returns {Array}
  */
 function getBuiltinDevices(query, projection) {
+  // Bawaan mati: perangkat local lama tidak ditampilkan.
+  if (!isBuiltinAcsEnabled()) return [];
   try {
     let cols = '*';
     if (projection) {
@@ -1592,6 +1954,7 @@ function getBuiltinDevices(query, projection) {
  * @returns {Object|null}
  */
 function getBuiltinDevice(deviceId) {
+  if (!isBuiltinAcsEnabled()) return null;
   try {
     const row = db.prepare('SELECT * FROM acs_devices WHERE id = ?').get(deviceId);
     if (!row) return null;
@@ -1613,7 +1976,11 @@ function getBuiltinDevice(deviceId) {
  * @returns {{ success: boolean, taskId?: number, message?: string }}
  */
 function createBuiltinTask(deviceId, taskName, payload) {
+  if (!isBuiltinAcsEnabled()) {
+    return { success: false, message: 'ACS bawaan nonaktif; task tidak dibuat. Gunakan ACS eksternal.' };
+  }
   try {
+    expireStaleBuiltinTasks({ deviceId });
     const now = nowLocal();
     const payloadStr = JSON.stringify(payload || {});
 
@@ -1648,4 +2015,28 @@ module.exports = {
   getBuiltinDevices,
   getBuiltinDevice,
   createBuiltinTask,
+  isBuiltinAcsEnabled,
+  expireStaleBuiltinTasks,
+  cancelPendingBuiltinTasks,
+  ACS_TASK_TTL_MS,
+  _internals: {
+    isBuiltinAcsEnabled,
+    isSafeConnectionRequestUrl,
+    isDeliverableOnFirstInform,
+    isAcsTaskExpired,
+    parseAcsTaskTime,
+    acsRateLimitAllow,
+    _resetAcsRateLimitForTest: () => acsRateBuckets.clear(),
+    normalizePeerIp,
+    isLoopbackIp,
+    decideInformTrust,
+    markConnectionRequestSession,
+    CR_SESSION_WINDOW_MS,
+    _resetInformTrustForTest: () => {
+      trustedInformIpByDevice.clear();
+      connectionRequestAtByDevice.clear();
+      lastDeviceByIp.clear();
+      sessions.clear();
+    }
+  }
 };

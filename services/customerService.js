@@ -2,9 +2,24 @@
  * Service: CRUD Pelanggan & Paket
  */
 const db = require('../config/database');
+const crypto = require('crypto');
 const { validateBirthDate } = require('../utils/birthDate');
 const { logger } = require('../config/logger');
 const { getCurrentDateInTimezone, getSetting } = require('../config/settingsManager');
+const moneyStatus42 = require('../utils/moneyStatus');
+
+// Audit 29 #1: tanggal hari ini zona lokal (WIB), bukan UTC.
+// Dini hari WIB tanggal UTC masih kemarin.
+function todayLocalYmd() {
+  try {
+    const d = getCurrentDateInTimezone();
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  } catch (_) {
+    const d = new Date(Date.now() + 7 * 3600000);
+    return d.toISOString().slice(0, 10);
+  }
+}
 
 // ─── HELPER FUNCTIONS ─────────────────────────────────────────
 /**
@@ -17,25 +32,52 @@ const { getCurrentDateInTimezone, getSetting } = require('../config/settingsMana
  *   - First tries explicit default_router_id setting
  *   - If not set, auto-detects first (smallest ID) available router
  */
-function getEffectiveRouterId(customerRouterId) {
-  const mode = getSetting('multi_router_mode', 'disabled');
-
-  if (customerRouterId && customerRouterId > 0) {
-    return customerRouterId;
+// Audit44 #3: router hantu (ID menunjuk router yang tidak ada)
+// tidak pernah dianggap router efektif dan tidak diam-diam
+// diganti router default/pertama (salah router = salah isolir/
+// aktivasi). Tabel routers tidak terbaca = belum terbukti ada.
+function routerExists44(id) {
+  try {
+    return Boolean(db.prepare('SELECT id FROM routers WHERE id=?').get(id));
+  } catch (_) { return false; }
+}
+function assertRefExists44(table, id, label) {
+  if (id === null || id === undefined) return null;
+  let row = null;
+  try { row = db.prepare(`SELECT id FROM ${table} WHERE id=?`).get(id); }
+  catch (_) { row = null; }
+  if (!row) {
+    const e = new Error(label + ' tidak ditemukan. Muat ulang daftar, data tidak diubah.');
+    e.statusCode = 400; throw e;
   }
+  return id;
+}
+function getEffectiveRouterId(customerRouterId) {
+  // Audit43 integrasi: mode legacy ('aktif'/true/' Active ')
+  // sama definisi boolean settings; ID router rusak
+  // ('1abc'/1.5/true) TIDAK dipotong parseInt jadi router lain
+  // dan tidak diam-diam jatuh ke router default/pertama.
+  const mode = require('../utils/moneyStatus')
+    .normalizeBooleanSetting('multi_router_mode',
+      getSetting('multi_router_mode', 'disabled')).value;
+  const ownId = strictPositiveId(customerRouterId);
+  if (ownId !== null) return routerExists44(ownId) ? ownId : null;
+  if (customerRouterId !== undefined && customerRouterId !== null &&
+      String(customerRouterId).trim() !== '' &&
+      String(customerRouterId).trim() !== '0') return null;
 
   const explicitDefault = getSetting('default_router_id', null);
-  if (explicitDefault) {
-    const parsed = parseInt(explicitDefault, 10);
-    if (parsed && parsed > 0) {
-      return parsed;
-    }
+  if (explicitDefault !== undefined && explicitDefault !== null &&
+      String(explicitDefault).trim() !== '') {
+    const parsed = strictPositiveId(explicitDefault);
+    if (parsed !== null) return routerExists44(parsed) ? parsed : null;
+    return null;
   }
 
   try {
     if (mode === 'active') {
       // In multi-router mode, only fall back automatically if there is exactly one active router.
-      const routers = db.prepare('SELECT id FROM routers WHERE is_active = 1 ORDER BY id ASC LIMIT 2').all();
+      const routers = db.prepare(`SELECT id FROM routers WHERE ${moneyStatus42.moneyBooleanSql('is_active')} ORDER BY id ASC LIMIT 2` /* Audit45 #2 */).all();
       if (routers.length === 1 && routers[0].id > 0) {
         logger.warn(`[getEffectiveRouterId] router_id pelanggan kosong saat multi-router aktif. Fallback ke satu-satunya router aktif: ${routers[0].id}`);
         return routers[0].id;
@@ -44,7 +86,7 @@ function getEffectiveRouterId(customerRouterId) {
     }
 
     // Mode: disabled (single router with fallback) - auto-detect first active router
-    const router = db.prepare('SELECT id FROM routers WHERE is_active = 1 ORDER BY id ASC LIMIT 1').get();
+    const router = db.prepare(`SELECT id FROM routers WHERE ${moneyStatus42.moneyBooleanSql('is_active')} ORDER BY id ASC LIMIT 1` /* Audit45 #2 */).get();
     if (router && router.id > 0) {
       return router.id;
     }
@@ -82,9 +124,9 @@ function getAllCustomers(search = '', routerId = null, filterStatus = '', filter
            r.name as router_name,
            o.name as olt_name,
            odp.name as odp_name,
-           (SELECT COUNT(*) FROM invoices WHERE customer_id=c.id AND status='unpaid') as unpaid_count,
-           (SELECT GROUP_CONCAT(period_month || '/' || period_year, ', ') FROM (SELECT period_month, period_year FROM invoices WHERE customer_id=c.id AND status='unpaid' ORDER BY period_year, period_month)) as unpaid_periods,
-           (SELECT COALESCE(SUM(amount),0) FROM invoices WHERE customer_id=c.id AND status='unpaid') as unpaid_amount,
+           (SELECT COUNT(*) FROM invoices WHERE customer_id=c.id AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid') as unpaid_count,
+           (SELECT GROUP_CONCAT(period_month || '/' || period_year, ', ') FROM (SELECT period_month, period_year FROM invoices WHERE customer_id=c.id AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid' ORDER BY period_year, period_month)) as unpaid_periods,
+           (SELECT COALESCE(SUM(amount),0) FROM invoices WHERE customer_id=c.id AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid') as unpaid_amount,
            u.bytes_in, u.bytes_out
     FROM customers c
     LEFT JOIN packages p ON c.package_id = p.id
@@ -103,20 +145,36 @@ function getAllCustomers(search = '', routerId = null, filterStatus = '', filter
     params.push(s, s, s, s, s, s, s, s, s);
   }
 
-  const rId = routerId ? Number(routerId) : null;
-  if (rId && rId > 0) {
-    whereClauses.push(`c.router_id = ?`);
-    params.push(rId);
+  // Audit44 integrasi: routerId '1abc'/true tidak jadi router 1
+  // dan tidak diam-diam menampilkan semua router; ID asing =
+  // hasil kosong jujur. Status filter alias legacy sama definisi
+  // tulis (#5); wilayah hyphen=spasi sama teknisi/kolektor (#4).
+  if (routerId !== null && routerId !== undefined &&
+      String(routerId).trim() !== '') {
+    const rId = moneyStatus42.strictPositiveId44(routerId);
+    if (rId === null) whereClauses.push('1=0');
+    else { whereClauses.push(`c.router_id = ?`); params.push(rId); }
   }
 
   if (filterStatus) {
-    whereClauses.push(`c.status = ?`);
-    params.push(filterStatus);
+    const wanted44 = String(filterStatus).trim().toLowerCase();
+    const aliases44 = Object.keys(CUSTOMER_STATUS_ALIASES44)
+      .filter((k) => CUSTOMER_STATUS_ALIASES44[k] ===
+        (CUSTOMER_STATUS_ALIASES44[wanted44] || wanted44));
+    // Kelompok Diisolir di kartu = suspended+isolated+aliasnya.
+    const group44 = ['suspended', 'isolated'].includes(
+      CUSTOMER_STATUS_ALIASES44[wanted44] || wanted44)
+      ? ['suspended', 'isolir', 'terisolir', 'isolated'] : aliases44;
+    const list44 = group44.length ? group44 : [wanted44];
+    whereClauses.push(
+      `LOWER(TRIM(COALESCE(c.status,''))) IN (${list44.map(() => '?').join(',')})`);
+    params.push(...list44);
   }
 
   if (filterArea) {
-    whereClauses.push(`LOWER(TRIM(c.area)) = LOWER(TRIM(?))`);
-    params.push(filterArea);
+    const areaSvc44 = require('./techService');
+    whereClauses.push(`${areaSvc44.areaSql('c.area')} = ?`);
+    params.push(areaSvc44.normalizeAreaName(filterArea));
   }
 
   const whereSql = whereClauses.length > 0 ? ` WHERE ` + whereClauses.join(' AND ') : '';
@@ -145,10 +203,32 @@ function getAllCustomerAreas() {
   }
 }
 
-function resetPromoCyclesUsed(customerId) {
+function resetPromoCyclesUsed(customerId, actor = null) {
   const id = Number(customerId);
-  if (!Number.isFinite(id) || id <= 0) throw new Error('ID pelanggan tidak valid');
-  return db.prepare('UPDATE customers SET promo_cycles_used = 0 WHERE id=?').run(id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('ID pelanggan tidak valid');
+  // Audit41: reset promo mengubah harga tagihan berikutnya =
+  // mutasi uang; maintenance menolak, lama/baru diaudit atomik.
+  require('./moneyAudit34Service').assertNotMaintenance(db, 'reset siklus promo');
+  let result;
+  db.transaction(() => {
+    const prev = db.prepare(
+      'SELECT name, promo_cycles_used FROM customers WHERE id=?').get(id);
+    if (!prev) { result = { changes: 0 }; return; }
+    result = db.prepare(
+      'UPDATE customers SET promo_cycles_used = 0 WHERE id=?').run(id);
+    if (result.changes === 1) {
+      const logged = require('./moneyAudit35Service').logMoneyAudit(db, {
+        action: 'RESET_PROMO_CYCLES', entity_type: 'customer',
+        entity_id: String(id),
+        actor_type: (actor && actor.type) || 'admin',
+        actor_name: (actor && actor.name) || 'Admin',
+        details: { customerName: prev.name || '',
+          oldPromoCyclesUsed: Number(prev.promo_cycles_used || 0),
+          newPromoCyclesUsed: 0 } });
+      if (!logged) throw new Error('Audit reset promo gagal; reset dibatalkan.');
+    }
+  })();
+  return result;
 }
 
 function getCustomerById(id) {
@@ -176,13 +256,239 @@ function assertOdpDrop(odpId) {
     }
   } catch (e) { if (/adalah ODC/.test(e.message)) throw e; }
 }
+/**
+ * package_id ketat: hanya integer positif (angka atau string digit
+ * polos) atau eksplisit tanpa paket (0/'0'/null/''). Desimal
+ * (1.5/'1.5'), teks ('abc'), negatif, boolean, dan bentuk lain
+ * DITOLAK 400 — tidak dibulatkan/ditebak jadi paket lain dan tidak
+ * diam-diam menjadi tanpa paket.
+ * @returns {{ok:true, value:number|null}|{ok:false, message:string}}
+ */
+function parsePackageIdInput(value) {
+  if (value === null || value === undefined ||
+      (typeof value === 'string' && value.trim() === '')) {
+    return { ok: true, value: null };
+  }
+  if (typeof value === 'number') {
+    if (value === 0) return { ok: true, value: null };
+    return Number.isSafeInteger(value) && value > 0
+      ? { ok: true, value }
+      : { ok: false, message: 'package_id wajib angka bulat positif, atau 0 untuk tanpa paket.' };
+  }
+  if (typeof value === 'string') {
+    const raw = value.trim();
+    if (raw === '0') return { ok: true, value: null };
+    if (/^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw))) {
+      return { ok: true, value: Number(raw) };
+    }
+  }
+  return { ok: false, message: 'package_id wajib angka bulat positif, atau 0 untuk tanpa paket.' };
+}
+function packageIdError() {
+  const e = new Error('package_id wajib angka bulat positif, atau 0 untuk tanpa paket. Paket tidak diubah.');
+  e.statusCode = 400;
+  return e;
+}
+
+/**
+ * Username PPPoE unik di server (trim + tidak peka huruf besar):
+ * dua pelanggan tidak boleh memakai username yang sama, di jalur
+ * mana pun (APK admin/teknisi, web, impor, daftar mandiri).
+ * Username kosong boleh banyak (AP voucheran tanpa secret).
+ * Edit yang tidak mengganti username lama yang terlanjur dobel
+ * tidak dikunci (data lama tidak makin buruk); mengganti ke
+ * username milik pelanggan lain ditolak 409.
+ */
+function assertPppoeUsernameUnique(username, selfId) {
+  const clean = String(username || '').trim();
+  if (!clean) return clean;
+  const dup = db.prepare(
+    'SELECT id, name FROM customers WHERE LOWER(TRIM(pppoe_username)) = LOWER(?) AND id <> ? LIMIT 1'
+  ).get(clean, Number(selfId) || 0);
+  if (dup) {
+    const e = new Error('Username PPPoE "' + clean + '" sudah dipakai pelanggan lain (' +
+      (dup.name || ('#' + dup.id)) + '). Pakai username lain.');
+    e.statusCode = 409;
+    e.code = 'PPPOE_USERNAME_DUPLICATE';
+    throw e;
+  }
+  return clean;
+}
+function assertGenieacsTagUnique(tag, selfId) {
+  const clean = String(tag || '').trim();
+  if (!clean) return clean;
+  const dup = db.prepare(
+    'SELECT id, name FROM customers WHERE LOWER(TRIM(genieacs_tag)) = LOWER(?) AND id <> ? LIMIT 1'
+  ).get(clean, Number(selfId) || 0);
+  if (dup) {
+    const e = new Error('Tag GenieACS sudah dipakai pelanggan lain (' +
+      (dup.name || ('#' + dup.id)) + '). Pakai tag lain agar mapping modem tidak ambigu.');
+    e.statusCode = 409; e.code = 'GENIEACS_TAG_DUPLICATE'; throw e;
+  }
+  return clean;
+}
+
+// ID/isolate/saldo ketat: desimal, boolean, teks ekor ("2abc")
+// ditolak, tidak dipotong parseInt menjadi nilai lain.
+function strictPositiveId(value) {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === 'string' && /^[1-9]\d*$/.test(value.trim())) {
+    const n = Number(value.trim());
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+function strictOptionalId(value, label) {
+  if (value === undefined || value === null || value === '' || value === 0 || value === '0') return null;
+  const id = strictPositiveId(value);
+  if (id === null) {
+    const e = new Error(label + ' wajib angka bulat positif atau kosong.');
+    e.statusCode = 400; throw e;
+  }
+  return id;
+}
+function strictIsolateDay(value) {
+  const d = strictPositiveId(value);
+  return d !== null && d >= 1 && d <= 31 ? d : null;
+}
+// Audit44 #5: status + tipe koneksi pelanggan satu definisi.
+// Alias legacy jelas dipetakan; nilai asing TIDAK ditebak dan
+// tidak ditulis/diaktifkan (status asing yang diaktifkan =
+// pelanggan bisa hidup tanpa status yang dikenal laporan/isolir;
+// connection_type asing yang jatuh ke cabang PPPoE = MikroTik
+// diubah untuk tipe koneksi yang tidak terbukti).
+const CUSTOMER_STATUS_ALIASES44 = {
+  active: 'active', aktif: 'active',
+  suspended: 'suspended', isolir: 'suspended', terisolir: 'suspended',
+  isolated: 'isolated',
+  inactive: 'inactive', nonaktif: 'inactive',
+  ditangguhkan: 'ditangguhkan', deferred: 'ditangguhkan',
+  paused: 'ditangguhkan',
+};
+function normalizeCustomerStatus44(raw) {
+  // Audit45 #3/#5: satu definisi pusat; non-string (array/
+  // boolean) tidak jadi status lewat String().
+  return moneyStatus42.normalizeCustomerStatusAlias45(raw);
+}
+const CONNECTION_TYPES44 = ['pppoe', 'hotspot', 'static'];
+function normalizeConnectionType44(raw) {
+  if (typeof raw !== 'string') return null; // Audit45 #5
+  const token = raw.trim().toLowerCase();
+  return CONNECTION_TYPES44.includes(token) ? token : null;
+}
+function strictBalance(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+  if (typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value.trim())) {
+    const n = Number(value.trim());
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+function strictFlag(value, label) {
+  return moneyStatus42.strictMoneyBooleanInt(value, label);
+}
+/* Audit42 #8: masa aktif hanya tanggal kalender nyata. Tanggal
+ * saja berarti akhir hari itu (sama format expired_at lama). */
+function normalizeExpiredAt42(value) {
+  if (value === undefined || value === null ||
+      (typeof value === 'string' && value.trim() === '')) return null;
+  const text = String(value).trim();
+  const m = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!m) {
+    const e = new Error('Masa aktif wajib tanggal valid YYYY-MM-DD. Data tidak diubah.');
+    e.statusCode = 400; throw e;
+  }
+  const y = Number(m[1]); const mo = Number(m[2]); const d = Number(m[3]);
+  const hh = m[4] === undefined ? 23 : Number(m[4]);
+  const mm = m[5] === undefined ? 59 : Number(m[5]);
+  const ss = m[6] === undefined ? 59 : Number(m[6]);
+  const dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > dim ||
+      hh > 23 || mm > 59 || ss > 59) {
+    const e = new Error('Masa aktif bukan tanggal kalender yang valid. Data tidak diubah.');
+    e.statusCode = 400; throw e;
+  }
+  const pad = (v) => String(v).padStart(2, '0');
+  return `${y}-${pad(mo)}-${pad(d)} ${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+}
+function expiredAtComparable42(value) {
+  try { return normalizeExpiredAt42(value); } catch (_) {
+    return String(value || '').trim() || null;
+  }
+}
+
+/** Audit37 integrasi: Profile Isolir semua jalur buat/ubah
+ * pelanggan (admin web/API/import/AI, bukan hanya teknisi)
+ * tidak boleh profil paket/'default'/nama rusak: terisolir
+ * dengan profil paket = tetap full speed, nama rusak =
+ * isolir pasti gagal di MikroTik. Nama custom admin yang
+ * wajar (mis. isolir-1mbps) tetap boleh. Update hanya
+ * memvalidasi bila nilainya BERUBAH dari tersimpan, agar
+ * pelanggan lama berprofil lama tidak terjebak tidak bisa
+ * diedit sama sekali. */
+function validateIsolirProfileValue(raw) {
+  const name = String(raw || '').trim() || 'isolir';
+  let packageNames = [];
+  try {
+    packageNames = db.prepare('SELECT name FROM packages').all()
+      .map((r) => r.name);
+  } catch (_) {}
+  const { validIsolirSettingProfile } =
+    require('../utils/techInstallGuard');
+  const valid = validIsolirSettingProfile(name, packageNames);
+  if (!valid) {
+    const e = new Error('Profile Isolir "' + name + '" tidak boleh ' +
+      'dipakai (profil paket/default/nama tidak wajar ditolak agar ' +
+      'pelanggan terisolir benar-benar terisolir). Pilih profil ' +
+      'isolir lain, mis. isolir. Data tidak diubah.');
+    e.statusCode = 400;
+    throw e;
+  }
+  return valid;
+}
+
 function createCustomer(data) {
+  data = { ...data, pppoe_username: assertPppoeUsernameUnique(data.pppoe_username, 0),
+    genieacs_tag: assertGenieacsTagUnique(data.genieacs_tag, 0) };
   assertOdpDrop(data.odp_id);
+  const parsedPkg = parsePackageIdInput(data.package_id);
+  if (!parsedPkg.ok) throw packageIdError();
+  if (parsedPkg.value !== null &&
+      !db.prepare('SELECT id FROM packages WHERE id=?').get(parsedPkg.value)) {
+    throw new Error('Paket yang dipilih tidak ditemukan. Muat ulang daftar paket.');
+  }
+  data = { ...data, package_id: parsedPkg.value,
+    isolir_profile: validateIsolirProfileValue(data.isolir_profile) };
+  // Audit44 #3: router/collector/OLT/ODP hantu ditolak saat buat.
+  assertRefExists44('routers', strictOptionalId(data.router_id, 'router_id'), 'Router pelanggan');
+  assertRefExists44('collectors', strictOptionalId(data.collector_id, 'collector_id'), 'Kolektor pelanggan');
+  assertRefExists44('olts', strictOptionalId(data.olt_id, 'olt_id'), 'OLT pelanggan');
+  assertRefExists44('odps', strictOptionalId(data.odp_id, 'odp_id'), 'ODP pelanggan');
+  const createStatus44 = (data.status === undefined || data.status === null ||
+      String(data.status).trim() === '') ? 'active'
+    : normalizeCustomerStatus44(data.status);
+  if (!createStatus44) {
+    const e = new Error('Status pelanggan tidak dikenal. Pilih active/suspended/isolated/inactive/ditangguhkan; pelanggan tidak dibuat.');
+    e.statusCode = 400; throw e;
+  }
+  const createConn44 = (data.connection_type === undefined ||
+      data.connection_type === null || String(data.connection_type).trim() === '')
+    ? 'pppoe' : normalizeConnectionType44(data.connection_type);
+  if (!createConn44) {
+    const e = new Error('Tipe koneksi pelanggan tidak dikenal. Pilih pppoe/hotspot/static; pelanggan tidak dibuat.');
+    e.statusCode = 400; throw e;
+  }
+  data = { ...data, status: createStatus44, connection_type: createConn44 };
   let expiredAt = data.expired_at || null;
   if (!expiredAt && data.package_id) {
     const pkg = db.prepare('SELECT billing_type, duration_days FROM packages WHERE id=?').get(data.package_id);
-    if (pkg && pkg.billing_type === 'prepaid') {
-      const baseDate = data.install_date || new Date().toISOString().slice(0, 10);
+    if (pkg && moneyStatus42.isPrepaidBillingType(pkg.billing_type)) {
+      const baseDate = data.install_date || todayLocalYmd();
       expiredAt = calculateExpiredAt(baseDate, pkg.duration_days || 30);
     }
   }
@@ -194,10 +500,10 @@ function createCustomer(data) {
     data.nik ? String(data.nik).trim() : '',
     data.name, data.phone || '', data.email || '', validateBirthDate(data.birth_date), data.address || '',
     data.area ? String(data.area).trim() : '',
-    data.package_id ? parseInt(data.package_id) : null,
-    data.router_id ? parseInt(data.router_id) : null,
-    data.olt_id ? parseInt(data.olt_id) : null,
-    data.odp_id ? parseInt(data.odp_id) : null,
+    data.package_id || null,
+    strictOptionalId(data.router_id, 'router_id'),
+    strictOptionalId(data.olt_id, 'olt_id'),
+    strictOptionalId(data.odp_id, 'odp_id'),
     data.pon_port || '',
     data.lat || '',
     data.lng || '',
@@ -209,82 +515,312 @@ function createCustomer(data) {
     data.install_date || null,
     expiredAt,
     data.notes || '',
-    data.auto_isolate !== undefined ? parseInt(data.auto_isolate) : 1,
-    (() => { const d = parseInt(data.isolate_day, 10); return Number.isFinite(d) && d >= 1 && d <= 31 ? d : 2; })(),
+    data.auto_isolate !== undefined && data.auto_isolate !== null && data.auto_isolate !== '' ? strictFlag(data.auto_isolate, 'auto_isolate') : 1,
+    (() => { if (data.isolate_day === undefined || data.isolate_day === null || String(data.isolate_day).trim() === '') return 2; const d = strictIsolateDay(data.isolate_day); if (d === null) { const e = new Error('Tanggal isolir wajib angka bulat 1-31.'); e.statusCode = 400; throw e; } return d; })(),
     data.connection_type || 'pppoe',
     data.static_ip || '',
     data.mac_address || '',
     data.hotspot_username || '',
     data.hotspot_password || '',
     data.hotspot_profile || '',
-    data.collector_id ? parseInt(data.collector_id) : null,
-    data.is_radius !== undefined ? parseInt(data.is_radius) : 1
+    strictOptionalId(data.collector_id, 'collector_id'),
+    data.is_radius !== undefined && data.is_radius !== null && data.is_radius !== '' ? strictFlag(data.is_radius, 'is_radius') : 1
   );
 }
 
 function updateCustomer(id, data) {
+  const customerId = strictPositiveId(id);
+  if (customerId === null) {
+    const e = new Error('ID pelanggan wajib angka bulat positif. Data tidak diubah.');
+    e.statusCode = 400; throw e;
+  }
+  id = customerId;
   assertOdpDrop(data.odp_id);
-  const prev = db.prepare('SELECT package_id, expired_at, install_date, nik, birth_date, isolate_day, auto_isolate FROM customers WHERE id=?').get(id);
-  const newPkgId = data.package_id ? parseInt(data.package_id, 10) : null;
+  const prev = db.prepare('SELECT * FROM customers WHERE id=?').get(id);
+  if (!prev) throw new Error('Pelanggan tidak ditemukan.');
+  // Field yang tidak dikirim/kosong = tetap nilai lama. Edit tidak boleh
+  // diam-diam mengganti paket/tanggal isolir custom/status/password.
+  // undefined/null = tidak dikirim (tetap lama); string kosong eksplisit
+  // dari form lengkap = memang dikosongkan, kecuali nama/paket/isolir.
+  const keep = (key, fallback) => (data[key] !== undefined && data[key] !== null)
+    ? data[key] : (prev[key] !== undefined && prev[key] !== null ? prev[key] : fallback);
+  if (data.name !== undefined && !String(data.name || '').trim()) data = { ...data, name: prev.name };
+  // Audit final v162: profil isolir kosong = tetap lama, sama
+  // nama/paket/tanggal. Form edit hanya memuat opsi 'isolir';
+  // profil custom lama terkirim '' dan dulu tersimpan kosong
+  // lalu diam-diam jatuh ke default 'isolir' saat isolir.
+  if (data.isolir_profile !== undefined &&
+      (data.isolir_profile === null ||
+        String(data.isolir_profile).trim() === '')) {
+    data = { ...data, isolir_profile: prev.isolir_profile || 'isolir' };
+  }
+  if (data.isolir_profile !== undefined && data.isolir_profile !== null &&
+      String(data.isolir_profile).trim() !== '' &&
+      String(data.isolir_profile).trim().toLowerCase() !==
+        String(prev.isolir_profile || 'isolir').trim().toLowerCase()) {
+    data = { ...data,
+      isolir_profile: validateIsolirProfileValue(data.isolir_profile) };
+  } else if (data.isolir_profile !== undefined &&
+      data.isolir_profile !== null &&
+      String(data.isolir_profile).trim() !== '') {
+    // Sama dengan tersimpan: pertahankan ejaan lama persis.
+    data = { ...data, isolir_profile: prev.isolir_profile || 'isolir' };
+  }
+  // package_id eksplisit 0/null/'' = TANPA paket; hanya field yang
+  // benar-benar tidak dikirim (undefined) mempertahankan paket lama.
+  // Desimal/teks/negatif ditolak 400 sebelum apa pun diubah;
+  // 0/null/'' eksplisit = tanpa paket (perilaku lama dipertahankan).
+  const parsedPkg = data.package_id === undefined
+    ? { ok: true, value: prev.package_id || null }
+    : parsePackageIdInput(data.package_id);
+  if (!parsedPkg.ok) throw packageIdError();
+  const pkgRaw = parsedPkg.value;
+  if (pkgRaw !== null && (!Number.isInteger(pkgRaw) || pkgRaw <= 0 ||
+      !db.prepare('SELECT id FROM packages WHERE id=?').get(pkgRaw))) {
+    throw new Error('Paket yang dipilih tidak ditemukan. Muat ulang daftar paket, paket lama tidak diubah.');
+  }
+  const newPkgId = pkgRaw;
+  // Username PPPoE diganti -> wajib unik; tidak diganti -> tetap.
+  const nextPppoe = data.pppoe_username !== undefined && data.pppoe_username !== null
+    ? String(data.pppoe_username).trim() : String(prev.pppoe_username || '').trim();
+  if (nextPppoe.toLowerCase() !== String(prev.pppoe_username || '').trim().toLowerCase()) {
+    assertPppoeUsernameUnique(nextPppoe, id);
+  }
+  data = { ...data, pppoe_username: nextPppoe };
+  const nextTag35 = data.genieacs_tag !== undefined && data.genieacs_tag !== null
+    ? String(data.genieacs_tag).trim() : String(prev.genieacs_tag || '').trim();
+  if (nextTag35.toLowerCase() !== String(prev.genieacs_tag || '').trim().toLowerCase()) {
+    assertGenieacsTagUnique(nextTag35, id);
+  }
+  data = { ...data, genieacs_tag: nextTag35 };
+  // Audit44 #3: router/collector yang DIGANTI wajib ada;
+  // nilai hantu lama yang tidak disentuh tidak menjebak edit lain.
+  for (const [field, table, label] of [
+    ['router_id', 'routers', 'Router pelanggan'],
+    ['collector_id', 'collectors', 'Kolektor pelanggan'],
+    ['olt_id', 'olts', 'OLT pelanggan'],
+    ['odp_id', 'odps', 'ODP pelanggan']]) {
+    if (data[field] !== undefined) {
+      const nextRef44 = strictOptionalId(data[field], field);
+      const prevRef44 = prev[field] === null || prev[field] === undefined
+        ? null : Number(prev[field]);
+      if (nextRef44 !== prevRef44) assertRefExists44(table, nextRef44, label);
+    }
+  }
   const pkgChanged = prev && Number(prev.package_id || 0) !== Number(newPkgId || 0);
-
-  let expiredAt = data.expired_at !== undefined ? data.expired_at : (prev ? prev.expired_at : null);
+  // Audit32: status whitelist; perpanjang expired_at prepaid
+  // wajib alasan tercatat (tidak gratis diam-diam).
+  const nextStatusRaw44 = keep('status', 'active');
+  const nextStatus = normalizeCustomerStatus44(nextStatusRaw44);
+  if (!nextStatus)
+    throw new Error('Status pelanggan tidak dikenal: ' +
+      String(nextStatusRaw44 || '').trim().toLowerCase());
+  data = { ...data, status: nextStatus };
+  // Tipe koneksi diganti wajib dikenal; nilai asing lama yang
+  // tidak disentuh tidak menjebak edit field lain.
+  if (data.connection_type !== undefined && data.connection_type !== null &&
+      String(data.connection_type).trim().toLowerCase() !==
+        String(prev.connection_type || '').trim().toLowerCase()) {
+    const nextConn44 = normalizeConnectionType44(data.connection_type);
+    if (!nextConn44) {
+      const e = new Error('Tipe koneksi pelanggan tidak dikenal. Pilih pppoe/hotspot/static; data tidak diubah.');
+      e.statusCode = 400; throw e;
+    }
+    data = { ...data, connection_type: nextConn44 };
+  }
+  const prevExpired42 = expiredAtComparable42(prev.expired_at);
+  const requestedExpired42 = data.expired_at !== undefined
+    ? (String(data.expired_at ?? '') === String(prev.expired_at ?? '')
+        ? prevExpired42 : normalizeExpiredAt42(data.expired_at))
+    : prevExpired42;
+  let expiredAt = requestedExpired42;
+  let expiredAutoFilled42 = false;
   if (!expiredAt && newPkgId) {
     const pkg = db.prepare('SELECT billing_type, duration_days FROM packages WHERE id=?').get(newPkgId);
-    if (pkg && pkg.billing_type === 'prepaid') {
-      const baseDate = data.install_date || (prev ? prev.install_date : null) || new Date().toISOString().slice(0, 10);
-      expiredAt = calculateExpiredAt(baseDate, pkg.duration_days || 30);
+    if (pkg && moneyStatus42.isPrepaidBillingType(pkg.billing_type)) {
+      const baseDate = data.install_date || (prev ? prev.install_date : null) || todayLocalYmd();
+      expiredAt = normalizeExpiredAt42(calculateExpiredAt(baseDate, pkg.duration_days || 30));
+      expiredAutoFilled42 = true;
+    }
+  }
+  const expiredChanged42 = expiredAt !== prevExpired42;
+  const expiredExtended42 = Boolean(expiredAt &&
+    (!prevExpired42 || expiredAt > prevExpired42) && !expiredAutoFilled42);
+  if (expiredExtended42 &&
+      String(data.expired_at_reason || '').trim().length < 3) {
+    const e = new Error('Mengisi/memperpanjang masa aktif wajib alasan (expired_at_reason) agar tercatat; pembayaran normal memperpanjang otomatis.');
+    e.statusCode = 400; throw e;
+  }
+  const resetPromo42 = data.reset_promo_cycles === undefined ||
+      data.reset_promo_cycles === null || data.reset_promo_cycles === ''
+    ? false : moneyStatus42.strictMoneyBooleanInt(
+        data.reset_promo_cycles, 'reset_promo_cycles') === 1;
+
+  // Audit41: perubahan status/paket/tanggal+saklar isolir dari
+  // edit web/API (data._requireMoneyConfirm) wajib maintenance
+  // lolos + konfirmasi; semua jalur diaudit lama/baru. Jalur
+  // internal aktivasi/isolir otomatis tidak memasang flag itu,
+  // jadi tidak terhalang konfirmasi manusia.
+  const nextIsolateDay41 = (() => {
+    if (data.isolate_day === undefined || data.isolate_day === null ||
+        String(data.isolate_day).trim() === '') {
+      const p = strictIsolateDay(prev && prev.isolate_day);
+      if (p === null) throw new Error('Tanggal isolir lama belum terbaca; isi tanggal 1-31 secara eksplisit. Data tidak diubah.');
+      return p;
+    }
+    const d = strictIsolateDay(data.isolate_day);
+    if (d === null) throw new Error('Tanggal isolir wajib angka bulat 1-31. Tanggal lama tidak diubah.');
+    return d;
+  })();
+  // Audit46 #6: auto_isolate legacy ya/tidak/aktif/nonaktif
+  // dinormalkan 1/0; edit lain tidak memicu konfirmasi palsu
+  // dan tidak menulis ulang token lama apa adanya.
+  // Audit final v162: auto_isolate lama tidak terbaca (bukan
+  // null legacy) tidak dianggap Aktif; edit wajib memilih
+  // eksplisit, sama tanggal isolir lama tidak terbaca.
+  const prevAutoParsed46 = prev && prev.auto_isolate !== null &&
+      prev.auto_isolate !== undefined
+    ? moneyStatus42.parseMoneyBoolean(prev.auto_isolate) : true;
+  const hasAutoInput46 = data.auto_isolate !== undefined &&
+    data.auto_isolate !== null && data.auto_isolate !== '';
+  if (prevAutoParsed46 === null && !hasAutoInput46) {
+    const e = new Error('Saklar isolir otomatis lama belum terbaca; pilih Aktif/Nonaktif secara eksplisit. Data tidak diubah.');
+    e.statusCode = 400; throw e;
+  }
+  const prevAutoIsolate46 = prevAutoParsed46 === null
+    ? null : (prevAutoParsed46 ? 1 : 0);
+  const nextAutoIsolate41 = hasAutoInput46
+      ? strictFlag(data.auto_isolate, 'auto_isolate')
+      : prevAutoIsolate46;
+  const sensitiveChanges41 = {};
+  const prevStatus41 = String(prev.status || '').trim().toLowerCase();
+  // Audit41 integrasi: ejaan legacy setara (isolir/isolated ->
+  // suspended, deferred/paused -> ditangguhkan, nonaktif ->
+  // inactive) yang dipetakan form edit BUKAN perubahan status
+  // manusia; edit nama saja tidak boleh menuntut konfirmasi
+  // untuk perubahan yang tidak dibuat pengguna. Pindah kelompok
+  // (mis. isolir -> active) tetap sensitif penuh.
+  const statusGroup41 = (st) =>
+    ['active', 'aktif'].includes(st) ? 'active'
+    : ['suspended', 'isolated', 'isolir', 'terisolir'].includes(st) ? 'suspended'
+    : ['ditangguhkan', 'deferred', 'paused'].includes(st) ? 'ditangguhkan'
+    : ['inactive', 'nonaktif'].includes(st) ? 'inactive' : st;
+  if (statusGroup41(nextStatus) !== statusGroup41(prevStatus41))
+    sensitiveChanges41.status = { from: prevStatus41, to: nextStatus };
+  if (pkgChanged)
+    sensitiveChanges41.package_id = { from: prev.package_id || null, to: newPkgId };
+  if (Number(prev.isolate_day) !== nextIsolateDay41)
+    sensitiveChanges41.isolate_day = { from: prev.isolate_day ?? null, to: nextIsolateDay41 };
+  if (prevAutoIsolate46 !== Number(nextAutoIsolate41))
+    sensitiveChanges41.auto_isolate = { from: prevAutoIsolate46, to: nextAutoIsolate41 };
+  if (expiredChanged42)
+    sensitiveChanges41.expired_at = { from: prevExpired42, to: expiredAt,
+      reason: expiredAutoFilled42 ? 'otomatis paket prabayar'
+        : String(data.expired_at_reason || '').trim() };
+  if (resetPromo42 && Number(prev.promo_cycles_used || 0) !== 0)
+    sensitiveChanges41.reset_promo_cycles = {
+      from: Number(prev.promo_cycles_used || 0), to: 0 };
+  // Audit44 #3: pindah router/collector pelanggan tercatat audit
+  // lama->baru (guard hantu di atas); konfirmasi uang perilaku
+  // lama tidak diperluas agar form edit router tidak terjebak.
+  for (const field44 of ['router_id', 'collector_id']) {
+    if (data[field44] !== undefined) {
+      const nextRef44 = strictOptionalId(data[field44], field44);
+      const prevRef44 = prev[field44] === null || prev[field44] === undefined
+        ? null : Number(prev[field44]);
+      if (nextRef44 !== prevRef44)
+        sensitiveChanges41[field44] = { from: prevRef44, to: nextRef44 };
+    }
+  }
+  const confirmKeys44 = Object.keys(sensitiveChanges41)
+    .filter((k) => k !== 'router_id' && k !== 'collector_id');
+  if (confirmKeys44.length && data._requireMoneyConfirm) {
+    require('./moneyAudit34Service')
+      .assertNotMaintenance(db, 'perubahan status/paket/tanggal isolir/reset promo/masa aktif pelanggan');
+    const confirmed41 = data.confirm_money_settings === true ||
+      ['1', 'true', 'on', 'yes'].includes(
+        String(data.confirm_money_settings || '').trim().toLowerCase());
+    if (!confirmed41) {
+      const e = new Error('Perubahan status/paket/tanggal isolir/reset promo/masa aktif pelanggan (' +
+        confirmKeys44.join(', ') + ') wajib konfirmasi ' +
+        'pengaturan pembayaran (confirm_money_settings). Data lama tidak diubah.');
+      e.statusCode = 409; e.confirmRequired = true; throw e;
     }
   }
 
-  const result = db.prepare(`
-    UPDATE customers SET nik=?, name=?, phone=?, email=?, birth_date=?, address=?, area=?, package_id=?, router_id=?, olt_id=?, odp_id=?, pon_port=?, lat=?, lng=?, genieacs_tag=?, pppoe_username=?, pppoe_password=?, pppoe_remote_address=?, isolir_profile=?, status=?, install_date=?, expired_at=?, notes=?, auto_isolate=?, isolate_day=?, cable_path=?, connection_type=?, static_ip=?, mac_address=?, hotspot_username=?, hotspot_password=?, hotspot_profile=?, collector_id=?, is_radius=?
-    WHERE id=?
-  `).run(
-    data.nik !== undefined ? (data.nik ? String(data.nik).trim() : '') : (prev.nik || ''),
-    data.name, data.phone || '', data.email || '', (data.birth_date !== undefined ? validateBirthDate(data.birth_date) : ((prev && prev.birth_date) || '')), data.address || '',
-    data.area ? String(data.area).trim() : '',
-    data.package_id ? parseInt(data.package_id) : null,
-    data.router_id ? parseInt(data.router_id) : null,
-    data.olt_id ? parseInt(data.olt_id) : null,
-    data.odp_id ? parseInt(data.odp_id) : null,
-    data.pon_port || '',
-    data.lat || '',
-    data.lng || '',
-    data.genieacs_tag || '', data.pppoe_username || '',
-    data.pppoe_password || '',
-    data.pppoe_remote_address || '',
-    data.isolir_profile || 'isolir',
-    data.status || 'active',
-    data.install_date || null,
-    expiredAt,
-    data.notes || '',
-    // Tanggal isolir per pelanggan tidak boleh ter-reset
-    // hanya karena jalur update tidak mengirim field-nya.
-    (data.auto_isolate !== undefined && data.auto_isolate !== null && data.auto_isolate !== '')
-      ? parseInt(data.auto_isolate) : (prev && prev.auto_isolate !== null && prev.auto_isolate !== undefined ? prev.auto_isolate : 1),
-    (() => {
-      const d = parseInt(data.isolate_day, 10);
-      if (Number.isFinite(d) && d >= 1 && d <= 31) return d;
-      const p = parseInt(prev && prev.isolate_day, 10);
-      return Number.isFinite(p) && p >= 1 && p <= 31 ? p : 2;
-    })(),
-    data.cable_path || null,
-    data.connection_type || 'pppoe',
-    data.static_ip || '',
-    data.mac_address || '',
-    data.hotspot_username || '',
-    data.hotspot_password || '',
-    data.hotspot_profile || '',
-    data.collector_id ? parseInt(data.collector_id) : null,
-    data.is_radius !== undefined ? parseInt(data.is_radius) : 1,
-    id
-  );
-
-  if (pkgChanged) {
-    db.prepare('UPDATE customers SET promo_cycles_used = 0 WHERE id=?').run(id);
-  }
-
+  let result;
+  const applyCustomerUpdate42 = () => {
+    const result = db.prepare(`
+      UPDATE customers SET nik=?, name=?, phone=?, email=?, birth_date=?, address=?, area=?, package_id=?, router_id=?, olt_id=?, odp_id=?, pon_port=?, lat=?, lng=?, genieacs_tag=?, pppoe_username=?, pppoe_password=?, pppoe_remote_address=?, isolir_profile=?, status=?, install_date=?, expired_at=?, notes=?, auto_isolate=?, isolate_day=?, cable_path=?, connection_type=?, static_ip=?, mac_address=?, hotspot_username=?, hotspot_password=?, hotspot_profile=?, collector_id=?, is_radius=?
+      WHERE id=?
+    `).run(
+      data.nik !== undefined ? (data.nik ? String(data.nik).trim() : '') : (prev.nik || ''),
+      keep('name', ''), keep('phone', ''), keep('email', ''), (data.birth_date !== undefined && data.birth_date !== '' ? validateBirthDate(data.birth_date) : ((prev && prev.birth_date) || '')), keep('address', ''),
+      data.area !== undefined ? String(data.area || '').trim() : (prev.area || ''),
+      newPkgId,
+      data.router_id !== undefined ? strictOptionalId(data.router_id, 'router_id') : (prev.router_id || null),
+      data.olt_id !== undefined ? strictOptionalId(data.olt_id, 'olt_id') : (prev.olt_id || null),
+      data.odp_id !== undefined ? strictOptionalId(data.odp_id, 'odp_id') : (prev.odp_id || null),
+      keep('pon_port', ''),
+      keep('lat', ''),
+      keep('lng', ''),
+      keep('genieacs_tag', ''), keep('pppoe_username', ''),
+      keep('pppoe_password', ''),
+      keep('pppoe_remote_address', ''),
+      keep('isolir_profile', 'isolir'),
+      keep('status', 'active'),
+      data.install_date !== undefined ? (data.install_date || null) : (prev.install_date || null),
+      expiredAt,
+      keep('notes', ''),
+      // Tanggal isolir per pelanggan tidak boleh ter-reset
+      // hanya karena jalur update tidak mengirim field-nya.
+      nextAutoIsolate41,
+      nextIsolateDay41,
+      data.cable_path !== undefined ? (data.cable_path || null) : (prev.cable_path || null),
+      keep('connection_type', 'pppoe'),
+      keep('static_ip', ''),
+      keep('mac_address', ''),
+      keep('hotspot_username', ''),
+      keep('hotspot_password', ''),
+      keep('hotspot_profile', ''),
+      data.collector_id !== undefined ? strictOptionalId(data.collector_id, 'collector_id') : (prev.collector_id || null),
+      data.is_radius !== undefined && data.is_radius !== null && data.is_radius !== '' ? strictFlag(data.is_radius, 'is_radius') : (prev.is_radius !== undefined && prev.is_radius !== null ? prev.is_radius : 1),
+      id
+    );
+    if (result.changes !== 1) {
+      const e = new Error('Data pelanggan berubah bersamaan; muat ulang sebelum menyimpan.');
+      e.statusCode = 409; throw e;
+    }
+    if (resetPromo42) {
+      db.prepare('UPDATE customers SET promo_cycles_used = 0 WHERE id=?').run(id);
+    }
+    if (Object.keys(sensitiveChanges41).length) {
+      const auditOk42 = require('./auditTrailService').logAuditTrail({
+        action: 'CUSTOMER_MONEY_FIELDS_CHANGE', entity_type: 'customer',
+        entity_id: String(id),
+        actor_type: data._actor_type || 'admin',
+        actor_name: data._actor_name || 'Admin',
+        details: { customerName: prev.name || '', changes: sensitiveChanges41 } });
+      if (auditOk42 === false && data._requireMoneyConfirm) {
+        throw new Error('Audit perubahan pelanggan gagal dicatat; perubahan dibatalkan.');
+      }
+    }
+    if (expiredChanged42 && expiredAt && prevExpired42 && expiredAt > prevExpired42) {
+      const auditOk42 = require('./auditTrailService').logAuditTrail({
+        action: 'CUSTOMER_EXPIRED_EXTEND', entity_type: 'customer',
+        entity_id: String(id),
+        actor_type: data._actor_type || 'admin',
+        actor_name: data._actor_name || 'Admin',
+        details: { from: prevExpired42, to: expiredAt,
+          reason: String(data.expired_at_reason || '') } });
+      if (auditOk42 === false && data._requireMoneyConfirm) {
+        throw new Error('Audit masa aktif gagal dicatat; perubahan dibatalkan.');
+      }
+    }
+    return result;
+  };
+  result = typeof db.transaction === 'function'
+    ? db.transaction(applyCustomerUpdate42)() : applyCustomerUpdate42();
   return result;
 }
 
@@ -321,14 +857,50 @@ function updateCustomerCablePath(id, path) {
 }
 
 async function deleteCustomer(id) {
+  const cid43 = strictPositiveId(id);
+  if (cid43 === null) { const e = new Error('ID pelanggan wajib angka bulat positif.'); e.statusCode = 400; throw e; }
+  id = cid43;
+  require('./moneyAudit34Service').assertNotMaintenance(db, 'hapus pelanggan');
   const customer = getCustomerById(id);
+  if (!customer) { const e = new Error('Pelanggan tidak ditemukan.'); e.statusCode = 404; throw e; }
+  // Audit32+43: riwayat/saldo/pending = jangan hapus (FK cascade
+  // menghapus invoice+collector). Nonaktifkan saja. Pemeriksaan
+  // yang gagal dibaca TIDAK dianggap kosong, dan pemeriksaan
+  // diulang sesudah await MikroTik tepat sebelum DELETE:
+  // topup/tagihan yang masuk di celah await tidak ikut terhapus.
+  const assertDeletable43 = (cust) => {
+    const cnt = (sql) => {
+      const row = db.prepare(sql).get(id);
+      const c = Number(row?.c);
+      if (!Number.isSafeInteger(c) || c < 0) throw new Error('riwayat tidak terbaca');
+      return c;
+    };
+    let invC, colC, topC;
+    try {
+      invC = cnt('SELECT COUNT(*) c FROM invoices WHERE customer_id=?');
+      colC = cnt('SELECT COUNT(*) c FROM collector_payment_requests WHERE customer_id=?');
+      topC = cnt('SELECT COUNT(*) c FROM customer_topup_requests WHERE customer_id=?');
+    } catch (_) {
+      const e = new Error('Riwayat pelanggan belum terbaca utuh; hapus ditahan, nonaktifkan saja agar riwayat utuh.');
+      e.statusCode = 409; throw e;
+    }
+    const bal = strictBalance(cust.balance ?? 0);
+    if (bal === null || bal !== 0 || invC > 0 || colC > 0 || topC > 0) {
+      const e = new Error(`Pelanggan tidak boleh dihapus: saldo Rp ${(bal || 0).toLocaleString('id-ID')}, ${invC} tagihan, ${colC} pengajuan kolektor, ${topC} riwayat saldo. Nonaktifkan saja agar riwayat utuh.`);
+      e.statusCode = 409; throw e;
+    }
+  };
+  assertDeletable43(customer);
   const mikrotikSvc = require('./mikrotikService');
   
   // WARNING: Check if customer has MikroTik connections without router_id
+  // Audit44 integrasi: connection_type legacy kapital/spasi
+  // sama definisi aktivasi (#5); ' Static ' tetap dibersihkan.
+  const connType44 = normalizeConnectionType44(customer?.connection_type);
   const hasMikrotikConnection = customer && (
-    customer.connection_type === 'pppoe' && customer.pppoe_username
-    || customer.connection_type === 'static' && customer.static_ip
-    || customer.connection_type === 'hotspot' && customer.hotspot_username
+    connType44 === 'pppoe' && customer.pppoe_username
+    || connType44 === 'static' && customer.static_ip
+    || connType44 === 'hotspot' && customer.hotspot_username
   );
   
   if (hasMikrotikConnection && !customer.router_id) {
@@ -336,7 +908,7 @@ async function deleteCustomer(id) {
   }
   
   // Remove static IP if connection type is static
-  if (customer && customer.connection_type === 'static' && customer.static_ip && customer.router_id) {
+  if (customer && connType44 === 'static' && customer.static_ip && customer.router_id) {
     try {
       await mikrotikSvc.removeStaticIp(customer.static_ip, customer.router_id);
     } catch (e) {
@@ -346,12 +918,12 @@ async function deleteCustomer(id) {
   
   // CATATAN: Sesuai permintaan, akun/secret PPPoE di MikroTik TIDAK dihapus saat pelanggan dihapus
   // agar data user PPPoE di MikroTik tetap aman dan tidak terhapus.
-  if (customer && customer.connection_type === 'pppoe' && customer.pppoe_username) {
+  if (customer && connType44 === 'pppoe' && customer.pppoe_username) {
     logger.info(`[deleteCustomer] Pelanggan "${customer.name}" dihapus dari billing. Akun PPPoE "${customer.pppoe_username}" di MikroTik dipertahankan.`);
   }
 
   // Remove Hotspot user if connection type is hotspot and username exists
-  if (customer && customer.connection_type === 'hotspot' && customer.hotspot_username && customer.router_id) {
+  if (customer && connType44 === 'hotspot' && customer.hotspot_username && customer.router_id) {
     try {
       // Get hotspot user to find the ID
       const hotspotUser = await mikrotikSvc.getHotspotUserByName(customer.hotspot_username, customer.router_id);
@@ -367,7 +939,73 @@ async function deleteCustomer(id) {
     }
   }
   
-  return db.prepare('DELETE FROM customers WHERE id=?').run(id);
+  let r;
+  const applyDelete43 = () => {
+    const fresh = getCustomerById(id);
+    if (!fresh) { const e = new Error('Pelanggan tidak ditemukan.'); e.statusCode = 404; throw e; }
+    assertDeletable43(fresh);
+    r = db.prepare('DELETE FROM customers WHERE id=?').run(id);
+    if (r.changes !== 1) { const e = new Error('Pelanggan berubah saat dihapus.'); e.statusCode = 409; throw e; }
+  };
+  if (typeof db.transaction === 'function') db.transaction(applyDelete43)();
+  else applyDelete43();
+  return r;
+}
+
+/* Audit42 #3: hapus pelanggan dari web = status inactive.
+ * Tagihan, saldo, pengajuan kolektor, dan riwayat topup utuh;
+ * akun MikroTik tidak disentuh dari jalur ini. */
+function deactivateCustomer(id) {
+  const cid = strictPositiveId(id);
+  if (cid === null) {
+    const e = new Error('ID pelanggan wajib angka bulat positif.');
+    e.statusCode = 400; throw e;
+  }
+  const customer = getCustomerById(cid);
+  if (!customer) {
+    const e = new Error('Pelanggan tidak ditemukan.');
+    e.statusCode = 404; throw e;
+  }
+  const prevStatus = String(customer.status || '').trim().toLowerCase();
+  if (prevStatus === 'inactive') {
+    return { changes: 0, alreadyInactive: true,
+      row: { id: cid, name: customer.name, status: prevStatus } };
+  }
+  const r = db.prepare("UPDATE customers SET status='inactive' WHERE id=?").run(cid);
+  return { changes: r.changes, alreadyInactive: false,
+    row: { id: cid, name: customer.name, status: prevStatus } };
+}
+function bulkDeactivateCustomers(ids) {
+  if (!Array.isArray(ids) || !ids.length) {
+    const e = new Error('Pilih minimal satu pelanggan.');
+    e.statusCode = 400; throw e;
+  }
+  const unique = [...new Set(ids.map((v) => strictPositiveId(v)))];
+  if (unique.some((v) => v === null)) {
+    const e = new Error('Daftar pelanggan berisi ID tidak valid; tidak ada yang dinonaktifkan.');
+    e.statusCode = 400; throw e;
+  }
+  const rows = unique.map((id) => {
+    const c = getCustomerById(id);
+    if (!c) {
+      const e = new Error('Pelanggan #' + id + ' tidak ditemukan; tidak ada yang dinonaktifkan.');
+      e.statusCode = 404; throw e;
+    }
+    return { id, name: c.name,
+      statusNorm: String(c.status || '').trim().toLowerCase() };
+  });
+  let changes = 0;
+  const apply = () => {
+    for (const row of rows) {
+      if (row.statusNorm !== 'inactive') {
+        changes += db.prepare(
+          "UPDATE customers SET status='inactive' WHERE id=?").run(row.id).changes;
+      }
+    }
+  };
+  if (typeof db.transaction === 'function') db.transaction(apply)();
+  else apply();
+  return { changes, alreadyInactive: rows.length - changes, rows };
 }
 
 async function bulkDeleteCustomers(ids) {
@@ -377,8 +1015,8 @@ async function bulkDeleteCustomers(ids) {
     const numId = Number(id);
     if (!Number.isFinite(numId) || numId <= 0) continue;
     try {
-      await deleteCustomer(numId);
-      deleted++;
+      const r = await deleteCustomer(numId);
+      deleted += Number(r?.changes || 0); // Audit32: changes nyata saja
     } catch (e) {
       logger.error(`[bulkDeleteCustomers] Gagal menghapus pelanggan ${numId}: ${e.message}`);
     }
@@ -393,10 +1031,13 @@ function getCustomerStats() {
   // tidak sama dengan daftar hasil kliknya). Rekonsiliasi:
   // total = active + ditangguhkan + suspended + inactive + other.
   const total        = db.prepare('SELECT COUNT(*) as c FROM customers').get().c;
-  const active       = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='active'").get().c;
-  const ditangguhkan = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='ditangguhkan'").get().c;
-  const suspended    = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='suspended'").get().c;
-  const inactive     = db.prepare("SELECT COUNT(*) as c FROM customers WHERE status='inactive'").get().c;
+  // Audit44 integrasi: alias legacy (#5) ikut kelompoknya sama
+  // dashboardSnapshot (Diisolir=suspended+isolated+isolir/
+  // terisolir, aktif=active/aktif, dst) agar kartu=daftar klik.
+  const active       = db.prepare("SELECT COUNT(*) as c FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif')").get().c;
+  const ditangguhkan = db.prepare("SELECT COUNT(*) as c FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('ditangguhkan','deferred','paused')").get().c;
+  const suspended    = db.prepare("SELECT COUNT(*) as c FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('suspended','isolated','isolir','terisolir')").get().c;
+  const inactive     = db.prepare("SELECT COUNT(*) as c FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('inactive','nonaktif')").get().c;
   return {
     total,
     active,
@@ -446,37 +1087,143 @@ function getPackageById(id) {
 }
 
 function validPackageRouterId(raw) {
-  if (raw === undefined || raw === null || String(raw).trim() === '' || String(raw) === 'all') return null;
-  const id = parseInt(raw, 10);
-  if (!id || id <= 0) throw new Error('Router paket tidak valid.');
+  // Audit43 #7: kosong/all (huruf apa pun) = semua router.
+  // Selain itu ID bulat positif ketat yang benar-benar ada:
+  // '1abc'/'1.5'/true/[1] tidak dipotong parseInt jadi router 1.
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'string' &&
+      (raw.trim() === '' || raw.trim().toLowerCase() === 'all')) return null;
+  const id = strictPositiveId(raw);
+  if (id === null) throw new Error('Router paket tidak valid. Pilih router yang ada atau Semua router.');
   const row = db.prepare('SELECT id FROM routers WHERE id=?').get(id);
   if (!row) throw new Error('Router paket tidak ditemukan.');
   return id;
 }
 function packageIsActive(raw, fallback = 1) {
-  if (raw === undefined || raw === null || raw === '') return fallback;
-  return raw === true || raw === 1 || raw === '1' || raw === 'true' ? 1 : 0;
+  return moneyStatus42.strictMoneyBooleanInt(raw, 'is_active', fallback);
+}
+function packageFlag42(data, key, fallback) {
+  return moneyStatus42.strictMoneyBooleanInt(data[key], key, fallback);
+}
+function packageBillingType42(raw, fallback) {
+  if (raw === undefined || raw === null ||
+      (typeof raw === 'string' && raw.trim() === '')) return fallback;
+  const normalized = moneyStatus42.normalizeBillingType(raw);
+  if (!normalized) {
+    const e = new Error('Tipe billing paket wajib prepaid/prabayar atau postpaid/pascabayar. Paket tidak diubah.');
+    e.statusCode = 400; throw e;
+  }
+  return normalized;
+}
+function validSpeedKbps(raw, label, fallbackKbps) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return fallbackKbps !== undefined ? fallbackKbps : 0;
+  }
+  const { parseMbpsToKbps } = require('../utils/moneyRolePolicy');
+  const kbps = parseMbpsToKbps(raw);
+  if (kbps === null) throw new Error(label + ' wajib angka 0-10000 Mbps. Nilai lama tidak diubah.');
+  return kbps;
+}
+function strictPackageInt(raw) {
+  if (typeof raw === 'number') {
+    return Number.isSafeInteger(raw) ? raw : null;
+  }
+  if (typeof raw === 'string' && /^-?(0|[1-9]\d*)$/.test(raw.trim())) {
+    const n = Number(raw.trim());
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+function validPackagePrice(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    if (fallback !== undefined) return fallback;
+    throw new Error('Harga paket wajib diisi.');
+  }
+  const n = strictPackageInt(raw);
+  if (n === null || n < 0 || n > 100000000) throw new Error('Harga paket wajib angka bulat Rp0..100.000.000.');
+  return n;
+}
+function validPromoCycles(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return fallback !== undefined ? fallback : 0;
+  }
+  const n = strictPackageInt(raw);
+  if (n === null || n < 0 || n > 120) {
+    throw new Error('Siklus promo wajib angka bulat 0-120. Paket tidak diubah.');
+  }
+  return n;
+}
+function validPackagePercent(raw, fallback, label) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  if (typeof raw === 'boolean' || Array.isArray(raw) || typeof raw === 'object') {
+    throw new Error(label + ' wajib persen 0-100. Paket tidak diubah.');
+  }
+  const text = typeof raw === 'string' ? raw.trim() : raw;
+  if (typeof text === 'string' && !/^-?\d+(\.\d+)?$/.test(text)) {
+    throw new Error(label + ' wajib persen 0-100. Paket tidak diubah.');
+  }
+  const n = Number(text);
+  if (!Number.isFinite(n) || n < 0 || n > 100) {
+    throw new Error(label + ' wajib persen 0-100. Paket tidak diubah.');
+  }
+  return n;
+}
+function validDurationDays(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return fallback !== undefined ? fallback : 30;
+  }
+  const n = strictPackageInt(raw);
+  if (n === null || n < 1 || n > 3650) {
+    throw new Error('Durasi paket wajib angka bulat 1-3650 hari. Paket tidak diubah.');
+  }
+  return n;
+}
+function validFupLimitGb(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return fallback !== undefined ? fallback : 0;
+  }
+  if (typeof raw === 'boolean' || Array.isArray(raw) || typeof raw === 'object') {
+    throw new Error('Batas FUP wajib angka 0 atau lebih.');
+  }
+  const text = typeof raw === 'string' ? raw.trim() : raw;
+  if (typeof text === 'string' && !/^\d+(\.\d+)?$/.test(text)) {
+    throw new Error('Batas FUP wajib angka 0 atau lebih.');
+  }
+  const n = Number(text);
+  if (!Number.isFinite(n) || n < 0 || n > 1000000) {
+    throw new Error('Batas FUP wajib angka 0 atau lebih.');
+  }
+  return n;
+}
+function assertPackageNameUnique(name, routerId, selfId = 0) {
+  const dup = db.prepare(`SELECT id FROM packages WHERE LOWER(TRIM(name))=LOWER(TRIM(?))
+    AND COALESCE(router_id,0)=COALESCE(?,0) AND id<>? LIMIT 1`).get(name, routerId, selfId);
+  if (dup) throw new Error('Nama paket sudah dipakai di router ini (nama = profile PPPoE, tidak boleh duplikat).');
 }
 function createPackage(data) {
-  const down = Math.round(parseFloat(data.speed_down || 0) * 1000);
-  const up = Math.round(parseFloat(data.speed_up || 0) * 1000);
-  const down_upto = Math.round(parseFloat(data.speed_down_upto || 0) * 1000);
-  const up_upto = Math.round(parseFloat(data.speed_up_upto || 0) * 1000);
-  const n_down = Math.round(parseFloat(data.night_speed_down || 0) * 1000);
-  const n_up = Math.round(parseFloat(data.night_speed_up || 0) * 1000);
-  const f_down = Math.round(parseFloat(data.fup_speed_down || 0) * 1000);
-  const f_limit = parseFloat(data.fup_limit_gb || 0);
+  if (!String(data.name || '').trim()) throw new Error('Nama paket wajib diisi.');
+  const down = validSpeedKbps(data.speed_down, 'Kecepatan download');
+  const up = validSpeedKbps(data.speed_up, 'Kecepatan upload');
+  const down_upto = validSpeedKbps(data.speed_down_upto, 'Kecepatan download upto');
+  const up_upto = validSpeedKbps(data.speed_up_upto, 'Kecepatan upload upto');
+  const n_down = validSpeedKbps(data.night_speed_down, 'Kecepatan malam download');
+  const n_up = validSpeedKbps(data.night_speed_up, 'Kecepatan malam upload');
+  const f_down = validSpeedKbps(data.fup_speed_down, 'Kecepatan FUP');
+  const f_limit = validFupLimitGb(data.fup_limit_gb, 0);
 
   const promoPrice = parsePromoPrice(data.promo_price);
-  const promoCycles = Math.max(0, parseInt(data.promo_cycles, 10) || 0);
-  const prorateFirst = data.prorate_first_invoice ? 1 : 0;
-  const usePpn = data.use_ppn ? 1 : 0;
-  const ppnPercentage = parseFloat(data.ppn_percentage || 11.0);
-  const useUso = data.use_uso ? 1 : 0;
-  const usoPercentage = parseFloat(data.uso_percentage || 1.75);
+  const promoCycles = validPromoCycles(data.promo_cycles, 0);
+  const prorateFirst = packageFlag42(data, 'prorate_first_invoice', 0);
+  const usePpn = packageFlag42(data, 'use_ppn', 0);
+  const ppnPercentage = validPackagePercent(data.ppn_percentage, 11.0, 'PPN');
+  const useUso = packageFlag42(data, 'use_uso', 0);
+  const usoPercentage = validPackagePercent(data.uso_percentage, 1.75, 'USO');
   const routerId = validPackageRouterId(data.router_id);
-  const billingType = (data.billing_type === 'prepaid') ? 'prepaid' : 'postpaid';
-  const durationDays = Math.max(1, parseInt(data.duration_days, 10) || 30);
+  assertPackageNameUnique(String(data.name).trim(), routerId, 0);
+  if (promoPrice !== null && promoPrice > validPackagePrice(data.price))
+    throw new Error('Harga promo tidak boleh lebih mahal dari harga normal.');
+  const billingType = packageBillingType42(data.billing_type, 'postpaid');
+  const durationDays = validDurationDays(data.duration_days, 30);
 
   return db.prepare(`
     INSERT INTO packages (
@@ -490,10 +1237,10 @@ function createPackage(data) {
     )
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    data.name, parseInt(data.price) || 0, promoPrice, promoCycles, prorateFirst,
+    String(data.name).trim(), validPackagePrice(data.price), promoPrice, promoCycles, prorateFirst,
     down, up, down_upto, up_upto,
-    data.use_night_speed ? 1 : 0, data.night_profile_name || null, n_down, n_up,
-    data.use_fup ? 1 : 0, data.fup_profile_name || null, f_limit, f_down,
+    packageFlag42(data, 'use_night_speed', 0), data.night_profile_name || null, n_down, n_up,
+    packageFlag42(data, 'use_fup', 0), data.fup_profile_name || null, f_limit, f_down,
     data.description || '', packageIsActive(data.is_active, 1),
     billingType, durationDays,
     usePpn, ppnPercentage, useUso, usoPercentage, routerId
@@ -502,33 +1249,59 @@ function createPackage(data) {
 
 function parsePromoPrice(raw) {
   if (raw === undefined || raw === null || String(raw).trim() === '') return null;
-  const n = parseInt(raw, 10);
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  // Harga promo integer ketat: desimal/teks ekor/negatif ditolak
+  // terang, bukan dipotong parseInt atau diam-diam dihilangkan.
+  const n = strictPackageInt(raw);
+  if (n === null || n < 0 || n > 100000000) {
+    throw new Error('Harga promo wajib angka bulat Rp0..100.000.000, atau kosong. Paket tidak diubah.');
+  }
+  return n;
 }
 
 function updatePackage(id, data) {
-  if (!packageIsActive(data.is_active, 0)) {
+  const prevPkg = db.prepare('SELECT * FROM packages WHERE id=?').get(id);
+  if (!prevPkg) throw new Error('Paket tidak ditemukan. Muat ulang daftar paket.');
+  const keepPkg = (key, fallback) => (data[key] !== undefined && data[key] !== null && data[key] !== '')
+    ? data[key] : (prevPkg[key] !== undefined && prevPkg[key] !== null ? prevPkg[key] : fallback);
+  if (packageIsActive(prevPkg.is_active, 1) && !packageIsActive(data.is_active, prevPkg.is_active)) {
     const used = db.prepare('SELECT COUNT(*) AS c FROM customers WHERE package_id=?').get(id)?.c || 0;
     if (used > 0) throw new Error(`Paket masih dipakai ${used} pelanggan. Pindahkan pelanggan dulu sebelum menonaktifkan paket.`);
   }
-  const down = Math.round(parseFloat(data.speed_down || 0) * 1000);
-  const up = Math.round(parseFloat(data.speed_up || 0) * 1000);
-  const down_upto = Math.round(parseFloat(data.speed_down_upto || 0) * 1000);
-  const up_upto = Math.round(parseFloat(data.speed_up_upto || 0) * 1000);
-  const n_down = Math.round(parseFloat(data.night_speed_down || 0) * 1000);
-  const n_up = Math.round(parseFloat(data.night_speed_up || 0) * 1000);
-  const f_down = Math.round(parseFloat(data.fup_speed_down || 0) * 1000);
-  const f_limit = parseFloat(data.fup_limit_gb || 0);
-  const promoPrice = parsePromoPrice(data.promo_price);
-  const promoCycles = Math.max(0, parseInt(data.promo_cycles, 10) || 0);
-  const prorateFirst = data.prorate_first_invoice ? 1 : 0;
-  const usePpn = data.use_ppn ? 1 : 0;
-  const ppnPercentage = parseFloat(data.ppn_percentage || 11.0);
-  const useUso = data.use_uso ? 1 : 0;
-  const usoPercentage = parseFloat(data.uso_percentage || 1.75);
-  const routerId = validPackageRouterId(data.router_id);
-  const billingType = (data.billing_type === 'prepaid') ? 'prepaid' : 'postpaid';
-  const durationDays = Math.max(1, parseInt(data.duration_days, 10) || 30);
+  const down = validSpeedKbps(data.speed_down, 'Kecepatan download', prevPkg.speed_down || 0);
+  const up = validSpeedKbps(data.speed_up, 'Kecepatan upload', prevPkg.speed_up || 0);
+  const down_upto = validSpeedKbps(data.speed_down_upto, 'Kecepatan download upto', prevPkg.speed_down_upto || 0);
+  const up_upto = validSpeedKbps(data.speed_up_upto, 'Kecepatan upload upto', prevPkg.speed_up_upto || 0);
+  const n_down = validSpeedKbps(data.night_speed_down, 'Kecepatan malam download', prevPkg.night_speed_down || 0);
+  const n_up = validSpeedKbps(data.night_speed_up, 'Kecepatan malam upload', prevPkg.night_speed_up || 0);
+  const f_down = validSpeedKbps(data.fup_speed_down, 'Kecepatan FUP', prevPkg.fup_speed_down || 0);
+  const f_limit = validFupLimitGb(data.fup_limit_gb, prevPkg.fup_limit_gb || 0);
+  const promoPrice = data.promo_price === undefined
+    ? parsePromoPrice(prevPkg.promo_price) : parsePromoPrice(data.promo_price);
+  const promoCycles = validPromoCycles(data.promo_cycles,
+    strictPackageInt(prevPkg.promo_cycles) ?? 0);
+  const prorateFirst = packageFlag42(data, 'prorate_first_invoice', prevPkg.prorate_first_invoice);
+  const usePpn = packageFlag42(data, 'use_ppn', prevPkg.use_ppn);
+  // Audit42 integrasi: persen lama kosong/null dipertahankan
+  // apa adanya (badge "belum terbaca"); edit nama tidak boleh
+  // diam-diam mengisi 11% yang mengubah tagihan berikutnya.
+  const ppnPercentage = (data.ppn_percentage === undefined ||
+      data.ppn_percentage === '')
+    ? (prevPkg.ppn_percentage ?? null)
+    : validPackagePercent(data.ppn_percentage, 11.0, 'PPN');
+  const useUso = packageFlag42(data, 'use_uso', prevPkg.use_uso);
+  const usoPercentage = (data.uso_percentage === undefined ||
+      data.uso_percentage === '')
+    ? (prevPkg.uso_percentage ?? null)
+    : validPackagePercent(data.uso_percentage, 1.75, 'USO');
+  const routerId = data.router_id === undefined ? (prevPkg.router_id || null) : validPackageRouterId(data.router_id);
+  assertPackageNameUnique(String(keepPkg('name', '')).trim(), routerId, id);
+  if (promoPrice !== null && promoPrice > validPackagePrice(data.price, prevPkg.price))
+    throw new Error('Harga promo tidak boleh lebih mahal dari harga normal.');
+  const billingType = packageBillingType42(data.billing_type,
+    moneyStatus42.normalizeBillingType(prevPkg.billing_type) ||
+      prevPkg.billing_type || 'postpaid');
+  const durationDays = validDurationDays(data.duration_days,
+    strictPackageInt(prevPkg.duration_days) ?? 30);
 
   return db.prepare(`
     UPDATE packages 
@@ -541,11 +1314,14 @@ function updatePackage(id, data) {
         use_ppn=?, ppn_percentage=?, use_uso=?, uso_percentage=?, router_id=?
     WHERE id=?
   `).run(
-    data.name, parseInt(data.price) || 0, promoPrice, promoCycles, prorateFirst,
+    String(keepPkg('name', '')).trim(), validPackagePrice(data.price, prevPkg.price), promoPrice, promoCycles, prorateFirst,
     down, up, down_upto, up_upto,
-    data.use_night_speed ? 1 : 0, data.night_profile_name || null, n_down, n_up,
-    data.use_fup ? 1 : 0, data.fup_profile_name || null, f_limit, f_down,
-    data.description || '', packageIsActive(data.is_active, 0),
+    packageFlag42(data, 'use_night_speed', prevPkg.use_night_speed),
+    data.night_profile_name === undefined ? prevPkg.night_profile_name : (data.night_profile_name || null), n_down, n_up,
+    packageFlag42(data, 'use_fup', prevPkg.use_fup),
+    data.fup_profile_name === undefined ? prevPkg.fup_profile_name : (data.fup_profile_name || null), f_limit, f_down,
+    data.description === undefined ? (prevPkg.description || '') : (data.description || ''),
+    packageIsActive(data.is_active, moneyStatus42.moneyBooleanInt(prevPkg.is_active, 0)), // Audit45 #2
     billingType, durationDays,
     usePpn, ppnPercentage, useUso, usoPercentage, routerId,
     id
@@ -553,7 +1329,15 @@ function updatePackage(id, data) {
 }
 
 function deletePackage(id) {
-  return db.prepare('DELETE FROM packages WHERE id=?').run(id);
+  // Audit40 #4: hapus paket ditahan selama maintenance.
+  require('./moneyAudit34Service').assertNotMaintenance(db, 'hapus paket');
+  const pkg = getPackageById(id);
+  if (!pkg) { const e = new Error('Paket tidak ditemukan.'); e.statusCode = 404; throw e; }
+  const used = db.prepare('SELECT COUNT(*) c FROM customers WHERE package_id=?').get(id)?.c || 0;
+  if (used > 0) { const e = new Error(`Paket masih dipakai ${used} pelanggan; pindahkan dulu atau nonaktifkan.`); e.statusCode = 409; throw e; }
+  const r = db.prepare('DELETE FROM packages WHERE id=?').run(id);
+  if (r.changes !== 1) { const e = new Error('Paket berubah saat dihapus.'); e.statusCode = 409; throw e; }
+  return r;
 }
 
 function normalizePhoneDigits(v) {
@@ -562,54 +1346,169 @@ function normalizePhoneDigits(v) {
   return d;
 }
 
-function findCustomerByAny(val) {
+// Normalisasi nomor Indonesia sama moneyPolicy.normalizePhoneId:
+// 08.. / 8.. / 628.. / +628.. menjadi 628...
+function normalizePhoneIdDigits(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.startsWith('62')) return d;
+  if (d.startsWith('0')) return '62' + d.slice(1);
+  if (d.startsWith('8')) return '62' + d;
+  return d;
+}
+
+/**
+ * Cari pelanggan dari banyak bentuk identitas.
+ * Tanpa opsi: perilaku lama utuh (telepon persis, tag, PPPoE, MAC,
+ * ID numerik <8 digit) untuk pemanggil terautentikasi
+ * (admin/teknisi/seller/Telegram/sesi yang sudah sah).
+ * options.publicLogin (login portal publik, audit putaran 22):
+ * HANYA nomor WhatsApp / tag / username PPPoE persis seperti cek
+ * tagihan publik — potongan nomor >=9 digit yang cocok tunggal,
+ * atau tag/PPPoE persis (tanpa peduli huruf besar/kecil) yang
+ * cocok tunggal. ID numerik mentah, MAC, dan tebakan berurutan
+ * tidak pernah menjadi sesi/OTP dari jalur publik.
+ * options.allowNumericId / allowMac=false menutup dua jalur itu
+ * saja tanpa mengubah jalur lain.
+ */
+function findCustomerByAny(val, options) {
   if (!val) return null;
   const cleanVal = val.toString().trim();
+  const opts = (options && typeof options === 'object') ? options : {};
+  const publicLogin = opts.publicLogin === true;
+  const allowNumericId = !publicLogin && opts.allowNumericId !== false;
+  const allowMac = !publicLogin && opts.allowMac !== false;
 
-  // 1. Telepon: hanya bila input memang berbentuk nomor (tag berstrip/titik
-  //    tidak boleh ikut terpotong jadi digit telepon).
-  const phoneDigits = cleanVal.replace(/\D/g, '');
-  if (/^\+?[\d\s.()/-]+$/.test(cleanVal) && phoneDigits.length >= 9) {
-    const wanted = normalizePhoneDigits(cleanVal);
-    const suffix = wanted.slice(-9);
-    const rows = db.prepare('SELECT id, phone FROM customers WHERE phone LIKE ?').all(`%${suffix}`);
-    // Verifikasi persis sesudah normalisasi 0<->62: LIKE saja bisa mengenai
-    // pelanggan lain yang nomornya kebetulan mengandung digit yang sama.
-    const hit = rows.find((r) => normalizePhoneDigits(r.phone) === wanted);
-    if (hit) return getCustomerById(hit.id);
+  if (publicLogin) {
+    if (!cleanVal || cleanVal.length > 64) return null;
+    const digits = cleanVal.replace(/\D/g, '');
+    if (/^\+?[\d\s.()/-]+$/.test(cleanVal)) {
+      // Berbentuk nomor: ID angka pendek (<9 digit) langsung gugur,
+      // tidak jatuh ke pencarian ID/tag/PPPoE numerik.
+      if (digits.length < 9) return null;
+      const suffix = normalizePhoneIdDigits(digits).slice(-9);
+      const rows = db.prepare('SELECT id, phone FROM customers WHERE phone LIKE ?')
+        .all('%' + suffix.slice(-6));
+      const hits = rows.filter((r) =>
+        normalizePhoneIdDigits(r.phone).endsWith(suffix));
+      if (hits.length !== 1) return null;
+      return getCustomerById(hits[0].id) || null;
+    }
+    if (cleanVal.length < 4 || /\s/.test(cleanVal)) return null;
+    const rows = db.prepare(
+      'SELECT id FROM customers WHERE LOWER(pppoe_username) = LOWER(?) OR LOWER(genieacs_tag) = LOWER(?) LIMIT 2'
+    ).all(cleanVal, cleanVal);
+    if (!rows || rows.length !== 1) return null;
+    return getCustomerById(rows[0].id) || null;
   }
 
-  // 2. Try GenieACS Tag (Exact Match)
-  const byTag = db.prepare('SELECT id FROM customers WHERE genieacs_tag = ?').get(cleanVal);
-  if (byTag) return getCustomerById(byTag.id);
+  // Audit37 #8 + Audit38 #1: identitas perangkat SATU
+  // definisi dengan daftar/perintah
+  // (techAudit32Guard.resolveDeviceCustomer): tag/PPPoE/
+  // hotspot/serial ONU persis tidak peka huruf ATAU MAC utuh
+  // persis (semua format pemisah), digabung sebelum memilih.
+  // Tag pelanggan A yang sama dengan hotspot/MAC pelanggan B
+  // = ambigu, bukan A menang karena dicek duluan. Prefix
+  // MAC/OUI dan potongan serial tidak pernah jadi identitas.
+  const { normalizeMacFull } = require('../utils/techAudit32Guard');
+  const macNorm = allowMac ? normalizeMacFull(cleanVal) : null;
+  const identityQuery = (withHotspotSerial) => {
+    const cols = withHotspotSerial
+      ? 'id, genieacs_tag, pppoe_username, hotspot_username, onu_sn, mac_address'
+      : 'id, genieacs_tag, pppoe_username, mac_address';
+    const exactCols = withHotspotSerial
+      ? ['genieacs_tag', 'pppoe_username', 'hotspot_username', 'onu_sn']
+      : ['genieacs_tag', 'pppoe_username'];
+    const exactSql = exactCols.map((col) =>
+      `(TRIM(COALESCE(${col}, '')) != '' AND LOWER(TRIM(${col})) = LOWER(?))`
+    ).join(' OR ');
+    const macCols = ['mac_address', ...exactCols];
+    const macSql = macNorm ? ' OR ' + macCols.map((col) =>
+      `REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col}, ''))), ':', ''), '-', ''), '.', '') = ?`
+    ).join(' OR ') : '';
+    return db.prepare(
+      `SELECT ${cols} FROM customers WHERE ${exactSql}${macSql}`
+    ).all(...exactCols.map(() => cleanVal),
+      ...(macNorm ? macCols.map(() => macNorm) : []));
+  };
+  let identityRows;
+  try {
+    identityRows = identityQuery(true);
+  } catch (e) {
+    if (!/no such column/i.test(String(e && e.message || e))) throw e;
+    identityRows = identityQuery(false);
+  }
+  const lowerVal = cleanVal.toLowerCase();
+  const identityHits = [...new Map((identityRows || [])
+    .filter((r) => {
+      const fields = [r.genieacs_tag, r.pppoe_username,
+        r.hotspot_username, r.onu_sn];
+      return fields.some((v) =>
+          String(v || '').trim() !== '' &&
+          String(v || '').trim().toLowerCase() === lowerVal) ||
+        (macNorm && (normalizeMacFull(r.mac_address) === macNorm ||
+          fields.some((v) => normalizeMacFull(v) === macNorm)));
+    })
+    .map((r) => [Number(r.id), r])).values()];
 
-  // 3. Try PPPoE Username (Exact Match)
-  const byPppoe = db.prepare('SELECT id FROM customers WHERE pppoe_username = ?').get(cleanVal);
-  if (byPppoe) return getCustomerById(byPppoe.id);
-
-  // 4. Try MAC Address (Exact Match or Partial Match for ONU MAC format)
-  const byMac = db.prepare('SELECT id FROM customers WHERE mac_address = ?').get(cleanVal);
-  if (byMac) return getCustomerById(byMac.id);
-  if (cleanVal.includes('-')) {
-    const macPrefix = cleanVal.split('-')[0];
-    if (macPrefix.length >= 6) {
-      const rows = db.prepare('SELECT id, mac_address FROM customers WHERE mac_address LIKE ?').all(`${macPrefix.replace(/[%_\\]/g, '')}%`);
-      const hit = rows.find((r) => String(r.mac_address || '').startsWith(macPrefix));
-      if (hit) return getCustomerById(hit.id);
+  // 1. Telepon: hanya bila input memang berbentuk nomor (tag
+  // berstrip/titik tidak boleh ikut terpotong jadi digit
+  // telepon; MAC berhuruf/pemisah bukan nomor).
+  const phoneDigits = cleanVal.replace(/\D/g, '');
+  let phoneHits = [];
+  if (!macNorm || /^\d{12}$/.test(cleanVal)) {
+    if (/^\+?[\d\s.()/-]+$/.test(cleanVal) && phoneDigits.length >= 9 &&
+        !(macNorm && /[:-]/.test(cleanVal))) {
+      const wanted = normalizePhoneDigits(cleanVal);
+      const suffix = wanted.slice(-9);
+      const rows = db.prepare('SELECT id, phone FROM customers WHERE phone LIKE ?').all(`%${suffix}`);
+      // Verifikasi persis sesudah normalisasi 0<->62.
+      // Audit36 integrasi: nomor sama di >1 pelanggan =
+      // ambigu, jangan pilih baris pertama.
+      const hits = rows.filter((r) => normalizePhoneDigits(r.phone) === wanted);
+      phoneHits = [...new Map(hits.map((r) => [Number(r.id), r])).values()];
     }
   }
+  const unionIds = new Set([
+    ...identityHits.map((r) => Number(r.id)),
+    ...phoneHits.map((r) => Number(r.id))
+  ]);
+  if (unionIds.size === 1) {
+    return getCustomerById([...unionIds][0]);
+  }
+  if (unionIds.size > 1) return null;
 
-  // 5. Try ID if numeric
-  if (/^\d+$/.test(cleanVal) && cleanVal.length < 8) {
+  // 5. Try ID if numeric (hanya pemanggil terautentikasi; jalur
+  //    publik memakai publicLogin di atas dan tidak sampai sini)
+  if (allowNumericId && /^\d+$/.test(cleanVal) && cleanVal.length < 8) {
     const c = getCustomerById(parseInt(cleanVal));
     if (c) return c;
   }
   return null;
 }
 
-async function suspendCustomer(id) {
-  const customer = getCustomerById(id);
+async function suspendCustomer(id, opts = {}) {
+  // Audit34 F4: cek ulang tepat sebelum isolir (baru bayar tidak
+  // ikut terisolir), kecuali manual eksplisit opts.manual=true.
+  const m34 = require('./moneyAudit34Service');
+  try { m34.assertNotMaintenance(db, 'isolir pelanggan'); }
+  catch (e) { return { isolated: false, skipped: true, maintenance: true, message: e.message }; }
+  const guard34 = m34.isolationGuard(db, id, { allowManual: opts.manual === true });
+  if (!guard34.ok) {
+    logger.warn(`[suspendCustomer] Isolir dilewati pelanggan ${id}: ${guard34.message}`);
+    return { isolated: false, skipped: true, reason: guard34.reason, message: guard34.message };
+  }
+  let customer = getCustomerById(id);
   if (!customer) throw new Error('Pelanggan tidak ditemukan');
+  const connType44 = normalizeConnectionType44(customer.connection_type || 'pppoe');
+  if (!connType44) {
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'isolir_connection_type_asing', entityType: 'customer', entityId: id,
+      reason: 'Tipe koneksi pelanggan belum terbaca; isolir ditahan agar MikroTik tipe lain tidak diubah. Perbaiki data pelanggan dulu.',
+      dedupeKey: 'isolir-conn-asing:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+    return { isolated: false, skipped: true, reason: 'connection-type-asing',
+      message: 'Tipe koneksi pelanggan belum terbaca; isolir ditahan, perbaiki data pelanggan dulu.' };
+  }
+  let mikrotikOk = true; let mikrotikError = '';
   
   const mikrotikSvc = require('./mikrotikService');
 
@@ -617,19 +1516,26 @@ async function suspendCustomer(id) {
   const effectiveRouterId = getEffectiveRouterId(customer.router_id);
 
   // Validate router_id is present if customer has MikroTik connection
-  const hasMikrotikConnection = customer.connection_type === 'pppoe' && customer.pppoe_username
-    || customer.connection_type === 'static' && customer.static_ip
-    || customer.connection_type === 'hotspot' && customer.hotspot_username;
+  const hasMikrotikConnection = connType44 === 'pppoe' && customer.pppoe_username
+    || connType44 === 'static' && customer.static_ip
+    || connType44 === 'hotspot' && customer.hotspot_username;
   
   if (hasMikrotikConnection && !effectiveRouterId) {
     logger.warn(`[suspendCustomer] Pelanggan "${customer.name}" (ID: ${id}) memiliki koneksi ${customer.connection_type} tapi router_id NULL dan tidak ada default router. Isolir lokal hanya, MikroTik tidak diupdate.`);
-    updateCustomer(id, { ...customer, status: 'suspended' });
-    return;
+    mikrotikOk = false; mikrotikError = 'router MikroTik tidak ditemukan';
+    const updLocal = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))='active'").run(id);
+    if (!updLocal.changes) return { isolated: false, skipped: true, reason: 'status-berubah', message: 'Status pelanggan berubah; isolir dibatalkan.' };
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, { kind: 'isolir_mikrotik_gagal',
+      entityType: 'customer', entityId: id,
+      reason: 'Isolir lokal tercatat tetapi MikroTik TIDAK terisolir (router tidak ditemukan); periksa manual.',
+      dedupeKey: 'isolir-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+    return { isolated: false, localOnly: true, mikrotikOk: false,
+      message: 'Status lokal suspended, tetapi MikroTik belum terisolir (router tidak ditemukan).' };
   }
 
   // UPDATE MIKROTIK DULU sebelum update database status (priority: network change)
   try {
-    if (customer.connection_type === 'static' && customer.static_ip) {
+    if (connType44 === 'static' && customer.static_ip) {
       const pkg = getPackageById(customer.package_id);
       let limit = '5M/5M';
       if (pkg) {
@@ -645,7 +1551,7 @@ async function suspendCustomer(id) {
         limit: limit,
         isolate: true
       }, effectiveRouterId);
-    } else if (customer.pppoe_username) {
+    } else if (connType44 === 'pppoe' && customer.pppoe_username) {
       const isolirProfile = customer.isolir_profile || 'isolir';
       await mikrotikSvc.setPppoeProfile(customer.pppoe_username, isolirProfile, effectiveRouterId);
       if (effectiveRouterId) {
@@ -655,24 +1561,47 @@ async function suspendCustomer(id) {
           logger.warn(`[suspendCustomer] Hook profil isolir "${isolirProfile}" di router ${effectiveRouterId}: ${e.message}`);
         }
       }
-    } else if (customer.connection_type === 'hotspot' && customer.hotspot_username) {
+    } else if (connType44 === 'hotspot' && customer.hotspot_username) {
       await mikrotikSvc.setHotspotUserDisabled(customer.hotspot_username, true, effectiveRouterId);
     }
   } catch (mikrotikErr) {
-    logger.error(`[suspendCustomer] GAGAL ubah profil di MikroTik: ${mikrotikErr.message}. Tetap update status ke database.`);
-    // Continue execution - update database status despite MikroTik error (graceful degradation)
+    mikrotikOk = false; mikrotikError = mikrotikErr.message;
+    logger.error(`[suspendCustomer] GAGAL ubah profil di MikroTik: ${mikrotikErr.message}. Status lokal ditandai, TIDAK dinyatakan terisolir penuh.`);
   }
 
-  // Update database status SETELAH MikroTik berhasil (atau gagal tapi continue)
-  updateCustomer(id, { ...customer, status: 'suspended' });
+  // Audit34 F4: update status bersyarat (bukan data lama penuh);
+  // status berubah (baru bayar/aktif lagi) = batal.
+  const statusUpd = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))='active'").run(id);
+  if (!statusUpd.changes) {
+    return { isolated: false, skipped: true, reason: 'status-berubah',
+      message: 'Status pelanggan berubah saat isolir; dibatalkan.' };
+  }
+  if (!mikrotikOk) {
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, { kind: 'isolir_mikrotik_gagal',
+      entityType: 'customer', entityId: id,
+      reason: 'Isolir MikroTik GAGAL (' + mikrotikError + '); pelanggan belum tentu terputus, periksa manual.',
+      dedupeKey: 'isolir-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+  }
 
+  // Audit43 integrasi: WA isolir memakai snapshot segar
+  // sesudah await MikroTik (nomor/nama yang baru diedit tidak
+  // dikirimi ke nomor lama dari snapshot awal).
+  const freshSuspend43 = getCustomerById(id);
+  if (freshSuspend43) customer = freshSuspend43;
   // WhatsApp Notification
   if (customer.phone) {
     try {
       const { getSetting } = require('../config/settingsManager');
-      if (getSetting('whatsapp_enabled', false)) {
-        const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');
-        if (whatsappStatus && whatsappStatus.connection === 'open') {
+      if (require('../utils/backupSchedule').parseBooleanSetting(
+        getSetting('whatsapp_enabled', false), false)) {
+        // Audit34 F4: pintu WA pusat gateway aktif (setara broadcast),
+        // bukan hanya Baileys; dedupe WA isolir per pelanggan+hari.
+        const waCentral = require('./whatsappService');
+        const sendWA = waCentral.sendWhatsAppMessage;
+        const isolirClaim = m34.claimBroadcastRecipient(db, {
+          campaign: 'isolir:' + todayLocalYmd(),
+          customerId: customer.id, phone: customer.phone });
+        if (isolirClaim.claimed) {
           const { normalizeIsolirTemplate, renderIsolirTemplate, DEFAULT_ISOLIR_TEMPLATE } = require('./whatsappService');
           const template = normalizeIsolirTemplate(
             db.getAppSetting('whatsapp_isolir_message', DEFAULT_ISOLIR_TEMPLATE));
@@ -680,7 +1609,11 @@ async function suspendCustomer(id) {
           // Get unpaid invoices & calculate total amount
           const billingSvc = require('./billingService');
           const { formatUnpaidInvoicesSummary } = require('./whatsappService');
-          const unpaidInvoices = billingSvc.getUnpaidInvoicesByCustomerId(customer.id);
+          // Audit33 F6: isolir satu basis tertagih saja sama
+          // broadcast28 (periode depan tidak masuk total/QRIS).
+          const unpaidInvoices = require('./moneyAudit33Service')
+            .dueInvoices(billingSvc.getUnpaidInvoicesByCustomerId(customer.id) || [],
+              new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })));
           const summary = formatUnpaidInvoicesSummary(unpaidInvoices);
           const totalTagihan = summary.totalAmount;
           const displayPeriode = summary.isMultiple
@@ -717,8 +1650,8 @@ async function suspendCustomer(id) {
                 amt = ensured.amountUnique;
               }
               const qrisPayload = String(getSetting('qris_static_payload', '') || '').trim();
-              const qrisEnabledRaw = getSetting('qris_static_enabled', true);
-              const qrisEnabled = !(qrisEnabledRaw === false || qrisEnabledRaw === 'false' || qrisEnabledRaw === 0 || qrisEnabledRaw === '0');
+              const qrisEnabled = require('../utils/backupSchedule')
+                .parseBooleanSetting(getSetting('qris_static_enabled', true), true);
               const qrisUtil = require('../utils/qrisUtil');
               if (amt > 0 && qrisEnabled && qrisPayload && typeof qrisUtil.buildDynamicQrisJpgBuffer === 'function') {
                 qrisImageBuffer = await qrisUtil.buildDynamicQrisJpgBuffer(qrisPayload, amt, {
@@ -750,7 +1683,10 @@ async function suspendCustomer(id) {
             periode: displayPeriode || '-',
             link: loginLink,
             company: getSetting('company_header', 'GOBESNET')
-          }).replace(/\{([^{}]+)\}/g, (_, choices) => choices.split('|')[0]);
+          });
+          // Audit35: spintax sah saja, pilihan acak, kurung bukan
+          // spintax (placeholder dsb) tidak diubah.
+          formattedMsg = require('./moneyAudit35Service').parseSpintax35(formattedMsg);
 
           if (summary.isMultiple && !template.includes('{{periode}}') && !template.includes('{{rincian}}')) {
             const extraInfo = `\n\n📌 *Periode Tunggakan:* ${summary.periodText}\n📋 *Rincian Tunggakan:*\n${summary.breakdownText}`;
@@ -761,7 +1697,10 @@ async function suspendCustomer(id) {
             }
           }
 
-          const sendOptions = { category: 'isolir' };
+          if (!mikrotikOk) formattedMsg += '\n\n⚠️ Catatan: perubahan jaringan sedang kami periksa; bila internet masih jalan, abaikan pesan ini dan hubungi admin.';
+          const sendOptions = { category: 'isolir',
+            recipientRole: 'customer', customerName: customer.name || '',
+            customerContext: 'isolir', dedupeKey: isolirClaim.key };
           if (qrisImageBuffer) sendOptions.image = qrisImageBuffer;
           await sendWA(customer.phone, formattedMsg, sendOptions);
         }
@@ -771,7 +1710,8 @@ async function suspendCustomer(id) {
     }
   }
 
-  return true;
+  return { isolated: mikrotikOk, localOnly: !mikrotikOk, mikrotikOk,
+    message: mikrotikOk ? 'Pelanggan terisolir.' : 'Status lokal suspended, MikroTik GAGAL diisolir: ' + mikrotikError };
 }
 
 function _handleUnsuspendInvoice(id, customer, wasSuspended, targetStatus) {
@@ -793,31 +1733,85 @@ function _handleUnsuspendInvoice(id, customer, wasSuspended, targetStatus) {
 }
 
 async function activateCustomer(id, targetStatus = 'active') {
+  // Audit43 #2: target hanya status buka yang sah; status asing
+  // (suspended/inactive/teks bebas) tidak pernah ditulis lewat
+  // jalur aktivasi, dan ID wajib bulat positif.
+  const cid43 = strictPositiveId(id);
+  // Audit45 #3: target buka alias legacy ('aktif'/'deferred'/
+  // 'paused') dinormalkan; asing tetap ditolak.
+  const target43 = normalizeCustomerStatus44(targetStatus ?? 'active');
+  if (cid43 === null || !['active', 'ditangguhkan'].includes(target43)) {
+    const e = new Error('Aktivasi pelanggan tidak valid: ID wajib angka bulat positif dan status tujuan wajib active/ditangguhkan. Status lama tidak diubah.');
+    e.statusCode = 400; e.definiteNoEffect = true; throw e;
+  }
+  id = cid43; targetStatus = target43;
+  try {
+    require('./moneyAudit34Service')
+      .assertNotMaintenance(db, 'aktivasi pelanggan');
+  } catch (e) {
+    return { activated: false, skipped: true, maintenance: true,
+      mikrotikOk: false, message: e.message };
+  }
   const customer = getCustomerById(id);
   if (!customer) throw new Error('Pelanggan tidak ditemukan');
-  
-  const wasSuspended = (customer.status === 'suspended' || customer.status === 'isolated');
+  const initialStatus43 = String(customer.status || '').trim().toLowerCase();
+  // Audit44 #5: status/tipe koneksi asing ditolak SEBELUM
+  // MikroTik disentuh; aktivasi tidak menebak maksud data rusak.
+  if (!normalizeCustomerStatus44(customer.status) ||
+      !normalizeConnectionType44(customer.connection_type || 'pppoe')) {
+    const e = new Error('Status/tipe koneksi pelanggan belum terbaca (' +
+      (initialStatus43 || '-') + '/' +
+      String(customer.connection_type || '-').trim().toLowerCase() +
+      '); aktivasi ditahan, perbaiki data pelanggan dulu. Status lama tidak diubah.');
+    e.statusCode = 400; e.definiteNoEffect = true; throw e;
+  }
+  const connType44 = normalizeConnectionType44(customer.connection_type || 'pppoe');
+  // Tulis HANYA kolom status dari snapshot segar bersyarat status
+  // awal: edit paket/saldo/tanggal isolir yang masuk selama
+  // await MikroTik tidak ditimpa snapshot lama, dan perubahan
+  // status manusia lain (mis. dinonaktifkan) tidak dibalik diam.
+  const writeFreshStatus43 = () => {
+    const fresh = getCustomerById(id);
+    if (!fresh) return { ok: false, fresh: null };
+    const upd = db.prepare(
+      "UPDATE customers SET status=? WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))=?")
+      .run(targetStatus, id, initialStatus43);
+    return { ok: upd.changes === 1, fresh: getCustomerById(id) || fresh };
+  };
+
+  const wasSuspended = ['suspended','isolated'].includes(normalizeCustomerStatus44(customer.status));
 
   // Get effective router_id (respects multi-router mode setting)
   const effectiveRouterId = getEffectiveRouterId(customer.router_id);
 
   // Validate router_id is present if customer has MikroTik connection
-  const hasMikrotikConnection = customer.connection_type === 'pppoe' && customer.pppoe_username
-    || customer.connection_type === 'static' && customer.static_ip
-    || customer.connection_type === 'hotspot' && customer.hotspot_username;
+  const hasMikrotikConnection = connType44 === 'pppoe' && customer.pppoe_username
+    || connType44 === 'static' && customer.static_ip
+    || connType44 === 'hotspot' && customer.hotspot_username;
   
   if (hasMikrotikConnection && !effectiveRouterId) {
     logger.warn(`[activateCustomer] Pelanggan "${customer.name}" (ID: ${id}) memiliki koneksi ${customer.connection_type} tapi router_id NULL dan tidak ada default router. Aktivasi lokal hanya, MikroTik tidak diupdate.`);
-    updateCustomer(id, { ...customer, status: targetStatus });
-    _handleUnsuspendInvoice(id, customer, wasSuspended, targetStatus);
-    return;
+    const written43 = writeFreshStatus43();
+    if (!written43.ok) {
+      return { activated: false, skipped: true, statusChanged: true,
+        mikrotikOk: false,
+        message: 'Status pelanggan berubah sejak aktivasi dimulai; aktivasi dibatalkan, periksa status terbaru.' };
+    }
+    _handleUnsuspendInvoice(id, written43.fresh, wasSuspended, targetStatus);
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'aktivasi_mikrotik_gagal', entityType: 'customer', entityId: id,
+      reason: 'Aktivasi lokal tercatat tetapi router MikroTik tidak ditemukan; periksa manual.',
+      dedupeKey: 'aktivasi-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+    return { activated: false, localOnly: true, mikrotikOk: false,
+      message: 'Status lokal berubah, tetapi MikroTik belum diaktifkan (router tidak ditemukan).' };
   }
 
   const mikrotikSvc = require('./mikrotikService');
+  let mikrotikOk42 = true; let mikrotikError42 = '';
 
   // UPDATE MIKROTIK DULU sebelum update database status (priority: network change)
   try {
-    if (customer.connection_type === 'static' && customer.static_ip) {
+    if (connType44 === 'static' && customer.static_ip) {
       const pkg = getPackageById(customer.package_id);
       let limit = '5M/5M';
       if (pkg) {
@@ -833,7 +1827,7 @@ async function activateCustomer(id, targetStatus = 'active') {
         limit: limit,
         isolate: false
       }, effectiveRouterId);
-    } else if (customer.pppoe_username) {
+    } else if (connType44 === 'pppoe' && customer.pppoe_username) {
       const pkg = getPackageById(customer.package_id);
       const targetProfile = pkg ? pkg.name : 'default';
       
@@ -843,7 +1837,7 @@ async function activateCustomer(id, targetStatus = 'active') {
       }
       
       await mikrotikSvc.setPppoeProfile(customer.pppoe_username, targetProfile, effectiveRouterId);
-    } else if (customer.connection_type === 'hotspot' && customer.hotspot_username) {
+    } else if (connType44 === 'hotspot' && customer.hotspot_username) {
       const pkg = getPackageById(customer.package_id);
       const targetProfile = String(customer.hotspot_profile || '').trim() || (pkg ? pkg.name : '');
       await mikrotikSvc.upsertHotspotUser({
@@ -855,14 +1849,33 @@ async function activateCustomer(id, targetStatus = 'active') {
       }, effectiveRouterId);
     }
   } catch (mikrotikErr) {
+    mikrotikOk42 = false; mikrotikError42 = mikrotikErr.message;
     logger.error(`[activateCustomer] GAGAL ubah profil di MikroTik: ${mikrotikErr.message}. Tetap update status ke database.`);
-    // Continue execution - update database status despite MikroTik error (graceful degradation)
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'aktivasi_mikrotik_gagal', entityType: 'customer', entityId: id,
+      reason: 'Aktivasi lokal tercatat tetapi MikroTik GAGAL diaktifkan (' +
+        mikrotikError42 + '); periksa manual.',
+      dedupeKey: 'aktivasi-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
   }
 
-  // Update database status SETELAH MikroTik berhasil (atau gagal tapi continue)
-  updateCustomer(id, { ...customer, status: targetStatus });
-  _handleUnsuspendInvoice(id, customer, wasSuspended, targetStatus);
-  return true;
+  // Update HANYA status dari snapshot segar SETELAH MikroTik
+  // (berhasil/gagal): field uang lain yang berubah selama await
+  // tetap nilai terbarunya.
+  const written43 = writeFreshStatus43();
+  if (!written43.ok) {
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'aktivasi_status_berubah', entityType: 'customer', entityId: id,
+      reason: 'Status pelanggan berubah selama aktivasi MikroTik; status terbaru dipertahankan, periksa manual apakah layanan harus dibuka/ditutup.',
+      dedupeKey: 'aktivasi-status-berubah:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+    return { activated: false, skipped: true, statusChanged: true,
+      localOnly: true, mikrotikOk: mikrotikOk42,
+      message: 'Status pelanggan berubah sejak aktivasi dimulai; status terbaru dipertahankan, aktivasi tidak dinyatakan berhasil.' };
+  }
+  _handleUnsuspendInvoice(id, written43.fresh, wasSuspended, targetStatus);
+  return { activated: mikrotikOk42, localOnly: !mikrotikOk42,
+    mikrotikOk: mikrotikOk42,
+    message: mikrotikOk42 ? 'Pelanggan diaktifkan.'
+      : 'Status lokal berubah, MikroTik GAGAL diaktifkan: ' + mikrotikError42 };
 }
 
 /**
@@ -875,10 +1888,14 @@ async function activateCustomer(id, targetStatus = 'active') {
  * @param {boolean} sendWhatsApp - whether to send WA notification
  */
 async function topupCustomerBalance(customerId, amount, note = '', actorName = 'Admin', actionType = 'add', sendWhatsApp = true) {
-  const cid = Number(customerId);
-  const amt = Math.abs(Number(amount) || 0);
-  if (!cid || amt <= 0) {
-    throw new Error('ID Pelanggan dan nominal valid wajib diisi.');
+  const cid = strictPositiveId(customerId);
+  const { parsePositiveIntMoney } = require('../utils/moneyRolePolicy');
+  const amt = parsePositiveIntMoney(amount);
+  if (cid === null || amt === null || amt > 100000000) {
+    throw new Error('ID Pelanggan dan nominal bulat lebih dari Rp0 wajib diisi. Nominal negatif tidak dibalik otomatis.');
+  }
+  if (actionType !== 'add' && actionType !== 'deduct') {
+    throw new Error('Aksi saldo tidak dikenal. Pilih tambah atau potong.');
   }
 
   const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(cid);
@@ -887,29 +1904,63 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
   }
 
   const isDeduct = actionType === 'deduct';
+  // Audit39 #2: potong saldo manual ditahan selama maintenance
+  // (tambah saldo sudah dijaga creditBalanceWithDebtOffset).
+  if (isDeduct) {
+    require('./moneyAudit34Service')
+      .assertNotMaintenance(db, 'pemotongan saldo pelanggan');
+  }
   const requestedDelta = isDeduct ? -amt : amt;
-  let before = Number(customer.balance || 0);
+  let before = strictBalance(customer.balance);
+  if (before === null) {
+    throw new Error('Saldo pelanggan saat ini belum terbaca utuh; saldo tidak diubah. Periksa data pelanggan dulu.');
+  }
   let after = Math.max(0, before + requestedDelta);
   // Ledger/notifikasi wajib nominal AKTUAL sesudah clamp saldo >= 0,
   // bukan nominal diminta (potong > saldo tidak boleh tercatat penuh).
   let delta = after - before;
   let actualAmt = Math.abs(delta);
 
-  const manualOrderId = `MANUAL-${Date.now()}-${cid}`;
-  // Execute in SQLite transaction; baca ulang saldo di dalam transaksi.
-  db.transaction(() => {
+  const manualOrderId = `MANUAL-${Date.now()}-${cid}-${crypto.randomBytes(8).toString('hex')}`;
+  let offsetInfo34 = null;
+  if (!isDeduct) {
+    // Audit34 T5: tambah saldo lewat fungsi pusat offset hutang.
+    const credited = require('./moneyAudit34Service').creditBalanceWithDebtOffset(db, {
+      ownerType: 'customer', ownerId: cid, amount: amt, actorName,
+      source: 'manual', note: note || 'Deposit manual', dedupeKey: manualOrderId });
+    before = credited.balanceBefore; after = credited.balanceAfter;
+    delta = credited.creditAfterOffset; actualAmt = amt; offsetInfo34 = credited;
+  } else db.transaction(() => {
     const fresh = db.prepare('SELECT balance FROM customers WHERE id = ?').get(cid);
-    before = Number(fresh?.balance || 0);
-    after = Math.max(0, before + requestedDelta);
+    before = strictBalance(fresh && fresh.balance);
+    if (before === null) {
+      throw new Error('Saldo pelanggan saat ini belum terbaca utuh; saldo tidak diubah.');
+    }
+    // Audit32: potong melebihi saldo DITOLAK tegas, bukan clamp
+    // diam-diam lalu route menampilkan nominal diminta.
+    if (isDeduct && amt > before) {
+      const { noEffectError } = require('../utils/moneyRolePolicy');
+      throw noEffectError(`Saldo pelanggan Rp ${before.toLocaleString('id-ID')} tidak cukup untuk dipotong Rp ${amt.toLocaleString('id-ID')}; saldo tidak diubah.`, 409);
+    }
+    after = before + requestedDelta;
     delta = after - before;
     actualAmt = Math.abs(delta);
-    db.prepare('UPDATE customers SET balance = ? WHERE id = ?').run(after, cid);
+    if (delta === 0) {
+      const { noEffectError } = require('../utils/moneyRolePolicy');
+      throw noEffectError(isDeduct
+        ? 'Saldo pelanggan Rp0; tidak ada yang bisa dipotong.'
+        : 'Nominal saldo tidak mengubah saldo pelanggan.', 409);
+    }
+    const upd = db.prepare('UPDATE customers SET balance = ? WHERE id = ? AND balance = ?')
+      .run(after, cid, before);
+    if (!upd.changes) throw new Error('Saldo pelanggan berubah bersamaan; muat ulang lalu coba lagi.');
 
     const orderId = manualOrderId;
     const desc = note ? String(note).trim() : (isDeduct ? `Penyesuaian/Pemotongan Saldo oleh ${actorName}` : `Deposit Manual oleh ${actorName}`);
     
-    try {
-      db.prepare(`
+    // Ledger WAJIB satu transaksi dengan saldo: insert gagal =
+    // seluruh transaksi batal, saldo tidak bergerak tanpa catatan.
+    db.prepare(`
         INSERT INTO customer_topup_requests (
           customer_id, amount, payment_gateway, payment_order_id, payment_reference, payment_payload, status, paid_at, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, 'paid', (NOW_LOCAL()), (NOW_LOCAL()), (NOW_LOCAL()))
@@ -921,9 +1972,6 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
         desc,
         JSON.stringify({ actorName, actionType, note: desc, before, after, requestedAmount: amt, actualAmount: actualAmt, clamped: actualAmt !== amt, timestamp: new Date().toISOString() })
       );
-    } catch (tblErr) {
-      logger.warn('[topupCustomerBalance] customer_topup_requests insert error: ' + tblErr.message);
-    }
   })();
 
   // Pembayaran/deposit wajib WA admin + Telegram + aplikasi (Imam).
@@ -943,7 +1991,12 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
   // (tidak hilang saat WA putus), kategori payment anti-spam.
   if (sendWhatsApp && customer.phone) {
     const waMsg = !isDeduct
-      ? `✅ *DEPOSIT SALDO BERHASIL*\n\nHalo *${customer.name}*,\nDeposit saldo dompet Anda telah berhasil ditambahkan oleh pihak admin/kasir.\n\n💰 *Nominal:* Rp ${actualAmt.toLocaleString('id-ID')}\n💳 *Total Saldo Sekarang:* Rp ${after.toLocaleString('id-ID')}\n📝 *Keterangan:* ${note || 'Setor Tunai / Manual'}\n👤 *Diterima oleh:* ${actorName}\n\nSaldo tercatat di akun pelanggan GobesNet. Terima kasih!`
+      ? require('./whatsappService').renderCustomerTemplateMessage(
+          'whatsapp_topup_message', {
+            nama: customer.name || '',
+            nominal: `Rp ${actualAmt.toLocaleString('id-ID')}`,
+            saldo: `Rp ${after.toLocaleString('id-ID')}`,
+            rincian: `📝 *Keterangan:* ${note || 'Setor Tunai / Manual'}\n👤 *Diterima oleh:* ${actorName}` })
       : `⚠️ *PENYESUAIAN SALDO DOMPET*\n\nHalo *${customer.name}*,\nTerdapat penyesuaian/pemotongan saldo dompet Anda oleh pihak admin.\n\n🔻 *Nominal:* -Rp ${actualAmt.toLocaleString('id-ID')}\n💳 *Sisa Saldo:* Rp ${after.toLocaleString('id-ID')}\n📝 *Keterangan:* ${note || 'Penyesuaian Saldo'}\n👤 *Petugas:* ${actorName}`;
     try {
       require('./techWaNotifyService').enqueuePaymentCustomer({
@@ -965,7 +2018,8 @@ async function topupCustomerBalance(customerId, amount, note = '', actorName = '
     requestedAmount: amt,
     actualAmount: actualAmt,
     clamped: actualAmt !== amt,
-    actionType
+    actionType, offsetTotal: offsetInfo34 ? offsetInfo34.offsetTotal : 0,
+    creditAfterOffset: offsetInfo34 ? offsetInfo34.creditAfterOffset : actualAmt
   };
 }
 
@@ -986,14 +2040,19 @@ function getCollectorCustomerWhere(collector, tableAlias = 'c') {
   const colId = Number(col?.id || col?.collectorId || 0);
   const rawArea = String(col?.area || '').trim();
 
-  // Parsing area, dukung multi area dengan koma
+  // Audit43 integrasi: definisi wilayah kolektor sama teknisi
+  // ('Semua Area'/'semua-area/bebas' = bebas, spasi ganda sama).
+  const areaSvc43 = require('./techService');
   const areas = rawArea.split(',')
-    .map(a => a.trim().toLowerCase())
-    .filter(a => a.length > 0 && a !== 'semua' && a !== 'all');
+    .map(a => areaSvc43.normalizeAreaName(a))
+    .filter(a => a.length > 0 &&
+      !['semua', 'all', 'bebas', 'semua area', 'semua wilayah',
+        'semua area / bebas', 'semua / bebas', 'all areas'].includes(a));
 
   if (areas.length > 0) {
     const placeholders = areas.map(() => '?').join(', ');
-    const where = `(LOWER(TRIM(${tableAlias}.area)) IN (${placeholders}) AND (${tableAlias}.collector_id = ? OR ${tableAlias}.collector_id IS NULL OR ${tableAlias}.collector_id = 0))`;
+    const areaSql43 = `TRIM(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(${tableAlias}.area,''))),char(9),' '),'-',' '),'_',' '),'/',' '),'.',' '),'\\',' '),'–',' '),'—',' '),'  ',' '),'  ',' '),'  ',' '),'  ',' '))`; // Audit44 #4 hyphen=spasi sama teknisi
+    const where = `(${areaSql43} IN (${placeholders}) AND (${tableAlias}.collector_id = ? OR ${tableAlias}.collector_id IS NULL OR ${tableAlias}.collector_id = 0))`;
     const params = [...areas, colId];
     return { where, params, isRestricted: true, areas };
   } else {
@@ -1021,12 +2080,15 @@ function canCollectorAccessCustomer(collector, customer) {
   }
 
   const rawArea = String(col?.area || '').trim();
+  const areaSvc43 = require('./techService');
   const areas = rawArea.split(',')
-    .map(a => a.trim().toLowerCase())
-    .filter(a => a.length > 0 && a !== 'semua' && a !== 'all');
+    .map(a => areaSvc43.normalizeAreaName(a))
+    .filter(a => a.length > 0 &&
+      !['semua', 'all', 'bebas', 'semua area', 'semua wilayah',
+        'semua area / bebas', 'semua / bebas', 'all areas'].includes(a));
 
   if (areas.length > 0) {
-    const custArea = String(customer?.area || '').trim().toLowerCase();
+    const custArea = areaSvc43.normalizeAreaName(customer?.area);
     if (!custArea) return false;
     return areas.includes(custArea);
   }
@@ -1035,10 +2097,12 @@ function canCollectorAccessCustomer(collector, customer) {
 }
 
 module.exports = {
-  getAllCustomers, getAllCustomerAreas, getCustomerById, createCustomer, updateCustomer, deleteCustomer, bulkDeleteCustomers, getCustomerStats,
+  getAllCustomers, getAllCustomerAreas, getCustomerById, createCustomer, updateCustomer, deleteCustomer, bulkDeleteCustomers, deactivateCustomer, bulkDeactivateCustomers, getCustomerStats,
   getAllPackages, getPackageById, createPackage, updatePackage, deletePackage,
   suspendCustomer, activateCustomer, findCustomerByAny, updateCustomerCablePath,
-  resetPromoCyclesUsed, getEffectiveRouterId, topupCustomerBalance,
-  getCollectorCustomerWhere, canCollectorAccessCustomer
+  resetPromoCyclesUsed, getEffectiveRouterId, topupCustomerBalance, parsePackageIdInput, assertPppoeUsernameUnique,
+  strictPositiveId, strictOptionalId, strictIsolateDay, strictBalance,
+  getCollectorCustomerWhere, canCollectorAccessCustomer,
+  normalizeCustomerStatus44, normalizeConnectionType44
 };
 

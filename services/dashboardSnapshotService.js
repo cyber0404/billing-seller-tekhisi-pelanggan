@@ -74,14 +74,16 @@ function customerStatsFromDb(db) {
     'SELECT status, COUNT(*) AS c FROM customers GROUP BY status').all();
   for (const row of rows) {
     const count = Number(row.c || 0);
-    const status = String(row.status || '').toLowerCase();
+    const status = String(row.status || '').trim().toLowerCase();
     stats.total += count;
-    if (status === 'active') stats.active += count;
-    else if (status === 'ditangguhkan' || status === 'deferred') {
+    // Audit44 integrasi: alias legacy sama definisi tulis
+    // pelanggan (aktif/isolir/terisolir/nonaktif/paused).
+    if (status === 'active' || status === 'aktif') stats.active += count;
+    else if (['ditangguhkan', 'deferred', 'paused'].includes(status)) {
       stats.deferred += count;
     } else if (status === 'suspended') stats.suspendedOnly += count;
-    else if (status === 'isolated') stats.isolated += count;
-    else if (status === 'inactive') stats.inactive += count;
+    else if (['isolated', 'isolir', 'terisolir'].includes(status)) stats.isolated += count;
+    else if (status === 'inactive' || status === 'nonaktif') stats.inactive += count;
   }
   stats.ditangguhkan = stats.deferred;
   stats.suspended = stats.suspendedOnly + stats.isolated;

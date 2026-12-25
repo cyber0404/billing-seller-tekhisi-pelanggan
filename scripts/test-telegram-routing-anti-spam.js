@@ -42,7 +42,7 @@ guard._state.sentGlobal.length = 0;
     // ── Matriks routing ──
     for (const t of ['ap_voucher_offline', 'ap_voucher_online', 'ont_offline',
       'user_offline', 'user_online', 'mass_offline', 'router_down',
-      'emergency', 'monitoring_alert', 'briefing_sore', 'backup_failed', 'wa_down', 'wa_up']) {
+      'emergency', 'monitoring_alert', 'backup_failed', 'wa_down', 'wa_up']) {
       ok(guard.routeFor(t) === 'telegram+aplikasi', `routing ${t} Telegram+aplikasi`);
       ok(!guard.waInternalAllowed(t), `${t} bukan WA internal (darurat/offline Telegram saja)`);
     }
@@ -60,7 +60,10 @@ guard._state.sentGlobal.length = 0;
     }
     ok(guard.routeFor('briefing_pagi') === 'wa+telegram+aplikasi',
       'briefing pagi WA + Telegram + aplikasi');
-    ok(!guard.waInternalAllowed('briefing_sore'), 'briefing sore bukan WA');
+    // Audit akhir (Imam 24 Des): briefing sore WA+popup per peran.
+    ok(guard.waInternalAllowed('briefing_sore') &&
+      guard.routeFor('briefing_sore') === 'wa+telegram+aplikasi',
+      'briefing sore WA + Telegram admin + aplikasi');
     for (const t of ['broadcast', 'isolir', 'bukti_bayar', 'otp', 'reply', 'manual',
       'ticket_completed_customer', 'ticket_new_customer', 'ticket_status_customer',
       'ticket_assigned_customer', 'registration_customer']) {
@@ -80,7 +83,7 @@ guard._state.sentGlobal.length = 0;
       'brute-force WA tetap jalan');
     ok(read('services/morningBriefingService.js').includes("type: 'briefing_sore'") &&
        read('services/morningBriefingService.js').includes("category: 'briefing'"),
-      'briefing sore Telegram, pagi WA');
+      'briefing pagi+sore kategori briefing waGuard');
     for (const f of ['routes/customerPortal.js', 'routes/adminPortal.js',
       'routes/techPortal.js', 'routes/customerAPI.js']) {
       const src = read(f);
@@ -115,10 +118,9 @@ guard._state.sentGlobal.length = 0;
     const broadcastUi = read('views/admin/broadcast.ejs');
     ok(settingsUi.includes(payLabel) && whatsappUi.includes(payLabel),
       'rincian pembayaran sinkron Pengaturan/WhatsApp');
-    ok(!settingsUi.includes('briefing pagi/sore') &&
-       settingsUi.includes('briefing sore 17.00') &&
+    ok(settingsUi.includes('briefing sore 17.00') &&
        !whatsappUi.includes('pendaftaran baru, bukti bayar,'),
-      'briefing pagi WA, sore Telegram; bukti bayar bukan Telegram-saja');
+      'briefing pagi+sore WA; bukti bayar bukan Telegram-saja');
     ok(!settingsUi.includes('menerima notifikasi monitoring sistem') &&
        settingsUi.includes('Monitoring/offline/pulih dan darurat gangguan massal (satu notifikasi gabungan, bukan per pelanggan) masuk Telegram + aplikasi, bukan WA'),
       'nomor admin WA bukan penerima monitoring');

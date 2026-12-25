@@ -35,6 +35,7 @@
  * Seller hanya penjualan/saldo/top-up/PPPoE/stok miliknya.
  */
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const db = require('../config/database');
 const { getSetting } = require('../config/settingsManager');
@@ -135,6 +136,17 @@ function ensureTables() {
       status TEXT NOT NULL DEFAULT '',
       updated_ts INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS admin_notify_telegram_outbox (
+      dedupe_key TEXT PRIMARY KEY,
+      type TEXT NOT NULL DEFAULT 'internal',
+      severity TEXT NOT NULL DEFAULT 'info',
+      title TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL DEFAULT '',
+      immediate INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_retry_ts INTEGER NOT NULL DEFAULT 0,
+      created_ts INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS admin_notification_reads (
       role TEXT NOT NULL,
       actor_id INTEGER NOT NULL DEFAULT 0,
@@ -143,8 +155,33 @@ function ensureTables() {
       PRIMARY KEY (role, actor_id)
     );
   `);
+  // Migrasi audit 15: fingerprint isi Telegram. DB lama ditambah
+  // kolom tanpa menyentuh data; kegagalan migrasi tidak mematikan
+  // notifikasi (fingerprint dihitung ulang dari isi saat flush).
+  try {
+    const cols = db.prepare("PRAGMA table_info(admin_notify_telegram_outbox)").all();
+    if (cols.length && !cols.some(c => c.name === 'fingerprint')) {
+      db.exec("ALTER TABLE admin_notify_telegram_outbox ADD COLUMN fingerprint TEXT NOT NULL DEFAULT ''");
+    }
+    const ncols = db.prepare("PRAGMA table_info(admin_notifications)").all();
+    if (ncols.length && !ncols.some(c => c.name === 'tg_fingerprint')) {
+      db.exec("ALTER TABLE admin_notifications ADD COLUMN tg_fingerprint TEXT NOT NULL DEFAULT ''");
+    }
+  } catch (_) {}
   tablesReady = true;
 }
+function telegramFingerprint(type, severity, title, text, immediate) {
+  return crypto.createHash('sha256').update(JSON.stringify([
+    String(type || ''), String(severity || 'info'), String(title || ''),
+    String(text || ''), immediate === true || immediate === 1 ? 1 : 0
+  ]), 'utf8').digest('hex').slice(0, 32);
+}
+const KNOWN_ROLES = new Set(['admin', 'tech', 'cashier', 'seller', 'collector']);
+function strictRole(role) {
+  const r = matrix.normalizeRole(role);
+  return KNOWN_ROLES.has(r) ? r : null; // kosong/asing = tertutup, bukan admin
+}
+function strictActorId(actorId) { return matrix.intId(actorId) || 0; }
 
 function getState(key, fallback = '') {
   ensureTables();
@@ -165,18 +202,19 @@ function setState(key, value, now = Date.now()) {
 // salinan generik di sini tetap dikirim bila kunci detail tidak ada.
 function notify(ev) {
   ensureTables();
-  // Payload selalu membawa kategori + deep link halaman terkait
-  // agar ketuk popup/riwayat membuka halaman yang benar di
-  // web/APK; penyaringan role + popup kritis di presentForRole.
-  const payload = { ...(ev.payload || {}) };
-  // Satu penjualan voucher seller = satu baris popup: kunci kanonis
-  // per tx walau pemanggil memakai tipe/kunci berbeda (payment lama
-  // vs seller_voucher_sale), agar seller/admin tidak popup dobel.
-  let dedupeKey = ev.dedupeKey;
-  let type = ev.type;
+  if (!ev || typeof ev !== 'object') return false;
+  const payload = { ...(ev.payload && typeof ev.payload === 'object' ? ev.payload : {}) };
+  let dedupeKey = String(ev.dedupeKey || '').trim().slice(0, 300);
+  let type = String(ev.type || 'internal').trim().slice(0, 80) || 'internal';
+  if (!dedupeKey) return false;
+  const title = String(ev.title || '').slice(0, 500);
+  const body = String(ev.body || '').slice(0, 4000);
+  const speech = String(ev.speech || ev.title || '').slice(0, 2000);
+  const severity = String(ev.severity || 'info').slice(0, 30);
+  const ts = Number.isSafeInteger(ev.ts) && ev.ts > 0 ? ev.ts : Date.now();
   if (matrix.isSellerVoucherSaleNotif(type, payload, dedupeKey)) {
-    const txId = Number(payload.txId) ||
-      Number(String(dedupeKey || '').match(/agent-voucher-sale:(\d+)/)?.[1]) || null;
+    const txId = matrix.firstValidId(payload, ['txId', 'tx_id', 'transactionId', 'transaction_id']) ||
+      matrix.intId(String(dedupeKey).match(/agent-voucher-sale:(\d+)/)?.[1]);
     if (txId) {
       payload.txId = txId;
       payload.sellerVoucherSale = true;
@@ -186,32 +224,120 @@ function notify(ev) {
   }
   if (!payload.deepLink) payload.deepLink = matrix.deepLinkFor(type, payload, 'admin');
   if (!payload.category) payload.category = matrix.categoryOf(type, payload);
-  const info = db.prepare(`
-    INSERT OR IGNORE INTO admin_notifications
-      (dedupe_key, type, title, body, speech, severity, payload_json, created_ts)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(dedupeKey, type, ev.title || '', ev.body || '', ev.speech || ev.title || '',
-    ev.severity || 'info', JSON.stringify(payload), ev.ts || Date.now());
-  const created = info.changes > 0;
-  if (created && ev.telegram !== false) {
-    try {
-      require('../utils/telegramGuard').enqueue({
-        dedupeKey: ev.telegramDedupeKey || ('admin-notify:' + dedupeKey),
-        type,
-        severity: ev.severity || 'info',
-        title: ev.title || '',
-        immediate: ev.immediate === true,
-        text: ev.telegramText || [ev.title, ev.body].filter(Boolean).join('\n')
-      });
-    } catch (e) {
-      logger.warn('[AdminNotify] antre Telegram gagal (tanpa fallback WA): ' + e.message);
+  let payloadJson = '{}';
+  try { payloadJson = JSON.stringify(payload).slice(0, 20000); } catch (_) { payloadJson = '{}'; }
+  const tgBaseKey = String(ev.telegramDedupeKey || ('admin-notify:' + dedupeKey)).slice(0, 300);
+  const tgText = String(ev.telegramText || [title, body].filter(Boolean).join('\n')).slice(0, 8000);
+  const fingerprint = telegramFingerprint(type, severity, title, tgText, ev.immediate === true);
+  // Kunci sama isi BEDA tidak tertelan: outbox memakai kunci
+  // ber-fingerprint bila baris lama fingerprint-nya lain.
+  let tgKey = tgBaseKey;
+  let created = false;
+  let outboxQueued = false;
+  const tx = db.transaction(() => {
+    const existing = db.prepare(
+      'SELECT id, tg_fingerprint FROM admin_notifications WHERE dedupe_key = ?').get(dedupeKey);
+    if (!existing) {
+      const info = db.prepare(`
+        INSERT OR IGNORE INTO admin_notifications
+          (dedupe_key, type, title, body, speech, severity, payload_json, created_ts, tg_fingerprint)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(dedupeKey, type, title, body, speech, severity, payloadJson, ts, fingerprint);
+      created = info.changes > 0;
     }
-  }
+    if (ev.telegram === false || !tgText.trim()) return;
+    const prevFingerprint = existing ? String(existing.tg_fingerprint || '') : '';
+    if (existing && prevFingerprint === fingerprint) {
+      // Isi sama: hanya pulihkan outbox yang hilang (crash lama),
+      // tanpa mengirim ulang yang sudah terbukti terkirim.
+      const pending = db.prepare(
+        'SELECT dedupe_key FROM admin_notify_telegram_outbox WHERE dedupe_key = ?').get(tgKey);
+      if (!pending && prevFingerprint) return; // sudah terkirim & terhapus
+    } else if (existing && !prevFingerprint) {
+      db.prepare('UPDATE admin_notifications SET tg_fingerprint = ? WHERE dedupe_key = ?')
+        .run(fingerprint, dedupeKey);
+    } else if (existing && prevFingerprint !== fingerprint) {
+      tgKey = `${tgBaseKey}:${fingerprint}`;
+      db.prepare('UPDATE admin_notifications SET tg_fingerprint = ? WHERE dedupe_key = ?')
+        .run(fingerprint, dedupeKey);
+    }
+    const info = db.prepare(`INSERT OR IGNORE INTO admin_notify_telegram_outbox
+      (dedupe_key, type, severity, title, text, immediate, attempts, next_retry_ts, created_ts, fingerprint)
+      VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`)
+      .run(tgKey, type, severity, title, tgText, ev.immediate === true ? 1 : 0, ts, fingerprint);
+    outboxQueued = info.changes > 0;
+    if (!outboxQueued) {
+      // Baris outbox lama belum terkirim tetapi isinya beda:
+      // perbarui isi + reset retry, jangan telan diam-diam.
+      const row = db.prepare(
+        'SELECT fingerprint FROM admin_notify_telegram_outbox WHERE dedupe_key = ?').get(tgKey);
+      if (row && String(row.fingerprint || '') !== fingerprint) {
+        db.prepare(`UPDATE admin_notify_telegram_outbox SET type=?, severity=?, title=?,
+          text=?, immediate=?, attempts=0, next_retry_ts=0, fingerprint=? WHERE dedupe_key=?`)
+          .run(type, severity, title, tgText, ev.immediate === true ? 1 : 0, fingerprint, tgKey);
+        outboxQueued = true;
+      }
+    }
+  });
+  tx();
+  if (outboxQueued) flushTelegramOutbox(tgKey);
   return created;
 }
 
+/** Kirim outbox Telegram; hapus hanya bila antrean terbukti menerima. */
+function flushTelegramOutbox(onlyKey = null, now = Date.now()) {
+  ensureTables();
+  let rows = [];
+  try {
+    rows = onlyKey
+      ? db.prepare('SELECT * FROM admin_notify_telegram_outbox WHERE dedupe_key = ?').all(onlyKey)
+      : db.prepare(`SELECT * FROM admin_notify_telegram_outbox
+          WHERE next_retry_ts <= ? ORDER BY created_ts ASC LIMIT 100`).all(now);
+  } catch (_) { return 0; }
+  let done = 0;
+  for (const row of rows) {
+    let proven = false;
+    try {
+      const guard = require('../utils/telegramGuard');
+      // enqueueNow = antrean persisten terbukti; enqueue batch
+      // in-memory bisa hilang saat proses mati sebelum flush.
+      const enqueue = typeof guard.enqueueNow === 'function'
+        ? guard.enqueueNow : guard.enqueue;
+      const r = enqueue({
+        dedupeKey: row.dedupe_key, type: row.type,
+        severity: row.severity, title: row.title,
+        immediate: row.immediate === 1, text: row.text
+      });
+      proven = Boolean(r && (r.queued === true || r.duplicate === true));
+    } catch (e) {
+      logger.warn('[AdminNotify] antre Telegram gagal, outbox dipertahankan ' +
+        '(tanpa fallback WA): ' + e.message);
+    }
+    if (proven) {
+      // Hapus hanya baris yang sama persis (fingerprint+attempts):
+      // isi baru yang masuk selama flush tidak ikut terhapus.
+      const del = db.prepare(`DELETE FROM admin_notify_telegram_outbox
+        WHERE dedupe_key = ? AND fingerprint = ? AND attempts = ?`)
+        .run(row.dedupe_key, String(row.fingerprint || ''), Number(row.attempts || 0));
+      if (del.changes > 0) done++;
+    } else {
+      const attempts = Number(row.attempts || 0) + 1;
+      db.prepare(`UPDATE admin_notify_telegram_outbox
+        SET attempts = ?, next_retry_ts = ?
+        WHERE dedupe_key = ? AND fingerprint = ? AND attempts = ?`)
+        .run(attempts, now + Math.min(attempts, 15) * 60 * 1000,
+          row.dedupe_key, String(row.fingerprint || ''), Number(row.attempts || 0));
+    }
+  }
+  return done;
+}
+
 function rupiah(n) {
-  return 'Rp' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+  // Audit46 #2: nominal teks ribuan Indonesia ('150.000')
+  // bukan 150.
+  const v = typeof n === 'string' && /^\d{1,3}(\.\d{3})+$/.test(n.trim())
+    ? Number(n.trim().replace(/\./g, '')) : Number(n);
+  return 'Rp' + Math.round(v || 0).toLocaleString('id-ID');
 }
 
 function attendanceClock(value, ts = Date.now()) {
@@ -229,26 +355,49 @@ function attendanceClock(value, ts = Date.now()) {
  * aplikasi + suara NOC hanya sekali. Detail absen WA admin +
  * Telegram lewat techWaNotifyService; di sini tidak dobel.
  */
+const ATTENDANCE_ROLE_LABELS = {
+  technician: 'Teknisi', cashier: 'Kasir', collector: 'Kolektor'
+};
 function notifyAttendance(row, action, ts = Date.now()) {
   if (!row || !row.id) return false;
-  const masuk = action === 'in' || action === 'checkin' || action === 'attendance_in';
-  const name = String(row.employee_name || 'Teknisi').replace(/\s+/g, ' ').trim() || 'Teknisi';
+  const act = String(action || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const masuk = ['in', 'checkin', 'check_in', 'attendance_in', 'masuk',
+    'absen_masuk', 'attendance_checkin', 'hadir'].includes(
+    act.replace(/\./g, '_')); // Audit46 #2
+  // Audit43 #11: label grup absen legacy (' Technician ',
+  // 'teknisi') tetap Teknisi, bukan Karyawan generik.
+  const empRaw = String(row.employee_type || 'technician').trim().toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  const employeeType = ({ teknisi: 'technician', tech: 'technician',
+    teknisi_lapangan: 'technician', field_technician: 'technician',
+    kasir: 'cashier', kolektor: 'collector' })[empRaw] || empRaw; // Audit46 #2
+  const roleLabel = ATTENDANCE_ROLE_LABELS[employeeType] || 'Karyawan';
+  const name = String(row.employee_name || roleLabel).replace(/\s+/g, ' ').trim() || roleLabel;
   const rawTime = masuk ? row.check_in_time : row.check_out_time;
   const clock = attendanceClock(rawTime, ts);
+  // Audit 22 #7: rawTime absen offline = cap selfie; tandai
+  // offline di badan/payload aplikasi + Telegram.
+  const offline = parseBooleanSetting(masuk ? row.check_in_offline : row.check_out_offline, false); // Audit44 #2 'true'/'ya'
   return notify({
     dedupeKey: masuk ? `attendance_in:${row.id}` : `attendance_out:${row.id}:${rawTime || clock}`,
     type: masuk ? 'attendance_in' : 'attendance_out',
     severity: 'info',
-    title: masuk ? `📍 Absen masuk: ${name}` : `🏁 Absen pulang: ${name}`,
-    body: `${name} absen ${masuk ? 'masuk' : 'pulang'} pukul ${clock.replace('.', ':')} WIB.`,
-    speech: `Teknisi ${name} absen ${masuk ? 'masuk' : 'pulang'} pukul ${clock} WIB.`,
+    title: masuk ? `📍 Absen masuk ${roleLabel}: ${name}` : `🏁 Absen pulang ${roleLabel}: ${name}`,
+    body: `${roleLabel} ${name} absen ${masuk ? 'masuk' : 'pulang'} pukul ${clock.replace('.', ':')} WIB.` +
+      (offline ? ' Absen offline, jam tersebut waktu selfie.' : ''),
+    speech: `${roleLabel} ${name} absen ${masuk ? 'masuk' : 'pulang'} pukul ${clock} WIB.` +
+      (offline ? ' Absen offline, jam tersebut waktu selfie.' : ''),
     telegramDedupeKey: `tech-notify:attendance:${row.id}:${masuk ? 'checkin' : 'checkout'}`,
     payload: {
       attendanceId: Number(row.id),
+      employeeType,
       employeeId: row.employee_id ?? null,
       employeeName: name,
+      ...(employeeType === 'collector' ? { collectorId: row.employee_id ?? null } : {}),
+      ...(employeeType === 'cashier' ? { cashierId: row.employee_id ?? null } : {}),
       action: masuk ? 'in' : 'out',
       time: rawTime || null,
+      offline,
       clock
     },
     ts
@@ -269,23 +418,98 @@ function recentAttendanceEvents(limit = 20) {
  * Watermark per sumber: pertama kali scanner jalan, watermark diset ke id
  * terbesar saat itu (baseline) agar riwayat lama tidak dibunyikan.
  */
+// Audit44 #2: normalisasi token legacy scanner (kapital/
+// spasi/strip) + alias peran absen, sama jalur langsung.
+const normToken44 = (v) => String(v || '').trim().toLowerCase()
+  .replace(/[\s\-.\/]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+// Audit45 #2: tipe darurat legacy/Indonesia + boolean
+// is_emergency legacy. 'false'/'off' bukan darurat;
+// priority darurat/urgent/kritis adalah darurat walau
+// kolom boolean lama kosong.
+const bool45 = (v) => v === true || v === 1 ||
+  ['1', 'true', 'yes', 'ya', 'on', 'aktif', 'enabled', 'enable', 'hidup', 'nyala', 'iya', 'benar', 'y', 't']
+    .includes(String(v ?? '').trim().toLowerCase());
+const emergency45 = (r) => bool45(r && r.is_emergency) ||
+  ['darurat', 'emergency', 'urgent', 'kritis', 'critical', 'tinggi']
+    .includes(normToken44(r && r.priority));
+const MONITOR_TYPE_ALIASES45 = {
+  darurat_massal: 'emergency_mass', gangguan_massal: 'mass_offline',
+  offline_massal: 'mass_offline', massal_offline: 'mass_offline',
+  pulih_massal: 'mass_online', online_massal: 'mass_online',
+  router_mati: 'router_down', mikrotik_mati: 'router_down',
+  router_pulih: 'router_up', mikrotik_pulih: 'router_up',
+  pon_penuh: 'pon_full', user_putus: 'user_offline',
+  pelanggan_offline: 'user_offline', pelanggan_online: 'user_online',
+  // Audit46 #2: alias monitor wajar lain.
+  mikrotik_down: 'router_down', router_offline: 'router_down',
+  mikrotik_up: 'router_up', router_online: 'router_up',
+  olt_down: 'router_down', olt_mati: 'router_down',
+  pelanggan_putus: 'user_offline', user_down: 'user_offline',
+  pelanggan_pulih: 'user_online', user_up: 'user_online',
+  darurat: 'emergency_mass', gangguan: 'mass_offline'
+};
+const monitorType45 = (v) => {
+  const t = normToken44(v);
+  return MONITOR_TYPE_ALIASES45[t] || t;
+};
+const normSql44 = (col) =>
+  // Audit45 integrasi: titik/slash sama normToken44 JS
+  // ('checked.out'/'tech.issue' tidak hilang dari scanner).
+  `TRIM(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col},''))),'-','_'),' ','_'),'.','_'),'/','_'),'__','_'),'__','_'),'_')`; // Audit46 #2 titik akhir
+const EMPLOYEE_TYPES44 = "('technician','teknisi','tech','teknisi_lapangan','field_technician','cashier','kasir','collector','kolektor')"; // Audit46 #2
 function watermark(key, maxId, now) {
+  // Tabel hilang/error (maxId null): jangan baseline 0, tunggu
+  // tabel terbukti ada agar riwayat lama tidak membanjir.
+  if (maxId === null || maxId === undefined) return null;
+  const max = Number.isSafeInteger(Number(maxId)) && Number(maxId) >= 0 ? Number(maxId) : 0;
   const raw = getState(key, '');
-  if (raw === '') {
-    setState(key, String(maxId || 0), now);
-    return null; // baseline
+  // Audit44 #2: watermark legacy ' 12 ' / '12.0' / '"12"'
+  // tetap watermark sah, bukan baseline ulang yang
+  // melompati baris belum terpindai.
+  const rawNorm = String(raw).trim().replace(/^"|"$/g, '');
+  if (rawNorm === '' || !/^\d+(\.0+)?$/.test(rawNorm)) {
+    // Pertama kali / state korup: baseline terkontrol ke max
+    // terbukti, BUKAN 0 (korup tidak membanjiri event lama).
+    setState(key, String(max), now);
+    return null;
   }
-  return Number(raw) || 0;
+  const wm = Number(rawNorm);
+  if (!Number.isSafeInteger(wm) || wm > max) {
+    // DB reset/restore: watermark melewati max nyata. Baseline
+    // ulang ke max agar scanner tidak menunggu ID yang tak tercapai
+    // dan event baru sesudah reset tetap terbaca.
+    setState(key, String(max), now);
+    return null;
+  }
+  return wm;
 }
 function maxIdOf(table) {
   try {
     const r = db.prepare(`SELECT COALESCE(MAX(id),0) AS id FROM ${table}`).get();
-    return r ? r.id : 0;
-  } catch (_) { return 0; }
+    return r ? Number(r.id) || 0 : 0;
+  } catch (_) { return null; } // beda dari tabel kosong (0)
+}
+function pruneNotifications(now = Date.now()) {
+  // Retensi 180 hari, batch terbatas, baris terbaru (penanda
+  // latest/cursor klien) tidak pernah dihapus.
+  try {
+    const cutoff = now - 180 * 24 * 3600 * 1000;
+    const latest = latestNotificationId();
+    db.prepare(`DELETE FROM admin_notifications WHERE id IN (
+      SELECT id FROM admin_notifications
+      WHERE created_ts > 0 AND created_ts < ? AND id < ?
+      ORDER BY id ASC LIMIT 500)`).run(cutoff, latest);
+  } catch (_) {}
 }
 
+let scanRunning = false;
 async function scanOnce(now = Date.now()) {
+  if (scanRunning) return []; // guard reentransi: interval+manual tidak tumpang tindih
+  scanRunning = true;
+  try {
   ensureTables();
+  pruneNotifications(now);
+  try { flushTelegramOutbox(null, now); } catch (_) {}
   const created = [];
   const push = (ev) => { if (notify({ ts: now, ...ev })) created.push(ev.type); };
 
@@ -295,7 +519,20 @@ async function scanOnce(now = Date.now()) {
     if (wm !== null) {
       const rows = db.prepare('SELECT * FROM soundbox_events WHERE id > ? ORDER BY id ASC LIMIT 100').all(wm);
       for (const r of rows) {
-        if (['security_alert', 'network_recovery', 'morning_briefing', 'test'].includes(r.type)) {
+        // Audit45 #2: tipe darurat/monitoring di soundbox
+        // bukan pembayaran (dulu 'emergency.mass' jadi
+        // notifikasi + WA pembayaran palsu).
+        // Audit46 #2: hanya tipe pembayaran sah yang jadi
+        // notifikasi pembayaran. Stok/tiket/absen/login
+        // gagal/isolir/pembayaran GAGAL di soundbox bukan
+        // pembayaran masuk (dulu jadi WA pembayaran palsu).
+        const sbNorm46 = normToken44(r.type);
+        const sbPayment46 = ['payment', 'invoice', 'voucher', 'donation',
+          'topup', 'pembayaran', 'pembayaran_masuk', 'tagihan_lunas',
+          'invoice_paid', 'voucher_sold', 'voucher_terjual',
+          'topup_saldo', 'isi_saldo', 'donasi', 'pppoe_payment',
+          'payment_proof_admin'].includes(sbNorm46);
+        if (!sbPayment46) {
           // Sudah dibuat langsung jalur detail (watchdog/outage/briefing)
           // sebagai aplikasi + Telegram; scanner tidak membuat salinan
           // salah label pembayaran. Uji speaker bukan notifikasi.
@@ -304,8 +541,9 @@ async function scanOnce(now = Date.now()) {
           // (payment:invoice:<id> / payment:voucher:<id>) agar scanner
           // cadangan tidak dobel Telegram/aplikasi/WA admin.
           const titleId = String(r.title || '').match(/#(\d+)/)?.[1];
-          const payKey = r.type === 'invoice' && titleId ? `payment:invoice:${titleId}`
-            : r.type === 'voucher' && titleId ? `payment:voucher:${titleId}`
+          const sbType45 = sbNorm46;
+          const payKey = ['invoice', 'tagihan_lunas', 'invoice_paid'].includes(sbType45) && titleId ? `payment:invoice:${titleId}`
+            : ['voucher', 'voucher_sold', 'voucher_terjual'].includes(sbType45) && titleId ? `payment:voucher:${titleId}`
             : `payment:soundbox:${r.id}`;
           const createdPay = notify({ ts: now,
             dedupeKey: payKey, telegramDedupeKey: payKey,
@@ -336,23 +574,24 @@ async function scanOnce(now = Date.now()) {
     const wm = watermark('wm_tickets', maxIdOf('tickets'), now);
     if (wm !== null) {
       const rows = db.prepare(`
-        SELECT t.id, t.subject, t.message, t.priority, t.is_emergency, t.emergency_group_id, c.name AS customer_name
+        SELECT t.id, t.technician_id, t.subject, t.message, t.priority, t.is_emergency, t.emergency_group_id, c.name AS customer_name
         FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id
         WHERE t.id > ? ORDER BY t.id ASC LIMIT 100`).all(wm);
       for (const r of rows) {
         // Tiket darurat massal berkelompok: cukup SATU notifikasi kritis
         // gabungan lewat event emergency_mass, bukan bunyi per pelanggan.
-        if (r.is_emergency && r.emergency_group_id) {
+        const groupId45 = String(r.emergency_group_id ?? '').trim();
+        if (emergency45(r) && groupId45 && groupId45 !== '0' && groupId45 !== '-') { // Audit45 #2
           setState('wm_tickets', String(r.id), now);
           continue;
         }
         const createdTicketNew = notify({ ts: now,
           dedupeKey: `ticket_new:${r.id}`, type: 'ticket_new',
-          severity: r.is_emergency ? 'critical' : 'warning',
-          title: `${r.is_emergency ? '🚨 Tiket darurat' : '🎫 Tiket gangguan baru'} #${r.id}`,
+          severity: emergency45(r) ? 'critical' : 'warning', // Audit45 #2
+          title: `${emergency45(r) ? '🚨 Tiket darurat' : '🎫 Tiket gangguan baru'} #${r.id}`,
           body: `${r.customer_name || 'Pelanggan'}: ${r.subject || ''} ${r.message || ''}`.trim(),
           speech: `Tiket gangguan baru. Pelanggan ${r.customer_name || 'tanpa nama'}. ${r.subject || ''}`,
-          payload: { ticketId: r.id }
+          payload: { ticketId: r.id, technicianId: r.technician_id }
         });
         if (createdTicketNew) {
           created.push('ticket_new');
@@ -365,13 +604,14 @@ async function scanOnce(now = Date.now()) {
     }
     // Selesai: dedupe per tiket+completed_at (watermark waktu tidak cukup).
     const done = db.prepare(`
-      SELECT t.id, t.completed_at, t.completion_notes, c.name AS customer_name,
+      SELECT t.id, t.technician_id, TRIM(t.completed_at) AS completed_at, t.completion_notes, c.name AS customer_name,
              c.phone AS customer_phone, tech.name AS tech_name
       FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id
       LEFT JOIN technicians tech ON tech.id = t.technician_id
-      WHERE t.status IN ('resolved','closed') AND t.completed_at IS NOT NULL
-        AND t.completed_at >= datetime('now', '-2 day')
-      ORDER BY t.completed_at ASC LIMIT 100`).all();
+      WHERE ${normSql44('t.status')} IN ('resolved','closed','done','completed','selesai','ditutup','tuntas','selesai_dikerjakan','finished') -- Audit46 #2
+        AND TRIM(COALESCE(t.completed_at,'')) != ''
+        AND TRIM(t.completed_at) >= datetime('now', '-2 day')
+      ORDER BY TRIM(t.completed_at) DESC, t.id DESC LIMIT 500`).all();
     // Baseline: pertama kali, tandai semua yang sudah selesai tanpa event.
     if (getState('wm_ticket_done_baseline', '') === '') {
       for (const r of done) {
@@ -385,16 +625,22 @@ async function scanOnce(now = Date.now()) {
       // Simpan daftar dedupe baseline di state agar tidak jadi event.
       setState('wm_ticket_done_baseline', 'set:' + done.map(r => `${r.id}:${r.completed_at}`).join(','), now);
     } else {
-      const baseline = new Set(getState('wm_ticket_done_baseline', '').replace(/^set:/, '').split(',').filter(Boolean));
-      for (const r of done) {
+      // Audit42 #1: kunci baseline lama bisa membawa spasi
+      // completed_at; normalisasi agar tidak notifikasi dobel.
+      const baseline = new Set(getState('wm_ticket_done_baseline', '').replace(/^set:/, '').split(',').filter(Boolean)
+        .map((k) => { const i = k.indexOf(':'); return i < 0 ? k.trim() : k.slice(0, i).trim() + ':' + k.slice(i + 1).trim(); }));
+      // Kronologis dari halaman terbaru; baseline MAJU tiap scan
+      // (gabung kunci terproses, maks 1000) agar >100 tiket selesai
+      // dalam 2 hari tidak membuat yang terbaru kelaparan selamanya.
+      for (const r of [...done].reverse()) {
         if (baseline.has(`${r.id}:${r.completed_at}`)) continue;
         push({
-          dedupeKey: `report_done:ticket:${r.id}:${r.completed_at}`, type: 'report_done', severity: 'info',
+          dedupeKey: `report_done:ticket:${r.id}:${r.completed_at}`, type: 'report_done', severity: 'warning',
           telegramDedupeKey: `tech-notify:ticket:${r.id}:completed`,
           title: `✅ Laporan pengerjaan selesai #${r.id}`,
           body: `${r.customer_name || 'Pelanggan'} oleh ${r.tech_name || 'teknisi'}: ${r.completion_notes || ''}`.trim(),
           speech: `Laporan pengerjaan selesai. Pelanggan ${r.customer_name || 'tanpa nama'}, oleh teknisi ${r.tech_name || ''}.`,
-          payload: { ticketId: r.id }
+          payload: { ticketId: r.id, technicianId: r.technician_id }
         });
         // Cadangan WA laporan selesai (admin + pelanggan): bila jalur
         // penyelesaian tidak sempat mengantre WA (atau nomor admin
@@ -415,6 +661,8 @@ async function scanOnce(now = Date.now()) {
           const customerMissing = !hasCustomerWa &&
             String(r.customer_phone || '').replace(/\D/g, '').length >= 9;
           if (adminMissing || customerMissing) {
+            // Audit 23 #5: extra kosong di scanner; goodsConfirmation
+            // dimuat techWaNotify dari event tiket tersimpan.
             techWa.notifyTicketCompleted({
               ticket: { id: r.id, completed_at: r.completed_at },
               techName: r.tech_name || 'Teknisi', extra: {} });
@@ -423,6 +671,13 @@ async function scanOnce(now = Date.now()) {
           logger.warn('[AdminNotify] WA laporan selesai cadangan #' + r.id + ': ' + e.message);
         }
       }
+      const mergedDone = [];
+      const seenDone = new Set();
+      for (const k of [...done.map(r => `${r.id}:${r.completed_at}`), ...baseline]) {
+        if (!seenDone.has(k)) { seenDone.add(k); mergedDone.push(k); }
+        if (mergedDone.length >= 1000) break;
+      }
+      setState('wm_ticket_done_baseline', 'set:' + mergedDone.join(','), now);
     }
   } catch (e) { logger.warn('[AdminNotify] tiket: ' + e.message); }
 
@@ -476,75 +731,223 @@ async function scanOnce(now = Date.now()) {
   } catch (e) { logger.warn('[AdminNotify] pengingat tiket >4 jam: ' + e.message); }
 
   // ── Offline massal + router mati/pulih (monitoring) ──
+  // Pagination tuntas (audit 14): pindai SEMUA id sesudah watermark
+  // per batch; watermark hanya maju ke id terakhir yang benar-benar
+  // terpindai, bukan melompat ke MAX(id) melewati baris terfilter
+  // ke-101 dst yang belum diproses.
   try {
-    const wm = watermark('wm_monitor', maxIdOf('tech_monitor_events'), now);
+    let wm = watermark('wm_monitor', maxIdOf('tech_monitor_events'), now);
     if (wm !== null) {
-      const rows = db.prepare(
-        `SELECT * FROM tech_monitor_events WHERE id > ? AND type IN ('mass_offline','mass_online','router_down','router_up','pon_full','emergency_mass')
-         ORDER BY id ASC LIMIT 100`).all(wm);
-      let maxSeen = wm;
-      const all = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM tech_monitor_events').get();
-      if (all) maxSeen = all.id;
-      for (const r of rows) {
-        push({
-          dedupeKey: `monitor:${r.id}`, type: r.type,
-          telegramDedupeKey: r.type === 'emergency_mass'
-            ? `tech-notify:emergency:${(() => { try { return JSON.parse(r.payload_json || '{}').groupId || r.id; } catch (_) { return r.id; } })()}`
-            : undefined,
-          severity: r.severity || 'warning',
-          title: r.title, body: r.body,
-          speech: r.type === 'emergency_mass' ? `Darurat gangguan massal dilaporkan teknisi. ${String(r.title || '').replace(/[^A-Za-z0-9 ]/g, '')}. Mohon segera ditindaklanjuti.`
-            : r.type === 'mass_offline' ? 'Gangguan massal terdeteksi. Banyak pelanggan offline bersamaan.'
-            : r.type === 'router_down' ? `MikroTik mati atau tidak terjangkau. ${r.title.replace(/[^A-Za-z0-9 ]/g, '')}`
-            : r.type === 'mass_online' ? 'Pelanggan yang sempat offline pulih online kembali.'
-            : r.type === 'router_up' ? 'MikroTik pulih kembali terhubung.'
-            : r.title.replace(/[^A-Za-z0-9 ]/g, '')
-        });
+      const MONITOR_TYPES = new Set(['mass_offline', 'mass_online', 'router_down',
+        'router_up', 'pon_full', 'emergency_mass', 'user_offline', 'user_online']);
+      const TITLE_FALLBACK = {
+        mass_offline: '🚨 Gangguan massal terdeteksi',
+        mass_online: '🟢 Pelanggan pulih online kembali',
+        router_down: '🚨 MikroTik mati/tidak terjangkau',
+        router_up: '🟢 MikroTik pulih kembali',
+        pon_full: '⚠️ PON penuh/hampir penuh',
+        emergency_mass: '🚨 Darurat gangguan massal'
+      };
+      while (true) {
+        const rows = db.prepare(
+          'SELECT * FROM tech_monitor_events WHERE id > ? ORDER BY id ASC LIMIT 100').all(wm);
+        if (!rows.length) break;
+        for (const r of rows) {
+          const mType45 = monitorType45(r.type); // Audit45 #2
+          if (MONITOR_TYPES.has(mType45)) {
+            const title = String(r.title || '').trim() || TITLE_FALLBACK[mType45] || 'Pemberitahuan monitoring';
+            const body = String(r.body || '').trim() || title;
+            let payload = {};
+            try { payload = JSON.parse(r.payload_json || '{}') || {}; } catch (_) {}
+            push({
+              // user_offline/online: dedupe sama jalur langsung
+              // monitor-user:* (pemulihan crash, bukan dobel).
+              dedupeKey: (mType45 === 'user_offline' || mType45 === 'user_online')
+                ? 'monitor-user:' + r.dedupe_key : `monitor:${r.id}`,
+              type: mType45,
+              telegramDedupeKey: mType45 === 'emergency_mass'
+                ? `tech-notify:emergency:${payload.groupId || r.id}`
+                : (mType45 === 'user_offline' || mType45 === 'user_online')
+                  ? 'tech-monitor:' + r.dedupe_key : undefined,
+              severity: ({ kritis: 'critical', darurat: 'critical',
+                peringatan: 'warning', info: 'info' })[
+                normToken44(r.severity)] || r.severity || 'warning', // Audit46 #2
+              title, body,
+              payload: { ...payload, monitorEventId: r.id, monitorType: mType45, monitorDedupeKey: r.dedupe_key },
+              speech: mType45 === 'emergency_mass' ? `Darurat gangguan massal dilaporkan teknisi. ${title.replace(/[^A-Za-z0-9 ]/g, '')}. Mohon segera ditindaklanjuti.`
+                 : mType45 === 'mass_offline' ? 'Gangguan massal terdeteksi. Banyak pelanggan offline bersamaan.'
+                 : mType45 === 'router_down' ? `MikroTik mati atau tidak terjangkau. ${title.replace(/[^A-Za-z0-9 ]/g, '')}`
+                 : mType45 === 'mass_online' ? 'Pelanggan yang sempat offline pulih online kembali.'
+                 : mType45 === 'router_up' ? 'MikroTik pulih kembali terhubung.'
+                : title.replace(/[^A-Za-z0-9 ]/g, '')
+            });
+          }
+          wm = r.id;
+          setState('wm_monitor', String(wm), now);
+        }
+        if (rows.length < 100) break;
       }
-      setState('wm_monitor', String(maxSeen), now);
     }
   } catch (e) { logger.warn('[AdminNotify] monitor: ' + e.message); }
 
-  // ── Absen teknisi masuk/pulang ──
+  // ── Setoran/pembayaran kolektor (notifikasi peran kolektor) ──
+  // Belum ada pembuat event collector_deposit: scanner ini yang
+  // membuatnya dari collector_payment_requests. Payload collectorId
+  // membuat matriks hanya menampilkan ke kolektor pemiliknya
+  // (Admin/Kasir tetap melihat setoran untuk persetujuan).
+  // Baseline watermark + daftar keputusan lama: riwayat tidak
+  // dibunyikan; keputusan pending->approved/rejected sesudah
+  // baseline = satu event per keputusan (dedupe per id+status).
   try {
-    const wm = watermark('wm_attendance', maxIdOf('attendance'), now);
+    // Audit41 #12: decided_at ''/spasi (legacy) memakai
+    // created_at sebagai cadangan waktu keputusan, sama
+    // payroll. Dulu '' >= datetime selalu salah sehingga
+    // keputusan tidak pernah ternotifikasi.
+    const decidedExpr = `COALESCE(NULLIF(TRIM(r.decided_at), ''),
+      NULLIF(TRIM(r.created_at), ''))`;
+    const canonCollector46 = (v) => ({ disetujui: 'approved',
+      ditolak: 'rejected', menunggu: 'pending',
+      menunggu_persetujuan: 'pending' })[normToken44(v)] ||
+      normToken44(v); // Audit46 #2
+    const decidedKey = (r) => `${r.id}:${canonCollector46(r.status)}`;
+    const decidedRows = () => db.prepare(
+      `SELECT r.*, c.name AS customer_name, col.name AS collector_name,
+              ${decidedExpr} AS decided_effective_at
+       FROM collector_payment_requests r
+       LEFT JOIN customers c ON c.id = r.customer_id
+       LEFT JOIN collectors col ON col.id = r.collector_id
+       WHERE ${normSql44('r.status')} IN ('approved','rejected','disetujui','ditolak') -- Audit46 #2
+         AND ${decidedExpr} IS NOT NULL
+         AND datetime(${decidedExpr}) IS NOT NULL
+         AND datetime(${decidedExpr}) >= datetime('now','localtime','-2 day')
+       ORDER BY datetime(${decidedExpr}) DESC, r.id DESC LIMIT 500`).all();
+    if (getState('wm_collector_decided_baseline', '') === '') {
+      setState('wm_collector_decided_baseline',
+        'set:' + decidedRows().map(decidedKey).join(','), now);
+    }
+    const decidedBaseline = new Set(
+      getState('wm_collector_decided_baseline', '').replace(/^set:/, '')
+        .split(',').filter(Boolean));
+    const emitCollector = (r, statusRaw) => {
+      const status = canonCollector46(statusRaw); // Audit46 #2
+      const label = status === 'approved' ? 'disetujui'
+        : status === 'rejected' ? 'ditolak' : 'menunggu persetujuan';
+      push({
+        dedupeKey: `collector_deposit:${r.id}:${status}`,
+        type: 'collector_deposit', severity: 'info',
+        title: `Setoran kolektor ${label}`,
+        body: `${r.collector_name || 'Kolektor'} menyetor pembayaran ` +
+          `${r.customer_name || 'pelanggan'} ${rupiah(r.amount)} (${label}).`,
+        speech: `Setoran kolektor ${label}. Pelanggan ` +
+          `${r.customer_name || ''} sebesar ${rupiah(r.amount)}.`,
+        payload: {
+          collectorId: Number(r.collector_id) || null,
+          invoiceId: Number(r.invoice_id) || null,
+          customerId: Number(r.customer_id) || null,
+          amount: Number(r.amount) || 0, status
+        }
+      });
+    };
+    const wmCol = watermark('wm_collector_requests',
+      maxIdOf('collector_payment_requests'), now);
+    if (wmCol !== null) {
+      const rows = db.prepare(
+        `SELECT r.*, c.name AS customer_name, col.name AS collector_name
+         FROM collector_payment_requests r
+         LEFT JOIN customers c ON c.id = r.customer_id
+         LEFT JOIN collectors col ON col.id = r.collector_id
+         WHERE r.id > ? ORDER BY r.id ASC LIMIT 100`).all(wmCol);
+      for (const r of rows) {
+        emitCollector(r, String(r.status || 'pending'));
+        setState('wm_collector_requests', String(r.id), now);
+      }
+    }
+    const decided = decidedRows();
+    for (const r of [...decided].reverse()) {
+      if (decidedBaseline.has(decidedKey(r))) continue;
+      emitCollector(r, String(r.status));
+    }
+    const mergedDecided = [];
+    const seenDecided = new Set();
+    for (const k of [...decided.map(decidedKey), ...decidedBaseline]) {
+      if (!seenDecided.has(k)) { seenDecided.add(k); mergedDecided.push(k); }
+      if (mergedDecided.length >= 1000) break;
+    }
+    setState('wm_collector_decided_baseline', 'set:' + mergedDecided.join(','), now);
+  } catch (e) { logger.warn('[AdminNotify] kolektor: ' + e.message); }
+
+  // ── Absen teknisi/kasir/kolektor masuk/pulang (cadangan scanner;
+  // produsen langsung di route memakai dedupe yang sama) ──
+  try {
+    const attMax44 = maxIdOf('attendance');
+    const wm = watermark('wm_attendance', attMax44, now);
     if (wm !== null) {
       const rows = db.prepare(
-        `SELECT * FROM attendance WHERE id > ? AND employee_type = 'technician' ORDER BY id ASC LIMIT 100`).all(wm);
+        `SELECT * FROM attendance WHERE id > ? AND ${normSql44('employee_type')} IN ${EMPLOYEE_TYPES44} ORDER BY id ASC LIMIT 100`).all(wm);
+      // Audit44 #2: ekor baris non-absen sesudah baris cocok
+      // terakhir tidak dipindai ulang selamanya; watermark
+      // maju ke max SEBELUM query (baris baru sesudahnya
+      // tidak ikut terlewat).
+      if (!rows.length && attMax44 !== null) {
+        setState('wm_attendance', String(attMax44), now);
+      }
       for (const r of rows) {
         if (notifyAttendance(r, 'in', now)) {
           created.push('attendance_in');
           try {
             require('./techWaNotifyService').notifyAttendance({
               attendanceId: r.id, type: 'checkin', techName: r.employee_name,
+              employeeType: r.employee_type, employeeName: r.employee_name,
               time: r.check_in_time, lat: r.check_in_lat, lng: r.check_in_lng,
+              offline: parseBooleanSetting(r.check_in_offline, false), // Audit44 #2
               note: r.check_in_note, photoPath: r.check_in_photo });
           } catch (_) {}
         }
         setState('wm_attendance', String(r.id), now);
       }
     }
+    // TERBARU dulu (DESC): LIMIT tertua membuat absen pulang
+    // terbaru tidak pernah terpindai begitu >100 checkout dalam
+    // 2 hari. Baseline MAJU tiap scan (gabung kunci yang sudah
+    // diproses, pangkas 500 terbaru) agar tidak membengkak dan
+    // tidak memproses ulang awalan yang sama selamanya; dedupe
+    // notifyAttendance tetap pengaman kedua.
     const outs = db.prepare(
-      `SELECT * FROM attendance WHERE employee_type = 'technician' AND status = 'checked_out'
-         AND check_out_time IS NOT NULL AND check_out_time >= datetime('now', '-2 day')
-       ORDER BY check_out_time ASC LIMIT 100`).all();
+      `SELECT * FROM attendance
+        WHERE ${normSql44('employee_type')} IN ${EMPLOYEE_TYPES44}
+          AND ${normSql44('status')} IN ('checked_out','check_out','checkout','pulang','sudah_pulang','absen_pulang','keluar') -- Audit46 #2
+          AND NULLIF(TRIM(check_out_time), '') IS NOT NULL
+          AND datetime(check_out_time) >= datetime('now', '-2 day')
+       ORDER BY check_out_time DESC, id DESC LIMIT 100`).all();
     if (getState('wm_attendance_out_baseline', '') === '') {
       setState('wm_attendance_out_baseline', 'set:' + outs.map(r => `${r.id}:${r.check_out_time}`).join(','), now);
     } else {
       const baseline = new Set(getState('wm_attendance_out_baseline', '').replace(/^set:/, '').split(',').filter(Boolean));
-      for (const r of outs) {
+      // Proses kronologis (tertua dari halaman terbaru dulu).
+      for (const r of [...outs].reverse()) {
         if (baseline.has(`${r.id}:${r.check_out_time}`)) continue;
         if (notifyAttendance(r, 'out', now)) {
           created.push('attendance_out');
           try {
             require('./techWaNotifyService').notifyAttendance({
               attendanceId: r.id, type: 'checkout', techName: r.employee_name,
+              employeeType: r.employee_type, employeeName: r.employee_name,
               time: r.check_out_time, lat: r.check_out_lat, lng: r.check_out_lng,
+              offline: parseBooleanSetting(r.check_out_offline, false), // Audit44 #2
               note: r.check_out_note, photoPath: r.check_out_photo,
               durationMinutes: r.work_duration_minutes });
           } catch (_) {}
         }
       }
+      // Baseline maju: kunci halaman terbaru di depan, kunci lama
+      // yang masih dalam jendela dipertahankan, total maks 500.
+      const merged = [];
+      const seenKeys = new Set();
+      for (const k of [...outs.map(r => `${r.id}:${r.check_out_time}`), ...baseline]) {
+        if (!seenKeys.has(k)) { seenKeys.add(k); merged.push(k); }
+        if (merged.length >= 500) break;
+      }
+      setState('wm_attendance_out_baseline', 'set:' + merged.join(','), now);
     }
   } catch (e) { logger.warn('[AdminNotify] absen: ' + e.message); }
 
@@ -624,10 +1027,12 @@ async function scanOnce(now = Date.now()) {
     const baseline = prevRows.length === 0;
     const upsert = db.prepare(`INSERT INTO admin_notify_customer_state (customer_id, status, updated_ts)
       VALUES (?, ?, ?) ON CONFLICT(customer_id) DO UPDATE SET status=excluded.status, updated_ts=excluded.updated_ts`);
-    const ISOLATED = new Set(['suspended', 'isolated', 'isolir', 'ditangguhkan']);
+    const ISOLATED = new Set(['suspended', 'isolated', 'isolir', 'ditangguhkan',
+      'terisolir', 'suspend', 'blocked', 'diblokir']); // Audit46 #2
+    const ACTIVE46 = new Set(['active', 'aktif', 'enabled', 'hidup']);
     const tx = db.transaction(() => {
       for (const c of customers) {
-        const status = String(c.status || 'active').toLowerCase();
+        const status = normToken44(c.status || 'active'); // Audit46 #2
         const before = prev.get(c.id);
         if (!baseline && before !== undefined && before !== status && ISOLATED.has(status)) {
           push({
@@ -638,7 +1043,7 @@ async function scanOnce(now = Date.now()) {
             payload: { customerId: c.id }
           });
         }
-        if (!baseline && before !== undefined && ISOLATED.has(before) && status === 'active') {
+        if (!baseline && before !== undefined && ISOLATED.has(normToken44(before)) && ACTIVE46.has(status)) {
           push({
             dedupeKey: `unisolated:${c.id}:${now}`, type: 'unisolated', severity: 'info',
             title: `🟢 Isolir dibuka: ${c.name}`,
@@ -668,32 +1073,45 @@ async function scanOnce(now = Date.now()) {
   } catch (e) { logger.warn('[AdminNotify] audit: ' + e.message); }
 
   // ── WA putus/pulih ──
+  // Debounce flapping (audit 14): perubahan koneksi wajib terlihat
+  // sama pada 2 scan berjarak >=60 detik sebelum diumumkan; kedip
+  // sesaat (reconnect/scan QR) tidak menjadi wa_down/wa_up spam.
   try {
     const wa = await getWhatsAppStatus();
     const prev = getState('wa_connection', '');
     if (!wa.enabled) {
-      // WA dimatikan sengaja oleh admin bukan bot putus.
       if (prev !== 'disabled') setState('wa_connection', 'disabled', now);
-    } else
-    if (prev === '') {
+      setState('wa_connection_candidate', '', now);
+    } else if (prev === '' || prev === 'disabled') {
       setState('wa_connection', wa.connection, now);
-    } else if (prev !== wa.connection) {
-      if (prev === 'open' && wa.connection !== 'open') {
-        push({
-          dedupeKey: `wa_down:${now}`, type: 'wa_down', severity: 'critical',
-          title: '🚨 WhatsApp bot putus',
-          body: `Koneksi WhatsApp berubah dari terhubung menjadi ${wa.connection}. Periksa menu WhatsApp / scan QR bila perlu.`,
-          speech: 'Perhatian. WhatsApp bot putus dari server.'
-        });
-      } else if (wa.connection === 'open') {
-        push({
-          dedupeKey: `wa_up:${now}`, type: 'wa_up', severity: 'info',
-          title: '🟢 WhatsApp bot terhubung kembali',
-          body: `WhatsApp terhubung${wa.phoneNumber ? ' sebagai ' + wa.phoneNumber : ''}.`,
-          speech: 'WhatsApp bot terhubung kembali.'
-        });
+      setState('wa_connection_candidate', '', now);
+    } else if (prev === wa.connection) {
+      setState('wa_connection_candidate', '', now);
+    } else {
+      let cand = null;
+      try { cand = JSON.parse(getState('wa_connection_candidate', '') || 'null'); } catch (_) {}
+      if (!cand || cand.connection !== wa.connection) {
+        setState('wa_connection_candidate',
+          JSON.stringify({ connection: wa.connection, firstAt: now, scans: 1 }), now);
+      } else if (now - Number(cand.firstAt || now) >= 60 * 1000) {
+        if (prev === 'open' && wa.connection !== 'open') {
+          push({
+            dedupeKey: `wa_down:${cand.firstAt}`, type: 'wa_down', severity: 'critical',
+            title: '🚨 WhatsApp bot putus',
+            body: `Koneksi WhatsApp berubah dari terhubung menjadi ${wa.connection} dan tetap begitu pada scan berulang. Periksa menu WhatsApp / scan QR bila perlu.`,
+            speech: 'Perhatian. WhatsApp bot putus dari server.'
+          });
+        } else if (wa.connection === 'open') {
+          push({
+            dedupeKey: `wa_up:${cand.firstAt}`, type: 'wa_up', severity: 'info',
+            title: '🟢 WhatsApp bot terhubung kembali',
+            body: `WhatsApp terhubung${wa.phoneNumber ? ' sebagai ' + wa.phoneNumber : ''}.`,
+            speech: 'WhatsApp bot terhubung kembali.'
+          });
+        }
+        setState('wa_connection', wa.connection, now);
+        setState('wa_connection_candidate', '', now);
       }
-      setState('wa_connection', wa.connection, now);
     }
   } catch (e) { logger.warn('[AdminNotify] WA: ' + e.message); }
 
@@ -703,7 +1121,7 @@ async function scanOnce(now = Date.now()) {
   try {
     const enabled = parseBooleanSetting(getSetting('auto_backup_enabled', true), true);
     const last = latestBackup();
-    const day = new Date(now).toISOString().slice(0, 10);
+    const day = wibDate(now); // tanggal WIB, bukan UTC
     if (!last || now - last.mtimeMs > 36 * 60 * 60 * 1000) {
       const ageHours = last ? Math.round(((now - last.mtimeMs) / 3600000) * 10) / 10 : null;
       push({
@@ -733,7 +1151,9 @@ async function scanOnce(now = Date.now()) {
         LEFT JOIN technicians tech ON tech.id = r.technician_id
         WHERE r.id > ? ORDER BY r.id ASC LIMIT 100`).all(wm);
       for (const r of rows) {
-        const used = String(r.usage_status || 'used') !== 'none';
+        const used = !['none', 'no_material', 'tidak_pakai', 'tidak_memakai',
+          'tidak_memakai_bahan', 'tanpa_bahan', 'tidak_ada_bahan',
+          'no_goods', 'kosong'].includes(normToken44(r.usage_status || 'used')); // Audit46 #2
         const title = `🧰 Laporan stok teknisi #${r.id} menunggu verifikasi`;
         const body = used
           ? `${r.tech_name || 'Teknisi'} melaporkan pemakaian ${r.item_count} macam barang (total ${r.total_qty})${r.ticket_id ? ' untuk tiket #' + r.ticket_id : ''}. Stok sudah berkurang; verifikasi foto & jumlah di Inventaris. ${r.note || ''}`.trim()
@@ -749,7 +1169,8 @@ async function scanOnce(now = Date.now()) {
         if (createdReport) {
           created.push('stock_report_new');
           // WA admin 1x per laporan menunggu verifikasi (Imam 23 Des).
-          if (String(r.status || 'pending') === 'pending') {
+          if (['pending', 'menunggu', 'menunggu_verifikasi', 'waiting'].includes(
+              normToken44(r.status || 'pending'))) { // Audit46 #2
             waAdmin(`stock-report:${r.id}`, 'stock_report_new', title, body);
           }
         }
@@ -760,7 +1181,8 @@ async function scanOnce(now = Date.now()) {
 
   // ── Serah terima stok bawaan teknisi (ambil dari gudang / kembalikan) ──
   try {
-    const wm = watermark('wm_tech_stock_holdings', maxIdOf('inventory_logs'), now);
+    const holdMax44 = maxIdOf('inventory_logs');
+    const wm = watermark('wm_tech_stock_holdings', holdMax44, now);
     if (wm !== null) {
       const rows = db.prepare(`
         SELECT l.id, l.type, l.quantity, l.remaining_stock, l.actor, l.note,
@@ -768,10 +1190,13 @@ async function scanOnce(now = Date.now()) {
         FROM inventory_logs l
         LEFT JOIN inventory_items i ON i.id = l.item_id
         LEFT JOIN technicians tech ON tech.id = l.technician_id
-        WHERE l.id > ? AND l.type IN ('tech_issue', 'tech_return')
+        WHERE l.id > ? AND ${normSql44('l.type')} IN ('tech_issue', 'tech_return',
+          'issue_to_tech', 'return_from_tech', 'serah_terima',
+          'pengembalian_teknisi', 'ambil_stok', 'kembali_stok') -- Audit46 #2
         ORDER BY l.id ASC LIMIT 100`).all(wm);
       for (const r of rows) {
-        const taken = r.type === 'tech_issue';
+        const taken = ['tech_issue', 'issue_to_tech', 'serah_terima',
+          'ambil_stok'].includes(normToken44(r.type)); // Audit46 #2
         const qty = Math.abs(Number(r.quantity || 0));
         push({
           dedupeKey: `stock_holding:${r.id}`, type: 'stock_holding', severity: 'info',
@@ -788,7 +1213,10 @@ async function scanOnce(now = Date.now()) {
       }
       // Watermark maju walau tidak ada baris serah terima, agar log lama
       // tidak dipindai ulang terus.
-      if (!rows.length) setState('wm_tech_stock_holdings', String(maxIdOf('inventory_logs')), now);
+      // Audit44 #2: maju ke max SEBELUM query saja; max
+      // segar sesudah query bisa melompati log serah yang
+      // baru masuk di antara query dan pembacaan max.
+      if (!rows.length && holdMax44 !== null) setState('wm_tech_stock_holdings', String(holdMax44), now);
     }
   } catch (e) { logger.warn('[AdminNotify] stok bawaan teknisi: ' + e.message); }
 
@@ -801,7 +1229,7 @@ async function scanOnce(now = Date.now()) {
   try {
     const rows = db.prepare(`
       SELECT i.id, i.name, i.unit, COALESCE(i.min_stock, 5) AS min_stock,
-             COALESCE(SUM(CASE WHEN s.status = 'available' THEN s.quantity ELSE 0 END), 0) AS available
+             COALESCE(SUM(CASE WHEN TRIM(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_'),'.','_'),'_') IN ('available','tersedia','ready','in_stock','ada') THEN s.quantity ELSE 0 END), 0) AS available -- Audit46 #2
       FROM inventory_items i
       LEFT JOIN inventory_stock s ON s.item_id = i.id
       GROUP BY i.id`).all();
@@ -966,11 +1394,12 @@ async function scanOnce(now = Date.now()) {
   } catch (e) { logger.warn('[AdminNotify] GPS palsu teknisi: ' + e.message); }
 
   return created;
+  } finally { scanRunning = false; }
 }
 
 async function getWhatsAppStatus() {
-  const enabledRaw = getSetting('whatsapp_enabled', false);
-  const enabled = enabledRaw === true || String(enabledRaw) === 'true';
+  const enabled = require('../utils/backupSchedule')
+    .parseBooleanSetting(getSetting('whatsapp_enabled', false), false);
   const gateway = String(getSetting('wa_gateway_type', 'baileys') || 'baileys').toLowerCase();
   if (gateway === 'fonnte') {
     const ok = Boolean(String(getSetting('fonnte_token', '') || '').trim());
@@ -1026,7 +1455,32 @@ function mapRow(r, role = 'admin', actorId = null, now = Date.now()) {
   };
   // Matriks per role: kategori, deep link ketuk popup, popup
   // kritis/bunyi/jam tenang/dedupe, nominal teknisi dibersihkan.
-  return matrix.presentForRole(role || 'admin', base, actorId, now);
+  const presented = matrix.presentForRole(strictRole(role) || 'customer', base, actorId, now);
+  // Audit putaran 12: event non-kritis yang LAHIR di jam tenang
+  // ditahan cursor sampai pagi, lalu tiba sebagai event "baru".
+  // Tanpa tanda ini APK membunyikan semuanya satu-satu jam 06.00.
+  // Tandai deferredQuiet + waktu asli + kapan boleh tampil, dan
+  // matikan bunyi per-event; APK menampilkan popup senyap + satu
+  // ringkasan pagi. Admin badge-saja tidak ikut ditunda.
+  const roleNorm = strictRole(role) || 'customer';
+  const createdTs = Number(base.createdTs) || 0;
+  const deferredQuiet = roleNorm !== 'admin' && createdTs > 0 &&
+    !/^hourly_report/.test(String(base.type || '').toLowerCase()) &&
+    matrix.isQuietHours(createdTs) &&
+    !matrix.isQuietExemptType(base.type) &&
+    !matrix.isCriticalPopup(roleNorm, base.type, base.severity);
+  presented.deferredQuiet = deferredQuiet;
+  presented.originalCreatedTs = createdTs || null;
+  if (deferredQuiet) {
+    presented.heldUntil = matrix.quietHoldUntil(createdTs);
+    if (presented.popup) {
+      presented.popup.deferredQuiet = true;
+      presented.popup.originalCreatedTs = createdTs;
+      presented.popup.heldUntil = presented.heldUntil;
+      if (!matrix.isQuietHours(now)) presented.popup.sound = false;
+    }
+  }
+  return presented;
 }
 function visibleRow(r, role, actorId) {
   let payload = {};
@@ -1044,53 +1498,76 @@ function visibleRow(r, role, actorId) {
 function listNotificationsPage(afterId = 0, limit = 100, role = 'admin', actorId = null, now = Date.now()) {
   ensureTables();
   const lim = Math.min(200, Math.max(1, Number(limit) || 100));
-  const r = matrix.normalizeRole(role) || 'admin';
-  let cursor = Number(afterId) || 0;
+  const r = strictRole(role);
+  if (!r) return { data: [], cursor: Number(afterId) || 0, latestNotificationId: latestNotificationId(), badge: 0 };
+  let cursor = Number.isSafeInteger(Number(afterId)) && Number(afterId) >= 0 ? Number(afterId) : 0;
   const data = [];
   let scanned = 0;
-  let deferredFirstId = null;
-  while (data.length < lim && scanned < 5000) {
+  let heldCount = 0;
+  // Audit 18 #1: cursor pindai (scanCursor) TIDAK lagi ditahan di
+  // baris jam-tenang pertama. Dulu 1 held + 51 kritis dengan
+  // limit 50 membuat halaman selalu berisi 50 kritis pertama yang
+  // sama dan kritis ke-51 tidak pernah sampai (cursor mundur ke
+  // held-1 tiap poll). Sekarang baris held IKUT dikirim sebagai
+  // held/history-only (deferredQuiet + heldUntil dari mapRow):
+  // APK mengantrekannya persisten (queueHeld) dan hanya sesudah
+  // itu cursor APK maju melewatinya; gagal antre = cursor APK
+  // tertahan di depannya dan halaman ini terkirim ulang.
+  // scanCursor = seberapa jauh server memindai; cursor kirim =
+  // id terakhir yang benar-benar masuk halaman (atau scanCursor
+  // bila halaman kosong karena semua baris tak terlihat role ini).
+  let sendCursor = cursor;
+  while (data.length < lim && scanned < 50000) { // pindai berbatas, cursor tetap maju
+    const batch = 500;
     const rows = db.prepare(
       `SELECT * FROM admin_notifications
        WHERE id > ? AND created_ts > 0 ORDER BY id ASC LIMIT ?`
-    ).all(cursor, Math.min(500, lim * 2));
+    ).all(cursor, batch);
     if (!rows.length) break;
     for (const row of rows) {
       cursor = row.id;
       scanned++;
-      if (visibleRow(row, r, actorId)) {
-        const mapped = mapRow(row, r, actorId, now);
-        // Popup normal jam tenang ditunda sampai pagi, bukan hilang:
-        // baris ditahan dari halaman polling ini dan cursor tidak
-        // melewatinya, jadi polling sesudah 06.00 mengirimnya.
-        // Kritis gangguan tetap tembus malam ini (dedupeKey sama
-        // bila terkirim ulang selama cursor tertahan). Admin info
-        // memang badge/riwayat saja, tidak ikut ditahan.
-        if (r !== 'admin' && mapped.popup.deferred && mapped.popup.holdUntil > now) {
-          if (deferredFirstId === null) deferredFirstId = row.id;
-        } else {
-          data.push(mapped);
-          if (data.length >= lim) break;
-        }
+      if (!visibleRow(row, r, actorId)) continue;
+      const presented = mapRow(row, r, actorId, now);
+      if (presented.deferredQuiet ||
+          (presented.popup && presented.popup.holdUntil)) {
+        // Held jam tenang: history-only malam ini, popup pagi
+        // dari antrean persisten APK; bukan popup/suara sekarang.
+        presented.historyOnly = true;
+        heldCount++;
       }
+      data.push(presented);
+      sendCursor = row.id;
+      if (data.length >= lim) break;
     }
-    if (rows.length < Math.min(500, lim * 2)) break;
+    if (rows.length < batch) break;
   }
-  if (deferredFirstId !== null) cursor = Math.min(cursor, deferredFirstId - 1);
-  return { data, cursor, latestNotificationId: latestNotificationId(),
+  // Halaman penuh: cursor kirim berhenti di baris terakhir yang
+  // terkirim (baris tak terlihat sesudahnya dipindai poll berikut).
+  // Halaman tidak penuh: semua baris terpindai sudah terkirim
+  // atau memang bukan hak role ini, cursor boleh ke scanCursor.
+  const finalCursor = data.length >= lim ? sendCursor : cursor;
+  return { data, cursor: finalCursor, scanCursor: cursor, heldCount,
+    latestNotificationId: latestNotificationId(),
     badge: badgeCount(r, actorId) };
 }
 function listNotifications(afterId = 0, limit = 100, role = 'admin', actorId = null) {
   return listNotificationsPage(afterId, limit, role, actorId).data;
 }
-function listNotificationHistory(limit = 100, role = 'admin', actorId = null) {
+function listNotificationHistory(limit = 100, role = 'admin', actorId = null, beforeId = 0) {
   ensureTables();
   const lim = Math.min(200, Math.max(1, Number(limit) || 100));
-  const r = matrix.normalizeRole(role) || 'admin';
+  const r = strictRole(role);
+  if (!r) return [];
   const data = [];
-  let cursor = null;
+  // Audit 19 #6: paginasi riwayat mundur (beforeId) agar
+  // baseline kritis APK memindai sampai umur segar habis,
+  // bukan berhenti di 200 baris terbaru.
+  const before = Number.isSafeInteger(Number(beforeId)) && Number(beforeId) > 0
+    ? Number(beforeId) : null;
+  let cursor = before;
   let scanned = 0;
-  while (data.length < lim && scanned < 5000) {
+  while (data.length < lim && scanned < 50000) { // riwayat berbatas
     const rows = cursor === null
       ? db.prepare(`SELECT * FROM admin_notifications
           WHERE created_ts > 0 ORDER BY id DESC LIMIT 500`).all()
@@ -1112,34 +1589,40 @@ function listNotificationHistory(limit = 100, role = 'admin', actorId = null) {
 }
 function lastReadId(role, actorId) {
   ensureTables();
-  const r = matrix.normalizeRole(role) || 'admin';
+  const r = strictRole(role);
+  if (!r) return 0;
   const row = db.prepare(
     'SELECT last_read_id FROM admin_notification_reads WHERE role = ? AND actor_id = ?'
-  ).get(r, Number(actorId) || 0);
+  ).get(r, strictActorId(actorId));
   return row ? Number(row.last_read_id) || 0 : 0;
 }
 function markNotificationsRead(role, actorId, upToId) {
   ensureTables();
-  const r = matrix.normalizeRole(role) || 'admin';
-  const target = Math.min(Number(upToId) || latestNotificationId(), latestNotificationId());
+  const r = strictRole(role);
+  if (!r) return { lastReadId: 0, badge: 0 };
+  // upToId rusak TIDAK menandai semua terbaca.
+  const target = matrix.intId(upToId)
+    ? Math.min(matrix.intId(upToId), latestNotificationId())
+    : lastReadId(r, actorId);
   const next = Math.max(lastReadId(r, actorId), target);
   db.prepare(`INSERT INTO admin_notification_reads (role, actor_id, last_read_id, updated_ts)
     VALUES (?, ?, ?, ?)
     ON CONFLICT(role, actor_id) DO UPDATE SET
       last_read_id = excluded.last_read_id, updated_ts = excluded.updated_ts`)
-    .run(r, Number(actorId) || 0, next, Date.now());
+    .run(r, strictActorId(actorId), next, Date.now());
   return { lastReadId: next, badge: badgeCount(r, actorId) };
 }
 /** Badge = notifikasi terlihat role ini sesudah terakhir dibaca. */
 function badgeCount(role = 'admin', actorId = null, sinceId = null) {
   ensureTables();
-  const r = matrix.normalizeRole(role) || 'admin';
+  const r = strictRole(role);
+  if (!r) return 0;
   const since = sinceId === null || sinceId === undefined
     ? lastReadId(r, actorId) : Number(sinceId) || 0;
   let cursor = since;
   let count = 0;
   let scanned = 0;
-  while (scanned < 5000) {
+  while (scanned < 50000) { // badge berbatas (retensi menjaga tabel ramping)
     const rows = db.prepare(
       `SELECT id, type, payload_json FROM admin_notifications
        WHERE id > ? AND created_ts > 0 ORDER BY id ASC LIMIT 500`).all(cursor);
@@ -1180,5 +1663,5 @@ module.exports = {
   listNotifications, listNotificationsPage, listNotificationHistory,
   badgeCount, lastReadId, markNotificationsRead,
   latestNotificationId, getWhatsAppStatus, latestBackup,
-  _internals: { ensureTables, getState, setState, wibDate, ewalletSummaryDecision }
+  _internals: { ensureTables, getState, setState, wibDate, ewalletSummaryDecision, flushTelegramOutbox, watermark, maxIdOf, telegramFingerprint, pruneNotifications }
 };

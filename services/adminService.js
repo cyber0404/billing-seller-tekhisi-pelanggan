@@ -1,4 +1,5 @@
 const db = require('../config/database');
+const moneyStatus42 = require('../utils/moneyStatus');
 
 /**
  * Nama orang yang tersimpan terkuotasi literal (mis. '"Budi"' atau "'Budi'"
@@ -32,29 +33,43 @@ function createTechnician(data) {
   return stmt.run(data.username, data.password, cleanPersonName(data.name), data.phone || '', data.area || '');
 }
 
-function parseBoolInt(val, defaultVal = 0) {
-  if (val === undefined || val === null || val === '') return defaultVal;
-  if (val === true || val === 1 || val === '1' || val === 'true' || val === 'on' || val === 'yes') return 1;
-  if (val === false || val === 0 || val === '0' || val === 'false' || val === 'off' || val === 'no') return 0;
-  return Boolean(val) ? 1 : 0;
+function parseBoolInt(val, defaultVal = 0, label = 'status aktif') {
+  return moneyStatus42.strictMoneyBooleanInt(val, label, defaultVal);
+}
+function deactivatePerson42(table, id, label) {
+  const row = db.prepare(`SELECT id, username, name, is_active FROM ${table} WHERE id=?`).get(id);
+  if (!row) { const e = new Error(label + ' tidak ditemukan.'); e.statusCode = 404; throw e; }
+  const wasActive = moneyStatus42.moneyBooleanInt(row.is_active, 0);
+  const r = wasActive
+    ? db.prepare(`UPDATE ${table} SET is_active=0 WHERE id=?`).run(id)
+    : { changes: 0 };
+  return { changes: r.changes, alreadyInactive: !wasActive,
+    row: { ...row, is_active: wasActive } };
 }
 
 function updateTechnician(id, data) {
   const submitted = String(data.password || '');
-  const existing = submitted ? null : db.prepare('SELECT password FROM technicians WHERE id = ?').get(id);
+  const existing = db.prepare('SELECT password, is_active FROM technicians WHERE id = ?').get(id);
   const stmt = db.prepare('UPDATE technicians SET username = ?, password = ?, name = ?, phone = ?, area = ?, is_active = ? WHERE id = ?');
-  return stmt.run(data.username, submitted || (existing && existing.password) || '', cleanPersonName(data.name), data.phone || '', data.area || '', parseBoolInt(data.is_active, 1), id);
+  return stmt.run(data.username, submitted || (existing && existing.password) || '', cleanPersonName(data.name), data.phone || '', data.area || '', parseBoolInt(data.is_active, existing ? existing.is_active : 1, 'is_active teknisi'), id);
 }
 
 function deleteTechnician(id) {
   return db.prepare('DELETE FROM technicians WHERE id = ?').run(id);
+}
+/* Audit42 #3: hapus orang dari web = nonaktifkan, riwayat utuh. */
+function deactivateTechnician(id) {
+  return deactivatePerson42('technicians', id, 'Teknisi');
 }
 
 /**
  * CASHIERS
  */
 function getAllCashiers() {
-  return cleanNameRows(db.prepare('SELECT * FROM cashiers ORDER BY created_at DESC').all());
+  // Audit46 #3: badge/form is_active legacy ya/tidak/0/false
+  // satu definisi login (fail-closed), bukan truthy string.
+  return cleanNameRows(db.prepare('SELECT * FROM cashiers ORDER BY created_at DESC').all())
+    .map((r) => ({ ...r, is_active: moneyStatus42.isMoneyBooleanTrue(r.is_active) ? 1 : 0 }));
 }
 
 function createCashier(data) {
@@ -64,21 +79,30 @@ function createCashier(data) {
 
 function updateCashier(id, data) {
   const submitted = String(data.password || '');
-  const existing = submitted ? null : db.prepare('SELECT password FROM cashiers WHERE id = ?').get(id);
+  const existing = db.prepare('SELECT password, is_active FROM cashiers WHERE id = ?').get(id);
   const stmt = db.prepare('UPDATE cashiers SET username = ?, password = ?, name = ?, phone = ?, is_active = ? WHERE id = ?');
-  return stmt.run(data.username, submitted || (existing && existing.password) || '', cleanPersonName(data.name), data.phone || '', parseBoolInt(data.is_active, 1), id);
+  return stmt.run(data.username, submitted || (existing && existing.password) || '', cleanPersonName(data.name), data.phone || '', parseBoolInt(data.is_active, existing ? existing.is_active : 1, 'is_active kasir'), id);
 }
 
 function deleteCashier(id) {
   return db.prepare('DELETE FROM cashiers WHERE id = ?').run(id);
 }
+/* Audit42 #3: hapus orang dari web = nonaktifkan, riwayat utuh. */
+function deactivateCashier(id) {
+  return deactivatePerson42('cashiers', id, 'Kasir');
+}
 
 function authenticateCashier(username, password) {
-  return db.prepare('SELECT * FROM cashiers WHERE username = ? AND password = ? AND is_active = 1').get(username, password);
+  return db.prepare(`SELECT * FROM cashiers WHERE username = ? AND password = ? AND ${moneyStatus42.moneyBooleanSql('is_active')}` /* Audit45 #2 */).get(username, password);
 }
 
 function getAllCollectors() {
-  return cleanNameRows(db.prepare('SELECT * FROM collectors ORDER BY created_at DESC').all());
+  // Audit46 #3: badge/form/filter is_active + auto_approve
+  // legacy sama definisi login/auto-approve server.
+  return cleanNameRows(db.prepare('SELECT * FROM collectors ORDER BY created_at DESC').all())
+    .map((r) => ({ ...r,
+      is_active: moneyStatus42.isMoneyBooleanTrue(r.is_active) ? 1 : 0,
+      auto_approve: moneyStatus42.isMoneyBooleanTrue(r.auto_approve) ? 1 : 0 }));
 }
 
 function createCollector(data) {
@@ -92,14 +116,14 @@ function createCollector(data) {
       cleanPersonName(data.name),
       String(data.phone || '').trim(),
       String(data.area || '').trim(),
-      parseBoolInt(data.auto_approve, 0)
+      parseBoolInt(data.auto_approve, 0, 'auto_approve kolektor')
     );
 }
 
 function updateCollector(id, data) {
   // Password tidak ditanam di halaman edit: kosong = password tersimpan tetap.
   const submitted = String(data.password || '');
-  const existing = submitted ? null : db.prepare('SELECT password FROM collectors WHERE id = ?').get(id);
+  const existing = db.prepare('SELECT password, is_active, auto_approve FROM collectors WHERE id = ?').get(id);
   const stmt = db.prepare('UPDATE collectors SET username = ?, password = ?, name = ?, phone = ?, area = ?, is_active = ?, auto_approve = ? WHERE id = ?');
   return stmt.run(
     String(data.username || '').trim(),
@@ -107,8 +131,8 @@ function updateCollector(id, data) {
     cleanPersonName(data.name),
     String(data.phone || '').trim(),
     String(data.area || '').trim(),
-    parseBoolInt(data.is_active, 1),
-    parseBoolInt(data.auto_approve, 0),
+    parseBoolInt(data.is_active, existing ? existing.is_active : 1, 'is_active kolektor'),
+    parseBoolInt(data.auto_approve, existing ? existing.auto_approve : 0, 'auto_approve kolektor'),
     id
   );
 }
@@ -116,25 +140,33 @@ function updateCollector(id, data) {
 function deleteCollector(id) {
   return db.prepare('DELETE FROM collectors WHERE id = ?').run(id);
 }
+/* Audit42 #3: hapus orang dari web = nonaktifkan, riwayat utuh. */
+function deactivateCollector(id) {
+  return deactivatePerson42('collectors', id, 'Kolektor');
+}
 
 function authenticateCollector(username, password) {
-  return db.prepare('SELECT * FROM collectors WHERE username = ? AND password = ? AND is_active = 1').get(username, password);
+  return db.prepare(`SELECT * FROM collectors WHERE username = ? AND password = ? AND ${moneyStatus42.moneyBooleanSql('is_active')}` /* Audit45 #2 */).get(username, password);
 }
 
 module.exports = {
   cleanPersonName,
+  parseBoolInt,
   getAllTechnicians,
   createTechnician,
   updateTechnician,
   deleteTechnician,
+  deactivateTechnician,
   getAllCashiers,
   createCashier,
   updateCashier,
   deleteCashier,
+  deactivateCashier,
   authenticateCashier,
   getAllCollectors,
   createCollector,
   updateCollector,
   deleteCollector,
+  deactivateCollector,
   authenticateCollector
 };

@@ -1,3 +1,4 @@
+/* Audit42 #15: token uang legacy beda huruf/spasi tetap terhitung sekali. */
 'use strict';
 
 /**
@@ -381,7 +382,7 @@ function topSellerSales(now) {
       SELECT a.name AS name, COUNT(*) AS sales_count
       FROM agent_transactions t
       JOIN agents a ON a.id = t.agent_id
-      WHERE t.type = 'voucher_sale'
+      WHERE LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale'
         AND date(t.created_at) = date('now', 'localtime')
       GROUP BY t.agent_id, a.name
       ORDER BY sales_count DESC, a.name ASC
@@ -397,11 +398,14 @@ function topSellerSales(now) {
 function operationsSummary() {
   let openTickets = null, staleTickets24h = null;
   try {
+    // Audit43 #4: open/stale hanya status aktif; selesai
+    // legacy (done/completed/selesai/ditutup) + batal bukan
+    // tiket terbuka, 'In Progress' tetap aktif.
     const row = db.prepare(`SELECT
-      SUM(CASE WHEN LOWER(COALESCE(status,'open')) NOT IN
-        ('resolved','closed','cancelled','canceled','batal') THEN 1 ELSE 0 END) AS open_c,
-      SUM(CASE WHEN LOWER(COALESCE(status,'open')) NOT IN
-        ('resolved','closed','cancelled','canceled','batal')
+      SUM(CASE WHEN REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_'),'__','_'),'__','_') IN
+        ('open','in_progress','pending') THEN 1 ELSE 0 END) AS open_c,
+      SUM(CASE WHEN REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_'),'__','_'),'__','_') IN
+        ('open','in_progress','pending')
         AND (julianday(NOW_LOCAL()) - julianday(
           CASE WHEN scheduled_at IS NOT NULL AND scheduled_at > created_at
                THEN scheduled_at ELSE created_at END)) * 24 >= 24
@@ -418,20 +422,46 @@ function operationsSummary() {
   return { openTickets, staleTickets24h, lastBackup };
 }
 /**
- * True hanya untuk TV yang mengakses server langsung dari LAN:
- * IP privat/loopback DAN tanpa header proxy (Cloudflare/XFF).
- * Akses publik lewat tunnel selalu membawa header itu, jadi
- * nama+nominal pembayaran tidak bocor ke internet.
+ * True hanya untuk TV NOC yang dikenal: loopback, atau IP persis
+ * di allowlist setting noc_tv_ips (array / string koma), tanpa
+ * header proxy (Cloudflare/XFF). Setting kosong memakai preset
+ * TV LAN Imam 192.168.4.14 (APK NOC TV mengakses langsung
+ * http://192.168.4.53:3001/noc?tv=1 dari TV itu). IP privat
+ * lain — termasuk pelanggan LAN — adalah publik tersaring,
+ * bukan TV data penuh+nominal (audit putaran 20). Akses lewat
+ * tunnel/www selalu membawa header proxy, jadi tetap tersaring.
+ * Fungsi mandiri (tanpa helper luar) agar bisa diuji murni.
  */
 function isLanTvRequest(ip, headers) {
   const h = headers || {};
   if (h['cf-connecting-ip'] || h['x-forwarded-for'] || h['x-real-ip']) return false;
-  const raw = String(ip || '').trim().toLowerCase().replace(/^::ffff:/, '');
-  if (raw === '::1' || raw === '127.0.0.1') return true;
-  const m = raw.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (!m) return false;
-  const a = Number(m[1]), b = Number(m[2]);
-  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  let raw = String(ip || '').trim().toLowerCase();
+  if (raw.startsWith('[') && raw.endsWith(']')) raw = raw.slice(1, -1);
+  raw = raw.split('%')[0].replace(/^::ffff:/, '');
+  if (raw === '::1') return true;
+  const normV4 = (value) => {
+    const m = String(value || '').trim().toLowerCase()
+      .replace(/^::ffff:/, '')
+      .match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return '';
+    const parts = m.slice(1).map(Number);
+    return parts.every((n) => n <= 255) ? parts.join('.') : '';
+  };
+  const clientIp = normV4(raw);
+  if (!clientIp) return false;
+  if (clientIp.startsWith('127.')) return true;
+  let configured = null;
+  try {
+    if (typeof getSetting === 'function') {
+      configured = getSetting('noc_tv_ips', null);
+    }
+  } catch (_) { configured = null; }
+  const items = Array.isArray(configured) ? configured
+    : (typeof configured === 'string' && configured.trim()
+      ? configured.split(/[\s,;]+/) : []);
+  const allowlist = items.map(normV4).filter(Boolean);
+  const effective = allowlist.length ? allowlist : ['192.168.4.14'];
+  return effective.includes(clientIp);
 }
 
 let pendingTrafficPeak = null;
@@ -538,10 +568,13 @@ const ONT_FRESH_MS = 15 * 60 * 1000; // last_inform segar <= 15 menit
 
 /** Boolean RouterOS: true / 'true' / 'yes' / 1 / '1' (case-insensitive). */
 function toBool(v) {
+  // Audit45 #5: boolean legacy sama definisi lain
+  // ('aktif'/'on'/'ya' aktif; 'off'/'tidak' mati).
   if (v === true || v === 1) return true;
   if (typeof v === 'string') {
-    const s = v.trim().toLowerCase();
-    return s === 'true' || s === 'yes' || s === '1';
+    return ['true', 'yes', 'ya', 'on', 'aktif', '1', 'enabled',
+      'enable', 'hidup', 'nyala', 'iya', 'benar', 'y', 't', 'up']
+      .includes(v.trim().toLowerCase()); // Audit46 #5
   }
   return false;
 }
@@ -766,8 +799,8 @@ function settle(promise, startedAt) {
  */
 function summarizePppoe(activeRes, secretsRes, meta = {}) {
   const base = {
-    available: Boolean(activeRes && activeRes.ok && secretsRes && secretsRes.ok),
-    configured: meta.configured !== false,
+    available: toBool(activeRes && activeRes.ok && secretsRes && secretsRes.ok),
+    configured: meta.configured === undefined || toBool(meta.configured),
     connected: meta.connected !== false,
     routerId: meta.routerId !== undefined ? meta.routerId : null,
     routerName: meta.routerName || null,
@@ -847,8 +880,8 @@ function summarizePppoe(activeRes, secretsRes, meta = {}) {
  */
 function summarizeHotspot(activeRes, usersRes, meta = {}) {
   const base = {
-    available: Boolean(activeRes && activeRes.ok && usersRes && usersRes.ok),
-    configured: meta.configured !== false,
+    available: toBool(activeRes && activeRes.ok && usersRes && usersRes.ok),
+    configured: meta.configured === undefined || toBool(meta.configured),
     connected: meta.connected !== false,
     routerId: meta.routerId !== undefined ? meta.routerId : null,
     routerName: meta.routerName || null,
@@ -958,13 +991,13 @@ function shapePonHealth(stats, now = Date.now()) {
   const fetchedAt = Number.isFinite(fetchedAtRaw) ? fetchedAtRaw : now;
   const ageMs = Math.max(0, now - fetchedAt);
   const anyError = summaries.some(x => x.error) || Boolean(stats.error);
-  const partial = Boolean(stats.partial) || anyError || unmatchedOnuCount > 0;
+  const partial = toBool(stats.partial) || anyError || unmatchedOnuCount > 0;
   return {
     available: pons.length > 0 || summaries.some(x => x.status === 'Online'),
     pending: false, configured: true,
     // Cache OLT 120 dtk + cache NOC 60 dtk: lewat 180 dtk data basi
     // walau flag stale sumber belum menyala.
-    stale: Boolean(stats.stale) || summaries.some(x => x.stale) || ageMs > 180000,
+    stale: toBool(stats.stale) || summaries.some(x => x.stale) || ageMs > 180000,
     partial, unmatchedOnuCount,
     // null tetap null (Number(null) === 0 adalah akar total palsu).
     total: numOrNull(stats.onus_total),
@@ -987,7 +1020,7 @@ function withOltPonAge(data, now = Date.now()) {
   if (!data || typeof data !== 'object') return data;
   const ageMs = data.fetchedAt ? Math.max(0, now - data.fetchedAt) : null;
   return { ...data, ageMs,
-    stale: Boolean(data.stale) || Boolean(data.refreshError) ||
+    stale: toBool(data.stale) || Boolean(data.refreshError) ||
       (ageMs !== null && ageMs > 180000) };
 }
 function refreshOltPonHealth() {
@@ -1059,7 +1092,7 @@ async function getOltPonHealth() {
 function opticalOk(acs) {
   const a = acs && typeof acs === 'object' ? acs : {};
   const zero = (v) => Number(v || 0) === 0;
-  return Boolean(a.available && !a.pending && !a.partial && !a.stale &&
+  return Boolean(toBool(a.available) && !toBool(a.pending) && !toBool(a.partial) && !toBool(a.stale) && // Audit46 #5
     Number(a.total) > 0 && zero(a.critical) && zero(a.staleCritical) &&
     zero(a.weak ?? a.rxWeak) && zero(a.losCount) && zero(a.rxUnknown));
 }
@@ -1168,13 +1201,13 @@ function buildNocAlerts(input = {}) {
     `PON hampir penuh: ${nearPons.map(ponLabel).join(', ')}${oltPon.stale ? ' (data terakhir)' : ''}`,
     { items: nearPons.map(r => ({ oltId: r.oltId ?? null, oltName: r.oltName || null,
       ponPort: r.ponPort, onuCount: r.onuCount, capacity: r.capacity ?? null })) });
-  if (oltPon.configured !== false && !oltPon.pending && oltPon.stale) {
+  if ((oltPon.configured === undefined || toBool(oltPon.configured)) && !toBool(oltPon.pending) && toBool(oltPon.stale)) {
     const ageMin = oltPon.ageMs !== null && oltPon.ageMs !== undefined
       ? Math.max(1, Math.round(oltPon.ageMs / 60000)) : null;
     push('pon-stale', 'warning', 1, true,
       `Data PON basi${ageMin ? ` (${ageMin} menit lalu)` : ''}, menampilkan data terakhir`);
   }
-  if (oltPon.configured !== false && !oltPon.pending && oltPon.partial) {
+  if ((oltPon.configured === undefined || toBool(oltPon.configured)) && !toBool(oltPon.pending) && toBool(oltPon.partial)) {
     push('pon-partial', 'warning',
       Math.max(1, Number(oltPon.unmatchedOnuCount) || 1), oltPon.stale,
       'Sebagian data OLT/PON belum terbaca');
@@ -1232,7 +1265,7 @@ function nocHealth(payload, now = Date.now()) {
   const cap = payload && payload.traffic && payload.traffic.stats && payload.traffic.stats.capacity;
   if (cap && (cap.status === 'critical' || cap.status === 'warning')) reasons.push('capacity-' + cap.status);
   if (payload && payload.warning) reasons.push('noc-warning-internal');
-  const offline = Boolean(payload && payload.offline);
+  const offline = toBool(payload && payload.offline);
   const uniqueReasons = [...new Set(reasons)];
   return {
     status: offline ? 'offline' : (uniqueReasons.length ? 'degraded' : 'operational'),
@@ -1251,7 +1284,7 @@ function nocHealth(payload, now = Date.now()) {
  * sudah diekstrak (rx null).
  */
 function evaluateOnt(rxRaw, lastInform, now = Date.now(), opts = {}) {
-  const los = Boolean(opts.los) || isLosRxValue(rxRaw);
+  const los = toBool(opts.los) || isLosRxValue(rxRaw);
   const rx = los ? null : parseOpticalRx(rxRaw);
   const informMs = lastInform ? new Date(lastInform).getTime() : NaN;
   const fresh = Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS && (now - informMs) >= -5 * 60 * 1000;
@@ -1472,12 +1505,12 @@ function tallyOntDevices(devices, now = Date.now()) {
   const allDevices = [];
   for (const d of devices) {
     const ev = evaluateOnt(d.rx, d.lastInformMs ? new Date(d.lastInformMs) : null,
-      now, { los: Boolean(d.los) });
+      now, { los: toBool(d.los) });
     // Satu definisi online: inform terakhir segar <=15 menit. Flag
     // online bawaan baris hanya dipakai bila waktu inform memang tidak
     // ada; bila ada, flag lama tidak boleh menimpa kesegaran inform
     // (ONT online di hitungan tetapi kritis-basi di daftar peringatan).
-    const isOnline = d.lastInformMs ? ev.online : Boolean(d.online);
+    const isOnline = d.lastInformMs ? ev.online : toBool(d.online);
     if (isOnline) online++;
     if (ev.critical) critical++;
     else if (ev.staleCritical) staleCritical++;
@@ -1575,8 +1608,8 @@ function tallyOntDevices(devices, now = Date.now()) {
 
 /**
  * Statistik ONT TR-069 dari sumber yang benar-benar dikonfigurasi:
- * 1. ACS bawaan billing bila use_builtin_acs aktif atau ada baris aktif
- *    ber-URL "local" di genieacs_servers (konfigurasi eksplisit admin).
+ * 1. ACS bawaan billing HANYA bila use_builtin_acs aktif; baris
+ *    ber-URL "local" di genieacs_servers tidak menghidupkannya.
  * 2. ACS eksternal via genieacs_url/settings atau env GENIEACS_URL
  *    (NBI kompatibel GenieACS/GobesNet-ACS-Rust, label netral).
  * 3. Server ACS tambahan aktif di genieacs_servers (nama sesuai konfigurasi).
@@ -1600,7 +1633,7 @@ async function fetchMultiServerAcsStatsOnce() {
     logger.debug(`[NOC Service] Multi-server query error: ${e.message}`);
   }
   // Daftar sumber yang sama persis dengan Dashboard/Monitoring
-  // (utils/acsSources): env GENIEACS_URL, kredensial env, baris "local",
+  // (utils/acsSources): env GENIEACS_URL, kredensial env, pagar "local",
   // dedupe URL ternormalisasi. Dulu NOC meniru sendiri dan bisa bilang
   // ACS offline padahal Dashboard membaca 227 ONU dari sumber yang sama.
   const sources = resolveAcsSources({ settings, env: process.env, extraServers });
@@ -1625,7 +1658,7 @@ async function fetchMultiServerAcsStatsOnce() {
   const entryFrom = (label, identity, rxInfo, informMs) => ({
     label: String(label || 'ONT'), identity,
     rx: rxInfo && typeof rxInfo === 'object' ? rxInfo.rx : rxInfo,
-    los: Boolean(rxInfo && typeof rxInfo === 'object' && rxInfo.los),
+    los: toBool(rxInfo && typeof rxInfo === 'object' && rxInfo.los),
     lastInformMs: Number.isFinite(informMs) ? informMs : null,
     online: Number.isFinite(informMs) && (now - informMs) <= ONT_FRESH_MS &&
       (now - informMs) >= -5 * 60 * 1000
@@ -1769,7 +1802,7 @@ function withAcsAge(stats, now = Date.now()) {
   const next = {
     ...stats,
     ageMs,
-    stale: Boolean(stats.stale) || (ageMs !== null && ageMs > ACS_STALE_LABEL_MS)
+    stale: toBool(stats.stale) || (ageMs !== null && ageMs > ACS_STALE_LABEL_MS)
   };
   next.redamanOk = opticalOk(next);
   next.opticalOk = next.redamanOk;
@@ -1876,7 +1909,7 @@ function counterRate(prev, rxBytes, txBytes, at) {
     out.keepPrev = true;
     out.rxBps = prev.rxSpeedBps || 0;
     out.txBps = prev.txSpeedBps || 0;
-    out.rateKnown = Boolean(prev.rateKnown);
+    out.rateKnown = toBool(prev.rateKnown);
     return out;
   }
   if (deltaSec > 20) return out; // basi: re-baseline, jangan label live
@@ -1911,7 +1944,7 @@ function observeWanCounter(routerId, ifaceName, rxBytes, txBytes, at) {
   if (prev && !(at > prev.time)) {
     // Byte yang dikembalikan byte baseline (sesuai sampledAt), bukan
     // byte snapshot lama: statistik bulan tidak boleh mundur/reset.
-    return { ...lastRate, rateKnown: Boolean(prev.rateKnown),
+    return { ...lastRate, rateKnown: toBool(prev.rateKnown),
       bytesIn: prev.bytesIn, bytesOut: prev.bytesOut,
       intervalMs: null, sampledAt: prev.time, staleObservation: true };
   }
@@ -1952,7 +1985,7 @@ function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
     const prev = prevSamples.get(i.name);
     const cls = classifyInterface(i, {
       isWan: wanName !== null && i.name === wanName,
-      previouslyRunning: Boolean(prev && (prev.running || prev.runningEver))
+      previouslyRunning: Boolean(prev && (toBool(prev.running) || toBool(prev.runningEver)))
     });
 
     let rxSpeedBps = 0;
@@ -1963,7 +1996,7 @@ function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
       keepPrevSample = true;
       rxSpeedBps = prev.rxSpeedBps || 0;
       txSpeedBps = prev.txSpeedBps || 0;
-      rateKnown = Boolean(prev.rateKnown);
+      rateKnown = toBool(prev.rateKnown);
     } else if (prev) {
       const rate = counterRate(prev, cls.bytesIn, cls.bytesOut, now);
       rxSpeedBps = rate.rxBps;
@@ -1974,7 +2007,7 @@ function formatInterfaces(interfacesRaw, prevSamples, now, wanName) {
     if (!keepPrevSample) {
       prevSamples.set(i.name, {
         bytesIn: cls.bytesIn, bytesOut: cls.bytesOut, running: cls.running,
-        runningEver: Boolean(cls.running || (prev && prev.runningEver)), time: now,
+        runningEver: Boolean(toBool(cls.running) || (prev && toBool(prev.runningEver))), time: now,
         rxSpeedBps, txSpeedBps, rateKnown
       });
     } else if (cls.running && prev && !prev.runningEver) {
@@ -2137,7 +2170,7 @@ function combinedTraffic(sources) {
     partialRxBps: known.reduce((sum, x) => sum + (Number(x.iface.rxSpeedBps) || 0), 0),
     partialTxBps: known.reduce((sum, x) => sum + (Number(x.iface.txSpeedBps) || 0), 0),
     knownSourceCount: known.length,
-    complete: Boolean(clean[0] && clean[0].dualRole) || (clean.some(x => x.role === 'pppoe') && clean.some(x => x.role === 'voucher')),
+    complete: toBool(clean[0] && clean[0].dualRole) || (clean.some(x => x.role === 'pppoe') && clean.some(x => x.role === 'voucher')),
     sourceCount: clean.length,
     // Waktu sampel counter terbaru: penentu tunggal "sampel mana yang
     // lebih baru" antara SSE dan poll penuh (bukan waktu fetch mulai).
@@ -2152,7 +2185,7 @@ function combinedTraffic(sources) {
       txBps: Number(x.iface.txSpeedBps) || 0,
       rxMbps: Number(((Number(x.iface.rxSpeedBps) || 0) / 1e6).toFixed(2)),
       txMbps: Number(((Number(x.iface.txSpeedBps) || 0) / 1e6).toFixed(2)),
-      rateKnown: Boolean(x.iface.rateKnown),
+      rateKnown: toBool(x.iface.rateKnown),
       wanSource: x.iface.wanSource || x.wanSource || null,
       rxBytes: Number(x.iface.bytesIn) || 0,
       txBytes: Number(x.iface.bytesOut) || 0,
@@ -2177,7 +2210,7 @@ function recordCombinedTraffic(combined, settings, now, force = false) {
   if (!combined) {
     return trafficStatsStore.summary(now, capacity, {});
   }
-  const complete = Boolean(combined.complete);
+  const complete = toBool(combined.complete);
   const sourceTimes = (combined.sources || []).map(x => Number(x.sampledAt || 0)).filter(Boolean);
   const sourcesAligned = sourceTimes.length < 2 ||
     Math.max(...sourceTimes) - Math.min(...sourceTimes) <= 2500;
@@ -2188,7 +2221,7 @@ function recordCombinedTraffic(combined, settings, now, force = false) {
     Number(combined.sampledAt || 0) || 0,
     ...(sourceTimes.length ? sourceTimes : [0])) || Date.now();
   now = at;
-  const known = Boolean(combined.rateKnown && complete && sourcesAligned);
+  const known = Boolean(toBool(combined.rateKnown) && complete && sourcesAligned); // Audit46 #5
   let peakForStore = null;
   // Sampel yang sama/lebih lama tidak boleh mengonfirmasi lonjakan
   // dirinya sendiri menjadi Peak (dulu SSE + poll mencatat sampel
@@ -2388,8 +2421,16 @@ function getRouterUsageHints() {
   collect('SELECT DISTINCT router_id FROM voucher_batches WHERE router_id IS NOT NULL', voucherRouterIds);
   collect('SELECT DISTINCT router_id FROM vouchers WHERE router_id IS NOT NULL', voucherRouterIds);
   collect('SELECT DISTINCT router_id FROM voucher_packages WHERE router_id IS NOT NULL', voucherRouterIds);
-  collect("SELECT DISTINCT router_id FROM customers WHERE router_id IS NOT NULL AND connection_type = 'hotspot'", voucherRouterIds);
-  collect("SELECT DISTINCT router_id FROM customers WHERE router_id IS NOT NULL AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''", pppoeRouterIds);
+  // Audit44 #3: SQL lama rusak (kolom connection_type terpotong) selalu
+  // error ditelan collect; connection_type legacy kapital/
+  // spasi/strip + alias voucher kini terbaca bukti router voucher.
+  // Audit45 #5: connection gabungan ('pppoe+voucher',
+  // 'PPPoE / Hotspot', 'dual', 'campuran') bukti DUA peran;
+  // dulu hanya exact hotspot/voucher sehingga router dual
+  // hilang dari bukti voucher/pppoe.
+  const connSql = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(connection_type,''))),'-','_'),' ','_'),'+','_'),'/','_'),'&','_')";
+  collect(`SELECT DISTINCT router_id FROM customers WHERE router_id IS NOT NULL AND (${connSql} LIKE '%hotspot%' OR ${connSql} LIKE '%voucher%' OR ${connSql} IN ('dual','campuran','mixed','both'))`, voucherRouterIds);
+  collect(`SELECT DISTINCT router_id FROM customers WHERE router_id IS NOT NULL AND ((${connSql} LIKE '%pppoe%' OR ${connSql} IN ('dual','campuran','mixed','both')) OR (pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''))`, pppoeRouterIds);
   return { voucherRouterIds, pppoeRouterIds };
 }
 
@@ -2583,7 +2624,7 @@ function bundleInterfaces(bundle, now, settingsOverride) {
   }
   formatted.sort((a, b) => {
     if (a.isWan !== b.isWan) return a.isWan ? -1 : 1;
-    if (Boolean(a.isDynamic) !== Boolean(b.isDynamic)) return a.isDynamic ? 1 : -1;
+    if (toBool(a.isDynamic) !== toBool(b.isDynamic)) return a.isDynamic ? 1 : -1;
     return String(a.name || '').localeCompare(String(b.name || ''));
   });
   return { formatted, wanName, wanSource: wanChoice.source, detectedWanName, evidence };
@@ -2597,7 +2638,7 @@ function bundleInterfaces(bundle, now, settingsOverride) {
 function shapeRouterHardware(bundle, entry, role) {
   const routerId = entry && entry.id !== undefined ? entry.id : null;
   const routerName = entry && entry.name ? String(entry.name) : null;
-  const connected = Boolean(bundle && bundle.connected);
+  const connected = toBool(bundle && bundle.connected);
   const resourceRes = bundle && bundle.results && bundle.results.resource;
   const res = connected && resourceRes && resourceRes.ok && resourceRes.data.length
     ? resourceRes.data[0] : null;
@@ -3017,7 +3058,7 @@ async function fetchNocData(effectiveRouterId) {
     pppoeBundle ? pppoeBundle.results.pppSecrets : null,
     {
       configured: Boolean(roles.pppoe),
-      connected: Boolean(pppoeBundle && pppoeBundle.connected),
+      connected: toBool(pppoeBundle && pppoeBundle.connected),
       routerId: pppoeId,
       routerName: roles.pppoe ? roles.pppoe.name : null
     }
@@ -3049,7 +3090,7 @@ async function fetchNocData(effectiveRouterId) {
     voucherBundle ? voucherBundle.results.hotspotUsers : null,
     {
       configured: Boolean(roles.voucher),
-      connected: Boolean(voucherBundle && voucherBundle.connected),
+      connected: toBool(voucherBundle && voucherBundle.connected),
       routerId: voucherId,
       routerName: roles.voucher ? roles.voucher.name : null
     }
@@ -3241,7 +3282,7 @@ async function fetchNocData(effectiveRouterId) {
     { id: effectiveRouterId, name: mainRouterName || null },
     mainRole
   );
-  const apVerified = Boolean(pppoeBundle && pppoeBundle.connected &&
+  const apVerified = toBool(pppoeBundle && pppoeBundle.connected &&
     pppoeBundle.results.pppActive && pppoeBundle.results.pppActive.ok &&
     pppoeBundle.results.pppSecrets && pppoeBundle.results.pppSecrets.ok);
   const apVoucher = apVerified
@@ -3333,7 +3374,7 @@ async function fetchNocData(effectiveRouterId) {
   });
   const allWarnings = [...warnings, ...alertWarningMessages(alerts, warnings)];
   const payload = {
-    ok: Boolean(mainBundle && mainBundle.connected),
+    ok: toBool(mainBundle && mainBundle.connected),
     offline: !(mainBundle && mainBundle.connected),
     warning: allWarnings.length ? allWarnings.join(' • ') : null,
     alerts,
@@ -3718,30 +3759,30 @@ function publicInterfaces(list) {
   const annotated = interfaceRoles.dedupeInterfaceAlarms(
     Array.isArray(list) ? list : []).interfaces;
   return annotated.map((i) => {
-    const dynamic = Boolean(i && i.isDynamic);
+    const dynamic = toBool(i && i.isDynamic);
     if (dynamic) sessionNo++;
     return {
-      name: dynamic ? `Sesi PPPoE ${sessionNo}` : String((i && i.name) || '-'),
+      name: dynamic ? `Sesi PPPoE ${sessionNo}` : 'Interface jaringan',
       type: dynamic ? 'pppoe-session' : String((i && i.type) || 'ether'),
-      running: Boolean(i && i.running),
-      disabled: Boolean(i && i.disabled),
+      running: toBool(i && i.running),
+      disabled: toBool(i && i.disabled),
       status: (i && i.status) || null,
       statusLabel: (i && i.statusLabel) || null,
-      inUse: Boolean(i && i.inUse),
-      alarm: Boolean(i && i.alarm),
+      inUse: toBool(i && i.inUse),
+      alarm: toBool(i && i.alarm),
       comment: '',
       mac: '',
-      isWan: Boolean(i && i.isWan),
+      isWan: toBool(i && i.isWan),
       isDynamic: dynamic,
       rxSpeedBps: Number(i && i.rxSpeedBps) || 0,
       txSpeedBps: Number(i && i.txSpeedBps) || 0,
-      rateKnown: Boolean(i && i.rateKnown),
+      rateKnown: toBool(i && i.rateKnown),
       manualRole: dynamic ? null : ((i && i.manualRole) || null),
       effectiveRole: dynamic ? null : ((i && i.effectiveRole) || null),
       roleLabel: dynamic ? null : ((i && i.roleLabel) || null),
-      recommendedUplink: Boolean(i && i.recommendedUplink),
-      candidateUplink: Boolean(i && i.candidateUplink),
-      needsMonitorPrompt: Boolean(i && i.needsMonitorPrompt),
+      recommendedUplink: toBool(i && i.recommendedUplink),
+      candidateUplink: toBool(i && i.candidateUplink),
+      needsMonitorPrompt: toBool(i && i.needsMonitorPrompt),
       alarmRoot: dynamic ? null : ((i && i.alarmRoot) || null),
       alarmSuppressedBy: dynamic ? null : ((i && i.alarmSuppressedBy) || null)
     };
@@ -3753,7 +3794,7 @@ function publicTrafficShape(tr) {
     interface: tr.interface && !String(tr.interface).startsWith('<') ? String(tr.interface) : null,
     rxBps: tr.rxBps ?? null, txBps: tr.txBps ?? null,
     rxMbps: tr.rxMbps ?? null, txMbps: tr.txMbps ?? null,
-    rateKnown: tr.rateKnown !== false,
+    rateKnown: tr.rateKnown === undefined || toBool(tr.rateKnown), // Audit46 #5
     sessions: tr.sessions ?? null,
     routerName: tr.routerName || null,
     sampledAt: tr.sampledAt ?? null
@@ -3763,8 +3804,8 @@ function publicHardware(h) {
   const x = h && typeof h === 'object' ? h : {};
   return {
     id: x.id ?? null, name: x.name || null, role: x.role || null,
-    configured: x.configured !== false && Boolean(x.id !== null && x.id !== undefined),
-    connected: Boolean(x.connected), resourceAvailable: Boolean(x.resourceAvailable),
+    configured: (x.configured === undefined || toBool(x.configured)) && Boolean(x.id !== null && x.id !== undefined), // Audit46 #5
+    connected: toBool(x.connected), resourceAvailable: toBool(x.resourceAvailable),
     boardName: 'MikroTik', model: 'RouterBOARD', version: '-',
     architecture: '-', cpuType: 'CPU',
     cpuCount: x.cpuCount ?? null, cpuFrequency: null,
@@ -3784,11 +3825,11 @@ function publicOntAlerts(list) {
       label: x && x.matched ? 'ONT pelanggan/AP' : 'Belum cocok akun PPPoE',
       displayLabel: x && x.matched ? 'ONT pelanggan/AP' : 'Belum cocok akun PPPoE',
       speechLabel: 'satu ONT',
-      matched: Boolean(x && x.matched), category: x && x.category ? x.category : 'unknown',
+      matched: toBool(x && x.matched), category: x && x.category ? x.category : 'unknown',
       rx: x && x.rx !== undefined ? x.rx : null,
-      los: Boolean(x && x.los),
-      online: Boolean(x && x.online),
-      fresh: Boolean(x && x.fresh),
+      los: toBool(x && x.los),
+      online: toBool(x && x.online),
+      fresh: toBool(x && x.fresh),
       ageMs: x && x.ageMs !== undefined ? x.ageMs : null,
       offlineMs: x && x.offlineMs !== undefined ? x.offlineMs : null,
       offlineMinutes: x && x.offlineMinutes !== undefined ? x.offlineMinutes : null,
@@ -3801,11 +3842,11 @@ function publicCombinedTraffic(tr) {
   return {
     rxBps: tr.rxBps ?? null, txBps: tr.txBps ?? null,
     rxMbps: tr.rxMbps ?? null, txMbps: tr.txMbps ?? null,
-    rateKnown: tr.rateKnown !== false,
+    rateKnown: tr.rateKnown === undefined || toBool(tr.rateKnown), // Audit46 #5
     partialRxBps: tr.partialRxBps ?? null,
     partialTxBps: tr.partialTxBps ?? null,
     knownSourceCount: tr.knownSourceCount ?? null,
-    complete: Boolean(tr.complete),
+    complete: toBool(tr.complete),
     sourceCount: tr.sourceCount ?? null,
     sampledAt: tr.sampledAt ?? null,
     sources: (Array.isArray(tr.sources) ? tr.sources : []).map(x => ({
@@ -3813,7 +3854,7 @@ function publicCombinedTraffic(tr) {
       routerName: x.routerName || null,
       rxBps: x.rxBps ?? null, txBps: x.txBps ?? null,
       rxMbps: x.rxMbps ?? null, txMbps: x.txMbps ?? null,
-      rateKnown: x.rateKnown !== false,
+      rateKnown: x.rateKnown === undefined || toBool(x.rateKnown),
       wanSource: x.wanSource || null
     }))
   };
@@ -3821,14 +3862,60 @@ function publicCombinedTraffic(tr) {
 function publicTrafficStats(stats) {
   if (!stats || typeof stats !== 'object') return null;
   return {
-    available: Boolean(stats.available),
+    available: toBool(stats.available),
     startedAt: stats.startedAt || null,
     lastRecordedAt: stats.lastRecordedAt || null,
-    monthComplete: Boolean(stats.monthComplete),
+    monthComplete: toBool(stats.monthComplete),
     today: stats.today || null,
     peakToday: stats.peakToday || null,
     month: stats.month || null,
     capacity: stats.capacity || null
+  };
+}
+// Agregat anonim klien untuk publik internet: hanya hitungan,
+// tanpa nama/secret/daftar user.
+function publicClientAggregate(x) {
+  if (!x || typeof x !== 'object') return null;
+  return {
+    configured: x.configured === undefined || toBool(x.configured),
+    connected: toBool(x.connected),
+    available: x.available !== false,
+    active: x.active ?? x.activeUsers ?? x.activeSessions ?? null,
+    activeUsers: x.activeUsers ?? x.active ?? null,
+    activeSessions: x.activeSessions ?? null,
+    offline: x.offline ?? null,
+    disabled: x.disabled ?? null,
+    total: x.total ?? null,
+    enabled: x.enabled ?? null,
+    activePercent: x.activePercent ?? null,
+    disabledActive: x.disabledActive ?? null,
+    orphanActive: x.orphanActive ?? null,
+    onlineFetchedAt: x.onlineFetchedAt || null,
+    presenceEvents: (Array.isArray(x.presenceEvents) ? x.presenceEvents : []).map(e => ({
+      id: e.id, type: e.type, label: 'Pelanggan', at: e.at,
+      ...(e.count !== undefined ? { count: e.count } : {})
+    }))
+  };
+}
+function publicTopPanels(tp) {
+  if (!tp || typeof tp !== 'object') return null;
+  // Panel nama/secret/seller hanya staf/LAN TV; publik hanya
+  // ketersediaan + jumlah baris, tanpa identitas.
+  return {
+    available: toBool(tp.available),
+    day: tp.day || null,
+    fetchedAt: tp.fetchedAt || null,
+    tracked: tp.tracked ?? null,
+    topBandwidth: [],
+    longestOffline: [],
+    frequentOffline: [],
+    topSellers: null,
+    counts: {
+      topBandwidth: Array.isArray(tp.topBandwidth) ? tp.topBandwidth.length : 0,
+      longestOffline: Array.isArray(tp.longestOffline) ? tp.longestOffline.length : 0,
+      frequentOffline: Array.isArray(tp.frequentOffline) ? tp.frequentOffline.length : 0,
+      topSellers: Array.isArray(tp.topSellers) ? tp.topSellers.length : 0
+    }
   };
 }
 function toPublicNocData(payload) {
@@ -3840,24 +3927,28 @@ function toPublicNocData(payload) {
   const traffic = d.traffic || {};
   const role = (x) => x ? { id: x.id, name: x.name || null, role: x.role || null, source: x.source || null } : null;
   return {
-    ok: Boolean(d.ok),
-    success: d.success !== false && Boolean(d.ok),
-    offline: Boolean(d.offline),
-    cached: Boolean(d.cached),
+    ok: toBool(d.ok),
+    success: (d.success === undefined || toBool(d.success)) && toBool(d.ok),
+    offline: toBool(d.offline),
+    cached: toBool(d.cached),
     health: d.health && d.health.status
-      ? { status: d.health.status, degraded: Boolean(d.health.degraded),
-          reasons: Array.isArray(d.health.reasons) ? d.health.reasons : [],
+      ? { status: d.health.status, degraded: toBool(d.health.degraded),
+          // Alasan bisa memuat nama port/router/pelanggan: publik
+          // hanya jumlah alasan, bukan isinya.
+          reasons: [],
+          reasonCount: Array.isArray(d.health.reasons) ? d.health.reasons.length : 0,
           timestamp: d.health.timestamp || d.timestamp || null,
           ageMs: d.health.ageMs ?? null }
-      : nocHealth(d),
+      : (() => { const h = nocHealth(d); return { ...h, reasons: [],
+          reasonCount: Array.isArray(h.reasons) ? h.reasons.length : 0 }; })(),
     // Alert publik hanya kode/jumlah: tanpa nama port/pelanggan.
     alerts: (Array.isArray(d.alerts) ? d.alerts : []).map(a => ({
       id: a.id || a.type, type: a.type, severity: a.severity,
-      count: a.count ?? null, stale: Boolean(a.stale)
+      count: a.count ?? null, stale: toBool(a.stale)
     })),
     publicView: true,
     warning: d.warning ? 'Sebagian data jaringan belum terbaca.' : null,
-    snapshot: d.snapshot || null,
+    snapshot: null,
     timestamp: d.timestamp || Date.now(),
     routers: d.routers ? { pppoe: role(d.routers.pppoe), voucher: role(d.routers.voucher) } : { pppoe: null, voucher: null },
     hardware: {
@@ -3893,16 +3984,9 @@ function toPublicNocData(payload) {
     pppoeInterfaces: publicInterfaces(d.pppoeInterfaces),
     voucherInterfaces: publicInterfaces(d.voucherInterfaces),
     clients: {
-      pppoe: clients.pppoe ? {
-        ...clients.pppoe,
-        presenceEvents: (Array.isArray(clients.pppoe.presenceEvents)
-          ? clients.pppoe.presenceEvents : []).map(e => ({
-          id: e.id, type: e.type, label: e.label, at: e.at,
-          ...(e.count !== undefined ? { count: e.count } : {})
-        }))
-      } : null,
-      hotspot: clients.hotspot || null,
-      voucher: clients.voucher || clients.hotspot || null,
+      pppoe: publicClientAggregate(clients.pppoe),
+      hotspot: publicClientAggregate(clients.hotspot),
+      voucher: publicClientAggregate(clients.voucher || clients.hotspot),
       billing: { total: billing.total ?? null, active: billing.active ?? null, suspended: billing.suspended ?? null, ditangguhkan: billing.ditangguhkan ?? null, inactive: billing.inactive ?? null, isolatedOnline: billing.isolatedOnline ?? null, deferredOnline: billing.deferredOnline ?? null, inactiveOnline: billing.inactiveOnline ?? null, available: billing.available !== false },
       apVoucher: apVoucherService.publicSummary(clients.apVoucher),
       categories: {
@@ -3913,7 +3997,7 @@ function toPublicNocData(payload) {
           ? (clients.hotspot.onlineFetchedAt || null) : null,
         voucherStock: clients.voucherSource && clients.voucherSource.stock ? {
           available: !!clients.voucherSource.stock.available,
-          partial: Boolean(clients.voucherSource.stockPartial),
+          partial: toBool(clients.voucherSource.stockPartial),
           partialLabel: clients.voucherSource.stockPartialLabel || null,
           total: clients.voucherSource.stock.total ?? null,
           availableStock: clients.voucherSource.stock.availableStock ?? null,
@@ -3944,7 +4028,7 @@ function toPublicNocData(payload) {
       staleWeak: acs.staleWeak ?? null,
       losCount: acs.losCount ?? null, losFresh: acs.losFresh ?? null,
       losStale: acs.losStale ?? null,
-      redamanOk: Boolean(acs.redamanOk), opticalOk: Boolean(acs.opticalOk),
+      redamanOk: toBool(acs.redamanOk), opticalOk: toBool(acs.opticalOk),
       rxKnown: acs.rxKnown ?? null, rxUnknown: acs.rxUnknown ?? null,
       worstRx: publicOntAlerts(acs.worstRx),
       worstRxFresh: publicOntAlerts(acs.worstRxFresh),
@@ -3960,55 +4044,42 @@ function toPublicNocData(payload) {
         id: e.id, type: e.type, label: 'ONT', speechLabel: 'satu ONT',
         count: e.count || 1, offlineMs: e.offlineMs ?? null, at: e.at
       })),
-      stale: Boolean(acs.stale),
+      stale: toBool(acs.stale),
       onlinePercent: acs.onlinePercent ?? null,
-      configured: acs.configured !== false, available: acs.available !== false,
-      partial: Boolean(acs.partial), pending: Boolean(acs.pending),
+      configured: acs.configured === undefined || toBool(acs.configured), available: acs.available === undefined || toBool(acs.available), // Audit46 #5
+      partial: toBool(acs.partial), pending: toBool(acs.pending),
       servers: [], lastUpdated: acs.lastUpdated || null, lastSuccessAt: acs.lastSuccessAt || null,
       ageMs: acs.ageMs ?? (acs.lastSuccessAt ? Math.max(0, Date.now() - acs.lastSuccessAt) : null)
     },
     oltPon: d.oltPon ? {
-      available: Boolean(d.oltPon.available), pending: Boolean(d.oltPon.pending),
-      configured: d.oltPon.configured !== false, stale: Boolean(d.oltPon.stale),
-      partial: Boolean(d.oltPon.partial),
+      available: toBool(d.oltPon.available), pending: toBool(d.oltPon.pending),
+      configured: d.oltPon.configured === undefined || toBool(d.oltPon.configured), stale: toBool(d.oltPon.stale),
+      partial: toBool(d.oltPon.partial),
       total: d.oltPon.total ?? null, online: d.oltPon.online ?? null,
       offline: d.oltPon.offline ?? null,
       pons: (Array.isArray(d.oltPon.pons) ? d.oltPon.pons : []).map(r => ({
         oltName: r.oltName || 'OLT', ponPort: r.ponPort, ponType: r.ponType || null,
         onuCount: r.onuCount, online: r.online, offline: r.offline,
         capacity: r.capacity ?? null, freePorts: r.freePorts ?? null,
-        usedPercent: r.usedPercent ?? null, full: Boolean(r.full), nearFull: Boolean(r.nearFull)
+        usedPercent: r.usedPercent ?? null, full: toBool(r.full), nearFull: toBool(r.nearFull)
       })),
       unmatchedOnuCount: d.oltPon.unmatchedOnuCount ?? null,
       ponOnuCount: d.oltPon.ponOnuCount ?? null,
       fetchedAt: d.oltPon.fetchedAt || null, ageMs: d.oltPon.ageMs ?? null,
-      refreshError: d.oltPon.refreshError || null,
+      refreshError: d.oltPon.refreshError ? 'Data OLT belum terbaca.' : null,
       lastRefreshFailedAt: d.oltPon.lastRefreshFailedAt || null,
-      error: d.oltPon.error || null
+      error: d.oltPon.error ? 'Data OLT belum terbaca.' : null
     } : null,
-    // Nama + jam absen memang pengumuman wallboard; GPS/foto/catatan tidak ikut.
-    attendanceEvents: (Array.isArray(d.attendanceEvents) ? d.attendanceEvents : []).map(e => ({
-      id: e.id, type: e.type, title: e.title, body: e.body, speech: e.speech,
-      createdTs: e.createdTs, employeeName: e.employeeName || null,
-      action: e.action || null, clock: e.clock || null
-    })),
+    // Absensi (nama/jam) hanya staf/LAN TV; publik internet hanya
+    // jumlah kejadian tanpa identitas.
+    attendanceEvents: [],
+    attendanceEventCount: Array.isArray(d.attendanceEvents) ? d.attendanceEvents.length : 0,
     operations: d.operations ? {
       openTickets: d.operations.openTickets ?? null,
       staleTickets24h: d.operations.staleTickets24h ?? null,
       lastBackup: d.operations.lastBackup || { modifiedAt: null, ageHours: null }
     } : null,
-    // Panel ringkas operasional saja: nama + secret + hitungan,
-    // seller hanya jumlah transaksi tanpa nominal/omzet.
-    topPanels: d.topPanels ? {
-      available: Boolean(d.topPanels.available),
-      day: d.topPanels.day || null,
-      fetchedAt: d.topPanels.fetchedAt || null,
-      tracked: d.topPanels.tracked ?? null,
-      topBandwidth: Array.isArray(d.topPanels.topBandwidth) ? d.topPanels.topBandwidth : [],
-      longestOffline: Array.isArray(d.topPanels.longestOffline) ? d.topPanels.longestOffline : [],
-      frequentOffline: Array.isArray(d.topPanels.frequentOffline) ? d.topPanels.frequentOffline : [],
-      topSellers: Array.isArray(d.topPanels.topSellers) ? d.topPanels.topSellers : null
-    } : null,
+    topPanels: publicTopPanels(d.topPanels),
     security: d.security ? { blockedCount: d.security.blockedCount ?? null, available: d.security.available !== false } : { blockedCount: null, available: false },
     server: { nodeVersion: null, hostUptime: null, hostMemPercent: null, hostMemoryUsedMb: null, hostMemoryTotalMb: null, loadAvg: [] }
   };
@@ -4035,7 +4106,7 @@ async function getMikrotikInterfaceSetup() {
       label: item.label,
       routerId: item.entry.id,
       routerName: item.entry.name || item.label,
-      connected: Boolean(bundle && bundle.connected),
+      connected: toBool(bundle && bundle.connected),
       error: bundle && bundle.connected ? null : 'MikroTik belum terhubung',
       uplink: ifaces.wanName,
       uplinkManual: Boolean(ifaces.formatted.find(i => i.manualRole === 'uplink')),
@@ -4057,9 +4128,9 @@ async function getMikrotikInterfaceSetup() {
         parentInterface: i.parentInterface || null,
         alarmRoot: i.alarmRoot || null, alarmSuppressedBy: i.alarmSuppressedBy || null,
         needsMonitorPrompt: i.needsMonitorPrompt,
-        activeUnused: Boolean(i.activeUnused), isLogical: Boolean(i.isLogical),
-        logicalUnusedIgnored: Boolean(i.logicalUnusedIgnored),
-        trafficMeasured: Boolean(i.trafficMeasured),
+        activeUnused: toBool(i.activeUnused), isLogical: toBool(i.isLogical),
+        logicalUnusedIgnored: toBool(i.logicalUnusedIgnored),
+        trafficMeasured: toBool(i.trafficMeasured),
         activeUnusedReason: i.activeUnusedReason || null
       }))
     });
@@ -4206,7 +4277,7 @@ module.exports = {
     topPanelsTracker,
     feedTopPanels,
     topSellerSales,
-    operationsSummary,
+    operationsSummary, getRouterUsageHints, // Audit44 #3
     getLiveTrafficSample,
     ontOfflineTracker,
     enrichAcsOntIdentities,

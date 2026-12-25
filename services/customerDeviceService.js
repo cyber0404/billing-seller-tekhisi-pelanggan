@@ -2,6 +2,7 @@
  * Logika GenieACS yang dipakai portal web dan bot WhatsApp.
  * Updated to support multi-server GenieACS setup.
  */
+const crypto = require('crypto');
 const axios = require('axios');
 const db = require('../config/database');
 const { getSettingsWithCache } = require('../config/settingsManager');
@@ -566,6 +567,18 @@ function getBuiltinSyncState(deviceId) {
     syncStatusLabel: 'Idle'
   };
   if (!deviceId) return empty;
+  // Bawaan mati: task local lama dibatalkan, bukan "berjalan".
+  // Bawaan aktif: yang basi >24 jam kedaluwarsa dulu.
+  try {
+    const acsSvc = require('./acsServerService');
+    if (!acsSvc.isBuiltinAcsEnabled()) {
+      acsSvc.cancelPendingBuiltinTasks({ deviceId });
+      return empty;
+    }
+    acsSvc.expireStaleBuiltinTasks({ deviceId });
+  } catch (_) {
+    if (!genieacsApi.isBuiltinAcsEnabled()) return empty;
+  }
 
   try {
     const pending = db.prepare(
@@ -847,11 +860,16 @@ function mapDeviceData(device, tag, isPppoeActive = false) {
   if ((totalAssociations === 'N/A' || totalAssociations === 0 || totalAssociations === '0') && connectedUsers.length > 0) {
     totalAssociations = connectedUsers.filter(u => u.status === 'Online').length;
   }
+  // Belum terbaca = null (bukan 0 palsu); 0 hanya bila perangkat
+  // benar-benar melaporkan 0 / daftar pengguna kosong terverifikasi.
   if (totalAssociations === 'N/A' || totalAssociations === '-' || totalAssociations === '' || totalAssociations === null || totalAssociations === undefined) {
-    totalAssociations = 0;
+    totalAssociations = null;
   }
   if (typeof totalAssociations === 'string' && /^\d+$/.test(totalAssociations)) {
     totalAssociations = parseInt(totalAssociations, 10);
+  }
+  if (typeof totalAssociations !== 'number' || !Number.isInteger(totalAssociations) || totalAssociations < 0) {
+    totalAssociations = null;
   }
 
   function formatUptime(seconds) {
@@ -905,7 +923,7 @@ function mapDeviceData(device, tag, isPppoeActive = false) {
     syncLastQueueLabel: syncState.syncLastQueueLabel || '-',
     syncStatusLabel: syncState.syncStatusLabel || 'Idle',
     connectedUsers,
-    rxPower: rxPower === 'N/A' ? '-' : rxPower,
+    rxPower: (rxPower === 'N/A' || rxPower === '-' || rxPower === '' || rxPower == null) ? null : rxPower,
     pppoeIP: pppoeIP === 'N/A' ? '-' : pppoeIP,
     pppoeUsername: pppoeUsername === 'N/A' ? '-' : pppoeUsername,
     pppoeUptime: pppoeUptime === 'N/A' ? '-' : pppoeUptime,
@@ -956,7 +974,7 @@ function fallbackCustomer(tag) {
     syncLastQueueLabel: '-',
     syncStatusLabel: 'Idle',
     connectedUsers: [],
-    rxPower: '-',
+    rxPower: null,
     pppoeIP: '-',
     pppoeUsername: '-',
     pppoeUptime: '-',
@@ -966,33 +984,129 @@ function fallbackCustomer(tag) {
     softwareVersion: '-',
     model: '-',
     uptime: '-',
-    totalAssociations: '-'
+    totalAssociations: null
   };
 }
 
+
+// ── Audit 30: SSID 32 byte, hasil parsial jujur, dedupe WA ──
+// SSID 802.11 maksimal 32 BYTE (bukan karakter): nama 32 byte
+// yang ditempeli "-5G" menjadi 35 byte dan ditolak modem,
+// lalu kegagalan band 5GHz tertutup sukses band utama.
+// Semua jalur wajib memakai helper ini agar validasi, nama
+// 5G yang terpasang, laporan ke teknisi/pelanggan, dan kunci
+// dedupe WA menyebut nilai yang sama persis.
+function normalizeWifiSsid(value) {
+  return String(value ?? '').trim();
+}
+function wifiSsidByteLength(value) {
+  return Buffer.byteLength(String(value ?? ''), 'utf8');
+}
+function validateWifiSsid(value) {
+  const ssid = normalizeWifiSsid(value);
+  const bytes = wifiSsidByteLength(ssid);
+  if (!ssid) {
+    return { ok: false, ssid, bytes, message: 'Nama WiFi (SSID) wajib diisi.' };
+  }
+  if (/[\u0000-\u001f\u007f]/.test(ssid)) {
+    return { ok: false, ssid, bytes,
+      message: 'Nama WiFi (SSID) tidak boleh berisi karakter kontrol.' };
+  }
+  if (bytes > 32) {
+    return { ok: false, ssid, bytes,
+      message: `Nama WiFi (SSID) maksimal 32 byte (sekarang ${bytes} byte). Pendekkan nama lalu coba lagi.` };
+  }
+  return { ok: true, ssid, bytes, message: '' };
+}
+// Nama band 5GHz selalu muat 32 byte: bila SSID utama sudah
+// 30-32 byte, pangkalnya dipotong per karakter utuh (tidak
+// memecah UTF-8) agar akhiran "-5G" tetap terbaca pelanggan.
+function fiveGSsidFor(value) {
+  const ssid = normalizeWifiSsid(value);
+  const suffix = '-5G';
+  if (wifiSsidByteLength(ssid + suffix) <= 32) return ssid + suffix;
+  let base = '';
+  for (const ch of ssid) {
+    if (wifiSsidByteLength(base + ch + suffix) > 32) break;
+    base += ch;
+  }
+  return base.trimEnd() + suffix;
+}
+// Kunci dedupe WA berisi hash NILAI (bukan nilai mentah agar
+// sandi tidak bocor ke log kunci): ganti SSID/sandi yang sama
+// persis tetap ter-dedupe anti-spam, nilai berbeda dalam
+// jendela 10 menit tetap terkirim. `state` membedakan hasil
+// parsial vs penuh untuk nilai yang sama.
+function wifiChangeDedupeKey(kind, customerId, value, state = '') {
+  const k = kind === 'password' ? 'password' : 'ssid';
+  const canonical = k === 'password'
+    ? normalizeWifiPassword(value) : normalizeWifiSsid(value);
+  const hash = crypto.createHash('sha256')
+    .update(`${k}\0${canonical}\0${String(state || '')}`)
+    .digest('hex').slice(0, 16);
+  return `wifi-${k}:${customerId}:${hash}`;
+}
+// Ringkasan jujur per band: satu band dianggap berubah bila
+// minimal satu parameternya diterima (KeyPassphrase dan
+// PreSharedKey adalah jalur alternatif band yang sama).
+// ok hanya bila SEMUA band berubah; sebagian = partial.
+function wifiApplyResult(attempts, label) {
+  const bands = [];
+  const byBand = new Map();
+  for (const a of attempts || []) {
+    if (!byBand.has(a.band)) { byBand.set(a.band, false); bands.push(a.band); }
+    if (a.ok) byBand.set(a.band, true);
+  }
+  const appliedBands = bands.filter(b => byBand.get(b));
+  const failedBands = bands.filter(b => !byBand.get(b));
+  const ok = bands.length > 0 && failedBands.length === 0;
+  const partial = appliedBands.length > 0 && failedBands.length > 0;
+  const message = ok
+    ? `${label} berhasil diubah di semua band (${appliedBands.join(', ')}).`
+    : partial
+      ? `${label} berhasil sebagian: band ${appliedBands.join(', ')} sudah berubah, band ${failedBands.join(', ')} gagal. Periksa modem lalu coba lagi.`
+      : `${label} gagal diubah. Pastikan perangkat modem aktif terhubung ke TR-069.`;
+  return { ok, partial, appliedBands, failedBands, message };
+}
+function wifiPartialNote(result) {
+  return result && result.partial
+    ? `\n\n⚠️ Catatan: perubahan baru berlaku di band ${result.appliedBands.join(', ')}; band ${result.failedBands.join(', ')} belum berubah.`
+    : '';
+}
+function wifiFailResult(message, extra = {}) {
+  return { ok: false, partial: false, appliedBands: [],
+    failedBands: [], mainApplied: false, message, ...extra };
+}
+
 async function updateSSID(tag, newSSID, actor = null) {
+  // Audit 30: validasi byte SEBELUM menyentuh modem; hasil
+  // selalu objek {ok, partial, appliedBands, failedBands,
+  // message, ssid, ssid5g, mainApplied} — pemanggil wajib
+  // memeriksa result.ok, bukan truthiness objek.
+  const checked = validateWifiSsid(newSSID);
+  if (!checked.ok) return wifiFailResult(checked.message, { ssid: checked.ssid, ssid5g: null });
+  const ssid = checked.ssid;
+  const ssid5g = fiveGSsidFor(ssid);
   try {
     const device = await resolveDeviceToken(tag);
-    if (!device) return false;
+    if (!device) return wifiFailResult('Perangkat modem tidak ditemukan di TR-069.', { ssid, ssid5g: null });
     const deviceId = encodeURIComponent(device._id);
-    
-    // Gunakan server yang sesuai
+
     const server = device._acs_server_id ? genieacsApi.getACSServer(device._acs_server_id) : genieacsApi.getACSServer('legacy');
-    if (!server) return false;
-    
+    if (!server) return wifiFailResult('Server ACS tidak ditemukan.', { ssid, ssid5g: null });
+
     const instance = genieacsApi.createAxiosInstance(server);
     const tasksUrl = `/devices/${deviceId}/tasks`;
 
     const parameterValues = [];
     const igd = device.InternetGatewayDevice;
     const dev181 = device.Device;
-    
-    // Check supported paths directly from loaded device object
+
     if (igd && igd.LANDevice && igd.LANDevice['1'] && igd.LANDevice['1'].WLANConfiguration) {
       const wlan = igd.LANDevice['1'].WLANConfiguration;
       // Selalu ubah SSID 1 (2.4GHz Utama)
-      parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID', newSSID, 'xsd:string']);
-      
+      parameterValues.push({ band: '2.4GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID', ssid, 'xsd:string'] });
+
       // HANYA jika parameter SSID 5G (WLANConfiguration.5) benar-benar ada di perangkat.
       // JANGAN PERNAH mengubah WLANConfiguration.2 (SSID 2) karena itu adalah SSID2/Guest pada perangkat single-band!
       const hasFiveG = Boolean(
@@ -1004,10 +1118,10 @@ async function updateSSID(tag, newSSID, actor = null) {
         )
       );
       if (hasFiveG) {
-        parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.SSID', `${newSSID}-5G`, 'xsd:string']);
+        parameterValues.push({ band: '5GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.SSID', ssid5g, 'xsd:string'] });
       }
     } else if (dev181 && dev181.WiFi) {
-      parameterValues.push(['Device.WiFi.SSID.1.SSID', newSSID, 'xsd:string']);
+      parameterValues.push({ band: 'utama', pv: ['Device.WiFi.SSID.1.SSID', ssid, 'xsd:string'] });
     } else {
       // Fallback check in local DB
       const db = require('../config/database');
@@ -1015,42 +1129,48 @@ async function updateSSID(tag, newSSID, actor = null) {
       const flatParams = row && row.params ? JSON.parse(row.params) : null;
       if (flatParams) {
         if (flatParams['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID'] !== undefined) {
-          parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID', newSSID, 'xsd:string']);
+          parameterValues.push({ band: '2.4GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID', ssid, 'xsd:string'] });
         } else if (flatParams['Device.WiFi.SSID.1.SSID'] !== undefined) {
-          parameterValues.push(['Device.WiFi.SSID.1.SSID', newSSID, 'xsd:string']);
+          parameterValues.push({ band: 'utama', pv: ['Device.WiFi.SSID.1.SSID', ssid, 'xsd:string'] });
         }
         if (flatParams['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.SSID'] !== undefined) {
-          parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.SSID', `${newSSID}-5G`, 'xsd:string']);
+          parameterValues.push({ band: '5GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.SSID', ssid5g, 'xsd:string'] });
         }
       }
       if (parameterValues.length === 0) {
-        parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID', newSSID, 'xsd:string']);
+        parameterValues.push({ band: '2.4GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID', ssid, 'xsd:string'] });
       }
     }
 
-    let ok = false;
-    for (const pv of parameterValues) {
+    const attempts = [];
+    for (const { band, pv } of parameterValues) {
       try {
         await instance.post(tasksUrl, {
           name: 'setParameterValues',
           parameterValues: [pv]
         }, { timeout: 15000 });
-        ok = true;
+        attempts.push({ band, ok: true });
       } catch (e) {
         logger.error(`[updateSSID] Failed to set parameter ${pv[0]}: ${e.message}`);
+        attempts.push({ band, ok: false });
       }
     }
+    const result = wifiApplyResult(attempts, 'Nama WiFi (SSID)');
+    const mainApplied = result.appliedBands.includes('2.4GHz') ||
+      result.appliedBands.includes('utama');
+    const attempted5g = parameterValues.some(x => x.band === '5GHz');
 
-    // Refresh objects untuk trigger update parameter dari ONU
     try {
       await instance.post(tasksUrl, { name: 'refreshObject', objectName: 'InternetGatewayDevice.LANDevice.1.WLANConfiguration' }, { timeout: 15000 });
     } catch (e) {}
 
-    // Tunggu sesaat agar task dieksekusi oleh ONU
-    if (ok) {
+    if (result.appliedBands.length > 0) {
       await new Promise(resolve => setTimeout(resolve, 3000));
+    }
 
-      // Sinkronkan nama WiFi (SSID) baru ke database pelanggan
+    // Sinkronkan DB hanya bila band utama benar-benar berubah;
+    // sukses 5GHz saja tidak boleh menimpa nama utama tercatat.
+    if (mainApplied) {
       try {
         const db = require('../config/database');
         const pppoeUser = extractPppoeUser(device);
@@ -1059,8 +1179,8 @@ async function updateSSID(tag, newSSID, actor = null) {
         const idCandidate = device._id || null;
 
         const cust = db.prepare(`
-          SELECT id FROM customers 
-          WHERE id = ? 
+          SELECT id FROM customers
+          WHERE id = ?
              OR (pppoe_username IS NOT NULL AND pppoe_username != '' AND (pppoe_username = ? OR pppoe_username = ?))
              OR (genieacs_tag IS NOT NULL AND genieacs_tag != '' AND (genieacs_tag = ? OR genieacs_tag = ?))
              OR (mac_address IS NOT NULL AND mac_address != '' AND (mac_address = ? OR mac_address = ? OR mac_address = ?))
@@ -1069,15 +1189,14 @@ async function updateSSID(tag, newSSID, actor = null) {
         `).get(tag, tag, pppoeUser, tag, tagCandidate, tag, snCandidate, idCandidate, tag);
 
         if (cust && cust.id) {
-          db.prepare('UPDATE customers SET wifi_ssid = ? WHERE id = ?').run(newSSID, cust.id);
+          db.prepare('UPDATE customers SET wifi_ssid = ? WHERE id = ?').run(ssid, cust.id);
         }
       } catch (err) {
         logger.debug(`[updateSSID] Failed to sync customer wifi_ssid: ${err.message}`);
       }
     }
 
-    // Catat audit trail jika berhasil
-    if (ok && actor) {
+    if (result.appliedBands.length > 0 && actor) {
       auditTrail.logAuditTrail({
         action: 'UPDATE_SSID',
         entity_type: 'device',
@@ -1087,38 +1206,48 @@ async function updateSSID(tag, newSSID, actor = null) {
         actor_name: actor.name || null,
         details: {
           oldSSID: device._id || 'unknown',
-          newSSID: newSSID
+          newSSID: ssid,
+          newSSID5G: attempted5g ? ssid5g : null,
+          partial: result.partial,
+          appliedBands: result.appliedBands,
+          failedBands: result.failedBands
         },
         ip_address: actor.ip || null,
         user_agent: actor.userAgent || null
       });
     }
 
-    return ok;
+    return { ...result, ssid, ssid5g: attempted5g ? ssid5g : null, mainApplied };
   } catch (e) {
-    return false;
+    return wifiFailResult('Gagal mengubah SSID. Pastikan perangkat modem aktif terhubung ke TR-069.', { ssid, ssid5g: null });
   }
 }
 
+// Audit 29 #7: nilai kanonis sandi WiFi satu pintu. Semua
+// jalur (validasi, modem, WA ke pelanggan) wajib memakai hasil
+// fungsi ini agar spasi awal/akhir tidak membuat sandi WA
+// berbeda dari sandi yang terpasang di modem.
+function normalizeWifiPassword(value) {
+  return String(value ?? '').replace(/[\r\n\t]+/g, '').trim();
+}
+
 async function updatePassword(tag, newPassword, actor = null) {
+  // Audit 30: sama seperti SSID — hasil objek jujur per band.
+  const pw = normalizeWifiPassword(newPassword);
+  if (pw.length < 8 || pw.length > 63) {
+    return wifiFailResult('Password WiFi wajib 8-63 karakter (spasi di awal/akhir tidak dihitung).');
+  }
   try {
-    const pwRaw = String(newPassword ?? '');
-    const pw = pwRaw.replace(/[\r\n\t]+/g, '').trim();
-    if (pw.length < 8) {
-      logger.warn(`[updatePassword] Password too short for tag ${tag}`);
-      return false;
-    }
     const device = await resolveDeviceToken(tag);
     if (!device) {
       logger.warn(`[updatePassword] Device not found for tag ${tag}`);
-      return false;
+      return wifiFailResult('Perangkat modem tidak ditemukan di TR-069.');
     }
     const deviceId = encodeURIComponent(device._id);
-    
-    // Gunakan server yang sesuai
+
     const server = device._acs_server_id ? genieacsApi.getACSServer(device._acs_server_id) : genieacsApi.getACSServer('legacy');
-    if (!server) return false;
-    
+    if (!server) return wifiFailResult('Server ACS tidak ditemukan.');
+
     const instance = genieacsApi.createAxiosInstance(server);
     const tasksUrl = `/devices/${deviceId}/tasks`;
 
@@ -1133,14 +1262,14 @@ async function updatePassword(tag, newPassword, actor = null) {
       const wlan1 = wlan['1'] || {};
 
       if (wlan1.KeyPassphrase !== undefined) {
-        parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase', pw, 'xsd:string']);
+        parameterValues.push({ band: '2.4GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase', pw, 'xsd:string'] });
       }
       if (wlan1.PreSharedKey && typeof wlan1.PreSharedKey === 'object') {
-        parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey', pw, 'xsd:string']);
+        parameterValues.push({ band: '2.4GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey', pw, 'xsd:string'] });
       }
       if (parameterValues.length === 0) {
-        parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase', pw, 'xsd:string']);
-        parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey', pw, 'xsd:string']);
+        parameterValues.push({ band: '2.4GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase', pw, 'xsd:string'] });
+        parameterValues.push({ band: '2.4GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey', pw, 'xsd:string'] });
       }
 
       // 5G if available - HANYA jika WLANConfiguration.5 ada di perangkat. JANGAN PERNAH mengubah WLANConfiguration.2!
@@ -1155,50 +1284,51 @@ async function updatePassword(tag, newPassword, actor = null) {
       );
       if (hasFiveG) {
         const wlan5 = wlan['5'] || {};
+        const before5 = parameterValues.length;
         if (wlan5.KeyPassphrase !== undefined) {
-          parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.KeyPassphrase', pw, 'xsd:string']);
+          parameterValues.push({ band: '5GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.KeyPassphrase', pw, 'xsd:string'] });
         }
         if (wlan5.PreSharedKey && typeof wlan5.PreSharedKey === 'object') {
-          parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.PreSharedKey.1.PreSharedKey', pw, 'xsd:string']);
+          parameterValues.push({ band: '5GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.PreSharedKey.1.PreSharedKey', pw, 'xsd:string'] });
         }
-        if (!wlan5.KeyPassphrase && (!wlan5.PreSharedKey || typeof wlan5.PreSharedKey !== 'object')) {
-          parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.KeyPassphrase', pw, 'xsd:string']);
-          parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.PreSharedKey.1.PreSharedKey', pw, 'xsd:string']);
+        if (parameterValues.length === before5) {
+          parameterValues.push({ band: '5GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.KeyPassphrase', pw, 'xsd:string'] });
+          parameterValues.push({ band: '5GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.PreSharedKey.1.PreSharedKey', pw, 'xsd:string'] });
         }
       }
     } else if (dev181 && dev181.WiFi) {
-      parameterValues.push(['Device.WiFi.AccessPoint.1.Security.KeyPassphrase', pw, 'xsd:string']);
+      parameterValues.push({ band: 'utama', pv: ['Device.WiFi.AccessPoint.1.Security.KeyPassphrase', pw, 'xsd:string'] });
     } else {
-      parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase', pw, 'xsd:string']);
-      parameterValues.push(['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey', pw, 'xsd:string']);
+      parameterValues.push({ band: '2.4GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase', pw, 'xsd:string'] });
+      parameterValues.push({ band: '2.4GHz', pv: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.PreSharedKey', pw, 'xsd:string'] });
     }
 
-    let ok = false;
-    for (const pv of parameterValues) {
+    const attempts = [];
+    for (const { band, pv } of parameterValues) {
       try {
         await instance.post(tasksUrl, {
           name: 'setParameterValues',
           parameterValues: [pv]
         }, { timeout: 15000 });
-        ok = true;
+        attempts.push({ band, ok: true });
       } catch (e) {
         logger.debug(`[updatePassword] Param ${pv[0]} failed: ${e.message}`);
+        attempts.push({ band, ok: false });
       }
     }
+    const result = wifiApplyResult(attempts, 'Password WiFi');
+    const mainApplied = result.appliedBands.includes('2.4GHz') ||
+      result.appliedBands.includes('utama');
 
-    // Refresh object - only refresh InternetGatewayDevice path yang lebih universal
     try {
       await instance.post(tasksUrl, { name: 'refreshObject', objectName: 'InternetGatewayDevice.LANDevice.1.WLANConfiguration' }, { timeout: 15000 });
     } catch (e) {}
-    // Skip Device.WiFi.AccessPoint refresh karena tidak semua ONU support (CIOT tidak support)
 
-    // Tunggu sesaat agar task dieksekusi oleh ONU
-    if (ok) {
+    if (result.appliedBands.length > 0) {
       await new Promise(resolve => setTimeout(resolve, 3000));
     }
 
-    // Catat audit trail jika berhasil
-    if (ok && actor) {
+    if (result.appliedBands.length > 0 && actor) {
       auditTrail.logAuditTrail({
         action: 'UPDATE_PASSWORD',
         entity_type: 'device',
@@ -1207,17 +1337,20 @@ async function updatePassword(tag, newPassword, actor = null) {
         actor_id: actor.id || null,
         actor_name: actor.name || null,
         details: {
-          device_id: deviceId
+          device_id: deviceId,
+          partial: result.partial,
+          appliedBands: result.appliedBands,
+          failedBands: result.failedBands
         },
         ip_address: actor.ip || null,
         user_agent: actor.userAgent || null
       });
     }
 
-    return ok;
+    return { ...result, mainApplied };
   } catch (e) {
     logger.error(`[updatePassword] Error: ${e.message}`, e.response?.data || '');
-    return false;
+    return wifiFailResult('Gagal mengubah password WiFi. Pastikan perangkat modem aktif terhubung ke TR-069.');
   }
 }
 
@@ -1237,6 +1370,7 @@ async function requestRefresh(tag, actor = null) {
 
     if (server.id === 'builtin') {
       try {
+        try { require('./acsServerService').expireStaleBuiltinTasks({ deviceId: device._id }); } catch (_) {}
         const pending = db.prepare(
           `SELECT COUNT(*) AS c
            FROM acs_tasks
@@ -1414,7 +1548,9 @@ async function listAllDevices(limit = 999999, acsId = null) {
     const instance = genieacsApi.createAxiosInstance(server);
     const params = {
       limit,
-      projection: '_id,_tags,_lastInform,_deviceId._SerialNumber,DeviceID.SerialNumber,VirtualParameters,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress,Device.PPP.Interface.1.Username,Device.PPP.Interface.1.ExternalIPAddress,InternetGatewayDevice.DeviceInfo.ModelName,InternetGatewayDevice.DeviceInfo.SoftwareVersion,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.TotalAssociations,InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.TotalAssociations,InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries,Device.WiFi.AccessPoint.1.AssociatedDeviceNumberOfEntries,Device.Hosts.HostNumberOfEntries,InternetGatewayDevice.LANDevice.1.Hosts.Host,Device.Hosts.Host'
+      projection: '_id,_tags,_lastInform,_deviceId._SerialNumber,DeviceID.SerialNumber,VirtualParameters,' +
+        // Audit38 #1: MAC perangkat ikut projection daftar teknisi.
+        require('../utils/techAudit32Guard').ACS_DEVICE_MAC_PATHS.join(',') + ',' + 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress,Device.PPP.Interface.1.Username,Device.PPP.Interface.1.ExternalIPAddress,InternetGatewayDevice.DeviceInfo.ModelName,InternetGatewayDevice.DeviceInfo.SoftwareVersion,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.TotalAssociations,InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.TotalAssociations,InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries,Device.WiFi.AccessPoint.1.AssociatedDeviceNumberOfEntries,Device.Hosts.HostNumberOfEntries,InternetGatewayDevice.LANDevice.1.Hosts.Host,Device.Hosts.Host'
     };
     let response;
     try {
@@ -1453,9 +1589,12 @@ async function listAllDevices(limit = 999999, acsId = null) {
     // ditandai partial — jangan log error seolah listing gagal total.
     logger.warn(`[CustomerDevice] Sebagian sumber ACS tidak terjangkau (${failedServers.join(', ')}); memakai ${allDevices.length} perangkat dari sumber lain.`);
   }
+  const deduped35 = genieacsApi.dedupeAcsDevices(allDevices);
   return {
     ok: true,
-    devices: genieacsApi.dedupeAcsDevices(allDevices).slice(0, limit),
+    devices: deduped35.slice(0, limit),
+    totalBeforeSlice: deduped35.length,
+    truncated: deduped35.length > limit,
     configured: true,
     partial: failedServers.length > 0,
     failedServers
@@ -1463,8 +1602,17 @@ async function listAllDevices(limit = 999999, acsId = null) {
 }
 
 async function updateCustomerTag(oldTag, newTag) {
+  const cleanNew = String(newTag || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(cleanNew)) {
+    return { ok: false, message: 'Format ID/Tag tidak valid.' };
+  }
   const device = await findDeviceByTag(oldTag);
   if (!device || !device._id) return { ok: false, message: 'Perangkat tidak ditemukan.' };
+  // Tag baru tidak boleh sudah menempel di perangkat LAIN.
+  const clash = await findDeviceByTag(cleanNew);
+  if (clash && clash._id && String(clash._id) !== String(device._id)) {
+    return { ok: false, message: 'ID/Tag itu sudah dipakai perangkat pelanggan lain.' };
+  }
   
   const server = device._acs_server_id ? genieacsApi.getACSServer(device._acs_server_id) : genieacsApi.getACSServer('legacy');
   if (!server) return { ok: false, message: 'Server ACS tidak ditemukan.' };
@@ -1472,8 +1620,9 @@ async function updateCustomerTag(oldTag, newTag) {
   const instance = genieacsApi.createAxiosInstance(server);
   
   try {
-    const tags = Array.isArray(device._tags) ? device._tags.filter((t) => t !== oldTag) : [];
-    tags.push(newTag);
+    const tags = Array.isArray(device._tags)
+      ? device._tags.filter((t) => t !== oldTag && t !== cleanNew) : [];
+    tags.push(cleanNew);
     await instance.put(
       `/devices/${encodeURIComponent(device._id)}`,
       { _id: device._id, _tags: tags }
@@ -1496,6 +1645,14 @@ module.exports = {
   requestRefresh,
   updateSSID,
   updatePassword,
+  normalizeWifiPassword,
+  normalizeWifiSsid,
+  wifiSsidByteLength,
+  validateWifiSsid,
+  fiveGSsidFor,
+  wifiChangeDedupeKey,
+  wifiApplyResult,
+  wifiPartialNote,
   requestReboot,
   updateCustomerTag,
   listDevicesWithTags,

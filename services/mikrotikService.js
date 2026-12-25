@@ -544,7 +544,14 @@ async function getPppoeUsers(routerId = null) {
       name: r.name,
       password: r.password || '',
       profile: r.profile,
-      disabled: r.disabled === 'true'
+      disabled: r.disabled === 'true',
+      // Audit 29 #6: comment/caller-id/remote-address dulu
+      // dibuang di sini sehingga daftar secret selalu kosong
+      // comment-nya walau di MikroTik terisi.
+      comment: r.comment || '',
+      service: r.service || 'pppoe',
+      'caller-id': r['caller-id'] || '',
+      'remote-address': r['remote-address'] || ''
     }));
   } catch (e) {
     logger.error('Error getting PPPoE users:', e);
@@ -671,7 +678,7 @@ async function getPppoeSecrets(routerId = null) {
         conn.api.send([
           '/ppp/secret/print',
           '?service=pppoe', // Only get PPPoE service
-          '=.proplist=.id,name,password,profile,local-address,remote-address,disabled,service'
+          '=.proplist=.id,name,password,profile,local-address,remote-address,disabled,service,comment,caller-id'
         ]),
         25000, // Increased timeout to 25s for very slow routers
         'getPppoeSecrets'
@@ -756,7 +763,7 @@ async function deletePppoeSecret(id, routerId = null) {
   }
 }
 
-async function createPppoeSecret({ username, password, profile, remoteAddress, routerId = null }) {
+async function createPppoeSecret({ username, password, profile, remoteAddress, comment, routerId = null }) {
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -771,6 +778,12 @@ async function createPppoeSecret({ username, password, profile, remoteAddress, r
     if (remoteAddress && remoteAddress.trim()) {
       secretData['remote-address'] = remoteAddress.trim();
     }
+    // Audit 29 #6: comment kiriman (catatan/nama pelanggan dari
+    // APK) dulu diterima endpoint lalu dibuang diam-diam.
+    if (comment !== undefined && comment !== null &&
+        String(comment).trim() !== '') {
+      secretData.comment = String(comment).trim();
+    }
     
     const res = await conn.client.menu('/ppp/secret').add(secretData);
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
@@ -780,6 +793,76 @@ async function createPppoeSecret({ username, password, profile, remoteAddress, r
   } catch (e) {
     logger.error(`Error creating PPPoE secret for ${username}:`, e);
     throw e;
+  } finally {
+    if (conn && conn.api) conn.api.close();
+  }
+}
+
+// Audit 29 #1/#5: upsert secret PPPoE idempoten. Dulu fungsi ini
+// tidak ada sama sekali sehingga pasang baru teknisi selalu gagal
+// di MikroTik (DB tersimpan, secret tidak), dan AddWAN yang
+// mengulang sesudah secret terbuat terkunci error duplikat.
+// Rencana murni dipisah agar bisa diuji tanpa MikroTik asli.
+function planPppoeSecretUpsert(existingRows, data = {}) {
+  const name = String(data.name || data.username || '').trim();
+  if (!name) throw new Error('Username PPPoE wajib diisi');
+  const password = data.password != null ? String(data.password) : '';
+  const profile = data.profile != null ? String(data.profile).trim() : '';
+  const rows = Array.isArray(existingRows) ? existingRows : [];
+  const row = rows.find(r =>
+    String(r?.name || '').trim().toLowerCase() === name.toLowerCase() &&
+    ['pppoe', 'any', ''].includes(String(r?.service || '').trim().toLowerCase())) || null;
+  const id = row ? (row['.id'] || row.id || null) : null;
+  if (!id && !password) {
+    throw new Error('Password PPPoE wajib diisi untuk secret baru');
+  }
+  const payload = {};
+  if (!id) {
+    payload.name = name;
+    payload.service = 'pppoe';
+  }
+  if (password) payload.password = password;
+  if (profile) payload.profile = profile;
+  else if (!id) payload.profile = 'default';
+  // Comment hanya ditulis bila pengirim menyebutnya; retry tanpa
+  // comment tidak menghapus comment lama di MikroTik.
+  if (data.comment !== undefined && data.comment !== null) {
+    payload.comment = String(data.comment).trim();
+  }
+  const remote = data.remoteAddress ?? data['remote-address'];
+  if (remote !== undefined && remote !== null && String(remote).trim()) {
+    payload['remote-address'] = String(remote).trim();
+  }
+  if (data.disabled !== undefined && data.disabled !== null) {
+    payload.disabled = (data.disabled === true ||
+      String(data.disabled).toLowerCase() === 'true') ? 'true' : 'false';
+  }
+  return { action: id ? 'update' : 'create', id, name, payload };
+}
+
+async function upsertPppoeSecret(routerId, data = {}) {
+  // Toleransi bentuk objek tunggal {routerId, username, ...}.
+  if (routerId && typeof routerId === 'object') {
+    data = routerId;
+    routerId = data.routerId ?? null;
+  }
+  const name = String(data?.name || data?.username || '').trim();
+  if (!name) throw new Error('Username PPPoE wajib diisi');
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const menu = conn.client.menu('/ppp/secret');
+    // Baca langsung dari MikroTik (bukan cache/daftar yang
+    // menelan error jadi []): gagal baca = gagal jujur, bukan
+    // add duplikat atau klaim berhasil.
+    const existing = await menu.where('name', name).get();
+    const plan = planPppoeSecretUpsert(existing, data);
+    if (plan.action === 'update') await menu.set(plan.payload, plan.id);
+    else await menu.add(plan.payload);
+    listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
+    listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    logger.info(`[MikroTik] Upsert PPPoE secret ${name}: ${plan.action}`);
+    return { action: plan.action, name, id: plan.id };
   } finally {
     if (conn && conn.api) conn.api.close();
   }
@@ -866,8 +949,15 @@ async function getPppoeActive(routerId = null) {
   }
 }
 
-async function getActivePppoeSessionsMap() {
-  const routers = getAllRouters().filter(r => r.is_active === 1 || r.is_active === '1' || r.is_active === true);
+async function getActivePppoeSessionsMap(routerIds) {
+  // Audit 32 #5: pemanggil teknisi membatasi ke router PPPoE
+  // terpilih; tanpa argumen perilaku lama (semua router aktif)
+  // untuk pemanggil monitoring/notifikasi yang memang global.
+  const wanted = Array.isArray(routerIds) && routerIds.length
+    ? new Set(routerIds.map(String)) : null;
+  const routers = getAllRouters().filter(r =>
+    (r.is_active === 1 || r.is_active === '1' || r.is_active === true) &&
+    (!wanted || wanted.has(String(r.id))));
   const sessionsMap = new Map();
   for (const r of routers) {
     try {
@@ -897,10 +987,15 @@ async function getActivePppoeSessionsMap() {
  * verifiedRouterIds/failedRouterIds sebelum menyimpulkan pelanggan
  * offline, agar MikroTik tidak terjangkau tidak jadi alarm ODP palsu.
  */
-async function getVerifiedPppoeSessionsSnapshot() {
+async function getVerifiedPppoeSessionsSnapshot(routerIds) {
+  // Audit 32 #5: snapshot per router bila diminta; username
+  // sama di router voucher tidak menimpa sesi PPPoE.
+  const wanted = Array.isArray(routerIds) && routerIds.length
+    ? new Set(routerIds.map(String)) : null;
   let routers = getAllRouters().filter(r =>
-    r.is_active === 1 || r.is_active === '1' || r.is_active === true);
-  if (!routers.length) {
+    (r.is_active === 1 || r.is_active === '1' || r.is_active === true) &&
+    (!wanted || wanted.has(String(r.id))));
+  if (!routers.length && !wanted) {
     const settings = getSettingsWithCache() || {};
     if (String(settings.mikrotik_host || '').trim()) {
       routers = [{ id: 'settings_json', name: settings.mikrotik_name || 'MikroTik PPPoE' }];
@@ -2373,7 +2468,7 @@ async function getBackup(routerId = null) {
     rscLines.push(`add name=isolir ranges=192.168.205.10-192.168.205.250\n`);
 
     // 2. PPP Profiles dari packages
-    const packages = db.prepare('SELECT * FROM packages WHERE is_active = 1').all();
+    const packages = db.prepare(`SELECT * FROM packages WHERE ${require('../utils/moneyStatus').moneyBooleanSql('is_active')}`).all(); // Audit46 #1 paket legacy ya/aktif
     rscLines.push(`/ppp profile`);
     rscLines.push(`add local-address=192.168.205.1 name=isolir rate-limit=2k/2k remote-address=isolir`);
     for (const pkg of packages) {
@@ -2390,11 +2485,11 @@ async function getBackup(routerId = null) {
       rscLines.push(`/ppp secret`);
       for (const c of pppCustomers) {
         const pkg = packages.find(p => p.id === c.package_id);
-        const profile = (c.status === 'suspended' || c.status === 'isolated') ? (c.isolir_profile || 'isolir') : (pkg ? pkg.name : 'default');
+        const profile = ['suspended','isolated','isolir','terisolir'].includes(String(c.status || '').trim().toLowerCase()) ? (c.isolir_profile || 'isolir') : (pkg ? pkg.name : 'default'); // Audit46 #1 RSC alias isolir
         const pass = c.pppoe_password || c.pppoe_username;
         let parts = [`add name="${c.pppoe_username}" password="${pass}" profile="${profile}" service=pppoe`];
         if (c.name) parts.push(`comment="${c.name.replace(/"/g, '')} - ${c.phone || ''}"`);
-        if (c.status === 'inactive') parts.push(`disabled=yes`);
+        if (['inactive','nonaktif'].includes(String(c.status || '').trim().toLowerCase())) parts.push(`disabled=yes`); // Audit46 #1
         rscLines.push(parts.join(' '));
       }
       rscLines.push('');
@@ -2458,6 +2553,7 @@ module.exports = {
   getPppoeSecrets,
   addPppoeSecret,
   createPppoeSecret,
+  upsertPppoeSecret,
   updatePppoeSecret,
   deletePppoeSecret,
   getHotspotUsers,
@@ -2503,5 +2599,5 @@ module.exports = {
   manageStaticIp,
   removeStaticIp,
   // Diekspor untuk uji fixture lokal (anti-spam log/negative cache).
-  _internals: { logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt, isPrivateIpv4, resolveIsolirPortalTarget }
+  _internals: { planPppoeSecretUpsert, logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt, isPrivateIpv4, resolveIsolirPortalTarget }
 };

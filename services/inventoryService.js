@@ -27,6 +27,82 @@ function seedDefaultCategories() {
   }
 }
 
+
+const STOCK_CONDITIONS = ['new', 'used', 'good', 'broken', 'damaged', 'refurbished'];
+// Audit42 #8: penolakan validasi/duplikat adalah TERMINAL
+// (400/409 pasti, antrean/klien jangan retry membabi buta),
+// bukan crash 500 karena data null/tipe salah.
+function inventoryFail(statusCode, message) {
+  const e = new Error(message);
+  e.statusCode = statusCode;
+  e.terminal = true;
+  throw e;
+}
+function itemDataObject(data, label = 'Data barang') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    inventoryFail(400, label + ' tidak valid. Isi formulir barang lalu simpan lagi.');
+  }
+  return data;
+}
+function itemTextField(value, label, { required = false, fallback = '' } = {}) {
+  if (value === undefined || value === null) {
+    if (required) inventoryFail(400, label + ' wajib diisi');
+    return fallback;
+  }
+  if (typeof value !== 'string') {
+    inventoryFail(400, label + ' tidak valid. Isi dengan teks biasa.');
+  }
+  const text = value.trim();
+  if (required && !text) inventoryFail(400, label + ' wajib diisi');
+  return text || fallback;
+}
+const normalizeItemKeyPart = (v) => String(v || '').trim()
+  .toLowerCase().replace(/\s+/g, ' ');
+function assertItemNotDuplicate(name, brand, model, exceptId) {
+  const key = [name, brand, model].map(normalizeItemKeyPart).join('\u0001');
+  const rows = db.prepare(
+    'SELECT id, name, brand, model FROM inventory_items').all();
+  const dup = rows.find((r) => Number(r.id) !== Number(exceptId || 0) &&
+    [r.name, r.brand, r.model].map(normalizeItemKeyPart).join('\u0001') === key);
+  if (dup) {
+    inventoryFail(409,
+      'Barang "' + name + '"' +
+      (brand ? ' merek ' + brand : '') +
+      (model ? ' model ' + model : '') +
+      ' sudah ada di gudang. Pakai barang yang sudah ada, jangan dobel.');
+  }
+}
+function validQty(raw, label = 'Jumlah') {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) inventoryFail(400, label + ' wajib angka bulat lebih dari 0. Isian tidak diubah diam-diam.');
+  return n;
+}
+function validCondition(raw, fallback = 'new') {
+  const c = String(raw || fallback).trim().toLowerCase();
+  if (!STOCK_CONDITIONS.includes(c)) inventoryFail(400, 'Kondisi barang tidak dikenal: ' + c);
+  return c;
+}
+function validPrice(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) inventoryFail(400, 'Harga wajib angka Rp0 atau lebih.');
+  return n;
+}
+function assertCategoryExists(categoryId) {
+  if (categoryId === undefined || categoryId === null || String(categoryId).trim() === '') return null;
+  const id = Number(categoryId);
+  if (!Number.isInteger(id) || id <= 0 || !db.prepare('SELECT id FROM inventory_categories WHERE id = ?').get(id)) {
+    inventoryFail(400, 'Kategori barang tidak ditemukan. Muat ulang daftar kategori.');
+  }
+  return id;
+}
+function assertCategoryNameFree(name, exceptId) {
+  const row = db.prepare('SELECT id FROM inventory_categories WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))').get(name);
+  if (row && Number(row.id) !== Number(exceptId || 0)) {
+    inventoryFail(409, 'Kategori "' + name + '" sudah ada. Pakai kategori yang sudah ada, jangan dobel.');
+  }
+}
+
 // ─── CATEGORIES ───────────────────────────────────────────────────────────
 function getAllCategories() {
   seedDefaultCategories();
@@ -39,15 +115,21 @@ function getAllCategories() {
 }
 
 function createCategory(data) {
-  const { name, description } = data;
-  if (!name || !name.trim()) throw new Error('Nama kategori wajib diisi');
-  return db.prepare('INSERT INTO inventory_categories (name, description) VALUES (?, ?)').run(name.trim(), description || '');
+  itemDataObject(data, 'Data kategori');
+  const name = itemTextField(data.name, 'Nama kategori', { required: true });
+  const description = itemTextField(data.description, 'Keterangan kategori');
+  assertCategoryNameFree(name, null);
+  return db.prepare('INSERT INTO inventory_categories (name, description) VALUES (?, ?)').run(name, description);
 }
 
 function updateCategory(id, data) {
-  const { name, description } = data;
-  if (!name || !name.trim()) throw new Error('Nama kategori wajib diisi');
-  return db.prepare('UPDATE inventory_categories SET name = ?, description = ? WHERE id = ?').run(name.trim(), description || '', id);
+  itemDataObject(data, 'Data kategori');
+  const name = itemTextField(data.name, 'Nama kategori', { required: true });
+  const description = itemTextField(data.description, 'Keterangan kategori');
+  assertCategoryNameFree(name, id);
+  const res = db.prepare('UPDATE inventory_categories SET name = ?, description = ? WHERE id = ?').run(name, description, id);
+  if (!res.changes) throw new Error('Kategori tidak ditemukan. Muat ulang daftar kategori.');
+  return res;
 }
 
 function deleteCategory(id) {
@@ -55,7 +137,9 @@ function deleteCategory(id) {
   if (itemsCount > 0) {
     throw new Error(`Tidak dapat menghapus kategori karena masih memiliki ${itemsCount} jenis barang terkait.`);
   }
-  return db.prepare('DELETE FROM inventory_categories WHERE id = ?').run(id);
+  const res = db.prepare('DELETE FROM inventory_categories WHERE id = ?').run(id);
+  if (!res.changes) throw new Error('Kategori tidak ditemukan. Muat ulang daftar kategori.');
+  return res;
 }
 
 // ─── HELPER STOCK COUNT ───────────────────────────────────────────────────
@@ -63,7 +147,7 @@ function getItemAvailableStock(itemId) {
   const res = db.prepare(`
     SELECT COALESCE(SUM(quantity), 0) as total
     FROM inventory_stock
-    WHERE item_id = ? AND status = 'available'
+    WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available'
   `).get(itemId);
   return Number(res?.total || 0);
 }
@@ -72,7 +156,7 @@ function getItemAssignedStock(itemId) {
   const res = db.prepare(`
     SELECT COALESCE(SUM(quantity), 0) as total
     FROM inventory_stock
-    WHERE item_id = ? AND status = 'assigned'
+    WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'assigned'
   `).get(itemId);
   return Number(res?.total || 0);
 }
@@ -81,7 +165,7 @@ function getItemBrokenStock(itemId) {
   const res = db.prepare(`
     SELECT COALESCE(SUM(quantity), 0) as total
     FROM inventory_stock
-    WHERE item_id = ? AND status = 'broken'
+    WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'broken'
   `).get(itemId);
   return Number(res?.total || 0);
 }
@@ -92,10 +176,10 @@ function getAllItems(search = '', categoryId = null) {
   techHoldings.ensureTechStockHoldingSchema(db);
   let query = `
     SELECT i.*, c.name as category_name, 
-           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'available'), 0) as stock_available,
-           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'assigned'), 0) as stock_assigned,
-           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'with_technician'), 0) as stock_with_technician,
-           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'broken'), 0) as stock_broken
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'available'), 0) as stock_available,
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'assigned'), 0) as stock_assigned,
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'with_technician'), 0) as stock_with_technician,
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'broken'), 0) as stock_broken
     FROM inventory_items i
     LEFT JOIN inventory_categories c ON i.category_id = c.id
     WHERE 1=1
@@ -117,10 +201,10 @@ function getAllItems(search = '', categoryId = null) {
 function getItemById(id) {
   return db.prepare(`
     SELECT i.*, c.name as category_name,
-           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'available'), 0) as stock_available,
-           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'assigned'), 0) as stock_assigned,
-           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'with_technician'), 0) as stock_with_technician,
-           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND s.status = 'broken'), 0) as stock_broken
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'available'), 0) as stock_available,
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'assigned'), 0) as stock_assigned,
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'with_technician'), 0) as stock_with_technician,
+           COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'broken'), 0) as stock_broken
     FROM inventory_items i
     LEFT JOIN inventory_categories c ON i.category_id = c.id
     WHERE i.id = ?
@@ -139,9 +223,9 @@ function getItemDetail(id) {
     LEFT JOIN customers cust ON s.assigned_to_customer_id = cust.id
     LEFT JOIN technicians tech ON tech.id = s.holder_technician_id
     WHERE s.item_id = ?
-    ORDER BY CASE WHEN s.status = 'available' THEN 1
-                  WHEN s.status = 'with_technician' THEN 2
-                  WHEN s.status = 'assigned' THEN 3 ELSE 4 END, s.created_at DESC
+    ORDER BY CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'available' THEN 1
+                  WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'with_technician' THEN 2
+                  WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'assigned' THEN 3 ELSE 4 END, s.created_at DESC
   `).all(id);
 
   const logs = db.prepare(`
@@ -156,40 +240,65 @@ function getItemDetail(id) {
   return { item, stockList, logs };
 }
 
+function validMinStock(raw, fallback = 5) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) inventoryFail(400, 'Stok minimum wajib angka bulat 0 atau lebih.');
+  return n;
+}
 function createItem(data) {
-  const { category_id, name, brand, model, unit, min_stock, description } = data;
-  if (!name || !name.trim()) throw new Error('Nama barang wajib diisi');
+  itemDataObject(data);
+  const name = itemTextField(data.name, 'Nama barang', { required: true });
+  const brand = itemTextField(data.brand, 'Merek barang');
+  const model = itemTextField(data.model, 'Model barang');
+  const unit = itemTextField(data.unit, 'Satuan barang', { fallback: 'pcs' });
+  const description = itemTextField(data.description, 'Keterangan barang');
+  assertItemNotDuplicate(name, brand, model, null);
   return db.prepare(`
     INSERT INTO inventory_items (category_id, name, brand, model, unit, min_stock, description)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(
-    category_id ? Number(category_id) : null,
-    name.trim(),
-    brand ? brand.trim() : '',
-    model ? model.trim() : '',
-    unit ? unit.trim() : 'pcs',
-    Number(min_stock) || 5,
-    description ? description.trim() : ''
+    assertCategoryExists(data.category_id),
+    name, brand, model, unit,
+    validMinStock(data.min_stock, 5),
+    description
   );
 }
 
 function updateItem(id, data) {
-  const { category_id, name, brand, model, unit, min_stock, description } = data;
-  if (!name || !name.trim()) throw new Error('Nama barang wajib diisi');
-  return db.prepare(`
-    UPDATE inventory_items 
+  itemDataObject(data);
+  const prev = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(id);
+  if (!prev) inventoryFail(404, 'Barang tidak ditemukan. Muat ulang daftar barang.');
+  const finalName = data.name === undefined
+    ? String(prev.name || '').trim()
+    : itemTextField(data.name, 'Nama barang', { required: true });
+  if (!finalName) inventoryFail(400, 'Nama barang wajib diisi');
+  const finalBrand = data.brand === undefined
+    ? String(prev.brand || '').trim()
+    : itemTextField(data.brand, 'Merek barang');
+  const finalModel = data.model === undefined
+    ? String(prev.model || '').trim()
+    : itemTextField(data.model, 'Model barang');
+  const finalUnit = data.unit === undefined
+    ? (String(prev.unit || '').trim() || 'pcs')
+    : itemTextField(data.unit, 'Satuan barang', { fallback: 'pcs' });
+  const finalDescription = data.description === undefined
+    ? String(prev.description || '')
+    : itemTextField(data.description, 'Keterangan barang');
+  assertItemNotDuplicate(finalName, finalBrand, finalModel, id);
+  const res = db.prepare(`
+    UPDATE inventory_items
     SET category_id = ?, name = ?, brand = ?, model = ?, unit = ?, min_stock = ?, description = ?
     WHERE id = ?
   `).run(
-    category_id ? Number(category_id) : null,
-    name.trim(),
-    brand ? brand.trim() : '',
-    model ? model.trim() : '',
-    unit ? unit.trim() : 'pcs',
-    Number(min_stock) || 5,
-    description ? description.trim() : '',
+    data.category_id === undefined ? prev.category_id : assertCategoryExists(data.category_id),
+    finalName, finalBrand, finalModel, finalUnit,
+    validMinStock(data.min_stock, prev.min_stock ?? 5),
+    finalDescription,
     id
   );
+  if (!res.changes) throw new Error('Barang tidak ditemukan. Muat ulang daftar barang.');
+  return res;
 }
 
 function deleteItem(id) {
@@ -197,7 +306,9 @@ function deleteItem(id) {
   if (stockCount > 0) {
     throw new Error(`Tidak dapat menghapus barang karena masih ada ${stockCount} data stok terkait. Silakan sesuaikan atau kosongkan stok terlebih dahulu.`);
   }
-  return db.prepare('DELETE FROM inventory_items WHERE id = ?').run(id);
+  const res = db.prepare('DELETE FROM inventory_items WHERE id = ?').run(id);
+  if (!res.changes) throw new Error('Barang tidak ditemukan. Muat ulang daftar barang.');
+  return res;
 }
 
 // ─── SERIAL NUMBERS ───────────────────────────────────────────────────────
@@ -205,7 +316,7 @@ function getAvailableSerialNumbers(itemId) {
   return db.prepare(`
     SELECT id, serial_number, condition, location, note
     FROM inventory_stock
-    WHERE item_id = ? AND status = 'available' AND serial_number IS NOT NULL AND TRIM(serial_number) != ''
+    WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available' AND serial_number IS NOT NULL AND TRIM(serial_number) != ''
     ORDER BY serial_number ASC
   `).all(itemId);
 }
@@ -224,7 +335,9 @@ function addStock(data, actor = 'Admin') {
   if (!item) throw new Error('Data barang tidak ditemukan');
 
   const cleanSn = serial_number ? serial_number.trim() : '';
-  const qty = cleanSn ? 1 : Math.max(1, parseInt(quantity, 10) || 1);
+  const qty = cleanSn ? 1 : validQty(quantity, 'Jumlah stok masuk');
+  const condIn = validCondition(condition, 'new');
+  const priceIn = validPrice(price);
 
   const run = db.transaction(() => {
     let stockId = null;
@@ -239,14 +352,14 @@ function addStock(data, actor = 'Admin') {
       const res = db.prepare(`
         INSERT INTO inventory_stock (item_id, serial_number, quantity, condition, location, status, price, supplier, note)
         VALUES (?, ?, 1, ?, ?, 'available', ?, ?, ?)
-      `).run(item_id, cleanSn, condition || 'new', location || 'Gudang Utama', Number(price) || 0, supplier || '', note || '');
+      `).run(item_id, cleanSn, condIn, location || 'Gudang Utama', priceIn, supplier || '', note || '');
       stockId = res.lastInsertRowid;
     } else {
       // Non-serial item
       const res = db.prepare(`
         INSERT INTO inventory_stock (item_id, serial_number, quantity, condition, location, status, price, supplier, note)
         VALUES (?, NULL, ?, ?, ?, 'available', ?, ?, ?)
-      `).run(item_id, qty, condition || 'new', location || 'Gudang Utama', Number(price) || 0, supplier || '', note || '');
+      `).run(item_id, qty, condIn, location || 'Gudang Utama', priceIn, supplier || '', note || '');
       stockId = res.lastInsertRowid;
     }
 
@@ -293,6 +406,15 @@ function issueStock(data, actor = 'Admin') {
   }
 
   const issueType = type || (customer_id ? 'assigned' : 'out'); // 'out', 'assigned', 'broken', 'loss'
+  if (!['out', 'assigned', 'broken', 'loss'].includes(issueType)) {
+    throw new Error('Jenis stok keluar tidak dikenal: ' + issueType);
+  }
+  if (customer_id && !db.prepare('SELECT id FROM customers WHERE id = ?').get(Number(customer_id))) {
+    throw new Error('Pelanggan tujuan stok keluar tidak ditemukan.');
+  }
+  if (issueType === 'assigned' && !customer_id && !String(recipient || '').trim()) {
+    throw new Error('Stok keluar terpasang wajib menyebut pelanggan atau penerima.');
+  }
 
   const run = db.transaction(() => {
     let stockIdTarget = stock_id ? Number(stock_id) : null;
@@ -302,14 +424,22 @@ function issueStock(data, actor = 'Admin') {
     if (serial_number && !stockIdTarget) {
       const row = db.prepare('SELECT id, status FROM inventory_stock WHERE item_id = ? AND serial_number = ?').get(item_id, serial_number.trim());
       if (!row) throw new Error(`Serial Number "${serial_number}" tidak ditemukan untuk barang ini`);
-      if (row.status !== 'available') throw new Error(`Barang SN "${serial_number}" statusnya "${row.status}", tidak dapat dikeluarkan!`);
+      if (String(row.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_') !== 'available') throw new Error(`Barang SN "${serial_number}" statusnya "${row.status}", tidak dapat dikeluarkan!`);
       stockIdTarget = row.id;
     }
 
     if (stockIdTarget) {
       const stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(stockIdTarget);
       if (!stock) throw new Error('Data unit stok tidak ditemukan');
-      if (stock.status !== 'available') throw new Error(`Unit stok ini statusnya "${stock.status}", tidak tersedia`);
+      if (Number(stock.item_id) !== Number(item_id)) {
+        throw new Error('Unit stok yang dipilih bukan milik barang ini. Muat ulang daftar stok.');
+      }
+      if (String(stock.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_') !== 'available') throw new Error(`Unit stok ini statusnya "${stock.status}", tidak tersedia`);
+      if (quantity !== undefined && quantity !== null && String(quantity).trim() !== '' &&
+          validQty(quantity, 'Jumlah stok keluar') !== Number(stock.quantity || 1)) {
+        throw new Error('Jumlah keluar unit terpilih adalah ' + Number(stock.quantity || 1) +
+          ' ' + item.unit + ', tidak sama dengan isian. Periksa lagi, stok tidak diubah.');
+      }
 
       const targetStatus = (customer_id || issueType === 'assigned') ? 'assigned' : (issueType === 'broken' ? 'broken' : 'out');
       const targetCustomer = customer_id ? Number(customer_id) : null;
@@ -324,7 +454,7 @@ function issueStock(data, actor = 'Admin') {
       qtyToDeduct = stock.quantity || 1;
     } else {
       // B. BARANG NON-SERIAL / PENGURANGAN KUANTITAS (FIFO)
-      qtyToDeduct = Math.max(1, parseInt(quantity, 10) || 1);
+      qtyToDeduct = validQty(quantity, 'Jumlah stok keluar');
       if (qtyToDeduct > availableStock) {
         throw new Error(`Stok tidak mencukupi! Tersedia di gudang: ${availableStock} ${item.unit}, diminta keluar: ${qtyToDeduct} ${item.unit}`);
       }
@@ -333,7 +463,7 @@ function issueStock(data, actor = 'Admin') {
       const batches = db.prepare(`
         SELECT id, quantity
         FROM inventory_stock
-        WHERE item_id = ? AND status = 'available'
+        WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available'
           AND (serial_number IS NULL OR TRIM(serial_number) = '')
         ORDER BY created_at ASC, id ASC
       `).all(item_id);
@@ -402,8 +532,11 @@ function adjustStock(data, actor = 'Admin') {
   const item = getItemById(item_id);
   if (!item) throw new Error('Data barang tidak ditemukan');
 
-  const actualQty = Math.max(0, parseInt(actual_quantity, 10));
-  if (isNaN(actualQty)) throw new Error('Jumlah stok fisik harus berupa angka');
+  if (!String(note || '').trim()) throw new Error('Opname wajib alasan/catatan. Stok tidak diubah.');
+  const actualQty = Number(actual_quantity);
+  if (!Number.isInteger(actualQty) || actualQty < 0) {
+    throw new Error('Jumlah stok fisik wajib angka bulat 0 atau lebih. Desimal tidak dipotong diam-diam.');
+  }
 
   const currentAvailable = getItemAvailableStock(item_id);
   const diff = actualQty - currentAvailable;
@@ -412,6 +545,21 @@ function adjustStock(data, actor = 'Admin') {
     return { diff: 0, remainingStock: actualQty, message: 'Jumlah stok sudah sesuai, tidak ada perubahan.' };
   }
 
+  const serialAvailable = db.prepare(
+    "SELECT COUNT(*) AS c FROM inventory_stock WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available' AND serial_number IS NOT NULL AND TRIM(serial_number) != ''"
+  ).get(item_id)?.c || 0;
+  if (diff > 0 && serialAvailable > 0) {
+    throw new Error('Barang ini punya unit berserial. Selisih opname lebih tidak boleh ditambah tanpa serial; masukkan lewat Stok Masuk per serial.');
+  }
+  if (diff < 0) {
+    const nonSerialQty = db.prepare(
+      "SELECT COALESCE(SUM(quantity),0) AS q FROM inventory_stock WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available' AND (serial_number IS NULL OR TRIM(serial_number) = '')"
+    ).get(item_id)?.q || 0;
+    if (Number(nonSerialQty) < Math.abs(diff)) {
+      throw new Error('Opname belum bisa diterapkan: stok tanpa serial hanya ' + Number(nonSerialQty) +
+        ' ' + item.unit + ', selisih kurang ' + Math.abs(diff) + '. Unit berserial yang hilang wajib dikeluarkan per serial agar stok akhir benar-benar ' + actualQty + '.');
+    }
+  }
   const run = db.transaction(() => {
     if (diff > 0) {
       // Stok fisik lebih banyak dari sistem -> Tambah selisih ke stok
@@ -424,7 +572,7 @@ function adjustStock(data, actor = 'Admin') {
       let neededToReduce = Math.abs(diff);
       const batches = db.prepare(`
         SELECT id, quantity FROM inventory_stock
-        WHERE item_id = ? AND status = 'available'
+        WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available'
           AND (serial_number IS NULL OR TRIM(serial_number) = '')
         ORDER BY created_at ASC, id ASC
       `).all(item_id);
@@ -442,6 +590,10 @@ function adjustStock(data, actor = 'Admin') {
       }
     }
 
+    const afterQty = getItemAvailableStock(item_id);
+    if (afterQty !== actualQty) {
+      throw new Error('Opname gagal mencapai stok fisik: sistem ' + afterQty + ', fisik ' + actualQty + '. Perubahan dibatalkan.');
+    }
     const logNote = note || `Stock Opname (Penyesuaian Fisik: ${diff > 0 ? '+' : ''}${diff} ${item.unit})`;
 
     db.prepare(`
@@ -473,35 +625,45 @@ function returnStock(data, actor = 'Admin') {
   if (!item) throw new Error('Data barang tidak ditemukan');
 
   const cleanSn = serial_number ? serial_number.trim() : '';
-  const qty = cleanSn ? 1 : Math.max(1, parseInt(quantity, 10) || 1);
-  const cond = condition || 'used';
+  const qty = cleanSn ? 1 : validQty(quantity, 'Jumlah barang kembali');
+  const cond = validCondition(condition, 'used');
+  const returnStatus = (cond === 'broken' || cond === 'damaged') ? 'broken' : 'available';
+  if (customer_id && !db.prepare('SELECT id FROM customers WHERE id = ?').get(Number(customer_id))) {
+    throw new Error('Pelanggan asal barang kembali tidak ditemukan.');
+  }
 
   const run = db.transaction(() => {
     let stockId = null;
 
     if (cleanSn) {
-      const existing = db.prepare('SELECT id, status FROM inventory_stock WHERE serial_number = ?').get(cleanSn);
+      const existing = db.prepare('SELECT id, item_id, status FROM inventory_stock WHERE serial_number = ?').get(cleanSn);
       if (existing) {
-        // Kembalikan unit yang sudah ada ke gudang
+        if (Number(existing.item_id) !== Number(item_id)) {
+          throw new Error('Serial Number "' + cleanSn + '" milik barang lain. Pilih barang yang benar, stok tidak diubah.');
+        }
+        if (String(existing.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_') === 'available') {
+          throw new Error('Serial Number "' + cleanSn + '" sudah ada di gudang (available). Tidak bisa dikembalikan dua kali.');
+        }
+        // Kembalikan unit yang sudah ada ke gudang; rusak masuk broken, bukan available.
         db.prepare(`
           UPDATE inventory_stock
-          SET status = 'available', condition = ?, assigned_to_customer_id = NULL,
+          SET status = ?, condition = ?, assigned_to_customer_id = NULL,
               holder_technician_id = NULL, location = 'Gudang Utama', updated_at = (NOW_LOCAL()), note = ?
           WHERE id = ?
-        `).run(cond, note || 'Pengembalian / Copotan', existing.id);
+        `).run(returnStatus, cond, note || 'Pengembalian / Copotan', existing.id);
         stockId = existing.id;
       } else {
         const res = db.prepare(`
           INSERT INTO inventory_stock (item_id, serial_number, quantity, condition, location, status, note)
-          VALUES (?, ?, 1, ?, 'Gudang Utama', 'available', ?)
-        `).run(item_id, cleanSn, cond, note || 'Pengembalian / Copotan');
+          VALUES (?, ?, 1, ?, 'Gudang Utama', ?, ?)
+        `).run(item_id, cleanSn, cond, returnStatus, note || 'Pengembalian / Copotan');
         stockId = res.lastInsertRowid;
       }
     } else {
       const res = db.prepare(`
         INSERT INTO inventory_stock (item_id, serial_number, quantity, condition, location, status, note)
-        VALUES (?, NULL, ?, ?, 'Gudang Utama', 'available', ?)
-      `).run(item_id, qty, cond, note || 'Pengembalian / Copotan');
+        VALUES (?, NULL, ?, ?, 'Gudang Utama', ?, ?)
+      `).run(item_id, qty, cond, returnStatus, note || 'Pengembalian / Copotan');
       stockId = res.lastInsertRowid;
     }
 
@@ -590,10 +752,10 @@ function getInventoryStats() {
   
   const stockSummary = db.prepare(`
     SELECT 
-      COALESCE(SUM(CASE WHEN status = 'available' THEN quantity ELSE 0 END), 0) as available,
-      COALESCE(SUM(CASE WHEN status = 'assigned' THEN quantity ELSE 0 END), 0) as assigned,
-      COALESCE(SUM(CASE WHEN status = 'with_technician' THEN quantity ELSE 0 END), 0) as with_technician,
-      COALESCE(SUM(CASE WHEN status = 'broken' THEN quantity ELSE 0 END), 0) as broken
+      COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available' THEN quantity ELSE 0 END), 0) as available,
+      COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'assigned' THEN quantity ELSE 0 END), 0) as assigned,
+      COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'with_technician' THEN quantity ELSE 0 END), 0) as with_technician,
+      COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'broken' THEN quantity ELSE 0 END), 0) as broken
     FROM inventory_stock
   `).get();
 
@@ -601,7 +763,7 @@ function getInventoryStats() {
     SELECT count(*) as c FROM (
       SELECT i.id
       FROM inventory_items i
-      LEFT JOIN inventory_stock s ON s.item_id = i.id AND s.status = 'available'
+      LEFT JOIN inventory_stock s ON s.item_id = i.id AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'available'
       GROUP BY i.id
       HAVING COALESCE(SUM(s.quantity), 0) <= i.min_stock
     )

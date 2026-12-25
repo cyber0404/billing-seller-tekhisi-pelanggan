@@ -2,6 +2,7 @@ const { logger } = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
 const db = require('../config/database');
 const waGuard = require('../utils/waGuard');
+const moneyPolicy = require('../utils/moneyRolePolicy');
 
 /**
  * Service untuk Fonnte WhatsApp API Gateway (Cloud & Self-Hosted)
@@ -17,6 +18,29 @@ function normalizePhone(phone) {
     cleaned = '62' + cleaned.slice(1);
   }
   return cleaned;
+}
+
+
+function fonnteSendError(message, uncertain) {
+  const err = new Error(message);
+  err.uncertain = Boolean(uncertain);
+  err.provenFailed = !uncertain;
+  err.unknownShape = Boolean(uncertain);
+  return err;
+}
+/** URL API Fonnte sah: http(s), tanpa kredensial/fragment.
+ * Dipakai saat simpan pengaturan dan saat kirim (token tidak
+ * pernah dikirim ke URL skema lain / URL rusak). */
+function validateFonnteApiUrl(raw) {
+  const text = String(raw || '').trim() || 'https://api.fonnte.com/send';
+  let url;
+  try { url = new URL(text); } catch (_) {
+    throw fonnteSendError('URL API Fonnte tidak valid; pesan tidak dikirim.', false);
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) {
+    throw fonnteSendError('URL API Fonnte harus http:// atau https:// tanpa kredensial; pesan tidak dikirim.', false);
+  }
+  return url.toString();
 }
 
 /**
@@ -40,15 +64,21 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
     return res;
   }
   const phone = normalizePhone(toPhone);
-  if (!phone) throw new Error('Nomor tujuan WhatsApp tidak valid.');
-
-  const token = getSetting('fonnte_token', '');
+  if (!/^62\d{8,13}$/.test(phone)) throw new Error('Nomor tujuan WhatsApp tidak valid.');
+  if (!String(messageText || '').trim() && !options.url) {
+    throw new Error('Isi pesan WhatsApp kosong; tidak dikirim.');
+  }
+  // Secret kosong/spasi ditolak, tidak pernah dikirim sebagai header kosong.
+  const token = String(getSetting('fonnte_token', '') || '').trim();
   if (!token) {
     throw new Error('Token Fonnte belum dikonfigurasi. Harap isi API Token Fonnte di menu Pengaturan WhatsApp.');
   }
 
-  const apiUrl = getSetting('fonnte_api_url', 'https://api.fonnte.com/send').trim() || 'https://api.fonnte.com/send';
-  const countryCode = getSetting('fonnte_country_code', '62').trim() || '62';
+  const apiUrl = validateFonnteApiUrl(getSetting('fonnte_api_url', 'https://api.fonnte.com/send'));
+  const countryCode = String(getSetting('fonnte_country_code', '62') || '62').trim() || '62';
+  if (!/^\d{1,4}$/.test(countryCode)) {
+    throw fonnteSendError('Kode negara Fonnte tidak valid; pesan tidak dikirim.', false);
+  }
 
   const payload = {
     target: phone,
@@ -57,10 +87,19 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
   };
 
   if (options.url) {
-    payload.url = options.url;
+    // Media Fonnte hanya lewat URL http(s) yang bisa diambil
+    // gateway. Skema lain (data:/file:/javascript:) ditolak jujur,
+    // bukan dikirim sebagai caption yang diklaim media.
+    let mediaUrl = null;
+    try { mediaUrl = new URL(String(options.url).trim()); } catch (_) {}
+    if (!mediaUrl || !['http:', 'https:'].includes(mediaUrl.protocol) ||
+        mediaUrl.username || mediaUrl.password) {
+      throw fonnteSendError('URL media Fonnte tidak valid; media tidak dikirim.', false);
+    }
+    payload.url = mediaUrl.toString();
   }
   if (options.filename) {
-    payload.filename = options.filename;
+    payload.filename = String(options.filename).replace(/[\r\n"]/g, '').slice(0, 180);
   }
   if (options.schedule) {
     payload.schedule = options.schedule;
@@ -72,7 +111,7 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
     payload.inboxid = options.inboxid;
   }
 
-  logger.info(`[Fonnte WA] Mengirim pesan ke ${phone} via ${apiUrl}`);
+  logger.info('[Fonnte WA] Mengirim pesan via Fonnte.');
 
   try {
     const response = await fetch(apiUrl, {
@@ -86,13 +125,19 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
 
     const resData = await response.json().catch(() => null);
 
-    if (!response.ok || (resData && resData.status === false)) {
-      const errMsg = resData?.reason || resData?.message || `HTTP ${response.status}: ${response.statusText}`;
-      logger.error(`[Fonnte WA Error] Gagal kirim ke ${phone}: ${errMsg}`);
-      throw new Error(`Fonnte API Error: ${errMsg}`);
+    // Sukses HANYA bila Fonnte menyatakan status:true.
+    // status:false / HTTP 4xx = provenFailed (fallback aman).
+    // Respons hilang/non-JSON/status tak dikenal/HTTP 5xx =
+    // uncertain (mungkin sudah diterima): jangan fallback dobel.
+    if (!response.ok || !resData || resData.status !== true) {
+      const errMsg = (resData && (resData.reason || resData.message)) ||
+        (response.ok ? 'respons Fonnte tidak menyatakan terkirim' : `HTTP ${response.status}`);
+      const uncertain = !(resData && resData.status === false) &&
+        !(response.status >= 400 && response.status < 500);
+      logger.error('[Fonnte WA Error] Gagal kirim: ' + moneyPolicy.redactSensitiveText(String(errMsg)).slice(0, 200));
+      throw fonnteSendError(`Fonnte API Error: ${errMsg}`, uncertain);
     }
-
-    logger.info(`[Fonnte WA Sukses] Pesan terkirim ke ${phone}. Response: ${JSON.stringify(resData)}`);
+    logger.info('[Fonnte WA Sukses] Pesan dinyatakan terkirim oleh Fonnte.');
 
     // Log ke tabel wa_chat_messages
     try {
@@ -114,10 +159,16 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
       logger.error('[Fonnte WA DB Log Error]', dbErr.message);
     }
 
-    return { success: true, data: resData };
+    const rawId = Array.isArray(resData.id) ? resData.id[0] : resData.id;
+    return { success: true, sent: true, provenFailed: false, uncertain: false,
+      unknownShape: false, gateway: 'fonnte',
+      messageId: rawId ? String(rawId) : null };
   } catch (err) {
-    logger.error(`[Fonnte WA Exception] ${err.message}`);
-    throw err;
+    logger.error(`[Fonnte WA Exception] ${moneyPolicy.redactSensitiveText(err.message)}`);
+    if (err && (err.uncertain !== undefined || err.provenFailed !== undefined)) throw err;
+    // Jaringan putus sesudah permintaan berangkat: uncertain.
+    throw fonnteSendError('Fonnte API Error: jaringan terputus, status kirim belum terbukti (' +
+      String(err && err.message || err) + ')', true);
   }
 }
 
@@ -173,7 +224,8 @@ async function processFonnteWebhook(data = {}) {
   }
 
   // 2. Cek apakah WhatsApp aktif di pengaturan
-  const waEnabled = getSetting('whatsapp_enabled', false);
+  const waEnabled = require('../utils/backupSchedule')
+    .parseBooleanSetting(getSetting('whatsapp_enabled', false), false);
   if (!waEnabled) {
     logger.info('[Fonnte Bot] WhatsApp dinonaktifkan di pengaturan, lewati bot auto-reply.');
     return { ok: true, handled: false };
@@ -182,11 +234,11 @@ async function processFonnteWebhook(data = {}) {
   // Fungsi reply otomatis via Fonnte API Gateway — lewat antrean
   // anti-spam yang sama (dulu bypass: tanpa jeda/dedupe/batas).
   const reply = async (replyMsg) => {
-    logger.info(`[Fonnte Bot Reply] Mengirim balasan ke ${phone}: "${replyMsg.substring(0, 60)}..."`);
+    logger.info('[Fonnte Bot Reply] Mengirim balasan bot.');
     const res = await waGuard.run(
       { to: phone, text: replyMsg, category: 'reply' },
       () => sendFonnteMessage(phone, replyMsg, { inboxid }));
-    return res || false;
+    return res && res.sent === true ? res : false;
   };
 
   try {
@@ -202,7 +254,7 @@ async function processFonnteWebhook(data = {}) {
       return { ok: true, handled: !!handled };
     }
   } catch (botErr) {
-    logger.error('[Fonnte Bot Error] Gagal memproses perintah:', botErr.message);
+    logger.error('[Fonnte Bot Error] Gagal memproses perintah:', moneyPolicy.redactSensitiveText(botErr.message));
   }
 
   return { ok: true, handled: false };
@@ -210,6 +262,7 @@ async function processFonnteWebhook(data = {}) {
 
 module.exports = {
   normalizePhone,
+  validateFonnteApiUrl,
   sendFonnteMessage,
   testFonnteConnection,
   processFonnteWebhook

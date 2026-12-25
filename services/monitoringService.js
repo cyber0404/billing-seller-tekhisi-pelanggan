@@ -16,7 +16,7 @@ let previousCpuTimes = null;
 
 function getCpuUsagePercent() {
   const cpus = os.cpus();
-  if (!cpus || cpus.length === 0) return '0.00';
+  if (!cpus || cpus.length === 0) return null; // belum terbaca, bukan 0% palsu
 
   let user = 0, nice = 0, sys = 0, idle = 0, irq = 0;
   for (const cpu of cpus) {
@@ -30,14 +30,14 @@ function getCpuUsagePercent() {
 
   if (!previousCpuTimes) {
     previousCpuTimes = { user, nice, sys, idle, irq, total };
-    return '0.00'; // sampel pertama belum terbaca, bukan angka karangan
+    return null; // Audit28: sampel pertama belum terbaca (perlu delta), bukan 0% palsu
   }
 
   const totalDelta = total - previousCpuTimes.total;
   const idleDelta = idle - previousCpuTimes.idle;
   previousCpuTimes = { user, nice, sys, idle, irq, total };
 
-  if (totalDelta <= 0) return '0.00';
+  if (totalDelta <= 0) return null; // delta belum terbaca, bukan 0% palsu
   const usage = Math.min(100, Math.max(0, ((totalDelta - idleDelta) / totalDelta) * 100));
   return usage.toFixed(2);
 }
@@ -288,10 +288,12 @@ function getHealthStatus() {
   const warnings = [];
   
   // Check CPU usage
-  const cpuUsage = parseFloat(metrics.system.cpu.usage);
-  if (cpuUsage > 85) {
+  const cpuUsage = metrics.system.cpu.usage === null ||
+    metrics.system.cpu.usage === undefined
+    ? null : parseFloat(metrics.system.cpu.usage);
+  if (cpuUsage !== null && cpuUsage > 85) {
     issues.push(`Penggunaan CPU tinggi: ${cpuUsage}%`);
-  } else if (cpuUsage > 65) {
+  } else if (cpuUsage !== null && cpuUsage > 65) {
     warnings.push(`Penggunaan CPU agak tinggi: ${cpuUsage}%`);
   }
   
@@ -367,12 +369,16 @@ function getPerformanceSummary() {
   }
   
   // Calculate averages
-  const avgCpu = history.reduce((sum, m) => sum + parseFloat(m.system.cpu.usage || 0), 0) / history.length;
+  const cpuSamples = history.map(m => m.system.cpu.usage)
+    .filter(v => v !== null && v !== undefined && v !== '' &&
+      Number.isFinite(parseFloat(v))).map(v => parseFloat(v));
+  const avgCpu = cpuSamples.length
+    ? cpuSamples.reduce((sum, v) => sum + v, 0) / cpuSamples.length : null;
   const avgMemory = history.reduce((sum, m) => sum + parseFloat(m.system.memory.percentage || 0), 0) / history.length;
   const avgLoad1 = history.reduce((sum, m) => sum + parseFloat(m.system.loadAverage['1min'] || 0), 0) / history.length;
   
   // Find max values
-  const maxCpu = Math.max(...history.map(m => parseFloat(m.system.cpu.usage || 0)));
+  const maxCpu = cpuSamples.length ? Math.max(...cpuSamples) : null;
   const maxMemory = Math.max(...history.map(m => parseFloat(m.system.memory.percentage || 0)));
   const maxLoad1 = Math.max(...history.map(m => parseFloat(m.system.loadAverage['1min'] || 0)));
   
@@ -384,12 +390,12 @@ function getPerformanceSummary() {
       samples: history.length
     },
     averages: {
-      cpu: avgCpu.toFixed(2),
+      cpu: avgCpu === null ? null : avgCpu.toFixed(2),
       memory: avgMemory.toFixed(2),
       load1: avgLoad1.toFixed(2)
     },
     maximums: {
-      cpu: maxCpu.toFixed(2),
+      cpu: maxCpu === null ? null : maxCpu.toFixed(2),
       memory: maxMemory.toFixed(2),
       load1: maxLoad1.toFixed(2)
     }

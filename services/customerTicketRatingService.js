@@ -75,7 +75,7 @@ function latestRateableTicket(customerId) {
     LEFT JOIN technicians tech ON tech.id = t.technician_id
     LEFT JOIN tech_ticket_ratings r ON r.ticket_id = t.id
     WHERE t.customer_id = ?
-      AND LOWER(COALESCE(t.status, '')) IN ('resolved', 'closed')
+      AND LOWER(TRIM(COALESCE(t.status, ''))) IN ('resolved', 'closed', 'done', 'completed', 'selesai', 'ditutup')
       AND r.id IS NULL
     ORDER BY COALESCE(t.completed_at, t.updated_at, t.created_at) DESC, t.id DESC
     LIMIT 1
@@ -112,7 +112,7 @@ function submitCustomerRating({ customerId, ticketId, stars, comment = '', sourc
       // Jangan bocorkan tiket pelanggan lain.
       throw ratingError(404, 'Tiket tidak ditemukan untuk akun Anda.');
     }
-    if (!['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase())) {
+    if (!['resolved','closed','done','completed','selesai','ditutup'].includes(String(ticket.status || '').trim().toLowerCase())) {
       throw ratingError(409, 'Penilaian hanya bisa diberikan sesudah tiket selesai dikerjakan.');
     }
 

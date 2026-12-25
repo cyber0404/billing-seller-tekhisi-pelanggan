@@ -98,7 +98,8 @@ ok('tidak ada lagi step=1000 di harga batch voucher',
 // --- Server menerima harga profil persis (tidak dibulatkan ke ribuan) ---
 const adminPortal = read('routes/adminPortal.js');
 ok('server batch menerima harga isian apa adanya',
-  adminPortal.includes('price = Math.floor(p);')
+  adminPortal.includes('price = p;') &&
+  adminPortal.includes('Number.isInteger(p) || p <= 0')
   && !/price[^;\n]*\/\s*1000|Math\.round\([^)]*\/\s*1000/.test(adminPortal.slice(
     adminPortal.indexOf("router.post('/api/vouchers/batches'"),
     adminPortal.indexOf("router.post('/api/vouchers/batches/:id/sync'"))));
@@ -107,7 +108,9 @@ ok('server batch menerima harga isian apa adanya',
 // Pakai fungsi genCode asli dari routes/adminPortal.js, bukan salinan.
 const genSrc = adminPortal.match(/function genCode\(len, charset\) \{[\s\S]*?\n\}/);
 assert(genSrc, 'genCode asli ditemukan');
-const genCode = new Function(genSrc[0] + '; return genCode;')();
+const { generateVoucherCode } = require('../utils/voucherBatchCodes');
+const genCode = new Function('generateVoucherCode',
+  genSrc[0] + '; return genCode;')(generateVoucherCode);
 
 const payload = {
   profile: '7-Jam', qty: 5, price: '2500', mode: 'voucher',

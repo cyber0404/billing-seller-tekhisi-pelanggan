@@ -29,11 +29,20 @@ for (const file of [
 ]) {
   const src = read(file);
   ok(!/(code_length|codeLength)[^\n]{0,100}\|\| 6\b/.test(src), file + ' tidak fallback 6');
-  ok(/(code_length|codeLength)[^\n]{0,100}\|\| 8\b/.test(src), file + ' fallback 8');
+  // Default 8 satu sumber utils/voucherBatchCodes
+  // (voucherCodeMetadata/resolveVoucherCodeOptions), bukan
+  // fallback || 8 yang tersebar per file.
+  ok(/(code_length|codeLength)[^\n]{0,100}\|\| 8\b/.test(src) ||
+     /resolveVoucherCodeOptions|voucherCodeMetadata/.test(src),
+     file + ' default 8 satu sumber');
 }
-
-ok(read('routes/customerPortal.js').includes('let codeLength = 8;'), 'online portal default 8');
-ok(read('app-customer.js').includes('let codeLength = 8;'), 'online customer default 8');
+const codesUtil = read('utils/voucherBatchCodes.js');
+ok(/codeLength = Number\.isFinite\(rawLen\).*?: 8/.test(codesUtil) ||
+   /\|\| 8\)/.test(codesUtil), 'util kode default panjang 8');
+ok(read('routes/customerPortal.js').includes('resolveVoucherCodeOptions({}, pkg)'),
+  'online portal default 8 via util satu sumber');
+ok(read('app-customer.js').includes('resolveVoucherCodeOptions({}, pkg)'),
+  'online customer default 8 via util satu sumber');
 ok(read('services/gobesnetUpdateService.js').includes("'scripts/test-voucher-panjang-default-8.js'"), 'tes masuk file permanen');
 
 console.log('test-voucher-panjang-default-8: ' + n + ' lulus');
