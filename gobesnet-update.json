@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.091833",
-  "notes": "dashboard web APK satu sumber v163",
+  "version": "2026.12.25.101307",
+  "notes": "APK v164 fondasi AliJaya kasir tanpa voucher absen wajah teknisi simpel Cindy WA BUKA cek terhubung sinkron web",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "bf82581e5e2a0612be41eaf08d1b23643fb86024369cfcd237e321cbe3ab663f",
-      "size": 181798
+      "sha256": "a8347d8aaf16a03463b6de4eef526aa347a27048416860c5152d4ac4b1eac99c",
+      "size": 182141
     },
     {
       "path": "config/customerTag.js",
@@ -765,6 +765,61 @@
       "size": 156
     },
     {
+      "path": "docs/apk/gobesnet-billing-v164.b64.01.txt",
+      "sha256": "94ae2376220e2ce87be7aeab94dd991384fc69baabb3afaa32d83b2ff5c4b32d",
+      "size": 989404
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.b64.02.txt",
+      "sha256": "6df0375510cfb80098896711fa22962e04879836f8e7ab4908eb1b5f96b2435a",
+      "size": 989404
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.b64.03.txt",
+      "sha256": "fe58bd7462bf041854608f533da98d37f2ede14526a8f8a98ae0712598fb9086",
+      "size": 989404
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.b64.04.txt",
+      "sha256": "1198c12a74bd0d5f06b53dcd4f69571f7b07c09e1302422b1fa32fdab6bcb7ee",
+      "size": 989404
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.b64.05.txt",
+      "sha256": "75466ae4cd4bf604193d8e0fb1147bea19df6ed50565b1573738ce4b1ca7e64f",
+      "size": 989404
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.b64.06.txt",
+      "sha256": "c08cc4e772d3198fa27c229356f1b45a79cbf4c9a8b9f12c4da0445051756cf2",
+      "size": 989404
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.b64.07.txt",
+      "sha256": "1bfed6dcf7c1019d733ad667058e29efc6f31b94bb1e4f2a26b98b4e3d5c0407",
+      "size": 989404
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.b64.08.txt",
+      "sha256": "16b6bd63410c75c5741bda6ce64b3924a459e9b1ee8de8cdcb4f497816141e0d",
+      "size": 989404
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.b64.09.txt",
+      "sha256": "a8cb508de510bc3c856da095fd5dd6fd208cd2cbed0e81547800084ce007ce12",
+      "size": 989404
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.b64.10.txt",
+      "sha256": "08eb8fccb06e76d0512d51c64efcc5ff9afb796441b75bf027a1fad8a227311d",
+      "size": 989396
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v164.json",
+      "sha256": "00159685e49339b6940666acbdf64b599adf710fbf8695a79e079906fc7924ec",
+      "size": 156
+    },
+    {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
       "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
       "size": 1000001
@@ -919,8 +974,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "4cc83842f49fa0fd894442fa896eafc646cc3c37a8da946e5ed1d4fffa9e93d9",
-      "size": 720
+      "sha256": "c708e1991a53dd6c65c486a5ff0a74199b861862ae0ffb75c60ec317b94e5edc",
+      "size": 526
     },
     {
       "path": "public/css/admin.css",
@@ -1054,8 +1109,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "26fadea1f170bc396f9e14ec3535e64d13b5780560d96af2115dae1b9e0d2883",
-      "size": 657905
+      "sha256": "1ecfe12f4a0fa01adfc859a500e874fad02d05fd6357969ff6bfa035855151eb",
+      "size": 658702
     },
     {
       "path": "routes/agentPortal.js",
@@ -1069,13 +1124,13 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "9557f075b9e24366192a221e372a8d5a740b3e5184c603a1bf8ee8b128efd4d6",
-      "size": 720715
+      "sha256": "f14dbc5efb2683bf27876b9c84dcddded3f0c2e08ab2c102e3fe4810fdf1f8a2",
+      "size": 721819
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "63984449f79784072b07fb68323b78fe88a24daec07eff4f6ce0dc829f9b974d",
-      "size": 264098
+      "sha256": "095eecc50e23bd64d4b1e6bf7e32124305d6496263732800297f65b16b2db717",
+      "size": 264213
     },
     {
       "path": "routes/financePortal.js",
@@ -2263,6 +2318,11 @@
       "size": 12388
     },
     {
+      "path": "scripts/test-v164-kasir-teknisi-cindy.js",
+      "sha256": "1fe234509dd9b306f0bdd7962bb5e03d25cf2375f37bbbae78afe82e04135b1e",
+      "size": 3791
+    },
+    {
       "path": "scripts/test-voucher-audit-source.js",
       "sha256": "bf7f0aea49c96112a68c00374d71bd83b53fd567ad3251898a0f9fd810b26497",
       "size": 16284
@@ -2354,13 +2414,13 @@
     },
     {
       "path": "services/adminAiTools.js",
-      "sha256": "ee819201a94cd2bd7fea430fde06716f7164ed00bdc0405c76d0fbac033f5196",
-      "size": 107560
+      "sha256": "ce6bad8ca71894f8b9cebb98fce09f14675a338ce77d6f04dc24084a6022259e",
+      "size": 108130
     },
     {
       "path": "services/adminNotifyService.js",
-      "sha256": "fe52e01b2f103d748a749cde846e9df5c230d9329da3e98420c9c8f3525a998a",
-      "size": 84208
+      "sha256": "0e290ab862aea19ad4874113bad7bfbd3575854846e108b8282b0003d20a5cd2",
+      "size": 84414
     },
     {
       "path": "services/adminService.js",
@@ -2409,8 +2469,8 @@
     },
     {
       "path": "services/bruteUnblockService.js",
-      "sha256": "ae4cae89c9764f8b5fe5f47dcc7d4b64b950af47f74c37ed0c903808110429cb",
-      "size": 28852
+      "sha256": "3738168f1612a22749c96c0b92b6ad82d846fcf7421a3553bd5ba00827700154",
+      "size": 29446
     },
     {
       "path": "services/cronService.js",
@@ -2724,8 +2784,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "a3887cf0f93666eca9c0c31763c23aee71891be1a26affe51a18b659abb74f17",
-      "size": 238071
+      "sha256": "5f99fe2231d95c5023530774b1566677ccf46e24fe915d4a2f72f877a34abffb",
+      "size": 239031
     },
     {
       "path": "services/whatsappService.js",
@@ -2899,8 +2959,8 @@
     },
     {
       "path": "utils/notificationMatrix.js",
-      "sha256": "dd8f143c113d1d5a583ed5fe10938f6453016a71f00696c728315d0ca70872e5",
-      "size": 48622
+      "sha256": "a4dd08da1f9178fddf2706bf17a4b1b4d8b40fade235e70db76ead483b2f3443",
+      "size": 48974
     },
     {
       "path": "utils/paymentCallbackGuard.js",
