@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.101307",
-  "notes": "APK v164 fondasi AliJaya kasir tanpa voucher absen wajah teknisi simpel Cindy WA BUKA cek terhubung sinkron web",
+  "version": "2026.12.25.110609",
+  "notes": "perbaikan scroll tugas teknisi, notifikasi web, generate tagihan paket lama",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "a8347d8aaf16a03463b6de4eef526aa347a27048416860c5152d4ac4b1eac99c",
-      "size": 182141
+      "sha256": "b1b595bbd4631645e5261c429fef2a56e58d9b5823802a1f0fec78bfd21c1460",
+      "size": 184768
     },
     {
       "path": "config/customerTag.js",
@@ -820,6 +820,61 @@
       "size": 156
     },
     {
+      "path": "docs/apk/gobesnet-billing-v165.b64.01.txt",
+      "sha256": "a381d1254ce2d2540b48af61f5a3ee46202229cd324b3143a17efdd96e28c51c",
+      "size": 989427
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.b64.02.txt",
+      "sha256": "dd9d47094a503e3461dff32d3500a0ed915521eccdda01234b1f9b2945d14245",
+      "size": 989427
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.b64.03.txt",
+      "sha256": "d830331d73c495d79d16a3b5df8311fb8bb340bc7ebdfef7e04318bd5360a351",
+      "size": 989427
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.b64.04.txt",
+      "sha256": "20aa07ea7e28b65df689fa20decf668b778864110614b27151536d9fe6b5015d",
+      "size": 989427
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.b64.05.txt",
+      "sha256": "4b0e6e777afe3de29b34635cd6d6da4a9105d030e7a3763a9c7697e76c9c8406",
+      "size": 989427
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.b64.06.txt",
+      "sha256": "18385b6e10c3349fbc3e4cc7224d1e3b37cd00331a38e7782e7e18abfb447115",
+      "size": 989427
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.b64.07.txt",
+      "sha256": "0cc6338f1178a73f25c7fe7071542de60c5441f1264c78442801ba9c5329fe64",
+      "size": 989427
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.b64.08.txt",
+      "sha256": "8e7783cb3d35b36a765d5a869f94706a3a52e2ed2b02c459a7a5996e8dd7eab1",
+      "size": 989427
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.b64.09.txt",
+      "sha256": "ba70e3817f4d8f0ce2474be672e809b5fa994fa9e39722aeb8222f584b674ae2",
+      "size": 989427
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.b64.10.txt",
+      "sha256": "0fa6e6de98eabee0adec276c8d444488bcc1fadac709aa1d05e887c803654a2a",
+      "size": 989425
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v165.json",
+      "sha256": "d40b52c198bc743ccd9db73849e79bba6e32a2caffdb3a86f1417af93f41dfa8",
+      "size": 156
+    },
+    {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
       "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
       "size": 1000001
@@ -974,8 +1029,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "c708e1991a53dd6c65c486a5ff0a74199b861862ae0ffb75c60ec317b94e5edc",
-      "size": 526
+      "sha256": "d81c8e4c953499a081cbcb50aba344e221be388fc1dee943b275492cf94d98c9",
+      "size": 540
     },
     {
       "path": "public/css/admin.css",
@@ -1061,6 +1116,11 @@
       "path": "public/js/soundbox.js",
       "sha256": "de5332b0b4c94840a381598965cb5cc5fbfd5f548a2159eeb02c5527fa374324",
       "size": 14349
+    },
+    {
+      "path": "public/js/web-notifications.js",
+      "sha256": "dd3d301976a9c9221409b1b689bb000b6fbc927085a5303bb7c5b5d8b9f633eb",
+      "size": 8898
     },
     {
       "path": "public/kebijakan-privasi.html",
@@ -1888,6 +1948,11 @@
       "size": 7138
     },
     {
+      "path": "scripts/test-generate-paket-lama-nonaktif-20261225.js",
+      "sha256": "38d7e8ef2a90ed6536144694bd1cd6f08e3ad27defa87ccc8d4d76e0ab80d1e4",
+      "size": 1680
+    },
+    {
       "path": "scripts/test-gobes-ui.js",
       "sha256": "a5fefd66c854b9b277844a569cbbef2f86f3d54d3aef7be18f72989f871bcf59",
       "size": 16678
@@ -2323,6 +2388,11 @@
       "size": 3791
     },
     {
+      "path": "scripts/test-v165-scroll-tugas-teknisi.js",
+      "sha256": "07accc2ca9aa7fb8e2626b5623a23bbc25c592377709a10cb78347f90324f5f9",
+      "size": 1854
+    },
+    {
       "path": "scripts/test-voucher-audit-source.js",
       "sha256": "bf7f0aea49c96112a68c00374d71bd83b53fd567ad3251898a0f9fd810b26497",
       "size": 16284
@@ -2408,6 +2478,11 @@
       "size": 6631
     },
     {
+      "path": "scripts/test-web-notifications-20261225.js",
+      "sha256": "1f9675fb8f90f34766f548838a642517f8aec431b178f741847facfa4034b949",
+      "size": 2453
+    },
+    {
       "path": "services/acsServerService.js",
       "sha256": "a99630b9d022893b5dbd170adf4ee6df5fdf79edb9802fdb42c1e692b48df905",
       "size": 86203
@@ -2464,8 +2539,8 @@
     },
     {
       "path": "services/billingService.js",
-      "sha256": "08b5be6337b2e213d5984f17ad8267df8dc3a96b5ffee5fcd55ed7b6d5273671",
-      "size": 94067
+      "sha256": "b674243a82b8d88b878fa4d1e6bc5d5f03d1181047e699dceb8407ab4f6a290a",
+      "size": 94116
     },
     {
       "path": "services/bruteUnblockService.js",
@@ -2549,8 +2624,8 @@
     },
     {
       "path": "services/moneyAudit34Service.js",
-      "sha256": "46c24ed68884306054c74ba03d56311655035e47974f46f5690782601dc2addb",
-      "size": 65063
+      "sha256": "9b7621169ea18ad53015561078bb4380b3cab8b521604baf69727164d3c9e7a6",
+      "size": 65165
     },
     {
       "path": "services/moneyAudit35Service.js",
@@ -3304,8 +3379,8 @@
     },
     {
       "path": "views/admin/partials/sidebar.ejs",
-      "sha256": "23de8aef02f7893ca307c7db9b164b72324f932e37f3cb9822d937f53b82241c",
-      "size": 27010
+      "sha256": "00b0bee07755954e174fabe9edd956c8d648c054db13dc14c136810f69e679c4",
+      "size": 27082
     },
     {
       "path": "views/admin/partials/topology_schematic.ejs",
@@ -3429,8 +3504,8 @@
     },
     {
       "path": "views/agent/dashboard.ejs",
-      "sha256": "cdbfb39c63bd521326bce663ad83700518d62bd9e8b48fd1a1731c0a2157eb31",
-      "size": 56285
+      "sha256": "ecfe6c5a04adc976f16bdead090dbb086f80bbe3c473e32b1c057a99aa13bf67",
+      "size": 56348
     },
     {
       "path": "views/agent/login.ejs",
@@ -3459,8 +3534,8 @@
     },
     {
       "path": "views/collector/dashboard.ejs",
-      "sha256": "b7968f3d22d67a705e4a7a55d3db983cb05af2ec4843137b75357937fdc42189",
-      "size": 22559
+      "sha256": "498c3047d2761876935857a1058b5053941a90e632f22d8756a9d58a6832aa0c",
+      "size": 22622
     },
     {
       "path": "views/collector/login.ejs",
@@ -3604,8 +3679,8 @@
     },
     {
       "path": "views/tech/partials/header.ejs",
-      "sha256": "b3f7554658879b88c1046f28cd077606cfcd9a6c918caf104965338456f101e1",
-      "size": 12948
+      "sha256": "8ddca0c7e786096968912fd5908a16f07e71e81d70f816c08e906e001315e538",
+      "size": 13017
     },
     {
       "path": "views/tech/partials/ticket_status_badge.ejs",
