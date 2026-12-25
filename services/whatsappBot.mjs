@@ -4605,9 +4605,27 @@ export async function startWhatsAppBot() {
       if (type !== 'notify' && type !== 'append') return;
       for (const m of messages) {
         try {
+          const text0 = getMessageText(m);
+          const isBukaText = /^\/?buka\b/i.test(String(text0 || '').trim());
+          if (isBukaText) logger.info(`[WA BUKA masuk] type=${type} fromMe=${Boolean(m.key?.fromMe)} remote=${maskLogId(m.key?.remoteJid)} tsType=${typeof m.messageTimestamp}`);
           if (type === 'append') {
-            const ts = Number(m.messageTimestamp || 0) * 1000;
-            if (!ts || Date.now() - ts > 15 * 60 * 1000) continue;
+            // messageTimestamp Baileys bisa Long {low,high} /
+            // string: Number(Long) = NaN, dulu BUKA append
+            // dibuang diam-diam. Timestamp tak terbaca tidak
+            // membuang perintah BUKA (dedupe ID menjaga sekali).
+            const rawTs = m.messageTimestamp;
+            let tsSec = 0;
+            if (typeof rawTs === 'number') tsSec = rawTs;
+            else if (typeof rawTs === 'string') tsSec = Number(rawTs) || 0;
+            else if (rawTs && typeof rawTs === 'object') {
+              if (typeof rawTs.toNumber === 'function') tsSec = rawTs.toNumber();
+              else if (Number.isFinite(rawTs.low)) tsSec = (rawTs.high || 0) * 4294967296 + (rawTs.low >>> 0);
+            }
+            const ts = tsSec > 1e12 ? tsSec : tsSec * 1000;
+            if (ts && Date.now() - ts > 15 * 60 * 1000) {
+              if (isBukaText) logger.warn('[WA BUKA masuk] append basi >15 menit, dilewati.');
+              continue;
+            }
           }
           if (m.key && m.message) {
             cacheSentMessage(m.key, m.message);
@@ -4616,7 +4634,7 @@ export async function startWhatsAppBot() {
           const selfLid = sock.user && sock.user.lid ? sock.user.lid.split('@')[0] : null;
           const remoteUser = m.key.remoteJid ? m.key.remoteJid.split('@')[0] : null;
           const isSelf = m.key.fromMe && (remoteUser === selfPn || (selfLid && remoteUser === selfLid));
-          const text = getMessageText(m);
+          const text = text0;
           if (!text) continue;
           // Imam membalas BUKA dari perangkat akun bot sendiri
           // ke chat admin: pesan fromMe bukan self-chat dulu

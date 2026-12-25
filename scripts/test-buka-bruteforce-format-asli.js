@@ -123,3 +123,27 @@ const ok = (name, fn) => Promise.resolve().then(fn)
   assert.ok(src.includes('const targetJid = remote;'), 'balas ke JID asal');
   console.log('ok - jalur masuk append/LID/JID asal');
 })().catch((e) => { console.error(e); process.exit(1); });
+
+/* Regresi 25 Des 20.17/20.18: BUKA + Buka IP tetap diam.
+ * Timestamp Long tidak membuang append; Buka <IP> sah. */
+(async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'whatsappBot.mjs'), 'utf8');
+  assert.ok(src.includes('rawTs.toNumber'), 'timestamp Long dibaca');
+  assert.ok(src.includes('[WA BUKA masuk]'), 'log diagnostik BUKA');
+  assert.deepStrictEqual(B.parseBukaCommand('Buka 10.20.31.162'), { index: null, ip: '10.20.31.162' });
+  const Database = require('better-sqlite3');
+  const db = new Database(':memory:');
+  const opened = [];
+  const out = await B.handleBukaBlokir(db, {
+    text: 'Buka 10.20.31.162', phone: '6281200000000', isAdmin: true,
+    messageId: 'BUKA-IP-2018',
+    listBlocks: async () => [
+      { ip: '10.20.31.162', mac: '', routerId: 2, label: 'Voucher' },
+      { ip: '0.0.0.0', mac: '74:C1:7D:98:70:60', routerId: 2, label: 'Voucher' }],
+    unblock: async (t) => { opened.push(t); return { success: true, found: true }; },
+  });
+  assert.strictEqual(out.executed, true);
+  assert.ok(opened.some((x) => x.ip === '10.20.31.162'));
+  db.close();
+  console.log('ok - Buka IP langsung + timestamp Long + log diagnostik');
+})().catch((e) => { console.error(e); process.exit(1); });

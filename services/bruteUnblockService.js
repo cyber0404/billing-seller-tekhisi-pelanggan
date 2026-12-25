@@ -60,10 +60,17 @@ function parseBukaCommand(text) {
   // BUKA NO 1, BUKA NOMOR 1) sama perintah; kalimat bebas
   // yang mengandung buka tetap ditolak.
   const m = t.match(/^\/?buka(?:[\s-]+blokir)?(?:[\s:#-]+(?:no\.?|nomor|#)?[\s:#-]*(\d{1,2}))?$/i);
-  if (!m) return null;
-  // Audit44 #12: BUKA 0 / BUKA 01 bukan nomor sah.
-  if (m[1] && !/^[1-9]\d?$/.test(m[1])) return null;
-  return { index: m[1] ? Number(m[1]) : null };
+  if (m) {
+    // Audit44 #12: BUKA 0 / BUKA 01 bukan nomor sah.
+    if (m[1] && !/^[1-9]\d?$/.test(m[1])) return null;
+    return { index: m[1] ? Number(m[1]) : null };
+  }
+  // Imam 25 Des 20.18: "Buka 10.20.31.162" juga perintah sah
+  // (satu perintah, sasaran IP/MAC langsung, Voucher/PPPoE).
+  const d = t.match(/^\/?buka(?:[\s-]+blokir)?[\s:#-]+(\S+)$/i);
+  if (d && validIpv4(d[1])) return { index: null, ip: d[1] };
+  if (d && validMac(d[1])) return { index: null, mac: normMac(d[1]) };
+  return null;
 }
 function validIpv4(v) {
   const m = String(v || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -338,7 +345,8 @@ function groupActiveBlocks(blocks) {
   // pasangannya (begitu pula sebaliknya).
   const rows = [];
   for (const b of blocks || []) {
-    const ip = validIpv4(b.ip || b.address) ? (b.ip || b.address) : '';
+    const ipRaw = b.ip || b.address;
+    const ip = validIpv4(ipRaw) && ipRaw !== '0.0.0.0' ? ipRaw : '';
     const mac = validMac(b.mac) ? normMac(b.mac) : '';
     if (!ip && !mac) continue;
     rows.push({ ips: ip ? [ip] : [], macs: mac ? [mac] : [],
@@ -539,6 +547,9 @@ async function handleBukaBlokir(dbIn, opts = {}) {
       { executed: false, failed: true, results });
   };
 
+  if (parsed.ip || parsed.mac) {
+    return executeTarget({ ip: parsed.ip || '', mac: parsed.mac || '' });
+  }
   const quotedId = String(opts.quotedId || '').trim();
   const quotedText = String(opts.quotedText || '').trim();
   if (parsed.index !== null) {
