@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.151336",
-  "notes": "NOC data cepat panel terisi speedometer tetap rapi",
+  "version": "2026.12.25.172347",
+  "notes": "briefing seller hitung voucher fisik aplikasi",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2068,6 +2068,11 @@
       "size": 8072
     },
     {
+      "path": "scripts/test-briefing-seller-fisik-20261225.js",
+      "sha256": "b93a72433a0d4269b25f76654e503bfcd969645350dcb8b8d5ecfe722e13b2ac",
+      "size": 1013
+    },
+    {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
       "sha256": "0a2f9158ee841e1acf06d3b7ca75ade989c513f85b415a536426bb070adfb4be",
       "size": 4759
@@ -2849,8 +2854,8 @@
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "3f50d178c6de84e2892b4a42e1b58bec41467103bce1bc0c7c024db367807ee1",
-      "size": 64874
+      "sha256": "36e1c246600e778182e8b5c43a4d4e4e8def3dc69adfaf073935605e5e09788d",
+      "size": 66706
     },
     {
       "path": "services/nocService.js",
