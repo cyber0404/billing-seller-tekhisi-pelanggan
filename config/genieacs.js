@@ -3,12 +3,34 @@ require('dotenv').config();
 const { logger } = require('./logger');
 const db = require('./database');
 const { getSetting } = require('./settingsManager');
+const { isLocalAcsUrl, isTruthySetting } = require('../utils/acsSources');
 
 // ─── Built-in ACS Helpers ────────────────────────────────────────────────────
 
-/** Check if built-in ACS mode is active */
+/**
+ * ACS bawaan hanya hidup oleh setting use_builtin_acs. Baris
+ * genieacs_servers/genieacs_url ber-URL "local" tidak pernah
+ * menghidupkan proxy bawaan sendiri (audit putaran 21).
+ */
 function isBuiltinAcsEnabled() {
-  return getSetting('use_builtin_acs', false) === true || getSetting('use_builtin_acs', false) === 'true';
+  return isTruthySetting(getSetting('use_builtin_acs', false));
+}
+function isLocalAcsServer(server) {
+  return Boolean(server) &&
+    (String(server.id || '').trim() === 'builtin' || isLocalAcsUrl(server.url));
+}
+function builtinAcsDisabledError() {
+  const err = new Error('ACS bawaan nonaktif; server local tidak dipakai. Aktifkan use_builtin_acs di Pengaturan atau gunakan ACS eksternal.');
+  err.code = 'BUILTIN_ACS_DISABLED';
+  return err;
+}
+function assertBuiltinAcsEnabled() {
+  if (!isBuiltinAcsEnabled()) throw builtinAcsDisabledError();
+}
+function acsServerMissingError(serverId) {
+  return String(serverId || '') === 'builtin' && !isBuiltinAcsEnabled()
+    ? builtinAcsDisabledError()
+    : new Error('ACS belum dikonfigurasi');
 }
 
 /**
@@ -140,6 +162,7 @@ function matchesQuery(device, query) {
 function createBuiltinAxiosProxy() {
   return {
     get: async (url, config = {}) => {
+      assertBuiltinAcsEnabled();
       const params = config.params || {};
       
       // GET /devices
@@ -184,6 +207,7 @@ function createBuiltinAxiosProxy() {
     },
     
     post: async (url, data = {}, config = {}) => {
+      assertBuiltinAcsEnabled();
       // POST /devices/:id/tasks
       const taskMatch = url.match(/^\/devices\/(.+)\/tasks$/);
       if (taskMatch) {
@@ -193,6 +217,7 @@ function createBuiltinAxiosProxy() {
         const now = new Date().toISOString();
         
         try {
+          try { require('../services/acsServerService').expireStaleBuiltinTasks({ deviceId }); } catch (_) {}
           const result = db.prepare(
             'INSERT INTO acs_tasks (device_id, name, payload, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
           ).run(deviceId, taskName, payload, 'pending', now, now);
@@ -216,6 +241,7 @@ function createBuiltinAxiosProxy() {
     },
     
     put: async (url, data = {}, config = {}) => {
+      assertBuiltinAcsEnabled();
       // PUT /devices/:id — update tags
       const deviceMatch = url.match(/^\/devices\/(.+)$/);
       if (deviceMatch) {
@@ -236,6 +262,7 @@ function createBuiltinAxiosProxy() {
     },
     
     delete: async (url, config = {}) => {
+      assertBuiltinAcsEnabled();
       const deviceMatch = url.match(/^\/devices\/(.+)$/);
       if (deviceMatch) {
         const deviceId = decodeURIComponent(deviceMatch[1]);
@@ -295,7 +322,8 @@ const GENIEACS_PASSWORD = process.env.GENIEACS_PASSWORD;
 function configuredLegacyAcs() {
     const url = String(getSetting('genieacs_url', '') || '').trim() ||
         String(process.env.GENIEACS_URL || '').trim();
-    if (!url) return null;
+    // "local" bukan URL eksternal: tidak menghidupkan ACS bawaan.
+    if (!url || isLocalAcsUrl(url)) return null;
     return {
         id: 'legacy',
         name: 'ACS Eksternal (NBI)',
@@ -364,12 +392,15 @@ function getAllACSServers() {
             seenUrls.add(normalizeAcsUrl(legacy.url));
         }
 
-        // Server tambahan aktif; lewati URL kosong & duplikat URL legacy
-        // (server yang sama terdaftar dua kali = perangkat terhitung dobel).
+        // Server tambahan aktif; lewati URL kosong, duplikat URL legacy
+        // (server yang sama terdaftar dua kali = perangkat terhitung
+        // dobel), dan baris "local" (ACS bawaan hanya oleh
+        // use_builtin_acs; saat aktif terwakili entri builtin di atas,
+        // saat mati tidak dipakai/tampil sama sekali).
         const dbServers = db.prepare('SELECT * FROM genieacs_servers WHERE status = ?').all('active');
         for (const srv of dbServers) {
             const key = normalizeAcsUrl(srv.url);
-            if (!key || seenUrls.has(key)) continue;
+            if (!key || seenUrls.has(key) || isLocalAcsUrl(srv.url)) continue;
             seenUrls.add(key);
             servers.push(srv);
         }
@@ -381,15 +412,19 @@ function getAllACSServers() {
     }
 }
 
+function builtinAcsServer() {
+    return isBuiltinAcsEnabled()
+        ? { id: 'builtin', name: 'Built-in ACS', url: 'local', status: 'active' }
+        : null;
+}
+
 // Helper: Get specific ACS server by ID
 function getACSServer(serverId) {
     if (serverId === 'builtin') {
-        return {
-            id: 'builtin',
-            name: 'Built-in ACS',
-            url: 'local',
-            status: 'active'
-        };
+        // Bawaan mati = server local tidak ada, aksi ditolak jujur
+        // oleh pemanggil (server tidak ditemukan), bukan diam-diam
+        // memakai proxy bawaan.
+        return builtinAcsServer();
     }
 
     if (serverId === 'legacy') {
@@ -405,7 +440,11 @@ function getACSServer(serverId) {
 
     try {
         const server = db.prepare('SELECT * FROM genieacs_servers WHERE id = ?').get(serverId);
-        return server || null;
+        if (!server) return null;
+        // Baris "local" = ACS bawaan: hanya bila use_builtin_acs
+        // aktif, dan diwakili entri builtin kanonis.
+        if (isLocalAcsUrl(server.url)) return builtinAcsServer();
+        return server;
     } catch (error) {
         logger.error(`[ACS] Error getting ACS server ${serverId}: ${error.message}`);
         return null;
@@ -414,8 +453,14 @@ function getACSServer(serverId) {
 
 // Helper: Create axios instance for specific server
 function createAxiosInstance(server) {
-    // Built-in ACS: return proxy object that mimics axios but uses SQLite
-    if (server && (server.id === 'builtin' || server.url === 'local')) {
+    if (!server || !String(server.url || '').trim()) {
+        throw new Error('ACS belum dikonfigurasi');
+    }
+    // Built-in ACS: proxy SQLite HANYA bila use_builtin_acs aktif.
+    // Baris/objek server "local" saat bawaan mati ditolak jujur,
+    // tidak menghidupkan proxy dan tidak jatuh ke HTTP "local/...".
+    if (isLocalAcsServer(server)) {
+        assertBuiltinAcsEnabled();
         return createBuiltinAxiosProxy();
     }
     
@@ -616,7 +661,7 @@ const genieacsApi = {
 
             // Get server instance
             const server = serverId ? getACSServer(serverId) : getACSServer();
-            if (!server) throw new Error('ACS belum dikonfigurasi');
+            if (!server) throw acsServerMissingError(serverId);
             const instance = createAxiosInstance(server);
 
             // Kirim task ke GenieACS
@@ -655,7 +700,7 @@ const genieacsApi = {
     async reboot(deviceId, serverId = null) {
         try {
             const server = serverId ? getACSServer(serverId) : getACSServer();
-            if (!server) throw new Error('ACS belum dikonfigurasi');
+            if (!server) throw acsServerMissingError(serverId);
             const instance = createAxiosInstance(server);
             
             const task = {
@@ -676,7 +721,7 @@ const genieacsApi = {
     async factoryReset(deviceId, serverId = null) {
         try {
             const server = serverId ? getACSServer(serverId) : getACSServer();
-            if (!server) throw new Error('ACS belum dikonfigurasi');
+            if (!server) throw acsServerMissingError(serverId);
             const instance = createAxiosInstance(server);
             
             const task = {
@@ -1169,7 +1214,7 @@ function scheduleMonitoring() {
 }
 
 // Jalankan penjadwalan monitoring hanya bila diaktifkan sadar
-if ((getSetting('automation_enabled', true) !== false && getSetting('automation_enabled', true) !== 'false') && (getSetting('genieacs_monitoring_enabled', true) !== false && getSetting('genieacs_monitoring_enabled', true) !== 'false')) scheduleMonitoring();
+if (require('../utils/backupSchedule').parseBooleanSetting(getSetting('automation_enabled', true), true) && require('../utils/backupSchedule').parseBooleanSetting(getSetting('genieacs_monitoring_enabled', true), true)) scheduleMonitoring(); // Audit44 #2
 
 module.exports = {
     // Multi-server helpers
@@ -1179,6 +1224,8 @@ module.exports = {
     acsDeviceKey,
     createAxiosInstance,
     isBuiltinAcsEnabled,
+    isLocalAcsServer,
+    isLocalAcsUrl,
     
     // GenieACS API methods (now support multi-server)
     getDevices: genieacsApi.getDevices,

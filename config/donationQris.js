@@ -49,7 +49,13 @@ function resolveDonationQrisConfig(settings) {
   if (customUrl && customerUrl && customUrl === customerUrl) customUrl = '';
   const hasCustom = Boolean(customPayload || customUrl);
 
-  if (enabled === 'disabled' || ((enabled === false || enabled === 'false') && hasCustom)) {
+  // Audit44 #2: token mati legacy (tidak/nonaktif/off/0/false,
+  // ' Disabled ' kapital/spasi) sama definisi boolean pusat.
+  const enabledToken44 = typeof enabled === 'string'
+    ? enabled.trim().toLowerCase() : enabled;
+  const disabled44 = enabledToken44 === 'disabled' ||
+    require('../utils/moneyStatus').parseMoneyBoolean(enabled) === false;
+  if (enabledToken44 === 'disabled' || (disabled44 && hasCustom)) {
     return {
       configured: false, source: 'disabled', payload: '', url: '',
       merchantName: DONATION_QRIS.merchantName,

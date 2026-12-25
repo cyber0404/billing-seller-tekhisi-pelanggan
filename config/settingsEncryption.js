@@ -44,16 +44,22 @@ const SENSITIVE_FIELDS = [
   'openrouter_api_key',
   'custom_ai_api_key',
   'fonnte_token',
+  'fonnte_webhook_secret',
   'meta_access_token',
   'meta_verify_token',
+  'meta_app_secret',
   'radius_secret',
   'olt_password',
   'voice_api_token',
   'qris_static_payload',
-  'donation_qris_payload'
+  'donation_qris_payload',
+  // Audit45 #1: alias payload QRIS ikut terenkripsi/tersamar.
+  'qris_string',
+  'qris_payload',
+  'donation_qris_string'
 ];
 // Kunci secret baru di masa depan ikut tersamar walau belum masuk daftar.
-const SENSITIVE_KEY_PATTERN = /(password|secret|api_?key|private_?key|server_?key|access_?token|bot_?token|verify_?token|callback_?token|_token|_payload)$/i;
+const SENSITIVE_KEY_PATTERN = /(password|secret|api_?key|private_?key|server_?key|access_?token|bot_?token|verify_?token|callback_?token|_token|_payload|qris_string)$/i;
 
 /**
  * Encrypt value menggunakan AES-256-GCM

@@ -201,6 +201,14 @@ function getNowLocal() {
  * Helper untuk mendapatkan objek Date yang sudah disesuaikan dengan timezone di settings.
  * Mengembalikan objek Date yang "angkanya" sudah sesuai dengan waktu lokal.
  */
+/** Tanggal WIB dari instant NYATA (bukan Date wall-time tanpa
+ * offset). Di OS UTC, wall-time 17.00 WIB yang diumpankan ke
+ * formatter WIB menjadi besok; helper ini tidak. */
+function getWibDateString(instant = new Date()) {
+  const d = instant instanceof Date ? instant : new Date(instant);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
 function getCurrentDateInTimezone() {
   const tz = getSetting('timezone', 'Asia/Jakarta');
   const now = new Date();
@@ -460,6 +468,7 @@ module.exports = {
   formatDateWib,
   formatTimeLocal,
   getCurrentDateInTimezone,
+  getWibDateString,
   getCurrentTimeInfo,
   getNowLocalISO,
   parseDateInTimezone,

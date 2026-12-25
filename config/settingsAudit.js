@@ -7,6 +7,21 @@ const path = require('path');
 const { logger } = require('./logger');
 const { isSensitiveField, maskValue } = require('./settingsEncryption');
 
+// Sel CSV aman sama persis ekspor lain (routes/adminPortal
+// csvCell, audit putaran 17/23): formula injection diawali
+// = + - @ (sesudah spasi/tab awal) dinetralkan apostrof, angka
+// murni tetap angka, kutip di-escape, sel selalu dikutip agar
+// koma/newline tidak memecah baris.
+function csvCell(v) {
+  if (typeof v === 'number' && Number.isFinite(v)) return '"' + String(v) + '"';
+  let t = String(v ?? '');
+  const stripped = t.replace(/^[\s\t\r\n]+/, '');
+  const isPlainNumber = /^-?\d+(\.\d+)?$/.test(stripped);
+  if (!isPlainNumber && /^[=+\-@\t\r]/.test(stripped)) t = "'" + t;
+  else if (/^[\t\r]/.test(t)) t = "'" + t;
+  return '"' + t.replace(/"/g, '""') + '"';
+}
+
 const AUDIT_LOG_DIR = path.join(__dirname, '../logs/settings-audit');
 const AUDIT_LOG_FILE = path.join(AUDIT_LOG_DIR, 'settings-changes.jsonl');
 
@@ -150,7 +165,7 @@ function exportAuditLog(format = 'json') {
       return {
         headers,
         rows,
-        data: [headers, ...rows].map(row => row.join(',')).join('\n')
+        data: [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\n')
       };
     }
 
@@ -241,5 +256,6 @@ module.exports = {
   exportAuditLog,
   clearOldLogs,
   getAuditStats,
+  csvCell,
   AUDIT_LOG_FILE
 };

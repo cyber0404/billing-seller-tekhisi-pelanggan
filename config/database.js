@@ -818,6 +818,10 @@ try {
   db.exec("ALTER TABLE customers ADD COLUMN nik TEXT DEFAULT ''");
 } catch (e) { /* ignore if already exists */ }
 try { db.exec("ALTER TABLE customers ADD COLUMN birth_date TEXT DEFAULT ''"); } catch(e) {}
+// Audit38 #1: serial ONU pelanggan kolom nyata (dulu hanya
+// dirujuk query tanpa pernah dibuat) agar mapping ACS
+// admin=teknisi=perintah=WA satu definisi.
+try { db.exec("ALTER TABLE customers ADD COLUMN onu_sn TEXT DEFAULT ''"); } catch(e) {}
 try {
   db.exec("ALTER TABLE customers ADD COLUMN collector_id INTEGER REFERENCES collectors(id) ON DELETE SET NULL");
 } catch (e) { /* ignore if already exists */ }
@@ -1022,6 +1026,109 @@ try {
   }
   if (!attendanceColumns.includes('check_out_photo')) {
     db.exec("ALTER TABLE attendance ADD COLUMN check_out_photo TEXT DEFAULT ''");
+  }
+  // Anti-pakai-ulang selfie absensi: hash berkas + waktu ambil foto.
+  for (const col of ['check_in_photo_sha256', 'check_out_photo_sha256',
+    'check_in_photo_captured_at', 'check_out_photo_captured_at']) {
+    if (!attendanceColumns.includes(col)) {
+      db.exec(`ALTER TABLE attendance ADD COLUMN ${col} TEXT DEFAULT ''`);
+    }
+  }
+  // Audit 22 #7: penanda absen offline (waktu tercatat = cap
+  // selfie, bukan waktu sinkron).
+  for (const col of ['check_in_offline', 'check_out_offline']) {
+    if (!attendanceColumns.includes(col)) {
+      db.exec(`ALTER TABLE attendance ADD COLUMN ${col} INTEGER DEFAULT 0`);
+    }
+  }
+  // Index unik parsial hash+akun (masuk & pulang terpisah): balapan
+  // dua request foto sama untuk akun sama ditolak database, bukan
+  // hanya cek-lalu-tulis aplikasi. DB lama yang SUDAH berisi
+  // duplikat tidak boleh menggagalkan start: cek dulu, bila ada
+  // duplikat index unik dilewati (cek transaksi di
+  // attendanceService tetap menolak pakai-ulang baru) dan dicatat.
+  for (const [col, idx] of [
+    ['check_in_photo_sha256', 'uq_attendance_checkin_photo_hash_account'],
+    ['check_out_photo_sha256', 'uq_attendance_checkout_photo_hash_account']
+  ]) {
+    try {
+      const dup = db.prepare(
+        `SELECT 1 AS x FROM attendance
+          WHERE ${col} IS NOT NULL AND ${col} <> ''
+          GROUP BY employee_type, employee_id, ${col}
+          HAVING COUNT(*) > 1 LIMIT 1`).get();
+      if (dup) {
+        console.warn(`[DB] Index unik ${idx} dilewati: data lama sudah berisi hash foto duplikat untuk akun sama. Pakai-ulang baru tetap ditolak cek transaksi.`);
+        continue;
+      }
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${idx}
+        ON attendance(employee_type, employee_id, ${col})
+        WHERE ${col} IS NOT NULL AND ${col} <> ''`);
+    } catch (e) {
+      console.warn(`[DB] Index unik ${idx} belum terpasang: ${e.message}`);
+    }
+  }
+  // Audit 13 #26: unik GLOBAL per kolom hash (bukan hanya per akun)
+  // + trigger lintas kolom masuk/pulang, agar balapan lintas akun/
+  // fase tetap ditolak database. Data lama duplikat: index dilewati
+  // dengan peringatan (startup tidak gagal), trigger hanya menolak
+  // penulisan hash BARU yang duplikat.
+  for (const [col, other, idx] of [
+    ['check_in_photo_sha256', 'check_out_photo_sha256', 'uq_attendance_checkin_photo_hash_global'],
+    ['check_out_photo_sha256', 'check_in_photo_sha256', 'uq_attendance_checkout_photo_hash_global']
+  ]) {
+    try {
+      const dup = db.prepare(
+        `SELECT 1 AS x FROM attendance
+          WHERE ${col} IS NOT NULL AND ${col} <> ''
+          GROUP BY ${col} HAVING COUNT(*) > 1 LIMIT 1`).get();
+      if (dup) {
+        console.warn(`[DB] Index unik global ${idx} dilewati: data lama sudah berisi hash foto duplikat. Trigger + cek aplikasi tetap menolak pakai-ulang baru.`);
+      } else {
+        db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${idx}
+          ON attendance(${col}) WHERE ${col} IS NOT NULL AND ${col} <> ''`);
+      }
+      // Migrasi versi trigger: definisi lama (IF NOT EXISTS) tidak
+      // pernah terbarui; drop lalu buat definisi audit14 yang juga
+      // menolak hash masuk=pulang dalam SATU baris insert baru.
+      db.exec(`DROP TRIGGER IF EXISTS trg_attendance_${col}_global_insert`);
+      db.exec(`DROP TRIGGER IF EXISTS trg_attendance_${col}_global_update`);
+      db.exec(`CREATE TRIGGER trg_attendance_${col}_global_insert
+        BEFORE INSERT ON attendance
+        WHEN NEW.${col} IS NOT NULL AND NEW.${col} <> ''
+          AND (NEW.${other} = NEW.${col} OR EXISTS (
+          SELECT 1 FROM attendance WHERE check_in_photo_sha256 = NEW.${col}
+             OR check_out_photo_sha256 = NEW.${col}))
+        BEGIN SELECT RAISE(ABORT, 'Foto selfie sudah pernah dipakai'); END`);
+      db.exec(`CREATE TRIGGER trg_attendance_${col}_global_update
+        BEFORE UPDATE OF ${col} ON attendance
+        WHEN NEW.${col} IS NOT NULL AND NEW.${col} <> ''
+          AND (OLD.${col} IS NULL OR OLD.${col} <> NEW.${col})
+          AND (NEW.${other} = NEW.${col} OR EXISTS (
+            SELECT 1 FROM attendance WHERE id <> NEW.id AND (
+              check_in_photo_sha256 = NEW.${col} OR check_out_photo_sha256 = NEW.${col})))
+        BEGIN SELECT RAISE(ABORT, 'Foto selfie sudah pernah dipakai'); END`);
+    } catch (e) {
+      console.warn(`[DB] Penjaga hash global ${col} belum terpasang: ${e.message}`);
+    }
+  }
+  // Satu record terbuka per karyawan (re-check-in sesudah pulang
+  // tetap boleh). Duplikat lama: index dilewati + peringatan,
+  // guard transaksi attendanceService tetap jalan.
+  try {
+    const dupOpen = db.prepare(
+      `SELECT 1 AS x FROM attendance
+        WHERE status = 'checked_in' AND check_out_time IS NULL
+        GROUP BY employee_type, employee_id HAVING COUNT(*) > 1 LIMIT 1`).get();
+    if (dupOpen) {
+      console.warn('[DB] Index unik absensi terbuka dilewati: data lama berisi record terbuka ganda. Guard transaksi tetap menolak check-in ganda baru.');
+    } else {
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_one_open_employee
+        ON attendance(employee_type, employee_id)
+        WHERE status = 'checked_in' AND check_out_time IS NULL`);
+    }
+  } catch (e) {
+    console.warn(`[DB] Index unik absensi terbuka belum terpasang: ${e.message}`);
   }
 } catch (e) {}
 
@@ -1543,6 +1650,25 @@ try {
       UNIQUE(technician_id, client_op_id)
     );
     CREATE INDEX IF NOT EXISTS idx_tech_sync_tech ON tech_sync_operations(technician_id, created_at);
+  `);
+  // Audit 13 #20: klaim clientOpId sebelum eksekusi (status
+  // 'processing' + claimed_at lease) agar crash/retry tidak
+  // mengeksekusi operasi yang sama dua kali.
+  try {
+    const syncCols = db.prepare('PRAGMA table_info(tech_sync_operations)').all().map(c => c.name);
+    if (!syncCols.includes('claimed_at')) {
+      db.exec('ALTER TABLE tech_sync_operations ADD COLUMN claimed_at TEXT DEFAULT \'\'');
+    }
+    if (!syncCols.includes('updated_at')) {
+      db.exec('ALTER TABLE tech_sync_operations ADD COLUMN updated_at TEXT DEFAULT \'\'');
+    }
+    if (!syncCols.includes('payload_fingerprint')) {
+      db.exec('ALTER TABLE tech_sync_operations ADD COLUMN payload_fingerprint TEXT DEFAULT \'\'');
+    }
+  } catch (e) {
+    console.warn('[DB] Migrasi claimed_at tech_sync_operations gagal:', e.message);
+  }
+  db.exec(`
 
     CREATE INDEX IF NOT EXISTS idx_tickets_tech_status ON tickets(technician_id, status);
     CREATE INDEX IF NOT EXISTS idx_tickets_scheduled ON tickets(scheduled_at);
@@ -1570,6 +1696,8 @@ try {
   // database sendiri saat dimuat (lazy), jadi aman dipanggil dari migrasi ini.
   require('../services/techStockReportService').ensureTechStockReportSchema(db);
   require('../services/techStockTransferService').ensureTechStockTransferSchema(db);
+  // Audit32 uang: pagar skema idempoten (duplikat existing dicatat, tidak crash).
+  try { require('../services/moneyAudit32Service').ensureMoneyAudit32Schema(db); } catch (e) { console.warn('[DB] Audit32 schema:', e.message); }
 } catch (e) {
   console.error('Failed to migrate technician API tables:', e);
 }

@@ -327,7 +327,10 @@ function validateValue(field, value, rule) {
   }
 
   if (rule.type === 'boolean') {
-    if (typeof trimmedValue !== 'boolean') return `${field} harus berupa boolean`;
+    // Audit43 #6: token boolean sah satu definisi; asing ditolak.
+    const norm = require('../utils/moneyStatus')
+      .normalizeBooleanSetting(field, trimmedValue);
+    if (!norm.ok) return `${field} harus berupa boolean (true/false)`;
   }
 
   return null; // Valid
