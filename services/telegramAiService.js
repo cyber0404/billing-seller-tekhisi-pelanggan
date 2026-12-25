@@ -10,6 +10,7 @@ const { logger } = require('../config/logger');
 const { adminToolDeclarations, executeAdminTool,
   confirmPendingAdminTool, extractConfirmationCode } = require('./adminAiTools');
 const nocAiChat = require('../utils/nocAiChat');
+const cindyCommand = require('./cindyCommandService');
 
 // Teknisi AI terbatas: hanya tool baca operasional, tanpa konteks
 // keuangan global dan tanpa tool berbahaya/konfirmasi.
@@ -247,6 +248,22 @@ Aturan mutlak:
 1. Anda BUKAN admin/Owner/NOC. Hanya bantu cek status modem pelanggan tertentu dan gangguan jaringan lewat tool baca yang tersedia (check_modem_status, check_network_outages).
 2. Jangan bahas keuangan, omzet, tunggakan, nominal tagihan, saldo, atau pembayaran. Jangan tampilkan daftar pelanggan, nomor telepon, kata sandi, token, atau konfigurasi internal.
 3. Jangan menjalankan/mengusulkan aksi berbahaya: lunas, isolir/buka, reboot, ganti WiFi, hapus/tambah pelanggan, voucher, topup, broadcast, CLI MikroTik, log server, briefing. Bila diminta, tolak sopan dan arahkan ke Owner/NOC/admin. Teknisi tidak bisa mengonfirmasi usulan berbahaya.
+4. Jawab Bahasa Indonesia ringkas, langsung ke inti, tanpa mengarang data.`;
+  }
+  if (['cashier', 'kasir'].includes(String(options.role || '').toLowerCase())) {
+    return `Anda asisten kasir GobesNet untuk ${senderName || 'Kasir'}.
+Aturan mutlak:
+1. Hanya bantu seputar pembayaran dan tagihan pelanggan. Perintah pendek tagihan dan kasir dijawab server dari data asli.
+2. Jangan bahas jaringan, server, MikroTik, modem, omzet perusahaan, atau data seller. Bila diminta, tolak sopan dan arahkan ke admin.
+3. Jangan menjalankan aksi apa pun lewat percakapan; pembayaran dicatat lewat menu kasir aplikasi.
+4. Jawab Bahasa Indonesia ringkas, langsung ke inti, tanpa mengarang data.`;
+  }
+  if (['seller', 'agent'].includes(String(options.role || '').toLowerCase())) {
+    return `Anda asisten seller GobesNet untuk ${senderName || 'Seller'}.
+Aturan mutlak:
+1. Hanya bantu seputar voucher dan saldo seller ini sendiri. Perintah pendek voucher dan seller dijawab server dari data asli akun sendiri.
+2. Jangan tampilkan data seller lain, jaringan, server, tagihan pelanggan, atau omzet perusahaan. Bila diminta, tolak sopan.
+3. Jangan menjalankan aksi apa pun lewat percakapan; penjualan voucher lewat menu aplikasi.
 4. Jawab Bahasa Indonesia ringkas, langsung ke inti, tanpa mengarang data.`;
   }
   if (!isAdmin && /^noc(_|$)/.test(String(contextSource || ''))) {
@@ -903,6 +920,27 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
       return extraContext?.contextSource === 'telegram_admin'
         ? String(result) : cleanAiResponse(result);
     }
+  }
+
+  // Perintah pendek Cindy (cek/offline/server/dst) deterministik
+  // sebelum model: tanpa nama = ringkasan per peran, nama
+  // pemanggil tidak pernah jadi target pelanggan. Admin full,
+  // teknisi jaringan tanpa nominal, kasir pembayaran, seller
+  // data sendiri (matriks di cindyCommandService).
+  try {
+    const acct = String(extraContext?.accountId || '');
+    const acctNum = acct.includes(':') ? Number(acct.split(':').pop()) : NaN;
+    const short = await cindyCommand.handleShortCommand(cleanQ, {
+      role: actorRole || (effectiveAdmin ? 'admin' : ''),
+      agentId: Number.isFinite(acctNum) ? acctNum : null,
+      senderName
+    });
+    if (short && short.handled) {
+      return extraContext?.contextSource === 'telegram_admin'
+        ? short.reply : cleanAiResponse(short.reply);
+    }
+  } catch (err) {
+    logger.warn(`[TelegramAI] Perintah pendek Cindy gagal: ${moneyPolicy.redactSensitiveText(err.message)}`);
   }
 
   let adminContext = null;

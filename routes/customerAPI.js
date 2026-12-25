@@ -74,7 +74,11 @@ const voucherReportFinance = require('../utils/voucherReportFinance');
 // services/dashboardSnapshotService.js.
 const dashboardSnapshotSvc = require('../services/dashboardSnapshotService');
 async function adminDashboardSnapshot() {
-  return dashboardSnapshotSvc.getDashboardSnapshot();
+  const snapshot = await dashboardSnapshotSvc.getDashboardSnapshot();
+  // APK penonton aktif: sumber >30 detik disegarkan di latar satu
+  // build bersama; warmer idle tetap dari cache tanpa force fetch.
+  dashboardSnapshotSvc.maybeRefreshSourcesForViewer(snapshot);
+  return snapshot;
 }
 function snapshotMeta(snapshot) {
   return snapshot ? { id: snapshot.id, generatedAt: snapshot.generatedAt,
@@ -1048,6 +1052,50 @@ router.get(['/app/admin/dashboard', '/app/admin/dasbor'], requireAdminApiAuth, a
 });
 
 
+// Admin/Kasir: tombol Refresh dashboard — memaksa snapshot cek
+// sekarang melewati TTL 30 detik (satu build bersama, jeda minimum
+// anti-tumpuk di dashboardSnapshotService). Peran sama persis
+// dashboard: admin/root/kasir; kasir tetap tanpa nominal keuangan.
+// Seller/teknisi/pelanggan ditolak requireAdminApiAuth.
+router.post(['/app/admin/dashboard/refresh', '/app/admin/dasbor/refresh'],
+  requireAdminApiAuth, async (req, res) => {
+  try {
+    const result = await dashboardSnapshotSvc.refreshDashboardSnapshot();
+    // MikroTik monitoring ikut dicek sekarang (throttle + satu
+    // build bersama di techMonitoringService); gagalnya tidak
+    // menggagalkan refresh snapshot utama.
+    if (req.admin?.role !== 'cashier') {
+      try { await techMonitoring.getSnapshot({ force: true }); }
+      catch (e) {
+        logger.warn('[DashboardRefresh] techMonitoring: ' + e.message);
+      }
+    }
+    const contract = dashboardSnapshotSvc.dashboardContract(
+      result.snapshot, {
+        includeFinance: req.admin?.role === 'admin'
+          || req.admin?.role === 'root'
+      });
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      data: {
+        ...contract,
+        refresh: {
+          forced: result.forced,
+          sharedBuild: result.sharedBuild,
+          throttled: result.throttled,
+          retryAfterMs: result.retryAfterMs,
+          ageMs: result.ageMs
+        }
+      }
+    });
+  } catch (e) {
+    logger.error('[DashboardRefresh] ' + e.message);
+    res.status(500).json({ success: false,
+      message: 'Refresh dashboard belum berhasil: ' + e.message });
+  }
+});
+
 // Admin: Dashboard lengkap (omzet, belum bayar, online/offline/isolir,
 // traffic multi-MikroTik, tiket, absen teknisi, stok menipis, backup, WA)
 router.get(['/app/admin/dashboard/full', '/app/admin/dasbor/full'], requireAdminApiAuth, async (req, res) => {
@@ -1129,6 +1177,7 @@ router.get(['/app/admin/dashboard/full', '/app/admin/dasbor/full'], requireAdmin
         billing: contract.billing,
         finance: contract.finance,
         onuStats: contract.onuStats,
+        oltStats: isCashierDashboard ? null : contract.oltStats,
         monitoringMeta: isCashierDashboard ? null : (monitoring.monitoringMeta || null),
         counts: isCashierDashboard ? null : monitoring.counts,
         apVoucher: isCashierDashboard ? null : (monitoring.apVoucher || null),

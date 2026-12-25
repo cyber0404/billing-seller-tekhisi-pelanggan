@@ -37,11 +37,23 @@ const { customerStatusGroup } = require('../utils/moneyStatus');
 const VOUCHER_TIMEOUT_MS = 8000;
 const VOUCHER_PARTIAL_LABEL = 'aktivasi Mikhmon belum terbaca';
 const VOUCHER_STOCK_PARTIAL_LABEL = 'stok MikroTik Voucher belum terbaca';
-const SNAPSHOT_TTL_MS = 2500;
+// Imam 2026-12-25: snapshot diperbarui otomatis tiap 30 detik di
+// server (warmer latar, satu build bersama), web/APK membaca
+// snapshot yang sama. Tick warmer membangun dari cache sumber
+// yang ada TANPA memaksa fetch voucher/ACS/OLT saat tidak ada
+// yang membuka (beban STB); force sumber hanya tombol Refresh
+// manual / penonton dashboard aktif. Build paksa dibatasi jeda
+// minimum agar klik beruntun / banyak HP tidak menumpuk query
+// MikroTik+ACS+OLT yang sama.
+const SNAPSHOT_TTL_MS = 30000;
+const SNAPSHOT_REFRESH_INTERVAL_MS = 30000;
+const SNAPSHOT_FORCE_MIN_INTERVAL_MS = 5000;
 const ACS_TIMEOUT_MS = 2500;
+const OLT_TIMEOUT_MS = 2500;
 
 let cached = null; // { at, snapshot }
 let pending = null;
+let lastForceBuildAt = 0;
 
 function withSellerRankAliases(finance) {
   if (!finance) return null;
@@ -275,6 +287,105 @@ function onuStatsFromAcs(acs) {
 }
 
 /**
+ * Ringkasan OLT snapshot (tanpa host/komunitas SNMP): total ONU
+ * PON dari cache/refresh OLT yang sama untuk web/APK. Belum
+ * terbaca/timeout = angka null + pending, bukan 0.
+ */
+function oltSnapshotFromStats(stats, now = Date.now()) {
+  if (!stats || typeof stats !== 'object') {
+    return {
+      available: false, partial: true, pending: true, stale: null,
+      total: null, online: null, offline: null, weak: null,
+      cachedAt: null, ageMs: null, errorCount: null, olts: []
+    };
+  }
+  const cachedAt = stats.cached_at || null;
+  const ageMs = numOrNull(stats.cache_age_ms) ??
+    (cachedAt ? Math.max(0, now - new Date(cachedAt).getTime()) : null);
+  const total = numOrNull(stats.onus_total);
+  return {
+    available: total !== null,
+    partial: Boolean(stats.partial) || total === null,
+    pending: false,
+    stale: Boolean(stats.stale),
+    total,
+    online: numOrNull(stats.onus_online),
+    offline: numOrNull(stats.onus_offline),
+    weak: numOrNull(stats.onus_weak),
+    cachedAt,
+    ageMs: Number.isFinite(ageMs) ? ageMs : null,
+    errorCount: Array.isArray(stats.errors) ? stats.errors.length : null,
+    olts: (Array.isArray(stats.olts_summary) ? stats.olts_summary : [])
+      .map((o) => ({
+        id: o.id ?? null, name: o.name || 'OLT',
+        status: o.status || null,
+        total: numOrNull(o.onus_total), online: numOrNull(o.onus_online),
+        offline: numOrNull(o.onus_offline), weak: numOrNull(o.onus_weak),
+        cachedAt: o.cached_at || null,
+        ageMs: numOrNull(o.cache_age_ms), stale: Boolean(o.stale)
+      }))
+  };
+}
+
+async function getOltSnapshot(opts = {}) {
+  const getOltStats = opts.getOltStats || (() =>
+    require('./oltService').getAllOltsStats(false,
+      { forceRefresh: Boolean(opts.force),
+        cacheOnly: !opts.force }));
+  const timeoutMs = Number(opts.timeoutMs) > 0
+    ? Number(opts.timeoutMs) : OLT_TIMEOUT_MS;
+  try {
+    const stats = await Promise.race([
+      getOltStats({ force: Boolean(opts.force),
+        cacheOnly: !opts.force }),
+      new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs))
+    ]);
+    if (!stats) return oltSnapshotFromStats(null);
+    return oltSnapshotFromStats(stats);
+  } catch (_) {
+    return oltSnapshotFromStats(null);
+  }
+}
+
+/**
+ * Meta snapshot untuk label "Terakhir diperbarui + umur data"
+ * web/APK: satu bentuk, umur dihitung saat disajikan (bukan saat
+ * build) agar label jujur walau snapshot berumur 29 detik.
+ */
+function snapshotMeta(snapshot, now = Date.now()) {
+  if (!snapshot) return null;
+  const generatedAt = Number(snapshot.generatedAt) || null;
+  const acs = snapshot.acs || null;
+  const olt = snapshot.olt || null;
+  return {
+    id: snapshot.id,
+    generatedAt,
+    serverTime: now,
+    ageMs: generatedAt ? Math.max(0, now - generatedAt) : null,
+    ttlMs: SNAPSHOT_TTL_MS,
+    refreshIntervalMs: SNAPSHOT_REFRESH_INTERVAL_MS,
+    nextRefreshAt: generatedAt
+      ? generatedAt + SNAPSHOT_REFRESH_INTERVAL_MS : null,
+    voucher: snapshot.voucher,
+    acs: acs ? {
+      available: Boolean(acs.available), partial: Boolean(acs.partial),
+      pending: Boolean(acs.pending), stale: Boolean(acs.stale),
+      lastSuccessAt: acs.lastSuccessAt || null,
+      ageMs: acs.lastSuccessAt
+        ? Math.max(0, now - Number(acs.lastSuccessAt)) : (acs.ageMs ?? null)
+    } : null,
+    olt: olt ? {
+      available: Boolean(olt.available), partial: Boolean(olt.partial),
+      pending: Boolean(olt.pending), stale: olt.stale,
+      cachedAt: olt.cachedAt || null,
+      ageMs: olt.cachedAt
+        ? Math.max(0, now - new Date(olt.cachedAt).getTime())
+        : (olt.ageMs ?? null)
+    } : null
+  };
+}
+
+/**
  * Billing (billingService.getDashboardStats) dan finance
  * (utils/adminDashboardFinance) dulu menghitung periode +
  * belum bayar masing-masing; pembayaran yang masuk di antara
@@ -347,10 +458,8 @@ function dashboardContract(snapshot, opts = {}) {
   const finance = includeFinance && snapshot ? snapshot.finance : null;
   const amount = (v) => (finance ? Number(v || 0) : null);
   return {
-    snapshot: snapshot ? {
-      id: snapshot.id, generatedAt: snapshot.generatedAt,
-      voucher: snapshot.voucher
-    } : null,
+    snapshot: snapshotMeta(snapshot,
+      Number(opts.now) > 0 ? Number(opts.now) : Date.now()),
     custStats: {
       total: Number(custStats.total || 0),
       active: Number(custStats.active || 0),
@@ -423,7 +532,9 @@ function dashboardContract(snapshot, opts = {}) {
       allUnpaidCustomers: Number(finance.unpaid.all.customers)
     } : null,
     onuStats: snapshot && snapshot.onuStats
-      ? snapshot.onuStats : onuStatsFromAcs(snapshot && snapshot.acs)
+      ? snapshot.onuStats : onuStatsFromAcs(snapshot && snapshot.acs),
+    oltStats: snapshot && snapshot.olt
+      ? snapshot.olt : oltSnapshotFromStats(null)
   };
 }
 
@@ -433,8 +544,14 @@ function dashboardContract(snapshot, opts = {}) {
  * Timeout/gagal = pending jujur, bukan klaim ACS terputus.
  */
 async function getAcsSnapshot(opts = {}) {
-  const getAcsStats = opts.getAcsStats || (() =>
-    require('./nocService').getAcsStatsCachedEnriched());
+  // Refresh manual membaca ACS segar; tick warmer/baca biasa
+  // memakai cache ACS yang sama dengan NOC tanpa memicu fetch
+  // saat idle. Fetch segar tetap satu promise bersama.
+  const getAcsStats = (opts.force && opts.getAcsStatsFresh)
+    || opts.getAcsStats
+    || (() => opts.force
+      ? require('./nocService').getAcsStatsFreshEnriched()
+      : require('./nocService').getAcsStatsCachedOnlyEnriched());
   const timeoutMs = Number(opts.timeoutMs) > 0
     ? Number(opts.timeoutMs) : ACS_TIMEOUT_MS;
   try {
@@ -451,7 +568,7 @@ async function getAcsSnapshot(opts = {}) {
   }
 }
 
-async function buildSnapshot(deps, timeoutMs, hasDeps = false) {
+async function buildSnapshot(deps, timeoutMs, hasDeps = false, forceSources = false) {
   const db = deps.db || require('../config/database');
   const billingSvc = deps.billingSvc || require('./billingService');
   const getVoucherSourceSummary = deps.getVoucherSourceSummary
@@ -471,7 +588,8 @@ async function buildSnapshot(deps, timeoutMs, hasDeps = false) {
   const voucherPromise = (async () => {
     try {
       voucherSource = await Promise.race([
-        getVoucherSourceSummary({ includeStock: true }),
+        getVoucherSourceSummary({ includeStock: true,
+          force: forceSources, cacheOnly: !forceSources }),
         new Promise((resolve) => setTimeout(() => {
           timedOut = true;
           resolve(null);
@@ -481,10 +599,21 @@ async function buildSnapshot(deps, timeoutMs, hasDeps = false) {
       voucherSource = null;
     }
   })();
-  const acsPromise = (deps.getAcsStats || !hasDeps)
-    ? getAcsSnapshot({ getAcsStats: deps.getAcsStats })
+  const acsPromise = (deps.getAcsStats || deps.getAcsStatsFresh || !hasDeps)
+    ? getAcsSnapshot({
+      getAcsStats: deps.getAcsStats,
+      getAcsStatsFresh: deps.getAcsStatsFresh,
+      force: forceSources
+    })
     : Promise.resolve(null);
-  const [, acs] = await Promise.all([voucherPromise, acsPromise]);
+  // OLT ringkas sejajar voucher+ACS (timeout sendiri): warmer
+  // 30 detik menghangatkan cache OLT, snapshot tidak ditahan SNMP
+  // lambat. Fixture tanpa getOltStats tidak menyentuh OLT asli.
+  const oltPromise = (deps.getOltStats || !hasDeps)
+    ? getOltSnapshot({ getOltStats: deps.getOltStats, force: forceSources })
+    : Promise.resolve(null);
+  const [, acs, olt] = await Promise.all(
+    [voucherPromise, acsPromise, oltPromise]);
   const omzet = voucherSource ? voucherSource.omzet : null;
   const stock = voucherSource ? voucherSource.stock : null;
   const omzetPartial = !omzet || !omzet.reportAvailable || Boolean(omzet.partial);
@@ -563,26 +692,42 @@ async function buildSnapshot(deps, timeoutMs, hasDeps = false) {
     voucherSource,
     voucherStock: stock || null,
     acs,
+    olt,
     onuStats: onuStatsFromAcs(acs)
   };
 }
 
 /**
  * Ambil snapshot bersama. Pemanggil bersamaan berbagi satu build;
- * pemanggil dalam TTL menerima snapshot yang sama persis (id sama)
- * sehingga angka Dashboard/NOC/APK tidak selisih hanya karena
- * dihitung pada detik berbeda. `deps`/`timeoutMs`/`ttlMs` hanya
- * untuk fixture tes.
+ * pemanggil dalam TTL 30 detik menerima snapshot yang sama persis
+ * (id sama) sehingga angka Dashboard/NOC/APK tidak selisih hanya
+ * karena dihitung pada detik berbeda. Build biasa/tick warmer
+ * membaca cache sumber (tanpa force fetch idle); hanya
+ * forceSources (Refresh manual/penonton aktif) yang memaksa
+ * voucher/ACS/OLT segar, masing-masing satu fetch bersama.
+ * `deps`/`timeoutMs`/`ttlMs` hanya untuk fixture tes.
  */
 async function getDashboardSnapshot(opts = {}) {
   const ttlMs = opts.ttlMs !== undefined ? Number(opts.ttlMs) : SNAPSHOT_TTL_MS;
+  if (pending) return pending;
   if (!opts.force && cached && Date.now() - cached.at < ttlMs) {
     return cached.snapshot;
   }
-  if (pending) return pending;
+  // Refresh paksa beruntun: snapshot yang baru dibuat <5 detik
+  // lalu dikembalikan apa adanya (label umur tetap jujur), bukan
+  // query MikroTik/ACS/OLT baru tiap klik/HP.
+  const forceMinMs = opts.forceMinIntervalMs !== undefined
+    ? Number(opts.forceMinIntervalMs) : SNAPSHOT_FORCE_MIN_INTERVAL_MS;
+  if (opts.force && cached && forceMinMs > 0 &&
+      Date.now() - cached.at < forceMinMs) {
+    return cached.snapshot;
+  }
   const timeoutMs = Number(opts.timeoutMs) > 0
     ? Number(opts.timeoutMs) : VOUCHER_TIMEOUT_MS;
-  const build = buildSnapshot(opts.deps || {}, timeoutMs, Boolean(opts.deps));
+  const forceSources = opts.forceSources === true;
+  if (forceSources) lastForceBuildAt = Date.now();
+  const build = buildSnapshot(opts.deps || {}, timeoutMs,
+    Boolean(opts.deps), forceSources);
   pending = build.then((snapshot) => {
     cached = { at: Date.now(), snapshot };
     return snapshot;
@@ -590,14 +735,122 @@ async function getDashboardSnapshot(opts = {}) {
   return pending;
 }
 
+/**
+ * Refresh manual (tombol Refresh web/APK): memaksa build sekarang
+ * melewati TTL 30 detik, berbagi build yang sedang jalan, dan
+ * jujur bila ditahan jeda minimum anti-tumpuk.
+ */
+async function refreshDashboardSnapshot(opts = {}) {
+  const before = cached;
+  const wasPending = Boolean(pending);
+  const snapshot = await getDashboardSnapshot(
+    { ...opts, force: true, forceSources: opts.forceSources !== false });
+  const throttled = Boolean(before && snapshot === before.snapshot &&
+    !wasPending);
+  const ageMs = snapshot && snapshot.generatedAt
+    ? Math.max(0, Date.now() - snapshot.generatedAt) : null;
+  return {
+    snapshot,
+    forced: !throttled,
+    sharedBuild: wasPending,
+    throttled,
+    retryAfterMs: throttled
+      ? Math.max(0, SNAPSHOT_FORCE_MIN_INTERVAL_MS - (ageMs || 0)) : 0,
+    ageMs
+  };
+}
+
+let warmerHandle = null;
+/**
+ * Warmer latar snapshot: build segera saat server start lalu tiap
+ * 30 detik, satu build bersama (tick yang datang saat build jalan
+ * bergabung, tidak menumpuk). Kegagalan ditelan: snapshot terakhir
+ * + label umur yang bicara, bukan crash server. Singleton;
+ * opts.fetchSnapshot/intervalMs hanya untuk fixture tes.
+ */
+function startDashboardSnapshotWarmer(opts = {}) {
+  const injected = typeof opts.fetchSnapshot === 'function';
+  if (!injected && warmerHandle) return warmerHandle;
+  // Tick: bangun ulang snapshot dari cache sumber yang ada,
+  // tanpa force fetch voucher/ACS/OLT saat idle.
+  const fetchSnapshot = injected
+    ? opts.fetchSnapshot
+    : () => getDashboardSnapshot({ force: true });
+  const intervalMs = Math.max(1000,
+    Number(opts.intervalMs) || SNAPSHOT_REFRESH_INTERVAL_MS);
+  let stopped = false;
+  let ticking = null;
+  const tick = () => {
+    if (stopped) return Promise.resolve(null);
+    if (ticking) return ticking;
+    try {
+      ticking = Promise.resolve(fetchSnapshot());
+    } catch (_) {
+      ticking = Promise.resolve(null);
+    }
+    ticking = ticking.catch(() => null)
+      .finally(() => { ticking = null; });
+    return ticking;
+  };
+  tick();
+  const timer = setInterval(tick, intervalMs);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  const handle = {
+    intervalMs,
+    tick,
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+      if (warmerHandle === handle) warmerHandle = null;
+    }
+  };
+  if (!injected) warmerHandle = handle;
+  return handle;
+}
+
+/**
+ * Penonton dashboard aktif (web/APK sedang membuka & poll 30
+ * detik): bila umur sumber melewati 30 detik, segarkan sumber di
+ * latar satu build bersama. Saat tidak ada penonton, warmer tick
+ * saja yang jalan dari cache (tanpa beban fetch idle).
+ */
+function maybeRefreshSourcesForViewer(snapshot, opts = {}) {
+  if (!snapshot || pending) return false;
+  const now = Date.now();
+  const staleAfterMs = Number(opts.staleAfterMs) > 0
+    ? Number(opts.staleAfterMs) : SNAPSHOT_REFRESH_INTERVAL_MS;
+  const ageOf = (v) => {
+    if (!v) return Infinity;
+    const t = typeof v === 'number' ? v : new Date(v).getTime();
+    return Number.isFinite(t) ? now - t : Infinity;
+  };
+  const sourceStale =
+    ageOf(snapshot.voucher && snapshot.voucher.fetchedAt) > staleAfterMs ||
+    ageOf(snapshot.acs && snapshot.acs.lastSuccessAt) > staleAfterMs ||
+    ageOf(snapshot.olt && snapshot.olt.cachedAt) > staleAfterMs;
+  if (!sourceStale) return false;
+  if (now - lastForceBuildAt < SNAPSHOT_REFRESH_INTERVAL_MS - 5000) {
+    return false;
+  }
+  refreshDashboardSnapshot(opts).catch(() => {});
+  return true;
+}
+
 function resetDashboardSnapshotCache() {
   cached = null;
   pending = null;
+  lastForceBuildAt = 0;
 }
 
 module.exports = {
   getDashboardSnapshot,
+  refreshDashboardSnapshot,
+  maybeRefreshSourcesForViewer,
+  startDashboardSnapshotWarmer,
+  snapshotMeta,
   getAcsSnapshot,
+  getOltSnapshot,
+  oltSnapshotFromStats,
   acsSnapshotFromStats,
   acsAlertsFromStats,
   resetDashboardSnapshotCache,
@@ -610,7 +863,10 @@ module.exports = {
   VOUCHER_PARTIAL_LABEL,
   VOUCHER_STOCK_PARTIAL_LABEL,
   SNAPSHOT_TTL_MS,
+  SNAPSHOT_REFRESH_INTERVAL_MS,
+  SNAPSHOT_FORCE_MIN_INTERVAL_MS,
   ACS_TIMEOUT_MS,
+  OLT_TIMEOUT_MS,
   RX_WEAK_DBM,
   RX_CRITICAL_DBM
 };

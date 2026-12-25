@@ -11,8 +11,8 @@ android {
         applicationId = "net.gobes.billing"
         minSdk = 24
         targetSdk = 36
-        versionCode = 47
-        versionName = "1.6.5"
+        versionCode = 48
+        versionName = "1.6.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

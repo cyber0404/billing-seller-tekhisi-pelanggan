@@ -95,8 +95,14 @@ function nocSnapshotMeta(snapshot) {
     const { longestOffline, alerts, failedServers, ...summary } = snapshot.acs;
     acs = summary;
   }
+  const meta = require('./dashboardSnapshotService')
+    .snapshotMeta(snapshot);
   return { id: snapshot.id, generatedAt: snapshot.generatedAt,
-    voucher: snapshot.voucher, acs };
+    ageMs: meta ? meta.ageMs : null,
+    ttlMs: meta ? meta.ttlMs : null,
+    nextRefreshAt: meta ? meta.nextRefreshAt : null,
+    voucher: snapshot.voucher, acs,
+    olt: meta ? meta.olt : null };
 }
 function nocVoucherSource(snapshot) {
   if (!snapshot) return null;
@@ -4219,6 +4225,31 @@ module.exports = {
     // basi yang sesi PPPoE-nya aktif (cache bundle NOC, <=2 menit).
     return applyPppoeOnlineToAcs(
       enrichAcsOntIdentities(stats, input), freshActivePppoeNames());
+  },
+  // ACS cache-saja ter-enrich (tick warmer snapshot): tidak memicu
+  // fetch ACS saat idle; belum pernah terbaca = fetch sekali.
+  getAcsStatsCachedOnlyEnriched: async () => {
+    if (lastAcsFetchTime === 0 ||
+        (!cachedAcsStats.lastSuccessAt && !(cachedAcsStats.total > 0))) {
+      const stats = await fetchMultiServerAcsStats();
+      return applyPppoeOnlineToAcs(
+        enrichAcsOntIdentities(withAcsAge(stats), ontIdentityInput()),
+        freshActivePppoeNames());
+    }
+    return applyPppoeOnlineToAcs(
+      enrichAcsOntIdentities(withAcsAge(cachedAcsStats),
+        ontIdentityInput()),
+      freshActivePppoeNames());
+  },
+  // ACS segar ter-enrich untuk Refresh manual / penonton aktif:
+  // fetch-nya satu promise bersama (acsFetchPromise), enrich sama
+  // persis jalur cache agar angka tidak beda definisi.
+  getAcsStatsFreshEnriched: async () => {
+    const stats = await fetchMultiServerAcsStats();
+    const input = ontIdentityInput();
+    return applyPppoeOnlineToAcs(
+      enrichAcsOntIdentities(withAcsAge(stats), input),
+      freshActivePppoeNames());
   },
   enrichOntAlerts,
   // Snapshot NOC terakhir dari cache saja (tanpa probe baru): dipakai

@@ -25,7 +25,7 @@ const OFFLINE_NOTIFY_MS = 5 * 60 * 1000;      // offline >5 menit baru notifikas
 const MASS_THRESHOLD = 5;                      // >=5 user offline bersamaan = massal
 const MASS_WINDOW_MS = 10 * 60 * 1000;
 const FLAP_WINDOW_MS = 24 * 60 * 60 * 1000;
-const SAMPLE_INTERVAL_MS = 60 * 1000;
+const SAMPLE_INTERVAL_MS = 30 * 1000; // Imam 2026-12-25: data MikroTik diperbarui tiap 30 detik di server
 const HISTORY_MS = 60 * 60 * 1000;             // grafik 1 jam
 const PRUNE_MS = 48 * 60 * 60 * 1000;
 
@@ -885,7 +885,7 @@ async function fetchOltCached(now) {
   // segarkan di latar (snapshot trafik/sesi tidak menunggu SNMP).
   // Umur cache SELALU disebut (fetchedAt/ageMs/stale), tidak pernah
   // tampil seolah data sekarang (audit 14).
-  if (oltCache.data && now - oltCache.ts < 60000) {
+  if (oltCache.data && now - oltCache.ts < 30000) {
     return { ...oltCache.data, fetchedAt: oltCache.ts,
       ageMs: Math.max(0, now - oltCache.ts), stale: false };
   }
@@ -1397,9 +1397,16 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
   return data;
 }
 
+const SNAPSHOT_TTL_MS = 30000;
+const SNAPSHOT_FORCE_MIN_INTERVAL_MS = 5000;
 async function getSnapshot(opts = {}) {
   const now = Date.now();
-  if (!opts.force && snapshotCache.data && now - snapshotCache.ts < 15000) {
+  // Baca dalam TTL 30 detik = snapshot sampler yang sama; Refresh
+  // paksa beruntun <5 detik memakai snapshot terakhir (label umur
+  // jujur), bukan query MikroTik baru tiap klik. Build bersamaan
+  // tetap satu (snapshotInFlight di bawah).
+  if (snapshotCache.data && now - snapshotCache.ts <
+      (opts.force ? SNAPSHOT_FORCE_MIN_INTERVAL_MS : SNAPSHOT_TTL_MS)) {
     const ageMs = Math.max(0, now - snapshotCache.ts);
     return { ...snapshotCache.data, snapshotAgeMs: ageMs,
       counts: { ...snapshotCache.data.counts, ageMs },
@@ -1591,6 +1598,7 @@ async function getTrafficSnapshot() {
 
 module.exports = {
   getSnapshot, getTrafficSnapshot, mergeNocCacheFallback, listEvents, listEventHistory, latestEventId, start, notifyEmergencyMass,
+  SAMPLE_INTERVAL_MS, SNAPSHOT_TTL_MS, SNAPSHOT_FORCE_MIN_INTERVAL_MS,
   listLatestEvents: (limit = 1) => listEvents(0, limit, { order: 'latest' }),
   _internals: {
     ensureTables, processPresence, processRouterStates, insertEvent,

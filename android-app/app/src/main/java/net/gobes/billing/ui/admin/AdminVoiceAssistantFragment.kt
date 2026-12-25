@@ -647,14 +647,49 @@ class AdminVoiceAssistantFragment : Fragment() {
             setPaddingDp(0, 0, 0, 4)
         }
 
-        val chips = listOf(
-            "📡 Cek Kondisi Modem" to "Cek kondisi modem pelanggan saat ini",
-            "💰 Cek Tagihan Belum Lunas" to "Berapa pelanggan yang belum bayar bulan ini?",
-            "🔒 Pelanggan Terisolir" to "Siapa saja pelanggan yang sedang terisolir?",
-            "📊 Ringkasan Pelanggan" to "Bagaimana ringkasan total pelanggan aktif?",
-            "⚡ Status Jaringan" to "Cek status router dan jaringan saat ini",
-            "💡 Tips WiFi Kuat" to "Ceritakan tips agar sinyal wifi di rumah pelanggan kuat"
-        )
+        // Tombol contoh perintah pendek per peran (Imam 2026-12-25):
+        // admin semua, teknisi jaringan tanpa nominal, kasir
+        // pembayaran, seller voucher/saldo sendiri. Server tetap
+        // menegakkan matriks peran; tombol hanya contoh.
+        val chips = when {
+            session.isCashier() -> listOf(
+                "Tagihan" to "tagihan",
+                "Kasir" to "kasir"
+            )
+            session.getPortalType() ==
+                net.gobes.billing.data.pref.SessionManager.PORTAL_AGENT -> listOf(
+                "Voucher" to "voucher",
+                "Saldo Seller" to "seller"
+            )
+            session.isTech() -> listOf(
+                "Cek" to "cek",
+                "Offline" to "offline",
+                "Online" to "online",
+                "MikroTik" to "mikrotik",
+                "Modem" to "modem",
+                "RX" to "rx",
+                "Tiket" to "tiket",
+                "Stok" to "stok",
+                "Absen" to "absen"
+            )
+            else -> listOf(
+                "Cek" to "cek",
+                "Offline" to "offline",
+                "Online" to "online",
+                "Server" to "server",
+                "MikroTik" to "mikrotik",
+                "Modem" to "modem",
+                "RX" to "rx",
+                "Tiket" to "tiket",
+                "Stok" to "stok",
+                "Absen" to "absen",
+                "Omzet" to "omzet",
+                "Tagihan" to "tagihan",
+                "Voucher" to "voucher",
+                "Seller" to "seller",
+                "Kasir" to "kasir"
+            )
+        }
         for ((label, query) in chips) {
             val chipBtn = TextView(ctx).apply {
                 text = label
@@ -699,6 +734,9 @@ class AdminVoiceAssistantFragment : Fragment() {
         val roleLabel = when {
             session.isAdmin() -> "Admin"
             session.isTech() -> "Teknisi"
+            session.isCashier() -> "Kasir"
+            session.getPortalType() ==
+                net.gobes.billing.data.pref.SessionManager.PORTAL_AGENT -> "Seller"
             else -> session.getPortalDisplayName()
         }
         val userName = session.getCustomerName().trim()

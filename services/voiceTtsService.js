@@ -37,6 +37,15 @@ function cleanTextForSpeech(text) {
   str = str.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
   str = str.replace(/<[^>]+>/g, ' ');
 
+  // 1b. Suara ringkas tanpa kode/IP/simbol (keputusan Imam
+  // 2026-12-25): alamat IP, URL, dan kode voucher/token panjang
+  // tidak dibacakan; rincian tetap ada di teks layar.
+  str = str.replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, ' alamat jaringan ');
+  str = str.replace(/https?:\/\/\S+/gi, ' tautan ');
+  str = str.replace(/\b[a-z]{2,}-[a-z0-9]+(?:-[a-z0-9]+)+\b/gi, ' kode ');
+  str = str.replace(/\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{10,}\b/gi, ' kode ');
+  str = str.replace(/\bkode\s+kode\b/gi, 'kode');
+
   // 2. Terjemahkan simbol mata uang & nominal ke kata terbilang lisan alami
   str = str.replace(/\bRp\.?\s*([0-9.,]+)\b/gi, (match, numStr) => {
     const cleanNum = parseInt(numStr.replace(/\./g, '').replace(/,/g, '.'), 10);

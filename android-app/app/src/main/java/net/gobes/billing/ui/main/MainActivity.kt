@@ -126,7 +126,11 @@ class MainActivity : AppCompatActivity() {
     private var fileChooserGeneration = 0
     private fun voiceAllowedNow(): Boolean {
         val session = CustomerApplication.sessionManager
-        return session.isAdmin() || session.isTech()
+        // Cindy per peran (Imam 2026-12-25): admin full, teknisi
+        // jaringan, kasir pembayaran, seller voucher/saldo sendiri.
+        return session.isAdmin() || session.isTech() ||
+            session.isCashier() ||
+            session.getPortalType() == SessionManager.PORTAL_AGENT
     }
 
     private val filePickerLauncher = registerForActivityResult(
@@ -222,6 +226,26 @@ class MainActivity : AppCompatActivity() {
                     val web = activeWebView ?: binding.webView
                     if (!currentTabIsNative && web.canGoBack()) {
                         web.goBack(); return
+                    }
+                    // Back di Cindy tidak keluar aplikasi (Imam
+                    // 2026-12-25): bila tumpukan layar kosong
+                    // (mis. sesudah restore), kembali ke beranda
+                    // peran, bukan menutup aplikasi.
+                    val currentFrag = supportFragmentManager
+                        .findFragmentById(binding.fragmentContainer.id)
+                    if (currentFrag is AdminVoiceAssistantFragment) {
+                        val sess = CustomerApplication.sessionManager
+                        when {
+                            sess.isTech() ->
+                                showNativeFragment(0, TechHomeFragment())
+                            sess.getPortalType() ==
+                                SessionManager.PORTAL_AGENT ->
+                                showNativeFragment(0, AgentHomeFragment())
+                            sess.isCashier() || sess.isAdmin() ->
+                                showNativeFragment(0, AdminHomeFragment())
+                            else -> showNativeFragment(0, HomeFragment())
+                        }
+                        return
                     }
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -579,7 +603,7 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.visibility = if (full) View.GONE else View.VISIBLE
         binding.progressBar.visibility = if (full) View.GONE else View.VISIBLE
         val session = CustomerApplication.sessionManager
-        val voiceAllowed = session.isAdmin() || session.isTech()
+        val voiceAllowed = voiceAllowedNow()
         // Keluar layar penuh di peta: mic tetap sembunyi (peta
         // memang tanpa mic), tidak kedip muncul di atas peta.
         clearMicScrollSuppression()

@@ -2185,10 +2185,17 @@ async function getOltStats(id, full = false, opts = {}) {
   const cacheKey = `${id}:${full}`;
   const now = Date.now();
   const cached = statsCache.get(cacheKey);
-  const cacheDuration = full ? 120000 : 10000; // 120s cache for full table, 10s for summary
+  const cacheDuration = full ? 30000 : 10000; // Imam 2026-12-25: tabel penuh ikut irama snapshot 30 detik (stale-while-revalidate, UI tidak menunggu SNMP); ringkasan 10 detik
   const generation = statsGeneration(id);
 
   const forceRefresh = Boolean(opts && opts.forceRefresh);
+  // Cache-saja (tick warmer snapshot): cache yang ada dipakai
+  // berlabel stale, tanpa walk SNMP latar saat idle. Belum ada
+  // cache sama sekali = fetch sekali (dingin).
+  if (!forceRefresh && opts && opts.cacheOnly && cached) {
+    return annotateStats(cached.data, cached.timestamp,
+      now - cached.timestamp >= cacheDuration, true);
+  }
   if (!forceRefresh && cached && (now - cached.timestamp < cacheDuration)) {
     return annotateStats(cached.data, cached.timestamp, false, true);
   }

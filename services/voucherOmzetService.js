@@ -24,7 +24,10 @@ const {
 // berhasil membaca angka yang sama.
 const caches = new Map(); // key -> { ts, data }
 const pendings = new Map(); // key -> Promise
-const FRESH_MS = 60000;
+// Imam 2026-12-25: voucher ikut snapshot 30 detik; cache segar
+// 30 detik (dulu 60) agar label umur tidak menyembunyikan data
+// semenit di balik snapshot yang tampak baru.
+const FRESH_MS = 30000;
 const STALE_MS = 30 * 60 * 1000;
 // Pemanasan berkala jauh di bawah batas stale 30 menit: permukaan
 // dengan race timeout pendek (Dashboard/APK 8 dtk, Paket/Manajemen
@@ -32,7 +35,7 @@ const STALE_MS = 30 * 60 * 1000;
 // lagi menampilkan Rp0/stok belum terbaca hanya karena fetch dingin
 // MikroTik (laporan Mikhmon + ribuan hotspot user) lebih lama dari
 // timeout permukaannya.
-const WARM_INTERVAL_MS = 5 * 60 * 1000;
+const WARM_INTERVAL_MS = 5 * 60 * 1000; // warmer voucher lama; snapshot 30 dtk tidak memaksa fetch voucher saat idle
 
 function voucherRouters(routerId, opts) {
   // Stok/omzet dari MikroTik Voucher mana pun yang dipilih; kosong/
@@ -124,6 +127,15 @@ async function getVoucherSourceSummary(opts = {}) {
   // lingkup yang sama; sebaliknya tidak.
   const lookupKey = !includeStock && caches.has(fullKey) ? fullKey : ownKey;
   const entry = caches.get(lookupKey);
+  // Cache-saja (tick warmer snapshot): pakai cache sumber yang ada
+  // berlabel umur/stale, TANPA memicu fetch MikroTik baru walau
+  // tidak ada yang membuka dashboard. Cache kosong sama sekali =
+  // fetch sekali untuk mengisi (dingin), bukan tiap tick.
+  if (opts.cacheOnly && entry) {
+    const age = Date.now() - entry.ts;
+    return age < FRESH_MS ? entry.data
+      : { ...entry.data, stale: true, cacheAgeMs: age };
+  }
   if (!opts.force && entry) {
     const age = Date.now() - entry.ts;
     // Hasil belum terbaca tidak ditahan fresh semenit: coba lagi
@@ -368,5 +380,5 @@ function startVoucherCacheWarmer(opts = {}) {
 module.exports = {
   getVoucherSourceSummary, getVoucherSalesReport, voucherRouters,
   startVoucherCacheWarmer, shapeMikrotikStockForApi,
-  WARM_INTERVAL_MS, STALE_MS
+  WARM_INTERVAL_MS, STALE_MS, FRESH_MS
 };

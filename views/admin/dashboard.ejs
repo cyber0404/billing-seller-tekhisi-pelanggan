@@ -141,6 +141,10 @@
     <!-- DASHBOARD SECTION                                       -->
     <!-- ═══════════════════════════════════════════════════════ -->
     <div id="dashboard-section">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px">
+        <div id="snapshot-label" role="status" style="flex:1 1 240px;font-size:12.5px;color:var(--muted)">Terakhir diperbarui: memuat…</div>
+        <button type="button" id="btn-snapshot-refresh" class="btn btn-g btn-sm" style="min-height:44px" onclick="refreshSnapshotManual()"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+      </div>
 
       <% if (!_isCashierOnly) { %><!-- ONU Stats -->
       <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px">
@@ -184,48 +188,48 @@
         <% if (!_isCashierOnly) { %><div class="sc s" style="cursor:pointer" onclick="location.href='/admin/billing'">
           <i class="bi bi-cash-stack sc-icon"></i>
           <div class="sc-label">Tagihan Bulan Ini Lunas (Periode) — PPPoE</div>
-          <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></div>
-          <div class="sc-sub"><%= Number(billing.periodPaidCount || 0) %>/<%= Number(billing.periodCount || 0) %> tagihan periode ini lunas • dari target Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %> • belum termasuk voucher (lihat rincian di bawah)</div>
+          <div class="sc-val" id="snap-period-paid" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></div>
+          <div class="sc-sub" id="snap-period-paid-sub"><%= Number(billing.periodPaidCount || 0) %>/<%= Number(billing.periodCount || 0) %> tagihan periode ini lunas • dari target Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %> • belum termasuk voucher (lihat rincian di bawah)</div>
         </div>
         <% } %><div class="sc p" style="cursor:pointer" onclick="location.href='/admin/customers'">
           <i class="bi bi-people sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.active_customers', 'Pelanggan Aktif') %></div>
-          <div class="sc-val"><%= custStats ? custStats.active : 0 %></div>
-          <div class="sc-sub"><%= t('admin.dashboard.from', 'Dari') %> <%= custStats ? custStats.total : 0 %> <%= t('admin.dashboard.total_customers_suffix', 'total pelanggan') %> • Ditangguhkan <%= custStats ? (custStats.ditangguhkan || 0) : 0 %> • Suspend/Isolir <%= custStats ? (custStats.suspended || 0) : 0 %> • Nonaktif <%= custStats ? (custStats.inactive || 0) : 0 %><% if (custStats && Number(custStats.other || 0) > 0) { %> • Status lain <%= custStats.other %><% } %></div>
+          <div class="sc-val" id="snap-cust-active"><%= custStats ? custStats.active : 0 %></div>
+          <div class="sc-sub" id="snap-cust-sub"><%= t('admin.dashboard.from', 'Dari') %> <%= custStats ? custStats.total : 0 %> <%= t('admin.dashboard.total_customers_suffix', 'total pelanggan') %> • Ditangguhkan <%= custStats ? (custStats.ditangguhkan || 0) : 0 %> • Suspend/Isolir <%= custStats ? (custStats.suspended || 0) : 0 %> • Nonaktif <%= custStats ? (custStats.inactive || 0) : 0 %><% if (custStats && Number(custStats.other || 0) > 0) { %> • Status lain <%= custStats.other %><% } %></div>
         </div>
         <div class="sc d" style="cursor:pointer" onclick="location.href='<%= _unpaidHref %>'">
           <i class="bi bi-hourglass sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.unpaid_invoices', 'Belum Bayar Periode Ini') %></div>
-          <div class="sc-val"><%= Number(billing.periodUnpaidCount ?? Math.max(0, Number(billing.periodCount || 0) - Number(billing.periodPaidCount || 0))) %></div>
-          <div class="sc-sub">dari <%= Number(billing.periodCount || 0) %> tagihan periode ini • <%= Number(billing.periodUnpaidCustomers || 0) %> pelanggan unik</div>
+          <div class="sc-val" id="snap-unpaid-count"><%= Number(billing.periodUnpaidCount ?? Math.max(0, Number(billing.periodCount || 0) - Number(billing.periodPaidCount || 0))) %></div>
+          <div class="sc-sub" id="snap-unpaid-sub">dari <%= Number(billing.periodCount || 0) %> tagihan periode ini • <%= Number(billing.periodUnpaidCustomers || 0) %> pelanggan unik</div>
         </div>
         <% if (!_isCashierOnly) { %><div class="sc w" style="cursor:pointer" onclick="location.href='/admin/reports'">
           <i class="bi bi-bar-chart-line sc-icon"></i>
           <div class="sc-label"><%= t('admin.dashboard.total_receivable', 'Sisa Periode Ini') %></div>
-          <div class="sc-val" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></div>
-          <div class="sc-sub">Belum bayar tertagih s.d. periode ini: Rp&nbsp;<%= Number(billing.duePendingAmount ?? billing.allPendingAmount ?? billing.pendingAmount ?? 0).toLocaleString('id-ID') %> (<%= Number(billing.dueUnpaidCount ?? billing.allUnpaidCount ?? billing.unpaidCount ?? 0) %> tagihan • <%= Number(billing.dueUnpaidCustomers || 0) %> pelanggan unik)<% if (Number(billing.futureUnpaidCount || 0) > 0) { %><br>Periode depan (belum tertagih): Rp&nbsp;<%= Number(billing.futurePendingAmount || 0).toLocaleString('id-ID') %> (<%= Number(billing.futureUnpaidCount || 0) %> tagihan • <%= Number(billing.futureUnpaidCustomers || 0) %> pelanggan unik)<% } %></div>
+          <div class="sc-val" id="snap-period-unpaid" style="font-size:20px;overflow-wrap:anywhere">Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></div>
+          <div class="sc-sub" id="snap-period-unpaid-sub">Belum bayar tertagih s.d. periode ini: Rp&nbsp;<%= Number(billing.duePendingAmount ?? billing.allPendingAmount ?? billing.pendingAmount ?? 0).toLocaleString('id-ID') %> (<%= Number(billing.dueUnpaidCount ?? billing.allUnpaidCount ?? billing.unpaidCount ?? 0) %> tagihan • <%= Number(billing.dueUnpaidCustomers || 0) %> pelanggan unik)<% if (Number(billing.futureUnpaidCount || 0) > 0) { %><br>Periode depan (belum tertagih): Rp&nbsp;<%= Number(billing.futurePendingAmount || 0).toLocaleString('id-ID') %> (<%= Number(billing.futureUnpaidCount || 0) %> tagihan • <%= Number(billing.futureUnpaidCustomers || 0) %> pelanggan unik)<% } %></div>
         </div><% } %>
       </div>
       <% } %>
-      <% if (typeof dashboardSnapshot !== 'undefined' && dashboardSnapshot && dashboardSnapshot.id) { %><div style="font-size:11px;color:var(--muted);margin-top:8px" data-dashboard-snapshot="<%= dashboardSnapshot.id %>">Angka snapshot <%= dashboardSnapshot.id %> • <%= new Date(dashboardSnapshot.generatedAt).toLocaleString('id-ID', { timeZone: (typeof settings !== 'undefined' && settings && settings.timezone) || 'Asia/Jakarta' }) %> • sama dengan APK pada snapshot yang sama</div><% } %>
+      <% if (typeof dashboardSnapshot !== 'undefined' && dashboardSnapshot && dashboardSnapshot.id) { %><div id="snapshot-detail" style="font-size:11px;color:var(--muted);margin-top:8px" data-dashboard-snapshot="<%= dashboardSnapshot.id %>" data-generated-at="<%= dashboardSnapshot.generatedAt %>" data-server-time="<%= dashboardSnapshot.serverTime || '' %>">Angka snapshot <%= dashboardSnapshot.id %> • <%= new Date(dashboardSnapshot.generatedAt).toLocaleString('id-ID', { timeZone: (typeof settings !== 'undefined' && settings && settings.timezone) || 'Asia/Jakarta' }) %> • sama dengan APK pada snapshot yang sama • diperbarui otomatis tiap 30 detik</div><% } %>
       <% if (!_isCashierOnly && typeof billing !== 'undefined' && billing) { %><details class="dash-fold" id="dash-fold-omzet"><summary><i class="bi bi-cash-coin"></i> Rincian omzet &amp; target penagihan</summary><div class="dash-fold-body">
       <% if (typeof dashboardFinance !== 'undefined' && dashboardFinance && dashboardFinance.periodBill && dashboardFinance.received) { const _pb = dashboardFinance.periodBill; const _rc = dashboardFinance.received; const _om = dashboardFinance.omzet || { pppoe: { today: _rc.pppoe.today, month: { amount: _pb.pppoe.amount, count: _pb.pppoe.count, totalCount: _pb.pppoe.totalCount } }, voucher: _rc.voucher, totalMonth: _pb.total }; const _sah = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v)); const _rp = v => _sah(v) ? 'Rp\u00a0' + Number(v).toLocaleString('id-ID') : 'Belum terbaca'; const _num = v => _sah(v) ? Number(v).toLocaleString('id-ID') : 'belum terbaca'; const _rank = _om.sellerRankingMonth || { rows: [], partial: true, partialLabel: 'aktivasi Mikhmon belum terbaca' }; const _rankRows = Array.isArray(_rank.rows) ? _rank.rows.slice(0, 5) : []; const _omMonth = Number(_pb.month || billing.periodMonth || (new Date().getMonth() + 1)); const _omYear = Number(_pb.year || billing.periodYear || new Date().getFullYear()); const _pppoeHref = '/admin/billing?status=paid&month=' + _omMonth + '&year=' + _omYear; const _voucherHref = _isCashierOnly ? '/admin/vouchers' : '/admin/agents/reports?month=' + _omMonth + '&year=' + _omYear; const _totalHref = '/admin/reports?month=' + _omMonth + '&year=' + _omYear; const _vs = dashboardFinance.voucherSource || null; const _voucherPartialLabel = (_om.voucher && _om.voucher.partialLabel) || (_vs && _vs.partial ? (_vs.partialLabel || 'aktivasi Mikhmon belum terbaca') : null); %>
       <div class="card omzet-dash" style="margin-top:12px"><div class="card-hd"><h6><i class="bi bi-cash-coin"></i> Omzet PPPoE &amp; Voucher — Sama dengan APK</h6></div>
       <div class="card-bd">
         <div class="omzet-grid<%= _isCashierOnly ? ' omzet-grid-3' : '' %>">
-          <a class="omzet-col" href="<%= _pppoeHref %>" title="Lihat detail tagihan PPPoE lunas <%= _pb.periodLabel %>" aria-label="Lihat detail omzet PPPoE"><small class="omzet-lbl">OMZET PPPoE</small><br><small>Hari ini diterima</small><br><b class="omzet-big"><%= _rp(_om.pppoe.today.amount) %></b> <small>(<%= _num(_om.pppoe.today.count) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini — tagihan <%= _pb.periodLabel %> lunas</small><br><b class="omzet-month"><%= _rp(_om.pppoe.month.amount) %></b> <small>(<%= _num(_om.pppoe.month.count) %>/<%= _num(_om.pppoe.month.totalCount) %> tagihan)</small><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
-          <a class="omzet-col" href="<%= _voucherHref %>" title="Lihat detail laporan omzet voucher" aria-label="Lihat detail omzet voucher"><small class="omzet-lbl">OMZET VOUCHER</small><br><small>Hari ini terjual</small><br><b class="omzet-big"><%= _rp(_om.voucher.today.amount) %></b> <small>(<%= _num(_om.voucher.today.count) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini terjual</small><br><b class="omzet-month"><%= _rp(_om.voucher.month.amount) %></b> <small>(<%= _num(_om.voucher.month.count) %> transaksi)</small><% if (_voucherPartialLabel) { %><small class="omzet-rank-note">Sebagian: <%= _voucherPartialLabel %>.</small><% } %><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
-          <a class="omzet-col omzet-col-total" href="<%= _totalHref %>" title="Lihat detail laporan keuangan bulan ini" aria-label="Lihat detail total omzet 1 bulan"><small class="omzet-lbl">TOTAL 1 BULAN</small><br><small>PPPoE + Voucher</small><br><b class="omzet-total-big"><%= _rp(_om.totalMonth.amount) %></b><br><small>PPPoE <%= _rp(_om.pppoe.month.amount) %> + Voucher <%= _rp(_om.voucher.month.amount) %> • <%= _num(_om.totalMonth.count) %> transaksi</small><% if (_voucherPartialLabel) { %><small class="omzet-rank-note">Sebagian: <%= _voucherPartialLabel %>.</small><% } %><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
+          <a class="omzet-col" href="<%= _pppoeHref %>" title="Lihat detail tagihan PPPoE lunas <%= _pb.periodLabel %>" aria-label="Lihat detail omzet PPPoE"><small class="omzet-lbl">OMZET PPPoE</small><br><small>Hari ini diterima</small><br><b class="omzet-big" id="snap-omzet-pppoe-today"><%= _rp(_om.pppoe.today.amount) %></b> <small id="snap-omzet-pppoe-today-count">(<%= _num(_om.pppoe.today.count) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini — tagihan <%= _pb.periodLabel %> lunas</small><br><b class="omzet-month" id="snap-omzet-pppoe-month"><%= _rp(_om.pppoe.month.amount) %></b> <small id="snap-omzet-pppoe-month-count">(<%= _num(_om.pppoe.month.count) %>/<%= _num(_om.pppoe.month.totalCount) %> tagihan)</small><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
+          <a class="omzet-col" href="<%= _voucherHref %>" title="Lihat detail laporan omzet voucher" aria-label="Lihat detail omzet voucher"><small class="omzet-lbl">OMZET VOUCHER</small><br><small>Hari ini terjual</small><br><b class="omzet-big" id="snap-omzet-voucher-today"><%= _rp(_om.voucher.today.amount) %></b> <small id="snap-omzet-voucher-today-count">(<%= _num(_om.voucher.today.count) %> transaksi)</small><br><small class="omzet-month-lbl">Bulan ini terjual</small><br><b class="omzet-month" id="snap-omzet-voucher-month"><%= _rp(_om.voucher.month.amount) %></b> <small id="snap-omzet-voucher-month-count">(<%= _num(_om.voucher.month.count) %> transaksi)</small><% if (_voucherPartialLabel) { %><small class="omzet-rank-note">Sebagian: <%= _voucherPartialLabel %>.</small><% } %><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
+          <a class="omzet-col omzet-col-total" href="<%= _totalHref %>" title="Lihat detail laporan keuangan bulan ini" aria-label="Lihat detail total omzet 1 bulan"><small class="omzet-lbl">TOTAL 1 BULAN</small><br><small>PPPoE + Voucher</small><br><b class="omzet-total-big" id="snap-omzet-total-month"><%= _rp(_om.totalMonth.amount) %></b><br><small id="snap-omzet-total-sub">PPPoE <%= _rp(_om.pppoe.month.amount) %> + Voucher <%= _rp(_om.voucher.month.amount) %> • <%= _num(_om.totalMonth.count) %> transaksi</small><% if (_voucherPartialLabel) { %><small class="omzet-rank-note">Sebagian: <%= _voucherPartialLabel %>.</small><% } %><br><span class="omzet-more">Lihat detail <i class="bi bi-chevron-right"></i></span></a>
           <% if (!_isCashierOnly) { %>
           <section class="omzet-col omzet-col-rank"><small class="omzet-lbl">SELLER TERLARIS BULAN INI</small><br><small>Penjualan terbanyak • <%= _pb.periodLabel %></small>
             <% if (_rankRows.length) { %>
-            <ol class="omzet-rank">
+            <ol class="omzet-rank" id="snap-omzet-rank">
               <% _rankRows.forEach(function(_seller, _idx) { %>
               <li><% if (_seller.agentId) { %><a class="omzet-rank-row" href="/admin/agents/reports/seller/<%= Number(_seller.agentId) %>?month=<%= _omMonth %>&year=<%= _omYear %>" title="Lihat laporan <%= _seller.name %>" aria-label="Lihat laporan seller <%= _seller.name %>"><% } else { %><span class="omzet-rank-row"><% } %><span class="omzet-rank-no"><%= _idx + 1 %></span><span class="omzet-rank-name"><%= _seller.name %></span><span class="omzet-rank-amount"><b><%= _rp(_seller.amount) %></b><small><%= _num(_seller.count) %> transaksi</small></span><% if (_seller.agentId) { %></a><% } else { %></span><% } %></li>
               <% }); %>
             </ol>
             <% } else { %>
-            <small class="omzet-rank-empty">Belum ada penjualan seller bulan ini.</small>
+            <ol class="omzet-rank" id="snap-omzet-rank"></ol><small class="omzet-rank-empty" id="snap-omzet-rank-empty">Belum ada penjualan seller bulan ini.</small>
             <% } %>
             <% if (_rank.partial) { %><small class="omzet-rank-note">Sebagian: <%= _rank.partialLabel || 'aktivasi Mikhmon belum terbaca' %>.</small><% } %>
           </section>
@@ -237,12 +241,12 @@
       <% if (typeof billing !== 'undefined' && billing) { const _pct = Number(billing.collectionPercent || 0); const _pctTxt = (Math.round(_pct * 10) / 10).toString().replace('.', ','); const _pctCount = Number(billing.collectionCountPercent ?? (Number(billing.periodCount || 0) > 0 ? Math.round(Number(billing.periodPaidCount || 0) / Number(billing.periodCount) * 1000) / 10 : 0)); const _pctCountTxt = (Math.round(_pctCount * 10) / 10).toString().replace('.', ','); const _pm2 = Number(billing.periodMonth || (new Date().getMonth() + 1)); const _py2 = Number(billing.periodYear || new Date().getFullYear()); %>
       <div class="card"><div class="card-hd"><h6><i class="bi bi-bullseye"></i> Target Penagihan Periode Ini</h6><a class="btn btn-g btn-sm" href="/admin/billing?status=unpaid&month=<%= _pm2 %>&year=<%= _py2 %>">Lihat belum bayar periode ini</a></div>
       <div class="card-bd gobes-target">
-        <div class="gobes-gauge" style="--pct:<%= Math.max(0, Math.min(100, _pct)) %>" role="img" aria-label="Terkumpul <%= _pctTxt %> persen nominal"><div><b><%= _pctTxt %>%</b><small>nominal terkumpul</small></div></div>
+        <div class="gobes-gauge" id="snap-gauge" style="--pct:<%= Math.max(0, Math.min(100, _pct)) %>" role="img" aria-label="Terkumpul <%= _pctTxt %> persen nominal"><div><b id="snap-gauge-pct"><%= _pctTxt %>%</b><small>nominal terkumpul</small></div></div>
         <div class="gobes-target-stats">
-          <div><small>Sudah terkumpul (periode ini)</small><b>Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></b></div>
-          <div><small>Target total tagihan periode ini</small><b>Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %></b></div>
-          <div><small>Sisa periode ini</small><b>Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></b></div>
-          <div><small>Tagihan lunas (jumlah)</small><b><%= billing.periodPaidCount || 0 %> dari <%= billing.periodCount || 0 %> (<%= _pctCountTxt %>% jumlah)</b></div>
+          <div><small>Sudah terkumpul (periode ini)</small><b id="snap-target-paid">Rp&nbsp;<%= Number(billing.periodPaid ?? billing.thisMonth ?? 0).toLocaleString('id-ID') %></b></div>
+          <div><small>Target total tagihan periode ini</small><b id="snap-target-total">Rp&nbsp;<%= Number(billing.periodTotal || 0).toLocaleString('id-ID') %></b></div>
+          <div><small>Sisa periode ini</small><b id="snap-target-unpaid">Rp&nbsp;<%= Number(billing.periodUnpaid || 0).toLocaleString('id-ID') %></b></div>
+          <div><small>Tagihan lunas (jumlah)</small><b id="snap-target-count"><%= billing.periodPaidCount || 0 %> dari <%= billing.periodCount || 0 %> (<%= _pctCountTxt %>% jumlah)</b></div>
           <% if (Number(billing.periodOther || 0) > 0) { %><div><small>Status lain periode ini</small><b>Rp&nbsp;<%= Number(billing.periodOther).toLocaleString('id-ID') %> (<%= Number(billing.periodOtherCount || 0) %> tagihan)</b></div><% } %>
         </div>
       </div></div>
@@ -569,21 +573,13 @@
 <script>
 /*
  * ═══════════════════════════════════════════════════════════════════════════
- * DASHBOARD ONU MONITORING - AUTO-REFRESH DISABLED
+ * SNAPSHOT DASHBOARD 30 DETIK (Imam 2026-12-25)
  * ═══════════════════════════════════════════════════════════════════════════
- * 
- * AUTO-REFRESH INTENTIONALLY DISABLED TO PREVENT CONTINUOUS POLLING
- * 
- * Previously, this dashboard would refresh automatically:
- * - Every 30 seconds (setInterval at the bottom)
- * - Every 5 seconds during sync operations (scheduleFastRefreshIfNeeded)
- * 
- * All auto-refresh mechanisms have been disabled. The dashboard will:
- * - Load data once when the page is first opened
- * - Only refresh when the user manually clicks the "Refresh" button
- * - NOT refresh automatically during operations
- * 
- * If you need to update the data, click the "Refresh" button in the UI.
+ * Server memperbarui snapshot tiap 30 detik (warmer latar, satu
+ * build bersama dari cache sumber; force sumber hanya Refresh
+ * manual / penonton aktif). UI poll ringan snapshot yang sama
+ * tiap 30 detik + label terakhir diperbarui/umur data. Daftar
+ * perangkat monitoring tetap manual agar tidak berat.
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
@@ -591,15 +587,15 @@
 let devicesData = [];
 let donutChart = null;
 let fastRefreshTimer = null;
-let autoRefreshDisabled = true;  // Disable all auto-refresh mechanisms
+let autoRefreshDisabled = false; // snapshot poll 30 detik aktif; daftar perangkat tetap manual
 let offlineListRendered = false;
 // Fetch dengan batas waktu: tanpa ini, ACS/OLT lambat membuat daftar
 // "ONU Terputus Terbaru" macet di "Memuat data..." selamanya.
-async function fetchJsonTimeout(url, ms) {
+async function fetchJsonTimeout(url, ms, opts) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms || 25000);
   try {
-    const res = await fetch(url, { signal: ctrl.signal });
+    const res = await fetch(url, { ...(opts || {}), signal: ctrl.signal });
     const data = await res.json().catch(() => ({}));
     return { res, data };
   } finally { clearTimeout(timer); }
@@ -1252,19 +1248,248 @@ function showToast(msg, type = 's') {
   setTimeout(() => { if(t.parentElement) t.style.animation = 'slideOutRight .3s ease forwards'; setTimeout(() => t.remove(), 300); }, 5000);
 }
 
+// ── SNAPSHOT 30 DETIK: label + auto poll ringan + Refresh manual ──
+const SNAP_TZ = <%- JSON.stringify((typeof settings !== 'undefined' && settings && settings.timezone) || 'Asia/Jakarta') %>;
+let snapshotGeneratedAt = null;
+let snapshotServerOffsetMs = 0;
+let snapshotMetaLast = null;
+let snapshotBusy = false;
+function snapAgeText(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return 'belum terbaca';
+  if (sec < 60) return Math.round(sec) + ' detik lalu';
+  if (sec < 3600) return Math.floor(sec / 60) + ' menit lalu';
+  return Math.floor(sec / 3600) + ' jam lalu';
+}
+function renderSnapshotLabel(note) {
+  const el = document.getElementById('snapshot-label');
+  if (!el) return;
+  if (!snapshotGeneratedAt) {
+    el.textContent = 'Terakhir diperbarui: belum terbaca';
+    return;
+  }
+  const serverNow = Date.now() + snapshotServerOffsetMs;
+  const ageSec = Math.max(0, (serverNow - snapshotGeneratedAt) / 1000);
+  const jam = new Date(snapshotGeneratedAt).toLocaleTimeString('id-ID',
+    { timeZone: SNAP_TZ, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  let text = 'Terakhir diperbarui: ' + jam + ' (' + snapAgeText(ageSec) +
+    ') • otomatis tiap 30 detik';
+  const m = snapshotMetaLast;
+  const srcAge = (label, at, ageMs) => {
+    const ms = ageMs !== null && ageMs !== undefined ? Number(ageMs)
+      : (at ? serverNow - new Date(at).getTime() : null);
+    if (ms !== null && Number.isFinite(ms) && ms > 45000) {
+      text += ' • ' + label + ' ' + snapAgeText(ms / 1000);
+    }
+  };
+  if (m) {
+    srcAge('voucher', m.voucher && m.voucher.fetchedAt, null);
+    srcAge('ACS', m.acs && m.acs.lastSuccessAt, null);
+    srcAge('OLT', m.olt && m.olt.cachedAt, null);
+  }
+  if (note) text += ' • ' + note;
+  el.textContent = text;
+}
+function snapSet(id, text) {
+  const el = document.getElementById(id);
+  if (el && text !== null && text !== undefined) el.textContent = text;
+}
+function snapRp(v) {
+  return v === null || v === undefined || !Number.isFinite(Number(v))
+    ? null : 'Rp\u00a0' + Number(v).toLocaleString('id-ID');
+}
+function snapNum(v) {
+  return v === null || v === undefined || !Number.isFinite(Number(v))
+    ? null : Number(v).toLocaleString('id-ID');
+}
+function applySnapshotData(data) {
+  if (!data || typeof data !== 'object') return;
+  const meta = data.snapshot || null;
+  if (meta && meta.generatedAt) {
+    snapshotGeneratedAt = Number(meta.generatedAt);
+    snapshotServerOffsetMs = meta.serverTime
+      ? Number(meta.serverTime) - Date.now() : 0;
+    snapshotMetaLast = meta;
+    const detail = document.getElementById('snapshot-detail');
+    if (detail) {
+      detail.setAttribute('data-dashboard-snapshot', meta.id || '');
+      detail.textContent = 'Angka snapshot ' + (meta.id || '-') + ' • ' +
+        new Date(snapshotGeneratedAt).toLocaleString('id-ID',
+          { timeZone: SNAP_TZ }) +
+        ' • sama dengan APK pada snapshot yang sama' +
+        ' • diperbarui otomatis tiap 30 detik';
+    }
+  }
+  const b = data.billing || {};
+  const c = data.custStats || {};
+  snapSet('snap-period-paid', snapRp(b.periodPaidAmount));
+  if (b.periodPaidCount !== undefined && b.periodTotalCount !== undefined) {
+    snapSet('snap-period-paid-sub', b.periodPaidCount + '/' +
+      b.periodTotalCount + ' tagihan periode ini lunas' +
+      (snapRp(b.periodTotalAmount)
+        ? ' • dari target ' + snapRp(b.periodTotalAmount) : '') +
+      ' • belum termasuk voucher (lihat rincian di bawah)');
+  }
+  snapSet('snap-cust-active', snapNum(c.active));
+  if (c.total !== undefined) {
+    snapSet('snap-cust-sub', 'Dari ' + c.total + ' total pelanggan' +
+      ' • Ditangguhkan ' + (c.ditangguhkan ?? c.deferred ?? 0) +
+      ' • Suspend/Isolir ' + (c.suspended ?? 0) +
+      ' • Nonaktif ' + (c.inactive ?? 0) +
+      (Number(c.other || 0) > 0 ? ' • Status lain ' + c.other : ''));
+  }
+  snapSet('snap-unpaid-count', snapNum(b.periodUnpaidCount));
+  if (b.periodTotalCount !== undefined) {
+    snapSet('snap-unpaid-sub', 'dari ' + b.periodTotalCount +
+      ' tagihan periode ini • ' + (b.periodUnpaidCustomers ?? 0) +
+      ' pelanggan unik');
+  }
+  snapSet('snap-period-unpaid', snapRp(b.periodUnpaidAmount));
+  if (snapRp(b.pendingAmount)) {
+    snapSet('snap-period-unpaid-sub',
+      'Belum bayar tertagih s.d. periode ini: ' + snapRp(b.pendingAmount) +
+      ' (' + (b.unpaidCount ?? 0) + ' tagihan • ' +
+      (b.unpaidCustomers ?? 0) + ' pelanggan unik)' +
+      (Number(b.futureUnpaidCount || 0) > 0
+        ? ' Periode depan (belum tertagih): ' +
+          snapRp(b.futurePendingAmount) + ' (' + b.futureUnpaidCount +
+          ' tagihan • ' + (b.futureUnpaidCustomers ?? 0) +
+          ' pelanggan unik)' : ''));
+  }
+  const f = data.finance || null;
+  const om = f && f.omzet ? f.omzet : null;
+  if (om) {
+    snapSet('snap-omzet-pppoe-today', snapRp(om.pppoe?.today?.amount));
+    snapSet('snap-omzet-pppoe-today-count',
+      '(' + (snapNum(om.pppoe?.today?.count) ?? 'belum terbaca') + ' transaksi)');
+    snapSet('snap-omzet-pppoe-month', snapRp(om.pppoe?.month?.amount));
+    snapSet('snap-omzet-pppoe-month-count',
+      '(' + (snapNum(om.pppoe?.month?.count) ?? 'belum terbaca') + '/' +
+      (snapNum(om.pppoe?.month?.totalCount) ?? 'belum terbaca') + ' tagihan)');
+    snapSet('snap-omzet-voucher-today', snapRp(om.voucher?.today?.amount));
+    snapSet('snap-omzet-voucher-today-count',
+      '(' + (snapNum(om.voucher?.today?.count) ?? 'belum terbaca') + ' transaksi)');
+    snapSet('snap-omzet-voucher-month', snapRp(om.voucher?.month?.amount));
+    snapSet('snap-omzet-voucher-month-count',
+      '(' + (snapNum(om.voucher?.month?.count) ?? 'belum terbaca') + ' transaksi)');
+    snapSet('snap-omzet-total-month', snapRp(om.totalMonth?.amount));
+    snapSet('snap-omzet-total-sub', 'PPPoE ' +
+      (snapRp(om.pppoe?.month?.amount) || 'belum terbaca') + ' + Voucher ' +
+      (snapRp(om.voucher?.month?.amount) || 'belum terbaca') + ' • ' +
+      (snapNum(om.totalMonth?.count) ?? 'belum terbaca') + ' transaksi');
+    const rankEl = document.getElementById('snap-omzet-rank');
+    const rows = Array.isArray(f.sellerRank) ? f.sellerRank.slice(0, 5) : [];
+    if (rankEl) {
+      const pm = b.periodMonth || (new Date().getMonth() + 1);
+      const py = b.periodYear || new Date().getFullYear();
+      rankEl.innerHTML = rows.map((r, i) => {
+        const inner = '<span class="omzet-rank-no">' + (i + 1) + '</span>' +
+          '<span class="omzet-rank-name">' + escHtml(r.name || '-') + '</span>' +
+          '<span class="omzet-rank-amount"><b>' +
+          (snapRp(r.amount) || 'belum terbaca') + '</b><small>' +
+          (snapNum(r.count) ?? 'belum terbaca') + ' transaksi</small></span>';
+        const row = r.agentId
+          ? '<a class="omzet-rank-row" href="/admin/agents/reports/seller/' +
+            Number(r.agentId) + '?month=' + pm + '&year=' + py + '">' +
+            inner + '</a>'
+          : '<span class="omzet-rank-row">' + inner + '</span>';
+        return '<li>' + row + '</li>';
+      }).join('');
+      const empty = document.getElementById('snap-omzet-rank-empty');
+      if (empty) empty.style.display = rows.length ? 'none' : '';
+    }
+  }
+  // Target penagihan dari angka snapshot yang sama.
+  snapSet('snap-target-paid', snapRp(b.periodPaidAmount));
+  snapSet('snap-target-total', snapRp(b.periodTotalAmount));
+  snapSet('snap-target-unpaid', snapRp(b.periodUnpaidAmount));
+  if (b.periodPaidCount !== undefined && b.periodTotalCount !== undefined) {
+    const pctCount = b.periodTotalCount > 0
+      ? Math.round(b.periodPaidCount / b.periodTotalCount * 1000) / 10 : 0;
+    snapSet('snap-target-count', b.periodPaidCount + ' dari ' +
+      b.periodTotalCount + ' (' +
+      String(pctCount).replace('.', ',') + '% jumlah)');
+  }
+  const gauge = document.getElementById('snap-gauge');
+  if (gauge && Number(b.periodTotalAmount) > 0 &&
+      b.periodPaidAmount !== null && b.periodPaidAmount !== undefined) {
+    const pct = Math.round(Number(b.periodPaidAmount) /
+      Number(b.periodTotalAmount) * 1000) / 10;
+    gauge.style.setProperty('--pct',
+      String(Math.max(0, Math.min(100, pct))));
+    gauge.setAttribute('aria-label',
+      'Terkumpul ' + String(pct).replace('.', ',') + ' persen nominal');
+    snapSet('snap-gauge-pct', String(pct).replace('.', ',') + '%');
+  }
+  renderSnapshotLabel();
+}
+async function fetchSnapshot(force) {
+  if (snapshotBusy) return;
+  snapshotBusy = true;
+  const btn = document.getElementById('btn-snapshot-refresh');
+  if (force && btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Memperbarui…';
+  }
+  try {
+    const { res, data } = await fetchJsonTimeout(
+      force ? '/admin/api/dashboard/refresh' : '/admin/api/dashboard/snapshot',
+      30000, force ? { method: 'POST' } : undefined);
+    if (!res.ok || !data || data.success !== true || !data.data) {
+      throw new Error((typeof gobesErrorText === 'function'
+        ? gobesErrorText(data && data.error, 'Snapshot belum terbaca')
+        : 'Snapshot belum terbaca'));
+    }
+    applySnapshotData(data.data);
+    if (force && data.data.refresh && data.data.refresh.throttled) {
+      renderSnapshotLabel('baru saja diperbarui, coba lagi sebentar');
+    }
+    // Kartu ONU ACS/OLT ikut dimuat ulang dari server (bukan kasir).
+    if (document.getElementById('stat-total')) loadStats();
+  } catch (e) {
+    renderSnapshotLabel('pembaruan terakhir belum berhasil: ' +
+      (typeof gobesErrorText === 'function'
+        ? gobesErrorText(e, 'belum terbaca') : 'belum terbaca'));
+  } finally {
+    snapshotBusy = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Refresh';
+    }
+  }
+}
+function refreshSnapshotManual() { fetchSnapshot(true); }
+function pollSnapshot30() {
+  if (document.visibilityState !== 'visible') return;
+  const dash = document.getElementById('dashboard-section');
+  if (!dash || dash.style.display === 'none') return;
+  fetchSnapshot(false);
+}
+(function initSnapshotLabel() {
+  const detail = document.getElementById('snapshot-detail');
+  if (detail && detail.dataset.generatedAt) {
+    snapshotGeneratedAt = Number(detail.dataset.generatedAt) || null;
+    snapshotServerOffsetMs = detail.dataset.serverTime
+      ? Number(detail.dataset.serverTime) - Date.now() : 0;
+  }
+  renderSnapshotLabel();
+  setInterval(renderSnapshotLabel, 1000);
+  setInterval(pollSnapshot30, 30000);
+})();
+
+
 // ── REFRESH ALL ────────────────────────────────────────────────
 // DEPRECATED: This function is kept for backward compatibility but is disabled
 // Use manualRefreshAll() for user-initiated refreshes only
 function refreshAll() {
-  // INTENTIONALLY DISABLED - Auto-refresh has been turned off
-  // This function will only be called when user manually clicks "Refresh" button
-  loadStats();
+  // Tombol Refresh: paksa snapshot server cek sekarang + muat
+  // ulang angka dashboard & daftar perangkat.
+  refreshSnapshotManual();
   loadDevices();
 }
 
 // This is the proper function to call for auto-refresh (which is now disabled)
 function manualRefreshAll() {
-  loadStats();
+  refreshSnapshotManual();
   loadDevices();
 }
 
@@ -1283,10 +1508,8 @@ function scheduleFastRefreshIfNeeded() {
 
 loadStats();
 loadDevices();
-// Auto-refresh disabled: Dashboard akan hanya refresh saat halaman pertama kali dibuka atau saat admin click tombol Refresh
-// setInterval(refreshAll, 30000);
-// NOTE: AUTO-REFRESH HAS BEEN COMPLETELY DISABLED
-// Users must manually click the "Refresh" button to update device list
+// Auto-refresh snapshot 30 detik dipasang di initSnapshotLabel
+// (poll ringan + label umur); daftar perangkat tetap manual.
 
 // ── CHECK IF SHOULD GO TO MONITORING TAB (from sidebar link) ──
 // /admin/bulk (Bulk Config) dan /admin/devices memakai halaman ini:

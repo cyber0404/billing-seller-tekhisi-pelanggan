@@ -3043,11 +3043,69 @@ router.get('/', requireAdminSession, requireSidebarMenuAccess('dashboard'), asyn
     res.render('admin/dashboard', {
       title: 'Dashboard', company: company(), version: '2.0.0',
       activePage: 'dashboard', billing, custStats, settings, dashboardFinance,
-      dashboardSnapshot: { id: snapshot.id, generatedAt: snapshot.generatedAt, voucher: snapshot.voucher, onuStats: snapshot.onuStats }
+      dashboardSnapshot: { ...require('../services/dashboardSnapshotService').snapshotMeta(snapshot), onuStats: snapshot.onuStats, oltStats: snapshot.olt }
     });
   } catch (e) {
     logger.error('Admin dashboard error:', e);
     res.status(500).send('Error loading dashboard: ' + e.message);
+  }
+});
+
+// Snapshot dashboard satu sumber untuk auto-refresh UI 30 detik
+// (ringan: membaca snapshot warmer server, bukan query ulang
+// MikroTik/ACS/OLT per browser) + tombol Refresh manual yang
+// memaksa cek sekarang. Peran: sesi admin/kasir pemilik menu
+// dashboard; kasir tanpa nominal keuangan (kontrak yang sama
+// dengan APK kasir).
+function dashboardSnapshotContractForWeb(req, snapshot) {
+  return require('../services/dashboardSnapshotService')
+    .dashboardContract(snapshot, {
+      includeFinance: !(req.session?.isCashier && !req.session?.isAdmin)
+    });
+}
+router.get('/api/dashboard/snapshot', requireAdminSession,
+  requireSidebarMenuAccess('dashboard'), async (req, res) => {
+  try {
+    const svc = require('../services/dashboardSnapshotService');
+    const snapshot = await svc.getDashboardSnapshot();
+    // Ada penonton aktif: sumber >30 detik disegarkan di latar
+    // (satu build bersama); jawaban poll ini tetap snapshot ada.
+    svc.maybeRefreshSourcesForViewer(snapshot);
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true,
+      data: dashboardSnapshotContractForWeb(req, snapshot) });
+  } catch (e) {
+    logger.error('Dashboard snapshot error:', e);
+    res.status(500).json({ success: false,
+      error: 'Snapshot dashboard belum terbaca: ' + e.message });
+  }
+});
+router.post('/api/dashboard/refresh', requireAdminSession,
+  requireSidebarMenuAccess('dashboard'), async (req, res) => {
+  try {
+    const result = await require('../services/dashboardSnapshotService')
+      .refreshDashboardSnapshot();
+    if (!(req.session?.isCashier && !req.session?.isAdmin)) {
+      try {
+        await require('../services/techMonitoringService')
+          .getSnapshot({ force: true });
+      } catch (e) {
+        logger.warn('[DashboardRefreshWeb] techMonitoring: ' + e.message);
+      }
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data: {
+      ...dashboardSnapshotContractForWeb(req, result.snapshot),
+      refresh: {
+        forced: result.forced, sharedBuild: result.sharedBuild,
+        throttled: result.throttled,
+        retryAfterMs: result.retryAfterMs, ageMs: result.ageMs
+      }
+    } });
+  } catch (e) {
+    logger.error('Dashboard refresh error:', e);
+    res.status(500).json({ success: false,
+      error: 'Refresh dashboard belum berhasil: ' + e.message });
   }
 });
 
@@ -10915,11 +10973,27 @@ router.get('/voice-assistant', requireAdminSession, requireSidebarMenuAccess('vo
 });
 
 function requireAdminOrVoiceToken(req, res, next) {
-  // Peran Cindy HANYA dari identitas terbukti: sesi web admin/kasir
-  // atau token aplikasi (Bearer) yang terverifikasi + akun aktif.
-  // Token voice bersama saja = layanan terbatas, BUKAN admin, dan
-  // field role/isAdmin kiriman client tidak pernah dipercaya.
+  // Peran Cindy HANYA dari identitas terbukti. Token staf Bearer
+  // yang sah menang atas cookie sesi peran lain yang basi (cookie
+  // kasir lama menimpa token admin = 403 di screenshot Imam
+  // 2026-12-25); header Authorization tidak bisa dipasang form
+  // lintas situs. Token voice bersama = layanan terbatas, BUKAN
+  // admin, dan field role/isAdmin kiriman client tidak dipercaya.
   revokeStaleSessionRoles(req.session, ['admin', 'cashier']);
+  try {
+    const auth = require('./customerAPI').__voiceAuth;
+    const payload = auth && auth.verifyApiToken(req.headers.authorization || '');
+    if (payload && ['admin', 'root', 'cashier', 'tech', 'agent', 'seller'].includes(payload.role) &&
+        !payload.scope && !auth.validateStaffPayload(payload)) {
+      req.voiceRole = payload.role === 'root' ? 'admin'
+        : (payload.role === 'agent' ? 'seller' : payload.role);
+      req.voiceAccountId = req.voiceRole + ':' + String(
+        payload.techId || payload.cashierId || payload.agentId ||
+        payload.adminId || payload.id || payload.username || '');
+      req.voiceAiName = typeof payload.name === 'string' ? payload.name : '';
+      return next();
+    }
+  } catch (_) {}
   if (req.session?.isAdmin) {
     req.voiceRole = 'admin';
     req.voiceAccountId = 'admin:' + String(
@@ -10932,18 +11006,12 @@ function requireAdminOrVoiceToken(req, res, next) {
     req.voiceAccountId = 'cashier:' + String(req.session.cashierId || req.session.cashierUsername || 'kasir');
     return next();
   }
-  try {
-    const auth = require('./customerAPI').__voiceAuth;
-    const payload = auth && auth.verifyApiToken(req.headers.authorization || '');
-    if (payload && ['admin', 'root', 'cashier', 'tech'].includes(payload.role) &&
-        !payload.scope && !auth.validateStaffPayload(payload)) {
-      req.voiceRole = payload.role === 'root' ? 'admin' : payload.role;
-      req.voiceAccountId = req.voiceRole + ':' + String(
-        payload.techId || payload.cashierId || payload.adminId || payload.id || payload.username || '');
-      req.voiceAiName = typeof payload.name === 'string' ? payload.name : '';
-      return next();
-    }
-  } catch (_) {}
+  if (req.session?.isAgent || req.session?.agentId) {
+    req.voiceRole = 'seller';
+    req.voiceAccountId = 'seller:' + String(req.session.agentId || '');
+    req.voiceAiName = req.session.agentName || '';
+    return next();
+  }
   const token = typeof req.headers['x-api-token'] === 'string'
     ? req.headers['x-api-token'].trim() : '';
   const configuredToken = String(getSetting('voice_api_token', '') || '').trim();
@@ -10966,7 +11034,7 @@ function requireVoiceMenuAccess(req, res, next) {
   // web disembunyikan/terkunci tampilannya. Matriks tool per peran
   // tetap ditegakkan adminAiTools (kasir/teknisi terbatas, admin
   // penuh). Token layanan bersama tetap lewat guard menu.
-  if (['admin', 'tech', 'cashier'].includes(req.voiceRole)) return next();
+  if (['admin', 'tech', 'cashier', 'seller'].includes(req.voiceRole)) return next();
   return requireSidebarMenuAccess('voice_assistant')(req, res, next);
 }
 

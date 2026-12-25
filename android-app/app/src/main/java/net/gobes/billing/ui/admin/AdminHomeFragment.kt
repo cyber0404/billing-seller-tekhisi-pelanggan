@@ -10,7 +10,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import net.gobes.billing.CustomerApplication
 import net.gobes.billing.data.pref.SessionManager
 import net.gobes.billing.ui.tech.TechMonitorFragment
@@ -18,6 +20,8 @@ import net.gobes.billing.databinding.FragmentAdminHomeBinding
 import net.gobes.billing.util.DashboardFetchPolicy
 import net.gobes.billing.util.JsonRows
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -25,7 +29,10 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 class AdminHomeFragment : Fragment() {
@@ -62,6 +69,35 @@ class AdminHomeFragment : Fragment() {
     private var dashNotice: Pair<String, Boolean>? = null
     private var fullNotice: Pair<String, Boolean>? = null
 
+    // Snapshot server 30 detik (Imam 2026-12-25): label terakhir
+    // diperbarui + umur data, sama sumber dengan web.
+    private var snapshotGeneratedAtMs: Long? = null
+    private var snapshotServerOffsetMs: Long = 0
+    private var snapshotNote: String? = null
+
+    private fun renderSnapshotLabel() {
+        if (_binding == null) return
+        val generatedAt = snapshotGeneratedAtMs
+        if (generatedAt == null) {
+            binding.tvSnapshotLabel.text =
+                "Terakhir diperbarui: belum terbaca"
+            return
+        }
+        val serverNow = System.currentTimeMillis() + snapshotServerOffsetMs
+        val ageSec = maxOf(0L, (serverNow - generatedAt) / 1000)
+        val ageText = when {
+            ageSec < 60 -> "$ageSec detik lalu"
+            ageSec < 3600 -> "${ageSec / 60} menit lalu"
+            else -> "${ageSec / 3600} jam lalu"
+        }
+        val jam = SimpleDateFormat("HH.mm.ss", Locale("id", "ID")).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+        }.format(Date(generatedAt))
+        binding.tvSnapshotLabel.text =
+            "Terakhir diperbarui: $jam ($ageText) • otomatis tiap 30 detik" +
+                (snapshotNote?.let { " • $it" } ?: "")
+    }
+
     private fun renderNotices() {
         if (_binding == null) return
         val notices = listOfNotNull(dashNotice, fullNotice)
@@ -89,7 +125,7 @@ class AdminHomeFragment : Fragment() {
      * sebagai errorMessage untuk ditampilkan, bukan strip bisu.
      * Berjalan di thread IO pemanggil.
      */
-    private fun fetchDashboardPath(path: String): FetchOutcome {
+    private fun fetchDashboardPath(path: String, method: String = "GET"): FetchOutcome {
         val token = getToken()
         if (token.isBlank()) {
             val failure = DashboardFetchPolicy.Failure(
@@ -108,9 +144,13 @@ class AdminHomeFragment : Fragment() {
                 if (base.isBlank()) {
                     DashboardFetchPolicy.Failure(DashboardFetchPolicy.Kind.CONFIG)
                 } else {
-                    val req = Request.Builder().url("$base$path")
+                    val reqBuilder = Request.Builder().url("$base$path")
                         .addHeader("Authorization", "Bearer $token")
-                        .build()
+                    if (method == "POST") {
+                        reqBuilder.post(okhttp3.RequestBody.create(
+                            null, ByteArray(0)))
+                    }
+                    val req = reqBuilder.build()
                     httpClient.newCall(req).execute().use { resp ->
                         val raw = if (resp.isSuccessful) resp.body?.string()
                             else resp.peekBody(8192).string()
@@ -235,9 +275,16 @@ class AdminHomeFragment : Fragment() {
         MaintenanceBanner.attach(this)
 
         binding.swipeRefresh.setOnRefreshListener {
-            fetchDashboardData()
-            if (!CustomerApplication.sessionManager.isCashier()) fetchFullDashboard()
+            fetchDashboardData(manual = true)
+            if (!CustomerApplication.sessionManager.isCashier())
+                fetchFullDashboard(manual = true)
         }
+        binding.btnRefreshSnapshot.setOnClickListener {
+            fetchDashboardData(manual = true)
+            if (!CustomerApplication.sessionManager.isCashier())
+                fetchFullDashboard(manual = true)
+        }
+        renderSnapshotLabel()
 
         // Kategori 1: Operasional & Pelanggan
         binding.btnActionCustomers.setOnClickListener { openFragment(AdminCustomersFragment()) }
@@ -349,22 +396,50 @@ class AdminHomeFragment : Fragment() {
         renderNotices()
         fetchDashboardData()
         if (!CustomerApplication.sessionManager.isCashier()) fetchFullDashboard()
+        // Auto-refresh ringan 30 detik hanya saat layar aktif
+        // (STARTED); label umur bergerak tiap detik tanpa jaringan.
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var tick = 0
+                while (isActive) {
+                    delay(1000)
+                    tick++
+                    renderSnapshotLabel()
+                    if (tick % 30 == 0) {
+                        fetchDashboardData(auto = true)
+                        if (!CustomerApplication.sessionManager.isCashier())
+                            fetchFullDashboard(auto = true)
+                    }
+                }
+            }
+        }
     }
 
     private var dashSeq = 0
     private var fullSeq = 0
-    private fun fetchDashboardData() {
+    private fun fetchDashboardData(manual: Boolean = false,
+                                   auto: Boolean = false) {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val seq = ++dashSeq
-        binding.swipeRefresh.isRefreshing = true
+        if (!auto) binding.swipeRefresh.isRefreshing = true
+        if (manual) {
+            binding.btnRefreshSnapshot.isEnabled = false
+            binding.btnRefreshSnapshot.text = "Memperbarui…"
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             val outcome = withContext(Dispatchers.IO) {
-                fetchDashboardPath("/api/customer/app/admin/dashboard")
+                // Refresh manual memaksa server cek sekarang;
+                // auto/initial membaca snapshot 30 detik bersama.
+                if (manual) fetchDashboardPath(
+                    "/api/customer/app/admin/dashboard/refresh", "POST")
+                else fetchDashboardPath("/api/customer/app/admin/dashboard")
             }
             val responseStr = outcome.body
 
             if (_binding == null || seq != dashSeq) return@launch
             binding.swipeRefresh.isRefreshing = false
+            binding.btnRefreshSnapshot.isEnabled = true
+            binding.btnRefreshSnapshot.text = "Refresh"
             // Sebab jujur di banner atas (401/timeout/HTTP/jaringan),
             // atau catatan fallback publik; sukses LAN membersihkan.
             dashNotice = when {
@@ -401,6 +476,23 @@ class AdminHomeFragment : Fragment() {
                         markDashUnknown(reason)
                     }
                     if (data != null) {
+                        val snap = data.optJSONObject("snapshot")
+                        val generatedAt = snap?.let {
+                            JsonRows.strictCount(it, "generatedAt")
+                        }
+                        if (generatedAt != null && generatedAt > 0) {
+                            snapshotGeneratedAtMs = generatedAt
+                            val serverTime = JsonRows
+                                .strictCount(snap, "serverTime")
+                            snapshotServerOffsetMs = if (serverTime != null)
+                                serverTime - System.currentTimeMillis() else 0
+                            val refresh = data.optJSONObject("refresh")
+                            snapshotNote = if (refresh != null &&
+                                JsonRows.strictBoolean(refresh, "throttled") == true)
+                                "baru saja diperbarui, coba lagi sebentar"
+                            else null
+                            renderSnapshotLabel()
+                        }
                         val billing = data.optJSONObject("billing")
                         val custStats = data.optJSONObject("custStats")
                         val onuStats = data.optJSONObject("onuStats")
@@ -581,12 +673,15 @@ class AdminHomeFragment : Fragment() {
             ?.takeIf { it >= 0 }
 
     /** Dashboard Admin lengkap v144: keuangan, jaringan, tiket, absen, stok, backup, WA. */
-    private fun fetchFullDashboard() {
+    private fun fetchFullDashboard(manual: Boolean = false,
+                                   auto: Boolean = false) {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val seq = ++fullSeq
         viewLifecycleOwner.lifecycleScope.launch {
             val outcome = withContext(Dispatchers.IO) {
-                fetchDashboardPath("/api/customer/app/admin/dashboard/full")
+                fetchDashboardPath(
+                    "/api/customer/app/admin/dashboard/full" +
+                        if (manual) "?force=1" else "")
             }
             val responseStr = outcome.body
             if (!isAdded || _binding == null || seq != fullSeq) return@launch

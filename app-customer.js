@@ -3234,7 +3234,7 @@ function rejectLockedPremium(req, res, menuKey, label) {
   // Staf terbukti di instalasi lama / sudah aktivasi: menu yang
   // disembunyikan dari sidebar tidak mengunci Cindy di aplikasi.
   try {
-    if (['admin', 'tech', 'cashier'].includes(req.voiceRole) &&
+    if (['admin', 'root', 'tech', 'cashier', 'seller', 'agent'].includes(req.voiceRole) &&
         (sidebarMenuSvc.getInstallProfile() === 'existing' ||
          sidebarMenuSvc.isPremiumActivated())) return false;
   } catch (_) {}
@@ -3695,7 +3695,7 @@ function verifyVoiceStaffToken(token) {
   // Token ber-scope apa pun (mis. cookie peta app_map) TIDAK berlaku
   // di Voice AI, walau role-nya admin.
   if (payload.scope) return null;
-  if (!['admin', 'root', 'cashier', 'tech'].includes(payload.role)) return null;
+  if (!['admin', 'root', 'cashier', 'tech', 'agent', 'seller'].includes(payload.role)) return null;
   try {
     if (payload.role === 'admin' || payload.role === 'root') {
       const adminUser = String(getSetting('admin_username', 'admin') || '').trim();
@@ -3705,9 +3705,13 @@ function verifyVoiceStaffToken(token) {
       if (!voiceTokenVersionOk(payload, adminId,
           String(getSetting('admin_password', '') || ''))) return null;
     } else {
-      const table = payload.role === 'tech' ? 'technicians' : 'cashiers';
+      const isSeller = payload.role === 'agent' || payload.role === 'seller';
+      const table = payload.role === 'tech' ? 'technicians'
+        : isSeller ? 'agents' : 'cashiers';
       const id = payload.role === 'tech'
-        ? (payload.techId || payload.id) : (payload.cashierId || payload.id);
+        ? (payload.techId || payload.id)
+        : isSeller ? (payload.agentId || payload.id)
+        : (payload.cashierId || payload.id);
       if (!id) return null;
       const row = db.prepare(`SELECT id, name, is_active, password FROM ${table} WHERE id = ?`).get(id);
       if (!row || !(row.is_active === 1 || row.is_active === '1' || row.is_active === true)) return null;
@@ -3718,52 +3722,65 @@ function verifyVoiceStaffToken(token) {
   return payload;
 }
 function requireVoiceApiAuth(req, res, next) {
-  // 1. Session web resmi: admin = admin, kasir = bukan admin.
-  if (req.session?.isAdmin) {
-    req.voiceRole = 'admin'; req.voiceIsAdmin = true;
-    req.voiceAiName = (typeof req.session.adminUser === 'string'
-      ? req.session.adminUser : req.session.adminUser?.name) || 'Admin';
-    return next();
-  }
-  if (req.session?.isCashier) {
-    req.voiceRole = 'cashier'; req.voiceIsAdmin = false;
-    req.voiceAiName = req.session.cashierName || req.session.cashierUser?.name ||
-      req.session.cashierUsername || 'Kasir';
-    return next();
-  }
-  // Token HANYA dari header (query/body masuk log URL & riwayat).
-  // APK mengirim Bearer staf DAN x-api-token hasil sinkron settings.
-  // Token settings yang basi (sudah dirotasi server) tidak boleh
-  // menutupi Bearer staf yang masih sah: coba semua kandidat.
+  // Token staf Bearer yang terbukti menang atas cookie sesi peran
+  // lain yang basi (mis. cookie kasir lama di WebView menimpa token
+  // admin aplikasi -> Cindy admin ditolak 403, screenshot Imam
+  // 2026-12-25). Header Authorization tidak bisa dipasang form
+  // lintas situs, jadi ini bukan celah CSRF; cookie tetap jalur
+  // berikutnya bila tidak ada token staf sah.
   const candidates = [req.headers.authorization, req.headers['x-access-token'],
     req.headers['x-api-token']]
     .filter(Boolean);
-  // 2. Token API staf: teknisi/kasir diterima sebagai role-nya sendiri,
-  // BUKAN dinaikkan menjadi admin. Hanya admin/root yang isAdmin.
   let staff = null;
   for (const candidate of candidates) {
     staff = verifyVoiceStaffToken(candidate);
     if (staff) break;
   }
   if (staff) {
-    req.voiceRole = staff.role;
+    const isSeller = staff.role === 'agent' || staff.role === 'seller';
+    req.voiceRole = isSeller ? 'seller' : staff.role;
     req.voiceIsAdmin = staff.role === 'admin' || staff.role === 'root';
     req.voiceAiName = staff.name || staff.username ||
-      (staff.role === 'tech' ? 'Teknisi' : staff.role === 'cashier' ? 'Kasir' : 'Admin');
+      (staff.role === 'tech' ? 'Teknisi'
+        : staff.role === 'cashier' ? 'Kasir'
+        : isSeller ? 'Seller' : 'Admin');
+    const staffId = staff.techId || staff.cashierId || staff.agentId ||
+      staff.adminId || staff.id || staff.username || '';
+    req.voiceAccountId = req.voiceRole + ':' + String(staffId);
     req.voiceStaff = staff;
     return next();
   }
-  // 3. Token layanan terkonfigurasi di settings (bukan dari body.isAdmin).
-  // Token layanan BUKAN admin penuh: Cindy tetap bisa bertanya dan
-  // membaca konteks, tetapi tool berbahaya diblokir server
+  // Sesi web resmi: admin = admin, kasir/seller = peran sendiri.
+  if (req.session?.isAdmin) {
+    req.voiceRole = 'admin'; req.voiceIsAdmin = true;
+    req.voiceAiName = (typeof req.session.adminUser === 'string'
+      ? req.session.adminUser : req.session.adminUser?.name) || 'Admin';
+    req.voiceAccountId = 'admin:' + req.voiceAiName;
+    return next();
+  }
+  if (req.session?.isCashier) {
+    req.voiceRole = 'cashier'; req.voiceIsAdmin = false;
+    req.voiceAiName = req.session.cashierName || req.session.cashierUser?.name ||
+      req.session.cashierUsername || 'Kasir';
+    req.voiceAccountId = 'cashier:' + String(
+      req.session.cashierId || req.voiceAiName);
+    return next();
+  }
+  if (req.session?.isAgent || req.session?.agentId) {
+    req.voiceRole = 'seller'; req.voiceIsAdmin = false;
+    req.voiceAiName = req.session.agentName ||
+      req.session.agentUser?.name || req.session.agentUsername || 'Seller';
+    req.voiceAccountId = 'seller:' + String(req.session.agentId || '');
+    return next();
+  }
+  // Token layanan terkonfigurasi di settings (bukan dari body.isAdmin).
+  // Token layanan BUKAN admin penuh: tool berbahaya diblokir server
   // (restrictDangerousTools di adminAiTools); konfirmasi aksi hanya
   // lewat sesi/token staf admin asli.
   const configuredToken = String(getSetting('voice_api_token', '') || '').trim();
   if (configuredToken && candidates.some(c =>
       timingSafeSecretEqual(String(c).replace(/^Bearer\s+/i, '').trim(), configuredToken))) {
     req.voiceAiAuthorized = true; req.voiceAiName = 'GobesNet Voice AI';
-    // Audit 26: sama adminPortal — token layanan BUKAN admin,
-    // tanpa konteks global admin (isAdmin false di askAi).
     req.voiceRole = 'voice_service'; req.voiceIsAdmin = false;
     req.voiceAccountId = 'voice_service';
     req.voiceServiceToken = true;
@@ -3842,7 +3859,7 @@ app.post(['/api/voice-assistant/ask', '/admin/api/voice-assistant/ask'], require
         adminName: senderName,
         contextSource: 'voice_assistant',
         accountId: req.voiceAccountId || (req.voiceRole ? req.voiceRole + ':' + senderName : ''),
-        restrictDangerousTools: req.voiceRole !== 'admin',
+        restrictDangerousTools: !['admin', 'root'].includes(req.voiceRole),
         req
       }
       });
@@ -3925,6 +3942,17 @@ function startServer(portToUse) {
             } catch (warmErr) {
                 logger.warn('[VoucherWarmer] gagal start: ' + warmErr.message);
             }
+            // Snapshot dashboard 30 detik (Imam 2026-12-25): warmer
+            // latar satu build bersama MikroTik/ACS/OLT/voucher;
+            // web/APK/NOC membaca snapshot yang sama, Refresh
+            // manual memaksa cek sekarang. Speed/traffic NOC live
+            // tetap jalur real-time terpisah, tidak dilambatkan.
+            try {
+                require('./services/dashboardSnapshotService')
+                  .startDashboardSnapshotWarmer();
+            } catch (warmErr) {
+                logger.warn('[SnapshotWarmer] gagal start: ' + warmErr.message);
+            }
         }).on('error', (err) => {
             if (err.code === 'EADDRINUSE') {
                 logger.warn(`PERINGATAN: Port ${portToUse} sudah digunakan, mencoba port alternatif...`);
@@ -3945,6 +3973,12 @@ function startServer(portToUse) {
                         require('./services/voucherOmzetService').startVoucherCacheWarmer();
                     } catch (warmErr) {
                         logger.warn('[VoucherWarmer] gagal start: ' + warmErr.message);
+                    }
+                    try {
+                        require('./services/dashboardSnapshotService')
+                          .startDashboardSnapshotWarmer();
+                    } catch (warmErr) {
+                        logger.warn('[SnapshotWarmer] gagal start: ' + warmErr.message);
                     }
                 }).on('error', (altErr) => {
                     logger.error(`ERROR: Gagal memulai server pada port alternatif ${alternativePort}:`, altErr.message);
