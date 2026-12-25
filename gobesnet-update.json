@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.131040",
-  "notes": "APK v167 audit Cindy tema kasir absen tugas, suara web NOC matriks peran, dropdown tahun 2040",
+  "version": "2026.12.25.134742",
+  "notes": "APK v168 notifikasi bicara Cindy perempuan natural admin penting NOC gauge unggah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -990,6 +990,61 @@
       "size": 156
     },
     {
+      "path": "docs/apk/gobesnet-billing-v168.b64.01.txt",
+      "sha256": "05dfe32e7d4d3252b87d7de84d3aa9c0edc732a9712f3df039b12570753db4cc",
+      "size": 990469
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.b64.02.txt",
+      "sha256": "3eca70c697d608393986b9b4003f91c8fab7638e8ba4035207ad3b628c6c5d65",
+      "size": 990469
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.b64.03.txt",
+      "sha256": "ae39a94aec56349f22ae85afddf59cdcea32b32137ca09afa292cdabf4b10bd7",
+      "size": 990469
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.b64.04.txt",
+      "sha256": "c01aabb3f2fb2e12cf01098b23dd893fca2728ad90e2f4fbb536cc1d63081afc",
+      "size": 990469
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.b64.05.txt",
+      "sha256": "9f2f3532116609e61b90777c92ee08f22abf9ae21695deda90809c6faa98bac6",
+      "size": 990469
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.b64.06.txt",
+      "sha256": "355c1ff30d6460ad6a425a5896ba822a5fff5281a015c14a9301314130f368ef",
+      "size": 990469
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.b64.07.txt",
+      "sha256": "756b2f5aaf712ef209ebafc13410b7e52e94a1271e435d38cf22c51c50992067",
+      "size": 990469
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.b64.08.txt",
+      "sha256": "1d18888d6da75ff26b9ad759694ef3a602f9b7accdb86736f4d35ca3a578939b",
+      "size": 990469
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.b64.09.txt",
+      "sha256": "e69af7e62792a72f3aff73f71dab536fa0a32f7581ba50c034923ec49bed85a4",
+      "size": 990469
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.b64.10.txt",
+      "sha256": "fd89c686c3c8cead2793e7775fea3441b9368a2cb1b976bbd774751b6a56675c",
+      "size": 990463
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v168.json",
+      "sha256": "ef5ad2a16b17dcab4c4bb8d8b5bc129026c0541eea6eaa3dda9f097c1128d945",
+      "size": 156
+    },
+    {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
       "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
       "size": 1000001
@@ -1144,8 +1199,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "8e6ba589505d16095a175c1981ee7d9a0e2046656e3f64e256957bfc84230c93",
-      "size": 646
+      "sha256": "6f8fcd44c80f8569aa3d12fce392af88994bf426491d77e743ddbc9de9a24ee2",
+      "size": 662
     },
     {
       "path": "public/css/admin.css",
@@ -1219,8 +1274,8 @@
     },
     {
       "path": "public/js/gobes-audio.js",
-      "sha256": "08bbda657dd64863718344192e0f492ef55f07cfc8be2daa88f11e558b4af348",
-      "size": 15625
+      "sha256": "70493a95c503300a698660c78a1e8e9e0e4d1ae2646dab3904fb546dca740b32",
+      "size": 19513
     },
     {
       "path": "public/js/gobes-error-text.js",
@@ -1239,8 +1294,8 @@
     },
     {
       "path": "public/js/web-notifications.js",
-      "sha256": "917da249626d885be30f6861e8d1484652dc5ab5dcc5d6990bc00c0a272614b5",
-      "size": 19648
+      "sha256": "a743af973d61f2752ded3b9ce2748bd2fa8e14cca63a6bd17d27b91591264a13",
+      "size": 19895
     },
     {
       "path": "public/kebijakan-privasi.html",
@@ -1289,8 +1344,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "e8ad0991643da99c3af24bfa4ab40c4b4921fcce5d4cac5026d0aea773595e3c",
-      "size": 661846
+      "sha256": "0f0c839dbdc4605abcf361c72baeed49a9e5a4b8608e354bccc28f518511f3ec",
+      "size": 662381
     },
     {
       "path": "routes/agentPortal.js",
@@ -1364,7 +1419,7 @@
     },
     {
       "path": "scripts/test-admin-dashboard-v147.js",
-      "sha256": "d4268f23295d62416d28dff23b95a36beabf5b6130e604835652ec8680d5e8e2",
+      "sha256": "07e6cad9d1f9415c8f9eb72bdaacabd8d8d3913978930279d9f084ad85e6d5f1",
       "size": 25372
     },
     {
@@ -1384,8 +1439,8 @@
     },
     {
       "path": "scripts/test-anti-spam-notif.js",
-      "sha256": "55ee3612ff76afb8049b6ad6c40eebf4a5168ce7c64a502202b98a160f494307",
-      "size": 2720
+      "sha256": "5b04e5114353e9c53d8d69d2caa73d0c87e53187f4dcc70084e0a9cd32395fb1",
+      "size": 2715
     },
     {
       "path": "scripts/test-antrean-20261221.js",
@@ -3184,8 +3239,8 @@
     },
     {
       "path": "utils/notificationMatrix.js",
-      "sha256": "bb6172862c5acc4438a6463d5d23b0ba72e7f6bf0a99cb4f6b4b482041c63bcc",
-      "size": 50510
+      "sha256": "c8f3523783af2da0a4c5333852959a0686a4766b3ec376c1aff2857326ca3473",
+      "size": 51151
     },
     {
       "path": "utils/paymentCallbackGuard.js",
@@ -3479,8 +3534,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "4e6d10f93b912ba36670cbf1c2ae5a1bf39b712233fe25db2d2e422142d62782",
-      "size": 385734
+      "sha256": "9054fbbb5f8cf2781feb9b730fe01342948c4f2608c17b429da15b1e896f0980",
+      "size": 390618
     },
     {
       "path": "views/admin/money_review.ejs",
@@ -3619,8 +3674,8 @@
     },
     {
       "path": "views/admin/voice_assistant.ejs",
-      "sha256": "a3e8ca1f25a480298843ffc249123881e86d5a6f1bb37d9ab232d8b10d77dce8",
-      "size": 57075
+      "sha256": "fa462ae085ba17ffe784e2c40c68a88e1cc0f3a4c594fe856648d23639facd60",
+      "size": 57328
     },
     {
       "path": "views/admin/vouchers.ejs",
