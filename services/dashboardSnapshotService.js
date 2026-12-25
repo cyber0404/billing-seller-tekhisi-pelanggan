@@ -32,6 +32,7 @@
  */
 const crypto = require('crypto');
 const { RX_WEAK_DBM, RX_CRITICAL_DBM } = require('../utils/acsSources');
+const { customerStatusGroup } = require('../utils/moneyStatus');
 
 const VOUCHER_TIMEOUT_MS = 8000;
 const VOUCHER_PARTIAL_LABEL = 'aktivasi Mikhmon belum terbaca';
@@ -50,13 +51,23 @@ function withSellerRankAliases(finance) {
     ...r, sellerName: r.name, omzet: r.amount, total: r.amount,
     sales: r.amount, qty: r.count, transactions: r.count
   }));
-  const bySellerMonth = finance.voucherSource?.bySeller?.month;
-  const sellerRankTotal = Array.isArray(bySellerMonth)
-    ? bySellerMonth.reduce((sum, r) => sum + Number(r.amount || 0), 0)
+  // Total ranking = semua seller bulan ini SESUDAH reversal
+  // (finance menghitungnya sebelum potong 5 teratas). Dulu total
+  // dijumlah dari voucherSource.bySeller mentah pra-reversal,
+  // sehingga total != jumlah baris ranking dan != omzet seller
+  // bersih pada snapshot yang sama.
+  const sellerRankTotal = Number.isFinite(Number(ranking.totalAmount))
+    && ranking.totalAmount !== null && ranking.totalAmount !== undefined
+    ? Number(ranking.totalAmount)
     : rows.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+  const sellerRankCount = Number.isFinite(Number(ranking.totalCount))
+    && ranking.totalCount !== null && ranking.totalCount !== undefined
+    ? Number(ranking.totalCount)
+    : rows.reduce((sum, r) => sum + Number(r.count || 0), 0);
   return {
     ...finance, sellerRank, rankSeller: sellerRank, topSellers: sellerRank,
-    sellerRankTotal, sellerRankPartial: Boolean(ranking.partial)
+    sellerRankTotal, sellerRankCount,
+    sellerRankPartial: Boolean(ranking.partial)
   };
 }
 
@@ -76,17 +87,23 @@ function customerStatsFromDb(db) {
     const count = Number(row.c || 0);
     const status = String(row.status || '').trim().toLowerCase();
     stats.total += count;
-    // Audit44 integrasi: alias legacy sama definisi tulis
-    // pelanggan (aktif/isolir/terisolir/nonaktif/paused).
-    if (status === 'active' || status === 'aktif') stats.active += count;
-    else if (['ditangguhkan', 'deferred', 'paused'].includes(status)) {
-      stats.deferred += count;
-    } else if (status === 'suspended') stats.suspendedOnly += count;
-    else if (['isolated', 'isolir', 'terisolir'].includes(status)) stats.isolated += count;
-    else if (status === 'inactive' || status === 'nonaktif') stats.inactive += count;
+    // Kelompok satu definisi utils/moneyStatus.customerStatusGroup
+    // (sama monitoring/NOC): alias legacy aktif/isolir/terisolir/
+    // nonaktif/paused ikut kelompoknya, kosong/asing = other.
+    const group = customerStatusGroup(status);
+    if (group === 'active') stats.active += count;
+    else if (group === 'deferred') stats.deferred += count;
+    else if (group === 'inactive') stats.inactive += count;
+    else if (group === 'suspended') {
+      if (status === 'suspended') stats.suspendedOnly += count;
+      else stats.isolated += count;
+    }
   }
   stats.ditangguhkan = stats.deferred;
   stats.suspended = stats.suspendedOnly + stats.isolated;
+  // Alias eksplisit label web/APK "Suspend/Isolir"/"Isolir":
+  // angka yang sama persis, bukan hitungan kedua.
+  stats.suspendIsolir = stats.suspended;
   stats.other = Math.max(0, stats.total - stats.active - stats.deferred
     - stats.suspended - stats.inactive);
   stats.available = true;
@@ -215,6 +232,202 @@ function acsSnapshotFromStats(stats, now = Date.now()) {
 }
 
 /**
+ * Statistik ONU kartu Dashboard dari snapshot ACS yang sama
+ * dengan web /admin/api/stats jalur utama + NOC: total = modem
+ * inform TR-069, online = inform segar ATAU inform basi yang
+ * sesi PPPoE-nya aktif (onlineViaPppoe, dari cache ACS
+ * ter-enrich). Dulu endpoint APK membaca getAcsStatsCached()
+ * tanpa enrich PPPoE secara terpisah sesudah snapshot, sehingga
+ * online APK < online web dan waktunya pun beda dari snapshot.
+ * Belum terbaca = null, bukan 0.
+ */
+function onuStatsFromAcs(acs) {
+  const a = acs && typeof acs === 'object' ? acs : null;
+  if (!a) {
+    return {
+      total: null, online: null, offline: null, warning: null,
+      weak: null, critical: null, onlineViaPppoe: null,
+      configured: null, available: false, partial: null,
+      pending: true, stale: null, ageMs: null,
+      rxKnown: null, rxUnknown: null, source: 'ACS',
+      definition: 'modem inform TR-069; online = inform segar atau sesi PPPoE aktif'
+    };
+  }
+  return {
+    total: a.total ?? null,
+    online: a.online ?? null,
+    offline: a.offline ?? null,
+    warning: a.warning ?? null,
+    weak: a.weak ?? null,
+    critical: a.critical ?? null,
+    onlineViaPppoe: a.onlineViaPppoe ?? null,
+    configured: a.configured ?? null,
+    available: Boolean(a.available),
+    partial: Boolean(a.partial),
+    pending: Boolean(a.pending),
+    stale: Boolean(a.stale),
+    ageMs: a.ageMs ?? null,
+    rxKnown: a.rxKnown ?? null,
+    rxUnknown: a.rxUnknown ?? null,
+    source: 'ACS',
+    definition: 'modem inform TR-069; online = inform segar atau sesi PPPoE aktif'
+  };
+}
+
+/**
+ * Billing (billingService.getDashboardStats) dan finance
+ * (utils/adminDashboardFinance) dulu menghitung periode +
+ * belum bayar masing-masing; pembayaran yang masuk di antara
+ * dua query (atau beda bulan di batas periode) membuat kartu
+ * web, omzet, dan APK selisih dalam snapshot yang sama.
+ * Sekarang finance = sumber tunggal periode/belum bayar:
+ * field billing diturunkan darinya. totalRevenue tetap dari
+ * billing (finance tidak menghitungnya). Murni, tanpa mutasi
+ * input; pembayaran tidak disentuh.
+ */
+function reconcileBillingWithFinance(billing, finance) {
+  const b = billing && typeof billing === 'object' ? { ...billing } : {};
+  const pb = finance && finance.periodBill;
+  const unpaid = finance && finance.unpaid;
+  if (!pb || !unpaid) return b;
+  const periodPaid = Number(pb.pppoe?.amount || 0);
+  const periodTotal = Number(pb.pppoe?.totalAmount || 0);
+  const periodUnpaid = Number(unpaid.period?.amount || 0);
+  b.periodMonth = Number(pb.month) || b.periodMonth;
+  b.periodYear = Number(pb.year) || b.periodYear;
+  b.periodLabel = pb.periodLabel || b.periodLabel || null;
+  b.periodTotal = periodTotal;
+  b.periodPaid = periodPaid;
+  // thisMonth billing web = tagihan periode ini lunas (PPPoE
+  // saja). API memakai nama sama untuk diterima total; kontrak
+  // di bawah memberi label eksplisit agar tidak tertukar.
+  b.thisMonth = periodPaid;
+  b.periodPaidCount = Number(pb.pppoe?.count || 0);
+  b.periodPaidCustomers = Number(pb.pppoe?.customers || 0);
+  b.periodCount = Number(pb.pppoe?.totalCount || 0);
+  b.periodUnpaid = periodUnpaid;
+  b.periodUnpaidCount = Number(unpaid.period?.count || 0);
+  b.periodUnpaidCustomers = Number(unpaid.period?.customers || 0);
+  b.periodOther = Math.max(0, periodTotal - periodPaid - periodUnpaid);
+  b.periodOtherCount = Math.max(0,
+    b.periodCount - b.periodPaidCount - b.periodUnpaidCount);
+  b.duePendingAmount = Number(unpaid.due?.amount || 0);
+  b.dueUnpaidCount = Number(unpaid.due?.count || 0);
+  b.dueUnpaidCustomers = Number(unpaid.due?.customers || 0);
+  b.futurePendingAmount = Number(unpaid.future?.amount || 0);
+  b.futureUnpaidCount = Number(unpaid.future?.count || 0);
+  b.futureUnpaidCustomers = Number(unpaid.future?.customers || 0);
+  b.allPendingAmount = Number(unpaid.all?.amount || 0);
+  b.allUnpaidCount = Number(unpaid.all?.count || 0);
+  b.allUnpaidCustomers = Number(unpaid.all?.customers || 0);
+  b.pendingAmount = b.allPendingAmount;
+  b.unpaidCount = b.allUnpaidCount;
+  b.periodReconciled =
+    periodPaid + periodUnpaid + b.periodOther === periodTotal;
+  b.collectionPercent = periodTotal > 0
+    ? Math.round(periodPaid / periodTotal * 1000) / 10 : 0;
+  b.collectionCountPercent = b.periodCount > 0
+    ? Math.round(b.periodPaidCount / b.periodCount * 1000) / 10 : 0;
+  return b;
+}
+
+/**
+ * Kontrak angka dashboard SATU bentuk untuk
+ * /api/customer/app/admin/dashboard dan .../dashboard/full
+ * (dulu full tanpa billing/onuStats dan finance-nya beralias
+ * rata yang tidak ada di dashboard, sehingga APK menggabungkan
+ * dua bentuk berbeda). includeFinance=false (kasir): nominal
+ * keuangan null, hitungan tagihan/pelanggan/ONU tetap sama
+ * seperti dashboard kasir sebelumnya.
+ */
+function dashboardContract(snapshot, opts = {}) {
+  const includeFinance = opts.includeFinance !== false;
+  const billing = (snapshot && snapshot.billing) || {};
+  const custStats = (snapshot && snapshot.custStats) || {};
+  const finance = includeFinance && snapshot ? snapshot.finance : null;
+  const amount = (v) => (finance ? Number(v || 0) : null);
+  return {
+    snapshot: snapshot ? {
+      id: snapshot.id, generatedAt: snapshot.generatedAt,
+      voucher: snapshot.voucher
+    } : null,
+    custStats: {
+      total: Number(custStats.total || 0),
+      active: Number(custStats.active || 0),
+      // suspended = suspended+isolated (+alias isolir/terisolir),
+      // sama label Suspend/Isolir web dan Isolir APK.
+      suspended: Number(custStats.suspended || 0),
+      suspendIsolir: Number(custStats.suspended || 0),
+      suspendedOnly: Number(custStats.suspendedOnly || 0),
+      isolated: Number(custStats.isolated || 0),
+      deferred: Number(custStats.deferred || 0),
+      ditangguhkan: Number(custStats.ditangguhkan
+        ?? custStats.deferred ?? 0),
+      inactive: Number(custStats.inactive || 0),
+      other: Number(custStats.other || 0),
+      available: custStats.available !== false
+    },
+    billing: {
+      // Legacy APK: thisMonth/todayRevenue = DITERIMA menurut
+      // paid_at (PPPoE+voucher). Beda definisi dari
+      // billing.thisMonth web (periode lunas PPPoE saja);
+      // label eksplisit received*/period* di bawah yang dipakai.
+      thisMonth: finance ? finance.thisMonth : null,
+      receivedMonth: finance ? finance.received.total.month.amount : null,
+      receivedToday: finance ? finance.received.total.today.amount : null,
+      periodBillTotal: finance ? finance.periodBill.total.amount : null,
+      periodMonth: billing.periodMonth ?? null,
+      periodYear: billing.periodYear ?? null,
+      periodLabel: finance ? finance.periodBill.periodLabel
+        : (billing.periodLabel || null),
+      periodPaidAmount: amount(billing.periodPaid),
+      periodPaidCount: Number(billing.periodPaidCount || 0),
+      periodTotalCount: Number(billing.periodCount || 0),
+      periodTotalAmount: amount(billing.periodTotal),
+      totalRevenue: amount(billing.totalRevenue),
+      todayRevenue: finance ? finance.todayRevenue : null,
+      // Belum bayar tertagih s.d. periode ini (due) = judul
+      // kartu APK; periode ini saja = judul kartu web. Keduanya
+      // selalu terkirim berlabel agar angka sama persis.
+      pendingAmount: amount(billing.duePendingAmount
+        ?? billing.pendingAmount),
+      unpaidCount: Number(billing.dueUnpaidCount
+        ?? billing.unpaidCount ?? 0),
+      unpaidCustomers: Number(billing.dueUnpaidCustomers || 0),
+      periodUnpaidAmount: amount(billing.periodUnpaid),
+      periodUnpaidCount: Number(billing.periodUnpaidCount || 0),
+      periodUnpaidCustomers: Number(billing.periodUnpaidCustomers || 0),
+      futurePendingAmount: amount(billing.futurePendingAmount),
+      futureUnpaidCount: Number(billing.futureUnpaidCount || 0),
+      futureUnpaidCustomers: Number(billing.futureUnpaidCustomers || 0),
+      allPendingAmount: amount(billing.allPendingAmount
+        ?? billing.pendingAmount),
+      allUnpaidCount: Number(billing.allUnpaidCount
+        ?? billing.unpaidCount ?? 0),
+      allUnpaidCustomers: Number(billing.allUnpaidCustomers || 0)
+    },
+    finance: finance ? {
+      ...finance,
+      totalRevenue: Number(billing.totalRevenue || 0),
+      unpaidAmount: Number(finance.unpaid.due.amount),
+      unpaidCount: Number(finance.unpaid.due.count),
+      unpaidCustomers: Number(finance.unpaid.due.customers),
+      periodUnpaidAmount: Number(finance.unpaid.period.amount),
+      periodUnpaidCount: Number(finance.unpaid.period.count),
+      periodUnpaidCustomers: Number(finance.unpaid.period.customers),
+      futureUnpaidAmount: Number(finance.unpaid.future.amount),
+      futureUnpaidCount: Number(finance.unpaid.future.count),
+      futureUnpaidCustomers: Number(finance.unpaid.future.customers),
+      allUnpaidAmount: Number(finance.unpaid.all.amount),
+      allUnpaidCount: Number(finance.unpaid.all.count),
+      allUnpaidCustomers: Number(finance.unpaid.all.customers)
+    } : null,
+    onuStats: snapshot && snapshot.onuStats
+      ? snapshot.onuStats : onuStatsFromAcs(snapshot && snapshot.acs)
+  };
+}
+
+/**
  * Snapshot ACS saja (tanpa voucher/keuangan) dari cache yang sama
  * dengan NOC, untuk /api/stats Dashboard yang harus tetap cepat.
  * Timeout/gagal = pending jujur, bukan klaim ACS terputus.
@@ -245,19 +458,6 @@ async function buildSnapshot(deps, timeoutMs, hasDeps = false) {
     || require('./voucherOmzetService').getVoucherSourceSummary;
   const getAdminDashboardFinance = deps.getAdminDashboardFinance
     || require('../utils/adminDashboardFinance').getAdminDashboardFinance;
-
-  const generatedAt = Date.now();
-  const billing = billingSvc.getDashboardStats();
-  let custStats;
-  try {
-    custStats = customerStatsFromDb(db);
-  } catch (_) {
-    custStats = {
-      total: 0, active: 0, ditangguhkan: 0, deferred: 0, suspended: 0,
-      suspendedOnly: 0, isolated: 0, inactive: 0, other: 0,
-      available: false
-    };
-  }
 
   // Satu fetch voucher lengkap (stok+omzet), satu timeout untuk
   // Dashboard/NOC/APK. Timeout/gagal = sumber null + label
@@ -306,11 +506,28 @@ async function buildSnapshot(deps, timeoutMs, hasDeps = false) {
     cacheAgeMs: voucherSource && voucherSource.cacheAgeMs !== undefined
       ? voucherSource.cacheAgeMs : null
   };
+  // Billing/pelanggan/keuangan dihitung SESUDAH fetch voucher+ACS
+  // selesai, pada saat yang sama: dulu billing+custStats dihitung
+  // sebelum fetch (bisa 8 dtk) dan finance sesudahnya, sehingga
+  // pembayaran/isolir yang masuk selama fetch membuat kartu web
+  // != omzet/belum bayar APK dalam snapshot ber-id sama.
+  // generatedAt = saat angka-angka ini dihitung.
+  const generatedAt = Date.now();
   const meta = {
     id: crypto.randomBytes(8).toString('hex'),
     generatedAt,
     voucher: voucherMeta
   };
+  let custStats;
+  try {
+    custStats = customerStatsFromDb(db);
+  } catch (_) {
+    custStats = {
+      total: 0, active: 0, ditangguhkan: 0, deferred: 0, suspended: 0,
+      suspendIsolir: 0, suspendedOnly: 0, isolated: 0, inactive: 0,
+      other: 0, available: false
+    };
+  }
 
   let finance = null;
   try {
@@ -332,6 +549,11 @@ async function buildSnapshot(deps, timeoutMs, hasDeps = false) {
   } catch (_) {
     finance = null;
   }
+  // Periode/belum bayar billing diturunkan dari finance (sumber
+  // tunggal); bila finance gagal, billing apa adanya jadi
+  // cadangan dan finance null jujur di semua permukaan.
+  const billing = reconcileBillingWithFinance(
+    billingSvc.getDashboardStats(), finance);
 
   return {
     ...meta,
@@ -340,7 +562,8 @@ async function buildSnapshot(deps, timeoutMs, hasDeps = false) {
     finance,
     voucherSource,
     voucherStock: stock || null,
-    acs
+    acs,
+    onuStats: onuStatsFromAcs(acs)
   };
 }
 
@@ -380,6 +603,9 @@ module.exports = {
   resetDashboardSnapshotCache,
   customerStatsFromDb,
   withSellerRankAliases,
+  onuStatsFromAcs,
+  reconcileBillingWithFinance,
+  dashboardContract,
   VOUCHER_TIMEOUT_MS,
   VOUCHER_PARTIAL_LABEL,
   VOUCHER_STOCK_PARTIAL_LABEL,
