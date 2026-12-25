@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.195257",
-  "notes": "speedometer NOC hanya LAN1 ether1 tiap MikroTik rate monitor-traffic router unduh unggah terpisah",
+  "version": "2026.12.25.201328",
+  "notes": "BUKA WA append segar LID remoteJidAlt balas JID chat asal",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1219,8 +1219,8 @@
     },
     {
       "path": "scripts/test-buka-bruteforce-format-asli.js",
-      "sha256": "0aaf1278cc007f2606913879aac2f6e98edba041a1dd4367f4d44717a77d9c6c",
-      "size": 5150
+      "sha256": "3b56e87596a391da48246dc7e2dfd4822e1fc4f822b8a3fc9d1b58b786decbcb",
+      "size": 5861
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
@@ -2239,8 +2239,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "018301ac7e2dc2c57a2b4b2ac6b4b7c87b538289b6955f5adfbfc7d7a70b3e59",
-      "size": 239816
+      "sha256": "104cc0817487cb34cd7e491993645c3c0e5eed0d7272a97e55d29ed8efdf9b09",
+      "size": 240601
     },
     {
       "path": "services/whatsappService.js",
