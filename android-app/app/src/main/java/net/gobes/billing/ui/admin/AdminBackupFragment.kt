@@ -28,6 +28,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 class AdminBackupFragment : Fragment() {
     private var _binding: FragmentAdminBackupBinding? = null
@@ -46,6 +49,8 @@ class AdminBackupFragment : Fragment() {
     private var backupList = mutableListOf<JSONObject>()
     private var autoBackupInfo: JSONObject? = null
     private var backupTotalSize: Double? = null
+    private var backupSkipped = 0
+    private var backupStale = false
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -68,6 +73,7 @@ class AdminBackupFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        MaintenanceBanner.attach(this)
 
         binding.swipeRefresh.setOnRefreshListener {
             loadBackups()
@@ -76,8 +82,10 @@ class AdminBackupFragment : Fragment() {
         loadBackups()
     }
 
+    private var fetchSeq = 0
     private fun loadBackups() {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        val seq = ++fetchSeq
         binding.swipeRefresh.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/backups"
@@ -92,12 +100,13 @@ class AdminBackupFragment : Fragment() {
             }
 
             if (_binding == null) return@launch
+            if (seq != fetchSeq || view == null) return@launch
             binding.swipeRefresh.isRefreshing = false
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    if (json.optBoolean("success", true) == false) {
+                    if (!net.gobes.billing.util.JsonRows.successTrue(json)) {
                         renderErrorUI(); return@launch
                     }
                     // Payload server: data = array backup, metadata
@@ -106,7 +115,8 @@ class AdminBackupFragment : Fragment() {
                     val dataObj = json.optJSONObject("data")
                     val arr = dataObj?.optJSONArray("backups")
                         ?: json.optJSONArray("data")
-                        ?: json.optJSONArray("backups") ?: JSONArray()
+                        ?: json.optJSONArray("backups")
+                        ?: throw Exception("daftar cadangan belum terbaca")
                     autoBackupInfo = dataObj?.optJSONObject("autoBackup")
                         ?: json.optJSONObject("autoBackup")
                     val sizeSrc = when {
@@ -114,11 +124,11 @@ class AdminBackupFragment : Fragment() {
                         json.has("totalSize") && !json.isNull("totalSize") -> json
                         else -> null
                     }
-                    backupTotalSize = sizeSrc?.optDouble("totalSize")
-                    backupList.clear()
-                    for (i in 0 until arr.length()) {
-                        backupList.add(arr.getJSONObject(i))
-                    }
+                    backupTotalSize = net.gobes.billing.util.JsonRows.strictCount(sizeSrc, "totalSize")?.toDouble()
+                    val (rows, skipped) = AdminCrud.objects(arr)
+                    backupList.clear(); backupList.addAll(rows)
+                    backupSkipped = skipped
+                    backupStale = false
                     renderUI()
                     return@launch
                 } catch (_: Exception) {}
@@ -129,27 +139,24 @@ class AdminBackupFragment : Fragment() {
     }
 
     private fun formatFileSize(sizeObj: Any?): String {
-        if (sizeObj == null) return "-"
-        if (sizeObj is String) {
-            val s = sizeObj.trim()
-            if (s.endsWith("B", ignoreCase = true) || s.endsWith("KB", ignoreCase = true) || s.endsWith("MB", ignoreCase = true)) {
-                return s
-            }
-            val num = s.toDoubleOrNull()
-            if (num != null) return formatBytes(num)
-            return s
-        }
-        if (sizeObj is Number) {
-            return formatBytes(sizeObj.toDouble())
-        }
-        return sizeObj.toString()
+        // Hanya angka byte bulat >= 0; string "999 MB"/negatif/objek
+        // bukan ukuran terbaca.
+        val n = when (sizeObj) {
+            is Number -> sizeObj.toDouble()
+                .takeIf { it.isFinite() && it >= 0 && it == Math.floor(it) }
+            is String -> sizeObj.trim()
+                .takeIf { Regex("^\\d+$").matches(it) }?.toDoubleOrNull()
+            else -> null
+        } ?: return "ukuran belum terbaca"
+        return formatBytes(n)
     }
 
     private fun formatBytes(bytes: Double): String {
+        if (!bytes.isFinite() || bytes < 0) return "ukuran belum terbaca"
         return when {
-            bytes >= 1024 * 1024 * 1024 -> String.format(Locale.US, "%.2f GB", bytes / (1024 * 1024 * 1024))
-            bytes >= 1024 * 1024 -> String.format(Locale.US, "%.2f MB", bytes / (1024 * 1024))
-            bytes >= 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024)
+            bytes >= 1024 * 1024 * 1024 -> String.format(java.util.Locale("id", "ID"), "%.2f GB", bytes / (1024 * 1024 * 1024))
+            bytes >= 1024 * 1024 -> String.format(java.util.Locale("id", "ID"), "%.2f MB", bytes / (1024 * 1024))
+            bytes >= 1024 -> String.format(java.util.Locale("id", "ID"), "%.1f KB", bytes / 1024)
             else -> "${bytes.toLong()} B"
         }
     }
@@ -159,28 +166,23 @@ class AdminBackupFragment : Fragment() {
         val tsKeys = listOf("modifiedTs", "createdTs", "timestamp", "mtime")
         for (k in tsKeys) {
             if (backup.has(k) && !backup.isNull(k)) {
-                var ts = backup.optLong(k, 0L)
+                var ts = net.gobes.billing.util.JsonRows.strictLong(backup, k) ?: 0L
                 if (ts in 1..9_999_999_999L) ts *= 1000L
-                if (ts > 0) return formatWib(ts) to ts
+                // Masa depan jauh = cap waktu rusak, bukan backup baru.
+                if (ts > 0 && ts <= System.currentTimeMillis() + 86_400_000L)
+                    return formatWib(ts) to ts
             }
         }
         val raw = listOf("date", "created_at", "createdAt", "modified")
-            .firstNotNullOfOrNull { k -> backup.optString(k).takeIf { it.isNotBlank() && it != "-" } }
+            .firstNotNullOfOrNull { k ->
+                net.gobes.billing.util.JsonRows.clean(backup, k)
+                    .takeIf { it.isNotBlank() } }
             ?: return "tanggal belum terbaca" to 0L
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"
-        )
-        for (pat in patterns) {
-            try {
-                val parser = java.text.SimpleDateFormat(pat, Locale.US)
-                if (pat.endsWith("'Z'")) parser.timeZone = java.util.TimeZone.getTimeZone("UTC")
-                else parser.timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta")
-                val date = parser.parse(raw) ?: continue
-                return formatWib(date.time) to date.time
-            } catch (_: Exception) {}
-        }
-        return "$raw (zona belum terbaca)" to 0L
+        val ms = net.gobes.billing.util.parseTanggalIdMillis(raw)
+            ?: return "tanggal belum terbaca" to 0L
+        if (ms > System.currentTimeMillis() + 86_400_000L)
+            return "tanggal belum terbaca" to 0L
+        return formatWib(ms) to ms
     }
 
     private fun formatWib(ts: Long): String =
@@ -198,45 +200,46 @@ class AdminBackupFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 20) }
-            radius = 24f
+            ).apply { setMarginsDp(0, 0, 0, 20) }
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCard)
         }
         val headerLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPaddingDp(24, 28, 24, 28)
         }
         val tvHeaderTitle = TextView(ctx).apply {
-            text = "💾 Cadangan Data (Backup)"
+            text = "💾 Cadangan Data (Cadangan)"
             setTextColor(colorWhite)
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
         }
         val tvHeaderDesc = TextView(ctx).apply {
             text = "Buat salinan data sistem billing, invoice, dan profil pelanggan untuk menjaga keutuhan data server." +
-                (backupTotalSize?.let { "\nTotal ukuran backup: " + formatBytes(it) } ?: "") +
+                "\nTotal ukuran cadangan: " +
+                (backupTotalSize?.let { formatBytes(it) } ?: "belum terbaca") +
                 "\nBackup otomatis: " + (autoBackupInfo?.let { ab ->
-                    val en = if (ab.has("enabled")) ab.optBoolean("enabled")
-                        else if (ab.has("active")) ab.optBoolean("active") else null
+                    val en = net.gobes.billing.util.JsonRows.strictBoolean(ab, "enabled")
+                        ?: net.gobes.billing.util.JsonRows.strictBoolean(ab, "active")
                     when (en) {
-                        true -> "aktif" + (ab.optString("schedule", "").trim()
-                            .takeUnless { it.equals("null", true) }
-                            ?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+                        true -> "aktif" + (net.gobes.billing.util.JsonRows
+                            .clean(ab, "schedule").takeIf { it.isNotBlank() }
+                            ?.let { " ($it)" } ?: " (jadwal belum terbaca)")
                         false -> "nonaktif"
                         null -> "status belum terbaca"
                     }
                 } ?: "status belum terbaca")
             setTextColor(colorMuted)
             textSize = 12f
-            setPadding(0, 6, 0, 16)
+            setPaddingDp(0, 6, 0, 16)
         }
 
         val btnCreateBackup = Button(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                110
+                net.gobes.billing.util.dpPx(56)
             )
-            text = "⚡ Buat Backup Database Baru Sekarang"
+            text = "⚡ Buat Cadangan Basis Data Baru Sekarang"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setBackgroundColor(colorBlue)
@@ -257,43 +260,53 @@ class AdminBackupFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 20) }
-            radius = 24f
+            ).apply { setMarginsDp(0, 0, 0, 20) }
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCard)
         }
         val summaryLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 24, 32, 24)
+            setPaddingDp(24, 24, 24, 24)
         }
         // Folder "update" adalah rollback updater, bukan backup yang
         // bisa dipulihkan; jangan dihitung sebagai backup terakhir.
         val restorable = backupList.filter {
-            it.optString("type").lowercase() in setOf("database", "settings") ||
-                it.optBoolean("restorable", false)
+            net.gobes.billing.util.JsonRows.clean(it, "type").lowercase() in
+                setOf("database", "settings") ||
+                net.gobes.billing.util.JsonRows.strictBoolean(it, "restorable") == true
         }
-        val updateCount = backupList.size - restorable.size
+        // Hanya yang TERBUKTI folder update dihitung rollback;
+        // tipe tak dikenal bukan karangan rollback.
+        val updateCount = backupList.count {
+            net.gobes.billing.util.JsonRows.clean(it, "type").lowercase() == "update" }
+        val unknownTypeCount = backupList.size - restorable.size - updateCount
         val latest = restorable.maxByOrNull { backupTimeText(it).second }
         val latestTs = latest?.let { backupTimeText(it).second } ?: 0L
         val ageHours = if (latestTs > 0)
             (System.currentTimeMillis() - latestTs) / 3_600_000.0 else -1.0
         val statusText = when {
-            restorable.isEmpty() -> "🚨 Belum ada backup database/pengaturan. Buat backup sekarang."
-            latestTs <= 0L -> "⚠️ Ada ${restorable.size} berkas backup, tanggal terbaru belum terbaca."
-            ageHours > 36 -> "🚨 Backup terakhir sudah lama (${ageHours.toInt()} jam lalu), perlu backup baru."
-            else -> "✅ Backup terakhir masih aman."
+            backupList.isEmpty() && backupSkipped > 0 ->
+                "⚠️ Semua baris cadangan dari server belum terbaca — ini bukan berarti belum ada cadangan. Tarik untuk muat ulang."
+            restorable.isEmpty() -> "🚨 Belum ada cadangan basis data/pengaturan. Buat cadangan sekarang."
+            latestTs <= 0L -> "⚠️ Ada ${restorable.size} berkas cadangan, tanggal terbaru belum terbaca."
+            ageHours > 36 -> "🚨 Cadangan terakhir sudah lama (${ageHours.toInt()} jam lalu), perlu cadangan baru."
+            else -> "✅ Cadangan terakhir masih aman."
         }
         summaryLayout.addView(TextView(ctx).apply {
-            text = "Ringkasan Status Backup"
+            text = "Ringkasan Status Cadangan"
             setTextColor(colorWhite); textSize = 15f; setTypeface(null, Typeface.BOLD)
         })
         summaryLayout.addView(TextView(ctx).apply {
             text = statusText + "\n" +
                 "Terbaru: " + (latest?.let { backupTimeText(it).first } ?: "belum ada") +
-                " • Berkas backup: ${restorable.size}" +
-                (if (updateCount > 0) " • Folder rollback update: $updateCount (bukan backup)" else "") +
+                " • Berkas cadangan: ${restorable.size}" +
+                (if (updateCount > 0) " • Folder rollback update: $updateCount (bukan cadangan)" else "") +
+                (if (unknownTypeCount > 0) " • $unknownTypeCount berkas tipe belum terbaca" else "") +
+                (if (backupSkipped > 0) " • $backupSkipped baris cadangan belum terbaca tidak ditampilkan" else "") +
+                (if (backupStale) " • ⚠️ Gagal memuat ulang, daftar ini data lama/basi" else "") +
                 if (backupList.size > 20) " • ditampilkan 20 terbaru (sebagian)" else ""
-            setTextColor(colorMuted); textSize = 12.5f; setPadding(0, 8, 0, 0)
-            setLineSpacing(5f, 1f)
+            setTextColor(colorMuted); textSize = 12.5f; setPaddingDp(0, 8, 0, 0)
+            setLineSpacing(dpPxF(5f), 1f)
         })
         summaryCard.addView(summaryLayout)
         container.addView(summaryCard)
@@ -304,7 +317,7 @@ class AdminBackupFragment : Fragment() {
             setTextColor(colorAccent)
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setPadding(8, 6, 8, 12)
+            setPaddingDp(8, 6, 8, 12)
         }
         container.addView(tvListTitle)
 
@@ -314,16 +327,18 @@ class AdminBackupFragment : Fragment() {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
-                radius = 24f
+                radius = dpPxF(24f)
                 setCardBackgroundColor(colorCard)
             }
             val emptyLayout = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(32, 60, 32, 60)
+                setPaddingDp(24, 32, 24, 32)
             }
             val tvEmpty = TextView(ctx).apply {
-                text = "Belum ada berkas backup yang tersimpan."
+                text = if (backupSkipped > 0)
+                    "Semua baris cadangan dari server belum terbaca — ini bukan berarti berkas cadangan kosong. Tarik untuk muat ulang."
+                    else "Belum ada berkas cadangan yang tersimpan."
                 setTextColor(colorMuted)
                 textSize = 13f
             }
@@ -335,7 +350,8 @@ class AdminBackupFragment : Fragment() {
 
         // List of Backup Cards
         for (backup in backupList.sortedByDescending { backupTimeText(it).second }.take(20)) {
-            val name = backup.optString("name", "backup.sqlite")
+            val name = net.gobes.billing.util.JsonRows.clean(backup, "name")
+                .ifBlank { "Nama berkas belum terbaca" }
             val sizeRaw = backup.opt("size")
             val sizeFormatted = formatFileSize(sizeRaw)
             val date = backupTimeText(backup).first
@@ -344,14 +360,14 @@ class AdminBackupFragment : Fragment() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, 16) }
-                radius = 24f
+                ).apply { setMarginsDp(0, 0, 0, 16) }
+                radius = dpPxF(24f)
                 setCardBackgroundColor(colorCard)
             }
 
             val cardLayout = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(28, 24, 28, 24)
+                setPaddingDp(24, 24, 24, 24)
             }
 
             // Top Row
@@ -362,7 +378,7 @@ class AdminBackupFragment : Fragment() {
             val tvIcon = TextView(ctx).apply {
                 text = "🗄️"
                 textSize = 20f
-                setPadding(0, 0, 16, 0)
+                setPaddingDp(0, 0, 16, 0)
             }
             val tvName = TextView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -383,17 +399,17 @@ class AdminBackupFragment : Fragment() {
             cardLayout.addView(topRow)
 
             // Date Row
-            val typeLabel = when (backup.optString("type").lowercase()) {
-                "database" -> "🗄️ Database"
+            val typeLabel = when (net.gobes.billing.util.JsonRows.clean(backup, "type").lowercase()) {
+                "database" -> "🗄️ Basis data"
                 "settings" -> "⚙️ Pengaturan"
-                "update" -> "🔄 Rollback update (bukan backup)"
-                else -> backup.optString("type").takeIf { it.isNotBlank() } ?: "Jenis belum terbaca"
+                "update" -> "🔄 Rollback update (bukan cadangan)"
+                else -> "Jenis belum terbaca"
             }
             val tvDate = TextView(ctx).apply {
                 text = "$typeLabel • 📅 Dibuat: $date"
                 setTextColor(colorMuted)
                 textSize = 11.5f
-                setPadding(36, 6, 0, 0)
+                setPaddingDp(24, 6, 0, 0)
             }
             cardLayout.addView(tvDate)
 
@@ -406,17 +422,24 @@ class AdminBackupFragment : Fragment() {
         val ctx = context ?: return
         AlertDialog.Builder(ctx)
             .setTitle("💾 Konfirmasi Cadangan")
-            .setMessage("Apakah Anda yakin ingin membuat cadangan database baru sekarang? Proses ini akan membuat snapshot lengkap data sistem.")
-            .setPositiveButton("Ya, Buat Backup") { _, _ ->
+            .setMessage("Apakah Anda yakin ingin membuat cadangan basis data baru sekarang? Proses ini akan membuat snapshot lengkap data sistem.")
+            .setPositiveButton("Ya, Buat Cadangan") { _, _ ->
                 processCreateBackup()
             }
             .setNegativeButton("Batal", null)
             .show()
+            .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
     }
 
+    private var creatingBackup = false
     private fun processCreateBackup() {
         val ctx = context ?: return
-        Toast.makeText(ctx, "Membuat backup database di server...", Toast.LENGTH_SHORT).show()
+        if (creatingBackup) {
+            Toast.makeText(ctx, "Cadangan sedang dibuat, tunggu sebentar.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        creatingBackup = true
+        Toast.makeText(ctx, "Membuat cadangan basis data di server...", Toast.LENGTH_SHORT).show()
         binding.swipeRefresh.isRefreshing = true
 
         lifecycleScope.launch {
@@ -428,24 +451,37 @@ class AdminBackupFragment : Fragment() {
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(emptyBody).build()
                     httpClient().newCall(req).execute().use { resp ->
-                        resp.body?.string()?.let { JSONObject(it) }
+                        val parsed = resp.body?.string()?.let {
+                            try { JSONObject(it) } catch (_: Exception) { null } }
+                        // success=true pada HTTP error bukan sukses.
+                        if (resp.isSuccessful) parsed else
+                            JSONObject().put("success", false).put("message",
+                                net.gobes.billing.util.JsonRows.clean(parsed, "message")
+                                    .ifBlank { "Server menjawab HTTP ${resp.code}" })
                     }
                 } catch (_: Exception) { null }
             }
+            creatingBackup = false
             if (_binding == null) return@launch
             binding.swipeRefresh.isRefreshing = false
 
-            if (result?.optBoolean("success") == true) {
-                Toast.makeText(ctx, "✅ Backup database berhasil dibuat!", Toast.LENGTH_LONG).show()
+            if (net.gobes.billing.util.JsonRows.successTrue(result)) {
+                Toast.makeText(ctx, "✅ Cadangan basis data berhasil dibuat!", Toast.LENGTH_LONG).show()
                 loadBackups()
             } else {
-                Toast.makeText(ctx, result?.optString("message")?.takeIf { it.isNotBlank() }
-                    ?: "Gagal membuat backup di server", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, net.gobes.billing.util.JsonRows.clean(result, "message")
+                    .takeIf { it.isNotBlank() }
+                    ?: "Gagal membuat cadangan di server", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     private fun renderErrorUI() {
+        if (backupList.isNotEmpty()) {
+            backupStale = true
+            renderUI()
+            return
+        }
         val ctx = context ?: return
         val container = binding.contentContainer
         container.removeAllViews()
@@ -455,16 +491,16 @@ class AdminBackupFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            radius = 24f
+            radius = dpPxF(24f)
             setCardBackgroundColor(colorCard)
         }
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(32, 48, 32, 48)
+            setPaddingDp(24, 32, 24, 32)
         }
         val tvErr = TextView(ctx).apply {
-            text = "⚠️ Gagal mengambil daftar berkas backup.\nTarik ke bawah untuk memuat ulang."
+            text = "⚠️ Gagal mengambil daftar berkas cadangan.\nTarik ke bawah untuk memuat ulang."
             setTextColor(colorMuted)
             textSize = 13f
             gravity = Gravity.CENTER

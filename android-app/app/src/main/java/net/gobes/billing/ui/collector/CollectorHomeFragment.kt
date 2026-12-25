@@ -31,6 +31,10 @@ import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.dpPx
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 class CollectorHomeFragment : Fragment() {
     private var _binding: FragmentCollectorHomeBinding? = null
@@ -40,6 +44,45 @@ class CollectorHomeFragment : Fragment() {
     private var activeFilter = "all" // all, unpaid, today, isolir
     private var loadSeq = 0
     private var paying = false
+    private var collectorSkipped = 0
+    private var collectorNote: String? = null
+    // Kunci bayar persisten per tagihan: timeout/proses mati tidak
+    // membuat kunci baru; hanya sukses/penolakan pasti melepas.
+    // Slot per tagihan: kiriman belum pasti untuk tagihan A tidak
+    // mengunci penerimaan tagihan B selamanya. Slot lama tunggal
+    // hanya dipakai bila tagihan+pelanggannya cocok persis.
+    private fun payKeyFor(invId: Int, custId: Int): String {
+        val sm = CustomerApplication.sessionManager
+        for (slot in listOf("collector-pay-$invId", "collector-pay")) {
+            val saved = sm.getPendingSubmit(slot)
+            if (saved.isBlank()) continue
+            try {
+                val o = JSONObject(saved)
+                val key = net.gobes.billing.util.JsonRows.clean(o, "key")
+                if (net.gobes.billing.util.JsonRows.strictId(o, "invoiceId") == invId &&
+                    net.gobes.billing.util.JsonRows.strictId(o, "customerId") == custId &&
+                    key.isNotBlank()) return key
+                if (slot == "collector-pay-$invId") return ""
+            } catch (_: Exception) {
+                if (slot == "collector-pay-$invId") return ""
+            }
+        }
+        val key = "apk-collector-pay-$invId-" + java.util.UUID.randomUUID().toString()
+        sm.savePendingSubmit("collector-pay-$invId", JSONObject()
+            .put("invoiceId", invId).put("customerId", custId)
+            .put("key", key).toString())
+        return key
+    }
+    private fun clearPayKey(invId: Int) {
+        val sm = CustomerApplication.sessionManager
+        sm.clearPendingSubmit("collector-pay-$invId")
+        // Slot lama dibersihkan hanya bila memang tagihan ini.
+        try {
+            val o = JSONObject(sm.getPendingSubmit("collector-pay"))
+            if (net.gobes.billing.util.JsonRows.strictId(o, "invoiceId") == invId)
+                sm.clearPendingSubmit("collector-pay")
+        } catch (_: Exception) {}
+    }
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -90,10 +133,10 @@ class CollectorHomeFragment : Fragment() {
     }
 
     private fun updateChipStyles() {
-        binding.chipAll.alpha = if (activeFilter == "all") 1.0f else 0.6f
-        binding.chipUnpaid.alpha = if (activeFilter == "unpaid") 1.0f else 0.6f
-        binding.chipToday.alpha = if (activeFilter == "today") 1.0f else 0.6f
-        binding.chipIsolir.alpha = if (activeFilter == "isolir") 1.0f else 0.6f
+        net.gobes.billing.util.ThemeManager.styleFilterChip(binding.chipAll, activeFilter == "all")
+        net.gobes.billing.util.ThemeManager.styleFilterChip(binding.chipUnpaid, activeFilter == "unpaid")
+        net.gobes.billing.util.ThemeManager.styleFilterChip(binding.chipToday, activeFilter == "today")
+        net.gobes.billing.util.ThemeManager.styleFilterChip(binding.chipIsolir, activeFilter == "isolir")
     }
 
     private fun loadData(search: String = "") {
@@ -122,27 +165,62 @@ class CollectorHomeFragment : Fragment() {
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    val data = json.optJSONObject("data")
+                    val data = if (net.gobes.billing.util.JsonRows.successTrue(json))
+                        json.optJSONObject("data") else null
                     if (data != null) {
                         val summary = data.optJSONObject("summary")
+                        if (summary == null) {
+                            binding.tvStatUnpaid.text = "belum terbaca"
+                            binding.tvStatToday.text = "belum terbaca"
+                        }
                         if (summary != null) {
-                            val unpaidCnt = summary.optInt("unpaidCount", 0)
-                            val todayCnt = summary.optInt("todayCount", 0)
-                            binding.tvStatUnpaid.text = "$unpaidCnt Tagihan"
-                            binding.tvStatToday.text = "$todayCnt Hari Ini"
-                        }
+                            val unpaidCnt = net.gobes.billing.util.JsonRows.strictCount(summary, "unpaidCount")
+                            val todayCnt = net.gobes.billing.util.JsonRows.strictCount(summary, "todayCount")
+                            val noInvoiceCnt = listOf(
+                                "noInvoiceCount", "no_invoice_count",
+                                "unpaidNoInvoiceCount", "belumAdaTagihanCount",
+                                "withoutInvoiceCount")
+                                .firstNotNullOfOrNull { k ->
+                                    net.gobes.billing.util.JsonRows
+                                        .strictCount(summary, k)
+                                        ?: net.gobes.billing.util.JsonRows
+                                            .strictCount(data, k) }
+                            // Server memisahkan: unpaidCount = tagihan
+                            // belum bayar saja, noInvoiceCount =
+                            // pelanggan belum ada tagihan. Label
+                            // terpisah, bukan "termasuk".
+                            binding.tvStatUnpaid.text = when {
+                                unpaidCnt == null -> "belum terbaca"
+                                noInvoiceCnt != null ->
+                                    "$unpaidCnt belum bayar • $noInvoiceCnt belum ada tagihan"
+                                else -> "$unpaidCnt belum bayar • belum ada tagihan: belum terbaca"
+                            }
+                            binding.tvStatToday.text =
+                                todayCnt?.let { "$it Hari Ini" } ?: "belum terbaca"
+                            collectorNote = if (noInvoiceCnt == null)
+                                "Jumlah pelanggan yang belum ada tagihan belum terbaca dari server; angka belum bayar di atas hanya tagihan yang sudah dibuat."
+                                else null
+                        } else collectorNote = null
 
-                        val arr = data.optJSONArray("customers") ?: JSONArray()
-                        allCustomers.clear()
-                        for (i in 0 until arr.length()) {
-                            allCustomers.add(arr.getJSONObject(i))
-                        }
+                        val arr = data.optJSONArray("customers")
+                            ?: throw Exception("daftar tagihan belum terbaca")
+                        val (rows, skipped) = net.gobes.billing.util.JsonRows.objects(arr)
+                        allCustomers.clear(); allCustomers.addAll(rows)
+                        collectorSkipped = skipped
+                        val pageNote = net.gobes.billing.util.JsonRows.pageLabel(
+                            rows.size,
+                            net.gobes.billing.util.JsonRows.pageMeta(json, data),
+                            knownLimit = 150)
+                        collectorNote = listOfNotNull(collectorNote, pageNote)
+                            .joinToString("\n").ifBlank { null }
                         renderList()
                         return@launch
                     }
                 } catch (_: Exception) {}
             }
 
+            binding.tvStatUnpaid.text = "—"
+            binding.tvStatToday.text = "—"
             binding.tvEmpty.text = "Gagal memuat daftar tagihan. Periksa koneksi lalu tarik untuk muat ulang."
             binding.tvEmpty.visibility = View.VISIBLE
         }
@@ -155,48 +233,67 @@ class CollectorHomeFragment : Fragment() {
         container.addView(binding.tvEmpty)
 
         if (allCustomers.isEmpty()) {
+            binding.tvEmpty.text = when {
+                collectorSkipped > 0 ->
+                    "$collectorSkipped baris pelanggan belum terbaca dari server; ini bukan berarti tidak ada tagihan."
+                collectorNote != null -> "Tidak ada daftar tagihan. $collectorNote"
+                else -> "Tidak ada daftar tagihan"
+            }
             binding.tvEmpty.visibility = View.VISIBLE
             return
         }
         binding.tvEmpty.visibility = View.GONE
+        if (collectorSkipped > 0 || collectorNote != null)
+            container.addView(TextView(context).apply {
+                text = listOfNotNull(
+                    if (collectorSkipped > 0)
+                        "⚠️ $collectorSkipped baris pelanggan belum terbaca dan tidak ditampilkan." else null,
+                    collectorNote).joinToString("\n")
+                setTextColor(ContextCompat.getColor(context, R.color.warning))
+                textSize = 12f; setPaddingDp(4, 0, 4, 12)
+            })
 
         val ctx = context ?: return
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
 
         for (c in allCustomers) {
-            val cId = c.optInt("id")
-            fun clean(key: String): String {
-                val v = c.optString(key, "").trim()
-                return if (v.equals("null", true) || v == "-") "" else v
-            }
+            val cId = net.gobes.billing.util.JsonRows.strictId(c, "id") ?: 0
+            fun clean(key: String): String =
+                net.gobes.billing.util.JsonRows.clean(c, key)
             val name = clean("name").ifBlank { "Nama belum terbaca" }
             val phone = clean("phone").ifBlank { "nomor belum terbaca" }
             val address = clean("address").ifBlank { "alamat belum terbaca" }
             val status = clean("status").lowercase()
             val pkgName = clean("package_name").ifBlank { "paket belum terbaca" }
-            val invId = c.optInt("invoice_id", 0)
-            val invStatus = clean("invoice_status").lowercase()
-            val invAmount = if (c.has("invoice_amount") && !c.isNull("invoice_amount"))
-                c.optDouble("invoice_amount") else null
-            val period = if (c.optInt("period_month") in 1..12 && c.optInt("period_year") > 0)
-                "${c.optInt("period_month")}/${c.optInt("period_year")}" else "periode belum terbaca"
+            val invId = net.gobes.billing.util.JsonRows.strictId(c, "invoice_id") ?: 0
+            val invStatusClass = net.gobes.billing.util.JsonRows.invoiceStatus(c, "invoice_status")
+            val invAmount = net.gobes.billing.util.JsonRows.strictMoney(c, "invoice_amount")
+                ?.toDouble()
+            val pm = net.gobes.billing.util.JsonRows.strictLong(c, "period_month")
+            val py = net.gobes.billing.util.JsonRows.strictLong(c, "period_year")
+            val monthNames = listOf("", "Januari", "Februari", "Maret", "April",
+                "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
+                "November", "Desember")
+            val period = if (pm != null && py != null && pm in 1..12 && py in 2000..2100)
+                monthNames[pm.toInt()] + " " + py else "periode belum terbaca"
 
-            val isPaid = invStatus == "paid"
+            val isPaid = invStatusClass == "paid"
+            val isUnpaid = invStatusClass == "unpaid"
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    setMargins(0, 0, 0, 20)
+                    setMarginsDp(0, 0, 0, 20)
                 }
-                radius = 24f
+                radius = dpPxF(24f)
                 setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.card_dark))
             }
 
             val cardContent = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(32, 28, 32, 28)
+                setPaddingDp(24, 28, 24, 28)
             }
 
             // Top Row
@@ -214,23 +311,31 @@ class CollectorHomeFragment : Fragment() {
             }
 
             val tvBadge = TextView(ctx).apply {
-                setPadding(16, 4, 16, 4)
-                textSize = 10.5f
+                setPaddingDp(16, 4, 16, 4)
+                textSize = 11f
                 setTypeface(null, android.graphics.Typeface.BOLD)
 
-                if (isPaid) {
-                    text = " LUNAS"
-                    setTextColor(ContextCompat.getColor(ctx, R.color.success))
-                } else if (status == "suspended" || status == "isolated") {
-                    text = " ISOLIR"
-                    setTextColor(ContextCompat.getColor(ctx, R.color.danger))
-                } else if (status == "ditangguhkan" || status == "deferred") {
-                    text = " TANGGUH"
-                    setTextColor(ContextCompat.getColor(ctx, R.color.warning))
-                } else {
-                    text = " BELUM BAYAR"
-                    setTextColor(ContextCompat.getColor(ctx, R.color.warning))
+                // Tagihan dari invoice_status; isolir/tangguh label
+                // terpisah yang digabung, tidak menutupi belum bayar.
+                val billLabel = when {
+                    isPaid -> "LUNAS"
+                    isUnpaid -> "BELUM BAYAR"
+                    invId <= 0 -> "BELUM ADA TAGIHAN TERBACA"
+                    else -> "STATUS TAGIHAN BELUM TERBACA"
                 }
+                val svcLabel = when (status) {
+                    "suspended", "isolated" -> "ISOLIR"
+                    "ditangguhkan", "deferred" -> "TANGGUH"
+                    else -> ""
+                }
+                text = " " + listOf(billLabel, svcLabel)
+                    .filter { it.isNotBlank() }.joinToString(" • ") + " "
+                setTextColor(ContextCompat.getColor(ctx, when {
+                    svcLabel == "ISOLIR" -> R.color.danger
+                    isUnpaid || svcLabel.isNotBlank() -> R.color.warning
+                    isPaid -> R.color.success
+                    else -> R.color.text_muted
+                }))
             }
 
             topRow.addView(tvName)
@@ -240,10 +345,13 @@ class CollectorHomeFragment : Fragment() {
             // Details
             val tvDetails = TextView(ctx).apply {
                 text = "📍 $address\n📱 $phone | 📦 Paket: $pkgName\n💰 Tagihan: " +
-                    (invAmount?.let { fmt.format(it) } ?: "belum terbaca") + " ($period)"
+                    if (invId <= 0 && invStatusClass == "unknown")
+                        "belum ada tagihan terbaca untuk pelanggan ini"
+                    else (invAmount?.let { fmt.format(it) } ?: "belum terbaca") +
+                        " ($period)"
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
                 textSize = 11.5f
-                setPadding(0, 8, 0, 12)
+                setPaddingDp(0, 8, 0, 12)
             }
             cardContent.addView(tvDetails)
 
@@ -252,15 +360,17 @@ class CollectorHomeFragment : Fragment() {
                 orientation = LinearLayout.HORIZONTAL
             }
 
-            if (!isPaid) {
+            if (isUnpaid) {
                 val btnPay = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 80, 1.2f).apply { marginEnd = 6 }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f).apply { marginEnd = dpPx(6) }
                     text = "\uD83D\uDCB5 Terima Bayar"
-                    textSize = 10.5f
+                    textSize = 11f
                     setTextColor(ContextCompat.getColor(ctx, R.color.success))
                     setOnClickListener {
-                        if (invAmount == null || invId <= 0) {
-                            Toast.makeText(ctx, "Tagihan belum terbaca, muat ulang dulu", Toast.LENGTH_SHORT).show()
+                        if (invAmount == null || invId <= 0 || cId <= 0 ||
+                            name == "Nama belum terbaca" ||
+                            period == "periode belum terbaca") {
+                            Toast.makeText(ctx, "Tagihan/nama/periode belum terbaca, muat ulang dulu", Toast.LENGTH_SHORT).show()
                         } else confirmCollectPayment(invId, cId, name, invAmount, period, phone)
                     }
                 }
@@ -269,9 +379,9 @@ class CollectorHomeFragment : Fragment() {
 
             if (phone.any { it.isDigit() }) {
                 val btnWa = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 80, 1f).apply { marginEnd = 6 }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dpPx(6) }
                     text = "\uD83D\uDCAC WhatsApp"
-                    textSize = 10.5f
+                    textSize = 11f
                     setTextColor(ContextCompat.getColor(ctx, R.color.accent))
                     setOnClickListener {
                         if (invAmount == null) {
@@ -286,13 +396,14 @@ class CollectorHomeFragment : Fragment() {
             // belum bayar tidak boleh mencetak bukti lunas.
             if (isPaid) {
                 val btnPrint = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 80, 0.9f)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f)
                     text = "\uD83D\uDDA8 Struk"
-                    textSize = 10.5f
+                    textSize = 11f
                     setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
                     setOnClickListener {
-                        if (invAmount == null) {
-                            Toast.makeText(ctx, "Nominal tagihan belum terbaca", Toast.LENGTH_SHORT).show()
+                        if (invAmount == null || invId <= 0 ||
+                            name.isBlank() || period.isBlank()) {
+                            Toast.makeText(ctx, "Rincian struk belum terbaca; cetak dibatalkan.", Toast.LENGTH_SHORT).show()
                         } else printReceipt(invId, name, invAmount, period)
                     }
                 }
@@ -307,7 +418,7 @@ class CollectorHomeFragment : Fragment() {
 
     private fun confirmCollectPayment(invId: Int, customerId: Int, customerName: String, amount: Double, period: String, phone: String) {
         val ctx = context ?: return
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).format(amount)
+        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }.format(amount)
         val session = CustomerApplication.sessionManager
         val hasPrinter = session.getPrinterMac().isNotEmpty()
 
@@ -322,6 +433,7 @@ class CollectorHomeFragment : Fragment() {
             }
             .setNegativeButton("Batal", null)
             .show()
+            .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
     }
 
     private fun processCollectPayment(invId: Int, customerId: Int, customerName: String, amount: Double, period: String, shouldPrint: Boolean) {
@@ -330,15 +442,24 @@ class CollectorHomeFragment : Fragment() {
         val ctx = context ?: run { paying = false; return }
         val session = CustomerApplication.sessionManager
         val mac = session.getPrinterMac()
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).format(amount)
+        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }.format(amount)
 
         lifecycleScope.launch {
             Toast.makeText(ctx, "Memproses pembayaran lapangan...", Toast.LENGTH_SHORT).show()
             val url = "${getBaseUrl()}/api/customer/app/collector/pay-bill"
 
-            val bodyJson = JSONObject().apply {
+            val payKey = payKeyFor(invId, customerId)
+        if (payKey.isBlank()) {
+            paying = false
+            Toast.makeText(ctx,
+                "Pembayaran tagihan lain masih belum pasti. Selesaikan/periksa riwayat setoran dulu sebelum menerima tagihan ini.",
+                Toast.LENGTH_LONG).show()
+            return@launch
+        }
+        val bodyJson = JSONObject().apply {
                 put("invoiceId", invId)
                 put("customerId", customerId)
+                put("idempotency_key", payKey)
                 put("note", "Pembayaran Diterima Kolektor Lapangan")
             }.toString()
 
@@ -349,61 +470,128 @@ class CollectorHomeFragment : Fragment() {
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(reqBody).build()
                     httpClient().newCall(req).execute().use { resp ->
-                        resp.body?.string()?.let { JSONObject(it) }
+                        val parsed = resp.body?.string()?.let {
+                            try { JSONObject(it) } catch (_: Exception) { null } }
+                        parsed?.put("_httpCode", resp.code)
                     }
                 } catch (_: Exception) { null }
             }
             paying = false
             if (_binding == null) return@launch
-            val success = resultJson?.optBoolean("success") == true
-            val pendingApproval = resultJson?.optBoolean("pendingApproval") == true
+            val httpCode = if (resultJson?.has("_httpCode") == true)
+                net.gobes.billing.util.JsonRows.strictLong(resultJson, "_httpCode")?.toInt() else null
+            val success = httpCode != null &&
+                net.gobes.billing.util.JsonRows.httpSuccess(httpCode, resultJson)
+            val alreadyPaidFlag = net.gobes.billing.util.JsonRows.strictBoolean(resultJson, "alreadyPaid")
+            val pendingFlag = net.gobes.billing.util.JsonRows.strictBoolean(resultJson, "pendingApproval")
+            val expectedAmount = amount.takeIf { it > 0 && it == Math.floor(it) }?.toLong()
+            val receiptMatches = net.gobes.billing.util.JsonRows.invoiceReceiptMatches(
+                resultJson?.optJSONObject("receipt"), invId, customerName, period, expectedAmount)
+            val flagsHonest = resultJson != null &&
+                (!resultJson.has("alreadyPaid") || alreadyPaidFlag != null) &&
+                (!resultJson.has("pendingApproval") || pendingFlag != null)
+            val outcome = if (success && (!flagsHonest ||
+                    (pendingFlag != true && !receiptMatches)))
+                net.gobes.billing.util.SubmitOutcome.UNKNOWN
+            else net.gobes.billing.util.SubmitOutcomeClassifier.classify(
+                httpCode,
+                if (resultJson?.has("success") == true)
+                    net.gobes.billing.util.JsonRows.strictBoolean(resultJson, "success") else null)
+            if (outcome != net.gobes.billing.util.SubmitOutcome.UNKNOWN) clearPayKey(invId)
+            val pendingApproval = pendingFlag == true
 
-            if (success && pendingApproval) {
-                // Belum lunas: menunggu persetujuan kasir/admin.
-                // Struk LUNAS TIDAK dicetak dan WA lunas tidak diklaim.
+            val receipt = resultJson?.optJSONObject("receipt")
+            fun rc(k: String) = net.gobes.billing.util.JsonRows.clean(receipt, k)
+            val waStatus = rc("waStatus").ifBlank {
+                net.gobes.billing.util.JsonRows.clean(resultJson, "waStatus") }
+                .ifBlank { "status WA belum terbaca" }
+            val isoLabel = when (rc("unisolateStatus").ifBlank {
+                net.gobes.billing.util.JsonRows.clean(resultJson, "unisolateStatus") }) {
+                "dibuka" -> "isolir dibuka, layanan aktif kembali"
+                "tidak_perlu" -> "tidak terisolir"
+                "masih_ada_tunggakan" -> "isolir belum dibuka, masih ada tunggakan lain"
+                "gagal" -> "buka isolir GAGAL, laporkan ke admin"
+                "masih_terisolir" -> "masih terisolir, laporkan ke admin"
+                "menunggu_persetujuan" -> "menunggu persetujuan kasir/admin"
+                else -> "status layanan belum terbaca"
+            }
+            val rName = rc("customerName")
+            val rPkg = rc("packageName")
+            val rPeriod = rc("period")
+            val rAmount = rc("amountFormatted")
+            val rPaidAt = rc("paidAt").ifBlank { rc("paymentDate") }
+            val rCollector = rc("collectorName")
+            val printReady = receiptMatches && rAmount.isNotBlank() &&
+                !rAmount.contains("belum terbaca", true)
+            suspend fun doPrint(): String {
+                if (!printReady) return "Struk tidak dicetak: rincian struk belum terbaca."
+                if (mac.isEmpty())
+                    return "Struk belum dicetak: printer Bluetooth belum dipilih di Pengaturan."
+                val res = BluetoothPrinterHelper.printInvoiceReceipt(
+                    deviceAddress = mac,
+                    is80mm = session.isPrinter80mm(),
+                    companyName = session.getIspName(),
+                    companyAddress = "Kolektor Resmi Lapangan",
+                    companyPhone = session.getAdminPhone(),
+                    invoiceNumber = "#INV-$invId",
+                    customerName = rName,
+                    packageName = rPkg.ifBlank { "paket belum terbaca" },
+                    period = rPeriod,
+                    amountFormatted = rAmount,
+                    collectorName = rCollector.ifBlank { "penerima belum terbaca" },
+                    paymentDate = if (rPaidAt.isBlank()) "waktu bayar belum terbaca"
+                        else net.gobes.billing.util.formatTanggalId(rPaidAt)
+                )
+                return if (res.isSuccess) "Struk berhasil dicetak ke printer Bluetooth."
+                    else "Pembayaran tetap lunas, tetapi struk GAGAL dicetak: " +
+                        "printer tidak menjawab" +
+                        ". Gunakan tombol Cetak Lagi."
+            }
+
+            if (success && alreadyPaidFlag == true && receiptMatches) {
+                AlertDialog.Builder(ctx)
+                    .setTitle("ℹ️ Tagihan Sudah Lunas Sebelumnya")
+                    .setMessage("Tagihan ini sudah lunas sebelumnya; tidak dicatat ulang, " +
+                        "struk tidak dicetak ulang, dan WA tidak dikirim ulang.\n\n" +
+                        "WA: $waStatus\nLayanan: $isoLabel")
+                    .setPositiveButton("Selesai", null)
+                    .show()
+                    .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+                loadData(binding.etSearch.text.toString().trim())
+            } else if (success && pendingApproval && flagsHonest) {
                 AlertDialog.Builder(ctx)
                     .setTitle("⏳ Menunggu Persetujuan")
-                    .setMessage(resultJson.optString("message",
-                        "Setoran tercatat dan menunggu verifikasi kasir/admin. Tagihan belum dinyatakan lunas."))
+                    .setMessage((net.gobes.billing.util.JsonRows.clean(resultJson, "message").ifBlank { "Setoran tercatat dan menunggu verifikasi kasir/admin. Tagihan belum dinyatakan lunas." }) +
+                        "\n\nStruk lunas belum dicetak.\nWA: $waStatus\nLayanan: $isoLabel")
                     .setPositiveButton("Selesai", null)
                     .show()
+                    .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
                 loadData(binding.etSearch.text.toString().trim())
-            } else if (success) {
-                if (shouldPrint && mac.isNotEmpty()) {
-                    BluetoothPrinterHelper.printInvoiceReceipt(
-                        deviceAddress = mac,
-                        is80mm = session.isPrinter80mm(),
-                        companyName = session.getIspName(),
-                        companyAddress = "Kolektor Resmi Lapangan",
-                        companyPhone = session.getAdminPhone(),
-                        invoiceNumber = if (invId > 0) "#INV-$invId" else "#INV-TAGIH",
-                        customerName = customerName,
-                        packageName = "Langganan Internet",
-                        period = period,
-                        amountFormatted = fmt,
-                        collectorName = "Kolektor",
-                        paymentDate = "LUNAS"
-                    )
-                }
-
+            } else if (success && receiptMatches && flagsHonest) {
+                val printNote = if (shouldPrint) doPrint()
+                    else "Kertas thermal dihemat (tidak dicetak otomatis)."
                 AlertDialog.Builder(ctx)
                     .setTitle("✅ Pembayaran Berhasil")
-                    .setMessage(
-                        if (shouldPrint && mac.isNotEmpty())
-                            "Pembayaran tagihan $customerName ($period) sebesar $fmt berhasil diterima dan LUNAS!\n\nStruk dicetak ke printer Bluetooth."
-                        else
-                            "Pembayaran tagihan $customerName ($period) sebesar $fmt berhasil diterima dan LUNAS!\n\nBukti bayar dikirim server ke WA pelanggan bila WA aktif (kertas thermal dihemat)."
-                    )
+                    .setMessage("Pembayaran tagihan ${rName.ifBlank { "nama belum terbaca" }} " +
+                        "(${rPeriod.ifBlank { "periode belum terbaca" }}) sebesar " +
+                        "${rAmount.ifBlank { "nominal belum terbaca" }} LUNAS!\n\n" +
+                        "$printNote\nWA: $waStatus\nLayanan: $isoLabel")
                     .setPositiveButton("Selesai", null)
-                    .setNeutralButton("🖨️ Cetak Struk (Jika Butuh)") { _, _ ->
-                        printReceipt(invId, customerName, amount, period)
+                    .setNeutralButton("🖨️ Cetak Lagi") { _, _ ->
+                        lifecycleScope.launch {
+                            Toast.makeText(ctx, doPrint(), Toast.LENGTH_LONG).show()
+                        }
                     }
                     .show()
-
+                    .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
                 loadData(binding.etSearch.text.toString().trim())
             } else {
-                Toast.makeText(ctx, resultJson?.optString("message")
-                    ?.takeIf { it.isNotBlank() } ?: "Gagal memproses pembayaran kolektor",
+                Toast.makeText(ctx, (net.gobes.billing.util.JsonRows.clean(resultJson, "message")
+                    .takeIf { it.isNotBlank() }
+                    ?: "Gagal memproses pembayaran kolektor") +
+                    if (outcome == net.gobes.billing.util.SubmitOutcome.UNKNOWN)
+                        " Hasil belum pasti; tekan Terima Bayar lagi untuk tagihan yang sama (kunci sama, tidak dobel)."
+                    else "",
                     Toast.LENGTH_LONG).show()
             }
         }
@@ -418,7 +606,7 @@ class CollectorHomeFragment : Fragment() {
             return
         }
 
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).format(amount)
+        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }.format(amount)
         lifecycleScope.launch {
             Toast.makeText(ctx, "Mencetak struk Bluetooth...", Toast.LENGTH_SHORT).show()
             val res = BluetoothPrinterHelper.printInvoiceReceipt(
@@ -427,18 +615,18 @@ class CollectorHomeFragment : Fragment() {
                 companyName = session.getIspName(),
                 companyAddress = "Kolektor Resmi Lapangan",
                 companyPhone = session.getAdminPhone(),
-                invoiceNumber = if (invId > 0) "#INV-$invId" else "#INV-TAGIH",
+                invoiceNumber = "#INV-$invId",
                 customerName = customerName,
-                packageName = "Langganan Internet",
+                packageName = "paket belum terbaca",
                 period = period,
                 amountFormatted = fmt,
-                collectorName = "Kolektor",
-                paymentDate = "LUNAS"
+                collectorName = "penerima belum terbaca",
+                paymentDate = "waktu bayar belum terbaca"
             )
             if (res.isSuccess) {
                 Toast.makeText(ctx, "Struk berhasil dicetak!", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(ctx, "Gagal cetak: ${res.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, "Gagal mencetak. Periksa printer Bluetooth lalu coba lagi.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -447,8 +635,8 @@ class CollectorHomeFragment : Fragment() {
         try {
             var p = phone.replace(Regex("[^0-9]"), "")
             if (p.startsWith("08")) p = "62" + p.substring(1)
-            val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).format(amount)
-            val msg = "Halo Bp/Ibu $customerName, kami dari bagian penagihan internet ingin mengkonfirmasi tagihan periode $period sebesar $fmt. Mohon kesediaannya untuk pelunasan. Terima kasih."
+            val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }.format(amount)
+            val msg = net.gobes.billing.util.SapaanPelanggan.ensure(customerName, "Kami dari bagian penagihan internet ingin mengkonfirmasi tagihan periode $period sebesar $fmt. Mohon kesediaannya untuk pelunasan. Terima kasih.", "billing")
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$p?text=${Uri.encode(msg)}"))
             startActivity(intent)
         } catch (_: Exception) {

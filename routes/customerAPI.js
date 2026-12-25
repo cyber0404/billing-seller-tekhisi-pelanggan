@@ -1029,7 +1029,7 @@ router.get('/app/version', (req, res) => {
 
 // ─── 0.2 FULL FUNCTIONAL ENDPOINTS FOR ALL ROLES ────────────────────────────
 // Admin: Dashboard Statistik Lengkap
-router.get('/app/admin/dashboard', requireAdminApiAuth, async (req, res) => {
+router.get(['/app/admin/dashboard', '/app/admin/dasbor'], requireAdminApiAuth, async (req, res) => {
   try {
     const snapshot = await adminDashboardSnapshot();
     const billing = snapshot.billing;
@@ -1126,7 +1126,7 @@ router.get('/app/admin/dashboard', requireAdminApiAuth, async (req, res) => {
 
 // Admin: Dashboard lengkap (omzet, belum bayar, online/offline/isolir,
 // traffic multi-MikroTik, tiket, absen teknisi, stok menipis, backup, WA)
-router.get('/app/admin/dashboard/full', requireAdminApiAuth, async (req, res) => {
+router.get(['/app/admin/dashboard/full', '/app/admin/dasbor/full'], requireAdminApiAuth, async (req, res) => {
   try {
     const snapshot = await adminDashboardSnapshot();
     const billing = snapshot.billing;
@@ -2334,7 +2334,7 @@ router.post('/app/admin/unisolate-customer', requireAdminApiAuth, requireAdminOn
 });
 
 /// ─── 0.4 KOLEKTOR NATIVE APIS ───────────────────────────────────────────────
-router.get('/app/collector/dashboard', requireCollectorApiAuth, (req, res) => {
+router.get(['/app/collector/dashboard', '/app/collector/dasbor'], requireCollectorApiAuth, (req, res) => {
   try {
     const search = String(req.query.search || '').trim();
     const filterStatus = String(req.query.filter || 'all').trim(); // all, unpaid, today, isolir
@@ -6840,7 +6840,7 @@ router.get(['/app/admin/backups', '/app/admin/backup/status'],
     } catch (e) { res.status(500).json({ success: false, message: e.message }); }
   });
 
-router.post(['/app/admin/backup/create', '/app/admin/backups/create'],
+router.post(['/app/admin/backup/create', '/app/admin/backups/create', '/app/admin/cadangan/create'],
   requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
     try {
       const backupSvc = require('../services/backupService');
@@ -7100,7 +7100,7 @@ function resolveTechId(req) {
   return 0;
 }
 
-router.get('/app/tech/dashboard', requireTechApiAuth, (req, res) => {
+router.get(['/app/tech/dashboard', '/app/tech/dasbor'], requireTechApiAuth, (req, res) => {
   try {
     const techId = resolveTechId(req);
     const stats = techSvc.getTechStats(techId);
@@ -7428,7 +7428,7 @@ function techAreaAllowedCustomer(req, customer) {
   if (!filter.isRestricted) return true;
   return filter.areas.includes(techSvc.normalizeAreaName(customer?.area));
 }
-router.post('/app/tech/mikrotik/secret/kick', requireTechApiAuth, async (req, res) => {
+router.post(['/app/tech/mikrotik/secret/kick', '/app/tech/mikrotik/secret/putuskan'], requireTechApiAuth, async (req, res) => {
   try {
     const { username, routerId } = req.body;
     const uname = String(username || '').trim();
@@ -7683,7 +7683,7 @@ router.post('/app/tech/tr069/device/ssid', requireTechApiAuth, async (req, res) 
   }
 });
 
-router.post('/app/tech/tr069/device/password', requireTechApiAuth, async (req, res) => {
+router.post(['/app/tech/tr069/device/password', '/app/tech/tr069/device/kata sandi'], requireTechApiAuth, async (req, res) => {
   try {
     const { tag } = req.body;
     // Audit 29 #7: satu nilai kanonis. Dulu modem menerima
@@ -7738,7 +7738,7 @@ router.post('/app/tech/tr069/device/password', requireTechApiAuth, async (req, r
   }
 });
 
-router.post('/app/tech/tr069/device/reboot', requireTechApiAuth, async (req, res) => {
+router.post(['/app/tech/tr069/device/reboot', '/app/tech/tr069/device/mulai ulang'], requireTechApiAuth, async (req, res) => {
   try {
     const { tag } = req.body;
     if (!tag) return res.status(400).json({ success: false, message: 'Tag / ID perangkat tidak valid' });
@@ -9517,7 +9517,7 @@ router.post('/agent/login', apiLoginRateLimiter, express.json(), (req, res) => {
 });
 
 // ─── 9. API AGEN (Agent App) ────────────────────────────────────────────────
-router.get('/agent/dashboard', requireAgentApiAuth, (req, res) => {
+router.get(['/agent/dashboard', '/agent/dasbor'], requireAgentApiAuth, (req, res) => {
   try {
     const agentSvc = require('../services/agentService');
     const agent = agentSvc.getAgentById(req.agent.agentId) || req.agent;

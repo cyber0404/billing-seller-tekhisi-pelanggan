@@ -55,7 +55,8 @@ class TechHomeFragment : Fragment() {
     private var allResolvedTasks = mutableListOf<TechTaskItem>()
     private var displayedTasks = mutableListOf<TechTaskItem>()
     private lateinit var adapter: TechTasksAdapter
-    private var currentFilterMode = 0 // 0 = Assigned, 1 = Open Pool, 2 = All, 3 = Resolved
+    private var currentFilterMode = 0
+    private var deepNoticeShown = false // 0 = Assigned, 1 = Open Pool, 2 = All, 3 = Resolved
 
     private val whatsAppCallPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -72,6 +73,42 @@ class TechHomeFragment : Fragment() {
     }
 
     private fun getToken(): String = CustomerApplication.sessionManager.getAuthToken()
+
+    private fun readBoundedBody(resp: okhttp3.Response): String? {
+        val body = resp.body ?: return null
+        return body.byteStream().use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192); var total = 0
+            while (true) {
+                val n = input.read(buf); if (n < 0) break
+                total += n; if (total > 2_097_152) return@use null
+                out.write(buf, 0, n)
+            }
+            out.toString("UTF-8")
+        }
+    }
+
+    private var lastNavAt = 0L
+    private fun navGuard(): Boolean {
+        if (!isAdded || parentFragmentManager.isStateSaved) return false
+        val now = System.currentTimeMillis()
+        if (now - lastNavAt < 600L) return false
+        lastNavAt = now; return true
+    }
+    private fun stableRequestId(key: String): String {
+        val prefs = requireContext().getSharedPreferences("tech_home_req", android.content.Context.MODE_PRIVATE)
+        val scope = CustomerApplication.sessionManager.accountScopeKey()
+        val k = scope + "_" + key
+        return prefs.getString(k, null)?.takeIf { it.isNotBlank() } ?: run {
+            val id = java.util.UUID.randomUUID().toString()
+            prefs.edit().putString(k, id).commit(); id
+        }
+    }
+    private fun clearRequestId(key: String) {
+        try { requireContext().getSharedPreferences("tech_home_req", android.content.Context.MODE_PRIVATE)
+            .edit().remove(CustomerApplication.sessionManager.accountScopeKey() + "_" + key).commit() } catch (_: Exception) {}
+    }
+
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -110,29 +147,34 @@ class TechHomeFragment : Fragment() {
 
 
         binding.btnTechMapPppoe.setOnClickListener {
+            if (!navGuard()) return@setOnClickListener
             parentFragmentManager.beginTransaction()
                 .replace(R.id.fragment_container, net.gobes.billing.ui.map.NetworkMapFragment.newInstance("pppoe"))
                 .addToBackStack(null).commit()
         }
         binding.btnTechMapVoucher.setOnClickListener {
+            if (!navGuard()) return@setOnClickListener
             parentFragmentManager.beginTransaction()
                 .replace(R.id.fragment_container, net.gobes.billing.ui.map.NetworkMapFragment.newInstance("voucher"))
                 .addToBackStack(null).commit()
         }
 
         binding.btnTechMonitor.setOnClickListener {
+            if (!navGuard()) return@setOnClickListener
             parentFragmentManager.beginTransaction()
                 .replace(R.id.fragment_container, TechMonitorFragment())
                 .addToBackStack(null).commit()
         }
 
         binding.btnTechOps.setOnClickListener {
+            if (!navGuard()) return@setOnClickListener
             parentFragmentManager.beginTransaction()
                 .replace(R.id.fragment_container, TechOpsFragment())
                 .addToBackStack(null).commit()
         }
 
         binding.btnTechAttendance.setOnClickListener {
+            if (!navGuard()) return@setOnClickListener
             parentFragmentManager.beginTransaction()
                 .replace(R.id.fragment_container, TechAttendanceFragment())
                 .addToBackStack(null).commit()
@@ -148,7 +190,7 @@ class TechHomeFragment : Fragment() {
             }
             Toast.makeText(
                 context,
-                if (allAssignedTasks.isEmpty()) "Belum ada tugas untuk Anda. Cek Pool Tiket Baru di bawah."
+                if (allAssignedTasks.isEmpty()) "Belum ada tugas untuk Anda. Cek Antrean Tiket Baru di bawah."
                 else "Ini tugas Anda. Tekan tombol besar di kartu untuk mulai.",
                 Toast.LENGTH_LONG
             ).show()
@@ -183,17 +225,15 @@ class TechHomeFragment : Fragment() {
 
     private fun updateFilterButtonStyles() {
         binding.btnFilterAssigned.text = "Tugas Saya (${allAssignedTasks.size})"
-        binding.btnFilterOpen.text = "Pool (${allOpenTasks.size})"
+        binding.btnFilterOpen.text = "Antrean (${allOpenTasks.size})"
         binding.btnFilterAll.text = "Semua (${(allAssignedTasks + allOpenTasks + allResolvedTasks).distinctBy { it.id }.size})"
         binding.btnFilterResolved.text = "Selesai (${allResolvedTasks.size})"
-        val activeBg = android.graphics.Color.parseColor("#2563EB")
-        val inactiveBg = android.graphics.Color.parseColor("#334155")
-
+        // Audit45 R3: satu jalur chip filter (warna kontras +
+        // label/status terpilih untuk pembaca layar).
         val buttons = listOf(binding.btnFilterAssigned, binding.btnFilterOpen, binding.btnFilterAll, binding.btnFilterResolved)
         for (i in buttons.indices) {
-            val isActive = i == currentFilterMode
-            buttons[i].backgroundTintList = android.content.res.ColorStateList.valueOf(if (isActive) activeBg else inactiveBg)
-            buttons[i].setTextColor(if (isActive) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#CBD5E1"))
+            net.gobes.billing.util.ThemeManager.styleFilterChip(
+                buttons[i], i == currentFilterMode)
         }
     }
 
@@ -210,6 +250,24 @@ class TechHomeFragment : Fragment() {
             }
             3 -> displayedTasks.addAll(allResolvedTasks)
         }
+        // Deep-link tiket: tiket tujuan paling atas; bila filter
+        // sekarang menyembunyikannya, ambil dari semua daftar.
+        val deepTicketId = arguments?.getLong("ticket_id", 0) ?: 0
+        if (deepTicketId > 0) {
+            val all = (allAssignedTasks + allOpenTasks + allResolvedTasks)
+                .distinctBy { it.id }
+            val match = all.firstOrNull { it.id.toLong() == deepTicketId }
+            if (match != null) {
+                displayedTasks.removeAll { it.id == match.id }
+                displayedTasks.add(0, match)
+            } else if ((allAssignedTasks.isNotEmpty() || allOpenTasks.isNotEmpty() ||
+                    allResolvedTasks.isNotEmpty()) && !deepNoticeShown) {
+                deepNoticeShown = true
+                Toast.makeText(context,
+                    "Tiket #$deepTicketId dari notifikasi tidak ditemukan di daftar tugas. Muat ulang atau cek di Teknisi Lengkap.",
+                    Toast.LENGTH_LONG).show()
+            }
+        }
         adapter.notifyDataSetChanged()
 
         if (displayedTasks.isEmpty()) {
@@ -221,69 +279,137 @@ class TechHomeFragment : Fragment() {
         }
     }
 
+    private var dashSeq = 0
     private fun fetchDashboardData() {
+        if (view == null) return
+        val seq = ++dashSeq
+        val scopeSnapshot = CustomerApplication.sessionManager.accountScopeKey()
+        val baseSnapshot = getBaseUrl(); val tokenSnapshot = getToken()
         binding.swipeRefresh.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
             val techId = CustomerApplication.sessionManager.getCustomerId()
             // Tanpa id akun jangan pakai id teknisi lain (dulu 1);
             // server mengambil identitas dari token.
             val url = if (techId > 0)
-                "${getBaseUrl()}/api/customer/app/tech/dashboard?techId=$techId"
-            else "${getBaseUrl()}/api/customer/app/tech/dashboard"
+                "$baseSnapshot/api/customer/app/tech/dashboard?techId=$techId"
+            else "$baseSnapshot/api/customer/app/tech/dashboard"
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url(url)
-                        .addHeader("Authorization", "Bearer ${getToken()}")
+                        .addHeader("Authorization", "Bearer $tokenSnapshot")
                         .build()
                     val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
+                    if (resp.isSuccessful) readBoundedBody(resp) else null
                 } catch (_: Exception) { null }
             }
 
-            if (_binding == null) return@launch
+            if (_binding == null || seq != dashSeq ||
+                CustomerApplication.sessionManager.accountScopeKey() != scopeSnapshot) return@launch
             binding.swipeRefresh.isRefreshing = false
             if (responseStr == null) {
-                Toast.makeText(context, "Data tugas gagal dimuat. Tarik ke bawah untuk mencoba lagi.", Toast.LENGTH_LONG).show()
+                binding.tvCountAssigned.text = "—"
+                binding.tvCountOpen.text = "—"
+                binding.tvCountResolved.text = "—"
+                Toast.makeText(context,
+                    "⚠️ Data tugas gagal dimuat — statistik belum terbaca, daftar di bawah data terakhir. Tarik untuk mencoba lagi.",
+                    Toast.LENGTH_LONG).show()
             }
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    val data = json.optJSONObject("data")
+                    val data = if (net.gobes.billing.util.JsonRows.successTrue(json))
+                        json.optJSONObject("data") else null
+                    if (data == null) {
+                        binding.tvCountAssigned.text = "—"
+                        binding.tvCountOpen.text = "—"
+                        binding.tvCountResolved.text = "—"
+                        Toast.makeText(context,
+                            "⚠️ Data tugas belum terbaca dari server — statistik belum terbaca, daftar di bawah data terakhir. Tarik untuk mencoba lagi.",
+                            Toast.LENGTH_LONG).show()
+                    }
                     if (data != null) {
                         val tech = data.optJSONObject("tech")
                         if (tech != null) {
-                            val name = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(tech.optString("name")).ifBlank { "Teknisi Lapangan" }
-                            val area = tech.optString("area", "").trim().takeUnless { it.isBlank() || it.equals("null", true) } ?: "belum diatur"
+                            val name = net.gobes.billing.data.pref.SessionManager
+                                .cleanDisplayName(net.gobes.billing.util.JsonRows.clean(tech, "name"))
+                                .ifBlank { "Nama teknisi belum terbaca" }
+                            val area = net.gobes.billing.util.JsonRows.clean(tech, "area")
+                                .ifBlank { "belum terbaca" }
                             binding.tvTechName.text = name
                             binding.tvTechArea.text = "📍 Area: $area"
                         }
 
 
-                        allAssignedTasks.clear()
-                        val assignedArr = data.optJSONArray("assignedTickets") ?: JSONArray()
-                        for (i in 0 until assignedArr.length()) {
-                            val item = assignedArr.getJSONObject(i)
-                            allAssignedTasks.add(parseTaskItem(item, isAssigned = true, isOpen = false))
+                        val assignedArr = data.optJSONArray("assignedTickets")
+                        if (assignedArr == null) {
+                            android.widget.Toast.makeText(context,
+                                "⚠️ Daftar tugas saya belum terbaca dari server — ini bukan berarti kosong. Menampilkan data terakhir.",
+                                android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            val (rows, skipped) = net.gobes.billing.util.JsonRows.objects(assignedArr)
+                            allAssignedTasks.clear()
+                            rows.map { parseTaskItem(it, isAssigned = true, isOpen = false) }
+                                .filter { it.id > 0 && it.status !in
+                                    setOf("resolved", "done", "completed", "closed", "selesai", "ditutup", "cancelled", "batal") }
+                                .distinctBy { it.id }
+                                .forEach { allAssignedTasks.add(it) }
+                            val invalidallAssignedTasks = rows.count {
+                                net.gobes.billing.util.JsonRows.strictId(it, "id") == null }
+                            net.gobes.billing.util.JsonRows.warnSkipped(context,
+                                skipped + invalidallAssignedTasks, "tugas saya")
                         }
 
-                        allOpenTasks.clear()
-                        val openArr = data.optJSONArray("openTickets") ?: JSONArray()
-                        for (i in 0 until openArr.length()) {
-                            val item = openArr.getJSONObject(i)
-                            allOpenTasks.add(parseTaskItem(item, isAssigned = false, isOpen = true))
+                        val openArr = data.optJSONArray("openTickets")
+                        if (openArr == null) {
+                            android.widget.Toast.makeText(context,
+                                "⚠️ Daftar pool tugas belum terbaca dari server — ini bukan berarti kosong. Menampilkan data terakhir.",
+                                android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            val (rows, skipped) = net.gobes.billing.util.JsonRows.objects(openArr)
+                            allOpenTasks.clear()
+                            rows.map { parseTaskItem(it, isAssigned = false, isOpen = true) }
+                                .filter { it.id > 0 && it.status !in
+                                    setOf("resolved", "done", "completed", "closed", "selesai", "ditutup", "cancelled", "batal") }
+                                .distinctBy { it.id }
+                                .forEach { allOpenTasks.add(it) }
+                            val invalidallOpenTasks = rows.count {
+                                net.gobes.billing.util.JsonRows.strictId(it, "id") == null }
+                            net.gobes.billing.util.JsonRows.warnSkipped(context,
+                                skipped + invalidallOpenTasks, "pool tugas")
                         }
 
-                        allResolvedTasks.clear()
-                        val resolvedArr = data.optJSONArray("resolvedTickets") ?: JSONArray()
-                        for (i in 0 until resolvedArr.length()) {
-                            val item = resolvedArr.getJSONObject(i)
-                            allResolvedTasks.add(parseTaskItem(item, isAssigned = false, isOpen = false))
+                        // Anti-dobel antar-tab: tiket yang sudah jadi
+                        // tugas saya tidak tampil lagi di Pool.
+                        val assignedIds = allAssignedTasks.map { it.id }.toSet()
+                        allOpenTasks.removeAll { it.id in assignedIds }
+                        val resolvedArr = data.optJSONArray("resolvedTickets")
+                        if (resolvedArr == null) {
+                            android.widget.Toast.makeText(context,
+                                "⚠️ Daftar tugas selesai belum terbaca dari server — ini bukan berarti kosong. Menampilkan data terakhir.",
+                                android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            val (rows, skipped) = net.gobes.billing.util.JsonRows.objects(resolvedArr)
+                            allResolvedTasks.clear()
+                            rows.map { parseTaskItem(it, isAssigned = false, isOpen = false) }
+                                .filter { it.id > 0 && it.status in
+                                    setOf("resolved", "done", "completed", "closed", "selesai", "ditutup") }
+                                .distinctBy { it.id }
+                                .forEach { allResolvedTasks.add(it) }
+                            val invalidallResolvedTasks = rows.count {
+                                net.gobes.billing.util.JsonRows.strictId(it, "id") == null }
+                            net.gobes.billing.util.JsonRows.warnSkipped(context,
+                                skipped + invalidallResolvedTasks, "tugas selesai")
                         }
 
-                        // Statistik sesuai daftar yang tampil di tab.
-                        binding.tvCountAssigned.text = allAssignedTasks.size.toString()
-                        binding.tvCountOpen.text = allOpenTasks.size.toString()
-                        binding.tvCountResolved.text = allResolvedTasks.size.toString()
+                        val activeIds = (allAssignedTasks + allOpenTasks).map { it.id }.toSet()
+                        allResolvedTasks.removeAll { it.id in activeIds }
+                        // Statistik: array hilang = belum terbaca, bukan stale.
+                        binding.tvCountAssigned.text =
+                            if (assignedArr == null) "—" else allAssignedTasks.size.toString()
+                        binding.tvCountOpen.text =
+                            if (openArr == null) "—" else allOpenTasks.size.toString()
+                        binding.tvCountResolved.text =
+                            if (resolvedArr == null) "—" else allResolvedTasks.size.toString()
                         updateFilterButtonStyles()
                         applyFilter()
                     }
@@ -295,13 +421,13 @@ class TechHomeFragment : Fragment() {
     private fun parseTaskItem(obj: JSONObject, isAssigned: Boolean, isOpen: Boolean): TechTaskItem {
         fun clean(vararg keys: String): String {
             for (key in keys) {
-                val v = obj.optString(key, "").trim()
-                if (v.isNotEmpty() && !v.equals("null", true) && v != "-") return v
+                val v = net.gobes.billing.util.JsonRows.clean(obj, key)
+                if (v.isNotEmpty()) return v
             }
             return ""
         }
         return TechTaskItem(
-            id = obj.optInt("id", 0),
+            id = net.gobes.billing.util.JsonRows.strictId(obj, "id") ?: 0,
             customerName = clean("customer_name").ifBlank { "Nama belum terbaca" },
             customerPhone = clean("customer_phone").ifBlank { "Nomor belum terbaca" },
             customerAddress = clean("customer_address").ifBlank { "Alamat belum terbaca" },
@@ -309,21 +435,26 @@ class TechHomeFragment : Fragment() {
             message = clean("message", "description").ifBlank { "Isi keluhan belum terbaca" },
             status = clean("status").lowercase(),
             notes = clean("technician_notes"),
-            createdAt = clean("created_at").ifBlank { "belum terbaca" },
+            createdAt = net.gobes.billing.util.formatTanggalId(clean("created_at")),
             isAssignedToMe = isAssigned,
             isOpenPool = isOpen
         )
     }
 
+    // Nomor belum terbaca tidak pernah ditulis sebagai Tiket #0
+    // di layar, pesan WA, maupun dialog.
+    private fun ticketLabel(task: TechTaskItem): String =
+        if (task.id > 0) "Tiket #${task.id}" else "Tiket nomor belum terbaca"
+
     private fun openWhatsApp(task: TechTaskItem) {
         val phone = task.customerPhone.replace(Regex("[^0-9]"), "")
-        if (phone.isEmpty()) {
-            Toast.makeText(context, "Nomor WhatsApp pelanggan tidak tersedia", Toast.LENGTH_SHORT).show()
+        if (phone.length !in 9..15) {
+            Toast.makeText(context, "Nomor WhatsApp pelanggan belum terbaca/tidak sah", Toast.LENGTH_SHORT).show()
             return
         }
         val targetPhone = if (phone.startsWith("0")) "62" + phone.substring(1) else phone
         val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi" }
-        val msg = "Halo Bapak/Ibu ${task.customerName}, saya $techName dari Tim Teknisi ISP GobesNet terkait tiket keluhan #${task.id} (${task.subject}). Apakah saat ini dapat dikunjungi untuk pengecekan?"
+        val msg = net.gobes.billing.util.SapaanPelanggan.ensure(task.customerName, "Saya $techName dari Tim Teknisi ISP GobesNet terkait ${ticketLabel(task).lowercase()} (${task.subject}). Apakah saat ini dapat dikunjungi untuk pengecekan?", "gangguan")
         val uri = Uri.parse("https://wa.me/$targetPhone?text=" + URLEncoder.encode(msg, "UTF-8"))
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -338,8 +469,8 @@ class TechHomeFragment : Fragment() {
             this,
             task.customerPhone,
             task.customerName,
-            "Halo Bapak/Ibu ${task.customerName}, saya $techName dari Tim Teknisi " +
-                "GobesNet terkait tiket #${task.id} (${task.subject})."
+            net.gobes.billing.util.SapaanPelanggan.ensure(task.customerName, "Saya $techName dari Tim Teknisi " +
+                "GobesNet terkait ${ticketLabel(task).lowercase()} (${task.subject}).", "gangguan")
         ) { permissions -> whatsAppCallPermissionLauncher.launch(permissions) }
     }
 
@@ -358,24 +489,36 @@ class TechHomeFragment : Fragment() {
     }
 
     private fun handleTaskAction(task: TechTaskItem) {
-        if (task.isOpenPool) {
+        if (task.id <= 0) {
+            Toast.makeText(context,
+                "Nomor tiket belum terbaca, tindakan dimatikan. Tarik untuk muat ulang.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        if (task.status in setOf("cancelled", "batal")) {
+            Toast.makeText(context, "${ticketLabel(task)} sudah dibatalkan.",
+                Toast.LENGTH_SHORT).show()
+        } else if (task.isOpenPool) {
             // Ambil tiket
             AlertDialog.Builder(requireContext())
-                .setTitle("✋ Ambil Tugas SPK #${task.id}")
+                .setTitle("✋ Ambil Tugas SPK ${ticketLabel(task)}")
                 .setMessage("Apakah Anda ingin mengambil tugas keluhan untuk pelanggan ${task.customerName}?")
                 .setPositiveButton("Ambil Tugas") { _, _ -> takeTicket(task.id) }
                 .setNegativeButton("Batal", null)
                 .show()
-        } else if (task.status == "open") {
-            // Mulai pengerjaan
-            updateTicketStatus(task.id, "in_progress", "Mulai pengerjaan oleh teknisi.")
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+        } else if (task.status in setOf("open", "pending", "assigned", "baru")) {
+            // Mulai / lanjutkan pengerjaan (pending tidak mati).
+            updateTicketStatus(task.id, "in_progress",
+                if (task.status == "pending") "Pengerjaan dilanjutkan dari status menunggu."
+                else "Mulai pengerjaan oleh teknisi.")
         } else if (task.status == "in_progress") {
             // Selesaikan tiket dengan catatan
             showCompleteDialog(task)
-        } else if (task.status in setOf("resolved", "closed", "done", "completed", "selesai")) {
-            Toast.makeText(context, "Tiket #${task.id} sudah selesai.", Toast.LENGTH_SHORT).show()
+        } else if (task.status in setOf("resolved", "closed", "done", "completed", "selesai", "ditutup")) {
+            Toast.makeText(context, "${ticketLabel(task)} sudah selesai.", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(context, "Status tiket #${task.id} belum terbaca, muat ulang dulu.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Status ${ticketLabel(task).lowercase()} belum terbaca, muat ulang dulu.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -385,7 +528,7 @@ class TechHomeFragment : Fragment() {
         // foto, checklist, laporan stok (bahan atau tidak pakai bahan),
         // catatan, dan nama penerima + centang Pekerjaan diterima.
         AlertDialog.Builder(requireContext())
-            .setTitle("🧰 Selesaikan Tiket #${task.id}")
+            .setTitle("🧰 Selesaikan ${ticketLabel(task)}")
             .setMessage(
                 "Tiket untuk ${task.customerName} diselesaikan di Teknisi Lengkap. " +
                     "Laporan stok wajib dipilih: ada bahan terpakai (isi barang + jumlah) " +
@@ -401,16 +544,27 @@ class TechHomeFragment : Fragment() {
             }
             .setNegativeButton("Batal", null)
             .show()
+            .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
     }
 
     private val inFlight = mutableSetOf<String>()
     private fun takeTicket(ticketId: Int) {
+        if (ticketId <= 0) {
+            Toast.makeText(context,
+                "Nomor tiket belum terbaca, tiket tidak bisa diambil. Tarik untuk muat ulang.",
+                Toast.LENGTH_LONG).show(); return
+        }
         if (!inFlight.add("take_$ticketId")) { Toast.makeText(context, "Tiket sedang diambil, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
+        val reqKey = "take_$ticketId"
+        val clientRequestId = stableRequestId(reqKey)
+        val scopeSnapshot = CustomerApplication.sessionManager.accountScopeKey()
+        val baseSnapshot = getBaseUrl(); val tokenSnapshot = getToken()
         viewLifecycleOwner.lifecycleScope.launch {
             val techId = CustomerApplication.sessionManager.getCustomerId()
-            val url = "${getBaseUrl()}/api/customer/app/tech/tickets/take"
+            val url = "$baseSnapshot/api/customer/app/tech/tickets/take"
             val bodyJson = JSONObject().apply {
                 put("ticketId", ticketId)
+                put("clientRequestId", clientRequestId)
                 if (techId > 0) put("techId", techId)
             }.toString()
 
@@ -418,10 +572,15 @@ class TechHomeFragment : Fragment() {
                 try {
                     val body = bodyJson.toRequestBody("application/json".toMediaType())
                     val req = Request.Builder().url(url)
-                        .addHeader("Authorization", "Bearer ${getToken()}")
+                        .addHeader("Authorization", "Bearer $tokenSnapshot")
                         .post(body).build()
                     val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
+                    val parsed = readBoundedBody(resp)?.let {
+                        try { JSONObject(it) } catch (_: Exception) { null } }
+                    if (resp.isSuccessful) parsed?.toString() else
+                        JSONObject().put("success", false).put("message",
+                            net.gobes.billing.util.JsonRows.clean(parsed, "message")
+                                .ifBlank { "Server menjawab HTTP ${resp.code}" }).toString()
                 } catch (_: Exception) { null }
             }
 
@@ -430,13 +589,24 @@ class TechHomeFragment : Fragment() {
             if (respStr != null) {
                 try {
                     val json = JSONObject(respStr)
-                    val msg = json.optString("message", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) }
-                        ?: if (json.optBoolean("success", false)) "Tiket #$ticketId berhasil diambil" else "Tiket gagal diambil"
-                    if (json.optBoolean("success", false)) {
+                    val msg = net.gobes.billing.util.JsonRows.clean(json, "message").takeIf { it.isNotEmpty() }
+                        ?: if (net.gobes.billing.util.JsonRows.successTrue(json)) "Tiket #$ticketId berhasil diambil" else "Tiket gagal diambil"
+                    // Audit 29 #2: server menggemakan ticketId di
+                    // level atas + data.id/data.ticketId; terima
+                    // ketiganya agar sukses tidak tampil peringatan.
+                    val echoId = net.gobes.billing.util.JsonRows.strictId(json, "ticketId")
+                        ?: net.gobes.billing.util.JsonRows.strictId(
+                            json.optJSONObject("data"), "ticketId")
+                        ?: net.gobes.billing.util.JsonRows.strictId(
+                            json.optJSONObject("data"), "id")
+                    if (net.gobes.billing.util.JsonRows.successTrue(json) &&
+                        echoId == ticketId) {
+                        clearRequestId(reqKey)
                         Toast.makeText(context, "✅ $msg", Toast.LENGTH_SHORT).show()
                         fetchDashboardData()
                     } else {
                         Toast.makeText(context, "⚠️ $msg", Toast.LENGTH_LONG).show()
+                        fetchDashboardData()
                     }
                 } catch (_: Exception) {
                     Toast.makeText(context, "Jawaban server tidak terbaca, tiket belum tentu terambil. Muat ulang.", Toast.LENGTH_LONG).show()
@@ -449,12 +619,22 @@ class TechHomeFragment : Fragment() {
     }
 
     private fun updateTicketStatus(ticketId: Int, status: String, notes: String) {
+        if (ticketId <= 0) {
+            Toast.makeText(context,
+                "Nomor tiket belum terbaca, status tidak bisa diubah. Tarik untuk muat ulang.",
+                Toast.LENGTH_LONG).show(); return
+        }
         if (!inFlight.add("status_$ticketId")) { Toast.makeText(context, "Status tiket sedang diperbarui, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
+        val reqKey = "status_${ticketId}_$status"
+        val clientRequestId = stableRequestId(reqKey)
+        val scopeSnapshot = CustomerApplication.sessionManager.accountScopeKey()
+        val baseSnapshot = getBaseUrl(); val tokenSnapshot = getToken()
         viewLifecycleOwner.lifecycleScope.launch {
             val techId = CustomerApplication.sessionManager.getCustomerId()
-            val url = "${getBaseUrl()}/api/customer/app/tech/tickets/update"
+            val url = "$baseSnapshot/api/customer/app/tech/tickets/update"
             val bodyJson = JSONObject().apply {
                 put("ticketId", ticketId)
+                put("clientRequestId", clientRequestId)
                 if (techId > 0) put("techId", techId)
                 put("status", status)
                 put("notes", notes)
@@ -464,10 +644,15 @@ class TechHomeFragment : Fragment() {
                 try {
                     val body = bodyJson.toRequestBody("application/json".toMediaType())
                     val req = Request.Builder().url(url)
-                        .addHeader("Authorization", "Bearer ${getToken()}")
+                        .addHeader("Authorization", "Bearer $tokenSnapshot")
                         .post(body).build()
                     val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
+                    val parsed = readBoundedBody(resp)?.let {
+                        try { JSONObject(it) } catch (_: Exception) { null } }
+                    if (resp.isSuccessful) parsed?.toString() else
+                        JSONObject().put("success", false).put("message",
+                            net.gobes.billing.util.JsonRows.clean(parsed, "message")
+                                .ifBlank { "Server menjawab HTTP ${resp.code}" }).toString()
                 } catch (_: Exception) { null }
             }
 
@@ -476,13 +661,24 @@ class TechHomeFragment : Fragment() {
             if (respStr != null) {
                 try {
                     val json = JSONObject(respStr)
-                    val msg = json.optString("message", "").trim().takeIf { it.isNotEmpty() && !it.equals("null", true) }
-                        ?: if (json.optBoolean("success", false)) "Status tiket berhasil diperbarui" else "Status tiket gagal diperbarui"
-                    if (json.optBoolean("success", false)) {
+                    val msg = net.gobes.billing.util.JsonRows.clean(json, "message").takeIf { it.isNotEmpty() }
+                        ?: if (net.gobes.billing.util.JsonRows.successTrue(json)) "Status tiket berhasil diperbarui" else "Status tiket gagal diperbarui"
+                    val echoId = net.gobes.billing.util.JsonRows.strictId(json, "ticketId")
+                        ?: net.gobes.billing.util.JsonRows.strictId(
+                            json.optJSONObject("data"), "ticketId")
+                        ?: net.gobes.billing.util.JsonRows.strictId(
+                            json.optJSONObject("data"), "id")
+                    val echoStatus = net.gobes.billing.util.JsonRows.clean(json, "status")
+                        .ifBlank { net.gobes.billing.util.JsonRows.clean(json.optJSONObject("data"), "status") }
+                        .lowercase()
+                    if (net.gobes.billing.util.JsonRows.successTrue(json) &&
+                        echoId == ticketId && echoStatus == status) {
+                        clearRequestId(reqKey)
                         Toast.makeText(context, "✅ $msg", Toast.LENGTH_SHORT).show()
                         fetchDashboardData()
                     } else {
                         Toast.makeText(context, "⚠️ $msg", Toast.LENGTH_LONG).show()
+                        fetchDashboardData()
                     }
                 } catch (_: Exception) {
                     Toast.makeText(context, "Jawaban server tidak terbaca, status belum tentu berubah. Muat ulang.", Toast.LENGTH_LONG).show()
@@ -519,7 +715,8 @@ class TechTasksAdapter(
         val task = tasks[position]
         val b = holder.binding
 
-        b.tvTaskId.text = "Tiket #${task.id}"
+        b.tvTaskId.text = if (task.id > 0) "Tiket #${task.id}"
+            else "Tiket nomor belum terbaca"
         b.tvCustomerName.text = task.customerName
         b.tvCustomerPhone.text = "📞 " + task.customerPhone
         b.tvCustomerAddress.text = "📍 " + task.customerAddress
@@ -536,7 +733,7 @@ class TechTasksAdapter(
 
         // Status Badge & Action Button styling
         when (task.status.lowercase()) {
-            "resolved", "closed", "done", "completed", "selesai" -> {
+            "resolved", "closed", "done", "completed", "selesai", "ditutup" -> {
                 b.tvTaskStatus.text = "🟢 SELESAI"
                 b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
                 b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#16A34A"))
@@ -544,7 +741,27 @@ class TechTasksAdapter(
                 b.btnTaskAction.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#334155"))
                 b.btnTaskAction.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
                 b.btnTaskAction.isEnabled = false
-                b.btnTaskAction.alpha = 0.7f
+                b.btnTaskAction.alpha = 1f
+            }
+            "cancelled", "batal" -> {
+                b.tvTaskStatus.text = "🚫 DIBATALKAN"
+                b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
+                b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#475569"))
+                b.btnTaskAction.text = "🚫 Dibatalkan"
+                b.btnTaskAction.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#334155"))
+                b.btnTaskAction.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+                b.btnTaskAction.isEnabled = false
+                b.btnTaskAction.alpha = 1f
+            }
+            "pending" -> {
+                b.tvTaskStatus.text = "🟠 MENUNGGU"
+                b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
+                b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#D97706"))
+                b.btnTaskAction.text = "▶ Lanjutkan"
+                b.btnTaskAction.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2563EB"))
+                b.btnTaskAction.setTextColor(android.graphics.Color.WHITE)
+                b.btnTaskAction.isEnabled = true
+                b.btnTaskAction.alpha = 1.0f
             }
             "in_progress" -> {
                 b.tvTaskStatus.text = "🔵 SEDANG DIKERJAKAN"
@@ -556,7 +773,7 @@ class TechTasksAdapter(
                 b.btnTaskAction.isEnabled = true
                 b.btnTaskAction.alpha = 1.0f
             }
-            else -> {
+            "open", "assigned", "baru" -> {
                 if (task.isOpenPool) {
                     b.tvTaskStatus.text = "🟡 POOL BARU"
                     b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
@@ -575,8 +792,34 @@ class TechTasksAdapter(
                 b.btnTaskAction.isEnabled = true
                 b.btnTaskAction.alpha = 1.0f
             }
+            else -> {
+                b.tvTaskStatus.text = "❔ STATUS BELUM TERBACA"
+                b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
+                b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#475569"))
+                b.btnTaskAction.text = "Status Belum Terbaca"
+                b.btnTaskAction.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#334155"))
+                b.btnTaskAction.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+                b.btnTaskAction.isEnabled = false
+                b.btnTaskAction.alpha = 1f
+            }
         }
 
+        if (task.id <= 0) {
+            // Baris nomor belum terbaca (bila lolos filter): semua
+            // tindakan mati, tidak ada handle/WA atas nama Tiket #0.
+            b.btnTaskAction.text = "Nomor Belum Terbaca"
+            b.btnTaskAction.isEnabled = task.id > 0
+            b.btnTaskAction.alpha = 1f
+            b.btnTaskWhatsapp.isEnabled = false
+            b.btnTaskWhatsapp.alpha = 1f
+            b.btnTaskWhatsappCall.isEnabled = false
+            b.btnTaskWhatsappCall.alpha = 1f
+        } else {
+            b.btnTaskWhatsapp.isEnabled = true
+            b.btnTaskWhatsapp.alpha = 1.0f
+            b.btnTaskWhatsappCall.isEnabled = true
+            b.btnTaskWhatsappCall.alpha = 1.0f
+        }
         b.btnTaskWhatsapp.setOnClickListener { onWhatsAppClick(task) }
         b.btnTaskWhatsappCall.setOnClickListener { onWhatsAppCallClick(task) }
         b.btnTaskMaps.setOnClickListener { onMapsClick(task) }

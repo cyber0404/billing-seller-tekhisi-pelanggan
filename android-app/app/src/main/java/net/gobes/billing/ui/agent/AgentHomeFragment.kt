@@ -37,6 +37,13 @@ import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.DialogInputs
+import net.gobes.billing.util.SubmitOutcome
+import net.gobes.billing.util.SubmitOutcomeClassifier
+import net.gobes.billing.util.dpPx
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 class AgentHomeFragment : Fragment() {
     private var _binding: FragmentAgentHomeBinding? = null
@@ -44,9 +51,13 @@ class AgentHomeFragment : Fragment() {
 
     private var agentBalance: Long = 0
     private var topupPollJob: Job? = null
+    private var topupSheetDialog: AlertDialog? = null
     private var topupCreating = false
+    private var balanceLoaded = false
     private var agentName: String = "Agen Resmi"
     private var availablePrices = mutableListOf<JSONObject>()
+    private var pricesSkipped = 0
+    private var fetchSeq = 0
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -59,6 +70,14 @@ class AgentHomeFragment : Fragment() {
     }
 
     private fun getToken(): String = CustomerApplication.sessionManager.getAuthToken()
+
+    /** Teks server bersih: "null"/"undefined"/"-" tidak tampil mentah. */
+    private fun cleanStr(obj: JSONObject?, key: String): String =
+        net.gobes.billing.util.JsonRows.clean(obj, key)
+
+    /** Angka ketat: hilang/null/bukan angka = null, bukan Rp0 tebakan. */
+    private fun longOrNull(obj: JSONObject?, key: String): Long? =
+        net.gobes.billing.util.JsonRows.strictLong(obj, key)
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -110,7 +129,8 @@ class AgentHomeFragment : Fragment() {
     }
 
     private fun fetchAgentDashboard() {
-        if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
+        if (view == null) return
+        val seq = ++fetchSeq
         binding.swipeRefresh.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/agent/dashboard"
@@ -124,36 +144,59 @@ class AgentHomeFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
+            if (_binding == null || seq != fetchSeq || view == null)
+                return@launch
             binding.swipeRefresh.isRefreshing = false
 
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
                     val data = json.optJSONObject("data")
-                    if (data != null) {
-                        val agentObj = data.optJSONObject("agent")
-                        if (agentObj != null) {
-                            agentName = agentObj.optString("name", "Agen Resmi")
-                            agentBalance = agentObj.optLong("balance", 0)
-                            binding.tvAgentName.text = "Agen: $agentName"
-                            binding.tvAgentBalance.text = formatRupiah(agentBalance)
-                        }
-
-                        availablePrices.clear()
-                        val pricesArr = data.optJSONArray("prices") ?: JSONArray()
-                        for (i in 0 until pricesArr.length()) {
-                            availablePrices.add(pricesArr.getJSONObject(i))
-                        }
-
-                        renderVoucherCards()
+                    if (!net.gobes.billing.util.JsonRows.successTrue(json) || data == null) {
+                        throw Exception("dasbor belum terbaca")
                     }
+                    val agentObj = data.optJSONObject("agent")
+                    val bal = longOrNull(agentObj, "balance")
+                    balanceLoaded = bal != null
+                    if (bal != null) agentBalance = bal
+                    agentName = cleanStr(agentObj, "name").ifBlank { "Nama agen belum terbaca" }
+                    binding.tvAgentName.text = "Agen: $agentName"
+                    binding.tvAgentBalance.text =
+                        if (balanceLoaded) formatRupiah(agentBalance) else "Saldo belum terbaca"
+
+                    // Daftar harga hilang != tidak ada paket.
+                    val pricesArr = data.optJSONArray("prices")
+                        ?: throw Exception("daftar harga belum terbaca")
+                    val rows = mutableListOf<JSONObject>(); var skipped = 0
+                    for (i in 0 until pricesArr.length()) {
+                        val o = pricesArr.optJSONObject(i)
+                        if (o == null) skipped++ else rows.add(o)
+                    }
+                    availablePrices.clear(); availablePrices.addAll(rows)
+                    pricesSkipped = skipped
+                    renderVoucherCards()
                 } catch (_: Exception) {
-                    binding.tvEmptyVouchers.visibility = View.VISIBLE
-                    binding.tvEmptyVouchers.text = "Gagal memproses data paket voucher"
+                    balanceLoaded = false
+                    if (_binding != null) {
+                        binding.tvAgentBalance.text = "Saldo belum terbaca"
+                        binding.tvEmptyVouchers.visibility = View.VISIBLE
+                        binding.tvEmptyVouchers.text =
+                            "Data seller belum terbaca dari server. Ini bukan berarti paket/saldo kosong; tarik untuk muat ulang." +
+                            if (availablePrices.isNotEmpty())
+                                " Kartu paket di bawah data lama/basi." else "" 
+                        binding.tvVoucherCount.text = if (availablePrices.isNotEmpty())
+                            "${availablePrices.size} Paket (data lama)" else "Paket belum terbaca"
+                    }
                 }
             } else {
+                balanceLoaded = false
+                binding.tvAgentBalance.text = "Saldo belum terbaca"
                 binding.tvEmptyVouchers.visibility = View.VISIBLE
-                binding.tvEmptyVouchers.text = "Gagal terhubung ke server"
+                binding.tvEmptyVouchers.text = "Gagal terhubung ke server." +
+                    if (availablePrices.isNotEmpty())
+                        " Kartu paket di bawah data lama/basi, bukan keadaan terbaru." else "" 
+                binding.tvVoucherCount.text = if (availablePrices.isNotEmpty())
+                            "${availablePrices.size} Paket (data lama)" else "Paket belum terbaca"
             }
         }
     }
@@ -165,27 +208,34 @@ class AgentHomeFragment : Fragment() {
 
         if (availablePrices.isEmpty()) {
             binding.tvEmptyVouchers.visibility = View.VISIBLE
-            binding.tvEmptyVouchers.text = "Belum ada paket voucher hotspot yang aktif"
-            binding.tvVoucherCount.text = "0 Paket"
+            binding.tvEmptyVouchers.text = if (pricesSkipped > 0)
+                "$pricesSkipped baris harga voucher belum terbaca dari server; ini bukan berarti belum ada paket. Tarik untuk muat ulang."
+                else "Belum ada paket voucher hotspot yang aktif"
+            binding.tvVoucherCount.text = if (pricesSkipped > 0)
+                "Paket belum terbaca" else "0 Paket"
             return
         }
 
-        binding.tvEmptyVouchers.visibility = View.GONE
-        binding.tvVoucherCount.text = "${availablePrices.size} Paket Tersedia"
+        binding.tvEmptyVouchers.visibility = if (pricesSkipped > 0)
+            View.VISIBLE else View.GONE
+        if (pricesSkipped > 0) binding.tvEmptyVouchers.text =
+            "⚠️ $pricesSkipped baris harga voucher belum terbaca dan tidak ditampilkan."
+        binding.tvVoucherCount.text = "${availablePrices.size} Paket Tersedia" +
+            if (pricesSkipped > 0) " (+$pricesSkipped belum terbaca)" else ""
 
         val inflater = LayoutInflater.from(ctx)
         for (priceObj in availablePrices) {
             val view = inflater.inflate(R.layout.item_agent_voucher, container, false)
-            val pId = priceObj.optInt("id", 0)
-            val profile = priceObj.optString("profile_name", "Paket Hotspot")
-            val validity = priceObj.optString("validity_label", "").ifBlank { priceObj.optString("validity", "") }.ifBlank { "masa aktif belum terbaca" }
-            val router = priceObj.optString("router_name", "Default Hotspot").ifEmpty { "Default Hotspot" }
-            // Harga hanya dari server; tidak ada harga/profit karangan
-            // (dulu sell 5000 dan buy 85% sell bila field hilang).
-            val sellPrice = if (priceObj.has("sell_price") && !priceObj.isNull("sell_price"))
-                priceObj.optLong("sell_price") else null
-            val buyPrice = if (priceObj.has("buy_price") && !priceObj.isNull("buy_price"))
-                priceObj.optLong("buy_price") else null
+            val pId = cleanStr(priceObj, "price_key").ifBlank { cleanStr(priceObj, "priceKey") }
+            val profile = cleanStr(priceObj, "profile_name").ifBlank { "Paket belum terbaca" }
+            val validity = cleanStr(priceObj, "validity_label")
+                .ifBlank { cleanStr(priceObj, "validity") }
+                .ifBlank { "masa aktif belum terbaca" }
+            val router = cleanStr(priceObj, "router_name").ifBlank { "router belum terbaca" }
+            // Harga hanya dari server dan wajib positif; hilang/rusak/
+            // Rp0/negatif = belum terbaca, tidak bisa dijual.
+            val sellPrice = longOrNull(priceObj, "sell_price")?.takeIf { it > 0 }
+            val buyPrice = longOrNull(priceObj, "buy_price")?.takeIf { it > 0 }
             val profit = if (sellPrice != null && buyPrice != null) sellPrice - buyPrice else null
 
             view.findViewById<TextView>(R.id.tv_voucher_profile).text = profile
@@ -199,9 +249,10 @@ class AgentHomeFragment : Fragment() {
                 profit?.let { "💰 Profit ${formatRupiah(it)}" } ?: "💰 Profit belum terbaca"
 
             val btnSell = view.findViewById<Button>(R.id.btn_sell_voucher)
-            val priceKnown = sellPrice != null && buyPrice != null && pId > 0
+            val priceKnown = sellPrice != null && buyPrice != null &&
+                pId.isNotBlank() && profile != "Paket belum terbaca"
             btnSell.isEnabled = priceKnown
-            btnSell.alpha = if (priceKnown) 1f else 0.5f
+            btnSell.alpha = 1f
             btnSell.text = if (priceKnown) btnSell.text else "Harga Belum Terbaca"
             btnSell.setOnClickListener {
                 if (sellPrice != null && buyPrice != null) {
@@ -215,9 +266,19 @@ class AgentHomeFragment : Fragment() {
         }
     }
 
-    private fun showSellVoucherDialog(priceId: Int, profile: String, validity: String, sellPrice: Long, buyPrice: Long) {
+    private fun showSellVoucherDialog(priceId: String, profile: String, validity: String, sellPrice: Long, buyPrice: Long) {
         val ctx = context ?: return
 
+        if (!balanceLoaded) {
+            AlertDialog.Builder(ctx)
+                .setTitle("⚠️ Saldo Belum Terbaca")
+                .setMessage("Saldo agen belum terbaca dari server, jadi belum bisa dipastikan cukup. Tarik untuk muat ulang dulu; voucher belum dibuat dan saldo belum dipotong.")
+                .setPositiveButton("Muat Ulang") { _, _ -> fetchAgentDashboard() }
+                .setNegativeButton("Tutup", null)
+                .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+            return
+        }
         if (agentBalance < buyPrice) {
             AlertDialog.Builder(ctx)
                 .setTitle("⚠️ Saldo Tidak Cukup")
@@ -225,30 +286,31 @@ class AgentHomeFragment : Fragment() {
                 .setPositiveButton("Top Up Sekarang") { _, _ -> showTopupDialog() }
                 .setNegativeButton("Tutup", null)
                 .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
             return
         }
 
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 16, 36, 10)
+            setPaddingDp(24, 16, 24, 10)
         }
 
         val detailsCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(android.graphics.Color.parseColor("#1E293B"))
-            setPadding(20, 16, 20, 16)
+            setPaddingDp(20, 16, 20, 16)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 4, 0, 10)
+                setMarginsDp(0, 4, 0, 10)
             }
         }
 
         fun addRow(label: String, value: String, color: Int = android.graphics.Color.WHITE, isBold: Boolean = false, sizeSp: Float = 13.5f) {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 4, 0, 4)
+                setPaddingDp(0, 4, 0, 4)
             }
             val tvL = TextView(ctx).apply {
                 text = label
@@ -280,7 +342,7 @@ class AgentHomeFragment : Fragment() {
             text = "Kirim struk ke WhatsApp pembeli (opsional):"
             setTextColor(android.graphics.Color.parseColor("#94A3B8"))
             textSize = 12f
-            setPadding(0, 6, 0, 6)
+            setPaddingDp(0, 6, 0, 6)
         }
         layout.addView(tvWaHint)
 
@@ -291,98 +353,163 @@ class AgentHomeFragment : Fragment() {
             setTextColor(android.graphics.Color.WHITE)
             textSize = 14f
             background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field)
-            setPadding(24, 18, 24, 18)
+            setPaddingDp(24, 18, 24, 18)
         }
         layout.addView(etBuyerPhone)
 
+        // Kunci idempotency STABIL per dialog + dialog menunggu
+        // hasil: retry dialog yang sama tidak memotong saldo dua
+        // kali, isian terkunci sesudah kirim pertama.
+        val sellScope = "seller-voucher"
         val sellDialog = AlertDialog.Builder(ctx)
             .setTitle("🎫 Konfirmasi Jual Voucher")
             .setView(layout)
-            .setPositiveButton("Buat & Cetak") { _, _ ->
-                val buyerPhone = etBuyerPhone.text.toString().trim()
-                executeGenerateVoucher(priceId, profile, sellPrice, validity, buyerPhone)
-            }
+            .setPositiveButton("Buat & Cetak", null)
             .setNegativeButton("Batal", null)
             .create()
 
         sellDialog.setOnShowListener {
-            sellDialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = 28f
-                setColor(android.graphics.Color.parseColor("#1E293B"))
-                setStroke(2, android.graphics.Color.parseColor("#334155"))
-            })
+            // Warna tombol pilihan dulu, ThemeManager terakhir
+            // (latar dialog dari palet; anti gelap-di-gelap Terang).
             sellDialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
             sellDialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+            net.gobes.billing.util.ThemeManager.styleDialog(sellDialog)
+            val saveBtn = sellDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val cancelBtn = sellDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            saveBtn.setOnClickListener {
+                val buyerPhone = etBuyerPhone.text.toString().trim()
+                val idempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
+                    sellScope, "$priceId:$profile:$sellPrice:$validity:$buyerPhone",
+                    "apk-seller-voucher-")
+                if (idempotencyKey == null) {
+                    Toast.makeText(ctx, net.gobes.billing.util.PendingSubmit.BLOCKED_HINT,
+                        Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                sellDialog.setCancelable(false)
+                sellDialog.setCanceledOnTouchOutside(false)
+                saveBtn.isEnabled = false; cancelBtn.isEnabled = false
+                saveBtn.text = "Membuat…"
+                DialogInputs.lock(layout)
+                executeGenerateVoucher(priceId, profile, sellPrice, validity, buyerPhone, idempotencyKey) { outcome ->
+                    net.gobes.billing.util.PendingSubmit.clear(sellScope, outcome)
+                    if (outcome == SubmitOutcome.SUCCESS) { if (sellDialog.isShowing) sellDialog.dismiss() }
+                    else {
+                        if (outcome == SubmitOutcome.REJECTED) DialogInputs.unlock(layout)
+                        sellDialog.setCancelable(true)
+                        sellDialog.setCanceledOnTouchOutside(true)
+                        saveBtn.isEnabled = true; cancelBtn.isEnabled = true
+                        saveBtn.text = "Coba Lagi"
+                    }
+                }
+            }
         }
         sellDialog.show()
     }
 
-    private fun executeGenerateVoucher(priceId: Int, profile: String, sellPrice: Long, validity: String, buyerPhone: String) {
-        val ctx = context ?: return
-        val progress = android.app.ProgressDialog(ctx).apply {
-            setMessage("Membuat voucher hotspot dari server MikroTik...")
-            setCancelable(false)
-            show()
-        }
+    private fun executeGenerateVoucher(priceId: String, profile: String, sellPrice: Long, validity: String, buyerPhone: String, idempotencyKey: String, onResult: (SubmitOutcome) -> Unit = {}) {
+        val ctx = context ?: run { onResult(SubmitOutcome.REJECTED); return }
 
         lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/agent/buy-voucher"
             val bodyJson = JSONObject().apply {
-                put("price_id", priceId)
+                put("price_key", priceId)
+                put("idempotency_key", idempotencyKey)
                 put("profile", profile)
                 put("price", sellPrice)
                 put("validity", validity)
                 put("buyer_phone", buyerPhone)
             }.toString()
 
-            val respStr = withContext(Dispatchers.IO) {
+            val (httpCode, respStr) = withContext(Dispatchers.IO) {
                 try {
                     val reqBody = bodyJson.toRequestBody("application/json".toMediaType())
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(reqBody).build()
                     val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
-                } catch (_: Exception) { null }
+                    Pair(resp.code, resp.body?.string())
+                } catch (_: Exception) { Pair(null, null) }
             }
-
-            progress.dismiss()
 
             if (respStr != null) {
                 try {
                     val json = JSONObject(respStr)
-                    if (json.optBoolean("success")) {
+                    if (httpCode != null &&
+                        net.gobes.billing.util.JsonRows.httpSuccess(httpCode, json)) {
                         val data = json.optJSONObject("data")
-                        val code = data?.optString("voucherCode", "") ?: ""
-                        val pass = data?.optString("voucherPass", code) ?: code
-                        val prof = data?.optString("profile", profile) ?: profile
-                        val valStr = data?.optString("validity_label", "")?.ifBlank { data.optString("validity", validity) } ?: validity
-                        val priceFmt = data?.optString("priceFormatted", formatRupiah(sellPrice)) ?: formatRupiah(sellPrice)
-                        // Saldo baru hanya dari server; bila tidak dikirim,
-                        // muat ulang dashboard, jangan hitung karangan 85%.
-                        if (data != null && data.has("newBalance") && !data.isNull("newBalance")) {
-                            agentBalance = data.optLong("newBalance")
-                            binding.tvAgentBalance.text = formatRupiah(agentBalance)
+                        val code = cleanStr(data, "voucherCode")
+                            .ifBlank { cleanStr(data, "code") }
+                        // Password TIDAK ditebak sama dengan username.
+                        val pass = cleanStr(data, "voucherPass")
+                            .ifBlank { cleanStr(data, "password") }
+                        // Paket/masa aktif dari server apa adanya;
+                        // hilang = belum terbaca, bukan pilihan client.
+                        val prof = cleanStr(data, "profile")
+                            .ifBlank { cleanStr(data, "packageName") }
+                        val valStr = cleanStr(data, "validity_label")
+                            .ifBlank { cleanStr(data, "validity") }
+                        val duplicateFlag = net.gobes.billing.util.JsonRows.strictBoolean(json, "duplicate")
+                        val duplicate = duplicateFlag == true
+                        // Payload QR dari server apa adanya (tidak dikarang).
+                        val qrPayload = cleanStr(data, "qrPayload")
+                            .ifBlank { cleanStr(data, "loginUrl") }
+                        val dataSellPrice = longOrNull(data, "sellPrice")
+                        val voucherMatches = code.isNotBlank() && pass.isNotBlank() &&
+                            prof.equals(profile.trim(), true) &&
+                            valStr.equals(validity.trim(), true) &&
+                            dataSellPrice == sellPrice &&
+                            cleanStr(data, "status").equals("Berhasil", true) &&
+                            (!json.has("duplicate") || duplicateFlag != null) &&
+                            (qrPayload.isBlank() || qrPayload.contains(code))
+                        val priceFmt = cleanStr(data, "priceFormatted")
+                            .ifBlank { longOrNull(data, "sellPrice")
+                                ?.takeIf { it > 0 }?.let { formatRupiah(it) } ?: "" }
+                        val waStatus = cleanStr(data, "waStatus")
+                        val newBal = longOrNull(data, "newBalance")
+                        if (newBal != null) {
+                            agentBalance = newBal; balanceLoaded = true
+                            if (_binding != null)
+                                binding.tvAgentBalance.text = formatRupiah(agentBalance)
                         } else {
                             fetchAgentDashboard()
                         }
-
-                        showVoucherReceiptDialog(code, pass, prof, valStr, priceFmt, buyerPhone)
+                        if (!voucherMatches) {
+                            // Sukses tapi kode hilang: saldo mungkin
+                            // sudah terpotong. Jangan buat lagi, jangan
+                            // tampilkan struk kosong.
+                            Toast.makeText(ctx,
+                                "⚠️ Voucher dilaporkan berhasil tetapi rinciannya belum terbaca cocok (paket/harga/masa aktif/kode). Jangan buat lagi dari dialog ini; periksa riwayat transaksi/saldo dulu.",
+                                Toast.LENGTH_LONG).show()
+                            onResult(SubmitOutcome.UNKNOWN)
+                            return@launch
+                        }
+                        onResult(SubmitOutcome.SUCCESS)
+                        showVoucherReceiptDialog(code, pass, prof, valStr, priceFmt,
+                            buyerPhone, waStatus, qrPayload, duplicate)
                     } else {
-                        val err = json.optString("message", "Gagal membuat voucher")
-                        Toast.makeText(ctx, "⚠️ $err", Toast.LENGTH_LONG).show()
+                        val err = net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank { "Gagal membuat voucher" }
+                        val outcome = SubmitOutcomeClassifier.classify(httpCode,
+                            net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
+                        Toast.makeText(ctx, "⚠️ $err" +
+                            if (outcome == SubmitOutcome.UNKNOWN) " " + SubmitOutcomeClassifier.UNKNOWN_HINT else "",
+                            Toast.LENGTH_LONG).show()
+                        onResult(outcome)
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(ctx, "Gagal memproses respon voucher: ${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, SubmitOutcomeClassifier.UNKNOWN_HINT, Toast.LENGTH_LONG).show()
+                    onResult(SubmitOutcome.UNKNOWN)
                 }
             } else {
-                Toast.makeText(ctx, "Gagal terhubung ke server", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, SubmitOutcomeClassifier.UNKNOWN_HINT, Toast.LENGTH_LONG).show()
+                onResult(SubmitOutcome.UNKNOWN)
             }
         }
     }
 
-    private fun showVoucherReceiptDialog(code: String, pass: String, profile: String, validity: String, priceFormatted: String, buyerPhone: String) {
+    private fun showVoucherReceiptDialog(code: String, pass: String, profile: String,
+        validity: String, priceFormatted: String, buyerPhone: String,
+        waStatus: String = "", qrPayload: String = "", duplicate: Boolean = false) {
         val ctx = context ?: return
 
         val scroll = android.widget.ScrollView(ctx).apply {
@@ -391,7 +518,7 @@ class AgentHomeFragment : Fragment() {
 
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 16, 36, 10)
+            setPaddingDp(24, 16, 24, 10)
         }
         scroll.addView(layout)
 
@@ -400,10 +527,11 @@ class AgentHomeFragment : Fragment() {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER
             setBackgroundColor(android.graphics.Color.parseColor("#15803D"))
-            setPadding(16, 12, 16, 12)
+            setPaddingDp(16, 12, 16, 12)
         }
         val tvStatus = TextView(ctx).apply {
-            text = "✅ VOUCHER BERHASIL DIBUAT"
+            text = if (duplicate) "✅ VOUCHER YANG SAMA (retry, saldo tidak dipotong lagi)"
+                else "✅ VOUCHER BERHASIL DIBUAT"
             setTextColor(android.graphics.Color.WHITE)
             textSize = 14.5f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -415,19 +543,19 @@ class AgentHomeFragment : Fragment() {
         val detailsCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(android.graphics.Color.parseColor("#1E293B"))
-            setPadding(20, 16, 20, 16)
+            setPaddingDp(20, 16, 20, 16)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 8, 0, 10)
+                setMarginsDp(0, 8, 0, 10)
             }
         }
 
         fun addRow(label: String, value: String, color: Int = android.graphics.Color.WHITE, isBold: Boolean = false, sizeSp: Float = 13.5f) {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 4, 0, 4)
+                setPaddingDp(0, 4, 0, 4)
             }
             val tvL = TextView(ctx).apply {
                 text = label
@@ -448,47 +576,122 @@ class AgentHomeFragment : Fragment() {
             detailsCard.addView(row)
         }
 
-        addRow("Paket Layanan", profile, android.graphics.Color.WHITE, true, 14f)
-        addRow("Masa Aktif", validity, android.graphics.Color.parseColor("#38BDF8"), true)
-        addRow("Username", code, android.graphics.Color.parseColor("#38BDF8"), true, 16f)
-        addRow("Password", pass, android.graphics.Color.parseColor("#FBBF24"), true, 16f)
-        addRow("Total Bayar", priceFormatted, android.graphics.Color.parseColor("#4ADE80"), true, 16f)
+        addRow("Paket Layanan", profile.ifBlank { "paket belum terbaca" },
+            android.graphics.Color.WHITE, true, 14f)
+        addRow("Masa Aktif", validity.ifBlank { "masa aktif belum terbaca" },
+            android.graphics.Color.parseColor("#38BDF8"), true)
+        addRow("Nama pengguna", code, android.graphics.Color.parseColor("#38BDF8"), true, 16f)
+        addRow("Kata sandi", pass.ifBlank { "kata sandi belum terbaca" },
+            android.graphics.Color.parseColor("#FBBF24"), true, 16f)
+        addRow("Total Bayar", priceFormatted.ifBlank { "nominal belum terbaca" },
+            android.graphics.Color.parseColor("#4ADE80"), true, 16f)
 
         layout.addView(detailsCard)
 
+        // QR login dari server (retry idempotency membawa data yang
+        // sama). Encode di IO; gagal/kosong ditulis jujur.
+        val qrBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPaddingDp(0, 10, 0, 4)
+        }
+        val ivQr = android.widget.ImageView(ctx).apply {
+            // Audit42 R4: pembaca layar; tanpa isi QR/kredensial.
+            contentDescription = "Kode QR masuk hotspot voucher, pindai untuk masuk"
+            layoutParams = LinearLayout.LayoutParams(dpPx(190), dpPx(190))
+            visibility = View.GONE
+        }
+        val qrUsable = qrPayload.isNotBlank() && pass.isNotBlank()
+        val tvQr = TextView(ctx).apply {
+            text = if (!qrUsable)
+                "⚠️ QR masuk belum terbaca dari server. Pembeli masuk manual dengan nama pengguna/kata sandi di atas."
+            else "Menyiapkan QR masuk…"
+            setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+            textSize = 12f; gravity = android.view.Gravity.CENTER
+            setPaddingDp(8, 6, 8, 6)
+        }
+        qrBox.addView(ivQr); qrBox.addView(tvQr)
+        layout.addView(qrBox)
+        if (qrUsable) {
+            lifecycleScope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    try {
+                        val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
+                            qrPayload, com.google.zxing.BarcodeFormat.QR_CODE, 520, 520)
+                        val b = android.graphics.Bitmap.createBitmap(
+                            matrix.width, matrix.height, android.graphics.Bitmap.Config.RGB_565)
+                        for (x in 0 until matrix.width) for (y in 0 until matrix.height)
+                            b.setPixel(x, y, if (matrix.get(x, y))
+                                android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                        b
+                    } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+                }
+                if (bmp != null) {
+                    ivQr.setImageBitmap(bmp); ivQr.visibility = View.VISIBLE
+                    tvQr.text = "📲 Pindai QR untuk masuk hotspot."
+                } else {
+                    tvQr.text = "⚠️ QR masuk gagal ditampilkan. Pembeli masuk manual dengan nama pengguna/kata sandi di atas."
+                }
+            }
+        }
+
         val btnCopy = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "📋 Salin Username & Password"
+            text = "📋 Salin Nama pengguna & Kata sandi"
             setOnClickListener {
-                val clip = ClipData.newPlainText("Voucher", "User: $code\nPass: $pass\nPaket: $profile ($validity)")
+                if (code.isBlank() || pass.isBlank()) {
+                    Toast.makeText(ctx,
+                        "Kode/kata sandi voucher belum terbaca — tidak disalin agar tidak menyalin kredensial tebakan.",
+                        Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val clip = ClipData.newPlainText("Voucher",
+                    "Pengguna: $code\nKata sandi: $pass" +
+                    (if (profile.isNotBlank()) "\nPaket: $profile" else "") +
+                    (if (validity.isNotBlank()) " ($validity)" else ""))
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(clip)
-                Toast.makeText(ctx, "Voucher berhasil disalin ke clipboard!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Nama pengguna & kata sandi voucher disalin.", Toast.LENGTH_SHORT).show()
             }
         }
         layout.addView(btnCopy)
 
         if (buyerPhone.isNotEmpty()) {
-            // Server sudah mengirim voucher ke WA pembeli otomatis
-            // (buyer_phone). Tombol WA manual dihapus agar pembeli
-            // tidak menerima pesan dobel.
+            // Status WA hanya dari server; tidak diklaim terkirim
+            // bila server tidak melaporkannya.
             layout.addView(TextView(ctx).apply {
-                text = "💬 Voucher dikirim otomatis ke WhatsApp pembeli ($buyerPhone) oleh server."
+                text = when {
+                    waStatus.isBlank() ->
+                        "💬 Status WhatsApp ke pembeli ($buyerPhone) belum terbaca dari server. Jangan kirim ulang dulu; periksa riwayat/chat pembeli."
+                    waStatus.contains("terkirim ke pembeli") ->
+                        "💬 Voucher terkirim ke WhatsApp pembeli ($buyerPhone)."
+                    else -> "💬 WhatsApp pembeli ($buyerPhone): $waStatus"
+                }
                 setTextColor(android.graphics.Color.parseColor("#94A3B8"))
-                textSize = 12f; setPadding(0, 8, 0, 0)
+                textSize = 12f; setPaddingDp(0, 8, 0, 0)
             })
         }
 
-        AlertDialog.Builder(ctx)
+        val receiptDialog = AlertDialog.Builder(ctx)
             .setTitle("🎫 Struk Voucher Hotspot")
             .setView(scroll)
             .setPositiveButton("🖨️ Cetak Struk Bluetooth") { _, _ ->
                 printVoucherBluetooth(code, pass, profile, validity, priceFormatted)
             }
             .setNegativeButton("Selesai", null)
-            .show()
+            .create()
+        receiptDialog.setOnShowListener {
+            net.gobes.billing.util.ThemeManager.styleDialog(receiptDialog)
+        }
+        receiptDialog.show()
     }
 
     private fun printVoucherBluetooth(code: String, pass: String, profile: String, validity: String, price: String) {
+        if (code.isBlank() || pass.isBlank()) {
+            context?.let { Toast.makeText(it,
+                "Struk tidak dicetak: nama pengguna/kata sandi voucher belum terbaca lengkap.",
+                Toast.LENGTH_LONG).show() }
+            return
+        }
         val session = CustomerApplication.sessionManager
         val mac = session.getPrinterMac()
         if (mac.isEmpty()) {
@@ -516,8 +719,11 @@ class AgentHomeFragment : Fragment() {
             "\n\n"
         )
 
-        BluetoothPrinterHelper.printRawLines(requireContext(), mac, lines)
-        Toast.makeText(context, "Mencetak struk voucher ke printer thermal...", Toast.LENGTH_SHORT).show()
+        val appCtx = context?.applicationContext ?: return
+        Toast.makeText(appCtx, "Mengirim struk ke printer…", Toast.LENGTH_SHORT).show()
+        BluetoothPrinterHelper.printRawLines(appCtx, mac, lines) { ok, msg ->
+            Toast.makeText(appCtx, if (ok) "✅ $msg" else "⚠️ $msg", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun openWhatsAppVoucher(phone: String, code: String, pass: String, profile: String, validity: String, price: String) {
@@ -529,12 +735,12 @@ class AgentHomeFragment : Fragment() {
             val msg = "🎫 *VOUCHER HOTSPOT INTERNET*\n\n" +
                       "📦 *Paket:* $profile\n" +
                       "⏱️ *Masa Aktif:* $validity\n" +
-                      "👤 *Username:* `$code`\n" +
-                      "🔑 *Password:* `$pass`\n" +
+                      "👤 *Nama pengguna:* `$code`\n" +
+                      "🔑 *Kata sandi:* `$pass`\n" +
                       "💰 *Harga:* $price\n\n" +
-                      "Simpan voucher ini untuk login di WiFi. Terima kasih telah membeli di Agen $agentName."
+                      "Simpan voucher ini untuk masuk di WiFi. Terima kasih telah membeli di Agen $agentName."
 
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$p?text=${Uri.encode(msg)}"))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$p?text=${Uri.encode(net.gobes.billing.util.SapaanPelanggan.ensure("", msg, "voucher"))}"))
             startActivity(intent)
         } catch (_: Exception) {
             Toast.makeText(context, "Tidak dapat membuka aplikasi WhatsApp", Toast.LENGTH_SHORT).show()
@@ -545,17 +751,17 @@ class AgentHomeFragment : Fragment() {
         val ctx = context ?: return
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 20, 36, 10)
+            setPaddingDp(24, 20, 24, 10)
         }
 
         val cardInfo = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(android.graphics.Color.parseColor("#1E293B"))
-            setPadding(20, 14, 20, 14)
+            setPaddingDp(20, 14, 20, 14)
         }
 
         val tvCurrentBal = TextView(ctx).apply {
-            text = "Saldo Agen Saat Ini: ${formatRupiah(agentBalance)}"
+            text = if (balanceLoaded) "Saldo Agen Saat Ini: ${formatRupiah(agentBalance)}" else "Saldo Agen: belum terbaca (server belum menjawab)"
             setTextColor(android.graphics.Color.parseColor("#4ADE80"))
             textSize = 14f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -564,7 +770,7 @@ class AgentHomeFragment : Fragment() {
             text = "Minimal deposit: Rp 10.000 (Otomatis QRIS / Payment Gateway)"
             setTextColor(android.graphics.Color.parseColor("#94A3B8"))
             textSize = 11.5f
-            setPadding(0, 4, 0, 0)
+            setPaddingDp(0, 4, 0, 0)
         }
         cardInfo.addView(tvCurrentBal)
         cardInfo.addView(tvMin)
@@ -572,10 +778,10 @@ class AgentHomeFragment : Fragment() {
 
         val tvLabelInput = TextView(ctx).apply {
             text = "Masukkan Nominal Deposit:"
-            setTextColor(android.graphics.Color.parseColor("#334155"))
+            setTextColor(android.graphics.Color.parseColor("#CBD5E1"))
             textSize = 13f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(0, 14, 0, 6)
+            setPaddingDp(0, 14, 0, 6)
         }
         layout.addView(tvLabelInput)
 
@@ -587,23 +793,26 @@ class AgentHomeFragment : Fragment() {
             textSize = 17f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field)
-            setPadding(24, 18, 24, 18)
+            setPaddingDp(24, 18, 24, 18)
         }
         layout.addView(etAmount)
 
         // Quick amount buttons
         val quickLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 10, 0, 8)
+            setPaddingDp(0, 10, 0, 8)
         }
         val amounts = listOf(50000L, 100000L, 200000L, 500000L)
         for (a in amounts) {
             val btnQ = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins(3, 0, 3, 0)
+                    setMarginsDp(3, 0, 3, 0)
                 }
                 text = "${a / 1000}rb"
-                textSize = 11f
+                textSize = 12f
+                maxLines = 1
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                setTextColor(android.graphics.Color.parseColor("#38BDF8"))
                 setOnClickListener {
                     etAmount.setText(a.toString())
                 }
@@ -612,28 +821,65 @@ class AgentHomeFragment : Fragment() {
         }
         layout.addView(quickLayout)
 
-        AlertDialog.Builder(ctx)
+        // Kunci idempotency STABIL per dialog topup: retry/timeout
+        // dialog yang sama tidak membuat request topup dobel.
+        // Dialog menunggu hasil; penolakan pasti membuka isian,
+        // hasil tak diketahui tetap terkunci retry kunci sama.
+        val topupScope = "seller-topup"
+        val topupDialog = AlertDialog.Builder(ctx)
             .setTitle("💰 Isi Deposit Saldo Agen")
             .setView(layout)
-            .setPositiveButton("Lanjutkan Pembayaran") { _, _ ->
+            .setPositiveButton("Lanjutkan Pembayaran", null)
+            .setNegativeButton("Batal", null)
+            .create()
+        topupDialog.setOnShowListener {
+            net.gobes.billing.util.ThemeManager.styleDialog(topupDialog)
+            val saveBtn = topupDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val cancelBtn = topupDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            saveBtn.setOnClickListener {
                 val amt = etAmount.text.toString().toLongOrNull() ?: 0
                 if (amt < 10000) {
                     Toast.makeText(ctx, "Minimal deposit adalah Rp 10.000", Toast.LENGTH_SHORT).show()
-                } else {
-                    executeCreateTopup(amt)
+                    return@setOnClickListener
+                }
+                val idempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
+                    topupScope, amt.toString(), "apk-seller-topup-")
+                if (idempotencyKey == null) {
+                    Toast.makeText(ctx, net.gobes.billing.util.PendingSubmit.BLOCKED_HINT,
+                        Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                topupDialog.setCancelable(false)
+                topupDialog.setCanceledOnTouchOutside(false)
+                saveBtn.isEnabled = false; cancelBtn.isEnabled = false
+                saveBtn.text = "Memproses…"
+                DialogInputs.lock(layout)
+                executeCreateTopup(amt, idempotencyKey) { outcome ->
+                    net.gobes.billing.util.PendingSubmit.clear(topupScope, outcome)
+                    if (outcome == SubmitOutcome.SUCCESS) {
+                        if (topupDialog.isShowing) topupDialog.dismiss()
+                    } else {
+                        if (outcome == SubmitOutcome.REJECTED) DialogInputs.unlock(layout)
+                        topupDialog.setCancelable(true)
+                        topupDialog.setCanceledOnTouchOutside(true)
+                        saveBtn.isEnabled = true; cancelBtn.isEnabled = true
+                        saveBtn.text = "Coba Lagi"
+                    }
                 }
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        }
+        topupDialog.show()
     }
 
-    private fun executeCreateTopup(amount: Long) {
-        if (topupCreating) return
+    private fun executeCreateTopup(amount: Long, idempotencyKey: String,
+        onResult: (SubmitOutcome) -> Unit = {}) {
+        if (topupCreating) { onResult(SubmitOutcome.UNKNOWN); return }
         topupCreating = true
-        val ctx = context ?: run { topupCreating = false; return }
+        val ctx = context ?: run { topupCreating = false; onResult(SubmitOutcome.REJECTED); return }
         val progress = android.app.ProgressDialog(ctx).apply {
             setMessage("Menghubungkan ke Payment Gateway...")
             setCancelable(false)
+            setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(this) }
             show()
         }
 
@@ -642,50 +888,73 @@ class AgentHomeFragment : Fragment() {
             val bodyJson = JSONObject().apply {
                 put("amount", amount)
                 put("method", "QRIS")
+                put("idempotency_key", idempotencyKey)
             }.toString()
 
-            val respStr = withContext(Dispatchers.IO) {
+            val (httpCode, respStr) = withContext(Dispatchers.IO) {
                 try {
                     val reqBody = bodyJson.toRequestBody("application/json".toMediaType())
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(reqBody).build()
                     val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
-                } catch (_: Exception) { null }
+                    Pair(resp.code, resp.body?.string())
+                } catch (_: Exception) { Pair(null, null) }
             }
 
             progress.dismiss()
             topupCreating = false
-            if (_binding == null) return@launch
+            if (_binding == null) { onResult(SubmitOutcome.UNKNOWN); return@launch }
 
             if (respStr != null) {
                 try {
                     val json = JSONObject(respStr)
-                    if (json.optBoolean("success")) {
+                    if (net.gobes.billing.util.JsonRows.successTrue(json)) {
                         val data = json.optJSONObject("data")
-                        val reqId = data?.optInt("reqId", 0) ?: 0
-                        val orderId = data?.optString("orderId", "AGTOP$reqId") ?: "AGTOP$reqId"
-                        val totalAmt = data?.optLong("totalAmount", amount) ?: amount
-                        val uniqueCode = data?.optInt("uniqueCode", 0) ?: 0
-                        val gateway = data?.optString("paymentGateway", "Gateway") ?: "Gateway"
-                        val payLink = data?.optString("paymentLink", "") ?: ""
-                        val qrBase64 = data?.optString("qrImageBase64", "") ?: ""
-                        val vaNum = data?.optString("vaNumber", "") ?: ""
-                        val bankName = data?.optString("bankName", "Bank Transfer") ?: "Bank Transfer"
-                        val bankAccount = data?.optString("bankAccount", "") ?: ""
-                        val bankHolder = data?.optString("bankHolder", "") ?: ""
+                        val reqId = longOrNull(data, "reqId")?.toInt()?.takeIf { it > 0 } ?: 0
+                        val orderId = cleanStr(data, "orderId")
+                        val totalAmt = longOrNull(data, "totalAmount")?.takeIf { it > 0 }
+                        val uniqueCode = longOrNull(data, "uniqueCode")?.toInt()
+                            ?.takeIf { it > 0 } ?: 0
+                        val gateway = cleanStr(data, "paymentGateway")
+                        val payLink = cleanStr(data, "paymentLink")
+                        val qrBase64 = cleanStr(data, "qrImageBase64")
+                        val vaNum = cleanStr(data, "vaNumber")
+                        val bankName = cleanStr(data, "bankName")
+                        val serverAmount = longOrNull(data, "amount")?.takeIf { it > 0 }
+                        val topupStatus = cleanStr(data, "status").lowercase()
+                        val bankAccount = cleanStr(data, "bankAccount")
+                        val bankHolder = cleanStr(data, "bankHolder")
+                        val qrLabel = cleanStr(data, "qrLabel")
+                            .ifBlank { cleanStr(data, "qr_label") }
+                        val qrWarning = cleanStr(data, "qrWarning")
+                            .ifBlank { cleanStr(data, "qr_warning") }
+                        val qrKind = cleanStr(data, "qrKind")
+                            .ifBlank { cleanStr(data, "qr_kind") }.lowercase()
+                        // Nominal server wajib sama yang diminta;
+                        // beda = pasangan tidak ditampilkan sbg aman.
+                        val amountForSheet = if (serverAmount == amount)
+                            serverAmount else null
 
-                        showTopupPaymentSheet(reqId, orderId, amount, totalAmt, uniqueCode, gateway, payLink, qrBase64, vaNum, bankName, bankAccount, bankHolder)
+                        onResult(SubmitOutcome.SUCCESS)
+                        showTopupPaymentSheet(reqId, orderId, amountForSheet, totalAmt, uniqueCode, gateway, payLink, qrBase64, vaNum, bankName, bankAccount, bankHolder, qrLabel, qrWarning, topupStatus, qrKind)
                     } else {
-                        val msg = json.optString("message", "Gagal membuat request topup")
-                        Toast.makeText(ctx, "⚠️ $msg", Toast.LENGTH_LONG).show()
+                        val outcome = SubmitOutcomeClassifier.classify(httpCode,
+                            net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
+                        val msg = net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank { "Gagal membuat request topup" }
+                        Toast.makeText(ctx, "⚠️ $msg" +
+                            if (outcome == SubmitOutcome.UNKNOWN)
+                                " " + SubmitOutcomeClassifier.UNKNOWN_HINT else "",
+                            Toast.LENGTH_LONG).show()
+                        onResult(outcome)
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(ctx, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, SubmitOutcomeClassifier.UNKNOWN_HINT, Toast.LENGTH_LONG).show()
+                    onResult(SubmitOutcome.UNKNOWN)
                 }
             } else {
-                Toast.makeText(ctx, "Gagal terhubung ke server payment gateway", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, SubmitOutcomeClassifier.UNKNOWN_HINT, Toast.LENGTH_LONG).show()
+                onResult(SubmitOutcome.UNKNOWN)
             }
         }
     }
@@ -693,8 +962,8 @@ class AgentHomeFragment : Fragment() {
     private fun showTopupPaymentSheet(
         reqId: Int,
         orderId: String,
-        amount: Long,
-        totalAmount: Long,
+        amount: Long?,
+        totalAmount: Long?,
         uniqueCode: Int,
         gateway: String,
         paymentLink: String,
@@ -702,8 +971,28 @@ class AgentHomeFragment : Fragment() {
         vaNumber: String,
         bankName: String,
         bankAccount: String,
-        bankHolder: String
+        bankHolder: String,
+        qrLabel: String = "",
+        qrWarning: String = "",
+        topupStatus: String = "",
+        qrKind: String = ""
     ) {
+        val terminal = topupStatus in setOf("paid", "lunas", "success", "settlement",
+            "refunded", "expired", "failed", "cancelled", "canceled", "deny")
+        // Total wajib cocok PERSIS sebelum cara bayar tampil:
+        // dengan kode unik amount+unik=total; tanpa kode unik
+        // total harus = amount. Status asing (bukan kosong/pending)
+        // juga menyembunyikan cara bayar.
+        val totalMatches = amount != null && totalAmount != null &&
+            amount > 0 && totalAmount > 0 &&
+            if (uniqueCode > 0) amount + uniqueCode == totalAmount
+            else totalAmount == amount
+        // Status kosong/asing bukan pending: cara bayar disembunyikan.
+        val statusKnown = topupStatus in
+            setOf("pending", "processing", "waiting_payment", "unpaid")
+        // QR statis lama (tanpa nominal) tidak pernah ditampilkan.
+        val qrStatic = qrKind == "qris_static" || qrKind == "static"
+        val payable = !terminal && totalMatches && statusKnown
         val ctx = context ?: return
         val scroll = android.widget.ScrollView(ctx).apply {
             isFillViewport = true
@@ -711,32 +1000,92 @@ class AgentHomeFragment : Fragment() {
 
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 16, 36, 12)
+            setPaddingDp(24, 16, 24, 12)
         }
         scroll.addView(layout)
+        // Container QR di posisi atas sejak awal: placeholder, QR,
+        // dan panduan selalu masuk sini, tidak jatuh ke bawah.
+        val qrContainer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+        }
+        layout.addView(qrContainer)
 
-        // 1. QRIS Barcode Box
-        if (qrImageBase64.isNotEmpty()) {
-            try {
-                val cleanBase64 = if (qrImageBase64.contains(",")) qrImageBase64.substringAfter(",") else qrImageBase64
-                val decodedBytes = android.util.Base64.decode(cleanBase64, android.util.Base64.DEFAULT)
-                val bitmap = android.graphics.BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
-                if (bitmap != null) {
+        // 1. QRIS Barcode Box: hanya bila nominal terbaca positif
+        // dan topup belum terminal.
+        if (terminal) {
+            qrContainer.addView(TextView(ctx).apply {
+                text = if (topupStatus in setOf("paid", "lunas", "success", "settlement"))
+                    "✅ Topup ini sudah berhasil. QR/cara bayar tidak ditampilkan lagi."
+                    else "❌ Topup ini sudah kedaluwarsa/gagal. QR/cara bayar tidak berlaku lagi; buat topup baru bila masih perlu."
+                setTextColor(android.graphics.Color.parseColor(
+                    if (topupStatus in setOf("paid", "lunas", "success", "settlement")) "#4ADE80" else "#FCA5A5"))
+                textSize = 13.5f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+                setPaddingDp(10, 12, 10, 12)
+            })
+        } else if (!payable) {
+            qrContainer.addView(TextView(ctx).apply {
+                text = "⚠️ Nominal/total/status belum cocok atau belum terbaca — jangan bayar dulu. Periksa riwayat topup atau hubungi admin."
+                setTextColor(android.graphics.Color.parseColor("#FCA5A5"))
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+                setPaddingDp(10, 12, 10, 12)
+            })
+        } else if (qrStatic || qrImageBase64.isBlank() || qrImageBase64.equals("null", true)) {
+            qrContainer.addView(TextView(ctx).apply {
+                text = "⚠️ QR pembayaran belum terbaca dari server. Gunakan link/VA/rekening di bawah bila ada; bila tidak ada, jangan bayar dulu — periksa riwayat topup atau hubungi admin."
+                setTextColor(android.graphics.Color.parseColor("#FCA5A5"))
+                textSize = 13f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+                setPaddingDp(10, 12, 10, 12)
+            })
+        } else {
+            // Decode base64+bitmap di IO; placeholder jujur selama
+            // proses dan bila gagal (dulu catch kosong = QR hilang
+            // tanpa penjelasan).
+            val qrPlaceholder = TextView(ctx).apply {
+                text = "Menyiapkan QR pembayaran…"
+                setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+                textSize = 13f; gravity = android.view.Gravity.CENTER
+                setPaddingDp(10, 12, 10, 12)
+            }
+            qrContainer.addView(qrPlaceholder)
+            lifecycleScope.launch {
+                val bitmap = withContext(Dispatchers.IO) {
+                    try {
+                        val cleanBase64 = if (qrImageBase64.contains(","))
+                            qrImageBase64.substringAfter(",") else qrImageBase64
+                        val decodedBytes = android.util.Base64.decode(
+                            cleanBase64.trim(), android.util.Base64.DEFAULT)
+                        if (decodedBytes.isEmpty()) null
+                        else android.graphics.BitmapFactory.decodeByteArray(
+                            decodedBytes, 0, decodedBytes.size)
+                    } catch (_: Exception) { null }
+                      catch (_: OutOfMemoryError) { null }
+                }
+                if (bitmap == null) {
+                    qrPlaceholder.text = "⚠️ QR pembayaran gagal ditampilkan. Gunakan link/VA/rekening di bawah bila ada; bila tidak ada, jangan bayar dulu — periksa riwayat topup atau hubungi admin."
+                    qrPlaceholder.setTextColor(android.graphics.Color.parseColor("#FCA5A5"))
+                } else {
+                    qrPlaceholder.visibility = View.GONE
                     val qrCard = LinearLayout(ctx).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = android.view.Gravity.CENTER
                         setBackgroundColor(android.graphics.Color.WHITE)
-                        setPadding(16, 16, 16, 16)
+                        setPaddingDp(16, 16, 16, 16)
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply {
                             gravity = android.view.Gravity.CENTER_HORIZONTAL
-                            setMargins(0, 4, 0, 10)
+                            setMarginsDp(0, 4, 0, 10)
                         }
                     }
 
                     val ivQris = android.widget.ImageView(ctx).apply {
+                        contentDescription = "Kode QR pembayaran, pindai untuk membayar"
                         layoutParams = LinearLayout.LayoutParams(
                             (230 * resources.displayMetrics.density).toInt(),
                             (230 * resources.displayMetrics.density).toInt()
@@ -745,37 +1094,38 @@ class AgentHomeFragment : Fragment() {
                         scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                     }
                     qrCard.addView(ivQris)
-                    layout.addView(qrCard)
+                    qrContainer.addView(qrCard)
 
-                    val tvScanGuide = TextView(ctx).apply {
-                        text = "📲 Pindai QRIS di atas dengan m-Banking (BCA, Livin, BRImo, dll) atau E-Wallet (GoPay, OVO, DANA, ShopeePay)."
+val tvScanGuide = TextView(ctx).apply {
+                        text = "📲 Pindai " + qrLabel.ifBlank { "QR pembayaran" } +
+                            " di atas." + if (qrWarning.isNotBlank()) "\n⚠️ $qrWarning" else ""
                         setTextColor(android.graphics.Color.parseColor("#94A3B8"))
                         textSize = 12f
                         gravity = android.view.Gravity.CENTER
-                        setPadding(10, 0, 10, 10)
+                        setPaddingDp(10, 0, 10, 10)
                     }
-                    layout.addView(tvScanGuide)
+                    qrContainer.addView(tvScanGuide)
                 }
-            } catch (_: Exception) {}
+            }
         }
 
         // 2. High-Contrast Breakdown Card
         val detailsCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(android.graphics.Color.parseColor("#1E293B"))
-            setPadding(20, 14, 20, 14)
+            setPaddingDp(20, 14, 20, 14)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 4, 0, 10)
+                setMarginsDp(0, 4, 0, 10)
             }
         }
 
         fun addRow(label: String, value: String, color: Int = android.graphics.Color.WHITE, isBold: Boolean = false, sizeSp: Float = 13.5f) {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 4, 0, 4)
+                setPaddingDp(0, 4, 0, 4)
             }
             val tvL = TextView(ctx).apply {
                 text = label
@@ -796,7 +1146,12 @@ class AgentHomeFragment : Fragment() {
             detailsCard.addView(row)
         }
 
-        addRow("Nominal Deposit", formatRupiah(amount), android.graphics.Color.WHITE, true, 14f)
+        addRow("Nominal Deposit", amount?.let { formatRupiah(it) }
+            ?: "nominal belum terbaca", android.graphics.Color.WHITE, true, 14f)
+        if (amount != null && totalAmount != null && !totalMatches) {
+            addRow("Peringatan", "nominal + kode unik tidak sama dengan total; jangan bayar dulu, hubungi admin",
+                android.graphics.Color.parseColor("#FCA5A5"), true, 12f)
+        }
         if (uniqueCode > 0) {
             addRow("Kode Unik", "+Rp $uniqueCode", android.graphics.Color.parseColor("#38BDF8"), true, 14f)
         }
@@ -807,26 +1162,26 @@ class AgentHomeFragment : Fragment() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 (1 * resources.displayMetrics.density).toInt()
             ).apply {
-                setMargins(0, 8, 0, 8)
+                setMarginsDp(0, 8, 0, 8)
             }
         }
         detailsCard.addView(div)
 
-        addRow("TOTAL BAYAR", formatRupiah(totalAmount), android.graphics.Color.parseColor("#4ADE80"), true, 17f)
+        addRow("TOTAL BAYAR", totalAmount?.let { formatRupiah(it) } ?: "nominal belum terbaca — periksa riwayat topup sebelum membayar", android.graphics.Color.parseColor("#4ADE80"), true, 17f)
 
         layout.addView(detailsCard)
 
         // 3. Virtual Account / Bank Transfer Card
-        if (vaNumber.isNotEmpty()) {
+        if (payable && vaNumber.isNotEmpty()) {
             val vaCard = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(android.graphics.Color.parseColor("#0F172A"))
-                setPadding(16, 12, 16, 12)
+                setPaddingDp(16, 12, 16, 12)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    setMargins(0, 0, 0, 10)
+                    setMarginsDp(0, 0, 0, 10)
                 }
             }
             val tvVaLabel = TextView(ctx).apply {
@@ -840,7 +1195,7 @@ class AgentHomeFragment : Fragment() {
                 textSize = 16f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 letterSpacing = 0.05f
-                setPadding(0, 2, 0, 8)
+                setPaddingDp(0, 2, 0, 8)
             }
             val btnCopyVA = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 text = "📋 Salin Nomor VA"
@@ -855,20 +1210,21 @@ class AgentHomeFragment : Fragment() {
             vaCard.addView(tvVaVal)
             vaCard.addView(btnCopyVA)
             layout.addView(vaCard)
-        } else if (bankAccount.isNotEmpty()) {
+        } else if (payable && bankAccount.isNotEmpty()) {
             val bankCard = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(android.graphics.Color.parseColor("#0F172A"))
-                setPadding(16, 12, 16, 12)
+                setPaddingDp(16, 12, 16, 12)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    setMargins(0, 0, 0, 10)
+                    setMarginsDp(0, 0, 0, 10)
                 }
             }
             val tvBankLabel = TextView(ctx).apply {
-                text = "Transfer Bank $bankName (a.n. $bankHolder):"
+                text = "Transfer Bank " + bankName.ifBlank { "(nama bank belum terbaca)" } +
+                    " (a.n. " + bankHolder.ifBlank { "nama pemilik belum terbaca" } + "):"
                 setTextColor(android.graphics.Color.parseColor("#94A3B8"))
                 textSize = 11.5f
             }
@@ -878,7 +1234,7 @@ class AgentHomeFragment : Fragment() {
                 textSize = 16f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 letterSpacing = 0.05f
-                setPadding(0, 2, 0, 8)
+                setPaddingDp(0, 2, 0, 8)
             }
             val btnCopyBank = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 text = "📋 Salin No. Rekening"
@@ -895,25 +1251,111 @@ class AgentHomeFragment : Fragment() {
             layout.addView(bankCard)
         }
 
-        if (paymentLink.isNotEmpty()) {
+        val cleanLink = if (!payable) "" else paymentLink.trim()
+            .takeUnless { it.isBlank() || it.equals("null", true) } ?: ""
+        if (cleanLink.isNotEmpty()) {
             val btnPayNow = Button(ctx, null, com.google.android.material.R.attr.materialButtonStyle).apply {
-                text = "📲 Buka Link Pembayaran Gateway"
+                text = "📲 Buka Tautan Pembayaran Gateway"
                 setBackgroundColor(ContextCompat.getColor(ctx, R.color.primary))
                 setTextColor(android.graphics.Color.WHITE)
                 setOnClickListener {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(paymentLink))
-                    startActivity(intent)
+                    try {
+                        val uri = Uri.parse(cleanLink)
+                        if (uri.scheme != "https" && uri.scheme != "http") {
+                            Toast.makeText(ctx,
+                                "Tautan pembayaran tidak sah. Jangan bayar lewat tautan ini; hubungi admin.",
+                                Toast.LENGTH_LONG).show()
+                            return@setOnClickListener
+                        }
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    } catch (_: Exception) {
+                        Toast.makeText(ctx,
+                            "Tautan pembayaran tidak bisa dibuka di HP ini. Gunakan QR/VA/rekening di atas bila ada, atau hubungi admin.",
+                            Toast.LENGTH_LONG).show()
+                    }
                 }
             }
             layout.addView(btnPayNow)
         }
+        val caraBayarKosong = !terminal && totalAmount != null && totalAmount > 0 &&
+            qrImageBase64.isBlank() && vaNumber.isBlank() &&
+            bankAccount.isBlank() && cleanLink.isEmpty()
+        if (caraBayarKosong) {
+            layout.addView(TextView(ctx).apply {
+                text = "⚠️ Cara bayar belum terbaca dari server (QR/link/VA/rekening kosong). Jangan transfer ke tujuan lain dan jangan buat topup baru; muat ulang cara bayar di bawah."
+                setTextColor(android.graphics.Color.parseColor("#FCA5A5"))
+                textSize = 13f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+                setPaddingDp(10, 12, 10, 12)
+            })
+            layout.addView(Button(ctx, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "🔁 Muat Ulang Cara Bayar"
+                setOnClickListener {
+                    if (reqId <= 0) {
+                        Toast.makeText(ctx, "ID topup belum terbaca; cara bayar belum bisa dimuat ulang. Hubungi admin.",
+                            Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    isEnabled = false
+                    lifecycleScope.launch {
+                        val st = fetchTopupStatus(reqId)
+                        isEnabled = true
+                        if (st == null) {
+                            Toast.makeText(ctx, "Cara bayar masih belum terbaca. Coba lagi sebentar; jangan buat topup baru.",
+                                Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
+                        val newQr = cleanStr(st, "qrImageBase64")
+                        val newLink = cleanStr(st, "paymentLink")
+                        val newVa = cleanStr(st, "vaNumber")
+                        val newBank = cleanStr(st, "bankAccount")
+                        val newStatus = cleanStr(st, "status").lowercase()
+                        if (newQr.isBlank() && newLink.isBlank() &&
+                            newVa.isBlank() && newBank.isBlank() &&
+                            newStatus !in setOf("paid", "lunas", "success", "settlement",
+                                "refunded", "expired", "failed", "cancelled", "canceled", "deny")) {
+                            Toast.makeText(ctx, "Cara bayar masih belum terbaca dari server. Coba lagi sebentar; jangan buat topup baru.",
+                                Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
+                        // Pasangan nominal satu sumber utuh: status
+                        // membawa amount+total -> pakai keduanya;
+                        // tidak -> pertahankan pasangan lama utuh.
+                        val stAmount = longOrNull(st, "amount")?.takeIf { it > 0 }
+                        val stTotal = longOrNull(st, "totalAmount")?.takeIf { it > 0 }
+                        val pairFromStatus = stAmount != null && stTotal != null
+                        val newQrKind = cleanStr(st, "qrKind")
+                            .ifBlank { cleanStr(st, "qr_kind") }.lowercase()
+                        topupSheetDialog?.dismiss()
+                        showTopupPaymentSheet(reqId,
+                            cleanStr(st, "orderId").ifBlank { orderId },
+                            if (pairFromStatus) stAmount else amount,
+                            if (pairFromStatus) stTotal else totalAmount,
+                            if (pairFromStatus)
+                                longOrNull(st, "uniqueCode")?.toInt()?.takeIf { it > 0 } ?: 0
+                            else uniqueCode,
+                            gateway, newLink, newQr, newVa,
+                            cleanStr(st, "bankName"), newBank,
+                            cleanStr(st, "bankHolder"),
+                            cleanStr(st, "qrLabel"), cleanStr(st, "qrWarning"),
+                            newStatus, newQrKind)
+                    }
+                }
+            })
+        }
 
         val tvStatusPolling = TextView(ctx).apply {
-            text = "⏳ Menunggu pembayaran... Saldo bertambah otomatis!"
+            text = when {
+                topupStatus in setOf("paid", "lunas", "success", "settlement") ->
+                    "✅ Pembayaran sudah diterima."
+                terminal -> "❌ Topup sudah tidak aktif."
+                else -> "⏳ Menunggu pembayaran... Saldo bertambah otomatis!"
+            }
             setTextColor(android.graphics.Color.parseColor("#38BDF8"))
             textSize = 12f
             gravity = android.view.Gravity.CENTER
-            setPadding(0, 8, 0, 4)
+            setPaddingDp(0, 8, 0, 4)
         }
         layout.addView(tvStatusPolling)
 
@@ -923,7 +1365,7 @@ class AgentHomeFragment : Fragment() {
             .setPositiveButton("🔄 Cek Status Pembayaran", null)
             .setNegativeButton("Tutup", null)
             .create()
-        dialog.setOnShowListener {
+        dialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(dialog);
             // Tombol cek tidak menutup sheet; polling otomatis jalan
             // selama sheet terbuka dan berhenti saat ditutup.
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
@@ -932,6 +1374,7 @@ class AgentHomeFragment : Fragment() {
             startTopupPolling(reqId, tvStatusPolling, dialog)
         }
         dialog.setOnDismissListener { topupPollJob?.cancel() }
+        topupSheetDialog = dialog
         dialog.show()
     }
 
@@ -944,28 +1387,38 @@ class AgentHomeFragment : Fragment() {
         }
         topupPollJob = viewLifecycleOwner.lifecycleScope.launch {
             var tries = 0
+            var terminal = false
             while (isActive && dialog.isShowing && tries < 100) {
                 delay(3000); tries++
                 val st = fetchTopupStatus(reqId) ?: continue
-                val status = st.optString("status", "pending").lowercase()
+                val status = cleanStr(st, "status").lowercase()
                 when (status) {
-                    "paid", "success", "settlement" -> {
-                        val curBal = st.optLong("currentBalance", agentBalance)
-                        agentBalance = curBal
-                        if (_binding != null) binding.tvAgentBalance.text = formatRupiah(agentBalance)
-                        statusView.text = "✅ Pembayaran diterima. Saldo sekarang ${formatRupiah(curBal)}."
+                    "paid", "lunas", "success", "settlement" -> {
+                        terminal = true
+                        val curBal = longOrNull(st, "currentBalance")
+                        if (curBal != null) {
+                            agentBalance = curBal; balanceLoaded = true
+                            if (_binding != null) binding.tvAgentBalance.text = formatRupiah(agentBalance)
+                        }
+                        statusView.text = "✅ Pembayaran diterima. Saldo sekarang " +
+                            (curBal?.let { formatRupiah(it) } ?: "belum terbaca") + "."
                         statusView.setTextColor(android.graphics.Color.parseColor("#4ADE80"))
-                        Toast.makeText(context, "🎉 Top-up saldo berhasil!", Toast.LENGTH_LONG).show()
+                        context?.let { Toast.makeText(it, "🎉 Top-up saldo berhasil!", Toast.LENGTH_LONG).show() }
+                        if (dialog.isShowing) dialog.dismiss()
                         break
                     }
                     "expired", "failed", "cancelled", "canceled", "deny" -> {
+                        terminal = true
                         statusView.text = "❌ Topup ${if (status == "expired") "kedaluwarsa" else "gagal/dibatalkan"}. Buat topup baru bila masih perlu."
                         statusView.setTextColor(android.graphics.Color.parseColor("#F87171"))
+                        if (dialog.isShowing) dialog.dismiss()
                         break
                     }
                 }
             }
-            if (tries >= 100 && dialog.isShowing)
+            // Status akhir pada percobaan ke-100 tidak ditimpa teks
+            // "belum terkonfirmasi".
+            if (!terminal && tries >= 100 && dialog.isShowing)
                 statusView.text = "⏳ Belum terkonfirmasi. Tekan Cek Status atau tutup; saldo bertambah otomatis bila pembayaran masuk."
         }
     }
@@ -978,7 +1431,13 @@ class AgentHomeFragment : Fragment() {
                     .addHeader("Authorization", "Bearer ${getToken()}").build()
                 httpClient().newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) null
-                    else resp.body?.string()?.let { JSONObject(it).optJSONObject("data") }
+                    else resp.body?.string()?.let {
+                        val root = JSONObject(it)
+                        val data = if (net.gobes.billing.util.JsonRows.successTrue(root))
+                            root.optJSONObject("data") else null
+                        val respId = longOrNull(data, "id")?.toInt()
+                        if (data == null || respId != reqId) null else data
+                    }
                 }
             } catch (_: Exception) { null }
         }
@@ -986,9 +1445,16 @@ class AgentHomeFragment : Fragment() {
     private fun checkTopupStatus(reqId: Int, statusView: TextView? = null) {
         if (view == null) return // view sudah dihancurkan (back stack); jangan sentuh viewLifecycleOwner
         val ctx = context ?: return
+        if (reqId <= 0) {
+            statusView?.text = "⚠️ ID topup belum terbaca; cek status belum bisa."
+            Toast.makeText(ctx, "ID topup belum terbaca; cek status belum bisa. Periksa riwayat topup atau hubungi admin.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
         val progress = android.app.ProgressDialog(ctx).apply {
             setMessage("Mengecek status pembayaran ke sistem...")
             setCancelable(false)
+            setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(this) }
             show()
         }
 
@@ -999,48 +1465,80 @@ class AgentHomeFragment : Fragment() {
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .build()
-                    val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string()
+                    }
                 } catch (_: Exception) { null }
             }
 
             progress.dismiss()
 
-            if (respStr != null) {
+            if (respStr?.second != null) {
                 try {
-                    val json = JSONObject(respStr)
-                    val data = json.optJSONObject("data")
-                    val status = data?.optString("status", "pending") ?: "pending"
-                    val curBal = data?.optLong("currentBalance", agentBalance) ?: agentBalance
-                    val totalAmt = data?.optLong("totalAmount", 0L) ?: 0L
-                    val uniqueCode = data?.optInt("uniqueCode", 0) ?: 0
+                    val json = JSONObject(respStr.second!!)
+                    val data = if (net.gobes.billing.util.JsonRows.httpSuccess(respStr.first, json))
+                        json.optJSONObject("data") else null
+                    val respId = longOrNull(data, "id")?.toInt()
+                    if (data == null || respId != reqId) {
+                        Toast.makeText(ctx, "⚠️ Status yang diterima bukan untuk topup ini; belum terbaca. Coba cek lagi.",
+                            Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    val status = cleanStr(data, "status").lowercase()
+                    val curBal = longOrNull(data, "currentBalance")
+                    val totalAmt = longOrNull(data, "totalAmount")?.takeIf { it > 0 }
+                    val uniqueCode = longOrNull(data, "uniqueCode")?.toInt()
+                        ?.takeIf { it > 0 } ?: 0
 
-                    if (status.equals("paid", true) || status.equals("success", true)) {
+                    if (status in setOf("paid", "lunas", "success", "settlement")) {
                         topupPollJob?.cancel()
-                        statusView?.text = "✅ Pembayaran diterima. Saldo sekarang ${formatRupiah(curBal)}."
+                        topupSheetDialog?.dismiss()
+                        statusView?.text = "✅ Pembayaran diterima. Saldo sekarang " +
+                            (curBal?.let { formatRupiah(it) } ?: "belum terbaca") + "."
 
-                        agentBalance = curBal
-                        binding.tvAgentBalance.text = formatRupiah(agentBalance)
+                        if (curBal != null) {
+                            agentBalance = curBal; balanceLoaded = true
+                            if (_binding != null)
+                                binding.tvAgentBalance.text = formatRupiah(agentBalance)
+                        }
                         val msgBuilder = StringBuilder("Dana pembayaran telah diterima oleh sistem!\n")
-                        if (totalAmt > 0) {
-                            msgBuilder.append("Saldo Masuk: ${formatRupiah(totalAmt)}")
-                            if (uniqueCode > 0) {
-                                msgBuilder.append(" (Termasuk Kode Unik +Rp $uniqueCode)")
+                        // Saldo masuk hanya bila pasangan utuh:
+                        // amount+unik=total (atau total=amount).
+                        val rawDeposit = longOrNull(data, "amount")?.takeIf { it > 0 }
+                        val depositAmt = rawDeposit?.takeIf {
+                            totalAmt != null &&
+                                if (uniqueCode > 0) it + uniqueCode == totalAmt
+                                else it == totalAmt
+                        }
+                        if (depositAmt != null && depositAmt > 0) {
+                            msgBuilder.append("Saldo Masuk: ${formatRupiah(depositAmt)}")
+                            if (uniqueCode > 0 && totalAmt != null) {
+                                msgBuilder.append(" (total bayar ${formatRupiah(totalAmt)} termasuk kode unik +Rp $uniqueCode)")
                             }
                             msgBuilder.append("\n")
                         }
-                        msgBuilder.append("\nTotal Saldo Sekarang: ${formatRupiah(agentBalance)}")
+                        msgBuilder.append("\nTotal Saldo Sekarang: " +
+                            (curBal?.let { formatRupiah(it) } ?: "belum terbaca"))
 
                         AlertDialog.Builder(ctx)
                             .setTitle("✅ Pembayaran Berhasil!")
                             .setMessage(msgBuilder.toString())
                             .setPositiveButton("Selesai", null)
                             .show()
+                            .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+                    } else if (status in setOf("refunded", "expired", "failed", "cancelled", "canceled", "deny")) {
+                        topupPollJob?.cancel()
+                        topupSheetDialog?.dismiss()
+                        val text = "❌ Topup ${if (status == "expired") "kedaluwarsa" else "gagal/dibatalkan"}. Buat topup baru bila masih perlu."
+                        statusView?.text = text
+                        Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
+                    } else if (status.isBlank()) {
+                        Toast.makeText(ctx, "⚠️ Status topup belum terbaca dari server. Coba cek lagi sebentar.", Toast.LENGTH_LONG).show()
                     } else {
                         Toast.makeText(ctx, "⏳ Pembayaran belum terkonfirmasi atau masih dalam proses.", Toast.LENGTH_LONG).show()
                     }
-                } catch (e: Exception) {
-                    Toast.makeText(ctx, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    Toast.makeText(ctx, "Status topup belum terbaca. Coba cek lagi sebentar.", Toast.LENGTH_LONG).show()
                 }
             } else {
                 Toast.makeText(ctx, "Gagal mengecek status ke server", Toast.LENGTH_SHORT).show()
@@ -1069,12 +1567,15 @@ class AgentHomeFragment : Fragment() {
             "\n\n"
         )
 
-        BluetoothPrinterHelper.printRawLines(requireContext(), mac, lines)
-        Toast.makeText(context, "Mengirim tes cetak ke printer bluetooth...", Toast.LENGTH_SHORT).show()
+        val appCtx = context?.applicationContext ?: return
+        Toast.makeText(appCtx, "Mengirim tes cetak ke printer…", Toast.LENGTH_SHORT).show()
+        BluetoothPrinterHelper.printRawLines(appCtx, mac, lines) { ok, msg ->
+            Toast.makeText(appCtx, if (ok) "✅ $msg" else "⚠️ $msg", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun formatRupiah(amount: Long): String {
-        return "Rp " + NumberFormat.getNumberInstance(Locale("id", "ID")).format(amount)
+        return "Rp " + NumberFormat.getNumberInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }.format(amount)
     }
 
     override fun onDestroyView() {

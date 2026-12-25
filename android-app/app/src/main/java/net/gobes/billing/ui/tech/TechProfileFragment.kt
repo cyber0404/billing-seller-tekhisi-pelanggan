@@ -58,8 +58,8 @@ class TechProfileFragment : Fragment() {
             val act = activity ?: return@setOnClickListener
             AlertDialog.Builder(act)
                 .setTitle("🚪 Konfirmasi Keluar")
-                .setMessage("Apakah Anda yakin ingin logout dari akun Teknisi?")
-                .setPositiveButton("Ya, Logout") { _, _ ->
+                .setMessage("Apakah Anda yakin ingin keluar dari akun Teknisi?")
+                .setPositiveButton("Ya, Keluar") { _, _ ->
                     session.logout()
                     val intent = Intent(act, LoginActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -69,12 +69,16 @@ class TechProfileFragment : Fragment() {
                 }
                 .setNegativeButton("Batal", null)
                 .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
         }
 
         fetchProfileStats()
     }
 
+    private var fetchSeq = 0
     private fun fetchProfileStats() {
+        if (view == null) return
+        val seq = ++fetchSeq
         viewLifecycleOwner.lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/tech/dashboard"
             val responseStr = withContext(Dispatchers.IO) {
@@ -87,27 +91,41 @@ class TechProfileFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
-            if (_binding == null) return@launch
+            if (_binding == null || seq != fetchSeq || view == null)
+                return@launch
+            var loaded = false
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    val data = json.optJSONObject("data")
+                    val data = if (net.gobes.billing.util.JsonRows.successTrue(json))
+                        json.optJSONObject("data") else null
                     if (data != null) {
+                        loaded = true
                         val tech = data.optJSONObject("tech")
                         if (tech != null) {
-                            val name = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(tech.optString("name")).ifBlank { "Teknisi Lapangan" }
-                            val area = tech.optString("area", "").trim().takeUnless { it.isBlank() || it.equals("null", true) } ?: "belum diatur"
+                            val name = net.gobes.billing.data.pref.SessionManager
+                                .cleanDisplayName(net.gobes.billing.util.JsonRows.clean(tech, "name"))
+                                .ifBlank { "Nama teknisi belum terbaca" }
+                            val area = net.gobes.billing.util.JsonRows.clean(tech, "area")
+                                .ifBlank { "belum terbaca" }
                             binding.tvProfileName.text = name
                             binding.tvProfileArea.text = "📍 Area: $area"
                         }
-
+                        // Statistik ketat: pecahan/teks/negatif =
+                        // belum terbaca (—), bukan optInt potong.
                         val stats = data.optJSONObject("stats")
-                        if (stats != null) {
-                            binding.tvStatTotalDone.text = if (stats.has("resolved") && !stats.isNull("resolved")) stats.optInt("resolved").toString() else "—"
-                            binding.tvStatActive.text = if (stats.has("inProgress") && !stats.isNull("inProgress")) stats.optInt("inProgress").toString() else "—"
-                        }
+                        binding.tvStatTotalDone.text =
+                            net.gobes.billing.util.JsonRows.strictCount(stats, "resolved")
+                                ?.toString() ?: "—"
+                        binding.tvStatActive.text =
+                            net.gobes.billing.util.JsonRows.strictCount(stats, "inProgress")
+                                ?.toString() ?: "—"
                     }
                 } catch (_: Exception) {}
+            }
+            if (!loaded) {
+                binding.tvStatTotalDone.text = "—"
+                binding.tvStatActive.text = "—"
             }
         }
     }
