@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.075758",
-  "notes": "APK v161 audit keseluruhan diperbaiki SOP simpel absen selfie tetap",
+  "version": "2026.12.25.081058",
+  "notes": "audit akhir v162 teknisi uang WA web file verifikasi Google paket auto-geser",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "d3f1a04fb11654c990532f86c9489bf06cf37790fa477b842b45cea34445eaf1",
-      "size": 137123
+      "sha256": "3e6501e5b043318dfa0c826c5b501ab3f9b8f7305f5aa7e9812c91f23d26e9ed",
+      "size": 181275
     },
     {
       "path": "config/customerTag.js",
@@ -91,13 +91,13 @@
     },
     {
       "path": "config/database.js",
-      "sha256": "55bc92cb0987276ddbf76b18603befcfa6440174144f9a46600d805e4dcede31",
-      "size": 68539
+      "sha256": "f0a16c07b91fd87b5828bf3f7e90a21be5898398f16608318147168569155102",
+      "size": 75152
     },
     {
       "path": "config/donationQris.js",
-      "sha256": "6ab1e567906bf088d0cad08328cc09cd0effe0a5b72134dc6b42b00ce3327c18",
-      "size": 3642
+      "sha256": "1d9e695f93ab121257fcb04ac7953fbdfb13625d96cf43617f6d4c04c0d452bd",
+      "size": 3970
     },
     {
       "path": "config/genieacs-commands.js",
@@ -106,8 +106,8 @@
     },
     {
       "path": "config/genieacs.js",
-      "sha256": "a0f4222a4c838f875058320e9c2146c34218df209389355afd1cff73960e5f61",
-      "size": 49089
+      "sha256": "b99c95238d30503bec7282a86a326f2a54c7cb712506d80fe4c37fd8f08194b2",
+      "size": 51176
     },
     {
       "path": "config/i18n.js",
@@ -116,8 +116,8 @@
     },
     {
       "path": "config/logger.js",
-      "sha256": "9bb56ef785ad387fca937332164b41abeaef9269c75af30d167866f8865e1866",
-      "size": 3265
+      "sha256": "2c6b15e760b24f8f8a000f7849cf906a72e965a85ec43cba5bd476570935ea45",
+      "size": 4649
     },
     {
       "path": "config/premiumActivation.js",
@@ -126,23 +126,23 @@
     },
     {
       "path": "config/settingsAudit.js",
-      "sha256": "bec67999e20fc2a7e8250ceb32a61b9eab019043f7b4d15a6bc6b0a316c47ad6",
-      "size": 6337
+      "sha256": "66e330179620a92d01add7efa7d8a4a4351a9a2f9bfe4cb37a0296910b9617aa",
+      "size": 7041
     },
     {
       "path": "config/settingsEncryption.js",
-      "sha256": "c0b377affde35acde71f80fbe4323c7cddf6e477bc88cca96958a6c6ab488d2f",
-      "size": 5594
+      "sha256": "d5f5a7475c0e8ce5e601e09255930c9ad54d7af7b7dd532fb29a56b648b694ed",
+      "size": 5778
     },
     {
       "path": "config/settingsManager.js",
-      "sha256": "00d767d5f73535c6c3b3c12da68358ba79414f193cff18536a51ee41a091dd84",
-      "size": 17173
+      "sha256": "6a6216467b21455fa9a961a1ea8676d5c5d62e5f560a28bd1b2bff9b7e7cc002",
+      "size": 17628
     },
     {
       "path": "config/settingsValidator.js",
-      "sha256": "142f6a860f17bba820d60a00479fcef319608d89b4e6765d10e8f7acf7c2ae5d",
-      "size": 9030
+      "sha256": "4562fef87c9e9245c1877481950bb9b796af65aeb1afd51a6ed174bff921ca4b",
+      "size": 9187
     },
     {
       "path": "config/sidebarPremium.js",
@@ -655,6 +655,61 @@
       "size": 155
     },
     {
+      "path": "docs/apk/gobesnet-billing-v162.b64.01.txt",
+      "sha256": "270e304a30b4cc12aebf5386c4dcd59d59ed481a4e0ebdb2fbf4d503167cd6d4",
+      "size": 987684
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.b64.02.txt",
+      "sha256": "7eb7bee5f505fb4711b0191683424f4ffafcc67a9ca364bb6044d921425e42a0",
+      "size": 987684
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.b64.03.txt",
+      "sha256": "a8c33a407ad777ae6c36bc91b7885a72468d66b69e953923ba3c9aae51faa283",
+      "size": 987684
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.b64.04.txt",
+      "sha256": "4acbfef526f257cf1b89a9eb4ab922f26d861b26454c09286f810705ad608249",
+      "size": 987684
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.b64.05.txt",
+      "sha256": "60a0816ac5a43371d77ebee3237a89514f39bde68a3a95b2d00be9b1a6c692fa",
+      "size": 987684
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.b64.06.txt",
+      "sha256": "a164d56741c1f6b46992c935c4c9577893936f99b1f1e5b31544c9c2eaef6437",
+      "size": 987684
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.b64.07.txt",
+      "sha256": "6c9821a335a6dc98125dfd298a89d1495a7e55ef7f7990161de777f6c8ffd09e",
+      "size": 987684
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.b64.08.txt",
+      "sha256": "59a99b3b81b50d9e9f5334bfc239b2ea173668bfe2ffcaeb7530bdfff0a102f2",
+      "size": 987684
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.b64.09.txt",
+      "sha256": "6d51be06d537a98c31fe1e540e413dccb1b6070d8609c4ace90db67e88f2bcbe",
+      "size": 987684
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.b64.10.txt",
+      "sha256": "2dd781754604e700168f3e3e5c7d8e7b4436411707e26f952c0e9b898969095b",
+      "size": 987680
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v162.json",
+      "sha256": "193f8f7c06a32e6526ee5e1f3c3a52cd31f735b6a47f02f35ed26f98e775a459",
+      "size": 156
+    },
+    {
       "path": "docs/apk/gobesnet-noc-tv-v109.b64.01.txt",
       "sha256": "3cdcf03cbcb1d98177c63b2095bb652654430a4421762cc848e36ec6a48dd2b8",
       "size": 1000001
@@ -779,18 +834,18 @@
     },
     {
       "path": "locales/en.json",
-      "sha256": "e0bc17d1a37d394d7e4420ee0048da7abb50d9f4ed8a37ab4f2eff72cc3b18b5",
-      "size": 47143
+      "sha256": "19c10b71ac8866c6a0851224e08cfb437798496c6fb6349c5d300581d4d39d74",
+      "size": 73280
     },
     {
       "path": "locales/id.json",
-      "sha256": "06d9f485fbbabcfb1b02d1494beb96d271bfffa76194e641a7ecd463ebe3786c",
-      "size": 49939
+      "sha256": "259bce52ab5e236b217a46c7c424a484c1800202713864b74f94e6a63ac67e83",
+      "size": 75066
     },
     {
       "path": "middleware/attendanceUpload.js",
-      "sha256": "90b15b34f5281a7d311ef7926cdd6aedfc1f4ceb57efb184b028dabfb59b2a56",
-      "size": 3938
+      "sha256": "b6f62b960ba9884094f0341ba570efe46d97c186b575edc3c4ed721e5f3281e6",
+      "size": 5133
     },
     {
       "path": "middleware/errorHandler.js",
@@ -804,18 +859,18 @@
     },
     {
       "path": "middleware/settingsMiddleware.js",
-      "sha256": "db3be2cc470146c40131aae8bcc573b102132fe3f1c881b7dd686d1b6780a12c",
-      "size": 3960
+      "sha256": "0537dfa07fabb4f507cf45e89fa80877a28f4810049a09b4b24e981f446d4087",
+      "size": 4180
     },
     {
       "path": "public/app-version.json",
-      "sha256": "8e06aefa4b4ff50579e7762bd102bc6f702d7feb23431c781df5dd61ac3c6f7d",
-      "size": 833
+      "sha256": "3bf1ea1bc9f3f76f3aba28987f51263fe6f0dd93db8d118e7ea39c51bb7d8749",
+      "size": 3014
     },
     {
       "path": "public/css/admin.css",
-      "sha256": "e5f365e5d1332394aa26cd9b73ed69659bce4be2e92969b0968c879224be32d6",
-      "size": 51648
+      "sha256": "a4f0ef0b602736aca35de997aa843f8c008f30003efae606fafc47590da11b4c",
+      "size": 72391
     },
     {
       "path": "public/css/style.css",
@@ -826,6 +881,11 @@
       "path": "public/favicon.ico",
       "sha256": "331ca38eac3b63e7f8b2e93b35f7e11ee4790d291ed00e3be5b2825c079010d0",
       "size": 10049
+    },
+    {
+      "path": "public/googlede60a51e83cbbf1b.html",
+      "sha256": "83aff2d39bc31da968c758821fd5c656312b578595f41ce1ec33cd0a1d1cc382",
+      "size": 53
     },
     {
       "path": "public/img/hero.png",
@@ -878,14 +938,19 @@
       "size": 204948
     },
     {
+      "path": "public/js/gobes-error-text.js",
+      "sha256": "1a82f3cd628007e71797508379279c5c9fce69e1ac73cc089e470772637e3148",
+      "size": 3931
+    },
+    {
       "path": "public/js/gobes-ui.js",
-      "sha256": "dc254af8e1987b4e385079cd0a82085667d58972351c42699a8d6309136f582f",
-      "size": 30205
+      "sha256": "4e16e19f7712647f14e797f03fd9e8a9b0d6da329a235ccbf04b246561f7d203",
+      "size": 65944
     },
     {
       "path": "public/js/soundbox.js",
-      "sha256": "1d1037d130909c1d8f9080d0efe4f7b98d2fb50ab51ccd8c913059c7b1c38b33",
-      "size": 13659
+      "sha256": "de5332b0b4c94840a381598965cb5cc5fbfd5f548a2159eeb02c5527fa374324",
+      "size": 14349
     },
     {
       "path": "public/kebijakan-privasi.html",
@@ -929,53 +994,48 @@
     },
     {
       "path": "routes/acsPortal.js",
-      "sha256": "7921b3805a1832e5998fb33e0d68895d0462e7d6520e62df0556c66dca468841",
-      "size": 101624
+      "sha256": "03cbf777e6384917e6115d3bcb1098e8103807d72603b11aefe3efd4eb534e93",
+      "size": 105772
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "9973e88044b2b7c37e1e9db9b2b3b168591ed97a95e0d868a0be28942315e68c",
-      "size": 482276
+      "sha256": "79c0af2c9762cd78a409ba21a5b13734e43ab2f8b1667223ee6fc6e475646cd3",
+      "size": 657876
     },
     {
       "path": "routes/agentPortal.js",
-      "sha256": "ae00ba3af3deffa3d9e4e48dde1db08cb043163834c0d6bc3095ffaaa0c0fd87",
-      "size": 28747
+      "sha256": "bb1f8b57645da7e8df65b79b6e926d3e6faf9dc1bbdcb9bf88f153a6775a4ec3",
+      "size": 44614
     },
     {
       "path": "routes/collectorPortal.js",
-      "sha256": "1f49234b8f283d6ac6687595dbae8488918af83f316ccdd6785bb1de557e4540",
-      "size": 23189
+      "sha256": "b06614be31299d870788a35ff8d886995b30f7fbf5720c3be87cdc33ba0a36ac",
+      "size": 34433
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "e2832ae0cf36c8f6f00baa732577cab3c3a76f6e0ceac2ab074bcaab3cf48bbc",
-      "size": 458804
+      "sha256": "9867e3b7ea9cb8cf381da4e563cd2364c4c55afadb56f97e64952d138b63527b",
+      "size": 725364
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "6169f7b4527b972f9c06ea6ca275a89116d646bdd5ff7106469ab6fbcc812231",
-      "size": 192554
+      "sha256": "63984449f79784072b07fb68323b78fe88a24daec07eff4f6ce0dc829f9b974d",
+      "size": 264098
     },
     {
       "path": "routes/financePortal.js",
-      "sha256": "9ad0e29e324bf7a05b945432a96e09286678da966bbee17e068c501fac6760c3",
-      "size": 15169
+      "sha256": "7d38cddf5429555cb2f18e51f75f22f767a24754330c06cdd46a7354e9c267f9",
+      "size": 24875
     },
     {
       "path": "routes/settingsAPI.js",
-      "sha256": "40af064a76eb1763ba7816c1121cdabb221c82ee2f826f2c4e76ecd417a27337",
-      "size": 10528
+      "sha256": "ec39e559e1ea462aad99f27ba127c6c41986e789a07215b37e380d9222cf9e09",
+      "size": 10948
     },
     {
       "path": "routes/techPortal.js",
-      "sha256": "9cd7b421b4236ad17170362cda094a0d7189b247a428b7d38f3240c40b046a63",
-      "size": 76851
-    },
-    {
-      "path": "routes/voucherPaymentAPI.js",
-      "sha256": "822dd6cc39afba9f71ec984c0fabcf61e8715fa9491a93890995897bde8ed33e",
-      "size": 6470
+      "sha256": "7ebee66de4228cec4f941819ea89722e201e4dbeb4aee14b9cb8731dcad9b63a",
+      "size": 113085
     },
     {
       "path": "scripts/generate-activation-code.js",
@@ -1014,8 +1074,13 @@
     },
     {
       "path": "scripts/test-admin-dashboard-v147.js",
-      "sha256": "33501bfaf1778fc1a48e8ca11d7d488d5fd1c683c40fe2c4fdf12dbcccf70ecf",
-      "size": 24826
+      "sha256": "b1577bd183e9041ae1e43e06b2494bbb161c895c8589d505d92916896a82b720",
+      "size": 24874
+    },
+    {
+      "path": "scripts/test-admin-kasir-seller-uang-20261224.js",
+      "sha256": "f1438b8a2a19b9601c32cbcb6c80cd63621a2a7cc50b723def406d5cf6eb116c",
+      "size": 12153
     },
     {
       "path": "scripts/test-admin-password-tampil-penuh.js",
@@ -1039,8 +1104,8 @@
     },
     {
       "path": "scripts/test-ap-voucher.js",
-      "sha256": "8969d32cf32343a8ef6f370f9129397b6eb5d91889356d8df3e8c7553bba9d78",
-      "size": 17976
+      "sha256": "c91ce4ffeb0a7d2d2cec11a92c3030f5fbe74f02e7da782fdf3fa74a577525f3",
+      "size": 19385
     },
     {
       "path": "scripts/test-apk-admin-teknisi-20261224.js",
@@ -1049,8 +1114,8 @@
     },
     {
       "path": "scripts/test-apk-role-notifikasi-bruteforce.js",
-      "sha256": "488dd8b319074bec1f4f5341ffcfd4f3c8112eb1a9d4a28355220356d3cd7e39",
-      "size": 7686
+      "sha256": "7ff1c73dcb8ce40a1d6e094419512f3e416169d03ab583d74bb4205119ce7edf",
+      "size": 7897
     },
     {
       "path": "scripts/test-apk-sederhana-langkah.js",
@@ -1079,8 +1144,8 @@
     },
     {
       "path": "scripts/test-audit-065716-gambar-router.js",
-      "sha256": "9290aa8c6033570519de77cefebd073dbcde1b77158cd206f9f1618008cac302",
-      "size": 11136
+      "sha256": "47bdd2c6c76a4405298e8ab190656138b5e893ed4abf9d1d3fb61960e3f135f4",
+      "size": 11138
     },
     {
       "path": "scripts/test-audit-065716-noc-alert.js",
@@ -1188,9 +1253,19 @@
       "size": 4780
     },
     {
+      "path": "scripts/test-audit-akhir-teknisi-notifikasi-v162.js",
+      "sha256": "56b417c7807d0341f340b08046735e5c1a3d4105ba5e28fda2f07c504fb6459a",
+      "size": 6150
+    },
+    {
       "path": "scripts/test-audit-dashboard-paket.js",
       "sha256": "7b624d1f71775db80d6a8d286ce4160390293544ac4aad65ecda15b1713632fa",
       "size": 6585
+    },
+    {
+      "path": "scripts/test-audit-final-uang-v162-20261225.js",
+      "sha256": "c67470bc61721cf2b90150a33d8d0828fd8e215eef4f2b3c0d50f208472df8c8",
+      "size": 10984
     },
     {
       "path": "scripts/test-audit-fokus-b.js",
@@ -1213,9 +1288,394 @@
       "size": 8153
     },
     {
+      "path": "scripts/test-audit-putaran10-v162-20261224.js",
+      "sha256": "81a409b808e41a86be259ec8cda3fb82d1cfaadfb93c956a56292e0a101d8455",
+      "size": 12764
+    },
+    {
+      "path": "scripts/test-audit-putaran11-data-status-v162-20261224.js",
+      "sha256": "6fde4830be84a2b04537b40497267e90c4807f7885e660b34dc5c7e2d87bf53d",
+      "size": 8086
+    },
+    {
+      "path": "scripts/test-audit-putaran11-uang-v162-20261224.js",
+      "sha256": "9a2d8fd051c3d79aecde85248232162f35cd2981b875c539e201752ebd91e8dd",
+      "size": 11356
+    },
+    {
+      "path": "scripts/test-audit-putaran11-webview-peta.js",
+      "sha256": "191730e016dcabaf6558c387f93d9dafcb08a44cd8c1ae804e7c904fd0454a10",
+      "size": 10880
+    },
+    {
+      "path": "scripts/test-audit-putaran12-integrasi-sisa.js",
+      "sha256": "3b2373150774df900bfd9cc1bef5b28c254b8b9cfaf1cdd72c211a764289a92b",
+      "size": 13205
+    },
+    {
+      "path": "scripts/test-audit-putaran12-tampilan-data-status.js",
+      "sha256": "0995526ac913f21df931bf5d9bcd0c373b087cd613117b4ad24db5c39fb1aa8d",
+      "size": 9025
+    },
+    {
+      "path": "scripts/test-audit-putaran12-teknisi-notifikasi.js",
+      "sha256": "b661096db124a2bd93facc6105a2f1a608841e5287dc169c48c0b31458cb3ddc",
+      "size": 8800
+    },
+    {
+      "path": "scripts/test-audit-putaran12-uang-server.js",
+      "sha256": "25154fd54d92aea73de164e5068cc291ab4c1e3444a2b34f3bc5d3742b472cfd",
+      "size": 16146
+    },
+    {
+      "path": "scripts/test-audit-putaran12-webhook-voice-portal.js",
+      "sha256": "185ad36cc73b0843cb70fff9f8dba03eaec7e4fc75aca3a988e65adab4f2e693",
+      "size": 15293
+    },
+    {
+      "path": "scripts/test-audit-putaran13-integrasi-sisa.js",
+      "sha256": "af32eef9b88fde73c71175a0cdbfcc32313e63cb558802d1c844e62d65f5eb8c",
+      "size": 8146
+    },
+    {
+      "path": "scripts/test-audit-putaran13-tampilan-android.js",
+      "sha256": "4a0bfed68beeb5596e17ffc7acaf6d2057e68ef9b76e85df65350fc046d13566",
+      "size": 9689
+    },
+    {
+      "path": "scripts/test-audit-putaran13-teknisi-notifikasi.js",
+      "sha256": "b8f19745d23055af181e51d18a8dd801bdfb9c4c8a9647818b45e2caf3d61414",
+      "size": 11667
+    },
+    {
+      "path": "scripts/test-audit-putaran13-uang-gateway-ai.js",
+      "sha256": "4007cfdca1645968277116881625ae2d1f8166c12d920d1ee0a7864c8c861419",
+      "size": 14588
+    },
+    {
+      "path": "scripts/test-audit-putaran14-integrasi-sisa.js",
+      "sha256": "fdfacd12ccc6328e7ea1823f86c3faada35f9d5501d521c0e4e193fb5d53816d",
+      "size": 12929
+    },
+    {
+      "path": "scripts/test-audit-putaran14-notifikasi-monitoring.js",
+      "sha256": "b61bcbcca74df7805e28819751aa025a9175b23b5632de9668164930bec7849d",
+      "size": 11048
+    },
+    {
+      "path": "scripts/test-audit-putaran14-tampilan-1.js",
+      "sha256": "336f7d6970ef6325d0f5342a6e4d1790e3c6f08a9dad8be385b2187b6170aa7b",
+      "size": 11762
+    },
+    {
+      "path": "scripts/test-audit-putaran14-teknisi-spk-absen-webview-peta-cindy-main.js",
+      "sha256": "46d592d7e8e34dc0b2f567060a7b3b7e97ee9e1175b1e32549f14457659a690a",
+      "size": 5804
+    },
+    {
+      "path": "scripts/test-audit-putaran14-uang-wa-ai.js",
+      "sha256": "667dd2f4227ebe2f4c5d4956feca9c73d517da374ff603ecc051d3da783231e6",
+      "size": 13239
+    },
+    {
+      "path": "scripts/test-audit-putaran15-tampilan-1.js",
+      "sha256": "644eaad99606a59b6ca706806b3971a0f4b7fa9cff37a65699a62d780eae0298",
+      "size": 12586
+    },
+    {
+      "path": "scripts/test-audit-putaran15-teknisi-notifikasi.js",
+      "sha256": "4a860012bf79138697e00b82849500cc5b2a97217dd47112463362110245ca30",
+      "size": 8414
+    },
+    {
+      "path": "scripts/test-audit-putaran15-uang-20261224.js",
+      "sha256": "fc94b5f52fce515cd1031803111926847e26eceac4ec62e843848513d968d20d",
+      "size": 11118
+    },
+    {
+      "path": "scripts/test-audit-putaran16-tampilan.js",
+      "sha256": "0dab6f0cba4a09bcada35d894cf9a3631fff1c2d4d2fa8de608f3d07275c3742",
+      "size": 20473
+    },
+    {
+      "path": "scripts/test-audit-putaran16-teknisi.js",
+      "sha256": "ffba744e1f29fa7ea154537fbef1015b1ad43cdf69b313681cf4d9a50db38392",
+      "size": 14921
+    },
+    {
+      "path": "scripts/test-audit-putaran16-uang.js",
+      "sha256": "9923ffa40f6adb490f6abf1f853fa4b27cc9c6f52def56765eb7ae5595b86310",
+      "size": 24270
+    },
+    {
+      "path": "scripts/test-audit-putaran17-tampilan.js",
+      "sha256": "d7ec8805e5d34fa349c6d847d5a1b048add5d19d5c04023217523c9f49424d73",
+      "size": 19003
+    },
+    {
+      "path": "scripts/test-audit-putaran17-teknisi.js",
+      "sha256": "0f3ea7ea9c1de4078f0c554174d8ee1b0580c08e2ac42f240b1225aa5d1c48b1",
+      "size": 17647
+    },
+    {
+      "path": "scripts/test-audit-putaran17-uang.js",
+      "sha256": "61913f3c76d822dbce4b2923788b35034b8f7e508ff1d46b5ce0b2749d89d808",
+      "size": 34461
+    },
+    {
+      "path": "scripts/test-audit-putaran18-tampilan.js",
+      "sha256": "628bf5e84af1cb035bd28c1269475ad8160352cf457305629339130426424651",
+      "size": 16876
+    },
+    {
+      "path": "scripts/test-audit-putaran18-teknisi.js",
+      "sha256": "9f6904fba5ff14f911fb980ba451c45995be593e782d7845434b8a919a08c1c9",
+      "size": 12240
+    },
+    {
+      "path": "scripts/test-audit-putaran18-uang.js",
+      "sha256": "7072523bd32d19e1e200f46670130bc4ef34584406e3c8ea682712ff61c75057",
+      "size": 33575
+    },
+    {
+      "path": "scripts/test-audit-putaran19-tampilan.js",
+      "sha256": "c2859d17bb0840bf26b80b5764a5017e0b37958b0a85885a68dcfa710db7fe7c",
+      "size": 11774
+    },
+    {
+      "path": "scripts/test-audit-putaran19-teknisi.js",
+      "sha256": "1340711cd86ef43a24f644d5e96b7eef17e06420ad0f28534ebcb776e52cb9f2",
+      "size": 10194
+    },
+    {
+      "path": "scripts/test-audit-putaran19-uang.js",
+      "sha256": "8d7524b3216736380d6fa7c8e5e64a7b0bb12077ed6a0d0a3c6edf6d4a103d22",
+      "size": 33607
+    },
+    {
       "path": "scripts/test-audit-putaran2-20261223.js",
       "sha256": "a71a3ead10b624c015694a49bbfbfc5f9744e2ddc8702ec52348a8a362e1d1ef",
       "size": 4273
+    },
+    {
+      "path": "scripts/test-audit-putaran2-v162-20261224.js",
+      "sha256": "4eef56f0d87e8d945440394cfbb6e15bc577b6f97079909b0f9bfd81f448a1d2",
+      "size": 14395
+    },
+    {
+      "path": "scripts/test-audit-putaran20-tampilan.js",
+      "sha256": "c29e8b5c1cdbd5e0155baccd45c48d4f23d704fe35c17f0c17449bf07ea5ca09",
+      "size": 18407
+    },
+    {
+      "path": "scripts/test-audit-putaran20-teknisi.js",
+      "sha256": "19642d3a9c1172e192298f7c3568650b0c8aea4e34b856d648105830711a23aa",
+      "size": 15368
+    },
+    {
+      "path": "scripts/test-audit-putaran20-uang.js",
+      "sha256": "0c9ebf0119c00f7d476ff2467ed55f83b9aaefd77af5848c89b1c1b69abba987",
+      "size": 32423
+    },
+    {
+      "path": "scripts/test-audit-putaran21-tampilan.js",
+      "sha256": "58240d8231a5a9f559220567d226a37632a9e676fb6d0c0cdceaa6fe174ec690",
+      "size": 17815
+    },
+    {
+      "path": "scripts/test-audit-putaran21-teknisi.js",
+      "sha256": "e8319e5332b836518a529b4aa149c4115823b653fa3f4e3786abf9b05d249c7f",
+      "size": 13364
+    },
+    {
+      "path": "scripts/test-audit-putaran21-uang.js",
+      "sha256": "e8be1c0eea8d4b6113a07a2c978ea7d021262bfc2c042c47ff69b5b0aefd8e6f",
+      "size": 22466
+    },
+    {
+      "path": "scripts/test-audit-putaran22-tampilan.js",
+      "sha256": "1512b0834e6183329d14ffd6db58ab14ac5751a6d26f9c18ba22390c5b60fb71",
+      "size": 22742
+    },
+    {
+      "path": "scripts/test-audit-putaran22-teknisi.js",
+      "sha256": "19ac3b567f0cbc886c0c238d395d7fce2a4a01f19cd94f23e44ce1f33fea99dd",
+      "size": 15964
+    },
+    {
+      "path": "scripts/test-audit-putaran22-uang.js",
+      "sha256": "43bf30c17127e55bf5d31d55705ab174d85213612f55c483a0bdbe0f402a32cb",
+      "size": 25295
+    },
+    {
+      "path": "scripts/test-audit-putaran23-tampilan.js",
+      "sha256": "98d746844d42da6f7cf738cbd80e33dbcabad9273e8591e51114bc418fb5eb64",
+      "size": 19327
+    },
+    {
+      "path": "scripts/test-audit-putaran23-teknisi.js",
+      "sha256": "8def2e560e90356c49d6b0734b1ac5e3c1eee4ffc7f454786da06b643e93ec55",
+      "size": 16033
+    },
+    {
+      "path": "scripts/test-audit-putaran23-uang.js",
+      "sha256": "d66ab20f6d73af69f1786094d3735dbb80bcceab1d50f2b3269162e6b2b7b125",
+      "size": 27177
+    },
+    {
+      "path": "scripts/test-audit-putaran24-tampilan.js",
+      "sha256": "64b6c12656cad60ab3cc28bb430be3edcc52ff862f212922c974255aae5358be",
+      "size": 16990
+    },
+    {
+      "path": "scripts/test-audit-putaran24-teknisi.js",
+      "sha256": "365d0fcd17d106db37c94fc37cfa269de9f9eaf83e89a2a1368a2a41fe2d9b18",
+      "size": 12051
+    },
+    {
+      "path": "scripts/test-audit-putaran24-uang.js",
+      "sha256": "33a46956d268b3834961751a37ffddb8c8a0e028e7b50b2809e3b2f425054fe6",
+      "size": 12993
+    },
+    {
+      "path": "scripts/test-audit-putaran25-tampilan.js",
+      "sha256": "ec2fadfb53ca23a3f16f5fd07b6c70e59bc25f5bc5d688e8c8bc1c71d25212c5",
+      "size": 24605
+    },
+    {
+      "path": "scripts/test-audit-putaran25-teknisi.js",
+      "sha256": "a47ae09f9af248c2586e57365a5bb8029ebedf16cfcea4b64d0348bdb334a1fb",
+      "size": 19462
+    },
+    {
+      "path": "scripts/test-audit-putaran25-uang.js",
+      "sha256": "4f48b265f5863b7f917ef5f02f831ae76cc6d93ed3d9fc7b5e68f9e4935bec46",
+      "size": 27880
+    },
+    {
+      "path": "scripts/test-audit-putaran26-tampilan.js",
+      "sha256": "5c230cbbbcc39b5da8fed33f6283d2be2412e7360d648fa156a62603a4b3ed91",
+      "size": 20359
+    },
+    {
+      "path": "scripts/test-audit-putaran26-teknisi.js",
+      "sha256": "36b09358108a78caf344c7a27f83ddc21050e482dd3f40737580696d5f2da85d",
+      "size": 18506
+    },
+    {
+      "path": "scripts/test-audit-putaran26-uang.js",
+      "sha256": "ace6b8b02222d940d5cf794f6672ac37de80918828a7f50a75fdd099e54c5496",
+      "size": 26772
+    },
+    {
+      "path": "scripts/test-audit-putaran27-tampilan.js",
+      "sha256": "9435932500a59e392fc57585415678bb863597383a1bf0d64ee15f3af1601327",
+      "size": 18768
+    },
+    {
+      "path": "scripts/test-audit-putaran27-teknisi.js",
+      "sha256": "8f4a36b6fd520941d041340bfdd9eb48864b20ac8645138773cf1bced8050aa5",
+      "size": 15425
+    },
+    {
+      "path": "scripts/test-audit-putaran27-uang.js",
+      "sha256": "880a39709058e8c89f54c952ab4c28345e3cb44766e3ac14a47ef35b4390ac34",
+      "size": 28270
+    },
+    {
+      "path": "scripts/test-audit-putaran28-tampilan.js",
+      "sha256": "5c903bcf0538aec737733e9f98c036d4d95791f9345d60645571ef90b031a48e",
+      "size": 25024
+    },
+    {
+      "path": "scripts/test-audit-putaran28-teknisi.js",
+      "sha256": "d900eb1ab58de1362dca3512b9d5cc16ea1d4f26d022c5c09146f1d7cc1d2e88",
+      "size": 12360
+    },
+    {
+      "path": "scripts/test-audit-putaran28-uang.js",
+      "sha256": "ca743d191147a2fad64285b695cf89acd761a93718c31a11f4385edfab596a8d",
+      "size": 16157
+    },
+    {
+      "path": "scripts/test-audit-putaran29-tampilan.js",
+      "sha256": "d094d5593345f6d1da67decf52ffc0ac9e7e6db0582e3f9e0dc53553ca420d39",
+      "size": 19506
+    },
+    {
+      "path": "scripts/test-audit-putaran29-teknisi.js",
+      "sha256": "c8276279655af172563de441d6ccaa611d89f8222afe60d26900100a34e9f142",
+      "size": 14938
+    },
+    {
+      "path": "scripts/test-audit-putaran29-uang.js",
+      "sha256": "4c3402b0da173fb48713fe007a0a7b65081b8a024dbe1fc7a264b2c0d7eb124e",
+      "size": 14127
+    },
+    {
+      "path": "scripts/test-audit-putaran3-v162-20261224.js",
+      "sha256": "bd4385d4c2347c524de25979f9c572ec5b884ce2ce6567654e205a752eeef878",
+      "size": 11233
+    },
+    {
+      "path": "scripts/test-audit-putaran30-tampilan.js",
+      "sha256": "b544dee94b5714de11407d42750147e1dec3e445a4259409bed39fa7aaaa07dc",
+      "size": 9540
+    },
+    {
+      "path": "scripts/test-audit-putaran30-teknisi.js",
+      "sha256": "c4975d2d0a94560f112a5e577b2dc2fa7e0750361e95d7653e50eca0d43f0d58",
+      "size": 12665
+    },
+    {
+      "path": "scripts/test-audit-putaran30-uang.js",
+      "sha256": "ebf88992e7b246dd013dac25e56d5e5b557393ec17dfd495eb6b1b3b20a8b78d",
+      "size": 16057
+    },
+    {
+      "path": "scripts/test-audit-putaran31-tampilan.js",
+      "sha256": "ffa28b4eead042584e5f0e9783290b69c63bbb64ad291c806aa6e64eb024a350",
+      "size": 23749
+    },
+    {
+      "path": "scripts/test-audit-putaran31-teknisi.js",
+      "sha256": "a0fc75081144b2b03eabfc6b9187a813029337c8daa4bb47c1fe87cc41dbbfe9",
+      "size": 17376
+    },
+    {
+      "path": "scripts/test-audit-putaran31-uang.js",
+      "sha256": "4dc13730b6706f05219c2895e2b3259cdd7fb44fe806776b5d5373e55beb0557",
+      "size": 37278
+    },
+    {
+      "path": "scripts/test-audit-putaran4-v162-20261224.js",
+      "sha256": "f46af6b458fc4a7e53221e9ed95fd68d2e5933c460be2196d8fc60b264a753e8",
+      "size": 12393
+    },
+    {
+      "path": "scripts/test-audit-putaran5-v162-20261224.js",
+      "sha256": "9bb1ad35da925cdc25a8bf5d10b372342515972e44cd38680b936e3d2894faf6",
+      "size": 13013
+    },
+    {
+      "path": "scripts/test-audit-putaran6-v162-20261224.js",
+      "sha256": "afc16e6fcbcebef8fbb4eadf315dd352f13e1f062ed2d4dfc6538417b9d5945a",
+      "size": 15981
+    },
+    {
+      "path": "scripts/test-audit-putaran7-v162-20261224.js",
+      "sha256": "5c1829fe525d87caa44714eab69448da503593bd22b7022bf07dea5a0533c5c6",
+      "size": 11941
+    },
+    {
+      "path": "scripts/test-audit-putaran8-v162-20261224.js",
+      "sha256": "69ebac486903098264dd9c807ae0f9075be3e4ce21537346bb13c56a23693711",
+      "size": 12068
+    },
+    {
+      "path": "scripts/test-audit-putaran9-v162-20261224.js",
+      "sha256": "e31319dcac21890db17defd6329d7c440075b9167055c82b7bd72a52e8f56835",
+      "size": 11387
     },
     {
       "path": "scripts/test-audit-round2.js",
@@ -1238,9 +1698,14 @@
       "size": 8834
     },
     {
+      "path": "scripts/test-audit-ulang-v162-20261224.js",
+      "sha256": "f84dbffb0674eef8a329a8061b333c39147cae53253d3c323542e2935ed8ad9d",
+      "size": 10503
+    },
+    {
       "path": "scripts/test-backup-voucher-mismatch.js",
-      "sha256": "3834e4a4c423dc6d59f90895bb48908fa55e6f07a9aef8e6c5cccae285c62c55",
-      "size": 11593
+      "sha256": "2fa86f6de236923163b30a5bdf116567c765fe008c0b1f792fad55412083324a",
+      "size": 11675
     },
     {
       "path": "scripts/test-baterai-teknisi.js",
@@ -1249,8 +1714,8 @@
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
-      "sha256": "316ffebbd36c164b02cbbd45ce16e8b1c8397ff39f0c9eb048070ba64bd9b977",
-      "size": 4737
+      "sha256": "0a2f9158ee841e1acf06d3b7ca75ade989c513f85b415a536426bb070adfb4be",
+      "size": 4759
     },
     {
       "path": "scripts/test-chat-teknisi-pelanggan.js",
@@ -1264,8 +1729,8 @@
     },
     {
       "path": "scripts/test-customer-login-p0p1.js",
-      "sha256": "c8aef4de289de788fd8eae4cb583cb217ffe5dbb0409a74e20f47bc7de9d2aaf",
-      "size": 31320
+      "sha256": "b731566fcc2d3e91574d573af5491b1f06c68c842f0d4f55764356de6286ce78",
+      "size": 33532
     },
     {
       "path": "scripts/test-darurat-massal-teknisi.js",
@@ -1289,8 +1754,8 @@
     },
     {
       "path": "scripts/test-formulir-teknisi-tanpa-tanda-tangan.js",
-      "sha256": "a3b465b53db48721e361632f33c8211b26ac174894479ce17c76cb09221d5dba",
-      "size": 5080
+      "sha256": "f6943d6ecc07cdf1ce2d15235fa622e71ed9981176cabc4f633814bfb32e54dd",
+      "size": 5465
     },
     {
       "path": "scripts/test-fullscreen-peta-noc.js",
@@ -1304,8 +1769,13 @@
     },
     {
       "path": "scripts/test-gobesnet-update.js",
-      "sha256": "d66b1d2445c3feddfc9951a4e25ecc23e8ae04a2d39bffcd289e0362fcd3d0a4",
-      "size": 65212
+      "sha256": "3a9a63d32a0836dd6bbcec9a58857ca360f9a329efdeca99e65eb45ab41e2a37",
+      "size": 65577
+    },
+    {
+      "path": "scripts/test-google-verifikasi-search-console.js",
+      "sha256": "c80658a0a32ba9942fe0f87d7283ba576f7459c7919e3cf496c56697360618ee",
+      "size": 2338
     },
     {
       "path": "scripts/test-gps-palsu-teknisi.js",
@@ -1324,13 +1794,13 @@
     },
     {
       "path": "scripts/test-isolir-qris-default2-delay15.js",
-      "sha256": "166d6fc2f77a7a6c9b6e3dfb2cc4db63e38fb9b5626e83b16ec8df39ddf8d22d",
-      "size": 5329
+      "sha256": "809d46c693f98c67c8d850b3a06d0994410e6ff2846504d2a1f4f39dae4610a6",
+      "size": 5395
     },
     {
       "path": "scripts/test-isolir-template-jeda-satu-sumber.js",
-      "sha256": "bab20833307dccc85eed32b5064f092f012096b23dccd7071d2387929e791f20",
-      "size": 10452
+      "sha256": "1b0edb78165ba2e1c4b253de463afd6c29647209016024f68b178d3c541d4e9d",
+      "size": 10553
     },
     {
       "path": "scripts/test-kamera-crud-update-20261223.js",
@@ -1359,8 +1829,8 @@
     },
     {
       "path": "scripts/test-matriks-notifikasi-role-20261223.js",
-      "sha256": "418cf5f406a4ac2d74714e91a9aff0a467886831106b0082efe0dfaa271b3bb1",
-      "size": 15977
+      "sha256": "58cb5a9847c2c569f8a88979073663e724dad6775c5ea03627c921972a671653",
+      "size": 17278
     },
     {
       "path": "scripts/test-menu-audit.js",
@@ -1374,8 +1844,8 @@
     },
     {
       "path": "scripts/test-monitoring-teknisi-20261223.js",
-      "sha256": "1bb5d6e4e0b9e3c5b5a1a0ee3ac34f58edb5da8e803a0501f9f09dbe1f5588fe",
-      "size": 12408
+      "sha256": "9c9b8abeee07fc5c08f00f322685ed420cede5fc844bbeee1b0cebec1b42e06b",
+      "size": 12405
     },
     {
       "path": "scripts/test-no-white-flash.js",
@@ -1454,8 +1924,8 @@
     },
     {
       "path": "scripts/test-noc-responsif-20261223.js",
-      "sha256": "fb835b447179864e35e80444edaa1b5c089e2eca9f991211881bf9e5005a5c0e",
-      "size": 1157
+      "sha256": "8450fb6a8ed43a5cd46d4da427771c1c6fc4b3891227fb5729268a1372181ab9",
+      "size": 1176
     },
     {
       "path": "scripts/test-noc-satu-layar-164750.js",
@@ -1479,8 +1949,8 @@
     },
     {
       "path": "scripts/test-noc-tv-voice-20261223.js",
-      "sha256": "e4886047a11225b3a5102d8ba2d2ac7f67cb7fa6ee156a3dffafbfe82538c787",
-      "size": 3149
+      "sha256": "c36bff6c3f0fbd23e4df7f83c245464061e1bb0923775b43a5ca49585048a3eb",
+      "size": 3303
     },
     {
       "path": "scripts/test-noc-user-presence.js",
@@ -1496,6 +1966,11 @@
       "path": "scripts/test-noc-wallboard-format-label-layout.js",
       "sha256": "4b59e2458d417842267ea30f3bee4ed8473aaeec39ce8729d3aaf83dd7373f83",
       "size": 9146
+    },
+    {
+      "path": "scripts/test-notifikasi-apk-latar-20261224.js",
+      "sha256": "2e9ea2848018abf81577bd3d080983c918e8ba8838706407552637519e9ccbae",
+      "size": 14813
     },
     {
       "path": "scripts/test-olt-profiles.js",
@@ -1554,8 +2029,8 @@
     },
     {
       "path": "scripts/test-public-pages.js",
-      "sha256": "bc8bdda54af11d36078b9ddcc0d93f2fd653a403c0f9a5c7038ab0b3ddc86b1c",
-      "size": 11240
+      "sha256": "68028c0765510d94c45727fcc0c0c1ce8f36e0f3da6afc99e37f11e9eaf4322d",
+      "size": 11496
     },
     {
       "path": "scripts/test-qr-login-voucher-cetak.js",
@@ -1571,6 +2046,11 @@
       "path": "scripts/test-router-radius-monitoring.js",
       "sha256": "c25054db723e11aaa31be1a668c33b022a00018adc8e42f69ff2c09775f393c5",
       "size": 10462
+    },
+    {
+      "path": "scripts/test-sapaan-semua-wa-pelanggan.js",
+      "sha256": "bce0bb1489fbe5f92bfe379c2ac8b198057f6ed329ab48f3027d112984a73cf9",
+      "size": 13763
     },
     {
       "path": "scripts/test-satu-sumber-angka-20261223.js",
@@ -1599,8 +2079,8 @@
     },
     {
       "path": "scripts/test-sisa-audit-kode-unik-generate.js",
-      "sha256": "01eeb66f6d4324b9529814685000e8c6c05f97f89314c504fb4adcedb8056ef6",
-      "size": 7161
+      "sha256": "4678925852d65819e73bebd176961ebe544a86f3fac4cf1f0a11785e79a3bb40",
+      "size": 7251
     },
     {
       "path": "scripts/test-stok-offline-kritis.js",
@@ -1649,18 +2129,23 @@
     },
     {
       "path": "scripts/test-tech-stock-report.js",
-      "sha256": "4856a4b69d313e14abf2b0ae9038e559fc7a04f3dd1d90d3b9cb9df0c603e56e",
-      "size": 17828
+      "sha256": "5fe1caccc0c23dc53d19a390dbf5268598be9244f6f72d9927423bc7ea4a327e",
+      "size": 18478
     },
     {
       "path": "scripts/test-tech-stock-transfer.js",
-      "sha256": "cb591c413673e5d41da0da6c62bf057ce889ab3392089d4c918c751368e36cc0",
-      "size": 9829
+      "sha256": "8eb83ddd37dd427d3c2b4d2f2fe3ea19c3ad4bf404ff544729a09a9b75deca5a",
+      "size": 9888
+    },
+    {
+      "path": "scripts/test-teknisi-sisa-20261224.js",
+      "sha256": "8ebe5fda50e555010cc5f564e45938b39fab532b5c1a02567896202325afd72b",
+      "size": 12630
     },
     {
       "path": "scripts/test-telegram-routing-anti-spam.js",
-      "sha256": "451fd3b0bdcb764cdcb2caf24b1aa6239c34fc8f3fbc40331a2d5fea4c1bbee7",
-      "size": 28029
+      "sha256": "8b8a308dd0748889b237718ab1282c9cc41ae1c7a0b8a2fb17b43a9a30e54591",
+      "size": 28125
     },
     {
       "path": "scripts/test-telepon-wa-pelanggan.js",
@@ -1674,8 +2159,13 @@
     },
     {
       "path": "scripts/test-template-pengingat-qris-manual.js",
-      "sha256": "880318a325be44954451caaba89ba61fae5a536a66dc81708a034f74d9491c48",
-      "size": 10159
+      "sha256": "16c02138ce1566f92aabd55d29f8206e8bb3c21719a13d94e33c7af0243e3175",
+      "size": 10584
+    },
+    {
+      "path": "scripts/test-ticket-greeting.js",
+      "sha256": "eb5473b37301f5e768df55c2f8affa46c40ee67d3b643798229062712705249e",
+      "size": 6375
     },
     {
       "path": "scripts/test-tiket-lebih-4-jam.js",
@@ -1724,8 +2214,8 @@
     },
     {
       "path": "scripts/test-voucher-generate-harga-profil.js",
-      "sha256": "c9f8d2923ce953c78ec6d8974403270545fc04ece92a1c59c8500d7fad54a9d4",
-      "size": 8073
+      "sha256": "26aed35f7b92ea29c9acc9e747e0ebc0ec63c6b39491e2357a40e66beb7564e4",
+      "size": 8235
     },
     {
       "path": "scripts/test-voucher-kasir-angka.js",
@@ -1734,8 +2224,8 @@
     },
     {
       "path": "scripts/test-voucher-panjang-default-8.js",
-      "sha256": "294a564d9ed0b0b2b2bfd0eae1f90d8eefbaad4d0e15e39818c1e063902b6ddc",
-      "size": 1816
+      "sha256": "684f55019a0fa5f9e1b1e85540db650cb312e955c56a65d16452838144a2607b",
+      "size": 2314
     },
     {
       "path": "scripts/test-voucher-report-finance.js",
@@ -1764,8 +2254,8 @@
     },
     {
       "path": "scripts/test-wa-guard-anti-spam.js",
-      "sha256": "441ea8dc5280d3d9e84263f08ac5986f5e44b17e752c85d2c36850156e480aed",
-      "size": 7574
+      "sha256": "a6d98c3cabeff8be98abd09d63f1b2443bf452b7849248ae69f7ca8a7b3419b9",
+      "size": 8032
     },
     {
       "path": "scripts/test-wa-popup-seller-20261224.js",
@@ -1784,103 +2274,108 @@
     },
     {
       "path": "scripts/test-wa-tiket-selesai-20261223.js",
-      "sha256": "54b83fbbdf18e25f9ea1c0a6a11dd13ea2a443fb99d8bff91512f837e5bc69e8",
-      "size": 6646
+      "sha256": "444ca287452a707be2957391718bd9683eebcb1903297314ec049c2e4a4e9975",
+      "size": 6631
     },
     {
       "path": "services/acsServerService.js",
-      "sha256": "8ed64143c313b112c729040a60f400616963999df483d9a3aad598c9fedfca9b",
-      "size": 67681
+      "sha256": "a99630b9d022893b5dbd170adf4ee6df5fdf79edb9802fdb42c1e692b48df905",
+      "size": 86203
     },
     {
       "path": "services/adminAiTools.js",
-      "sha256": "69974710b4c6452a51d6ce4356e01c3d024bc0928216475572ce8476f78b1707",
-      "size": 54114
+      "sha256": "ee819201a94cd2bd7fea430fde06716f7164ed00bdc0405c76d0fbac033f5196",
+      "size": 107560
     },
     {
       "path": "services/adminNotifyService.js",
-      "sha256": "b83ea0ad199403ba8a5460e1b333792c652ae22c2a4afa49a24797bcf14561c5",
-      "size": 57470
+      "sha256": "fe52e01b2f103d748a749cde846e9df5c230d9329da3e98420c9c8f3525a998a",
+      "size": 84208
     },
     {
       "path": "services/adminService.js",
-      "sha256": "af28b0d119362127b24b51d7d5aaee014fb74baf593d186110353df1306493c2",
-      "size": 5180
+      "sha256": "7367be95efeb675aa969df6badc5d142057363c59b7e9d946fbf4fdd2814dbdd",
+      "size": 6946
     },
     {
       "path": "services/agentService.js",
-      "sha256": "55083b9656b54d73bc56389567963eceb89dd5fe5cfd2e9cd4afd820094ba412",
-      "size": 43649
+      "sha256": "4c97a6df6c6e43ff8252ba19008d05e4aa1164dbf8860ba9e7926ae3f3149278",
+      "size": 63520
     },
     {
       "path": "services/anomalyHealthService.js",
-      "sha256": "57bb809e1cfaeec1fc7d5787e407d818a80baadc35f0227722da1c404056a876",
-      "size": 25191
+      "sha256": "bd795b3a17d32e205e965a16e5c592462572f82eb9c0f5a9a3b98d1007459532",
+      "size": 25667
     },
     {
       "path": "services/apVoucherService.js",
-      "sha256": "ae605592b1d650d55dd07fe88c2aefa88a5d0f53a27e3fbfff7809258dccc583",
-      "size": 43299
+      "sha256": "70a03dfe6643fccdd0ce1ea0d16a09549d73d32e55c7ff07e00a640143917527",
+      "size": 52297
     },
     {
       "path": "services/areaService.js",
-      "sha256": "5cb26fe53707ca1a56615ace1ac1c98f4a6a2e632bb8d1d950a44acfd05958ef",
-      "size": 4320
+      "sha256": "5d692ea9574269ce0a872b6b0814bd71b6ebfa51887f97aea9653b1332c904d2",
+      "size": 4621
     },
     {
       "path": "services/attendanceService.js",
-      "sha256": "5fc44c3f83e3b6fcc5d917e8130b1037033e754fa3fcc4ef7e7e5d54c9df827f",
-      "size": 9059
+      "sha256": "c0ce8c3cd4e90c4370028340a1973398d287f565a240f3dcd283e04a390ce5c1",
+      "size": 37930
     },
     {
       "path": "services/auditTrailService.js",
-      "sha256": "94869b9f0bf027aa9f103aa66fb8e899b862ae22c62b421040f5e6481a057fcd",
-      "size": 23071
+      "sha256": "9f24d87a4336d5cf4ddb8f47cee07741d2a97a7461bdd79a90082319d557b0c3",
+      "size": 24079
     },
     {
       "path": "services/backupService.js",
-      "sha256": "8608100f2501f20d6c4490a4d1476c9555c3baca2a4174e23791cd8f11cc9d83",
-      "size": 40808
+      "sha256": "58882aac3ef744874a77b13c1db66e2d2480e56d323129e2c73ce1a437dd4089",
+      "size": 60189
     },
     {
       "path": "services/billingService.js",
-      "sha256": "a9bee649649a1765ab4ef2c526dad636e31921e9578587f90337ff62e6fc332e",
-      "size": 42559
+      "sha256": "08b5be6337b2e213d5984f17ad8267df8dc3a96b5ffee5fcd55ed7b6d5273671",
+      "size": 94067
+    },
+    {
+      "path": "services/bruteUnblockService.js",
+      "sha256": "ae4cae89c9764f8b5fe5f47dcc7d4b64b950af47f74c37ed0c903808110429cb",
+      "size": 28852
     },
     {
       "path": "services/cronService.js",
-      "sha256": "898544676b18591e5d8e9fbc0a38d9c3116cec77e1aad2cd3a5b682eb7374edc",
-      "size": 42541
+      "sha256": "4199a4034fae2ff1cf8a205e416720b7aba1f0b3cccf40c6e50a4daf602980ee",
+      "size": 64624
     },
     {
       "path": "services/customerDeviceService.js",
-      "sha256": "9d436a57cb9a98ebd25e061540030365208b5f2381424dcbad0f755c7a1cd39f",
-      "size": 56995
+      "sha256": "a146289ab11059e60f9706c394ab4049d19c185b382e1ca1dbc682d383a624b9",
+      "size": 64969
     },
     {
       "path": "services/customerService.js",
-      "sha256": "e5c5bf557a03db41e99ea48e527bae39024e70cd15c51accc4830d549b33314f",
-      "size": 49412
+      "sha256": "3b2a13c594bb7bfaed0758cdcc33169b125d9a422eb4fbcaf97b1cfd9731aa01",
+      "size": 105213
     },
     {
       "path": "services/customerTicketRatingService.js",
-      "sha256": "1a1ea041dca4851f875bfb7b61b62586214b1569a06380dea48064e4e271678b",
-      "size": 5546
+      "sha256": "adfc6b0512c3ed445adc46b6263a0df544be9d5590f359a87f241ef81b0485ee",
+      "size": 5640
     },
     {
       "path": "services/dashboardSnapshotService.js",
-      "sha256": "4e6b2df5031290421f87eb1579811c61a215f2cba78de48400ab7f774b62e889",
-      "size": 14772
+      "sha256": "48bea2276ec788cc34d42473fe8eaa8fc82658916650564f7dd06eb863a352ef",
+      "size": 14980
     },
     {
       "path": "services/diagnosticsService.js",
-      "sha256": "1c68a72f2958ddd950f78e4e7c4c9ec4d95cf79b160d676b837045a54e271859",
-      "size": 17539
+      "sha256": "fedbcc50836899d5ccd8c8eb4c0b197f19f52e3c4dbb44bcbdf54a5b853df2a1",
+      "size": 17623
     },
     {
       "path": "services/fonnteWhatsappService.js",
-      "sha256": "574da5b451f3f78598f268dad1c582f9828e5782bd44015713790dcee48983a3",
-      "size": 7585
+      "sha256": "048a8be31945a192afaeac168bd410d20d03d5243ac44fddbafa9501298de23f",
+      "size": 10550
     },
     {
       "path": "services/gobesnetUpdateHelper.js",
@@ -1889,53 +2384,83 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "ce309be761a08ef1df7ccc88027736b7081d7d0991e6747818ecb8527cd7c3e8",
-      "size": 68316
+      "sha256": "dfbffb396acda1f4d5914d2be9583e47e1e4c49bdadf784ceb7d719bcf152b96",
+      "size": 80896
+    },
+    {
+      "path": "services/hourlyReportService.js",
+      "sha256": "2e63970dec2ec345a525f33172ab6afe5f98e0448ecb4ea6afc7b46ba66f9be4",
+      "size": 11412
     },
     {
       "path": "services/inventoryService.js",
-      "sha256": "15c452bc210c04ce96271a429162a4bb29b79e189a366a4522a524c65f8eb450",
-      "size": 25092
+      "sha256": "c4663da45f10a96a5def146ea0792cf69b00437a1871abef9b534e83445e5861",
+      "size": 35096
     },
     {
       "path": "services/metaWhatsappService.js",
-      "sha256": "68534235cb4cb17d476634cc96e2d419d791ec8496e4c85708bc5712342a8030",
-      "size": 10652
+      "sha256": "b41cd78354ec04ee5dba8906ba382b5eaf518e57ff3a6cb80eb00656a545cdd3",
+      "size": 14621
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "6730b5994b1d062075c9feaf055262ea596a18e482cdc29312c3ca61a2533f45",
-      "size": 95608
+      "sha256": "b49af4a37dc5a64d5155fb31470ba1c7889c5f422d500c2f2fc233132f85a9bf",
+      "size": 100317
+    },
+    {
+      "path": "services/moneyAudit32Service.js",
+      "sha256": "a283174f81171e4b3e3dba7ddfd564a9aa485a10b3dafb293c91863147795f6d",
+      "size": 32343
+    },
+    {
+      "path": "services/moneyAudit33Service.js",
+      "sha256": "562168d1b2bbd09fecd732ed5068b647db09f88ead4a26fe8e8ceeda21d8453e",
+      "size": 33892
+    },
+    {
+      "path": "services/moneyAudit34Service.js",
+      "sha256": "46c24ed68884306054c74ba03d56311655035e47974f46f5690782601dc2addb",
+      "size": 65063
+    },
+    {
+      "path": "services/moneyAudit35Service.js",
+      "sha256": "cfceb98ec10db8f439b751819ccac93a259cd56c791f8079f35af87ae27528e2",
+      "size": 67683
+    },
+    {
+      "path": "services/moneyReversalService.js",
+      "sha256": "c91eca031fe0a48c66b12abaeebd34bcca49d04d1db21c9a9ae1b7c3b114cc76",
+      "size": 37680
     },
     {
       "path": "services/monitoringService.js",
-      "sha256": "ac3c1b342c364417cc920f8de0cb926253f07550d050b0b510a81c6ec2d86652",
-      "size": 11315
+      "sha256": "24b7c71e56caa1b0ef0808323e315e74b6584dcb717169bb1a52d88b20f55df8",
+      "size": 11753
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "32eab60a81990b9276bd69bd61e96dab29e6dd681e5dbbaa9838a6ebf115e3ae",
-      "size": 26589
+      "sha256": "b1f701cf026e95022f10f2c1cf17da6949663f14ca19be44c5b46763f62891cb",
+      "size": 64790
     },
     {
       "path": "services/nocService.js",
-      "sha256": "54cef83af9a8a607711db3b9d32f358b503b744c6e3c5cdd57662eb087a8326d",
-      "size": 193289
+      "sha256": "5a636d57e9e12abee4361ecd1fac83b98954a54208207fa5f868be39088f343c",
+      "size": 197227
     },
     {
       "path": "services/nocVoiceService.js",
-      "sha256": "f1a9baed0af899b58f2fe43d6e78e11116fa0252c559f27b3e194d3282db7fac",
-      "size": 18241
+      "sha256": "b5ee65f9ac06b2e3c3d75cb04ee03ffc6a4db1360f4417c7d8af7be50b729da1",
+      "size": 19638
     },
     {
       "path": "services/odpService.js",
-      "sha256": "8bbc0787b8002f498102f64c137dd2415438941aa47e02159fedd3abf894627d",
-      "size": 8560
+      "sha256": "16a879858c54e06ee6d49a9139d7b761b55b116ec538ba67cbba306ef6097481",
+      "size": 8969
     },
     {
       "path": "services/oltService.js",
-      "sha256": "d6bb7d8473cfae4a0d039fdcf8e2850955f8cc87c43c20b48799a7395bea2c65",
-      "size": 136464
+      "sha256": "4b846e1eeb823a54271996459efe241ad5cf425eb9338bed422f91dc69a2b5bc",
+      "size": 136755
     },
     {
       "path": "services/onuProvisionService.js",
@@ -1944,8 +2469,8 @@
     },
     {
       "path": "services/outageWatchdogService.js",
-      "sha256": "33791733e20c0b31b35fec55d23b021d03bd3064ae235e33a393306fb5a61f85",
-      "size": 20374
+      "sha256": "55a62757b55d320bc333054ef2c2a52462a7ab6a19ead699532a8c1213a83c9c",
+      "size": 23466
     },
     {
       "path": "services/paymentNotifyService.js",
@@ -1954,83 +2479,83 @@
     },
     {
       "path": "services/paymentService.js",
-      "sha256": "42cb942ba3e6586ac807d5fca6083fb77e6be8ba45e7ce6c924c93dc1a63dae8",
-      "size": 17355
+      "sha256": "0e0460bcade9b996fe6f6eaccfcf1250f254299841cdd7234300de442b8f13d4",
+      "size": 29749
     },
     {
       "path": "services/payrollService.js",
-      "sha256": "51499e056a08d142b647600eb9cbd88bf4d232d269f17b3164605c7b8dd783a0",
-      "size": 22911
+      "sha256": "69ef17b031dc90a0e2ab1c64905c84871aceab3406db3deeef2d19ab87e9df92",
+      "size": 39635
     },
     {
       "path": "services/pdfInvoiceService.js",
-      "sha256": "57c3e0bfab4bcc4155f633ee567e5615faf77f72c7beb489d50f21febf3aa6cc",
-      "size": 9403
+      "sha256": "a963cfb5ee9e3d39b92a17f9aa2d001114d95c4ddbc648ea1e951807b893a568",
+      "size": 9592
     },
     {
       "path": "services/radiusServerService.js",
-      "sha256": "642a9ac4beb3329794df7492d69e47fdb8eba694106894f3aced8859ccfa86b3",
-      "size": 29056
+      "sha256": "f16b7a04ab5597a2b87ddef05eefd90f50d1b8e0c76f779cfef46204c279c8ef",
+      "size": 29063
     },
     {
       "path": "services/securityWatchdogService.js",
-      "sha256": "2a0f903f60d8f5577d34c038a255078f276f024c12e66c2497e5047235ca25a3",
-      "size": 54267
+      "sha256": "85e056786d6efaf30da7853a91ce4958d08d5e0041bc9f87907c46f1cdab5d45",
+      "size": 60118
     },
     {
       "path": "services/selfHealingService.js",
-      "sha256": "b9a385ff1e82c16087a9a993db1ef61b7f36f3156d34cdcbd06ec140a6aa5dbe",
-      "size": 15871
+      "sha256": "ae2584a2f64d648967b671d60180cbc0374ce5a3158b6297750ad470e640f7ef",
+      "size": 16390
     },
     {
       "path": "services/sidebarMenuService.js",
-      "sha256": "39a5b7a82cb7fb59fb6e767aef47999e75326213791128392264ec7ba7c1f058",
-      "size": 27603
+      "sha256": "1e10cbf21ea0bf1530471a8e004d6395cbb9327992bdde4818bd68e9adba4bbb",
+      "size": 27743
     },
     {
       "path": "services/soundboxService.js",
-      "sha256": "24705403feaf752061625e1b4287e0a3b4a3d1ba4625f2552f578ac0897b4640",
-      "size": 5266
+      "sha256": "6cf6380fa5ab529f5a7fa5ae508fe3489a0ec05cc6fe41769b07af8e9ee4a05f",
+      "size": 6269
     },
     {
       "path": "services/sysadminService.js",
-      "sha256": "4045c636705e269488a4b74961edd32d54ef7bfe81cde322095ff35578dfbc05",
-      "size": 10173
+      "sha256": "874933b0f7ec1fbc78f2e1fa2a6d5334f6100de0c0cfb9a210f016e725a94bed",
+      "size": 10381
     },
     {
       "path": "services/techBatteryService.js",
-      "sha256": "a4bcbe1dbd0594bc1c321b7f992da469647df0b3eb45823ac83a710164b1cd5a",
-      "size": 7917
+      "sha256": "dce0349715392c5aea6fd848cae31a045bcf024523030395cf4c5d53c1122011",
+      "size": 13062
     },
     {
       "path": "services/techDailyAdminReportService.js",
-      "sha256": "f76bf72d1b3feb1ab98659556bb5a2c8c7d9122c0bfffdcc53552c883eacfa9e",
-      "size": 20161
+      "sha256": "dcc246d39662cee108a1f65cd23f70d39fe325155eb292d7891f63c61361beb9",
+      "size": 25699
     },
     {
       "path": "services/techGeofenceService.js",
-      "sha256": "fee4e7e7f78351ec031ecc7e21f7eec4df69eb5e5f301ebd568c0376b165d623",
-      "size": 18342
+      "sha256": "db35a60e827f99172191e9ab59d3efaaa28b8f1fbce5187223b8885e06edde7f",
+      "size": 19280
     },
     {
       "path": "services/techGpsAlertService.js",
-      "sha256": "471739d63b2fafe3ecf906f4f0a896fdeef429a2e7a2a77f402d939ef1b9efee",
-      "size": 8744
+      "sha256": "16913ed400557aaa63ba78cbe50dc5fdd5e04c8fca56660dfeb8226407176c66",
+      "size": 10734
     },
     {
       "path": "services/techGpsIntegrityService.js",
-      "sha256": "0a12d11f0ddbcc71770f139849867f41db5e4eb8b75cd00b4e48de9867b975a7",
-      "size": 15807
+      "sha256": "4224e990cd67fb8ea61ce85a36e00a4ec08ff21b734bf7f2464ab8c877a90393",
+      "size": 16182
     },
     {
       "path": "services/techLocationService.js",
-      "sha256": "61edac2f077c8285c6b5ebfb9490fcef81a56236cef0ea07f880b81d2c4efcd0",
-      "size": 30292
+      "sha256": "1d02d7dddb537a67312d54b0cb501b6935c61543ced898e748e3be3c2e035e95",
+      "size": 38789
     },
     {
       "path": "services/techMonitoringService.js",
-      "sha256": "16f1f7aad66476aa5c080de17abd4e0b8352ba70b0db368a0065706985c8a41e",
-      "size": 69465
+      "sha256": "bce511eddbd6c0de77c6ddc8b5d76b2b69dcf2ddcdc5f417945edcf1805ac58e",
+      "size": 77498
     },
     {
       "path": "services/techRouteHistoryService.js",
@@ -2039,38 +2564,38 @@
     },
     {
       "path": "services/techService.js",
-      "sha256": "f9569ee3aa928d183e707cfdfb8b3aeee0bc73d8b8e6129d2c023af2397636c9",
-      "size": 11208
+      "sha256": "b6837c248ef6f90756276823de1a0f72dc98bea2810ce253340352a6055c9417",
+      "size": 22879
     },
     {
       "path": "services/techStockHoldingService.js",
-      "sha256": "9614902f1ebc2fe79e8ef075f8b241428a441974ff9864d213f9c788281d3112",
-      "size": 17973
+      "sha256": "0f6db7a73ade8882b20dce6439d87a130662473db0aca729e893cb24350296c3",
+      "size": 20017
     },
     {
       "path": "services/techStockReportService.js",
-      "sha256": "4af8f073441b74d08aca7130e8596295772d07b742d5ff031b3c8c91d962802d",
-      "size": 44372
+      "sha256": "5385f7ae271f3c32e40f392cf527a35ccc683fbdb7aa560d1d490454d5fd1d4a",
+      "size": 57141
     },
     {
       "path": "services/techStockTransferService.js",
-      "sha256": "84b426a83ca1c98396b34deae999b0422508e2f23853f29fb9dff4752751ea1f",
-      "size": 22776
+      "sha256": "f96d8bc596a6c178db82d35b9d57125c263cfb5cc1e2ce09c7015cbeaff441b9",
+      "size": 29545
     },
     {
       "path": "services/techWaNotifyService.js",
-      "sha256": "3124b3fcdf499ae5daf228b43c384a3bbc465988d03a40648aa450dbfdabcce6",
-      "size": 56994
+      "sha256": "a125be77b49fac652c4cfbd5f0fd689f6bc352c2836d6714b95746b6b45c29ee",
+      "size": 81797
     },
     {
       "path": "services/telegramAiService.js",
-      "sha256": "e9bbecd68b096764da991a90d1b171b76e646ddc7daaeeadf3117fce8414a804",
-      "size": 59244
+      "sha256": "9a376a297e7ed77b3edd86013f4869cc74324dea5c5dcc1fb3e16542fadbe7d4",
+      "size": 70019
     },
     {
       "path": "services/telegramBot.js",
-      "sha256": "2f4310c8725e15762c5e016d9e7d986f52906d6f19463685e4bcdf4f4c69dc7e",
-      "size": 61058
+      "sha256": "897b305a991ee94de018aba43380397190f8467794083d56a34d47df1f45ad27",
+      "size": 82225
     },
     {
       "path": "services/ticketChatArchiveService.js",
@@ -2084,8 +2609,8 @@
     },
     {
       "path": "services/ticketService.js",
-      "sha256": "915d1fb07a0e51db61db2f3cc1db7027c50f66425b6adec260f6740fbc86afb3",
-      "size": 8882
+      "sha256": "aa10af5c249ef35964823642dbd97ebf61a8896a3c67c2df21a3d8e55a501c90",
+      "size": 11118
     },
     {
       "path": "services/topologyService.js",
@@ -2094,8 +2619,8 @@
     },
     {
       "path": "services/uniqueCodeService.js",
-      "sha256": "d4a945006c17300a69a9c421ad854fedd2780aaf659be76a50291ac4f001f41a",
-      "size": 18110
+      "sha256": "5a21680bd02171ee1cc2033a7c28cc2eed029e92237253b0e9b783bbfc2ebd1c",
+      "size": 31587
     },
     {
       "path": "services/usageService.js",
@@ -2104,13 +2629,13 @@
     },
     {
       "path": "services/voiceTtsService.js",
-      "sha256": "a05d15261e4ad980687bbc4a184a72c2da4062b2f694c4e9a7aacc1c3d0afd71",
-      "size": 7410
+      "sha256": "ff8e0a3267c5526f970fc866ba459ff96bc2363249d39625ac0dfefb6bfb35fe",
+      "size": 9581
     },
     {
       "path": "services/voucherCacheWarmer.js",
-      "sha256": "b75b4dd62dccf22eff610bb84b4516532612254d3839027ca528da5ee0f305dd",
-      "size": 8614
+      "sha256": "148686a18701903b241d70df67c9b933d125393600e4a511803474b81c846331",
+      "size": 8340
     },
     {
       "path": "services/voucherOmzetService.js",
@@ -2119,8 +2644,8 @@
     },
     {
       "path": "services/voucherPaymentService.js",
-      "sha256": "22e61311583d3c3fb348fde34f1ae993f72906ac8284292054959739ab853e39",
-      "size": 8663
+      "sha256": "b30cb742707954af1b2d2012690c22e7038c6fc990b23b0d1839df7b00262ff6",
+      "size": 8642
     },
     {
       "path": "services/waLidStore.js",
@@ -2129,18 +2654,18 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "4c2a9538022c1a8a4f07a5f9b6e873fef60a31aa7ce5bf0511c134caaa7bb25c",
-      "size": 190175
+      "sha256": "a3887cf0f93666eca9c0c31763c23aee71891be1a26affe51a18b659abb74f17",
+      "size": 238071
     },
     {
       "path": "services/whatsappService.js",
-      "sha256": "0583131fb6ff2694195a0d6cab72e9b644af86f8ac64f2d0d1a358ecba4ff5b5",
-      "size": 35076
+      "sha256": "8623105310aa471aba29746ccfc5d2c3be5d77cef79e0f8afc0bf9e18ae5f73d",
+      "size": 50775
     },
     {
       "path": "settings.example.json",
-      "sha256": "2af3c18c92283e7c732686d1db58a90c282b0a6cd79cb84a6df20a578aea7892",
-      "size": 3229
+      "sha256": "df76156caffd0215ee606cfdbfa89077f7a0077f2227d949204ba4a1440a06f0",
+      "size": 3249
     },
     {
       "path": "update.sh",
@@ -2149,28 +2674,58 @@
     },
     {
       "path": "utils/acsSources.js",
-      "sha256": "b29c4b7ef16b57a21a33fabd4446fbaab4cce618cc37ea1b548c92aff0bae186",
-      "size": 10177
+      "sha256": "641b080664177811f89fc14c388162dac37529e66034e1b070a503a9710bb490",
+      "size": 10667
+    },
+    {
+      "path": "utils/activateResult.js",
+      "sha256": "5f9792c89f6eb53f2431e7eb76eb17aaebfc8b42f2f6aff281177ba6ac926887",
+      "size": 3389
     },
     {
       "path": "utils/adminDashboardFinance.js",
-      "sha256": "4d102701a0edfab1ddd8214eb7338f48e50e0615a64b940ea9d943fb9bbf7e4f",
-      "size": 18956
+      "sha256": "1489f476dd3177299d2c7dfc631137926bea6f44c32a901140e01512fb430ef4",
+      "size": 26135
+    },
+    {
+      "path": "utils/agentPriceBatch.js",
+      "sha256": "c9bf7acd081074594d6396043899407b576fc6b0cf5e98ae152980d30bb7a726",
+      "size": 8096
     },
     {
       "path": "utils/agentTransactionSummary.js",
-      "sha256": "51c74021a3a713184ff4f3c218d40e51c97b13e729d5c8e3a75c15ec2be7fd8f",
-      "size": 4698
+      "sha256": "f87d48ca62e6e694e4e6d5f01a0d2287156a1736e2c433be80d8024883b05dcd",
+      "size": 6060
+    },
+    {
+      "path": "utils/appMapCookie.js",
+      "sha256": "47d88972cfe0ac1c2db5e351c2ee1b62c7bc1b42d0dcfa40d8cf8ec4876e51b4",
+      "size": 7780
+    },
+    {
+      "path": "utils/attendanceRules.js",
+      "sha256": "4b6d8811fda73c0b6d4ce27023db040e90a47fb82563756c09e5a39a254ea36c",
+      "size": 16006
+    },
+    {
+      "path": "utils/attendanceSelfie.js",
+      "sha256": "2d23223ab4ecad017314983fe113a28a7017380663d8c9127f58986c4870f046",
+      "size": 8778
     },
     {
       "path": "utils/backupSchedule.js",
-      "sha256": "066556a77a1da7738671a6eb23a21df7f55f415c2ee3f0972f805c73ad028592",
-      "size": 7856
+      "sha256": "794fcf4abfba546022ed99fe36b9df59f0202a4b1e8a9c278c7d3b134e247d82",
+      "size": 7883
     },
     {
       "path": "utils/birthDate.js",
       "sha256": "5b7d12d5402564f426301e63d36167ccf2b77aebb78b32dfa465299890a89d4f",
       "size": 599
+    },
+    {
+      "path": "utils/cashInReport.js",
+      "sha256": "6d83be00bb393812c2242a08e1ce94314fc2812df3c05b9fd6b206dd897965c4",
+      "size": 22011
     },
     {
       "path": "utils/chatProfanity.js",
@@ -2179,8 +2734,8 @@
     },
     {
       "path": "utils/customerImport.js",
-      "sha256": "3c7b77f90b87f98888e6e27aab2e7ddf0cc01061a297f440d5bf692f3a19a358",
-      "size": 5409
+      "sha256": "028f82f702c52371d0086d0e2ca67a54ec69496b831e9075e26b9c61b7ff58ff",
+      "size": 7889
     },
     {
       "path": "utils/ewalletLog.js",
@@ -2194,8 +2749,8 @@
     },
     {
       "path": "utils/hotspotLoginQr.js",
-      "sha256": "70df7ad7e7ff19ea140f145ffb542d712f076a95a3ca1dae73d845e5cb5efd6e",
-      "size": 4278
+      "sha256": "3d2dc408b6f8f00327a353094abe9aa349d065c2831640d3e313fcb7f81fda7c",
+      "size": 4588
     },
     {
       "path": "utils/hotspotUserList.js",
@@ -2204,8 +2759,8 @@
     },
     {
       "path": "utils/isolirSchedule.js",
-      "sha256": "9cf92697f95c91ebe0462bee41952571848d81ad31fb300c3fa45c1447129d34",
-      "size": 6856
+      "sha256": "d78aa7537357aafbfe3149a96fb877142a2887e42823fab082ef96711d501848",
+      "size": 6955
     },
     {
       "path": "utils/mikhmonParser.js",
@@ -2214,13 +2769,23 @@
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
-      "sha256": "7ab45843e1ff1bcdbb46165f90d146cee74984d5e3d300cc41cd27a1d362e0fc",
-      "size": 5317
+      "sha256": "63cc863f654d05df74c3e1f8c5fafc7807dac14d5fe6743f61fb759848932f82",
+      "size": 13415
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
-      "sha256": "d3e17b6e5033eacc13130f8bf8f12f2834670330a12298dd634ca30bf670807d",
-      "size": 25448
+      "sha256": "03915c060232f5859acb87467bd41f7000977a2abbeeae2ff3bb08425fa8d7ce",
+      "size": 27144
+    },
+    {
+      "path": "utils/moneyRolePolicy.js",
+      "sha256": "0245bdc30839f165005b600830c95e5db732377046681f829822c13bdc49c898",
+      "size": 49851
+    },
+    {
+      "path": "utils/moneyStatus.js",
+      "sha256": "0a71bc05ad1e2be5572101b09dc655819553721ef7ed3db7379b57dabe82975b",
+      "size": 17815
     },
     {
       "path": "utils/networkHealthStatus.js",
@@ -2239,8 +2804,8 @@
     },
     {
       "path": "utils/nocOntIdentity.js",
-      "sha256": "1386e3fb47cb29df0ed80d5f7a7f963979f487a44bed681358692764c067ddc0",
-      "size": 12044
+      "sha256": "27be3fdb84e08ba0bf1feaafaec2702ffcef16c0411278ffee9a08fbacd12c1c",
+      "size": 16816
     },
     {
       "path": "utils/nocOntOfflineAlerts.js",
@@ -2264,8 +2829,13 @@
     },
     {
       "path": "utils/notificationMatrix.js",
-      "sha256": "7964f8d09deb8283502c5c572f7b4cadf2f2e1f0560710a840256b4a6ab038ee",
-      "size": 16910
+      "sha256": "dd8f143c113d1d5a583ed5fe10938f6453016a71f00696c728315d0ca70872e5",
+      "size": 48622
+    },
+    {
+      "path": "utils/paymentCallbackGuard.js",
+      "sha256": "19c93d6947fe8b8c6cd80f0d7a2a3fa9612142d4808fb570ac4d62ae584e0e51",
+      "size": 7176
     },
     {
       "path": "utils/pppoeSyncCheck.js",
@@ -2284,13 +2854,18 @@
     },
     {
       "path": "utils/receivablePeriod.js",
-      "sha256": "04e04ca39eeba05b9f3587a1203bf1e7e0db50635c1caf5ea81a120550e113c2",
-      "size": 3545
+      "sha256": "c5049d91bd317b9cee3482de6bc9d430baac8b24de84a011428cf64573ea1b38",
+      "size": 3564
     },
     {
       "path": "utils/roleSession.js",
-      "sha256": "421a515432453935ec2c9dc7627d0abd16c8b3d611a8c09e71bb47c5d25668f0",
-      "size": 4333
+      "sha256": "f2cae162e9d2c83bd95d2f4a91014f9e58e7667419a938e1c6897c6c962d6c48",
+      "size": 12097
+    },
+    {
+      "path": "utils/safeRedirect.js",
+      "sha256": "0a17907bc91dc379547f8ade1b02473c47a19ad58f5c3c9da2369aa110c21be8",
+      "size": 1966
     },
     {
       "path": "utils/securityAlertRecipients.js",
@@ -2303,49 +2878,79 @@
       "size": 1819
     },
     {
+      "path": "utils/techAudit32Guard.js",
+      "sha256": "c7073e098caa9d8de5f3ddc10a7ac8edf027727d3f7ce55c4a835e44051aeebd",
+      "size": 41632
+    },
+    {
       "path": "utils/techChatTemplates.js",
-      "sha256": "068ec3060bfa24c863839dfd3ae9b81930e062a096fb7608bbb2c5b791f04abe",
-      "size": 4773
+      "sha256": "f8a375e9ae125fedf67aedfb795de887f8e8ea3568ec2bdf986afa1eab40fad1",
+      "size": 8399
+    },
+    {
+      "path": "utils/techInstallGuard.js",
+      "sha256": "b85e2e3e96aaf8a5ebfebf2cd18613368eeec0f675461ce955b8ea768871ab81",
+      "size": 15324
+    },
+    {
+      "path": "utils/techMapPrivacy.js",
+      "sha256": "a351ad03c58d99c204a0edabe99f22ea4dfb3e600a68f9059c99f1deda3ba554",
+      "size": 25787
     },
     {
       "path": "utils/techSopChecklist.js",
-      "sha256": "961d9b083465a4fa62bdd12fcba0cb829d92332ce21e4125f4ab25fd0980ee17",
-      "size": 4796
+      "sha256": "cda5669905b2d7213e4c2805372fc0111a82bb139a5a6060ee6f62d94f7fe824",
+      "size": 9007
     },
     {
       "path": "utils/telegramGuard.js",
-      "sha256": "9f0c1a95aa30647d03732fd353b62e78b8c547a056e135f0c12dc848a069f679",
-      "size": 18491
+      "sha256": "b0532289a2616b7acd33a1ad977799dd3b55ce0a558a9e718b15baba0747d083",
+      "size": 20308
     },
     {
       "path": "utils/ticketAgeReminder.js",
-      "sha256": "08fa322e9dda2804ef50faff3c076dc776eec390fb64033be813c0117b11f78b",
-      "size": 5540
+      "sha256": "5eeab4d793adcff03680df80c58c96d5fd7a25ff8df93f19a281d271a30203fd",
+      "size": 6176
+    },
+    {
+      "path": "utils/ticketGreeting.js",
+      "sha256": "c973c1e4c2f0c637748eeb75a0fc2ab97b706d207db50df0d33d23243834badf",
+      "size": 34619
     },
     {
       "path": "utils/tokenUtil.js",
-      "sha256": "24c96971ee9d166423a55c63df3f40da2a6e62c21810c4d7f580c9229da1ca3f",
-      "size": 3056
+      "sha256": "97ab1decaf58d4c70691ccc9f9c1255c0c6ea8fde96c312584cf8d6a36c69b32",
+      "size": 3980
+    },
+    {
+      "path": "utils/voucherBatchCodes.js",
+      "sha256": "fe5589c8c90bca7ddeb1321e8f36d747144fd940adc9becf66f70f0a0960b555",
+      "size": 9231
     },
     {
       "path": "utils/voucherBatchDelete.js",
-      "sha256": "6b3662afe8dce72ad40b392bff0a9c2d72d687ce5a0f4d69e413fc4f06c8192e",
-      "size": 2971
+      "sha256": "67982b1324082924cb50a80853439b2caeb127d3634fb5a83129a31304ef3575",
+      "size": 5062
     },
     {
       "path": "utils/voucherBatchSync.js",
-      "sha256": "4c26327e5a9086129ebeefe690395e29bfd0a1ad06526a3bc2cad0e8295017a8",
-      "size": 3947
+      "sha256": "9ffae50d2bdbe57ba0b82716767b7855cc88dc1a82383ea351228b0b95418a41",
+      "size": 3974
+    },
+    {
+      "path": "utils/voucherBatchWorker.js",
+      "sha256": "9cbc10c2b93d566af30860c1671ce46195942fc34acea2b4654c6965fb99e34a",
+      "size": 10157
     },
     {
       "path": "utils/voucherPackageSync.js",
-      "sha256": "bcaab857b039b8e021e1b45cde00c5d6b1a9465a42be9bd973f7a6de660fbae2",
-      "size": 5813
+      "sha256": "9c30ba4afc9c9ae2549109d9fb72e4d94a749e619067e544162a808eeb94044f",
+      "size": 9808
     },
     {
       "path": "utils/voucherReportFinance.js",
-      "sha256": "a660abc420676ef380087ff1ce19a52e9d9554315e2cf26798cb37f8da92810c",
-      "size": 3931
+      "sha256": "f44959c0528c9e347fb305a8114c49860344ef9e44d9417a3ad04d4276b0f6cb",
+      "size": 5402
     },
     {
       "path": "utils/voucherRouterGuard.js",
@@ -2354,13 +2959,23 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "d0b094f7ea81201cd3e0fc38a26a22b7e7ead2428a09ad46c8b6bcf46e03bcd5",
-      "size": 53687
+      "sha256": "370d36224810aef2831452431e36252a0327fb8f3710c7b0bad5369a03a78cc7",
+      "size": 58687
     },
     {
       "path": "utils/waGuard.js",
-      "sha256": "fd89715131dd50d652f0a79632b531e562872723b5e15294d56d861fa99612a3",
-      "size": 17725
+      "sha256": "30569a93b6946c61cac788e2e7bb2fb946f050027db4cdee40bf979ed1e5e69e",
+      "size": 33849
+    },
+    {
+      "path": "utils/waManualSendGuard.js",
+      "sha256": "d19dea4487b52c9014238f97989777c7bb8fec246004c0e5e1bac1a9d51a87e2",
+      "size": 6613
+    },
+    {
+      "path": "utils/waSessionPath.js",
+      "sha256": "a2fd98d0bb131c6ceb2668c9947802f0a87e4c7e6c6cda71c903a6bcbace542c",
+      "size": 4669
     },
     {
       "path": "version.txt",
@@ -2369,178 +2984,188 @@
     },
     {
       "path": "views/about.ejs",
-      "sha256": "df7f99320c85d0e658338fe4568be886375fbf13bf4510159aea984cd6c3a23b",
-      "size": 8917
+      "sha256": "5b6100c36399d6df1680fb086360a3ad6bf6201d5a35a38ea44e95a0d579ebf8",
+      "size": 9216
     },
     {
       "path": "views/admin/acs.ejs",
-      "sha256": "5f96ba1f0857617c0ea50a5b7a0f7e7f9d45c40bf2e262fd0567dc4305b55029",
-      "size": 77295
+      "sha256": "90ebd52bd98e80ccfd8bcf92dfdd5e93b19be921ea23e5b5d61f6cfa0734781a",
+      "size": 82271
     },
     {
       "path": "views/admin/acs_device.ejs",
-      "sha256": "8c10ec42bab98d9cdffd3ac03426a769c71b4a6f0a007f65b00b1ca7e7278fff",
-      "size": 20811
+      "sha256": "0c14bf9278d04ed2f1601cd2d242c36e18dcc3fe7eefbf37157d51bfe04af3c7",
+      "size": 22389
     },
     {
       "path": "views/admin/agent_reports.ejs",
-      "sha256": "a0dcd4bf1ebd0489f60103891d0a2eaacdb89fa3f91a884a80c2a275bb9cb1d6",
-      "size": 33361
+      "sha256": "e9d0c55ec8ac8d6ed8a3e7eb53743f9d158fb7c4e5a19f1b3892598eae8d069c",
+      "size": 34461
     },
     {
       "path": "views/admin/agent_reports_print.ejs",
-      "sha256": "c30fe8e08c908490d769dcc3ec5010f55f4b48480f24cc6ed6e5f60e9c85582f",
-      "size": 4757
+      "sha256": "4fd813caadecbb5222ee85748d91ee3080de02dab5da690f45f8f7e61e99e7b5",
+      "size": 6800
     },
     {
       "path": "views/admin/agents.ejs",
-      "sha256": "ca9da9f866546d774a1a8157cd5009f9afc86c4bac5d521e7e69ad8a5beaa371",
-      "size": 40347
+      "sha256": "3c696d2f728d9424dc954358075e34ebb80afc71a894197f7726ffeb122e1e2a",
+      "size": 43758
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "b3b2c7765865c95cdd8c844f523aa56f018e99ecdf67f61380d260c3a97f9d0e",
-      "size": 149611
+      "sha256": "4a89402e2cc524b6ec04bedb3f77faaa8b9c0c47759df394a229cd429956f445",
+      "size": 151822
     },
     {
       "path": "views/admin/areas.ejs",
-      "sha256": "e42b52001494c2b82cfcb0defc7408abb3c13dd4f1a02068830c6f9676fcee36",
-      "size": 10193
+      "sha256": "20e3a5cfe9ee72837f6e8ae61665566df1bb8521ad73c139794ce55aefacd94c",
+      "size": 10393
     },
     {
       "path": "views/admin/attendance.ejs",
-      "sha256": "a91dcf33e77f874fd66c2926ebebc29ad54c5f526ba39a804b1d2bc337ff61e8",
-      "size": 22311
+      "sha256": "be1e59e7b5d0a1ea3dce38f5f92db32fac74cccddc03195ee0082d8ed979b620",
+      "size": 23973
     },
     {
       "path": "views/admin/audit_logs.ejs",
-      "sha256": "b32fc5862a775130c32353b5b8a46a6f9f68ed5752295b350f0b5cea369d1ad3",
-      "size": 10632
+      "sha256": "1efecd39b486f29020f36574a38f2fd1f6c9a80972ef7f842d6232bfb66ba8d2",
+      "size": 10946
     },
     {
       "path": "views/admin/backup.ejs",
-      "sha256": "6c50ba3dddce5b4016377a0c49b6f9d2332e5b549d980f8e8382e094ec636d7d",
-      "size": 16562
+      "sha256": "fb79c6053065638f39844598a64efd974128c840320a8ba662681e20a52f04d9",
+      "size": 17408
     },
     {
       "path": "views/admin/billing.ejs",
-      "sha256": "6f2784fedbabc117301c96596e785ee0f0b2529d62f03003a11d32b6e6e79c76",
-      "size": 33607
+      "sha256": "fe0fe9e917551f2c03bacaace0247491d0af5f1b276be253a5891dc7aacd4d7c",
+      "size": 39874
     },
     {
       "path": "views/admin/broadcast.ejs",
-      "sha256": "8774458619e5dba7d61aab1266ad70dfcfb8fe155cd762fd1c4510c27f916bb6",
-      "size": 18985
+      "sha256": "359454e72309f6db6025d5e10b18ae02953e97d91954c578e1f310a1916b006e",
+      "size": 52024
     },
     {
       "path": "views/admin/cashier_attendance.ejs",
-      "sha256": "615acbd16d53130db0e6e6bbd554aefe215df78d979ad1ebbac1bc14842734c7",
-      "size": 31697
+      "sha256": "95b1213347edb4699f71243d35b1910fec075833372f8a6567ec4780ef4a96c3",
+      "size": 38353
     },
     {
       "path": "views/admin/cashier_reports.ejs",
-      "sha256": "b9d61c5c540470780d83f59f47cbafa1200d2010b74a2e8218ba01f3d6406b0e",
-      "size": 9059
+      "sha256": "2301a6d747a9e54acc71f3cf8f43845dcfa77bd46e771c6366e229e71d7ae380",
+      "size": 9246
     },
     {
       "path": "views/admin/cashiers.ejs",
-      "sha256": "e8bf784da1dce14b4d1b56ca89449b86b5256b85142d85935d41b7ceb753944c",
-      "size": 9560
+      "sha256": "0c45dcde0836b2a360eca4d5a3f9273b57152a9b9c157dc18079d56d816742ea",
+      "size": 10408
     },
     {
       "path": "views/admin/collector_payments.ejs",
-      "sha256": "a00436a91a961e4f60c67db4502198b9bf862fc449605db93f051a90c518bf81",
-      "size": 10106
+      "sha256": "1f27b931c2059da1d44031b37bba75ae6d92db912e6d4d67d8ef6e7304592c89",
+      "size": 11925
     },
     {
       "path": "views/admin/collectors.ejs",
-      "sha256": "1e5d7de6ee924f53d41c5ba43c51d834f85b865a1358a7ce243186f32a658153",
-      "size": 14348
+      "sha256": "661efc193b661a6ba6f532e27491a48374cb198f49d20f694759681d32e7b2fa",
+      "size": 15210
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "a863464a7b54ad5e4dfce0958728e7ef1580aeb745f7dbded16ef3efdfb01286",
-      "size": 123374
+      "sha256": "0d8aa80e0bc5e849663b2237c4874bb8f7935dbde72574f394de7a4e51ca1bc3",
+      "size": 134621
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "50738266485c4b734e3a8938214f454290e840208077558f4bf3d422964ff8e5",
-      "size": 97545
+      "sha256": "0cf30195825331b2bc774feed41431a7512cea34529ef6179b757157f54e7341",
+      "size": 100512
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
-      "sha256": "d8f2a1bd40a1008e48efe2b63b910728a0257d3ba43c6297def8aba1855927cc",
-      "size": 15599
+      "sha256": "31de09390d80ae1feb94f81d61c26b2171b984a1d70a61168e8d0fa24e77d96a",
+      "size": 18957
     },
     {
       "path": "views/admin/finance/expense_categories.ejs",
-      "sha256": "a2fa6268ad532fb1bd7cf711979d8e0241013dff0ec26f90afe3074c3f52a983",
-      "size": 10663
+      "sha256": "2d7099d832c5ad22d1d6f477abc6efda87b69f6260386468921bd20d99239a77",
+      "size": 12439
     },
     {
       "path": "views/admin/finance/expenses.ejs",
-      "sha256": "f8992f409f7aa852f20fc25549324cbd8115bd4d7ae1a0fcab0dce0c7c3edb17",
-      "size": 16485
+      "sha256": "f8e1e22690ce31458d3527d00a57bdb47b2f966da550b8a7fb72a32f992edb4f",
+      "size": 19832
     },
     {
       "path": "views/admin/inventory.ejs",
-      "sha256": "7dce5c8a76a9a8591b93b13400f6604c9c352af3f2a4f24d359d07be79c865db",
-      "size": 79488
+      "sha256": "31cef09aa880c3060974e7875875742b674b5feddf7c852f6cbd60b3f0af1e87",
+      "size": 85381
     },
     {
       "path": "views/admin/login.ejs",
-      "sha256": "99c59be1881bb283b110c8938c5b919c8e57ea5a50c8f41cc3d275217af5f3e9",
-      "size": 4974
+      "sha256": "950a13eaa93df7d636979293aced68a92cdb2dafaa1c3174c74e808640978792",
+      "size": 5451
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "3ccf769efe6bb6983246648fe810f113b9cd87cab4a7fcd3f7babb5d719f33db",
-      "size": 199873
+      "sha256": "314b399772d4dffaf372aba0754d0e73def4bed4be0bb45bfae6e864135a1879",
+      "size": 204618
     },
     {
       "path": "views/admin/map_mobile.ejs",
-      "sha256": "119270c74f5e03648fc110e5aa3bc7a3ac71072a8201fdcfbe3667cd35f19543",
-      "size": 49347
+      "sha256": "0737580a7b0d2c65d234d966921bd631ac839bc1c787e415a3f61d873d10d705",
+      "size": 58180
     },
     {
       "path": "views/admin/mikrotik.ejs",
-      "sha256": "92c62356d19358e95678c7ddf2de49d55e6561edcba377e401cc985d4bf4c8b4",
-      "size": 83060
+      "sha256": "2e23a0c7a51b8c9debd6b6e1e3030708316407df0aebc08ebc7846fe6c934d36",
+      "size": 90914
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "f8988be0f582f15a0cc78416a61e4508d92bd2cc7fedf8d1449e28080ec986fc",
-      "size": 364900
+      "sha256": "1194b3ab9cf2aa8a69e606d6f7ad3180de0da5860103ffec9139c074865e20a7",
+      "size": 382490
+    },
+    {
+      "path": "views/admin/money_review.ejs",
+      "sha256": "89243edb1a697936c0b28919930c1517873b33c99752664761cd23f96fc65631",
+      "size": 61396
     },
     {
       "path": "views/admin/monitoring.ejs",
-      "sha256": "f8df1290bc940b369c361bd00ab6aeb242f5c43907a746064c642127103a6d00",
-      "size": 59712
+      "sha256": "e064b395c1b09e120fd7fb5841ac071975800e77a6a4842936218e58cdb3f970",
+      "size": 60852
     },
     {
       "path": "views/admin/olts.ejs",
-      "sha256": "6b775185c8419e6dd90a080ba5099a74cc6961c6203ebcc5b0dc701cd3ad7a1b",
-      "size": 67617
+      "sha256": "21347c10eb39649096ed6301a1aee2576dcd2b766b4435db18b2de52d85d0d88",
+      "size": 72515
     },
     {
       "path": "views/admin/onu_provision.ejs",
-      "sha256": "0b79cc0ad8a24c889084b7fa4b2a1bc1653a7351423fa9b93e1fa19cfb798aad",
-      "size": 41952
+      "sha256": "47d1df59af110e49d93729aaa7d50cca0b6fe4921d4c1c75948434e0a124bf92",
+      "size": 43922
     },
     {
       "path": "views/admin/onu_stickers.ejs",
-      "sha256": "13c0fb861703b77c288460f67e9df084094cbbbe82afa0b3a6ea6f777d4cabd4",
-      "size": 15811
+      "sha256": "4655f028e1fa0f1bd9fbfe87654f90b467cf6bce219fb59fb36aef9e01909a76",
+      "size": 17705
     },
     {
       "path": "views/admin/packages.ejs",
-      "sha256": "f32ef9b0d0d7c76c1fb17e332b847967679e2d3e86a46d75a896771e1cbf00de",
-      "size": 29278
+      "sha256": "555c386d172710b922f8bddc59ec6ef17ded905e8a6bc83d5580ccbdae262eec",
+      "size": 33965
     },
     {
       "path": "views/admin/partials/app_map_bridge.ejs",
-      "sha256": "0a5942b9be1a5376bd1255f9db00a2084fbf37f322a1f7bff36a8163bab54a22",
-      "size": 5690
+      "sha256": "6f0dfd45baf9f9a3e93056e44e575cacfb7f0691f491ab09d9dbe0483bd40b45",
+      "size": 13038
+    },
+    {
+      "path": "views/admin/partials/maintenance_banner.ejs",
+      "sha256": "46d06f771cfe5e005a6c85e4132a564d3cd577f20f57356ffcb880bf4985c247",
+      "size": 8601
     },
     {
       "path": "views/admin/partials/password_full.ejs",
@@ -2549,8 +3174,8 @@
     },
     {
       "path": "views/admin/partials/sidebar.ejs",
-      "sha256": "a5fbbd91ef503d9d53f7ac996e34ba0d4f9e9b5ed4114d1d59587ce9e3dfb3d7",
-      "size": 23158
+      "sha256": "23de8aef02f7893ca307c7db9b164b72324f932e37f3cb9822d937f53b82241c",
+      "size": 27010
     },
     {
       "path": "views/admin/partials/topology_schematic.ejs",
@@ -2559,298 +3184,313 @@
     },
     {
       "path": "views/admin/payroll.ejs",
-      "sha256": "ff37d2f193abef2408e958c74981e3275d6597fe729d359a85d11723c774b9b7",
-      "size": 28165
+      "sha256": "5f337bf5d83b818d7dd4c5a27ee753e3bf04b689ed19d0bad64e094a22b639f8",
+      "size": 31782
     },
     {
       "path": "views/admin/print_invoice.ejs",
-      "sha256": "ead23bc4dc95e2382fbce05e1ac31f80ef80148c8e82c01ff3ea96e876821856",
-      "size": 19664
+      "sha256": "f27be7c723d676fe0f36d37e26326cf0769b88d68530afd30c1148da3f1db8db",
+      "size": 22857
     },
     {
       "path": "views/admin/print_payslip.ejs",
-      "sha256": "52c08362e684384ee34ed9ca16d74a8fc479af388361ec3c83b671765daf95d6",
-      "size": 7795
+      "sha256": "8ea7292ec836d33d9192b4a42a0ecddcb485274f74914ddca20125f84f69ad23",
+      "size": 8805
     },
     {
       "path": "views/admin/print_vouchers.ejs",
-      "sha256": "16582d617996ce1bf9e7751be87d191213feb8a654eab6fd638ac9259678a7ad",
-      "size": 7788
+      "sha256": "8c011b97546d413d77c27c86c2988d7bdd7ed43a0a1a34bfb000a32bc3c99c7a",
+      "size": 8927
     },
     {
       "path": "views/admin/promo_slides.ejs",
-      "sha256": "9c9c3ac34df60a7bf8599f08d49cb6a9425addfbe8bb3f0d66e4101dfdcdcc09",
-      "size": 18655
+      "sha256": "887e325379211b59f649b9f095ce3f6994ece8bc181e3ce6885f951abe8fd7fb",
+      "size": 19210
     },
     {
       "path": "views/admin/radius-settings.ejs",
-      "sha256": "a8c0b2c8a7c1b41f2ec9fb3b968c18c2f0c569f296183b27cdc0a79f7d6148dd",
-      "size": 43801
+      "sha256": "a122b2617281f3b824f274f126eb6865af75b2e2d4664d0ced357f03daaab256",
+      "size": 44533
     },
     {
       "path": "views/admin/reports.ejs",
-      "sha256": "1550ef724c09219b33b4c7aeee1c0af31d1462015540e257e8b804978afdf0c4",
-      "size": 28972
+      "sha256": "d35bbed207cfff0acdbb02ff53c95cf663e94ad1559c76cdc5eb26bac5121fc9",
+      "size": 33030
     },
     {
       "path": "views/admin/reports_print.ejs",
-      "sha256": "d5bb524dbd90618307ccf0c8e571d0e4c692ab97435398d67564d7b069a5dd51",
-      "size": 14780
+      "sha256": "abf01c880eb627c453b66094508091606f6b29d70ffcc8c1f885333aab3f84fa",
+      "size": 17445
     },
     {
       "path": "views/admin/routers.ejs",
-      "sha256": "1956aebd1d1208c3f469f1a49582d9d693a2fe98ea8dcbbd91755e78e660ae2d",
-      "size": 50379
+      "sha256": "c442b6a8dccbb93ad87f69ed486f865131f43174854c61ff5c4d424c8521cdbf",
+      "size": 52420
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "fb4561a8e52b5f7865408b6586193771d4e5e0a65c7c92dba88ca4a0cc81e9b8",
-      "size": 119990
+      "sha256": "0714697490267d63fb3f4745eaf4371a7cbdd4e60606b2d0844a9df266c2eea6",
+      "size": 141485
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
-      "sha256": "5ff62dfb929d1376a009f5c6c40e9cabb7074c6f5d8f6fa9deb28ca9988baede",
-      "size": 14374
+      "sha256": "fa721e7c9d099a4eafbcb9514584502fc75a36178b72f29e8ffd0008c2fbb012",
+      "size": 14732
     },
     {
       "path": "views/admin/tech_route_history.ejs",
-      "sha256": "f297c5dd00dd14717dd58b9374c5a64b9c55114a9f1db6da0b2425af239e23b7",
-      "size": 10447
+      "sha256": "952ebb315c483dbaccead69a956178d9ee67fb18b796bcac1bd8406693fd8fa5",
+      "size": 10470
     },
     {
       "path": "views/admin/technicians.ejs",
-      "sha256": "43affa7136e4b513bb8b38eb87d92f0aeef17d46db688096adb26a23858ea0b4",
-      "size": 19713
+      "sha256": "92516ba1c19395afbe86d5f6283d75716193a637d78c536e0630a1e3c7585e31",
+      "size": 20868
     },
     {
       "path": "views/admin/ticket_chats.ejs",
-      "sha256": "652dec1ff4ed13027ced52536144099c18929c651721f34d86742a80ef0b0a06",
-      "size": 9627
+      "sha256": "43cb05acc3d9e1c3be5f087aaa6c39c7b2b05894fe46bc1de37dc5621b68a6c0",
+      "size": 9812
     },
     {
       "path": "views/admin/tickets.ejs",
-      "sha256": "93836fa5c3635bcd87ad7f8cd48fd609e5b3cf1cfbb1c4273f0d4044d0ed42c1",
-      "size": 29445
+      "sha256": "43d1f3afb41d6fb4f3a4e40389ad2f9937f71bacdbf91e0926877c29fe8d9167",
+      "size": 31015
     },
     {
       "path": "views/admin/update.ejs",
-      "sha256": "5acc68008f7adf631c5f952878ec32f37f733f2052d05e5dda8ee5519a7d605b",
-      "size": 20432
+      "sha256": "d1a114e769d5c54d256b55f2963047455458951c4062750c02899e4254f731e7",
+      "size": 21533
     },
     {
       "path": "views/admin/voice_assistant.ejs",
-      "sha256": "a319bd914101d22e4eaa73f8099cb179cac27f80adec45c7adf107fc35d9d77b",
-      "size": 55203
+      "sha256": "6c5dfb1e3d74325e2f5ee4d072c98f1e1dae90c40569382ab0fdf1840de70283",
+      "size": 56978
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "76779c79752728c51297e5e561d80837f3781238c7ed792bb7c694c49ab8bdc9",
-      "size": 77265
+      "sha256": "e40b8f40f3fda8e03b0b6e3af62408fbae4a04b6ceceb15490ae096ddc39bb5c",
+      "size": 91148
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
-      "sha256": "ea76503322915ea6eb5cef6af0ae04fa57b8a3353f6989eb8f688618bea32ff3",
-      "size": 16651
+      "sha256": "c772cf96af84929f6d9a40e2c9b18af35ab1bd4b88005a7e41e1236fa0aa538b",
+      "size": 25290
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
-      "sha256": "b7e10603f4688006fa1299d3fc2ad5903d8fe77ea123588b207bfe67757843a5",
-      "size": 41864
+      "sha256": "7da07fdbab637279e39acd137c0a6d9b5775c4ff449fc1bd1c737ac191d04b7a",
+      "size": 44324
     },
     {
       "path": "views/admin/whatsapp.ejs",
-      "sha256": "616cedfc8dfa72a7837ac9cbfd8901cd56c01f9bd24c1da5a1fc01408d039369",
-      "size": 36708
+      "sha256": "62cbbf70d5664727626315d57557ad0a3c860979fc67486a5f0537b0539a2662",
+      "size": 50527
     },
     {
       "path": "views/admin/whatsapp_live_chat.ejs",
-      "sha256": "344dbfab3c314bcb5266eb667902465760b6bbd31b0f1749e7cfd97e06fcf1f1",
-      "size": 19927
+      "sha256": "ae7096482aac867d7cb562dfa521dc9e6a15c34414645b8cdd6489a9b3673599",
+      "size": 20792
     },
     {
       "path": "views/admin/whatsapp_templates.ejs",
-      "sha256": "e56896441f79b207c8fd6467d6a4c28a29813107a57003d962d45227005af4f7",
-      "size": 17818
+      "sha256": "01f6850348aecf5cf1a9252153b81c9ae21dd17c781978e4adcf6dbdc6b35b98",
+      "size": 39206
     },
     {
       "path": "views/agent/dashboard.ejs",
-      "sha256": "1941cd87529d77abb0b3fa52930d9409c013509ec6faac5f818476649885d788",
-      "size": 51666
+      "sha256": "cdbfb39c63bd521326bce663ad83700518d62bd9e8b48fd1a1731c0a2157eb31",
+      "size": 56285
     },
     {
       "path": "views/agent/login.ejs",
-      "sha256": "f4a9947755d4825142049e03f1585784352dda7946c49643f665ba744cb8d12b",
-      "size": 3541
+      "sha256": "813db2a6b246ebc4421d03812714cd36ba0998e5bfc6aeafab86b8a1046c98b5",
+      "size": 3890
     },
     {
       "path": "views/agent/print_thermal_invoice.ejs",
-      "sha256": "26dd5739b30ff09e93a6f7f4502da8e46561e42421a6ceac78598ab63bb1e55e",
-      "size": 4735
+      "sha256": "9b8c02879657bd1dc1157e5acb9425cee05d8088c1404cffdaf8bf8c6f074a15",
+      "size": 5349
     },
     {
       "path": "views/agent/print_thermal_voucher.ejs",
-      "sha256": "990e952e8226a99d05bf8fbfc870a0f030992512524c34657d2f0a89c26dfd92",
-      "size": 4895
+      "sha256": "3dfedad4d073ce8e7243007fa74607bd61717727a9594a7673833cdea1f6c9ba",
+      "size": 5443
     },
     {
       "path": "views/app_connect.ejs",
-      "sha256": "a087c5b2c48622f6220050525ffaa3977a9a290ec82e98b8557c429076933458",
-      "size": 6012
+      "sha256": "701999b95598af97fd3dc334a365fad45c25c7db875ff7b405a2c6cf06997f59",
+      "size": 6218
     },
     {
       "path": "views/collector/attendance.ejs",
-      "sha256": "7fc2cc80cacf1796c0d9febbdc5c693906c47105bbb19cb440ca279d1bb19fbd",
-      "size": 37210
+      "sha256": "0f2fc3be6d4e3463a1c6a9a89d6f376423696d1dfa93f4b63199e2477892add2",
+      "size": 48523
     },
     {
       "path": "views/collector/dashboard.ejs",
-      "sha256": "d44010b5d273620d90a5f5ae84efe2a5cb5b55f25dab99dd81743b85b75962c2",
-      "size": 20860
+      "sha256": "b7968f3d22d67a705e4a7a55d3db983cb05af2ec4843137b75357937fdc42189",
+      "size": 22559
     },
     {
       "path": "views/collector/login.ejs",
-      "sha256": "17ae4a2b6cde53e57c83a3d8ad05ec30016e9e7fa81b8e9dee51bc459ed78d58",
-      "size": 2157
+      "sha256": "376de6baa97b8082bccf238bf72811128eb84509b0c2d2995835fcaaff87b5e6",
+      "size": 2488
     },
     {
       "path": "views/collector/print_thermal.ejs",
-      "sha256": "414867d3aefdcaf20ee01d9c34e4f8e672edf80c4997f7b0b37bb234366900c4",
-      "size": 8020
+      "sha256": "ec30b3c21e9442a224cd3cfad795abf4e4a3a27abc126f3ae957f8feb29ed9ac",
+      "size": 8612
     },
     {
       "path": "views/contact.ejs",
-      "sha256": "f0741e3129094eae18a39b3f70f2e3341381ae995d3f2279794b3043f9dbaed8",
-      "size": 9288
+      "sha256": "fc6ff2cda04b0394e73070f1ba48928f6454e1471ecc661ac4d6857784340af6",
+      "size": 9463
     },
     {
       "path": "views/customer/ticket_chat.ejs",
-      "sha256": "4f77d6c634d7a8d8f9b25f014cc6d2c318c51d28a8225b6165f2da5b1514b8ed",
-      "size": 3834
+      "sha256": "a0f125fcb6aae7cc8cd3d1c6b40a7ec2d2bbc2f1ecac28e3584276c93f431982",
+      "size": 4560
     },
     {
       "path": "views/customer/topup.ejs",
-      "sha256": "00ed811cdec690683bafa5be2666238021af67dc93c9356ef73ebd95a49fdbb9",
-      "size": 16088
+      "sha256": "479e82e4c2f7fe244eaa55edda4081fffd9fee4fccc004ac397b9a5683f566e3",
+      "size": 19240
     },
     {
       "path": "views/dashboard.ejs",
-      "sha256": "b78cce9d0124813c64d68d33c83f636f6e3362a3f46c23afc99eef84a542632f",
-      "size": 80122
+      "sha256": "1900a7dbe780faf02ca6ebb4214f04c4365c873af6fba597a3f38f8330b431f1",
+      "size": 96906
     },
     {
       "path": "views/donate.ejs",
-      "sha256": "876ddab19b46c327993b6d0fc623020d4ac190281988e81268749449974ae28d",
-      "size": 33127
+      "sha256": "e06e3b3216415187e0a2869dcd46dade469d6c15fd05f3197207fec1d5bb8498",
+      "size": 34099
     },
     {
       "path": "views/error.ejs",
-      "sha256": "54da53f246c2d7562a8652a004b978e478dd1ca3b83e90d27f7b4a6513125abc",
-      "size": 3948
+      "sha256": "06e1d2725fd10d16a8d8fb67db88858e38130bf76c6b395779f31f54906873eb",
+      "size": 4367
     },
     {
       "path": "views/isolated.ejs",
-      "sha256": "66c943f24a6b27b0fdf2eabe0127b33bb9c1e1924759d747014a957d0f3af013",
-      "size": 18277
+      "sha256": "6239b321b3c22666be5797be8d0bc717205a7e7a6f0d015e29fad002c104d4d1",
+      "size": 21994
     },
     {
       "path": "views/login.ejs",
-      "sha256": "c90b700dc05fbb0a0e525dbba8d26cc4267eae99c94ab7f9ea5dd1f41f8846d0",
-      "size": 89153
+      "sha256": "20675f67af50b22595e520bd40c709d64deb7a0a1242f13d636b3520b818f539",
+      "size": 99935
     },
     {
       "path": "views/login_otp.ejs",
-      "sha256": "2a161c400f73679191dc768a82b7a1918c068b409d9808dae241c5c07df7b29c",
-      "size": 8698
+      "sha256": "4269dbc71aebbc80d73e6d91515274de8bea9622645c7f3e4997741f360776cf",
+      "size": 8867
     },
     {
       "path": "views/otp.ejs",
-      "sha256": "0553b739e0c7c4016399fcc2ba0cd460f29214625317b16ffd19df6126872af4",
-      "size": 6152
+      "sha256": "102bb48cedbcd0bbd2be49cfd94738017bfd3e1cdc913c822836221e964a9c18",
+      "size": 6366
     },
     {
       "path": "views/partials/customer_bottom_nav.ejs",
-      "sha256": "bf4d588f404132beadc91aa2718b4917a98b9ce358e287d3a4237235c9096791",
-      "size": 4207
+      "sha256": "5f3a7e8c4868b12ad2eeb5d7b3b81c0a089a938298a6aa5693fcabc11b31d00a",
+      "size": 4946
+    },
+    {
+      "path": "views/partials/portal_banner.ejs",
+      "sha256": "6f51e32e6ad9816c2a77abcfacdaf02ab039bf3b2d6041c152dfda0c721513b4",
+      "size": 1777
+    },
+    {
+      "path": "views/partials/theme_bootstrap.ejs",
+      "sha256": "4fe90176478f432e221b90ed306fc05fe0acf9dad260ab121f216f208abe4355",
+      "size": 51654
     },
     {
       "path": "views/privacy.ejs",
-      "sha256": "c868e8b9c53d6c4b3b0627f7ad964532b573aa71b698c2313a5aaa9ad311b409",
-      "size": 17917
+      "sha256": "4b44710b77d3a0a1c6f6e218cded784224f4567173bbc2047e1d97a229d6f40d",
+      "size": 18106
     },
     {
       "path": "views/public_check_billing.ejs",
-      "sha256": "ad008cd2161e001fb2120310674e644529b182cd0a4e4d2153635314ddd8679a",
-      "size": 27017
+      "sha256": "486908f516f7fb545817057e80b42d41c2e859da85e85e3920735bf8d9e62700",
+      "size": 26467
     },
     {
       "path": "views/public_voucher.ejs",
-      "sha256": "652e10f2f16b42f02aa90a30495fbaaceba5943ed15ca5611a1ff8d0a8ea8653",
-      "size": 29077
+      "sha256": "43b8eee99c5338685c3c35ea35fd1f6b69a4468cb8910ee4c5201b5b18e995c9",
+      "size": 40777
     },
     {
       "path": "views/qris_static.ejs",
-      "sha256": "ada262359394dec8d05cc044230fe1f408a3101bf2f3f10a8a2b348254826042",
-      "size": 17294
+      "sha256": "ef46978e4e893be3466ed43b2b91aac7a8d38afadd6f009395c91a00d8e39c3c",
+      "size": 18895
     },
     {
       "path": "views/register.ejs",
-      "sha256": "4a639c810e44f53076712498378c1f9335ad137ae682531433f6a309434f9b8c",
-      "size": 18971
+      "sha256": "35201d9c4d357fbcf321e6569b57a5e8139f7cd7dd9cc5c67c53b1c8966b0a6f",
+      "size": 19144
     },
     {
       "path": "views/tech/attendance.ejs",
-      "sha256": "b37ac3bd62719179f2bbd56f265e94ed459591d4a1a454df70b140304e9f379e",
-      "size": 30706
+      "sha256": "978903fb3c518a75d3644d2d92b1b798e3b1aec65c05da1170a0b4cf6b9aeb94",
+      "size": 37166
     },
     {
       "path": "views/tech/create_customer.ejs",
-      "sha256": "ae3d716b564c370f14e2d63f7d9a451d5bbfafbf7402bf298c29c2c5035f8dd2",
-      "size": 13386
+      "sha256": "cf5e7d91d32f8ff9fb0b1b44b1c156f8241343968a31bb7c53cb9882d50b78e5",
+      "size": 14697
     },
     {
       "path": "views/tech/dashboard.ejs",
-      "sha256": "17734752f9b49b9d889845907721d6bfe4debd63d93d045283a0c4e7fefde524",
-      "size": 23323
+      "sha256": "8d9ec4dcc84b03ebcfd168dc3067619fbbcb640482c6a86fd923222a1cdbec64",
+      "size": 24886
     },
     {
       "path": "views/tech/history.ejs",
-      "sha256": "b50064f8d3bc0fdae18ae596c00c62eca028324c56793b513c92cc50f67fdecb",
-      "size": 1442
+      "sha256": "88e558a74c829b72e52f93e75734c1e6a26e234a2f2236ee3f718be3f91ddaa8",
+      "size": 1361
     },
     {
       "path": "views/tech/login.ejs",
-      "sha256": "56b81d9504e9f52bf76f1aa73aeb65c179c3779c1460d856032080c1c6702fe2",
-      "size": 3263
+      "sha256": "20427563c1288b9f0ff2c86ad3757d34438b606a3524a99b8064f484a96f3b72",
+      "size": 3631
     },
     {
       "path": "views/tech/map.ejs",
-      "sha256": "2ba64979d2c073280efff9d843159396c2da3a8548a5b5551e0fce9b3742210a",
-      "size": 11748
+      "sha256": "873c5b4278cc14abff0b2bffdf996c193c9e726b9c043e41d750d621ce2f4770",
+      "size": 17462
     },
     {
       "path": "views/tech/monitoring.ejs",
-      "sha256": "95d80b677c19025f9af9428768b1dfee45b489bb076f208cbf97090ff9df0859",
-      "size": 32649
+      "sha256": "e1c1c82412bd21dc6f2c2fd95f00fd74b033c33a659d327731312e7d5ce5d21b",
+      "size": 39454
     },
     {
       "path": "views/tech/partials/bottom_nav.ejs",
-      "sha256": "8548bf819fbe6d532d13ca02a3ee7189b19ed6babd6e39cdc3edcf2c73f8e7f5",
-      "size": 1268
+      "sha256": "b707b7aa07649e36eacf91f0794e15a437f661962923469fe92ab99363ef3224",
+      "size": 1830
     },
     {
       "path": "views/tech/partials/header.ejs",
-      "sha256": "385bcb3ddb7a50ab03d05c31af67213d6fb9463f63ab4d81c7b6146bb0ad0ee1",
-      "size": 5290
+      "sha256": "b3f7554658879b88c1046f28cd077606cfcd9a6c918caf104965338456f101e1",
+      "size": 12948
+    },
+    {
+      "path": "views/tech/partials/ticket_status_badge.ejs",
+      "sha256": "912445be74e22a05fb4b192f292840d7266fc7b499148a3bc4c13735a828781f",
+      "size": 563
     },
     {
       "path": "views/tech/pool.ejs",
-      "sha256": "465dbf4d51f0aebe78b64afc5dd1e385e16d72b45da529cb2a482c89eb56883c",
-      "size": 2583
+      "sha256": "29d401e327e4c96d3ea92c9cd8bb0719ee9da6d4eae211da34b904380520858f",
+      "size": 2574
     },
     {
       "path": "views/tos.ejs",
-      "sha256": "16e588d594a530d167e96e10f3d904b7b35d151e2fcb2ab6146b8fddece47a74",
-      "size": 7864
+      "sha256": "e384e132e3069d8f79252d73f6018fe4c176e00669b4e17ca548d6271a0894a8",
+      "size": 8163
     }
   ]
 }
