@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.25.150605",
+  "version": "2026.12.25.151336",
   "notes": "NOC data cepat panel terisi speedometer tetap rapi",
   "appVersion": "2.0.0",
   "packageJson": {
@@ -2269,8 +2269,8 @@
     },
     {
       "path": "scripts/test-noc-data-cepat-20261225.js",
-      "sha256": "3d52603fdc49d32cac3c09d6ff52e75f7cd7fa4d5dc814bd0751b66a570d61e6",
-      "size": 2810
+      "sha256": "d1af00d239aae9510978b3a3a703d7a0daade31e4b93eeaad792d690b62249a1",
+      "size": 3173
     },
     {
       "path": "scripts/test-noc-display.js",
@@ -3544,8 +3544,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "5e2d493efcefc3d4f77859bbac42c6e7403582d3ca87178665f7e2ae8fafba32",
-      "size": 415830
+      "sha256": "0dc27e9342cacd72a47b8e5ef602e85c9b5461a0534f59efee1fcd37922f7611",
+      "size": 417256
     },
     {
       "path": "views/admin/money_review.ejs",
