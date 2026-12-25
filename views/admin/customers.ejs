@@ -324,7 +324,8 @@
                 <% if (!_isCashierOnly) { %><button aria-label="<%= t('common.edit', 'Ubah') %>" class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Ubah') %>" data-idx="<%= i %>" onclick="editCust(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
                 <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify('Nonaktifkan pelanggan \u201c'+c.name+'\u201d ('+(c.pppoe_username||c.hotspot_username||'-')+')? Tagihan, saldo, dan riwayat pelanggan tetap utuh.').replace(/</g,'\\u003c').replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><input type="hidden" name="confirm_money_settings" value="1">
                   <button aria-label="Nonaktifkan pelanggan" class="btn btn-d btn-icon btn-sm" title="Nonaktifkan pelanggan"><i class="bi bi-person-dash"></i></button>
-                </form><% } %>
+                </form>
+                <% if (typeof session !== 'undefined' && session && session.isAdmin) { %><button type="button" aria-label="Hapus permanen pelanggan" class="btn btn-d btn-icon btn-sm" title="Hapus permanen pelanggan" data-idx="<%= i %>" onclick="openDeletePermanent(+this.dataset.idx)"><i class="bi bi-trash3"></i></button><% } %><% } %>
               </td>
             </tr>
           <% }) %>
@@ -335,6 +336,33 @@
     </div>
   </div>
 </div>
+
+<% if (typeof session !== 'undefined' && session && session.isAdmin) { %>
+<!-- Modal Hapus Permanen Pelanggan (Admin saja, ketik nama) -->
+<div class="mo" id="deletePermanentModal">
+  <div class="mb" style="max-width:520px;">
+    <div class="mh"><span class="mt"><i class="bi bi-trash3 text-danger"></i> Hapus Permanen Pelanggan</span><button aria-label="Tutup" type="button" class="mc" onclick="closeDeletePermanent()">&times;</button></div>
+    <form method="POST" id="deletePermanentForm" action="">
+      <input type="hidden" name="confirm_money_settings" value="1">
+      <div class="mbody" style="padding:16px 20px;">
+        <p style="margin:0 0 10px;">Pelanggan <strong id="deletePermanentName">-</strong> akan <strong>dihapus permanen</strong> dan tidak bisa dikembalikan.</p>
+        <ul style="margin:0 0 12px;padding-left:18px;font-size:13px;line-height:1.55;">
+          <li>Secret PPPoE di MikroTik dihapus dan sesi aktifnya diputus.</li>
+          <li>Riwayat tagihan, tiket, dan top-up ikut terhapus dari laporan. Arsip snapshot ringkasnya tersimpan permanen untuk audit.</li>
+          <li>Saldo bukan nol, pembayaran menunggu verifikasi, atau perangkat terpasang akan memblokir hapus.</li>
+          <li>Kalau hanya berhenti sementara, pakai tombol <strong>Nonaktifkan</strong> saja.</li>
+        </ul>
+        <label class="fl" for="deletePermanentConfirmName" style="font-weight:600;">Ketik nama pelanggan persis untuk konfirmasi</label>
+        <input type="text" class="fc" id="deletePermanentConfirmName" name="confirm_name" autocomplete="off" placeholder="Ketik nama pelanggan di sini">
+      </div>
+      <div class="mf d-flex justify-content-between">
+        <button type="button" class="btn btn-g" onclick="closeDeletePermanent()">Batal</button>
+        <button type="submit" class="btn btn-d" id="deletePermanentSubmit" disabled><i class="bi bi-trash3"></i> Hapus Permanen</button>
+      </div>
+    </form>
+  </div>
+</div>
+<% } %>
 
 <!-- Modal Tambah -->
 <div class="mo" id="addModal">
@@ -1330,6 +1358,52 @@ const activeSessionsMapObj = new Map(Array.isArray(activeSessionsArray) ? active
 const routersData = safeParseJSON('routers-data', []);
 const appSettings = safeParseJSON('settings-data', {});
 let pickerMap, pickerMarker, activePickerType;
+// Hapus permanen pelanggan: tombol hanya aktif bila ketikan sama
+// persis (trim, spasi diringkas, tidak peka huruf besar/kecil);
+// server memverifikasi ulang terhadap nama segar di database.
+let deletePermanentTarget = null;
+function normalizeDeleteName(v){return String(v||'').normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();}
+function openDeletePermanent(idx){
+  const c = customersData[idx];
+  if (!c || !c.id || !String(c.name||'').trim()) { alert('Nama/ID pelanggan belum terbaca. Hapus permanen dibatalkan.'); return; }
+  deletePermanentTarget = c;
+  document.getElementById('deletePermanentName').textContent = c.name;
+  const input = document.getElementById('deletePermanentConfirmName');
+  input.value = '';
+  document.getElementById('deletePermanentSubmit').disabled = true;
+  document.getElementById('deletePermanentForm').action = '/admin/customers/' + encodeURIComponent(c.id) + '/delete-permanent';
+  openModal('deletePermanentModal');
+  setTimeout(() => input.focus(), 50);
+}
+function closeDeletePermanent(){
+  const input = document.getElementById('deletePermanentConfirmName');
+  if (input) input.value = '';
+  const btn = document.getElementById('deletePermanentSubmit');
+  if (btn) btn.disabled = true;
+  deletePermanentTarget = null;
+  closeModal('deletePermanentModal');
+}
+document.addEventListener('DOMContentLoaded', function(){
+  const input = document.getElementById('deletePermanentConfirmName');
+  const btn = document.getElementById('deletePermanentSubmit');
+  const form = document.getElementById('deletePermanentForm');
+  if (!input || !btn || !form) return;
+  input.addEventListener('input', function(){
+    btn.disabled = !(deletePermanentTarget &&
+      normalizeDeleteName(input.value) === normalizeDeleteName(deletePermanentTarget.name) &&
+      normalizeDeleteName(input.value).length > 0);
+  });
+  form.addEventListener('submit', function(ev){
+    if (!deletePermanentTarget ||
+        normalizeDeleteName(input.value) !== normalizeDeleteName(deletePermanentTarget.name)) {
+      ev.preventDefault();
+      alert('Nama konfirmasi belum sama persis. Hapus permanen dibatalkan.');
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Menghapus…';
+  });
+});
 let payCustomerId = null;
 let payBillingMeta = null;
 

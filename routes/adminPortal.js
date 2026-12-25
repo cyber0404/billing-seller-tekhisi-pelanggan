@@ -13,6 +13,7 @@ const { logger } = require('../config/logger');
 const db = require('../config/database');
 const customerDevice = require('../services/customerDeviceService');
 const customerSvc = require('../services/customerService');
+const customerPermanentDelete = require('../services/customerPermanentDeleteService');
 const ticketChatSvc = require('../services/ticketChatService');
 const billingSvc = require('../services/billingService');
 const receivablePeriod = require('../utils/receivablePeriod');
@@ -503,7 +504,7 @@ const CASHIER_ADMIN_ONLY = [
   /^(GET|POST|PUT|PATCH|DELETE) \/api\/attendance(\/|$)/i,
   /^(POST|PUT|PATCH|DELETE) \/customers$/i,
   /^(POST|PUT|PATCH|DELETE) \/customers\/(delete-bulk|import)$/i,
-  /^(POST|PUT|PATCH|DELETE) \/customers\/\d+\/(update|delete|disconnect|isolate|unisolate)$/i,
+  /^(POST|PUT|PATCH|DELETE) \/customers\/\d+\/(update|delete|delete-permanent|disconnect|isolate|unisolate)$/i,
   /^GET \/customers\/export$/i,
   /^(POST|PUT|PATCH|DELETE) \/customers\/\d+\/billing\/(generate|reset-promo-cycles|install-prorata)$/i,
   /^(POST|PUT|PATCH|DELETE) \/packages(\/|$)/i,
@@ -3881,6 +3882,34 @@ router.post('/customers/:id/delete', requireAdminSession, express.urlencoded({ e
       : 'Pelanggan dinonaktifkan; tagihan/saldo/riwayat dan akun MikroTik tetap utuh.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+  }
+  res.redirect('/admin/customers');
+});
+// Hapus pelanggan PERMANEN (keputusan Imam 2026-12-25). Admin saja,
+// konfirmasi ketik nama, secret PPPoE MikroTik dihapus terverifikasi,
+// riwayat tagihan ikut terhapus dari laporan (arsip snapshot permanen
+// disimpan). Jalur Nonaktifkan di atas tidak berubah makna.
+router.post('/customers/:id/delete-permanent', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+  try {
+    if (!req.session?.isAdmin) throw new Error('Hanya Admin yang dapat menghapus pelanggan permanen.');
+    const id = strictId42(req.params.id, 'ID pelanggan');
+    guardMoneyChange42(req, 'hapus permanen pelanggan', { delete_permanent: true });
+    const out = await customerPermanentDelete.deleteCustomerPermanent({
+      db, id,
+      confirmName: req.body?.confirm_name,
+      actor: req.session.adminUser || 'Admin',
+      deleteSecretVerified: (u, r) => mikrotikService.deletePppoeSecretVerified(u, r),
+      getEffectiveRouterId: () => customerSvc.getEffectiveRouterId(null),
+      assertMaintenance: () => require('../services/moneyAudit34Service').assertNotMaintenance(db, 'hapus permanen pelanggan'),
+      audit: (txDb, info) => auditMoney42(req, 'CUSTOMER_DELETE_PERMANENT', 'customer', info.id, {
+        name: info.name, pppoe_username: info.username || null, counts: info.counts,
+        mikrotik: info.mikrotik, archiveId: info.archiveId, historyDeleted: true, via: 'web' }),
+    });
+    req.session._msg = { type: 'success', text: out.alreadyDeleted
+      ? `Pelanggan ${out.name} sudah terhapus permanen sebelumnya.`
+      : `Pelanggan ${out.name} terhapus permanen. Secret PPPoE MikroTik ${out.mikrotik?.secretRemoved ? 'terhapus' : (out.mikrotik?.alreadyAbsent ? 'memang sudah tidak ada' : 'tidak ada username')}; riwayat tagihan ikut terhapus dari laporan, arsip snapshot tersimpan.` };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal hapus permanen: ' + e.message };
   }
   res.redirect('/admin/customers');
 });

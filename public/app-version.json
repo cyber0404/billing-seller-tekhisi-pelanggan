@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 50,
-    "versionName": "1.6.8",
+    "versionCode": 51,
+    "versionName": "1.6.9",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v168.apk",
-    "sha256": "3f5a0dbf80d6aa6028613e842e4dc2e3326680249dff4266de52b68c2fa523bd",
+    "apkFileName": "GobesNet-Billing-v169.apk",
+    "sha256": "c4076b1f3bb5c71df6629f8a99733d28eff1d9341c64d7494e4ef1c442316a1a",
     "forceUpdate": false,
-    "releaseNotes": "Notifikasi bunyi lalu Cindy bicara perempuan natural, admin semua kejadian penting, NOC gauge kecil unggah PPPoE dan Voucher. Created by Cyber 004."
+    "releaseNotes": "Admin bisa hapus pelanggan permanen dengan konfirmasi ketik nama, secret PPPoE MikroTik ikut dihapus. Nonaktifkan tetap ada. Created by Cyber 004."
   },
-  "releaseNotes": "Notifikasi bunyi lalu Cindy bicara perempuan natural, admin semua kejadian penting, NOC gauge kecil unggah PPPoE dan Voucher. Created by Cyber 004."
+  "releaseNotes": "Admin bisa hapus pelanggan permanen dengan konfirmasi ketik nama, secret PPPoE MikroTik ikut dihapus. Nonaktifkan tetap ada. Created by Cyber 004."
 }

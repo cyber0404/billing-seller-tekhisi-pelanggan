@@ -763,6 +763,91 @@ async function deletePppoeSecret(id, routerId = null) {
   }
 }
 
+// Hapus secret PPPoE TERverifikasi untuk hapus pelanggan permanen.
+// Beda dari deletePppoeSecret(id) lama: query langsung per nama (bukan cache
+// yang bisa basi/[]), cocok persis case-insensitive service pppoe/any,
+// ambigu >1 dibatalkan, secret dinonaktifkan, sesi aktif diputus +
+// diverifikasi 0, remove, lalu query ulang verifikasi secret sudah 0.
+// Gagal/timeout = error jujur, tidak pernah klaim terhapus.
+function filterPppoeSecretRows(rows, username) {
+  const target = String(username || '').trim().toLowerCase();
+  return (Array.isArray(rows) ? rows : []).filter((r) =>
+    String(r?.name || '').trim().toLowerCase() === target &&
+    ['pppoe', 'any', ''].includes(String(r?.service || '').trim().toLowerCase()));
+}
+async function deletePppoeSecretVerified(username, routerId = null) {
+  const name = String(username || '').trim();
+  if (!name) throw new Error('Username PPPoE kosong, secret tidak bisa dihapus.');
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const secretMenu = conn.client.menu('/ppp/secret');
+    const activeMenu = conn.client.menu('/ppp/active');
+    const querySecrets = async () => filterPppoeSecretRows(
+      await withTimeout(secretMenu.where('name', name).get(), 15000, 'deleteSecretVerified-query'), name);
+    const querySessions = async () => (await withTimeout(
+      activeMenu.where('name', name).get(), 15000, 'deleteSecretVerified-active'))
+      .filter((r) => String(r?.name || '').trim().toLowerCase() === name.toLowerCase());
+
+    const found = await querySecrets();
+    if (found.length > 1) {
+      throw new Error(`Ditemukan ${found.length} secret PPPoE bernama sama di MikroTik. Hapus dibatalkan agar tidak salah hapus.`);
+    }
+    const row = found[0] || null;
+    const secretId = row ? (row['.id'] || row.id || null) : null;
+    if (row && !secretId) throw new Error('ID secret PPPoE di MikroTik tidak terbaca. Hapus dibatalkan.');
+
+    if (row) {
+      const disabled = String(row.disabled || '').toLowerCase();
+      if (disabled !== 'true' && disabled !== 'yes') {
+        await withTimeout(secretMenu.set({ disabled: 'true' }, secretId), 15000, 'deleteSecretVerified-disable');
+      }
+    }
+    let sessionsRemoved = 0;
+    const sessions = await querySessions();
+    for (const s of sessions) {
+      const sid = s['.id'] || s.id;
+      if (!sid) throw new Error('ID sesi aktif PPPoE tidak terbaca. Hapus dibatalkan.');
+      await withTimeout(activeMenu.remove(sid), 15000, 'deleteSecretVerified-kick');
+      sessionsRemoved += 1;
+    }
+    const sessionsAfter = await querySessions();
+    if (sessionsAfter.length > 0) {
+      throw new Error('Sesi aktif PPPoE masih ada sesudah diputus. Hapus dibatalkan, coba lagi.');
+    }
+    if (!row) {
+      listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
+      listCache.delete(cacheKey(routerId, 'pppoeActive'));
+      return { found: false, removed: false, alreadyAbsent: true, sessionsRemoved };
+    }
+    try {
+      await withTimeout(secretMenu.remove(secretId), 15000, 'deleteSecretVerified-remove');
+    } catch (removeErr) {
+      // Timeout remove ambigu: query ulang yang menentukan.
+      const check = await querySecrets();
+      if (check.length === 0) {
+        listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
+        listCache.delete(cacheKey(routerId, 'pppoeActive'));
+        return { found: true, removed: true, alreadyAbsent: false, sessionsRemoved };
+      }
+      if (check.length === 1 && String(check[0]['.id'] || check[0].id) !== String(secretId)) {
+        throw new Error('Secret PPPoE dibuat ulang dengan ID berbeda saat penghapusan. Hapus dibatalkan agar tidak salah hapus.');
+      }
+      throw removeErr;
+    }
+    const after = await querySecrets();
+    if (after.length > 0) {
+      throw new Error('Secret PPPoE masih ada di MikroTik sesudah dihapus. Hapus pelanggan dibatalkan.');
+    }
+    listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
+    listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    logger.info(`[MikroTik] Secret PPPoE terhapus terverifikasi: ${name} (sesi diputus ${sessionsRemoved})`);
+    return { found: true, removed: true, alreadyAbsent: false, sessionsRemoved };
+  } finally {
+    if (conn && conn.api) { try { conn.api.close(); } catch (_) {} }
+  }
+}
+
 async function createPppoeSecret({ username, password, profile, remoteAddress, comment, routerId = null }) {
   let conn = null;
   try {
@@ -2556,6 +2641,8 @@ module.exports = {
   upsertPppoeSecret,
   updatePppoeSecret,
   deletePppoeSecret,
+  deletePppoeSecretVerified,
+  filterPppoeSecretRows,
   getHotspotUsers,
   getHotspotSummary,
   getMikhmonReportScripts,

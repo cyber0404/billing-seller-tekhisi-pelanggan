@@ -37,6 +37,13 @@ import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.DialogInputs
+import net.gobes.billing.util.SubmitOutcome
+import net.gobes.billing.util.SubmitOutcomeClassifier
+import net.gobes.billing.util.dpPx
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 class AdminCustomersFragment : Fragment() {
     private var _binding: FragmentAdminCustomersBinding? = null
@@ -48,13 +55,13 @@ class AdminCustomersFragment : Fragment() {
     private var searchSeq = 0
     private var searchJob: kotlinx.coroutines.Job? = null
     private var visibleCount = 30
+    private var customersSkipped = 0
+    private var customersNote: String? = null
 
-    private fun clean(c: JSONObject, key: String): String {
-        val v = c.optString(key, "").trim()
-        return if (v.equals("null", true) || v == "-") "" else v
-    }
+    private fun clean(c: JSONObject, key: String): String =
+        net.gobes.billing.util.JsonRows.clean(c, key)
     private fun cleanName(c: JSONObject, key: String = "name"): String =
-        net.gobes.billing.data.pref.SessionManager.cleanDisplayName(c.optString(key, ""))
+        net.gobes.billing.data.pref.SessionManager.cleanDisplayName(clean(c, key))
     private fun isCashier(): Boolean =
         RoleGuard.isCashier()
 
@@ -79,13 +86,14 @@ class AdminCustomersFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        MaintenanceBanner.attach(this)
 
         binding.swipeRefresh.setOnRefreshListener {
-            loadCustomers(binding.etSearch.text.toString().trim())
+            _binding?.etSearch?.text?.toString()?.trim()?.let { loadCustomers(it) }
         }
 
         binding.btnSearch.setOnClickListener {
-            loadCustomers(binding.etSearch.text.toString().trim())
+            _binding?.etSearch?.text?.toString()?.trim()?.let { loadCustomers(it) }
         }
 
         if (isCashier()) {
@@ -141,10 +149,10 @@ class AdminCustomersFragment : Fragment() {
     }
 
     private fun updateChipStyles() {
-        binding.chipAll.alpha = if (activeFilter == "all") 1.0f else 0.6f
-        binding.chipActive.alpha = if (activeFilter == "active") 1.0f else 0.6f
-        binding.chipIsolated.alpha = if (activeFilter == "isolated") 1.0f else 0.6f
-        binding.chipDeferred.alpha = if (activeFilter == "deferred") 1.0f else 0.6f
+        net.gobes.billing.util.ThemeManager.styleFilterChip(binding.chipAll, activeFilter == "all")
+        net.gobes.billing.util.ThemeManager.styleFilterChip(binding.chipActive, activeFilter == "active")
+        net.gobes.billing.util.ThemeManager.styleFilterChip(binding.chipIsolated, activeFilter == "isolated")
+        net.gobes.billing.util.ThemeManager.styleFilterChip(binding.chipDeferred, activeFilter == "deferred")
     }
 
     private fun loadPackages() {
@@ -164,10 +172,18 @@ class AdminCustomersFragment : Fragment() {
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    val arr = json.optJSONArray("data") ?: JSONArray()
-                    availablePackages.clear()
-                    for (i in 0 until arr.length()) {
-                        availablePackages.add(arr.getJSONObject(i))
+                    // Paket hilang: daftar lama dipertahankan, bukan
+                    // dikosongkan seolah tidak ada paket.
+                    val arr = json.optJSONArray("data")
+                    if (arr != null) {
+                        val (rows, skipped) = AdminCrud.objects(arr)
+                        // Hanya paket ber-id sah & tidak dobel: id
+                        // hilang/0 bukan paket "Tanpa paket" karangan.
+                        val valid = rows.filter { net.gobes.billing.util.JsonRows.strictId(it, "id") != null }
+                            .distinctBy { net.gobes.billing.util.JsonRows.strictId(it, "id") }
+                        availablePackages.clear(); availablePackages.addAll(valid)
+                        AdminCrud.warnSkipped(context,
+                            skipped + (rows.size - valid.size), "paket")
                     }
                 } catch (_: Exception) {}
             }
@@ -182,7 +198,9 @@ class AdminCustomersFragment : Fragment() {
         binding.tvEmpty.visibility = View.GONE
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/admin/customers?search=" +
+            // limit 300 (server maks 500, render tetap 30/klik
+            // agar HP kentang ringan) + meta total dibaca jujur.
+            val url = "${getBaseUrl()}/api/customer/app/admin/customers?limit=300&search=" +
                 java.net.URLEncoder.encode(search, "UTF-8")
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -201,21 +219,31 @@ class AdminCustomersFragment : Fragment() {
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    if (!json.optBoolean("success", false)) {
-                        binding.tvEmpty.text = AdminCrud.clean(json, "message", "Daftar pelanggan gagal dimuat")
+                    if (!net.gobes.billing.util.JsonRows.successTrue(json)) {
+                        binding.tvEmpty.text = AdminCrud.clean(json, "message", "Daftar pelanggan gagal dimuat") +
+                            if (allCustomers.isNotEmpty()) " Daftar di bawah data lama/basi." else ""
                         binding.tvEmpty.visibility = View.VISIBLE
                         return@launch
                     }
-                    val arr = json.optJSONArray("data") ?: JSONArray()
-                    allCustomers.clear()
-                    for (i in 0 until arr.length()) {
-                        allCustomers.add(arr.getJSONObject(i))
+                    val arr = json.optJSONArray("data") ?: run {
+                        binding.tvEmpty.text = "Daftar pelanggan belum terbaca dari server. Ini bukan berarti pelanggan kosong; tarik untuk muat ulang." +
+                            if (allCustomers.isNotEmpty()) " Daftar di bawah data lama/basi." else ""
+                        binding.tvEmpty.visibility = View.VISIBLE
+                        return@launch
                     }
+                    val (rows, skipped) = AdminCrud.objects(arr)
+                    allCustomers.clear(); allCustomers.addAll(rows)
+                    customersSkipped = skipped
+                    customersNote = net.gobes.billing.util.JsonRows.pageLabel(
+                        rows.size,
+                        net.gobes.billing.util.JsonRows.pageMeta(json),
+                        knownLimit = 300)
                     renderCustomers()
                     return@launch
                 } catch (_: Exception) {}
             }
-            binding.tvEmpty.text = "Daftar pelanggan belum terbaca. Periksa koneksi lalu coba lagi."
+            binding.tvEmpty.text = "Daftar pelanggan belum terbaca. Periksa koneksi lalu coba lagi." +
+                if (allCustomers.isNotEmpty()) " Daftar di bawah data lama/basi, bukan keadaan terbaru." else ""
             binding.tvEmpty.visibility = View.VISIBLE
         }
     }
@@ -238,46 +266,73 @@ class AdminCustomersFragment : Fragment() {
         }
 
         if (filteredAll.isEmpty()) {
-            binding.tvEmpty.text = "Tidak ada pelanggan pada filter ini."
+            binding.tvEmpty.text = when {
+                customersSkipped > 0 && allCustomers.isEmpty() ->
+                    "$customersSkipped baris pelanggan belum terbaca dari server; ini bukan berarti belum ada pelanggan."
+                customersNote != null ->
+                    "Tidak ada pelanggan pada filter ini. $customersNote"
+                else -> "Tidak ada pelanggan pada filter ini."
+            }
             binding.tvEmpty.visibility = View.VISIBLE
             return
         }
+        if (customersSkipped > 0 || customersNote != null) {
+            container.addView(TextView(context).apply {
+                text = listOfNotNull(
+                    if (customersSkipped > 0)
+                        "⚠️ $customersSkipped baris pelanggan belum terbaca dan tidak ditampilkan." else null,
+                    customersNote).joinToString("\n")
+                setTextColor(ContextCompat.getColor(context, R.color.warning))
+                textSize = 12f; setPaddingDp(4, 0, 4, 12)
+            })
+        }
         binding.tvEmpty.visibility = View.GONE
+        // Deep-link pelanggan: pelanggan tujuan paling atas,
+        // tidak tertelan pagination/filter.
+        val deepCustomerId = arguments?.getLong("customer_id", 0) ?: 0
+        val ordered = if (deepCustomerId > 0) {
+            val match = allCustomers.filter { net.gobes.billing.util.JsonRows.strictLong(it, "id") == deepCustomerId }
+            if (match.isEmpty()) {
+                binding.tvEmpty.text = "Pelanggan #$deepCustomerId dari notifikasi tidak ditemukan di daftar ini. Tarik untuk muat ulang."
+                binding.tvEmpty.visibility = View.VISIBLE
+            }
+            match + filteredAll.filter { net.gobes.billing.util.JsonRows.strictLong(it, "id") != deepCustomerId }
+        } else filteredAll
         // Pagination tampilan: 30 dulu agar HP tidak berat.
-        val filtered = filteredAll.take(visibleCount)
+        val filtered = ordered.take(visibleCount)
 
         val ctx = context ?: return
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
 
         for (c in filtered) {
-            val cId = c.optInt("id")
+            val cId = net.gobes.billing.util.JsonRows.strictId(c, "id") ?: 0
             val name = cleanName(c).ifBlank { "Nama belum terbaca" }
             val phone = clean(c, "phone")
             val address = clean(c, "address")
             val pppoe = clean(c, "pppoe_username")
             val status = clean(c, "status").lowercase()
             val pkgName = clean(c, "package_name")
-            val pkgPrice = if (c.has("package_price") && !c.isNull("package_price"))
-                c.optDouble("package_price") else null
-            val isolDay = if (c.has("isolate_day") && !c.isNull("isolate_day"))
-                c.optInt("isolate_day") else null
-            val balance = if (c.has("balance") && !c.isNull("balance"))
-                c.optDouble("balance") else null
+            val pkgPrice = net.gobes.billing.util.JsonRows
+                .strictBalance(c, "package_price")?.toDouble()
+            val isolDay = net.gobes.billing.util.JsonRows
+                .strictCountInt(c, "isolate_day")?.takeIf { it in 1..31 }
+            val balance = net.gobes.billing.util.JsonRows
+                .strictBalance(c, "balance")?.toDouble()
 
             val card = CardView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    setMargins(0, 0, 0, 20)
+                    setMarginsDp(0, 0, 0, 20)
                 }
-                radius = 24f
+                radius = dpPxF(24f)
                 setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.card_dark))
             }
 
             val cardContent = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(32, 28, 32, 28)
+                setPaddingDp(24, 28, 24, 28)
             }
 
             // Top Row
@@ -295,8 +350,8 @@ class AdminCustomersFragment : Fragment() {
             }
 
             val tvBadge = TextView(ctx).apply {
-                setPadding(16, 4, 16, 4)
-                textSize = 10.5f
+                setPaddingDp(16, 4, 16, 4)
+                textSize = 11f
                 setTypeface(null, android.graphics.Typeface.BOLD)
 
                 when (status) {
@@ -334,7 +389,7 @@ class AdminCustomersFragment : Fragment() {
                     "\n📅 Tgl Jatuh Tempo: " + (isolDay?.let { "Tgl $it" } ?: "belum terbaca")
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
                 textSize = 11.5f
-                setPadding(0, 8, 0, 12)
+                setPaddingDp(0, 8, 0, 12)
             }
             cardContent.addView(tvDetails)
 
@@ -342,17 +397,20 @@ class AdminCustomersFragment : Fragment() {
             val btnRow1 = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = 10
+                    bottomMargin = dpPx(10)
                 }
             }
 
             val btnTopup = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f).apply { marginEnd = 6 }
-                text = "💰 Saldo"
-                textSize = 10.5f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f).apply { marginEnd = dpPx(6) }
+                text = if (cId > 0) "💰 Saldo" else "💰 Saldo (ID belum terbaca)"
+                isEnabled = cId > 0 && balance != null
+                textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.success))
                 setOnClickListener {
-                    if (balance == null) {
+                    if (cId <= 0) {
+                        Toast.makeText(ctx, "ID pelanggan belum terbaca, muat ulang dulu", Toast.LENGTH_SHORT).show()
+                    } else if (balance == null) {
                         Toast.makeText(ctx, "Saldo belum terbaca, muat ulang dulu", Toast.LENGTH_SHORT).show()
                     } else showCustomerTopupDialog(cId, name, balance)
                 }
@@ -360,12 +418,16 @@ class AdminCustomersFragment : Fragment() {
             btnRow1.addView(btnTopup)
 
             val btnEdit = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = 6 }
-                text = "\u270F\uFE0F Edit"
-                textSize = 10.5f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = dpPx(6) }
+                text = if (cId > 0) "\u270F\uFE0F Ubah" else "\u270F\uFE0F Ubah (ID belum terbaca)"
+                isEnabled = cId > 0
+                textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
                 setOnClickListener {
-                    showEditCustomerDialog(c)
+                    if (cId <= 0) Toast.makeText(ctx,
+                        "ID pelanggan belum terbaca, muat ulang dulu",
+                        Toast.LENGTH_SHORT).show()
+                    else showEditCustomerDialog(c)
                 }
             }
             if (!isCashier()) btnRow1.addView(btnEdit)
@@ -373,11 +435,15 @@ class AdminCustomersFragment : Fragment() {
             if (phone.isNotEmpty()) {
                 val btnWa = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    text = "\uD83D\uDCAC WhatsApp"
-                    textSize = 10.5f
+                    text = if (cId > 0) "\uD83D\uDCAC WhatsApp" else "\uD83D\uDCAC WhatsApp (ID belum terbaca)"
+                    isEnabled = cId > 0
+                    textSize = 11f
                     setTextColor(ContextCompat.getColor(ctx, R.color.accent))
                     setOnClickListener {
-                        showSendWhatsAppDialog(c)
+                        if (cId <= 0) Toast.makeText(ctx,
+                            "ID pelanggan belum terbaca, muat ulang dulu",
+                            Toast.LENGTH_SHORT).show()
+                        else showSendWhatsAppDialog(c)
                     }
                 }
                 btnRow1.addView(btnWa)
@@ -391,28 +457,74 @@ class AdminCustomersFragment : Fragment() {
 
             val isSuspended = (status == "suspended" || status == "isolated")
             val btnIsolir = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 }
-                text = if (isSuspended) "🔓 Buka Isolir" else "🔒 Isolir"
-                textSize = 10.5f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dpPx(6) }
+                text = when {
+                    cId <= 0 -> "🔒 Isolir (ID belum terbaca)"
+                    isSuspended -> "🔓 Buka Isolir"
+                    else -> "🔒 Isolir"
+                }
+                isEnabled = cId > 0
+                textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, if (isSuspended) R.color.warning else R.color.danger))
                 setOnClickListener {
-                    confirmToggleIsolir(cId, name, isSuspended)
+                    if (cId <= 0) Toast.makeText(ctx,
+                        "ID pelanggan belum terbaca, muat ulang dulu",
+                        Toast.LENGTH_SHORT).show()
+                    else confirmToggleIsolir(cId, name, isSuspended)
                 }
             }
             btnRow2.addView(btnIsolir)
 
             val btnDelete = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text = "\uD83D\uDDD1 Hapus"
-                textSize = 10.5f
+                text = if (cId > 0) "🚫 Nonaktifkan" else "🚫 Nonaktifkan (ID belum terbaca)"
+                isEnabled = cId > 0
+                textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.danger))
                 setOnClickListener {
-                    confirmDeleteCustomer(cId, name)
+                    if (cId <= 0) Toast.makeText(ctx,
+                        "ID pelanggan belum terbaca, muat ulang dulu",
+                        Toast.LENGTH_SHORT).show()
+                    else confirmDeactivateCustomer(cId, name)
                 }
             }
             btnRow2.addView(btnDelete)
 
             if (!isCashier()) cardContent.addView(btnRow2)
+
+            // Hapus permanen: Admin saja (gerbang positif isAdmin,
+            // bukan sekadar bukan kasir), baris sendiri agar tidak
+            // sempit, konfirmasi ketik nama di dialog.
+            if (RoleGuard.isAdmin()) {
+                val btnRow3 = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(6) }
+                }
+                val nameReadable = name.isNotBlank() && name != "Nama belum terbaca"
+                val btnDeletePermanent = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT)
+                    text = when {
+                        cId <= 0 -> "🗑️ Hapus Permanen (ID belum terbaca)"
+                        !nameReadable -> "🗑️ Hapus Permanen (nama belum terbaca)"
+                        else -> "🗑️ Hapus Permanen"
+                    }
+                    isEnabled = cId > 0 && nameReadable
+                    textSize = 11f
+                    setTextColor(ContextCompat.getColor(ctx, R.color.danger))
+                    setOnClickListener {
+                        if (cId <= 0 || !nameReadable) Toast.makeText(ctx,
+                            "Nama/ID pelanggan belum terbaca, muat ulang dulu",
+                            Toast.LENGTH_SHORT).show()
+                        else confirmDeleteCustomerPermanent(cId, name)
+                    }
+                }
+                btnRow3.addView(btnDeletePermanent)
+                cardContent.addView(btnRow3)
+            }
             card.addView(cardContent)
             container.addView(card)
         }
@@ -423,14 +535,7 @@ class AdminCustomersFragment : Fragment() {
                 setOnClickListener { visibleCount += 30; renderCustomers() }
             })
         }
-        if (allCustomers.size >= 150) {
-            container.addView(TextView(ctx).apply {
-                text = "Server menampilkan 150 hasil pertama. Persempit pencarian bila pelanggan belum ketemu."
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
-                textSize = 11.5f
-                setPadding(0, 12, 0, 24)
-            })
-        }
+        // Label sebagian sudah di atas daftar (meta/limit jujur).
         binding.scrollCustomers.post { binding.scrollCustomers.scrollTo(0, scrollY) }
     }
 
@@ -453,6 +558,7 @@ class AdminCustomersFragment : Fragment() {
             }
             .setNegativeButton("Batal", null)
             .show()
+            .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
     }
 
     private fun toggleCustomerIsolation(customerId: Int, currentlySuspended: Boolean) {
@@ -472,22 +578,23 @@ class AdminCustomersFragment : Fragment() {
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(reqBody).build()
-                    val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string()
+                    }
                 } catch (_: Exception) { null }
             }
 
-            if (resStr != null) {
+            if (resStr?.second != null) {
                 try {
-                    val json = JSONObject(resStr)
-                    val ok = json.optBoolean("success", false)
-                    val msg = json.optString("message",
-                        if (ok) "Status isolir berhasil diperbarui" else "Status isolir gagal diubah")
+                    val json = JSONObject(resStr.second!!)
+                    val ok = net.gobes.billing.util.JsonRows.httpSuccess(resStr.first, json)
+                    val msg = net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank {
+                        if (ok) "Status isolir berhasil diperbarui" else "Status isolir gagal diubah" }
                     Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
                 } catch (_: Exception) {
                     Toast.makeText(ctx, "Jawaban server tidak terbaca, status belum tentu berubah", Toast.LENGTH_LONG).show()
                 }
-                loadCustomers(binding.etSearch.text.toString().trim())
+                _binding?.etSearch?.text?.toString()?.trim()?.let { loadCustomers(it) }
             } else {
                 Toast.makeText(ctx, "Gagal mengubah status isolir di server", Toast.LENGTH_SHORT).show()
             }
@@ -502,7 +609,7 @@ class AdminCustomersFragment : Fragment() {
         }
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(50, 30, 50, 10)
+            setPaddingDp(20, 16, 20, 8)
         }
 
         val etName = EditText(ctx).apply { hint = "Nama Lengkap Pelanggan" }
@@ -513,14 +620,14 @@ class AdminCustomersFragment : Fragment() {
             loadPackages()
             return
         }
-        val etPppoe = EditText(ctx).apply { hint = "Username PPPoE (wajib)" }
+        val etPppoe = EditText(ctx).apply { hint = "Nama pengguna PPPoE (wajib)" }
         val etPass = EditText(ctx).apply {
-            hint = "Password PPPoE (wajib, min. 6 karakter, bukan 123456)"
+            hint = "Kata sandi PPPoE (wajib, min. 6 karakter, bukan 123456)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val etIsolDay = EditText(ctx).apply {
-            hint = "Tgl Isolir Bulanan (wajib, 1-31)"
+            hint = "Tgl Isolir Bulanan (1-31, kosong = tgl 2)"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setText("2")
         }
@@ -535,19 +642,23 @@ class AdminCustomersFragment : Fragment() {
         layout.addView(etName)
         layout.addView(etPhone)
         layout.addView(etAddress)
-        layout.addView(TextView(ctx).apply { text = "Pilih Paket Internet:"; setPadding(0, 12, 0, 4) })
+        layout.addView(TextView(ctx).apply { text = "Pilih Paket Internet:"; setPaddingDp(0, 12, 0, 4) })
         layout.addView(spinnerPkg)
         layout.addView(etPppoe)
         layout.addView(etPass)
         layout.addView(etIsolDay)
 
+        // Kunci idempotency STABIL per dialog tambah pelanggan:
+        // retry/timeout dialog yang sama tidak membuat pelanggan
+        // dobel di server.
+        val pendingScope = "customer-create"
         val dialog = AlertDialog.Builder(ctx)
             .setTitle("Tambah Pelanggan Baru")
-            .setView(layout)
+            .setView(android.widget.ScrollView(ctx).apply { isFillViewport = true; addView(layout) })
             .setPositiveButton("Simpan", null)
             .setNegativeButton("Batal", null)
-            .create()
-        dialog.setOnShowListener {
+            .create().also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+        dialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(dialog);
             val saveBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             val cancelBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
             saveBtn.setOnClickListener {
@@ -556,15 +667,17 @@ class AdminCustomersFragment : Fragment() {
                 val addr = etAddress.text.toString().trim()
                 val pppoe = etPppoe.text.toString().trim()
                 val pass = etPass.text.toString().trim()
-                val isolDay = etIsolDay.text.toString().toIntOrNull()
+                val isolRaw = etIsolDay.text.toString().trim()
+                val isolDay = isolRaw.takeIf { it.matches(Regex("^\\d{1,2}$")) }?.toIntOrNull()
                 val pkgIdx = spinnerPkg.selectedItemPosition
-                val pkgId = availablePackages.getOrNull(pkgIdx)?.optInt("id", 0) ?: 0
+                val pkgId = availablePackages.getOrNull(pkgIdx)?.let { net.gobes.billing.util.JsonRows.strictId(it, "id") } ?: 0
                 val error = when {
+                    isolRaw.isNotEmpty() && isolDay == null -> "Tanggal isolir wajib angka bulat 1-31 atau kosong (tgl 2)."
                     name.isEmpty() || phone.isEmpty() -> "Nama dan No. WhatsApp wajib diisi!"
-                    pppoe.isEmpty() -> "Username PPPoE wajib diisi, tidak diisi nomor HP otomatis."
+                    pppoe.isEmpty() -> "Nama pengguna PPPoE wajib diisi, tidak diisi nomor HP otomatis."
                     pass.length < 6 || pass == "123456" ->
-                        "Password wajib min. 6 karakter dan bukan 123456."
-                    isolDay == null || isolDay !in 1..31 -> "Tanggal isolir wajib 1-31."
+                        "Kata sandi wajib min. 6 karakter dan bukan 123456."
+                    isolDay != null && isolDay !in 1..31 -> "Tanggal isolir wajib 1-31 atau kosong (tgl 2)."
                     pkgId <= 0 -> "Paket belum terbaca, muat ulang dulu."
                     else -> null
                 }
@@ -572,11 +685,30 @@ class AdminCustomersFragment : Fragment() {
                     Toast.makeText(ctx, error, Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
+                val idempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
+                    pendingScope,
+                    "$name:$phone:$addr:$pkgId:$pppoe:$pass:${isolDay ?: 2}",
+                    "apk-customer-create-")
+                if (idempotencyKey == null) {
+                    Toast.makeText(ctx, net.gobes.billing.util.PendingSubmit.BLOCKED_HINT,
+                        Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 saveBtn.isEnabled = false; cancelBtn.isEnabled = false
                 saveBtn.text = "Menyimpan…"
-                processCreateCustomer(name, phone, addr, pkgId, pppoe, pass, isolDay!!) { ok ->
-                    if (ok) dialog.dismiss()
+                dialog.setCancelable(false)
+                dialog.setCanceledOnTouchOutside(false)
+                DialogInputs.lock(layout)
+                // Kosong = tanggal isolir bawaan tgl 2, tidak crash.
+                processCreateCustomer(name, phone, addr, pkgId, pppoe, pass, isolDay ?: 2, idempotencyKey) { outcome ->
+                    net.gobes.billing.util.PendingSubmit.clear(pendingScope, outcome)
+                    if (outcome == SubmitOutcome.SUCCESS) { if (dialog.isShowing) dialog.dismiss() }
                     else {
+                        // Penolakan pasti: isian dibuka lagi. Hasil tak
+                        // diketahui: tetap terkunci, retry kunci sama.
+                        if (outcome == SubmitOutcome.REJECTED) DialogInputs.unlock(layout)
+                        dialog.setCancelable(true)
+                        dialog.setCanceledOnTouchOutside(true)
                         saveBtn.isEnabled = true; cancelBtn.isEnabled = true
                         saveBtn.text = "Simpan"
                     }
@@ -586,8 +718,8 @@ class AdminCustomersFragment : Fragment() {
         dialog.show()
     }
 
-    private fun processCreateCustomer(name: String, phone: String, address: String, packageId: Int, pppoe: String, pass: String, isolateDay: Int, onResult: (Boolean) -> Unit = {}) {
-        val ctx = context ?: return
+    private fun processCreateCustomer(name: String, phone: String, address: String, packageId: Int, pppoe: String, pass: String, isolateDay: Int, idempotencyKey: String, onResult: (SubmitOutcome) -> Unit = {}) {
+        val ctx = context ?: run { onResult(SubmitOutcome.REJECTED); return }
         lifecycleScope.launch {
             Toast.makeText(ctx, "Mendaftarkan pelanggan...", Toast.LENGTH_SHORT).show()
             val url = "${getBaseUrl()}/api/customer/app/admin/customers/create"
@@ -600,9 +732,10 @@ class AdminCustomersFragment : Fragment() {
                 put("pppoe_username", pppoe)
                 put("pppoe_password", pass)
                 put("isolate_day", isolateDay)
+                put("idempotency_key", idempotencyKey)
             }.toString()
 
-            val (success, message) = withContext(Dispatchers.IO) {
+            val (outcome, message) = withContext(Dispatchers.IO) {
                 try {
                     val reqBody = bodyJson.toRequestBody("application/json".toMediaType())
                     val req = Request.Builder().url(url)
@@ -610,18 +743,27 @@ class AdminCustomersFragment : Fragment() {
                         .post(reqBody).build()
                     val resp = httpClient().newCall(req).execute()
                     val json = try { JSONObject(resp.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() }
-                    Pair(resp.isSuccessful && json.optBoolean("success", false),
-                        json.optString("message", ""))
-                } catch (_: Exception) { Pair(false, "") }
+                    val newId = net.gobes.billing.util.JsonRows.strictId(json, "customerId")
+                        ?: net.gobes.billing.util.JsonRows.strictId(json.optJSONObject("data"), "customerId")
+                        ?: net.gobes.billing.util.JsonRows.strictId(json.optJSONObject("data"), "id")
+                    val classified = SubmitOutcomeClassifier.classify(resp.code,
+                        net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
+                    Pair(if (classified == SubmitOutcome.SUCCESS && newId == null)
+                        SubmitOutcome.UNKNOWN else classified,
+                        if (classified == SubmitOutcome.SUCCESS && newId == null)
+                            "Pelanggan dilaporkan berhasil tetapi ID-nya belum terbaca; jangan daftar lagi, periksa daftar dulu."
+                        else net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank { "" })
+                } catch (_: Exception) { Pair(SubmitOutcome.UNKNOWN, "") }
             }
 
+            val success = outcome == SubmitOutcome.SUCCESS
             if (success) {
                 Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Pelanggan \"$name\" berhasil didaftarkan!" }, Toast.LENGTH_LONG).show()
-                loadCustomers(binding.etSearch.text.toString().trim())
+                _binding?.etSearch?.text?.toString()?.trim()?.let { loadCustomers(it) }
             } else {
                 Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Gagal mendaftarkan pelanggan" }, Toast.LENGTH_LONG).show()
             }
-            onResult(success)
+            onResult(outcome)
         }
     }
 
@@ -631,54 +773,78 @@ class AdminCustomersFragment : Fragment() {
             Toast.makeText(ctx, "Menu ini khusus Admin. Kasir hanya pembayaran dan menu aman.", Toast.LENGTH_LONG).show()
             return
         }
-        val cId = c.optInt("id")
+        val cId = net.gobes.billing.util.JsonRows.strictId(c, "id") ?: 0
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(50, 30, 50, 10)
+            setPaddingDp(20, 16, 20, 8)
         }
 
-        if (availablePackages.isEmpty()) {
-            Toast.makeText(ctx, "Daftar paket belum terbaca. Muat ulang dulu agar paket tidak berubah karangan.", Toast.LENGTH_LONG).show()
-            loadPackages()
-            return
-        }
+        // Daftar paket kosong tidak mengunci edit: opsi Tanpa paket +
+        // paket saat ini tetap dipertahankan apa adanya di bawah.
         val etName = EditText(ctx).apply { setText(cleanName(c)) }
         val etPhone = EditText(ctx).apply { setText(clean(c, "phone")) }
         val etAddress = EditText(ctx).apply { setText(clean(c, "address")) }
         val etPppoe = EditText(ctx).apply { setText(clean(c, "pppoe_username")) }
         val etPass = EditText(ctx).apply {
-            hint = "Kosongkan bila password tidak diubah"
+            hint = "Kosongkan bila kata sandi tidak diubah"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
+        val curIsol = net.gobes.billing.util.JsonRows
+            .strictCountInt(c, "isolate_day") ?: 0
         val etIsolDay = EditText(ctx).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            val curIsol = if (c.has("isolate_day") && !c.isNull("isolate_day"))
-                c.optInt("isolate_day") else 0
-            // Belum terbaca/tidak sah = default 2 (sama form baru).
-            setText(if (curIsol in 1..31) curIsol.toString() else "2")
-            hint = "Tgl Isolir Bulanan (1-31)"
+            // Belum terbaca/tidak sah = kosong (tanggal lama tetap),
+            // jangan diganti 2 diam-diam.
+            setText(if (curIsol in 1..31) curIsol.toString() else "")
+            hint = "Tgl Isolir Bulanan (1-31), kosong = tetap"
         }
 
         val spinnerPkg = Spinner(ctx)
-        val pkgNames = availablePackages.map {
+        // package_id HILANG/rusak != tanpa paket. Hilang = placeholder
+        // "belum terbaca, dibiarkan = tidak diubah" (id -1, field
+        // tidak dikirim). Eksplisit 0/null = memang Tanpa paket.
+        val pkgFieldPresent = c.has("package_id")
+        val curPkgRaw = if (pkgFieldPresent && !c.isNull("package_id"))
+            c.opt("package_id") else null
+        val curPkgId: Int? = when {
+            !pkgFieldPresent -> null
+            curPkgRaw == null -> 0
+            else -> net.gobes.billing.util.JsonRows.strictLong(c, "package_id")
+                ?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+        }
+        val pkgOptions = mutableListOf<org.json.JSONObject>()
+        if (curPkgId == null) pkgOptions.add(org.json.JSONObject().apply {
+            put("id", -1)
+            put("name", "Paket belum terbaca — dibiarkan = tidak diubah")
+        })
+        pkgOptions.add(org.json.JSONObject().apply {
+            put("id", 0); put("name", "Tanpa paket")
+        })
+        pkgOptions.addAll(availablePackages)
+        if (curPkgId != null && curPkgId > 0 && pkgOptions.none { net.gobes.billing.util.JsonRows.strictId(it, "id") == curPkgId }) {
+            // Paket saat ini tidak ada di daftar: pertahankan sebagai
+            // opsi sesudah Tanpa paket, jangan memilih paket lain.
+            pkgOptions.add(1, org.json.JSONObject().apply {
+                put("id", curPkgId)
+                put("name", clean(c, "package_name").ifBlank { "Paket #$curPkgId" } + " (paket saat ini)")
+            })
+        }
+        val pkgNames = pkgOptions.map {
             clean(it, "name").ifBlank { "Paket belum terbaca" }
         }
         val adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, pkgNames)
         spinnerPkg.adapter = adapter
-
-        // Select current package
-        val curPkgId = c.optInt("package_id", 0)
-        val selectedIdx = availablePackages.indexOfFirst { it.optInt("id") == curPkgId }
-        if (selectedIdx >= 0) spinnerPkg.setSelection(selectedIdx)
+        val selectedIdx = pkgOptions.indexOfFirst { net.gobes.billing.util.JsonRows.strictLong(it, "id") == (curPkgId?.toLong() ?: -1L) }
+        spinnerPkg.setSelection(if (selectedIdx >= 0) selectedIdx else 0)
 
         layout.addView(TextView(ctx).apply { text = "Nama Lengkap:" })
         layout.addView(etName)
-        layout.addView(TextView(ctx).apply { text = "No. WhatsApp (Login ID Pelanggan):" })
+        layout.addView(TextView(ctx).apply { text = "No. WhatsApp (Masuk ID Pelanggan):" })
         layout.addView(etPhone)
-        layout.addView(TextView(ctx).apply { text = "Username PPPoE / Login ID:" })
+        layout.addView(TextView(ctx).apply { text = "Nama pengguna PPPoE / Masuk ID:" })
         layout.addView(etPppoe)
-        layout.addView(TextView(ctx).apply { text = "Password PPPoE / PIN Login:" })
+        layout.addView(TextView(ctx).apply { text = "Kata sandi PPPoE / PIN Masuk:" })
         layout.addView(etPass)
         layout.addView(TextView(ctx).apply { text = "Alamat:" })
         layout.addView(etAddress)
@@ -688,12 +854,12 @@ class AdminCustomersFragment : Fragment() {
         layout.addView(etIsolDay)
 
         val dialog = AlertDialog.Builder(ctx)
-            .setTitle("✏️ Edit Pelanggan")
-            .setView(layout)
+            .setTitle("✏️ Ubah Pelanggan")
+            .setView(android.widget.ScrollView(ctx).apply { isFillViewport = true; addView(layout) })
             .setPositiveButton("Perbarui", null)
             .setNegativeButton("Batal", null)
             .create()
-        dialog.setOnShowListener {
+        dialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(dialog);
             val saveBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             val cancelBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
             saveBtn.setOnClickListener {
@@ -702,38 +868,69 @@ class AdminCustomersFragment : Fragment() {
                 val pppoe = etPppoe.text.toString().trim()
                 val pass = etPass.text.toString().trim()
                 val addr = etAddress.text.toString().trim()
-                val isolDay = etIsolDay.text.toString().toIntOrNull()
+                val isolRaw = etIsolDay.text.toString().trim()
+                val isolDay = isolRaw.takeIf { it.matches(Regex("^\\d{1,2}$")) }?.toIntOrNull()
                 val pkgIdx = spinnerPkg.selectedItemPosition
-                val pkgId = availablePackages.getOrNull(pkgIdx)?.optInt("id", 0) ?: 0
+                // -1 = paket belum terbaca & dibiarkan: tidak dikirim.
+                // 0 = Tanpa paket eksplisit. >0 = paket pilihan.
+                val pkgId: Int? = pkgOptions.getOrNull(pkgIdx)
+                    ?.let { net.gobes.billing.util.JsonRows.strictLong(it, "id") }
+                    ?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
                 val error = when {
+                    isolRaw.isNotEmpty() && isolDay == null -> "Tanggal isolir wajib angka bulat 1-31 atau kosong (tetap)."
                     name.isEmpty() || phone.isEmpty() || pppoe.isEmpty() ->
-                        "Nama, No. WhatsApp, dan Username PPPoE wajib diisi."
+                        "Nama, No. WhatsApp, dan Nama pengguna PPPoE wajib diisi."
                     pass.isNotEmpty() && (pass.length < 6 || pass == "123456") ->
-                        "Password baru min. 6 karakter dan bukan 123456, atau kosongkan."
-                    isolDay == null || isolDay !in 1..31 -> "Tanggal isolir wajib 1-31."
-                    pkgId <= 0 -> "Paket belum terbaca, muat ulang dulu."
+                        "Kata sandi baru min. 6 karakter dan bukan 123456, atau kosongkan."
+                    isolDay != null && isolDay !in 1..31 -> "Tanggal isolir wajib 1-31 atau kosong (tetap)."
                     else -> null
                 }
                 if (error != null) {
                     Toast.makeText(ctx, error, Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
-                saveBtn.isEnabled = false; cancelBtn.isEnabled = false
-                saveBtn.text = "Menyimpan…"
-                processUpdateCustomer(cId, name, phone, addr, pppoe, pass, pkgId, isolDay!!) { ok ->
-                    if (ok) dialog.dismiss()
-                    else {
-                        saveBtn.isEnabled = true; cancelBtn.isEnabled = true
-                        saveBtn.text = "Perbarui"
+                fun doSave() {
+                    saveBtn.isEnabled = false; cancelBtn.isEnabled = false
+                    saveBtn.text = "Menyimpan…"
+                    dialog.setCancelable(false)
+                    dialog.setCanceledOnTouchOutside(false)
+                    processUpdateCustomer(cId, name, phone, addr, pppoe, pass, pkgId, isolDay) { ok ->
+                        if (ok) { if (dialog.isShowing) dialog.dismiss() }
+                        else {
+                            dialog.setCancelable(true)
+                            dialog.setCanceledOnTouchOutside(true)
+                            saveBtn.isEnabled = true; cancelBtn.isEnabled = true
+                            saveBtn.text = "Perbarui"
+                        }
                     }
+                }
+                // Audit41 integrasi: paket/tanggal isolir berubah =
+                // konfirmasi manusia eksplisit, sama centang web;
+                // confirm_money_settings tidak dikirim diam-diam.
+                val sensitive = mutableListOf<String>()
+                if (pkgId != null && curPkgId != null && pkgId != curPkgId)
+                    sensitive.add("paket internet")
+                if (isolDay != null && curIsol in 1..31 && isolDay != curIsol)
+                    sensitive.add("tanggal isolir")
+                if (sensitive.isEmpty()) doSave() else {
+                    AlertDialog.Builder(ctx)
+                        .setTitle("Konfirmasi perubahan")
+                        .setMessage("Anda mengubah " +
+                            sensitive.joinToString(" dan ") +
+                            " pelanggan ini. Perubahan berpengaruh ke " +
+                            "tagihan/isolir. Lanjutkan?")
+                        .setPositiveButton("Ya, lanjutkan") { _, _ -> doSave() }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                        .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
                 }
             }
         }
         dialog.show()
     }
 
-    private fun processUpdateCustomer(id: Int, name: String, phone: String, address: String, pppoe: String, pass: String, packageId: Int, isolateDay: Int, onResult: (Boolean) -> Unit = {}) {
-        val ctx = context ?: return
+    private fun processUpdateCustomer(id: Int, name: String, phone: String, address: String, pppoe: String, pass: String, packageId: Int?, isolateDay: Int?, onResult: (Boolean) -> Unit = {}) {
+        val ctx = context ?: run { onResult(false); return }
         lifecycleScope.launch {
             Toast.makeText(ctx, "Memperbarui data...", Toast.LENGTH_SHORT).show()
             val url = "${getBaseUrl()}/api/customer/app/admin/customers/update"
@@ -747,8 +944,13 @@ class AdminCustomersFragment : Fragment() {
                 // Kosong = tidak diubah; field tidak dikirim agar server
                 // mempertahankan password lama.
                 if (pass.isNotEmpty()) put("pppoe_password", pass)
-                put("package_id", packageId)
-                put("isolate_day", isolateDay)
+                // null = paket belum terbaca & dibiarkan: field
+                // tidak dikirim, paket lama dipertahankan server.
+                if (packageId != null) put("package_id", packageId)
+                if (isolateDay != null) put("isolate_day", isolateDay)
+                // Audit41: klik Perbarui dialog = konfirmasi paket/
+                // tanggal isolir berubah.
+                put("confirm_money_settings", 1)
             }.toString()
 
             val (success, message) = withContext(Dispatchers.IO) {
@@ -759,14 +961,28 @@ class AdminCustomersFragment : Fragment() {
                         .post(reqBody).build()
                     val resp = httpClient().newCall(req).execute()
                     val json = try { JSONObject(resp.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() }
-                    Pair(resp.isSuccessful && json.optBoolean("success", false),
-                        json.optString("message", ""))
+                    val data = json.optJSONObject("data")
+                    val savedPkg = if (data != null && data.has("package_id") && !data.isNull("package_id"))
+                        net.gobes.billing.util.JsonRows.strictId(data, "package_id") else null
+                    val savedMatches = data != null &&
+                        net.gobes.billing.util.JsonRows.strictId(data, "customerId") == id &&
+                        (packageId == null || (packageId == 0 && data.isNull("package_id")) ||
+                            savedPkg == packageId) &&
+                        (isolateDay == null ||
+                            net.gobes.billing.util.JsonRows.strictCountInt(data, "isolate_day") == isolateDay) &&
+                        net.gobes.billing.util.JsonRows.strictBalance(data, "balance") != null
+                    Pair(resp.isSuccessful &&
+                        net.gobes.billing.util.JsonRows.successTrue(json) && savedMatches,
+                        if (resp.isSuccessful &&
+                            net.gobes.billing.util.JsonRows.successTrue(json) && !savedMatches)
+                            "Hasil ubah belum terbaca cocok dari server; muat ulang daftar sebelum mencoba lagi."
+                        else net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank { "" })
                 } catch (_: Exception) { Pair(false, "") }
             }
 
             if (success) {
                 Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Data pelanggan berhasil diperbarui!" }, Toast.LENGTH_SHORT).show()
-                loadCustomers(binding.etSearch.text.toString().trim())
+                _binding?.etSearch?.text?.toString()?.trim()?.let { loadCustomers(it) }
             } else {
                 Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Gagal memperbarui data" }, Toast.LENGTH_LONG).show()
             }
@@ -774,29 +990,37 @@ class AdminCustomersFragment : Fragment() {
         }
     }
 
-    private fun confirmDeleteCustomer(customerId: Int, customerName: String) {
+    // Audit43 S2: label + perilaku sama web: nonaktifkan (soft),
+    // bukan hapus. Tagihan/saldo/riwayat + akun MikroTik utuh.
+    private fun confirmDeactivateCustomer(customerId: Int, customerName: String) {
         val ctx = context ?: return
         if (isCashier()) {
             Toast.makeText(ctx, "Menu ini khusus Admin. Kasir hanya pembayaran dan menu aman.", Toast.LENGTH_LONG).show()
             return
         }
         AlertDialog.Builder(ctx)
-            .setTitle(" Hapus Pelanggan")
-            .setMessage("Apakah Anda yakin ingin menghapus pelanggan \"$customerName\"?")
-            .setPositiveButton("Hapus") { _, _ ->
-                processDeleteCustomer(customerId)
+            .setTitle("Nonaktifkan Pelanggan")
+            .setMessage("Nonaktifkan pelanggan \"$customerName\"? " +
+                "Tagihan, saldo, dan riwayat pelanggan tetap utuh, " +
+                "akun MikroTik tidak dihapus.")
+            .setPositiveButton("Nonaktifkan") { _, _ ->
+                processDeactivateCustomer(customerId)
             }
             .setNegativeButton("Batal", null)
             .show()
+            .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
     }
 
-    private fun processDeleteCustomer(customerId: Int) {
+    private fun processDeactivateCustomer(customerId: Int) {
         val ctx = context ?: return
         lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/customers/delete"
 
             val bodyJson = JSONObject().apply {
                 put("id", customerId)
+                // Klik Nonaktifkan dialog = konfirmasi eksplisit,
+                // sama centang web (koordinasi uang).
+                put("confirm_money_settings", 1)
             }.toString()
 
             val (success, message) = withContext(Dispatchers.IO) {
@@ -807,23 +1031,145 @@ class AdminCustomersFragment : Fragment() {
                         .post(reqBody).build()
                     val resp = httpClient().newCall(req).execute()
                     val json = try { JSONObject(resp.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() }
-                    Pair(resp.isSuccessful && json.optBoolean("success", false),
-                        json.optString("message", ""))
+                    val data = json.optJSONObject("data")
+                    val verified = data != null &&
+                        net.gobes.billing.util.JsonRows.strictId(data, "customerId") == customerId &&
+                        net.gobes.billing.util.JsonRows.clean(data, "status") == "inactive"
+                    Pair(resp.isSuccessful && net.gobes.billing.util.JsonRows.successTrue(json) && verified,
+                        if (resp.isSuccessful && net.gobes.billing.util.JsonRows.successTrue(json) && !verified)
+                            "Hasil nonaktifkan belum terbaca cocok dari server; muat ulang daftar sebelum mencoba lagi."
+                        else net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank { "" })
                 } catch (_: Exception) { Pair(false, "") }
             }
 
             if (success) {
-                Toast.makeText(ctx, message.ifBlank { "Pelanggan berhasil dihapus" }, Toast.LENGTH_SHORT).show()
-                loadCustomers(binding.etSearch.text.toString().trim())
+                Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Pelanggan dinonaktifkan; riwayat tetap utuh" }, Toast.LENGTH_SHORT).show()
+                _binding?.etSearch?.text?.toString()?.trim()?.let { loadCustomers(it) }
             } else {
-                Toast.makeText(ctx, message.ifBlank { "Gagal menghapus pelanggan" }, Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Gagal menonaktifkan pelanggan" }, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+// Hapus pelanggan PERMANEN (keputusan Imam 2026-12-25): Admin
+    // saja, ketik nama persis, secret PPPoE MikroTik dihapus server,
+    // riwayat tagihan ikut terhapus dari laporan (arsip tersimpan).
+    private fun normalizeDeleteName(v: String): String =
+        java.text.Normalizer.normalize(v, java.text.Normalizer.Form.NFC)
+            .trim().replace(Regex("\\s+"), " ").lowercase()
+
+    private fun confirmDeleteCustomerPermanent(customerId: Int, customerName: String) {
+        val ctx = context ?: return
+        if (!RoleGuard.isAdmin()) {
+            Toast.makeText(ctx, "Hapus permanen khusus Admin.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (customerId <= 0 || customerName.isBlank() || customerName == "Nama belum terbaca") {
+            Toast.makeText(ctx, "Nama/ID pelanggan belum terbaca, muat ulang dulu", Toast.LENGTH_LONG).show()
+            return
+        }
+        val input = EditText(ctx).apply {
+            hint = "Ketik nama pelanggan persis"
+            setSingleLine(true)
+        }
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPaddingDp(40, 16, 40, 8)
+            addView(TextView(ctx).apply {
+                text = "Pelanggan \"$customerName\" akan dihapus permanen dan tidak bisa dikembalikan.\n\n" +
+                    "• Secret PPPoE di MikroTik dihapus dan sesi aktif diputus.\n" +
+                    "• Riwayat tagihan, tiket, dan top-up ikut terhapus dari laporan. Arsip snapshot ringkas tersimpan untuk audit.\n" +
+                    "• Saldo bukan nol, pembayaran menunggu verifikasi, atau perangkat terpasang akan memblokir hapus.\n" +
+                    "• Kalau hanya berhenti sementara, pakai Nonaktifkan saja.\n\n" +
+                    "Ketik nama pelanggan persis untuk konfirmasi:"
+                textSize = 13f
+            })
+            addView(input)
+        }
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle("🗑️ Hapus Permanen Pelanggan")
+            .setView(container)
+            .setPositiveButton("Hapus Permanen", null)
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.setOnShowListener {
+            val positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            positive.isEnabled = false
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val typed = normalizeDeleteName(s?.toString() ?: "")
+                    positive.isEnabled = typed.isNotEmpty() &&
+                        typed == normalizeDeleteName(customerName)
+                }
+            })
+            positive.setOnClickListener {
+                val typed = input.text?.toString() ?: ""
+                if (normalizeDeleteName(typed) != normalizeDeleteName(customerName)) {
+                    Toast.makeText(ctx, "Nama konfirmasi belum sama persis. Hapus dibatalkan.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                positive.isEnabled = false
+                positive.text = "Menghapus…"
+                dialog.setCancelable(false)
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.isEnabled = false
+                processDeleteCustomerPermanent(customerId, typed) { dialog.dismiss() }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun processDeleteCustomerPermanent(
+        customerId: Int, confirmName: String, onDone: () -> Unit
+    ) {
+        val ctx = context ?: run { onDone(); return }
+        lifecycleScope.launch {
+            val url = "${getBaseUrl()}/api/customer/app/admin/customers/delete-permanent"
+            val bodyJson = JSONObject().apply {
+                put("id", customerId)
+                put("confirm_name", confirmName)
+                put("confirm_money_settings", 1)
+            }.toString()
+            // MikroTik bisa lambat: timeout khusus lebih panjang
+            // daripada httpClient() biasa 15 detik.
+            val longClient = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(90, TimeUnit.SECONDS)
+                .build()
+            val (success, message) = withContext(Dispatchers.IO) {
+                try {
+                    val reqBody = bodyJson.toRequestBody("application/json".toMediaType())
+                    val req = Request.Builder().url(url)
+                        .addHeader("Authorization", "Bearer ${getToken()}")
+                        .post(reqBody).build()
+                    val resp = longClient.newCall(req).execute()
+                    val json = try { JSONObject(resp.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() }
+                    val data = json.optJSONObject("data")
+                    val verified = data != null &&
+                        net.gobes.billing.util.JsonRows.strictId(data, "customerId") == customerId &&
+                        data.optBoolean("deleted", false)
+                    Pair(resp.isSuccessful && net.gobes.billing.util.JsonRows.successTrue(json) && verified,
+                        if (resp.isSuccessful && net.gobes.billing.util.JsonRows.successTrue(json) && !verified)
+                            "Hasil hapus permanen belum terbaca cocok dari server; muat ulang daftar sebelum mencoba lagi."
+                        else net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank { "" })
+                } catch (_: Exception) {
+                    Pair(false, "Koneksi ke server gagal/timeout. Periksa daftar pelanggan dulu sebelum mencoba lagi, jangan klik berulang.")
+                }
+            }
+            onDone()
+            if (success) {
+                Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Pelanggan terhapus permanen" }, Toast.LENGTH_LONG).show()
+                _binding?.etSearch?.text?.toString()?.trim()?.let { loadCustomers(it) }
+            } else {
+                Toast.makeText(ctx, AdminCrud.cleanText(message).ifBlank { "Gagal menghapus pelanggan permanen" }, Toast.LENGTH_LONG).show()
             }
         }
     }
 
     private fun showSendWhatsAppDialog(c: JSONObject) {
         val ctx = context ?: return
-        val cId = c.optInt("id")
+        val cId = net.gobes.billing.util.JsonRows.strictId(c, "id") ?: 0
         val name = cleanName(c).ifBlank { "Pelanggan" }
         val phone = clean(c, "phone")
         val status = clean(c, "status")
@@ -841,35 +1187,81 @@ class AdminCustomersFragment : Fragment() {
                 } catch (_: Exception) { null }
             }
 
-            var billingTpl = "Halo Bp/Ibu $name,\n\nBerikut tagihan layanan internet Paket $pkgName Anda.\n\nTerima kasih."
-            var isolirTpl = "Halo Bp/Ibu $name,\n\nLayanan internet Anda ($pkgName) saat ini terisolir karena belum melunasi tagihan.\n\nTerima kasih."
-            var successTpl = "Halo Bp/Ibu $name,\n\nPembayaran tagihan internet Paket $pkgName telah berhasil kami terima. Terima kasih."
-            var customTpl = "Halo Bp/Ibu $name,\n\n"
+            var billingTpl = net.gobes.billing.util.SapaanPelanggan.sapaan(name) + "\n\nTerima kasih atas kepercayaan Kakak menggunakan layanan Gobes Net. Mohon berkenan melakukan pembayaran. Berikut tagihan layanan internet Paket $pkgName Anda.\n\nTerima kasih."
+            var isolirTpl = net.gobes.billing.util.SapaanPelanggan.sapaan(name) + "\n\nMohon maaf atas ketidaknyamanan ini. Layanan internet Kakak ($pkgName) saat ini terisolir karena belum melunasi tagihan.\n\nTerima kasih."
+            var successTpl = net.gobes.billing.util.SapaanPelanggan.sapaan(name) + "\n\nPembayaran tagihan internet Paket $pkgName telah berhasil kami terima. Terima kasih."
+            var customTpl = net.gobes.billing.util.SapaanPelanggan.sapaan(name) + "\n\n"
 
+            // Audit32: templateValidity server menentukan template
+            // boleh dikirim. Template tidak valid teksnya kosong
+            // dari server dan TIDAK diganti fallback lokal (itu
+            // membuat template terlarang tampak bisa dikirim).
+            var serverTemplatesRead = false
+            val templateValidity = mutableMapOf<String, Pair<Boolean, String>>()
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
                     val data = json.optJSONObject("data")
                     val tpls = data?.optJSONObject("templates")
-                    if (tpls != null) {
-                        billingTpl = tpls.optString("billing", billingTpl)
-                        isolirTpl = tpls.optString("isolir", isolirTpl)
-                        successTpl = tpls.optString("success", successTpl)
-                        customTpl = tpls.optString("custom", customTpl)
+                    val validity = data?.optJSONObject("templateValidity")
+                    if (tpls != null && validity != null) {
+                        serverTemplatesRead = true
+                        billingTpl = net.gobes.billing.util.JsonRows.clean(tpls, "billing")
+                        isolirTpl = net.gobes.billing.util.JsonRows.clean(tpls, "isolir")
+                        successTpl = net.gobes.billing.util.JsonRows.clean(tpls, "success")
+                        customTpl = net.gobes.billing.util.JsonRows.clean(tpls, "custom")
+                            .ifBlank { customTpl }
+                        for (key in listOf("billing", "isolir", "success")) {
+                            val v = validity.optJSONObject(key)
+                            templateValidity[key] = Pair(
+                                net.gobes.billing.util.JsonRows.strictBoolean(v, "valid") == true,
+                                net.gobes.billing.util.JsonRows.clean(v, "reason"))
+                        }
                     }
                 } catch (_: Exception) {}
             }
 
-            val templateOptions = listOf(
+            // Audit27: kasir hanya template server (billing/isolir/
+            // success) tanpa opsi kustom dan pratinjau tidak bisa
+            // diedit; yang dikirim customerId+templateKey, isi pesan
+            // dibuat server. Admin tetap boleh edit/kustom teks bebas.
+            val cashierWa = isCashier()
+            val templateKeys = listOf("billing", "isolir", "success")
+            val templateTexts = listOf(billingTpl, isolirTpl, successTpl)
+            fun templateInvalidReason(pos: Int): String? {
+                val key = templateKeys.getOrNull(pos) ?: return null
+                if (!serverTemplatesRead) {
+                    return if (cashierWa)
+                        "Template server belum terbaca; muat ulang sebelum mengirim."
+                    else null
+                }
+                val v = templateValidity[key]
+                return if (v?.first == true) null
+                    else v?.second?.ifBlank { null }
+                        ?: "Template ini tidak bisa dikirim untuk pelanggan ini."
+            }
+            fun templatePreview(pos: Int): String {
+                val reason = templateInvalidReason(pos)
+                return if (reason != null)
+                    "⚠️ Template ini tidak bisa dikirim: $reason" +
+                        if (cashierWa) "" else
+                            "\n\nPilih Pesan Kustom / Manual bila memang ingin menulis pesan sendiri."
+                else templateTexts.getOrElse(pos) { customTpl }
+            }
+            val baseOptions = listOf(
                 "📢 Pengingat Tagihan Bulanan",
                 "🔴 Pemberitahuan Terisolir (Suspended)",
-                "🟢 Konfirmasi Pembayaran Lunas",
-                "✏️ Pesan Kustom / Manual"
-            )
+                "🟢 Konfirmasi Pembayaran Lunas"
+            ).mapIndexed { i, label ->
+                if (templateInvalidReason(i) != null)
+                    "$label (tidak bisa dikirim)" else label
+            }
+            val templateOptions = if (cashierWa) baseOptions
+                else baseOptions + "✏️ Pesan Kustom / Manual"
 
             val layout = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(50, 30, 50, 10)
+                setPaddingDp(20, 16, 20, 8)
             }
 
             val tvCustInfo = TextView(ctx).apply {
@@ -879,10 +1271,11 @@ class AdminCustomersFragment : Fragment() {
                     "active", "aktif" -> "🟢 Aktif"
                     else -> "Status belum terbaca"
                 }
-                text = "Pelanggan: $name ($statusText)\nNo. WhatsApp: $phone"
+                text = "Pelanggan: $name ($statusText)\nNo. WhatsApp: $phone" +
+                    if (cashierWa) "\nKasir hanya mengirim template resmi; isi pesan dibuat server dan tidak bisa diubah." else ""
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
                 textSize = 12.5f
-                setPadding(0, 0, 0, 12)
+                setPaddingDp(0, 0, 0, 12)
             }
 
             val tvLabelTpl = TextView(ctx).apply {
@@ -896,10 +1289,12 @@ class AdminCustomersFragment : Fragment() {
             }
 
             val tvLabelMsg = TextView(ctx).apply {
-                text = "Pratinjau / Edit Pesan Sebelum Dikirim:"
+                text = if (cashierWa)
+                    "Pratinjau Template (isi dibuat server):"
+                else "Pratinjau / Ubah Pesan Sebelum Dikirim:"
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
                 textSize = 11.5f
-                setPadding(0, 12, 0, 4)
+                setPaddingDp(0, 12, 0, 4)
             }
 
             val etMsg = EditText(ctx).apply {
@@ -909,25 +1304,29 @@ class AdminCustomersFragment : Fragment() {
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
                 textSize = 12f
                 background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field)
-                setPadding(24, 20, 24, 20)
+                setPaddingDp(24, 20, 24, 20)
+                if (cashierWa) {
+                    // Pratinjau saja: tetap bisa digulir/dibaca,
+                    // tidak bisa diketik/diedit kasir.
+                    keyListener = null
+                    isCursorVisible = false
+                }
             }
 
             // Initial selection based on status
             if (status.equals("suspended", ignoreCase = true) || status.equals("isolated", ignoreCase = true)) {
                 spinnerTpl.setSelection(1)
-                etMsg.setText(isolirTpl)
+                etMsg.setText(templatePreview(1))
             } else {
                 spinnerTpl.setSelection(0)
-                etMsg.setText(billingTpl)
+                etMsg.setText(templatePreview(0))
             }
 
             spinnerTpl.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                     when (position) {
-                        0 -> etMsg.setText(billingTpl)
-                        1 -> etMsg.setText(isolirTpl)
-                        2 -> etMsg.setText(successTpl)
-                        3 -> etMsg.setText(customTpl)
+                        0, 1, 2 -> etMsg.setText(templatePreview(position))
+                        3 -> if (!cashierWa) etMsg.setText(customTpl)
                     }
                 }
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
@@ -939,35 +1338,126 @@ class AdminCustomersFragment : Fragment() {
             layout.addView(tvLabelMsg)
             layout.addView(etMsg)
 
-            AlertDialog.Builder(ctx)
+            // Kunci idempotency stabil per pelanggan+pilihan:
+            // klik dobel/retry hasil tak diketahui tidak mengirim
+            // WA dobel; kunci dibersihkan hanya hasil pasti.
+            val pendingScope = "wa-send-$cId"
+            val waDialog = AlertDialog.Builder(ctx)
                 .setTitle("💬 Kirim Pesan WhatsApp")
-                .setView(layout)
-                .setPositiveButton("🚀 Kirim Bot Server") { _, _ ->
-                    val finalMsg = etMsg.text.toString().trim()
-                    if (finalMsg.isNotEmpty()) {
-                        executeSendWhatsAppServer(phone, finalMsg)
-                    }
-                }
-                .setNeutralButton("📱 Buka WhatsApp") { _, _ ->
-                    val finalMsg = etMsg.text.toString().trim()
-                    if (finalMsg.isNotEmpty()) {
-                        openWhatsAppDirect(phone, finalMsg)
-                    }
-                }
+                .setView(android.widget.ScrollView(ctx).apply { isFillViewport = true; addView(layout) })
+                .setPositiveButton("🚀 Kirim Bot Server", null)
+                .setNeutralButton("📱 Buka WhatsApp", null)
                 .setNegativeButton("Batal", null)
-                .show()
+                .create()
+            waDialog.setOnShowListener {
+                net.gobes.billing.util.ThemeManager.styleDialog(waDialog)
+                val sendBtn = waDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                val cancelBtn = waDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                waDialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                    .setOnClickListener {
+                        val invalid = templateInvalidReason(
+                            spinnerTpl.selectedItemPosition)
+                        if (invalid != null) {
+                            Toast.makeText(ctx,
+                                "Template ini tidak bisa dikirim: $invalid",
+                                Toast.LENGTH_LONG).show()
+                            return@setOnClickListener
+                        }
+                        val finalMsg = etMsg.text.toString().trim()
+                        if (finalMsg.isNotEmpty()) {
+                            openWhatsAppDirect(phone, net.gobes.billing.util.SapaanPelanggan.ensure(name, finalMsg))
+                            waDialog.dismiss()
+                        }
+                    }
+                sendBtn.setOnClickListener {
+                    val pos = spinnerTpl.selectedItemPosition
+                    val invalid = templateInvalidReason(pos)
+                    if (invalid != null) {
+                        Toast.makeText(ctx,
+                            "Template ini tidak bisa dikirim: $invalid",
+                            Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    val finalMsg = etMsg.text.toString().trim()
+                    if (finalMsg.isEmpty()) {
+                        Toast.makeText(ctx, "Pesan kosong, tidak dikirim", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    // Template utuh (kasir selalu, Admin bila tidak
+                    // diedit) dikirim sebagai customerId+templateKey;
+                    // Admin yang mengedit/kustom = teks bebas.
+                    val templateKey = templateKeys.getOrNull(pos)
+                    val useTemplate = templateKey != null &&
+                        (cashierWa || finalMsg == templateTexts[pos].trim())
+                    val fingerprint = if (useTemplate)
+                        "template:$cId:$templateKey"
+                    else "manual:$phone:$finalMsg"
+                    val idempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
+                        pendingScope, fingerprint, "apk-wa-send-")
+                    if (idempotencyKey == null) {
+                        Toast.makeText(ctx,
+                            net.gobes.billing.util.PendingSubmit.BLOCKED_HINT,
+                            Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    sendBtn.isEnabled = false; cancelBtn.isEnabled = false
+                    sendBtn.text = "Mengirim…"
+                    waDialog.setCancelable(false)
+                    waDialog.setCanceledOnTouchOutside(false)
+                    executeSendWhatsAppServer(
+                        customerId = cId,
+                        templateKey = if (useTemplate) templateKey else null,
+                        phone = phone,
+                        message = finalMsg,
+                        idempotencyKey = idempotencyKey
+                    ) { outcome ->
+                        net.gobes.billing.util.PendingSubmit.clear(
+                            pendingScope, outcome)
+                        if (outcome == SubmitOutcome.SUCCESS) {
+                            if (waDialog.isShowing) waDialog.dismiss()
+                        } else {
+                            waDialog.setCancelable(true)
+                            waDialog.setCanceledOnTouchOutside(true)
+                            sendBtn.isEnabled = true; cancelBtn.isEnabled = true
+                            sendBtn.text = "🚀 Kirim Bot Server"
+                            if (outcome == SubmitOutcome.UNKNOWN) {
+                                Toast.makeText(ctx,
+                                    net.gobes.billing.util.SubmitOutcomeClassifier.UNKNOWN_HINT,
+                                    Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }
+            waDialog.show()
         }
     }
 
-    private fun executeSendWhatsAppServer(phone: String, message: String) {
-        val ctx = context ?: return
+    private fun executeSendWhatsAppServer(
+        customerId: Int,
+        templateKey: String?,
+        phone: String,
+        message: String,
+        idempotencyKey: String,
+        onResult: (SubmitOutcome) -> Unit = {}
+    ) {
+        val ctx = context ?: run { onResult(SubmitOutcome.REJECTED); return }
         Toast.makeText(ctx, "Mengirim pesan via bot server...", Toast.LENGTH_SHORT).show()
 
         lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/whatsapp/send"
             val bodyJson = JSONObject().apply {
-                put("phone", phone)
-                put("message", message)
+                if (templateKey != null) {
+                    // Jalur template: server yang merender isi pesan
+                    // dan mengambil nomor dari data pelanggan.
+                    put("customerId", customerId)
+                    put("templateKey", templateKey)
+                } else {
+                    // Teks bebas hanya Admin (server menolak kasir).
+                    put("phone", phone)
+                    put("message", message)
+                }
+                put("idempotency_key", idempotencyKey)
             }.toString()
 
             val resStr = withContext(Dispatchers.IO) {
@@ -976,25 +1466,37 @@ class AdminCustomersFragment : Fragment() {
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
                         .post(reqBody).build()
-                    val resp = httpClient().newCall(req).execute()
-                    resp.body?.string()
+                    httpClient().newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string()
+                    }
                 } catch (_: Exception) { null }
             }
 
-            if (resStr != null) {
+            if (resStr?.second != null) {
                 try {
-                    val json = JSONObject(resStr)
+                    val json = JSONObject(resStr.second!!)
                     val msg = AdminCrud.clean(json, "message", "Pesan terkirim")
-                    if (json.optBoolean("success")) {
+                    val success = net.gobes.billing.util.JsonRows.httpSuccess(resStr.first, json)
+                    val uncertain = net.gobes.billing.util.JsonRows.strictBoolean(json, "uncertain") == true
+                    if (success) {
                         Toast.makeText(ctx, "✅ $msg", Toast.LENGTH_LONG).show()
                     } else {
                         Toast.makeText(ctx, "⚠️ $msg", Toast.LENGTH_LONG).show()
                     }
+                    onResult(when {
+                        success -> SubmitOutcome.SUCCESS
+                        uncertain -> SubmitOutcome.UNKNOWN
+                        else -> net.gobes.billing.util.SubmitOutcomeClassifier.classify(
+                            resStr.first,
+                            net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
+                    })
                 } catch (_: Exception) {
                     Toast.makeText(ctx, "Jawaban server tidak terbaca, pesan belum tentu terkirim", Toast.LENGTH_LONG).show()
+                    onResult(SubmitOutcome.UNKNOWN)
                 }
             } else {
-                Toast.makeText(ctx, "Gagal terhubung ke server WhatsApp", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Gagal terhubung ke server WhatsApp, pesan belum tentu terkirim", Toast.LENGTH_LONG).show()
+                onResult(SubmitOutcome.UNKNOWN)
             }
         }
     }
@@ -1013,11 +1515,11 @@ class AdminCustomersFragment : Fragment() {
 
     private fun showCustomerTopupDialog(customerId: Int, customerName: String, currentBalance: Double) {
         val ctx = context ?: return
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
 
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 16)
+            setPaddingDp(24, 24, 24, 16)
         }
 
         val tvInfo = TextView(ctx).apply {
@@ -1025,14 +1527,14 @@ class AdminCustomersFragment : Fragment() {
             setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
             textSize = 13.5f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setPadding(0, 0, 0, 16)
+            setPaddingDp(0, 0, 0, 16)
         }
         layout.addView(tvInfo)
 
         // Radio Group: Tambah (+) vs Potong (-)
         val rgAction = RadioGroup(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, 16)
+            setPaddingDp(0, 0, 0, 16)
         }
         val rbAdd = RadioButton(ctx).apply {
             text = "➕ Tambah Saldo"
@@ -1047,7 +1549,7 @@ class AdminCustomersFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = 24 }
+            ).apply { marginStart = dpPx(24) }
         }
         rgAction.addView(rbAdd)
         rgAction.addView(rbDeduct)
@@ -1057,7 +1559,7 @@ class AdminCustomersFragment : Fragment() {
             text = "Nominal (Rp):"
             setTextColor(ContextCompat.getColor(ctx, R.color.accent))
             textSize = 12f
-            setPadding(0, 0, 0, 6)
+            setPaddingDp(0, 0, 0, 6)
         }
         layout.addView(tvLabelAmount)
 
@@ -1068,7 +1570,7 @@ class AdminCustomersFragment : Fragment() {
             setHintTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
             textSize = 15f
             background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field)
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
         }
         layout.addView(etAmount)
 
@@ -1076,11 +1578,11 @@ class AdminCustomersFragment : Fragment() {
         val quickAmounts = listOf(10000, 20000, 50000, 100000, 200000, 500000)
         val chipsRow1 = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 12, 0, 6)
+            setPaddingDp(0, 12, 0, 6)
         }
         for (amt in quickAmounts.take(3)) {
             val btnChip = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dpPx(6) }
                 text = "${amt / 1000}k"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.accent))
@@ -1092,11 +1594,11 @@ class AdminCustomersFragment : Fragment() {
 
         val chipsRow2 = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, 14)
+            setPaddingDp(0, 0, 0, 14)
         }
         for (amt in quickAmounts.drop(3)) {
             val btnChip = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dpPx(6) }
                 text = "${amt / 1000}k"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.accent))
@@ -1110,7 +1612,7 @@ class AdminCustomersFragment : Fragment() {
             text = "Keterangan / Catatan:"
             setTextColor(ContextCompat.getColor(ctx, R.color.accent))
             textSize = 12f
-            setPadding(0, 0, 0, 6)
+            setPaddingDp(0, 0, 0, 6)
         }
         layout.addView(tvLabelNote)
 
@@ -1120,7 +1622,7 @@ class AdminCustomersFragment : Fragment() {
             setHintTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
             textSize = 13.5f
             background = ContextCompat.getDrawable(ctx, R.drawable.bg_input_field)
-            setPadding(24, 20, 24, 20)
+            setPaddingDp(24, 20, 24, 20)
         }
         layout.addView(etNote)
 
@@ -1129,40 +1631,90 @@ class AdminCustomersFragment : Fragment() {
             setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
             textSize = 12f
             isChecked = true
-            setPadding(8, 12, 0, 0)
+            setPaddingDp(8, 12, 0, 0)
         }
         layout.addView(cbWa)
 
-        AlertDialog.Builder(ctx)
+        // Kunci idempotency STABIL per dialog: retry/timeout/klik
+        // ulang dari dialog yang sama tidak menambah saldo dua kali.
+        // Dialog baru = kunci baru (transaksi memang baru).
+
+        // Isian dikunci sesudah kirim pertama: retry memakai kunci
+        // + sidik yang sama persis, tidak berubah jadi conflict 409
+        // dan tidak dobel. Dialog tidak bisa ditutup selama proses.
+        val pendingScope = "customer-balance-$customerId"
+        val dialog = AlertDialog.Builder(ctx)
             .setTitle("💰 Kelola Saldo Pelanggan")
-            .setView(layout)
-            .setPositiveButton("Simpan Transaksi") { _, _ ->
-                val amountStr = etAmount.text.toString().trim()
-                val amount = amountStr.toDoubleOrNull() ?: 0.0
-                if (amount <= 0) {
-                    Toast.makeText(ctx, "Nominal tidak valid!", Toast.LENGTH_SHORT).show()
-                } else {
-                    val actionType = if (rbDeduct.isChecked) "deduct" else "add"
-                    val note = etNote.text.toString().trim().ifEmpty {
-                        if (actionType == "deduct") "Koreksi Saldo Manual" else "Setoran Tunai Manual"
+            .setView(android.widget.ScrollView(ctx).apply { isFillViewport = true; addView(layout) })
+            .setPositiveButton("Simpan Transaksi", null)
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(dialog)
+            val saveBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val cancelBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            saveBtn.setOnClickListener {
+                // Nominal wajib bulat: koma/titik desimal ditolak,
+                // titik ribuan ("50.000") diterima sebagai 50000.
+                val amountText = etAmount.text.toString().trim().replace(" ", "")
+                val amount = if (amountText.matches(Regex("\\d+|\\d{1,3}(\\.\\d{3})+")))
+                    amountText.replace(".", "").toLongOrNull() else null
+                if (amount == null || amount <= 0) {
+                    Toast.makeText(ctx, "Nominal wajib angka bulat lebih dari Rp0, tanpa koma desimal.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val actionType = if (rbDeduct.isChecked) "deduct" else "add"
+                val note = etNote.text.toString().trim().ifEmpty {
+                    if (actionType == "deduct") "Koreksi Saldo Manual" else "Setoran Tunai Manual"
+                }
+                // Dialog TIDAK ditutup sebelum hasil server diketahui:
+                // gagal/timeout bisa dicoba lagi dari dialog yang sama
+                // dengan kunci yang sama, tanpa risiko dobel.
+                val idempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
+                    pendingScope,
+                    "$customerId:$amount:$actionType:$note:${cbWa.isChecked}",
+                    "apk-customer-balance-$customerId-")
+                if (idempotencyKey == null) {
+                    Toast.makeText(ctx, net.gobes.billing.util.PendingSubmit.BLOCKED_HINT,
+                        Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                saveBtn.isEnabled = false; cancelBtn.isEnabled = false
+                saveBtn.text = "Memproses…"
+                dialog.setCancelable(false)
+                dialog.setCanceledOnTouchOutside(false)
+                DialogInputs.lock(layout)
+                processCustomerTopup(customerId, amount, actionType, note,
+                    cbWa.isChecked, customerName, idempotencyKey) { outcome ->
+                    net.gobes.billing.util.PendingSubmit.clear(pendingScope, outcome)
+                    if (outcome == SubmitOutcome.SUCCESS) { if (dialog.isShowing) dialog.dismiss() }
+                    else {
+                        // Penolakan pasti: isian dibuka lagi. Hasil tak
+                        // diketahui: tetap terkunci, retry kunci sama.
+                        if (outcome == SubmitOutcome.REJECTED) DialogInputs.unlock(layout)
+                        // Boleh batal/coba lagi, isian TETAP terkunci
+                        // agar retry sidiknya sama (tanpa 409/dobel).
+                        dialog.setCancelable(true)
+                        dialog.setCanceledOnTouchOutside(true)
+                        saveBtn.isEnabled = true; cancelBtn.isEnabled = true
+                        saveBtn.text = "Coba Lagi"
                     }
-                    val sendWa = cbWa.isChecked
-                    processCustomerTopup(customerId, amount, actionType, note, sendWa, customerName)
                 }
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        }
+        dialog.show()
     }
 
     private fun processCustomerTopup(
         customerId: Int,
-        amount: Double,
+        amount: Long,
         actionType: String,
         note: String,
         sendWhatsApp: Boolean,
-        customerName: String
+        customerName: String,
+        idempotencyKey: String,
+        onResult: (SubmitOutcome) -> Unit = {}
     ) {
-        val ctx = context ?: return
+        val ctx = context ?: run { onResult(SubmitOutcome.REJECTED); return }
         Toast.makeText(ctx, "Memproses update saldo...", Toast.LENGTH_SHORT).show()
 
         lifecycleScope.launch {
@@ -1173,9 +1725,10 @@ class AdminCustomersFragment : Fragment() {
                 put("actionType", actionType)
                 put("note", note)
                 put("sendWhatsApp", sendWhatsApp)
+                put("idempotency_key", idempotencyKey)
             }.toString()
 
-            val (success, message) = withContext(Dispatchers.IO) {
+            val (outcome, message) = withContext(Dispatchers.IO) {
                 try {
                     val reqBody = bodyJson.toRequestBody("application/json".toMediaType())
                     val req = Request.Builder().url(url)
@@ -1184,20 +1737,45 @@ class AdminCustomersFragment : Fragment() {
                     val resp = httpClient().newCall(req).execute()
                     val respStr = resp.body?.string() ?: ""
                     val json = if (respStr.isNotEmpty()) JSONObject(respStr) else JSONObject()
-                    val ok = resp.isSuccessful && json.optBoolean("success", false)
-                    val msg = json.optString("message", if (ok) "Berhasil" else "Gagal memperbarui saldo")
-                    Pair(ok, msg)
-                } catch (e: Exception) {
-                    Pair(false, e.message ?: "Koneksi gagal")
+                    val classified = SubmitOutcomeClassifier.classify(resp.code,
+                        net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
+                    val data = json.optJSONObject("data")
+                    fun bal(k: String) = net.gobes.billing.util.JsonRows.strictBalance(data, k)
+                    val before = bal("before"); val after = bal("after")
+                    val delta = net.gobes.billing.util.JsonRows.strictLong(data, "delta")
+                    val requested = net.gobes.billing.util.JsonRows.strictMoney(data, "requestedAmount")
+                    val actual = net.gobes.billing.util.JsonRows.strictCount(data, "actualAmount")
+                    val clamped = net.gobes.billing.util.JsonRows.strictBoolean(data, "clamped")
+                    val dataMatches = data != null &&
+                        net.gobes.billing.util.JsonRows.strictId(data, "customerId") == customerId &&
+                        net.gobes.billing.util.JsonRows.clean(data, "customerName") == customerName &&
+                        net.gobes.billing.util.JsonRows.clean(data, "actionType") == actionType &&
+                        before != null && after != null && delta != null &&
+                        requested == amount && actual != null && clamped != null &&
+                        after - before == delta &&
+                        actual == kotlin.math.abs(delta) &&
+                        clamped == (actual != amount) &&
+                        (if (actionType == "deduct") delta <= 0 else delta == amount)
+                    val outcome = if (classified == SubmitOutcome.SUCCESS && !dataMatches)
+                        SubmitOutcome.UNKNOWN else classified
+                    val msg = if (classified == SubmitOutcome.SUCCESS && !dataMatches)
+                        "Saldo dilaporkan berubah tetapi rinciannya belum terbaca cocok; jangan ulangi, periksa riwayat saldo dulu."
+                    else net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank {
+                        if (outcome == SubmitOutcome.SUCCESS) "Berhasil" else "Gagal memperbarui saldo" }
+                    Pair(outcome, msg)
+                } catch (_: Exception) {
+                    Pair(SubmitOutcome.UNKNOWN, "Koneksi gagal; hasil ubah saldo belum pasti, periksa riwayat saldo dulu.")
                 }
             }
 
+            val success = outcome == SubmitOutcome.SUCCESS
             if (success) {
                 Toast.makeText(ctx, "✅ $message", Toast.LENGTH_LONG).show()
-                loadCustomers(binding.etSearch.text.toString().trim())
+                _binding?.etSearch?.text?.toString()?.trim()?.let { loadCustomers(it) }
             } else {
                 Toast.makeText(ctx, "❌ $message", Toast.LENGTH_LONG).show()
             }
+            onResult(outcome)
         }
     }
 
