@@ -3877,6 +3877,35 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
  .ticker-time{order:2}
 }
 </style>
+<style>/* Speedometer pasangan (Imam 2026-12-25): Unduh besar kiri,
+   Unggah kecil kanan sejajar bawah, jarum/busur/angka utuh
+   tidak terpotong. Grid area memindah gauge unggah yang
+   semula bertumpuk di bawah menjadi berdampingan. */
+.combined-stat.speedometer{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);
+ grid-template-areas:"label label" "down up" "downval upval" "peak peak" "detail detail";
+ column-gap:10px;align-items:end;overflow:visible}
+.combined-stat.speedometer>.combined-label{grid-area:label}
+.combined-stat.speedometer>svg{grid-area:down;width:100%!important;max-width:280px;height:auto;overflow:visible}
+.combined-stat.speedometer>div:not(.speedo-upload-gauge){grid-area:downval}
+.combined-stat.speedometer>.speedo-upload-gauge{grid-area:up;margin:0;min-width:0;overflow:visible}
+.combined-stat.speedometer .speedo-upload-gauge svg{width:100%!important;max-width:170px;height:auto;overflow:visible}
+.combined-stat.speedometer>.speedo-upload{grid-area:upval;align-self:start;overflow-wrap:anywhere}
+.combined-stat.speedometer>span:nth-of-type(3){grid-area:peak}
+.combined-stat.speedometer>span:nth-of-type(4){grid-area:detail}
+.combined-stat.speedometer .speedo-value{font-size:clamp(20px,2.2vw,36px);white-space:nowrap}
+.combined-stat.speedometer .speedo-upload{font-size:clamp(14px,1.4vw,22px);white-space:normal;line-height:1.15}
+.combined-stat.speedometer .speedo-upload-scale{white-space:normal;overflow-wrap:anywhere}
+@media(max-height:620px) and (min-width:981px){
+ .combined-stat.speedometer>svg{max-width:150px}
+ .combined-stat.speedometer .speedo-upload-gauge svg{max-width:92px}
+ .combined-stat.speedometer .speedo-value{font-size:18px}
+ .combined-stat.speedometer .speedo-upload{font-size:12px}
+}
+@media(max-width:640px){
+ .combined-grid{grid-template-columns:minmax(0,1fr)}
+ .combined-stat.speedometer{column-gap:6px}
+}
+</style>
 </head>
 <body>
 
