@@ -35,14 +35,14 @@
   <div class="fw-bold mb-1"><i class="bi bi-box-seam me-1"></i>Laporan Pengeluaran / Penggunaan Stok</div>
   <div class="text-secondary small mb-3">
     Wajib dilaporkan setiap memakai barang, misalnya 1 router, dropcore 500 meter,
-    patchcore 10, atau ties. Stok langsung berkurang dan admin memverifikasi foto serta jumlahnya.
+    patchcore 10, atau ties. Stok langsung berkurang dan admin memverifikasi jumlahnya. Foto tidak wajib.
   </div>
   <form method="POST" action="/tech/stock-usage" enctype="multipart/form-data" class="stock-evidence-form">
     <input type="hidden" name="client_report_id" value="<%= typeof stockClientReportId !== 'undefined' ? stockClientReportId : '' %>">
     <% for (let row = 0; row < 4; row++) { %>
       <div class="row g-2 mb-2">
         <div class="col-8">
-          <select name="stock_item_id" class="form-select" aria-label="Pilih barang stok" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+          <select name="stock_item_id" class="form-select" aria-label="Pilih barang stok" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
             <option value="">Pilih barang…</option>
             <% (typeof inventoryItems !== 'undefined' ? inventoryItems : []).forEach(item => { %>
               <option value="<%= item.id %>"><%= item.name %> — gudang <%= item.stock_available || 0 %>, bawaan saya <%= item.stock_mine || 0 %> <%= item.unit || 'pcs' %></option>
@@ -50,20 +50,20 @@
           </select>
         </div>
         <div class="col-4">
-          <input type="number" name="stock_qty" min="1" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah" aria-label="Jumlah barang terpakai" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+          <input type="number" name="stock_qty" min="1" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah" aria-label="Jumlah barang terpakai" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
         </div>
       </div>
     <% } %>
-    <input type="text" name="purpose" required class="form-control mb-2" placeholder="Keperluan, contoh: pasang pelanggan / perbaikan ODP" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
-    <label class="form-label small fw-bold"><i class="bi bi-camera me-1"></i>Foto barang kamera langsung + cap waktu & GPS <span class="text-danger">*</span></label>
-    <input type="file" name="photo" required accept="image/*" capture="environment" class="form-control mb-2 stock-evidence-photo" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+    <input type="text" name="purpose" required class="form-control mb-2" placeholder="Keperluan, contoh: pasang pelanggan / perbaikan ODP" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
+    <label class="form-label small fw-bold"><i class="bi bi-camera me-1"></i>Foto barang (boleh kosong, tidak wajib)</label>
+    <input type="file" name="photo" accept="image/*" class="form-control mb-2 stock-evidence-photo" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
     <input type="hidden" name="photo_source" value="camera">
     <input type="hidden" name="is_live_camera" value="true">
     <input type="hidden" name="photo_captured_at" class="stock-photo-captured-at" value="">
     <input type="hidden" name="gps_lat" class="stock-photo-lat" value="">
     <input type="hidden" name="gps_lng" class="stock-photo-lng" value="">
     <input type="hidden" name="gps_accuracy" class="stock-photo-accuracy" value="">
-    <div class="form-text small mb-3 stock-photo-status">Ambil foto barang terpasang; waktu dan GPS dicatat saat foto dipilih. Tanpa GPS laporan ditolak.</div>
+    <div class="form-text small mb-3 stock-photo-status">Konfirmasi barang simpel: laporan tetap terkirim tanpa foto/GPS.</div>
     <button type="submit" class="btn btn-warning btn-action fw-bold"><i class="bi bi-send-check me-2"></i>Kirim Laporan Stok</button>
   </form>
 </div>
@@ -81,10 +81,7 @@
   <% tickets.forEach(ticket => { %>
     <div class="t-card">
       <div class="d-flex justify-content-between align-items-start mb-2">
-        <span class="badge-status badge-<%= ticket.status %>">
-          <% let statusLabel = ticket.status; if (ticket.status === 'open') statusLabel = t('tech.ticket.open', 'Belum Ditangani'); if (ticket.status === 'in_progress') statusLabel = t('tech.ticket.in_progress', 'Sedang Dikerjakan'); if (ticket.status === 'resolved') statusLabel = t('tech.ticket.resolved', 'Selesai'); %>
-          <% if(ticket.status === 'in_progress') { %> <i class="bi bi-tools"></i> <%= statusLabel %> <% } else { %> <%= statusLabel %> <% } %>
-        </span>
+        <%- include('partials/ticket_status_badge', { status: ticket.status }) %>
         <span class="text-secondary" style="font-size: 11px;"><%= typeof formatTimeLocal === 'function' ? formatTimeLocal(ticket.created_at) : (ticket.created_at ? new Date(ticket.created_at).toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'}) : '-') %></span>
       </div>
       
@@ -94,7 +91,7 @@
         <i class="bi bi-telephone-fill me-1"></i><a href="https://wa.me/<%= ticket.customer_phone %>" class="text-decoration-none text-info"><%= ticket.customer_phone || '-' %></a>
       </div>
       
-      <div class="bg-dark p-2 rounded-3 mb-3" style="font-size: 13px; border: 1px solid #334155;">
+      <div class="bg-dark p-2 rounded-3 mb-3" style="font-size: 13px; border:1px solid var(--att-border);">
         <div class="fw-semibold text-primary"><%= ticket.subject %></div>
         <div class="text-light"><%= ticket.message %></div>
         <% if (ticket.customer_photos && ticket.customer_photos !== '' && ticket.customer_photos !== '[]') { %>
@@ -105,8 +102,8 @@
               <div class="row g-1">
                 <% customerPhotos.slice(0, 3).forEach((photo, index) => { %>
                   <div class="col-4">
-                    <a href="<%= photo %>" target="_blank">
-                      <img src="<%= photo %>" class="img-fluid rounded" style="width:100%; height:50px; object-fit:cover; border:1px solid #3b82f6;">
+                    <a aria-label="Lihat foto pelanggan ukuran penuh" href="<%= photo %>" target="_blank">
+                      <img alt="Foto dari pelanggan" src="<%= photo %>" class="img-fluid rounded" style="width:100%; height:50px; object-fit:cover; border:1px solid #3b82f6;">
                     </a>
                   </div>
                 <% }) %>
@@ -128,10 +125,10 @@
       <!-- Modal Selesai -->
       <div class="modal fade" id="resolveModal<%= ticket.id %>" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-          <div class="modal-content" style="background: #1e293b; border: 1px solid #334155;">
+          <div class="modal-content" style="background:var(--att-panel);border:1px solid var(--att-border);color:var(--att-text);">
             <div class="modal-header border-bottom border-secondary">
               <h6 class="modal-title"><i class="bi bi-check-circle me-2"></i><%= t('tech.ticket.resolve_title', 'Selesaikan Tugas') %></h6>
-              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+              <button aria-label="Tutup" type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <form method="POST" action="/tech/tickets/<%= ticket.id %>/update" enctype="multipart/form-data" id="resolveForm<%= ticket.id %>">
               <div class="modal-body">
@@ -152,7 +149,7 @@
                     rows="3" 
                     placeholder="Jelaskan pekerjaan yang sudah dilakukan, kendala yang ditemui, material yang digunakan, dll."
                     required
-                    style="background: #0f172a; border: 1px solid #334155; color: #fff; font-size: 13px;"
+                    style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text); font-size: 13px;"
                   ></textarea>
                   <div class="form-text small">Catatan ini akan dilihat oleh admin dan pelanggan</div>
                 </div>
@@ -172,6 +169,9 @@
                     <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="5" required> Internet dites di HP pelanggan (browsing / speed test)</label>
                     <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="6" required> Kabel dirapikan, ODP ditutup kembali</label>
                     <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="7" required> Pelanggan diberi tahu hasil &amp; cara lapor bila gangguan lagi</label>
+                    <% (typeof checklistExtraLabels !== 'undefined' ? checklistExtraLabels : []).forEach((label, idx) => { %>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist_extra" value="<%= idx %>" required> <%= label %></label>
+                    <% }) %>
                   </div>
                   <div class="form-text small">Semua item SOP wajib dicentang. Tanpa checklist lengkap tiket tidak bisa selesai.</div>
                 </div>
@@ -188,7 +188,7 @@
                   <% for (let row = 0; row < 4; row++) { %>
                     <div class="row g-2 mb-2">
                       <div class="col-8">
-                        <select name="stock_item_id" class="form-select" aria-label="Pilih bahan terpakai" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+                        <select name="stock_item_id" class="form-select" aria-label="Pilih bahan terpakai" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
                           <option value="">Pilih barang…</option>
                           <% (typeof inventoryItems !== 'undefined' ? inventoryItems : []).forEach(item => { %>
                             <option value="<%= item.id %>"><%= item.name %> — gudang <%= item.stock_available || 0 %>, bawaan saya <%= item.stock_mine || 0 %> <%= item.unit || 'pcs' %></option>
@@ -196,18 +196,35 @@
                         </select>
                       </div>
                       <div class="col-4">
-                        <input type="number" name="stock_qty" min="1" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah" aria-label="Jumlah bahan terpakai" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
+                        <input type="number" name="stock_qty" min="1" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah" aria-label="Jumlah bahan terpakai" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
                       </div>
                     </div>
                   <% } %>
                   <div class="form-text small">Contoh: router 1, dropcore 500, patchcore 10, ties 10. Bila tidak memakai apa pun, pilih “Tidak pakai bahan” dan isi alasannya.</div>
-                  <textarea name="no_material_reason" class="form-control mt-2 no-material-reason" rows="2" minlength="10" placeholder="Alasan tidak pakai bahan, contoh: hanya setting ulang modem, tidak ada barang diganti" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;"></textarea>
+                  <textarea name="no_material_reason" class="form-control mt-2 no-material-reason" rows="2" minlength="10" placeholder="Alasan tidak pakai bahan, contoh: hanya setting ulang modem, tidak ada barang diganti" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;"></textarea>
                 </div>
 
-                <!-- Upload Foto -->
+                <!-- Konfirmasi barang simpel (tanpa foto) -->
                 <div class="mb-3">
                   <label class="form-label small fw-bold">
-                    <i class="bi bi-camera me-1"></i>Foto Bukti Pekerjaan & Stok <span class="text-danger">*</span> <span class="text-muted">(max 10 foto)</span>
+                    <i class="bi bi-box-seam me-1"></i>Konfirmasi Barang <span class="text-danger">*</span>
+                  </label>
+                  <% for (let grow = 0; grow < 4; grow++) { %>
+                    <div class="row g-2 mb-2">
+                      <div class="col-5"><input type="text" name="goods_name" class="form-control" placeholder="Nama barang diterima" aria-label="Nama barang diterima" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;"></div>
+                      <div class="col-2"><input type="number" name="goods_qty" min="1" step="1" inputmode="numeric" class="form-control" placeholder="Jml" aria-label="Jumlah barang diterima" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;"></div>
+                      <div class="col-3"><select name="goods_condition" class="form-select" aria-label="Kondisi barang" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;"><option value="baik">Baik</option><option value="rusak">Rusak</option></select></div>
+                      <div class="col-2 form-check pt-2"><input type="checkbox" name="goods_received" value="<%= grow %>" class="form-check-input" id="goodsRecv<%= ticket.id %>-<%= grow %>"><label class="form-check-label small" for="goodsRecv<%= ticket.id %>-<%= grow %>">Diterima</label></div>
+                    </div>
+                  <% } %>
+                  <label class="d-block" style="font-size:13px;"><input type="checkbox" name="no_goods" value="1"> Tidak ada barang diterima (noGoods)</label>
+                  <div class="form-text small">Isi daftar barang diterima ATAU centang tidak ada barang. Foto/GPS tidak wajib.</div>
+                </div>
+
+                <!-- Upload Foto (opsional) -->
+                <div class="mb-3">
+                  <label class="form-label small fw-bold">
+                    <i class="bi bi-camera me-1"></i>Foto Pekerjaan (boleh kosong) <span class="text-muted">(max 10 foto)</span>
                   </label>
                   <input 
                     type="file" 
@@ -217,22 +234,22 @@
                     multiple
                     capture="environment"
                     onchange="previewPhotos(this, <%= ticket.id %>); stampStockPhoto(this)"
-                    style="background: #0f172a; border: 1px solid #334155; color: #fff; font-size: 13px;"
+                    style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text); font-size: 13px;"
                   >
                   <div class="form-text small">
-                    <i class="bi bi-info-circle me-1"></i>Foto barang/pekerjaan wajib kamera langsung; cap waktu dan GPS dicatat saat foto dipilih. Tanpa GPS penyelesaian ditolak. Maks. 5MB per foto.
+                    <i class="bi bi-info-circle me-1"></i>Foto tidak wajib. Bila dikirim, maks. 5MB per foto.
                   </div>
                 </div>
 
                 <div class="mb-3">
-                  <label class="form-label small fw-bold"><i class="bi bi-activity me-1"></i>Screenshot RX / Redaman <span class="text-danger">*</span></label>
-                  <input type="file" name="rx_screenshot" class="form-control" accept="image/*" onchange="stampStockPhoto(this)" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
-                  <div class="form-text small">Wajib: screenshot hasil cek RX/redaman modem atau OLT sesudah pemasangan/perbaikan.</div>
+                  <label class="form-label small fw-bold"><i class="bi bi-activity me-1"></i>Screenshot RX / Redaman (boleh kosong)</label>
+                  <input type="file" name="rx_screenshot" class="form-control" accept="image/*" onchange="stampStockPhoto(this)" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
+                  <div class="form-text small">Tidak wajib; kirim hanya bila ada.</div>
                 </div>
                 <div class="mb-3">
-                  <label class="form-label small fw-bold"><i class="bi bi-speedometer2 me-1"></i>Screenshot Speed Test <span class="text-danger">*</span></label>
-                  <input type="file" name="speedtest_screenshot" class="form-control" accept="image/*" onchange="stampStockPhoto(this)" style="background:#0f172a;border:1px solid #334155;color:#fff;font-size:13px;">
-                  <div class="form-text small">Wajib: screenshot hasil speed test sesudah pemasangan/perbaikan. Tanpa keduanya tiket tidak bisa selesai.</div>
+                  <label class="form-label small fw-bold"><i class="bi bi-speedometer2 me-1"></i>Screenshot Speed Test (boleh kosong)</label>
+                  <input type="file" name="speedtest_screenshot" class="form-control" accept="image/*" onchange="stampStockPhoto(this)" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
+                  <div class="form-text small">Tidak wajib; tiket tetap bisa selesai dengan konfirmasi barang + checklist.</div>
                 </div>
 
                 <!-- Preview Foto -->
@@ -245,10 +262,10 @@
                 <input type="hidden" name="is_live_camera" value="true">
                 <input type="hidden" name="photo_captured_at" class="stock-photo-captured-at" value="">
                 <input type="hidden" name="gps_accuracy" class="stock-photo-accuracy" value="">
-                <div class="form-text small stock-photo-status">GPS dan cap waktu foto belum terkunci.</div>
+                <div class="form-text small stock-photo-status">GPS tidak wajib untuk penyelesaian tugas.</div>
                 
                 <div class="alert alert-warning small mb-0" style="font-size: 12px;">
-                  <i class="bi bi-geo-alt-fill me-1"></i>Lokasi GPS akan otomatis tersimpan saat Anda menyelesaikan tugas.
+                  <i class="bi bi-geo-alt-fill me-1"></i>GPS tugas tidak wajib; absen selfie tetap wajib saat absensi.
                 </div>
               </div>
               <div class="modal-footer border-top border-secondary">
@@ -310,13 +327,6 @@ document.addEventListener('DOMContentLoaded', function() {
         if (reason) reason.focus();
         return;
       }
-      const captured = form.querySelector('.stock-photo-captured-at');
-      const lat = form.querySelector('.stock-photo-lat');
-      const lng = form.querySelector('.stock-photo-lng');
-      if (!captured || !captured.value || !lat || !lat.value || !lng || !lng.value) {
-        event.preventDefault();
-        alert('Foto barang wajib cap waktu dan GPS. Aktifkan lokasi, lalu ambil ulang foto sesudah GPS terkunci.');
-      }
     });
   });
 });
@@ -338,7 +348,7 @@ function previewPhotos(input, ticketId) {
         col.className = 'col-4';
         col.innerHTML = `
           <div class="position-relative">
-            <img src="${e.target.result}" class="img-fluid rounded" style="width: 100%; height: 80px; object-fit: cover; border: 2px solid #334155;">
+            <img alt="Pratinjau foto lampiran tiket" src="${e.target.result}" class="img-fluid rounded" style="width: 100%; height: 80px; object-fit: cover; border: 2px solid #334155;">
             <span class="position-absolute top-0 start-0 badge bg-primary m-1" style="font-size: 10px;">${index + 1}</span>
           </div>
         `;

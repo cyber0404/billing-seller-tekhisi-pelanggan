@@ -3,7 +3,7 @@
 
 <head>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
@@ -125,7 +125,7 @@
     }
 
     .btn-register {
-      background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
+      background: linear-gradient(135deg, #4f46e5 0%, #1d4ed8 100%);
       border: none;
       border-radius: 12px;
       padding: 15px;
@@ -209,6 +209,7 @@
       }
     }
   </style>
+<%- include('partials/theme_bootstrap', { defaultTheme: 'dark' }) %>
 </head>
 
 <body>
@@ -216,7 +217,7 @@
     <div class="register-card">
       <div class="register-header">
         <div class="logo-container">
-          <img src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="72" height="72">
+          <img alt="Logo Gobes.Net" src="/img/logo-gn.png?v=gn20261220" width="72" height="72">
         </div>
         <h1 class="mb-1 fw-bold" style="font-size:1.5rem">Pendaftaran Pelanggan Baru</h1>
         <p class="mb-0 opacity-75">
@@ -240,7 +241,7 @@
                   <%= success %>
                 </strong>
                 <div class="mt-3">
-                  <a href="/customer/login" class="btn btn-sm btn-outline-success">Kembali ke Login</a>
+                  <a href="/customer/login" class="btn btn-sm btn-outline-success">Kembali ke Masuk</a>
                 </div>
               </div>
               <% } else { %>
@@ -312,7 +313,7 @@
                 <% } %>
 
                   <div class="footer-text mt-4">
-                    <p class="mb-2">Sudah punya akun? <a href="/customer/login">Login di sini</a></p>
+                    <p class="mb-2">Sudah punya akun? <a href="/customer/login">Masuk di sini</a></p>
                     <div class="d-flex justify-content-center flex-wrap gap-2 mb-2 footer-links" style="font-size: 13px;">
                       <a href="/customer/about" class="text-decoration-none text-muted">Tentang Kami</a>
                       <a href="/customer/tos" class="text-decoration-none text-muted">Ketentuan Layanan</a>
@@ -439,7 +440,7 @@
       navigator.geolocation.getCurrentPosition((pos) => {
         setCoords(pos.coords.latitude, pos.coords.longitude);
       }, (err) => {
-        alert('Gagal mengambil lokasi: ' + (err.message || err));
+        alert('Gagal mengambil lokasi: ' + gobesErrorText(err));
       }, { enableHighAccuracy: true, timeout: 8000 });
     }
   </script>

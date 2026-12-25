@@ -8,7 +8,8 @@
     </div>
   </div>
 
-  <form method="POST" action="/tech/customers">
+  <form method="POST" action="/tech/customers" id="createCustomerForm">
+    <input type="hidden" name="idempotency_key" value="<%= typeof idempotencyKey !== 'undefined' ? idempotencyKey : '' %>">
     <div class="mb-3">
       <label class="form-label text-secondary small">Nama Pelanggan</label>
       <input name="name" class="form-control rounded-4" required>
@@ -16,21 +17,22 @@
     <div class="row g-2">
       <div class="col-6">
         <label class="form-label text-secondary small">No. HP</label>
-        <input name="phone" class="form-control rounded-4" placeholder="08xxxxxxxxxx">
+        <input type="tel" inputmode="tel" name="phone" class="form-control rounded-4" placeholder="08xxxxxxxxxx">
       </div>
       <div class="col-6">
         <label class="form-label text-secondary small">Paket</label>
         <select name="package_id" class="form-select rounded-4">
           <option value="">-- Pilih Paket --</option>
           <% packages.forEach(p => { %>
-            <option value="<%= p.id %>"><%= p.name %> (Rp <%= Number(p.price||0).toLocaleString('id-ID') %>)</option>
+            <% const down = Number(p.speed_down || 0); const up = Number(p.speed_up || 0); %>
+            <option value="<%= p.id %>"><%= p.name %><% if (down > 0 || up > 0) { %> (<%= down > 0 ? down : '-' %>/<%= up > 0 ? up : '-' %> Mbps)<% } %></option>
           <% }) %>
         </select>
       </div>
     </div>
     <div class="mt-3">
       <label class="form-label text-secondary small">Email</label>
-      <input name="email" class="form-control rounded-4" type="email" placeholder="opsional">
+      <input autocomplete="off" name="email" class="form-control rounded-4" type="email" placeholder="opsional">
     </div>
     <div class="mt-3">
       <label class="form-label text-secondary small">Alamat</label>
@@ -65,39 +67,28 @@
         <small class="text-muted d-block mt-1">Router harus dipilih untuk pelanggan dengan koneksi PPPoE/Hotspot</small>
       </div>
       <div class="col-6">
-        <label class="form-label text-secondary small">PPPoE Username</label>
-        <input id="pppoe_username" name="pppoe_username" class="form-control rounded-4" list="pppoeList" placeholder="Pilih / cari dari MikroTik">
+        <label class="form-label text-secondary small">Nama Pengguna PPPoE</label>
+        <input autocomplete="off" id="pppoe_username" name="pppoe_username" class="form-control rounded-4" list="pppoeList" placeholder="Pilih / cari dari MikroTik">
         <datalist id="pppoeList"></datalist>
         <div id="pppoeHint" class="text-secondary small mt-1"></div>
       </div>
     </div>
 
-    <div class="row g-2 mt-1">
-      <div class="col-6">
-        <label class="form-label text-secondary small">Profile Isolir</label>
-        <select id="isolir_profile" name="isolir_profile" class="form-select rounded-4"></select>
-      </div>
-      <div class="col-6">
-        <label class="form-label text-secondary small">Status</label>
-        <select name="status" class="form-select rounded-4">
-          <option value="active">Aktif</option>
-          <option value="suspended">Suspend</option>
-          <option value="inactive">Nonaktif</option>
-        </select>
-      </div>
+    <div class="mt-3">
+      <label class="form-label text-secondary small">Kata Sandi PPPoE <span class="text-danger">*</span></label>
+      <input id="pppoe_password" name="pppoe_password" type="password" autocomplete="new-password" class="form-control rounded-4" placeholder="Wajib sama dengan secret di MikroTik">
+      <small class="text-muted d-block mt-1">Wajib diisi bila username PPPoE diisi, tidak boleh 123456.</small>
     </div>
 
     <div class="row g-2 mt-1">
       <div class="col-6">
-        <label class="form-label text-secondary small">Isolir Otomatis</label>
-        <select name="auto_isolate" class="form-select rounded-4">
-          <option value="1">Aktif</option>
-          <option value="0">Tidak Aktif</option>
-        </select>
+        <label class="form-label text-secondary small">Profil Isolir</label>
+        <select id="isolir_profile" name="isolir_profile" class="form-select rounded-4"></select>
       </div>
       <div class="col-6">
-        <label class="form-label text-secondary small">Tanggal Isolir (1-31)</label>
-        <input name="isolate_day" type="number" min="1" max="31" value="2" class="form-control rounded-4">
+        <label class="form-label text-secondary small">Status &amp; Isolir</label>
+        <div class="form-control rounded-4" style="background: #1e293b; color: #94a3b8;">Aktif, isolir otomatis tgl 2</div>
+        <small class="text-muted d-block mt-1">Terkunci default aman; perubahan hanya lewat Admin.</small>
       </div>
     </div>
 
@@ -156,7 +147,7 @@
           <input id="pon_port" name="pon_port" class="form-control rounded-4" placeholder="contoh: 1">
         </div>
         <div class="col-6">
-          <label class="form-label text-secondary small">Update ODP</label>
+          <label class="form-label text-secondary small">Perbarui ODP</label>
           <select name="update_odp" id="update_odp" class="form-select rounded-4" onchange="toggleOdpEdit()">
             <option value="0">Tidak</option>
             <option value="1">Ya</option>
@@ -177,12 +168,12 @@
         </div>
         <div class="row g-2 mt-1">
           <div class="col-6">
-            <label class="form-label text-secondary small">ODP PON Port (Trunk)</label>
-            <input id="odp_pon_port" name="odp_pon_port" class="form-control rounded-4" placeholder="opsional">
+            <label class="form-label text-secondary small">ODP PON Port (Trunk) — terkunci, hanya Admin</label>
+            <input id="odp_pon_port" name="odp_pon_port" class="form-control rounded-4" placeholder="belum tercatat" readonly tabindex="-1" aria-readonly="true" title="Teknisi tidak bisa mengubah PON ODP; hubungi Admin">
           </div>
           <div class="col-6">
-            <label class="form-label text-secondary small">Kapasitas Port ODP</label>
-            <input id="odp_port_capacity" name="odp_port_capacity" type="number" min="1" class="form-control rounded-4" value="16">
+            <label class="form-label text-secondary small">Kapasitas Port ODP — terkunci, hanya Admin</label>
+            <input id="odp_port_capacity" name="odp_port_capacity" type="number" min="1" class="form-control rounded-4" readonly tabindex="-1" aria-readonly="true" title="Teknisi tidak bisa mengubah kapasitas ODP; hubungi Admin">
           </div>
         </div>
         <button type="button" class="btn btn-outline-warning btn-action" onclick="copyCustomerToOdp()">
@@ -196,20 +187,27 @@
       <textarea name="notes" class="form-control rounded-4" rows="2" placeholder="opsional"></textarea>
     </div>
 
-    <button type="submit" class="btn btn-primary btn-action mt-3">
+    <button type="submit" id="createCustomerSubmit" class="btn btn-primary btn-action mt-3">
       <i class="bi bi-save2 me-2"></i>Simpan Pelanggan
     </button>
   </form>
 </div>
 
 <script>
+  // Audit36 #8: anti klik dobel; server juga mengklaim kunci
+  // idempotency form ini, tombol mati hanya lapisan pertama.
+  document.getElementById('createCustomerForm')
+    .addEventListener('submit', function () {
+      var btn = document.getElementById('createCustomerSubmit');
+      if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan… jangan klik lagi'; }
+    });
   function getLocation() {
     if (!navigator.geolocation) return alert('Geolocation tidak didukung di perangkat ini.');
     navigator.geolocation.getCurrentPosition((pos) => {
       document.getElementById('lat').value = pos.coords.latitude;
       document.getElementById('lng').value = pos.coords.longitude;
     }, (err) => {
-      alert('Gagal mengambil lokasi: ' + (err.message || err));
+      alert('Gagal mengambil lokasi: ' + gobesErrorText(err));
     }, { enableHighAccuracy: true, timeout: 8000 });
   }
 
@@ -230,7 +228,7 @@
     document.getElementById('odp_lat').value = opt?.dataset?.lat || '';
     document.getElementById('odp_lng').value = opt?.dataset?.lng || '';
     document.getElementById('odp_pon_port').value = opt?.dataset?.pon || '';
-    document.getElementById('odp_port_capacity').value = opt?.dataset?.cap || 16;
+    document.getElementById('odp_port_capacity').value = opt?.dataset?.cap || '';
 
     const infoEl = document.getElementById('odpInfo');
     infoEl.innerText = '';
@@ -238,11 +236,11 @@
     try {
       const res = await fetch(`/tech/api/odps/${encodeURIComponent(odpId)}/ports`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Gagal ambil info ODP');
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, 'Gagal ambil info ODP'));
       const used = Array.isArray(data.usedPorts) ? data.usedPorts.join(', ') : '';
       infoEl.innerText = `Port terpakai: ${data.usedCount}/${data.capacity} • Sisa: ${data.remaining}${used ? ' • (' + used + ')' : ''}`;
     } catch (e) {
-      infoEl.innerText = e.message;
+      infoEl.innerText = gobesErrorText(e);
     }
   }
 
@@ -256,7 +254,7 @@
       const url = routerId ? `/tech/api/mikrotik/pppoe-users?routerId=${encodeURIComponent(routerId)}` : `/tech/api/mikrotik/pppoe-users`;
       const res = await fetch(url);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Gagal memuat user PPPoE');
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, 'Gagal memuat user PPPoE'));
       const users = Array.isArray(data) ? data : [];
       if (list) {
         list.innerHTML = users
@@ -266,7 +264,7 @@
       }
       if (hint) hint.innerText = users.length ? `Tersedia ${users.length} user PPPoE.` : 'Tidak ada user PPPoE.';
     } catch (e) {
-      if (hint) hint.innerText = e.message;
+      if (hint) hint.innerText = gobesErrorText(e);
     }
   }
 
@@ -278,17 +276,20 @@
       const url = routerId ? `/tech/api/mikrotik/pppoe-profiles?routerId=${encodeURIComponent(routerId)}` : `/tech/api/mikrotik/pppoe-profiles`;
       const res = await fetch(url);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Gagal memuat profile PPPoE');
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, 'Gagal memuat profile PPPoE'));
       const profiles = Array.isArray(data) ? data : [];
-      const opts = [];
-      opts.push('<option value="isolir">isolir</option>');
-      for (const p of profiles) {
-        if (!p || !p.name || p.name === 'isolir') continue;
-        opts.push(`<option value="${String(p.name).replace(/"/g, '&quot;')}">${p.name}</option>`);
-      }
-      if (sel) sel.innerHTML = opts.join('');
+      // Audit38 #6: hanya profil yang benar-benar ada di
+      // router (endpoint sudah menyaring allowlist); jangan
+      // sisip 'isolir' palsu bila router tidak punya.
+      const escOpt = (v) => String(v).replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      const opts = profiles.filter(p => p && p.name).map(p =>
+        `<option value="${escOpt(p.name)}"${p.isDefault ? ' selected' : ''}>${escOpt(p.name)}</option>`);
+      if (sel) sel.innerHTML = opts.length ? opts.join('')
+        : '<option value="">Profil isolir belum ada di router — hubungi Admin</option>';
     } catch (e) {
-      if (sel) sel.innerHTML = '<option value="isolir">isolir</option>';
+      if (sel) sel.innerHTML =
+        '<option value="">Profil isolir belum terbaca — periksa router</option>';
     }
   }
 

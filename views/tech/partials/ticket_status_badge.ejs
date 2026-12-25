@@ -1,0 +1,4 @@
+<% const _st = String((typeof status !== 'undefined' && status) || '').toLowerCase(); %>
+<% const _known = ['open','pending','in_progress','resolved','closed','cancelled']; %>
+<% const _labels = { open:'Belum Ditangani', pending:'Menunggu — bisa dilanjutkan', in_progress:'Sedang Dikerjakan', resolved:'Selesai', closed:'Ditutup', cancelled:'Dibatalkan' }; %>
+<span class="badge-status badge-<%= _known.includes(_st) ? _st : 'unknown' %>"><% if (_st === 'in_progress') { %><i class="bi bi-tools"></i> <% } %><%= _labels[_st] || 'Status belum terbaca' %></span>

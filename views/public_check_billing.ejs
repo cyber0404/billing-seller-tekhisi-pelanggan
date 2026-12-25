@@ -2,7 +2,7 @@
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
@@ -44,8 +44,8 @@
     .form-check-input{width:22px;height:22px;flex:0 0 auto;margin:0;accent-color:#6366f1}
     .form-check-label{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
     .head-logo{width:46px;height:46px;object-fit:contain;flex:0 0 auto}
-    .pub-foot{color:rgba(148,163,184,.95);font-size:13px;margin-top:24px;text-align:center;line-height:1.9}
-    .pub-foot a{color:#a5b4fc;font-weight:600;text-decoration:none}
+    .pub-foot{color:var(--role-muted);font-size:13px;margin-top:24px;text-align:center;line-height:1.9}
+    .pub-foot a{color:var(--role-violet);font-weight:600;text-decoration:none}
     .pub-foot .credit{font-style:italic;font-size:12px}
     @media (max-width:576px){.head{padding:18px 16px}}
 
@@ -53,16 +53,16 @@
     .tbl th,.tbl td{padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18);vertical-align:middle}
     .tbl thead th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:rgba(148,163,184,.95)}
     .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid rgba(148,163,184,.18)}
-    .pill-u{background: rgba(248, 81, 73, .12);color:#fca5a5;border-color: rgba(248, 81, 73, .28)}
-    .pill-p{background: rgba(63, 185, 80, .12);color:#86efac;border-color: rgba(63, 185, 80, .28)}
+    .pill-u{background:color-mix(in srgb,var(--role-danger) 14%,var(--role-panel))!important;color:var(--role-danger)!important;border-color:var(--role-danger)!important}
+    .pill-p{background:color-mix(in srgb,var(--role-success) 14%,var(--role-panel))!important;color:var(--role-success)!important;border-color:var(--role-success)!important}
     .btnx{border-radius:12px;font-weight:700}
-    .btn-primary{background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);border:none}
-    a{color:#a5b4fc}
+    .btn-primary{background: linear-gradient(135deg, #4f46e5 0%, #1d4ed8 100%);border:none}
+    a{color:var(--role-violet)}
     .payment-methods-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
     @media (max-width: 390px){.payment-methods-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
     .pay-scroll{max-height: 220px; overflow:auto; padding-right: 4px}
     .pm-radio{position:absolute;opacity:0;pointer-events:none}
-    .pm-radio:focus-visible + .pay-method-item{outline:3px solid #f5b84c;outline-offset:2px}
+    .pm-radio:focus-visible + .pay-method-item{outline:3px solid var(--role-accent);outline-offset:2px}
     .p-name{overflow-wrap:anywhere}
     .tbl td{overflow-wrap:anywhere}
     .tbl td.text-end{white-space:nowrap}
@@ -72,17 +72,17 @@
     .p-icon{width:42px;height:42px;background: rgba(30, 41, 59, 0.9);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#6366f1;box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);overflow:hidden;flex:0 0 auto}
     .p-logo{width:100%;height:100%;object-fit:contain;padding:7px;background: rgba(255, 255, 255, 0.95)}
     .p-badge{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;letter-spacing:.2px;text-transform:uppercase}
-    .pb-qris{background: linear-gradient(135deg, rgba(99,102,241,0.95), rgba(139,92,246,0.95));color:#0b1220}
-    .pb-dana{background: linear-gradient(135deg, rgba(59,130,246,0.95), rgba(14,165,233,0.95));color:#0b1220}
-    .pb-ovo{background: linear-gradient(135deg, rgba(168,85,247,0.95), rgba(99,102,241,0.95));color:#0b1220}
-    .pb-shopeepay{background: linear-gradient(135deg, rgba(249,115,22,0.95), rgba(244,63,94,0.95));color:#0b1220}
-    .pb-linkaja{background: linear-gradient(135deg, rgba(239,68,68,0.95), rgba(244,63,94,0.95));color:#0b1220}
-    .pb-gopay{background: linear-gradient(135deg, rgba(34,197,94,0.95), rgba(16,185,129,0.95));color:#0b1220}
-    .pb-bank{background: linear-gradient(135deg, rgba(15,23,42,0.82), rgba(30,41,59,0.92));color:#e2e8f0}
+    .pb-qris{background: linear-gradient(135deg, #818cf8, #a78bfa);color:#0b1220}
+    .pb-dana{background: linear-gradient(135deg, #60a5fa, #38bdf8);color:#0b1220}
+    .pb-ovo{background: linear-gradient(135deg, #c084fc, #818cf8);color:#0b1220}
+    .pb-shopeepay{background: linear-gradient(135deg, #fb923c, #fb7185);color:#0b1220}
+    .pb-linkaja{background: linear-gradient(135deg, #f87171, #fb7185);color:#0b1220}
+    .pb-gopay{background: linear-gradient(135deg, #4ade80, #34d399);color:#0b1220}
+    .pb-bank{background: linear-gradient(135deg, #1e293b, #334155);color:#e2e8f0}
     .p-info{display:flex;flex-direction:column;min-width:0}
-    .p-name{font-size:14px;font-weight:700;color:#f8fafc}
-    .p-sub{font-size:12px;color: rgba(148, 163, 184, 0.9);display:flex;flex-wrap:wrap;gap:6px}
-    .p-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;border:1px solid rgba(148, 163, 184, 0.22);background: rgba(15, 23, 42, 0.35);color: rgba(226, 232, 240, 0.92);font-size:11px;font-weight:700;line-height:1.4;white-space:nowrap}
+    .p-name{font-size:14px;font-weight:700;color:var(--role-text)}
+    .p-sub{font-size:12px;color:var(--role-muted);display:flex;flex-wrap:wrap;gap:6px}
+    .p-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;border:1px solid var(--role-border);background:var(--role-panel2);color:var(--role-text);font-size:11px;font-weight:700;line-height:1.4;white-space:nowrap}
     @media (max-width: 576px){
       .pay-method-item{flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
       .p-sub{display:none}
@@ -91,6 +91,7 @@
     }
     @media (max-width: 576px){.wrap{padding:10px}.cardx{border-radius:15px}.body{padding:18px 14px}}
   </style>
+<%- include('partials/theme_bootstrap', { defaultTheme: 'dark' }) %>
 </head>
 <body>
   <div class="wrap">
@@ -98,7 +99,7 @@
       <div class="head">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
           <div class="d-flex align-items-center gap-3" style="min-width:0">
-            <img class="head-logo" src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="46" height="46">
+            <img class="head-logo" alt="Logo Gobes.Net" src="/img/logo-gn.png?v=gn20261220" width="46" height="46">
             <div style="min-width:0">
             <h1 class="fw-bold mb-0" style="font-size:18px">Cek Tagihan</h1>
             <div class="muted small"><%= settings.company_header || 'Gobes Net' %></div>
@@ -110,11 +111,11 @@
         </div>
       </div>
       <div class="body">
-        <form method="GET" action="/customer/check-billing" class="mb-3">
+        <form method="POST" action="/customer/check-billing" class="mb-3">
           <div class="row g-2 align-items-center">
             <div class="col-12 col-md-8">
-              <label class="visually-hidden" for="checkBillingQuery">Nomor WhatsApp lengkap, ID-Tag invoice, atau nama lengkap</label>
-              <input class="form-control" id="checkBillingQuery" name="q" value="<%= query || '' %>" placeholder="Nomor WhatsApp lengkap / ID-Tag invoice / nama lengkap" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="checkBillingHelp">
+              <label class="visually-hidden" for="checkBillingQuery">Potongan nomor WhatsApp (minimal 9 digit terakhir) atau username PPPoE persis</label>
+              <input class="form-control" id="checkBillingQuery" name="q" placeholder="9 digit terakhir nomor WhatsApp / username PPPoE persis" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="checkBillingHelp">
             </div>
             <div class="col-12 col-md-4 d-grid">
               <button class="btn btn-primary btnx" type="submit">
@@ -123,7 +124,7 @@
             </div>
           </div>
           <div class="muted small mt-2" id="checkBillingHelp">
-            Bisa pakai: nomor WhatsApp lengkap, PPPoE Username / ID-Tag persis pada invoice, atau nama lengkap (minimal 5 karakter).
+            Masukkan potongan nomor WhatsApp (minimal 9 digit terakhir) atau username PPPoE / ID-Tag persis. Nama tidak bisa dipakai untuk mencari tagihan.
           </div>
         </form>
 
@@ -135,48 +136,6 @@
         <% if (info) { %>
           <div class="alert alert-success">
             <i class="bi bi-check-circle me-2"></i><%= info %>
-          </div>
-        <% } %>
-
-        <% if (query && !customer && (!matches || matches.length === 0)) { %>
-          <div class="alert alert-warning">
-            <i class="bi bi-info-circle me-2"></i>Pelanggan tidak ditemukan. Pastikan input sudah benar.
-          </div>
-        <% } %>
-
-        <% if (!customer && matches && matches.length > 0) { %>
-          <div class="mb-2 fw-bold">Hasil Pencarian</div>
-          <div class="muted small mb-2">Pilih pelanggan untuk melihat detail tagihan</div>
-          <div class="table-responsive">
-            <table class="tbl">
-              <thead>
-                <tr>
-                  <th>Pelanggan</th>
-                  <th class="text-end">Belum Bayar</th>
-                  <th class="text-end">Total</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                <% matches.forEach(m => { %>
-                  <tr>
-                    <td>
-                      <div class="fw-semibold"><%= m.customer_name %></div>
-                      <div class="muted small">
-<% if (m.customer_phone_masked) { %>WA: <%= m.customer_phone_masked %><% } %>
-                      </div>
-                    </td>
-                    <td class="text-end fw-semibold"><%= Number(m.unpaid_count || 0) %></td>
-                    <td class="text-end fw-semibold">Rp <%= Number(m.total_amount || 0).toLocaleString('id-ID') %></td>
-                    <td class="text-end">
-                      <a class="btn btn-outline-light btn-sm btnx" href="/customer/check-billing?sel=<%= encodeURIComponent(String(m.sel_token || '')) %>">
-                        Lihat
-                      </a>
-                    </td>
-                  </tr>
-                <% }) %>
-              </tbody>
-            </table>
           </div>
         <% } %>
 
@@ -222,7 +181,7 @@
                   <% unpaidInvoices.forEach((inv, idx) => { %>
                     <tr>
                       <td>
-                        <div class="fw-semibold"><%= monthNames[Number(inv.period_month)] %> <%= inv.period_year %></div>
+                        <div class="fw-semibold"><%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(monthNames[Number(inv.period_month)]+' '+inv.period_year):'periode belum terbaca' %></div>
                         <div class="muted small">INV-<%= inv.id %></div>
                       </td>
                       <td class="text-end fw-semibold">Rp <%= Number(inv.amount || 0).toLocaleString('id-ID') %></td>
@@ -258,7 +217,7 @@
                 <input type="hidden" name="token" id="pay_token" value="">
                 <input type="hidden" name="method" id="pay_method" value="">
 
-                <% const hasStaticQris = (String(settings.qris_static_qr_url || '').trim() || String(settings.qris_static_payload || '').trim()) && (settings.qris_static_enabled !== false && settings.qris_static_enabled !== 'false' && settings.qris_static_enabled !== 0 && settings.qris_static_enabled !== '0'); %>
+                <% const hasStaticQris = (String(settings.qris_static_qr_url || '').trim() || String(settings.qris_static_payload || '').trim()) && (!(settings.qris_static_enabled===false||settings.qris_static_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.qris_static_enabled??'').trim().toLowerCase()))); %>
                 <% if (hasStaticQris || (paymentChannels && paymentChannels.length > 0)) { %>
                   <div class="pay-scroll">
                     <div class="payment-methods-grid">
@@ -276,7 +235,7 @@
                           <div class="pay-method-item">
                             <div class="p-icon"><i class="bi bi-qr-code-scan"></i></div>
                             <div class="p-info">
-                              <span class="p-name">QRIS Statis (Scan)</span>
+                              <span class="p-name">QRIS Statis (Pindai)</span>
                               <span class="p-sub">
                                 <span class="p-chip">Nominal unik</span>
                                 <span class="p-chip">E-Wallet</span>
@@ -289,9 +248,10 @@
                         const code = String(ch.code || '').toUpperCase();
                         const name = String(ch.name || code);
                         const group = String(ch.group || '').toLowerCase();
-                        const feeKnown = !!(ch.total_fee && (ch.total_fee.flat != null || ch.total_fee.percent != null));
-                        const fee = Number(ch.total_fee?.flat || 0);
-                        const feePercent = Number(ch.total_fee?.percent || 0);
+                        const _feeSah = (v) => v != null && typeof v !== 'boolean' && typeof v !== 'object' && (typeof v !== 'string' || /^\d+(\.\d+)?$/.test(v.trim())) && Number.isFinite(Number(v)) && Number(v) >= 0;
+                        const feeKnown = !!(ch.total_fee && (_feeSah(ch.total_fee.flat) || _feeSah(ch.total_fee.percent)));
+                        const fee = _feeSah(ch.total_fee?.flat) ? Number(ch.total_fee.flat) : 0;
+                        const feePercent = _feeSah(ch.total_fee?.percent) ? Number(ch.total_fee.percent) : 0;
                         const iconUrl = String(ch.icon_url || '');
                         
                         let badgeClass = 'pb-bank';
@@ -336,7 +296,8 @@
                           <div class="pay-method-item">
                             <div class="p-icon">
                               <% if (iconUrl) { %>
-                                <img src="<%= iconUrl %>" alt="<%= name %>" class="p-logo">
+                                <img alt="" src="<%= iconUrl %>" class="p-logo" onerror="this.style.display='none';this.nextElementSibling.style.display='contents'">
+                                <span style="display:none" aria-hidden="true"><%- iconHtml %></span>
                               <% } else { %>
                                 <%- iconHtml %>
                               <% } %>
@@ -346,18 +307,20 @@
                               <span class="p-sub">
                                 <% if (fee > 0 || feePercent > 0) { %>
                                   <span class="p-chip">
+                                    <% /* Audit41 R1: desimal id-ID (0,7% bukan 0.7%),
+                                           flat rupiah bulat tanpa ,56. */ %>
                                     <% if (feePercent > 0) { %>
-                                      +<%= feePercent %>%
+                                      +<%= feePercent.toLocaleString('id-ID', { maximumFractionDigits: 2 }) %>%
                                     <% } %>
                                     <% if (fee > 0) { %>
-                                      <%= feePercent > 0 ? ' + ' : '+' %>Rp <%= fee.toLocaleString('id-ID') %>
+                                      <%= feePercent > 0 ? ' + ' : '+' %>Rp <%= fee.toLocaleString('id-ID', { maximumFractionDigits: 0 }) %>
                                     <% } %>
                                   </span>
                                 <% } else if (feeKnown) { %>
                                   <span class="p-chip">Tanpa biaya tambahan</span>
                                 <% } %>
                                 <% if (ch.active === false) { %>
-                                  <span class="p-chip" style="background: rgba(248, 81, 73, .12); color:#fca5a5">Nonaktif</span>
+                                  <span class="p-chip" style="background:color-mix(in srgb,var(--role-danger) 14%,var(--role-panel));border-color:var(--role-danger);color:var(--role-danger)">Nonaktif</span>
                                 <% } %>
                               </span>
                             </div>
@@ -430,7 +393,7 @@
             </script>
           <% } %>
 
-          <% const paidInvoices = (invoices || []).filter(i => i.status === 'paid'); %>
+          <% const paidInvoices = (invoices || []).filter(i => ['paid','lunas'].includes(String(i.status || '').trim().toLowerCase())); %>
           <% if (paidInvoices.length > 0) { %>
             <div class="mt-4">
               <div class="mb-2 fw-bold">Riwayat (Lunas)</div>
@@ -448,7 +411,7 @@
                     <% paidInvoices.slice(0, 10).forEach(inv => { %>
                       <tr>
                         <td>
-                          <div class="fw-semibold"><%= monthNames[Number(inv.period_month)] %> <%= inv.period_year %></div>
+                          <div class="fw-semibold"><%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(monthNames[Number(inv.period_month)]+' '+inv.period_year):'periode belum terbaca' %></div>
                           <div class="muted small">INV-<%= inv.id %></div>
                         </td>
                         <td class="text-end">Rp <%= Number(inv.amount || 0).toLocaleString('id-ID') %></td>

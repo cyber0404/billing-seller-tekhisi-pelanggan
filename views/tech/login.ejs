@@ -8,8 +8,8 @@
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title><%= t('tech.login_title', 'Login Teknisi') %> - <%= company %>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= t('tech.login_title', 'Masuk Teknisi') %> - <%= company %>
   </title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
@@ -17,14 +17,17 @@
     body {
       background-color: #0f172a;
       color: #f8fafc;
-      height: 100vh;
+      /* Audit29: viewport pendek kartu wajib bisa digulir utuh. */
+      min-height: 100dvh;
+      height: auto;
+      overflow-y: auto;
       display: flex;
-      align-items: center;
-      justify-content: center;
+      padding: 16px;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
     }
 
     .login-card {
+      margin: auto;
       background: #1e293b;
       border-radius: 20px;
       padding: 30px;
@@ -49,7 +52,7 @@
     }
 
     .btn-login {
-      background: #3b82f6;
+      background: #1d4ed8;
       color: white;
       border: none;
       padding: 12px;
@@ -61,18 +64,19 @@
 
     .brand-icon {
       font-size: 40px;
-      color: #3b82f6;
+      color: var(--role-accent);
       margin-bottom: 10px;
     }
   </style>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/img/pwa-192.png">
+<%- include('../partials/theme_bootstrap', { autoDefault: true }) %>
 </head>
 
 <body>
-  <div class="login-card text-center">
+  <div class="login-card text-center" data-gobes-main>
     <div class="brand-icon"><i class="bi bi-tools"></i></div>
-    <h3 class="mb-1 fw-bold"><%= t('tech.portal_title', 'Portal Teknisi') %></h3>
+    <h3 class="mb-1 fw-bold" data-gobes-h1><%= t('tech.portal_title', 'Portal Teknisi') %></h3>
     <p class="text-secondary mb-4 small">
       <%= company %>
     </p>
@@ -85,15 +89,16 @@
 
         <form method="POST" action="/tech/login">
           <div class="mb-3 text-start">
-            <label class="form-label text-secondary small mb-1">Username Teknisi</label>
-            <input type="text" name="username" class="form-control" required placeholder="Masukkan username">
+            <label class="form-label text-secondary small mb-1">Nama Pengguna Teknisi</label>
+            <input autocomplete="username" type="text" name="username" class="form-control" required placeholder="Masukkan username">
           </div>
           <div class="mb-4 text-start">
-            <label class="form-label text-secondary small mb-1">Password</label>
-            <input type="password" name="password" class="form-control" required placeholder="Masukkan password">
+            <label class="form-label text-secondary small mb-1">Kata Sandi</label>
+            <input autocomplete="current-password" type="password" name="password" class="form-control" required placeholder="Masukkan password">
           </div>
           <button type="submit" class="btn btn-login"><i class="bi bi-box-arrow-in-right me-2"></i> Masuk</button>
         </form>
+    <div class="credit" style="text-align:center;font-size:12px;color:var(--role-muted);margin-top:16px">Created by Cyber 004</div>
   </div>
 <script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){});}</script>
 </body>

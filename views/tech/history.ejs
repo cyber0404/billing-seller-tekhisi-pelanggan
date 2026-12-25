@@ -12,11 +12,9 @@
   </div>
 <% } else { %>
   <% tickets.forEach(ticket => { %>
-    <div class="t-card border-success border-opacity-25" style="opacity: 0.8;">
+    <div class="t-card border-success border-opacity-25" style="opacity: 1;">
       <div class="d-flex justify-content-between align-items-start mb-2">
-        <span class="badge-status badge-resolved">
-          <i class="bi bi-check-circle-fill"></i> <%= t('tech.ticket.resolved', 'Selesai') %>
-        </span>
+        <%- include('partials/ticket_status_badge', { status: ticket.status }) %>
         <span class="text-secondary" style="font-size: 11px;"><%= new Date(ticket.updated_at).toLocaleString('id-ID', {day: '2-digit', month: 'short', year: 'numeric'}) %></span>
       </div>
       

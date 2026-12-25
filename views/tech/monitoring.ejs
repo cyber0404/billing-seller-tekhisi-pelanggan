@@ -1,17 +1,20 @@
 <%- include('partials/header') %>
 
 <style>
-  .bind-tag { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 8px 4px; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; background: rgba(255,255,255,0.02); font-size: 11px; font-weight: 700; cursor: pointer; text-align: center; transition: all 0.2s; color: #ced4da; }
-  .bind-tag:hover { border-color: #10b981; background: rgba(16,185,129,0.05); }
-  .bind-tag.active { background: #10b981 !important; color: white !important; border-color: #10b981 !important; box-shadow: 0 4px 12px rgba(16,185,129,0.2); }
+  .bind-tag { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 8px 4px; border: 1px solid var(--role-border); border-radius: 8px; background: var(--role-panel2); font-size: 12px; font-weight: 700; cursor: pointer; min-height: 44px; text-align: center; transition: all 0.2s; color: var(--role-text); }
+  .bind-tag:hover { border-color: var(--role-success); background: var(--role-panel); }
+  .bind-tag{position:relative}
+  .bind-check{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+  .bind-tag:focus-within{outline:3px solid var(--role-success);outline-offset:2px}
+  .bind-tag.active { background: #047857 !important; color: white !important; border-color: #047857 !important; box-shadow: 0 4px 12px rgba(16,185,129,0.2); }
 </style>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
   <div>
-    <h5 class="mb-0 fw-bold">Monitoring ONU</h5>
+    <h5 class="mb-0 fw-bold">Pemantauan ONU</h5>
     <div class="text-secondary" style="font-size: 12px;">Kelola perangkat pelanggan di lapangan</div>
   </div>
-  <button class="btn btn-sm btn-outline-primary rounded-circle" onclick="loadDevices()">
+  <button aria-label="Muat ulang perangkat" class="btn btn-sm btn-outline-primary rounded-circle" onclick="loadDevices()">
     <i class="bi bi-arrow-clockwise"></i>
   </button>
 </div>
@@ -28,7 +31,7 @@
     <div class="col-12 col-md-5">
       <div class="input-group">
         <span class="input-group-text bg-dark border-secondary text-secondary"><i class="bi bi-server"></i></span>
-        <select id="server-filter" class="form-select bg-dark border-secondary text-white shadow-none" onchange="loadDevices()">
+        <select id="server-filter" class="form-select bg-dark border-secondary text-white shadow-none" onchange="loadDevices(0)">
           <option value="all">Semua Server ACS</option>
           <% if (typeof acsServers !== 'undefined') { %>
             <% acsServers.forEach(s => { %>
@@ -41,6 +44,7 @@
   </div>
 </div>
 
+<div id="device-pagination" class="d-flex justify-content-between align-items-center mb-2" style="font-size:12px"></div>
 <div id="device-list">
   <div class="text-center py-5">
     <div class="spinner-border text-primary" role="status"></div>
@@ -62,12 +66,12 @@
         
         <div id="ssid-input-group" class="d-none">
           <label class="form-label small text-secondary">Nama WiFi (SSID) Baru</label>
-          <input type="text" id="new-ssid" class="form-control bg-dark border-secondary text-white" placeholder="Masukkan SSID baru">
+          <input autocomplete="off" type="text" id="new-ssid" class="form-control bg-dark border-secondary text-white" placeholder="Masukkan SSID baru">
         </div>
         
         <div id="pass-input-group" class="d-none">
-          <label class="form-label small text-secondary">Password WiFi Baru</label>
-          <input type="text" id="new-password" class="form-control bg-dark border-secondary text-white" placeholder="Minimal 8 karakter">
+          <label class="form-label small text-secondary">Kata Sandi WiFi Baru</label>
+          <input autocomplete="new-password" type="text" id="new-password" class="form-control bg-dark border-secondary text-white" placeholder="Minimal 8 karakter">
         </div>
         
         <div id="reboot-confirm" class="d-none text-center py-2">
@@ -114,7 +118,7 @@
               </div>
               <div class="col-6">
                 <label class="form-label small text-secondary">VLAN ID</label>
-                <input type="number" id="wanVlanId" class="form-control bg-dark border-secondary text-white shadow-none" required min="1" max="4094" placeholder="e.g. 100">
+                <input type="number" id="wanVlanId" class="form-control bg-dark border-secondary text-white shadow-none" required min="1" max="4094" placeholder="contoh: 100">
               </div>
           </div>
 
@@ -132,12 +136,12 @@
               <h6 class="mb-2 text-primary"><i class="bi bi-key-fill me-1"></i> Kredensial PPPoE</h6>
               <div class="row g-3 mb-2">
                   <div class="col-6">
-                    <label class="form-label small text-secondary">Username PPPoE</label>
+                    <label class="form-label small text-secondary">Nama Pengguna PPPoE</label>
                     <input type="text" id="wanPppoeUser" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Contoh: pelanggan123">
                   </div>
                   <div class="col-6">
-                    <label class="form-label small text-secondary">Password PPPoE</label>
-                    <input type="text" id="wanPppoePass" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="e.g. secretpass">
+                    <label class="form-label small text-secondary">Kata Sandi PPPoE</label>
+                    <input type="text" id="wanPppoePass" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="contoh: sandi rahasia">
                   </div>
               </div>
               <div class="row g-2 align-items-center mt-3 pt-2 border-top border-secondary border-opacity-50">
@@ -148,7 +152,7 @@
                       </div>
                   </div>
                   <div class="col-12 col-sm-6" id="pppoeProfileContainer">
-                    <label class="form-label small text-secondary">Profile MikroTik</label>
+                    <label class="form-label small text-secondary">Profil MikroTik</label>
                     <select id="wanPppoeProfile" class="form-select bg-dark border-secondary text-white shadow-none">
                       <% if (typeof pppoeProfiles !== 'undefined') { %>
                         <% pppoeProfiles.forEach(p => { %>
@@ -181,13 +185,18 @@
                           <div class="row g-3">
                               <div class="col-6">
                                 <label class="form-label small text-secondary">SSID (Nama Wi-Fi)</label>
-                                <input type="text" id="wifiSsid24" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Mengunduh...">
+                                <input autocomplete="off" type="text" id="wifiSsid24" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Mengunduh...">
                               </div>
                               <div class="col-6">
                                 <label class="form-label small text-secondary">Sandi Wi-Fi (WPA2)</label>
-                                <input type="password" id="wifiPass24" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Isi jika diganti">
+                                <input autocomplete="new-password" type="password" id="wifiPass24" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Isi jika diganti">
                               </div>
                           </div>
+                          <label class="d-flex align-items-center gap-2 small text-white mt-2" style="cursor:pointer">
+                            <input type="checkbox" id="wifiOpen24" style="width:18px;height:18px" onchange="document.getElementById('wifiPass24').disabled=this.checked">
+                            <span>WiFi terbuka tanpa sandi (2.4GHz)</span>
+                          </label>
+                          <div class="small text-secondary mt-1">Sandi kosong = keamanan lama tidak diubah. Centang terbuka hanya bila memang tanpa sandi.</div>
                       </div>
                       <!-- 5GHz Band -->
                       <div id="band5Fields" class="border-top border-secondary border-opacity-50 pt-3" style="display: none;">
@@ -195,71 +204,76 @@
                           <div class="row g-3">
                               <div class="col-6">
                                 <label class="form-label small text-secondary">SSID (Nama Wi-Fi)</label>
-                                <input type="text" id="wifiSsid5" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Mengunduh...">
+                                <input autocomplete="off" type="text" id="wifiSsid5" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Mengunduh...">
                               </div>
                               <div class="col-6">
                                 <label class="form-label small text-secondary">Sandi Wi-Fi (WPA2)</label>
-                                <input type="password" id="wifiPass5" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Isi jika diganti">
+                                <input autocomplete="new-password" type="password" id="wifiPass5" class="form-control bg-dark border-secondary text-white shadow-none" placeholder="Isi jika diganti">
                               </div>
                           </div>
+                          <label class="d-flex align-items-center gap-2 small text-white mt-2" style="cursor:pointer">
+                            <input type="checkbox" id="wifiOpen5" style="width:18px;height:18px" onchange="document.getElementById('wifiPass5').disabled=this.checked">
+                            <span>WiFi terbuka tanpa sandi (5GHz)</span>
+                          </label>
+                          <div class="small text-secondary mt-1">Sandi kosong = keamanan lama tidak diubah. Centang terbuka hanya bila memang tanpa sandi.</div>
                       </div>
                   </div>
               </div>
           </div>
 
-          <!-- LAN / WLAN Port Binding -->
+          <!-- Pengikatan Port LAN / WLAN -->
           <div class="p-3 bg-secondary bg-opacity-10 border border-secondary rounded mb-2">
-              <h6 class="mb-2 text-white fw-bold"><i class="bi bi-bezier2 me-1 text-success"></i> LAN / WLAN Port Binding</h6>
+              <h6 class="mb-2 text-white fw-bold"><i class="bi bi-bezier2 me-1 text-success"></i> Pengikatan Port LAN / WLAN</h6>
               
-              <label class="form-label small text-secondary mb-1">LAN Port Binding:</label>
+              <label class="form-label small text-secondary mb-1">Pilih port LAN yang akan diikat:</label>
               <div class="row g-2 mb-3">
                   <div class="col-3">
                       <label class="bind-tag active" id="lblLan1">
-                          <input type="checkbox" name="lanPorts" value="LAN1" checked style="display: none;" onchange="syncTagClass(this, 'lblLan1')"> LAN 1
+                          <input type="checkbox" name="lanPorts" value="LAN1" checked class="bind-check" onchange="syncTagClass(this, 'lblLan1')"> LAN 1
                       </label>
                   </div>
                   <div class="col-3">
                       <label class="bind-tag active" id="lblLan2">
-                          <input type="checkbox" name="lanPorts" value="LAN2" checked style="display: none;" onchange="syncTagClass(this, 'lblLan2')"> LAN 2
+                          <input type="checkbox" name="lanPorts" value="LAN2" checked class="bind-check" onchange="syncTagClass(this, 'lblLan2')"> LAN 2
                       </label>
                   </div>
                   <div class="col-3">
                       <label class="bind-tag active" id="lblLan3">
-                          <input type="checkbox" name="lanPorts" value="LAN3" checked style="display: none;" onchange="syncTagClass(this, 'lblLan3')"> LAN 3
+                          <input type="checkbox" name="lanPorts" value="LAN3" checked class="bind-check" onchange="syncTagClass(this, 'lblLan3')"> LAN 3
                       </label>
                   </div>
                   <div class="col-3">
                       <label class="bind-tag active" id="lblLan4">
-                          <input type="checkbox" name="lanPorts" value="LAN4" checked style="display: none;" onchange="syncTagClass(this, 'lblLan4')"> LAN 4
+                          <input type="checkbox" name="lanPorts" value="LAN4" checked class="bind-check" onchange="syncTagClass(this, 'lblLan4')"> LAN 4
                       </label>
                   </div>
               </div>
 
-              <label class="form-label small text-secondary mb-1">WLAN (SSID) Binding:</label>
+              <label class="form-label small text-secondary mb-1">Pilih WLAN (SSID) yang akan diikat:</label>
               <div class="row g-2">
                   <div class="col-4 col-md-2">
                       <label class="bind-tag active" id="lblWlan1">
-                          <input type="checkbox" name="wlanSsids" value="SSID1" checked style="display: none;" onchange="syncTagClass(this, 'lblWlan1')"> SSID 1
+                          <input type="checkbox" name="wlanSsids" value="SSID1" checked class="bind-check" onchange="syncTagClass(this, 'lblWlan1')"> SSID 1
                       </label>
                   </div>
                   <div class="col-4 col-md-2">
                       <label class="bind-tag" id="lblWlan2">
-                          <input type="checkbox" name="wlanSsids" value="SSID2" style="display: none;" onchange="syncTagClass(this, 'lblWlan2')"> SSID 2
+                          <input type="checkbox" name="wlanSsids" value="SSID2" class="bind-check" onchange="syncTagClass(this, 'lblWlan2')"> SSID 2
                       </label>
                   </div>
                   <div class="col-4 col-md-2">
                       <label class="bind-tag" id="lblWlan3">
-                          <input type="checkbox" name="wlanSsids" value="SSID3" style="display: none;" onchange="syncTagClass(this, 'lblWlan3')"> SSID 3
+                          <input type="checkbox" name="wlanSsids" value="SSID3" class="bind-check" onchange="syncTagClass(this, 'lblWlan3')"> SSID 3
                       </label>
                   </div>
                   <div class="col-4 col-md-2">
                       <label class="bind-tag" id="lblWlan4">
-                          <input type="checkbox" name="wlanSsids" value="SSID4" style="display: none;" onchange="syncTagClass(this, 'lblWlan4')"> SSID 4
+                          <input type="checkbox" name="wlanSsids" value="SSID4" class="bind-check" onchange="syncTagClass(this, 'lblWlan4')"> SSID 4
                       </label>
                   </div>
                   <div class="col-8 col-md-4">
                       <label class="bind-tag" id="lblWlan5">
-                          <input type="checkbox" name="wlanSsids" value="SSID5" style="display: none;" onchange="syncTagClass(this, 'lblWlan5')"> SSID 5 (5G)
+                          <input type="checkbox" name="wlanSsids" value="SSID5" class="bind-check" onchange="syncTagClass(this, 'lblWlan5')"> SSID 5 (5G)
                       </label>
                   </div>
               </div>
@@ -279,94 +293,179 @@
 let allDevices = [];
 const actionModal = new bootstrap.Modal(document.getElementById('actionModal'));
 
-async function loadDevices() {
+function el(tagName, className, text) {
+  const node = document.createElement(tagName);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+function iconEl(iconClass) {
+  const i = document.createElement('i');
+  i.className = iconClass;
+  return i;
+}
+
+let deviceOffset = 0; const deviceLimit = 100; let deviceTotal = 0;
+let deviceSearchTimer = null;
+function renderDevicePagination() {
+  const bar = document.getElementById('device-pagination');
+  if (!bar) return;
+  bar.replaceChildren();
+  const info = el('span', 'text-secondary',
+    deviceTotal ? `Menampilkan ${deviceOffset + 1}–${Math.min(deviceOffset + allDevices.length, deviceTotal)} dari ${deviceTotal} perangkat`
+      : 'Tidak ada perangkat');
+  const nav = el('span', 'd-flex gap-2');
+  const prev = el('button', 'btn btn-sm btn-outline-primary', '‹ Sebelumnya');
+  prev.type = 'button'; prev.disabled = deviceOffset <= 0;
+  prev.onclick = () => loadDevices(Math.max(0, deviceOffset - deviceLimit));
+  const next = el('button', 'btn btn-sm btn-outline-primary', 'Berikutnya ›');
+  next.type = 'button'; next.disabled = deviceOffset + deviceLimit >= deviceTotal;
+  next.onclick = () => loadDevices(deviceOffset + deviceLimit);
+  nav.append(prev, next); bar.append(info, nav);
+}
+async function loadDevices(offset) {
+  if (Number.isFinite(Number(offset))) deviceOffset = Math.max(0, Number(offset));
   const container = document.getElementById('device-list');
-  container.innerHTML = `<div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div><p class="text-secondary mt-2 small">Memuat data perangkat...</p></div>`;
+  container.replaceChildren();
+  const loading = el('div', 'text-center py-5');
+  const spinner = el('div', 'spinner-border text-primary');
+  spinner.setAttribute('role', 'status');
+  loading.append(spinner, el('p', 'text-secondary mt-2 small', 'Memuat data perangkat...'));
+  container.appendChild(loading);
   const acsFilter = document.getElementById('server-filter').value;
   try {
-    const res = await fetch(`/tech/api/devices?acs=${encodeURIComponent(acsFilter)}`);
+    const search = document.getElementById('search-input').value.trim();
+    const res = await fetch(`/tech/api/devices?acs=${encodeURIComponent(acsFilter)}&limit=${deviceLimit}&offset=${deviceOffset}&search=${encodeURIComponent(search)}`);
     const data = await res.json();
-    allDevices = data.devices || [];
-    filterDevices(); // Apply client search if any
+    allDevices = Array.isArray(data.devices) ? data.devices : [];
+    deviceTotal = Number(data.total) || allDevices.length;
+    renderDevicePagination();
+    renderDevices(allDevices);
   } catch (e) {
-    container.innerHTML = `<div class="alert alert-danger small">Gagal memuat data: ${e.message}</div>`;
+    container.replaceChildren(el('div', 'alert alert-danger small',
+      'Gagal memuat data: ' + gobesErrorText(e)));
   }
 }
 
 function renderDevices(devices) {
   const container = document.getElementById('device-list');
-  if (devices.length === 0) {
-    container.innerHTML = `<div class="text-center py-5 text-secondary small">Tidak ada perangkat ditemukan</div>`;
+  container.replaceChildren();
+  if (!devices.length) {
+    container.appendChild(el('div', 'text-center py-5 text-secondary small',
+      'Tidak ada perangkat ditemukan'));
     return;
   }
 
-  container.innerHTML = devices.map(d => {
+  // Semua nilai perangkat/pelanggan masuk lewat textContent dan
+  // data-* (dataset), tidak pernah innerHTML/onclick string:
+  // nama/SSID/tag berisi markup tidak bisa menjadi HTML/JS.
+  devices.forEach((d) => {
+    const tags = Array.isArray(d.tags) ? d.tags.map(String) : [];
     const isOn = d.status === 'online';
-    const title = d.customerName ? d.customerName : (d.tags.join(', ') || 'Tanpa Tag');
-    const sub = d.customerName ? `${d.tags.join(', ') || 'Tanpa Tag'} | SN: ${d.serialNumber}` : `${d.model || 'ONU'} | SN: ${d.serialNumber}`;
-    return `
-      <div class="t-card mb-3 p-3" style="border-left: 4px solid ${isOn ? '#10b981' : '#ef4444'}">
-        <div class="d-flex justify-content-between align-items-start mb-2">
-          <div>
-            <div class="fw-bold" style="font-size: 15px;">${title}</div>
-            <div class="text-secondary small">${sub}</div>
-            ${d.customerPhone ? `<div class="text-secondary small">📞 ${d.customerPhone}</div>` : ``}
-          </div>
-          <span class="badge-status badge-${isOn ? 'resolved' : 'open'}">
-            ${isOn ? 'Online' : 'Offline'}
-          </span>
-        </div>
-        
-        <div class="mb-2">
-          <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25" style="font-size: 10px; padding: 3px 8px;">
-            <i class="bi bi-server me-1"></i>${d.acsServerName || 'Default ACS'}
-          </span>
-        </div>
-        
-        <div class="row g-2 mb-3 mt-1" style="font-size: 12px;">
-          <div class="col-6">
-            <div class="text-secondary"><i class="bi bi-person-badge me-1"></i> PPPoE User</div>
-            <div class="fw-semibold text-truncate">${d.pppoeUsername && d.pppoeUsername !== 'N/A' ? d.pppoeUsername : '-'}</div>
-          </div>
-          <div class="col-6">
-            <div class="text-secondary"><i class="bi bi-activity me-1"></i> Redaman (RX)</div>
-            <div class="fw-semibold ${d.rxPower && String(d.rxPower).includes('-') ? (parseFloat(d.rxPower) < -27 ? 'text-danger' : 'text-success') : ''}">${d.rxPower || '-'}</div>
-          </div>
-          <div class="col-6">
-            <div class="text-secondary"><i class="bi bi-wifi me-1"></i> SSID</div>
-            <div class="fw-semibold text-truncate">${d.ssid || '-'}</div>
-          </div>
-          <div class="col-6">
-            <div class="text-secondary"><i class="bi bi-globe me-1"></i> IP Address</div>
-            <div class="fw-semibold small">${d.pppoeIP || '-'}</div>
-          </div>
-        </div>
+    const title = d.customerName ? String(d.customerName) : (tags.join(', ') || 'Tanpa Tag');
+    const sub = d.customerName
+      ? `${tags.join(', ') || 'Tanpa Tag'} | SN: ${d.serialNumber || '-'}`
+      : `${d.model || 'ONU'} | SN: ${d.serialNumber || '-'}`;
 
-        <div class="d-flex gap-2">
-          <button class="btn btn-sm btn-outline-primary flex-fill" style="font-size: 11px;" onclick="openActionModal('${d.tags[0]}', 'ssid', '${d.ssid}')">
-            <i class="bi bi-wifi"></i> SSID
-          </button>
-          <button class="btn btn-sm btn-outline-primary flex-fill" style="font-size: 11px;" onclick="openActionModal('${d.tags[0]}', 'pass')">
-            <i class="bi bi-key"></i> Pass
-          </button>
-          <button class="btn btn-sm btn-outline-success flex-fill" style="font-size: 11px;" onclick="openAddWanModal('${d.id}', '${d.acsServerId}', '${d.serialNumber}', '${d.manufacturer || ""}', '${d.model || ""}')">
-            <i class="bi bi-gear-fill"></i> WAN
-          </button>
-          <button class="btn btn-sm btn-outline-danger" style="font-size: 11px;" onclick="openActionModal('${d.tags[0]}', 'reboot')">
-            <i class="bi bi-power"></i>
-          </button>
-        </div>
-      </div>
-    `;
-  }).join('');
+    const card = el('div', 't-card mb-3 p-3');
+    card.style.borderLeft = '4px solid ' + (isOn ? '#10b981' : '#ef4444');
+
+    const head = el('div', 'd-flex justify-content-between align-items-start mb-2');
+    const headText = el('div');
+    const titleEl = el('div', 'fw-bold', title);
+    titleEl.style.fontSize = '15px';
+    headText.append(titleEl, el('div', 'text-secondary small', sub));
+    if (d.customerPhone) {
+      headText.appendChild(el('div', 'text-secondary small', '📞 ' + String(d.customerPhone)));
+    }
+    head.append(headText,
+      el('span', 'badge-status badge-' + (isOn ? 'resolved' : 'open'), isOn ? 'Terhubung' : 'Terputus'));
+    card.appendChild(head);
+
+    const acsRow = el('div', 'mb-2');
+    const acsBadge = el('span',
+      'badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25');
+    acsBadge.style.cssText = 'font-size: 10px; padding: 3px 8px;';
+    acsBadge.append(iconEl('bi bi-server me-1'),
+      document.createTextNode(String(d.acsServerName || 'Default ACS')));
+    acsRow.appendChild(acsBadge);
+    card.appendChild(acsRow);
+
+    const grid = el('div', 'row g-2 mb-3 mt-1');
+    grid.style.fontSize = '12px';
+    const rxRaw = String(d.rxPower ?? '').trim();
+    const rxNum = Number(rxRaw.replace(',', '.').replace(/\s*dBm$/i, ''));
+    const rxTerbaca = rxRaw !== '' &&
+      !['n/a', '-', 'null', 'undefined', 'nan'].includes(rxRaw.toLowerCase()) &&
+      Number.isFinite(rxNum) && rxNum !== 0;
+    const rxText = rxRaw.toUpperCase() === 'LOS' ? 'LOS (sinyal hilang)'
+      : rxTerbaca ? (/dBm$/i.test(rxRaw) ? rxRaw : rxRaw + ' dBm') : 'belum terbaca';
+    const rxClass = rxTerbaca
+      ? (rxNum < -27 ? 'text-danger' : 'text-success') : '';
+    [
+      ['bi bi-person-badge me-1', 'PPPoE User',
+        d.pppoeUsername && d.pppoeUsername !== 'N/A' ? d.pppoeUsername : '-', 'fw-semibold text-truncate'],
+      ['bi bi-activity me-1', 'Redaman (RX)', rxText, 'fw-semibold ' + rxClass],
+      ['bi bi-wifi me-1', 'SSID', d.ssid || '-', 'fw-semibold text-truncate'],
+      ['bi bi-globe me-1', 'Alamat IP', d.pppoeIP || '-', 'fw-semibold small']
+    ].forEach(([icon, label, value, valueClass]) => {
+      const col = el('div', 'col-6');
+      const labelEl = el('div', 'text-secondary');
+      labelEl.append(iconEl(icon), document.createTextNode(' ' + label));
+      col.append(labelEl, el('div', valueClass, value));
+      grid.appendChild(col);
+    });
+    card.appendChild(grid);
+
+    const actions = el('div', 'd-flex gap-2');
+    const mkButton = (className, icon, label, dataset) => {
+      const btn = el('button', className);
+      btn.type = 'button';
+      btn.style.fontSize = '11px';
+      Object.entries(dataset).forEach(([k, v]) => { btn.dataset[k] = String(v ?? ''); });
+      btn.append(iconEl(icon));
+      if (label) btn.appendChild(document.createTextNode(' ' + label));
+      return btn;
+    };
+    actions.append(
+      mkButton('btn btn-sm btn-outline-primary flex-fill', 'bi bi-wifi', 'SSID',
+        { action: 'ssid', tag: tags[0] || '', ssid: d.ssid || '' }),
+      mkButton('btn btn-sm btn-outline-primary flex-fill', 'bi bi-key', 'Pass',
+        { action: 'pass', tag: tags[0] || '' }),
+      mkButton('btn btn-sm btn-outline-success flex-fill', 'bi bi-gear-fill', 'WAN',
+        { action: 'wan', deviceId: d.id || '', acsId: d.acsServerId || '',
+          serial: d.serialNumber || '', manufacturer: d.manufacturer || '', model: d.model || '' }),
+      mkButton('btn btn-sm btn-outline-danger', 'bi bi-power', '',
+        { action: 'reboot', tag: tags[0] || '' })
+    );
+    card.appendChild(actions);
+    container.appendChild(card);
+  });
 }
 
+document.getElementById('device-list').addEventListener('click', (event) => {
+  const btn = event.target.closest('button[data-action]');
+  if (!btn) return;
+  const ds = btn.dataset;
+  if (ds.action === 'wan') {
+    openAddWanModal(ds.deviceId, ds.acsId, ds.serial, ds.manufacturer, ds.model);
+  } else if (ds.action === 'ssid') {
+    openActionModal(ds.tag, 'ssid', ds.ssid);
+  } else if (ds.action === 'pass' || ds.action === 'reboot') {
+    openActionModal(ds.tag, ds.action);
+  }
+});
+
 function filterDevices() {
+  // Cari di server (semua halaman), bukan hanya 100 baris tampil.
+  clearTimeout(deviceSearchTimer);
+  deviceSearchTimer = setTimeout(() => loadDevices(0), 350);
+  return;
   const q = document.getElementById('search-input').value.toLowerCase();
-  
   const filtered = allDevices.filter(d => {
-    return d.tags.some(t => t.toLowerCase().includes(q)) || 
-      d.serialNumber.toLowerCase().includes(q) ||
+    const tags = Array.isArray(d.tags) ? d.tags : [];
+    return tags.some(t => String(t).toLowerCase().includes(q)) ||
+      String(d.serialNumber || '').toLowerCase().includes(q) ||
       (d.pppoeUsername && d.pppoeUsername !== 'N/A' && String(d.pppoeUsername).toLowerCase().includes(q)) ||
       (d.customerName && String(d.customerName).toLowerCase().includes(q)) ||
       (d.customerPhone && String(d.customerPhone).toLowerCase().includes(q)) ||
@@ -392,10 +491,10 @@ function openActionModal(tag, type, currentSsid = '') {
     document.getElementById('new-ssid').value = currentSsid;
     submitBtn.innerText = 'Simpan SSID';
   } else if (type === 'pass') {
-    document.getElementById('modalTitle').innerText = 'Ubah Password WiFi';
+    document.getElementById('modalTitle').innerText = 'Ubah Kata Sandi WiFi';
     document.getElementById('pass-input-group').classList.remove('d-none');
     document.getElementById('new-password').value = '';
-    submitBtn.innerText = 'Simpan Password';
+    submitBtn.innerText = 'Simpan Kata Sandi';
   } else if (type === 'reboot') {
     document.getElementById('modalTitle').innerText = 'Reboot Perangkat';
     document.getElementById('reboot-confirm').classList.remove('d-none');
@@ -421,7 +520,7 @@ document.getElementById('btn-submit-action').addEventListener('click', async fun
     body = { ssid };
   } else if (type === 'pass') {
     const password = document.getElementById('new-password').value.trim();
-    if (password.length < 8) return alert('Password minimal 8 karakter');
+    if (password.length < 8) return alert('Kata sandi minimal 8 karakter');
     url = `/tech/api/device/${encodeURIComponent(tag)}/password`;
     body = { password };
   } else if (type === 'reboot') {
@@ -441,14 +540,20 @@ document.getElementById('btn-submit-action').addEventListener('click', async fun
     const result = await res.json();
     
     if (result.success || result.ok) {
-      alert('Perintah berhasil dikirim!');
+      alert(gobesErrorText(result.message, 'Perintah berhasil dikirim!') +
+        (result.waStatus === 'held' ? ' WA pelanggan tertahan antrean.' :
+         result.waStatus === 'failed' ? ' WA pelanggan GAGAL terkirim.' :
+         result.waStatus === 'sent' ? ' WA pelanggan terkirim.' : ''));
       actionModal.hide();
       setTimeout(loadDevices, 2000);
+    } else if (result.partial) {
+      alert(gobesErrorText(result.message, 'Perubahan baru berlaku sebagian. Periksa modem lalu coba lagi.'));
+      setTimeout(loadDevices, 2000);
     } else {
-      alert('Gagal: ' + (result.error || result.message || 'Terjadi kesalahan'));
+      alert('Gagal: ' + gobesErrorText(result && (result.error || result.message), 'Terjadi kesalahan'));
     }
   } catch (e) {
-    alert('Galat: ' + e.message);
+    alert('Galat: ' + gobesErrorText(e));
   } finally {
     btn.disabled = false;
     btn.innerText = 'Simpan Perubahan';
@@ -481,7 +586,7 @@ function toggleWanModeFields() {
     }
 }
 
-// Toggle visibility of Profile MikroTik field based on auto-create check
+// Toggle visibility of Profil MikroTik field based on auto-create check
 function toggleMikrotikProfileField() {
     const autoChk = document.getElementById('wanAutoMikrotik');
     const container = document.getElementById('pppoeProfileContainer');
@@ -521,12 +626,12 @@ async function toggleWifiFields() {
                 band5Fields.style.display = 'none';
                 
                 d.bands.forEach(b => {
-                    if (b.index === '1') {
-                        document.getElementById('wifiSsid24').value = b.ssid;
+                    if (String(b.index) === '1') {
+                        document.getElementById('wifiSsid24').value = String(b.ssid || '');
                         document.getElementById('wifiSsid24').placeholder = 'Nama Wi-Fi 2.4G';
-                    } else if (b.index === '5' || b.index === '2') {
+                    } else if (String(b.index) === '5' || String(b.index) === '2') {
                         band5Fields.style.display = 'block';
-                        document.getElementById('wifiSsid5').value = b.ssid;
+                        document.getElementById('wifiSsid5').value = String(b.ssid || '');
                         document.getElementById('wifiSsid5').placeholder = 'Nama Wi-Fi 5G';
                     }
                 });
@@ -556,6 +661,12 @@ async function openAddWanModal(deviceId, acsId, sn, manufacturer, model) {
     document.getElementById('wanPppoeUser').value = '';
     document.getElementById('wanPppoePass').value = '';
     document.getElementById('wanConfigureWifi').checked = false;
+    for (const oid of ['wifiOpen24', 'wifiOpen5']) {
+        const oc = document.getElementById(oid);
+        if (oc) oc.checked = false;
+    }
+    document.getElementById('wifiPass24').disabled = false;
+    document.getElementById('wifiPass5').disabled = false;
     document.getElementById('wifiFields').style.display = 'none';
     
     // Default active bindings
@@ -564,13 +675,20 @@ async function openAddWanModal(deviceId, acsId, sn, manufacturer, model) {
         syncTagClass(c, 'lbl' + c.value.charAt(0) + c.value.slice(1).toLowerCase());
     });
     
-    // Reset SSID labels to original text first
+    // Reset SSID labels to original text first (DOM + textContent)
     for (let i = 1; i <= 5; i++) {
         const lbl = document.getElementById(`lblWlan${i}`);
         if (lbl) {
-            lbl.innerHTML = `<input type="checkbox" name="wlanSsids" value="SSID${i}" ${i === 1 ? 'checked' : ''} style="display: none;" onchange="syncTagClass(this, 'lblWlan${i}')"> SSID ${i}${i === 5 ? ' (5G)' : ''}`;
-            if (i === 1) lbl.classList.add('active');
-            else lbl.classList.remove('active');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.name = 'wlanSsids';
+            input.value = 'SSID' + i;
+            input.checked = i === 1;
+            input.className = 'bind-check';
+            input.addEventListener('change', () => syncTagClass(input, 'lblWlan' + i));
+            lbl.replaceChildren(input,
+              document.createTextNode(` SSID ${i}${i === 5 ? ' (5G)' : ''}`));
+            lbl.classList.toggle('active', i === 1);
         }
     }
     
@@ -584,12 +702,21 @@ async function openAddWanModal(deviceId, acsId, sn, manufacturer, model) {
         const d = await res.json();
         if (d && d.success && Array.isArray(d.bands)) {
             d.bands.forEach(b => {
-                const lbl = document.getElementById(`lblWlan${b.index}`);
+                const idx = Number(b.index);
+                if (!Number.isInteger(idx) || idx < 1 || idx > 5) return;
+                const lbl = document.getElementById('lblWlan' + idx);
                 if (lbl) {
-                    const isChecked = (b.index === '1' || b.index === '5'); // Default SSID 1 & 5 (5G) checked if available
-                    lbl.innerHTML = `<input type="checkbox" name="wlanSsids" value="SSID${b.index}" ${isChecked ? 'checked' : ''} style="display: none;" onchange="syncTagClass(this, 'lblWlan${b.index}')"> SSID ${b.index}: ${b.ssid}`;
-                    if (isChecked) lbl.classList.add('active');
-                    else lbl.classList.remove('active');
+                    const isChecked = (idx === 1 || idx === 5);
+                    const input = document.createElement('input');
+                    input.type = 'checkbox';
+                    input.name = 'wlanSsids';
+                    input.value = 'SSID' + idx;
+                    input.checked = isChecked;
+                    input.className = 'bind-check';
+                    input.addEventListener('change', () => syncTagClass(input, 'lblWlan' + idx));
+                    lbl.replaceChildren(input,
+                      document.createTextNode(` SSID ${idx}: ${String(b.ssid || '')}`));
+                    lbl.classList.toggle('active', isChecked);
                 }
             });
         }
@@ -627,9 +754,11 @@ async function submitAddWanForm(e) {
         wlanSsids,
         configureWifi: document.getElementById('wanConfigureWifi').checked,
         wifiSsid24: document.getElementById('wifiSsid24').value,
-        wifiPass24: document.getElementById('wifiPass24').value,
+        wifiPass24: document.getElementById('wifiOpen24')?.checked ? '' : document.getElementById('wifiPass24').value,
         wifiSsid5: document.getElementById('wifiSsid5').value,
-        wifiPass5: document.getElementById('wifiPass5').value,
+        wifiPass5: document.getElementById('wifiOpen5')?.checked ? '' : document.getElementById('wifiPass5').value,
+        wifiOpen24: document.getElementById('wifiOpen24')?.checked === true,
+        wifiOpen5: document.getElementById('wifiOpen5')?.checked === true,
         dhcp: document.getElementById('wanDhcp').checked
     };
     
@@ -641,15 +770,15 @@ async function submitAddWanForm(e) {
         });
         const data = await res.json();
         
-        if (data && data.success) {
-            alert(data.message);
+        if (res.ok && data && data.success === true) {
+            alert(gobesErrorText(data && data.message, 'Provisioning berhasil dijalankan.'));
             addWanModal.hide();
             setTimeout(loadDevices, 2000);
         } else {
-            alert(data.message || 'Gagal menjalankan provisioning');
+            alert(gobesErrorText(data && data.message, 'Gagal menjalankan provisioning'));
         }
     } catch (err) {
-        alert('Terjadi kesalahan: ' + err.message);
+        alert('Terjadi kesalahan: ' + gobesErrorText(err));
     } finally {
         btn.disabled = false;
         btn.innerText = 'Jalankan Provisioning';

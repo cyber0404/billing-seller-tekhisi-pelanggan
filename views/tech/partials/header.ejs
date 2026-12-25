@@ -3,13 +3,57 @@
 <html lang="<%= lang || 'id' %>">
 
 <head>
+  <script>/* Absensi ikut tema aplikasi (app-theme) */(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0)t='dim';document.documentElement.setAttribute('data-theme',t);}catch(e){try{document.documentElement.setAttribute('data-theme','dim');}catch(_){}}})();</script>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}
+    /* Tema absensi: gelap/redup/terang sama palet Billing */
+    :root{--att-bg:#0f172a;--att-panel:#1e293b;--att-panel2:rgba(15,23,42,.55);--att-text:#f8fafc;--att-muted:#94a3b8;--att-border:#334155}
+    html[data-theme="dim"]{--att-bg:#1c2739;--att-panel:#273449;--att-panel2:rgba(28,39,57,.6);--att-text:#e6edf3;--att-muted:#9fb0c3;--att-border:#3b4c66}
+    html[data-theme="light"]{--att-bg:#f4f1e8;--att-panel:#fffdf7;--att-panel2:#ede8da;--att-text:#0f172a;--att-muted:#64748b;--att-border:rgba(0,0,0,.14);color-scheme:light}
+    body{background-color:var(--att-bg)!important;color:var(--att-text)!important}
+    .top-nav,.bottom-nav,.bn{background:var(--att-panel)!important;border-color:var(--att-border)!important}
+    .top-nav-btn,.nav-item{color:var(--att-muted)}
+    .t-card,.cardx,.stat-box{background:var(--att-panel)!important;border:1px solid var(--att-border);color:var(--att-text)}
+    /* Kartu Status Hari Ini: gradien gelap dipertahankan di
+       semua tema agar teks putih di dalamnya terbaca; aturan
+       panel !important di atas tidak boleh menimpanya jadi
+       panel terang (putih di atas putih). */
+    .att-status-card{background:linear-gradient(135deg,#4f46e5 0%,#6d28d9 100%)!important;border:none!important;color:#fff!important}
+    .form-control,.form-select{background:var(--att-panel2)!important;border-color:var(--att-border)!important;color:var(--att-text)!important}
+    .form-select option{background:var(--att-panel);color:var(--att-text)}
+    .muted,.text-secondary,.lbl{color:var(--att-muted)!important}
+    html[data-theme="light"] .t-card:not([style*="gradient"]) [style*="color: white"],
+    html[data-theme="light"] .t-card:not([style*="gradient"]) [style*="color:white"],
+    html[data-theme="light"] .cardx:not([style*="gradient"]) [style*="color: white"],
+    html[data-theme="light"] .cardx:not([style*="gradient"]) [style*="color:white"],
+    html[data-theme="light"] .stat-box [style*="color: white"],
+    html[data-theme="light"] .stat-box [style*="color:white"],
+    html[data-theme="light"] .t-card:not([style*="gradient"]) [style*="color: #f8fafc"],
+    html[data-theme="light"] .t-card:not([style*="gradient"]) [style*="color:#f8fafc"],
+    html[data-theme="light"] .cardx:not([style*="gradient"]) [style*="color: #f8fafc"],
+    html[data-theme="light"] .cardx:not([style*="gradient"]) [style*="color:#f8fafc"]{color:var(--att-text)!important}
+
+    /* Putaran 6: kontras tema terang absensi. */
+    html[data-theme="light"] .top-nav-btn{color:var(--att-text)!important}
+    html[data-theme="light"] .top-nav-title{color:var(--att-text)!important}
+    html[data-theme="light"] .nav-item,html[data-theme="light"] .bni{color:#475569!important}
+    html[data-theme="light"] .nav-item.active,html[data-theme="light"] .bni.active{color:#1d4ed8!important;background:#dbeafe!important;border-color:#93c5fd!important}
+    html[data-theme="light"] .bni.active i{color:#1d4ed8!important}
+    html[data-theme="light"] .btn-outline-light{color:#0f172a!important;border-color:#64748b!important;background:#fffdf7!important}
+    html[data-theme="light"] .text-warning{color:#92400e!important}
+    html[data-theme="light"] .text-success{color:#166534!important}
+    html[data-theme="light"] .text-primary{color:#1d4ed8!important}
+    html[data-theme="light"] .text-danger{color:#b91c1c!important}
+    html[data-theme="light"] .stat-box .val[style*="#a78bfa"]{color:#6d28d9!important}
+    html[data-theme="light"] .stat-box .val[style*="#10b981"]{color:#166534!important}
+    .att-status-card .badge-status[style*="#10b981"]{color:#bbf7d0!important;border-color:#bbf7d0!important}
+    .att-status-card .badge-status[style*="#ef4444"]{color:#fee2e2!important;border-color:#fee2e2!important}
+  </style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>
     <%= title %> - <%= company %>
   </title>
@@ -47,6 +91,41 @@
       font-weight: 700;
       font-size: 18px;
       margin: 0;
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .top-nav-actions {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      flex: none;
+    }
+
+    /* HP320: judul baris sendiri utuh, aksi + tombol tema di
+       baris bawahnya — judul tidak terjepit tombol tema. */
+    @media (max-width: 560px) {
+      body { padding-top: 122px; }
+      .top-nav {
+        height: auto;
+        min-height: 60px;
+        flex-wrap: wrap;
+        padding: 8px 12px;
+        row-gap: 6px;
+        column-gap: 8px;
+      }
+      .top-nav-title { flex: 1 1 100%; font-size: 17px; }
+      .top-nav .gobes-role-theme-btn { margin-left: auto; }
+      /* HP320: label "Otomatis·Terang" membuat baris ketiga dan
+         topbar tetap menimpa isi. Di HP tombol tema ikon saja
+         (nama lengkap tetap di aria-label/title), lebar 44px. */
+      .top-nav .gobes-role-theme-btn {
+        min-width: 44px; padding: 8px 10px; text-align: center;
+      }
+      .top-nav .gobes-role-theme-label { display: none; }
     }
 
     .top-nav-btn {
@@ -55,6 +134,12 @@
       color: #f8fafc;
       font-size: 20px;
       padding: 5px;
+      min-width: 44px;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
     }
 
     /* Bottom Navigation */
@@ -110,23 +195,13 @@
       font-weight: 600;
     }
 
-    .badge-open {
-      background: rgba(239, 68, 68, 0.2);
-      color: #ef4444;
-      border: 1px solid rgba(239, 68, 68, 0.3);
-    }
-
-    .badge-in_progress {
-      background: rgba(245, 158, 11, 0.2);
-      color: #f59e0b;
-      border: 1px solid rgba(245, 158, 11, 0.3);
-    }
-
-    .badge-resolved {
-      background: rgba(16, 185, 129, 0.2);
-      color: #10b981;
-      border: 1px solid rgba(16, 185, 129, 0.3);
-    }
+    .badge-open{background:color-mix(in srgb,var(--role-danger,#fca5a5) 16%,var(--role-panel,#111a2e));color:var(--role-danger,#fca5a5);border:1px solid var(--role-danger,#fca5a5)}
+    .badge-pending{background:color-mix(in srgb,var(--role-warning,#fbbf24) 18%,var(--role-panel,#111a2e));color:var(--role-warning,#fbbf24);border:1px solid var(--role-warning,#fbbf24)}
+    .badge-in_progress{background:color-mix(in srgb,var(--role-accent,#7dd3fc) 16%,var(--role-panel,#111a2e));color:var(--role-accent,#7dd3fc);border:1px solid var(--role-accent,#7dd3fc)}
+    .badge-resolved{background:color-mix(in srgb,var(--role-success,#4ade80) 16%,var(--role-panel,#111a2e));color:var(--role-success,#4ade80);border:1px solid var(--role-success,#4ade80)}
+    .badge-closed{background:var(--role-panel2,#1a2742);color:var(--role-muted,#a7b8cc);border:1px solid var(--role-muted,#a7b8cc)}
+    .badge-cancelled{background:color-mix(in srgb,var(--role-danger,#fca5a5) 12%,var(--role-panel,#111a2e));color:var(--role-danger,#fca5a5);border:1px dashed var(--role-danger,#fca5a5)}
+    .badge-unknown{background:var(--role-panel2,#1a2742);color:var(--role-muted,#a7b8cc);border:1px dashed var(--role-muted,#a7b8cc)}
 
     .btn-action {
       width: 100%;
@@ -135,6 +210,9 @@
       font-weight: 600;
       margin-top: 10px;
     }
+    /* Audit41 S2: tombol absen nonaktif tanpa opacity (teks putih di
+       abu pekat #475569 kontras >7, beda jelas dari hijau/merah aktif). */
+    #checkinSubmitBtn:disabled,#checkoutSubmitBtn:disabled{opacity:1!important;filter:none!important;background:#475569!important;color:#fff!important;border-color:#475569!important;cursor:not-allowed!important}
 
     /* Stats Grid */
     .stat-grid {
@@ -164,6 +242,7 @@
     }
   </style>
   <link rel="manifest" href="/manifest.webmanifest">
+<%- include('../../partials/theme_bootstrap', { autoDefault: true }) %>
 </head>
 
 <body>
@@ -172,13 +251,36 @@
     <h1 class="top-nav-title">
       <%= title %>
     </h1>
-    <div style="display:flex;gap:10px;align-items:center">
+    <div class="top-nav-actions">
       <a href="/lang/id" class="top-nav-btn" title="Bahasa Indonesia" style="font-size:12px;font-weight:700">ID</a>
       <a href="/lang/en" class="top-nav-btn" title="English" style="font-size:12px;font-weight:700">EN</a>
-      <a href="/tech/customers/new" class="top-nav-btn" title="<%= t('tech.new_customer', 'Tambah Pelanggan') %>"><i class="bi bi-person-plus-fill"></i></a>
-      <a href="/tech/logout" class="top-nav-btn" onclick="return confirm('<%= t('tech.logout_confirm', 'Apakah Anda yakin ingin logout?') %>')"><i class="bi bi-box-arrow-right"></i></a>
+      <a aria-label="<%= t('tech.new_customer', 'Tambah Pelanggan') %>" href="/tech/customers/new" class="top-nav-btn" title="<%= t('tech.new_customer', 'Tambah Pelanggan') %>"><i class="bi bi-person-plus-fill"></i></a>
+      <form method="POST" action="/tech/logout" style="display:inline;margin:0" onsubmit="return confirm(JSON.parse(decodeURIComponent('<%= encodeURIComponent(JSON.stringify(t('tech.logout_confirm', 'Apakah Anda yakin ingin keluar?'))).replace(/'/g, '%27') %>')))"><button type="submit" class="top-nav-btn" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-right"></i></button></form>
     </div>
   </div>
+
+  <script>
+    // Padding isi mengikuti tinggi topbar nyata (judul/tulisan
+    // Besar/tombol tema bisa mengubahnya), bukan angka tetap yang
+    // menimpa isi di HP320 atau menyisakan ruang kosong.
+    (function () {
+      function syncTopNavPadding() {
+        var nav = document.querySelector('.top-nav');
+        if (nav && document.body) {
+          document.body.style.paddingTop = nav.offsetHeight + 'px';
+        }
+      }
+      window.__gobesSyncTechTopNav = syncTopNavPadding;
+      document.addEventListener('DOMContentLoaded', syncTopNavPadding);
+      window.addEventListener('resize', syncTopNavPadding);
+      window.addEventListener('orientationchange', syncTopNavPadding);
+      if (window.ResizeObserver) {
+        var navEl = document.querySelector('.top-nav');
+        if (navEl) new ResizeObserver(syncTopNavPadding).observe(navEl);
+      }
+      syncTopNavPadding();
+    })();
+  </script>
 
   <div class="container py-3">
     <% if (typeof msg !=='undefined' && msg) { %>
@@ -186,7 +288,7 @@
         role="alert" style="font-size: 13px;">
         <i class="bi bi-<%= msg.type==='error'?'exclamation-circle':'check-circle' %>-fill me-2"></i>
         <%= msg.text %>
-          <button type="button" class="btn-close btn-close-white" style="font-size: 10px;"
+          <button aria-label="Tutup" type="button" class="btn-close btn-close-white" style="font-size: 10px;"
             data-bs-dismiss="alert"></button>
       </div>
       <% } %>

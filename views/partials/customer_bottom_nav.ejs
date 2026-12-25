@@ -7,9 +7,9 @@
     left: 0;
     right: 0;
     height: 70px;
-    background: rgba(15, 23, 42, 0.95);
+    background: var(--role-panel, #111a2e);
     backdrop-filter: blur(16px) saturate(180%);
-    border-top: 1px solid rgba(99, 102, 241, 0.25);
+    border-top: 1px solid var(--role-border, rgba(148,197,255,.16));
     display: flex;
     justify-content: space-around;
     align-items: center;
@@ -23,9 +23,9 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    color: #cbd5e1;
+    color: var(--role-muted, #a7b8cc);
     text-decoration: none;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     transition: all 0.25s ease;
     flex: 1;
@@ -34,6 +34,8 @@
     position: relative;
   }
 
+  .nav-item span { max-width: 100%; text-align: center; line-height: 1.15;
+    overflow-wrap: break-word; word-break: normal; }
   .nav-item i {
     font-size: 20px;
     margin-bottom: 2px;
@@ -41,16 +43,16 @@
   }
 
   .nav-item:hover {
-    color: #ffffff;
+    color: var(--role-text, #e8eef7);
   }
 
   .nav-item.active {
-    color: #38bdf8;
+    color: var(--role-accent, #7dd3fc);
   }
 
   .nav-item.active i {
     transform: translateY(-2px);
-    color: #38bdf8;
+    color: var(--role-accent, #7dd3fc);
   }
 
   .nav-item.active::after {
@@ -59,12 +61,16 @@
     bottom: 6px;
     width: 5px;
     height: 5px;
-    background: #38bdf8;
+    background: var(--role-accent, #7dd3fc);
     border-radius: 50%;
-    box-shadow: 0 0 8px #38bdf8;
+    box-shadow: 0 0 8px var(--role-accent, #7dd3fc);
   }
 
   /* Hide on desktop, show only on mobile */
+  /* Audit26 tampilan: cetak Ctrl+P — nav bawah pelanggan fixed
+     tidak tercetak berulang di tiap halaman. */
+  @media print { .customer-bottom-nav { display: none !important; } }
+
   @media (min-width: 992px) {
     .customer-bottom-nav {
       display: none;
@@ -76,7 +82,7 @@
 </style>
 
 <nav class="customer-bottom-nav">
-  <a href="/customer/dashboard#home-section" class="nav-item <%= activeNav === 'home' ? 'active' : '' %>">
+  <a href="/customer/dashboard#home-section" class="nav-item <%= activeNav === 'home' ? 'active' : '' %>"<% if (activeNav === 'home') { %> aria-current="page"<% } %>>
     <i class="bi bi-house-door-fill"></i>
     <span>Beranda</span>
   </a>
@@ -88,12 +94,12 @@
     <i class="bi bi-key-fill text-success"></i>
     <span>Sandi WiFi</span>
   </div>
-  <a href="/customer/dashboard#billing-section" class="nav-item <%= activeNav === 'billing' ? 'active' : '' %>">
+  <a href="/customer/dashboard#billing-section" class="nav-item <%= activeNav === 'billing' ? 'active' : '' %>"<% if (activeNav === 'billing') { %> aria-current="page"<% } %>>
     <i class="bi bi-receipt-cutoff text-warning"></i>
     <span>Tagihan</span>
   </a>
   <div class="nav-item" onclick="triggerTicketNav()" title="Bantuan Keluhan">
-    <i class="bi bi-headset" style="color:#a855f7;"></i>
+    <i class="bi bi-headset" style="color:var(--role-violet,#c4b5fd);"></i>
     <span>Bantuan</span>
   </div>
 </nav>
@@ -132,14 +138,16 @@
     const hash = window.location.hash;
     document.querySelectorAll('.customer-bottom-nav .nav-item').forEach(item => {
       item.classList.remove('active');
+      item.removeAttribute('aria-current');
       if (item.getAttribute('href') && item.getAttribute('href').includes(hash) && hash !== '') {
         item.classList.add('active');
+        item.setAttribute('aria-current', 'page');
       }
     });
     
     if (hash === '' || hash === '#home-section') {
        const homeNav = document.querySelector('.customer-bottom-nav a[href*="home-section"]');
-       if (homeNav) homeNav.classList.add('active');
+       if (homeNav) { homeNav.classList.add('active'); homeNav.setAttribute('aria-current', 'page'); }
     }
   }
 

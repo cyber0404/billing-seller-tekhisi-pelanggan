@@ -1,0 +1,839 @@
+<%# Satu kunci tema bersama semua portal peran: app-theme (+ mode
+    otomatis jam WIB gobes-theme-mode), sama seperti admin/gobes-ui.
+    Kunci lama login pelanggan gobesnet_portal_theme dimigrasi sekali
+    ke app-theme lalu dihapus. Sertakan di akhir <head> agar menimpa
+    gaya gelap bawaan halaman. Portal teknisi/kolektor memakai
+    autoDefault:true = otomatis jam WIB sampai pengguna memilih manual
+    lewat tombol tema. Halaman publik memakai defaultTheme:'dark'
+    seperti login/isolated (pilihan app-theme pengguna tetap menang).
+    Tombol tema dibuat otomatis di header/hero/kartu halaman. %>
+<% const _gobesAutoDefault = (typeof autoDefault !== 'undefined' && autoDefault) ? 'true' : 'false'; %>
+<% const _gobesDefaultTheme = (typeof defaultTheme !== 'undefined' && ['light','dim','dark'].includes(defaultTheme)) ? defaultTheme : 'dim'; %>
+<script src="/js/gobes-error-text.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=audit40' %>"></script>
+<script>(function(){
+  var AUTO_DEFAULT=<%= _gobesAutoDefault %>;
+  var DEFAULT_THEME='<%= _gobesDefaultTheme %>';
+  var LABELS={light:'Terang',dim:'Redup',dark:'Gelap'};
+  function hourTheme(){try{var h=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',hour12:false}).format(new Date()))%24;return h>=6&&h<16?'light':h>=16&&h<19?'dim':'dark';}catch(e){return 'dim';}}
+  function readMode(){try{var m=localStorage.getItem('gobes-theme-mode');if(m==='auto'||m==='manual')return m;}catch(e){}return AUTO_DEFAULT?'auto':'manual';}
+  var lastAppliedTheme=null;
+  function apply(t,mode){
+    if(['light','dim','dark'].indexOf(t)<0)t=DEFAULT_THEME;
+    var themeChanged=lastAppliedTheme!==null&&lastAppliedTheme!==t;
+    lastAppliedTheme=t;
+    var d=document.documentElement;
+    d.setAttribute('data-theme',t);
+    /* Audit32: warna bilah browser ikut tema (meta dibuat bila belum
+       ada, statis lama ditimpa nilai tema aktif). */
+    var _tc={light:'#f4f1e8',dim:'#1c2739',dark:'#0b1220'}[t];
+    var _metas=document.querySelectorAll('meta[name="theme-color"]');
+    if(!_metas.length&&document.head){
+      var _m=document.createElement('meta');_m.setAttribute('name','theme-color');
+      document.head.appendChild(_m);_metas=[_m];
+    }
+    Array.prototype.forEach.call(_metas,function(m){
+      m.removeAttribute('media');m.setAttribute('content',_tc);
+    });
+    d.classList.toggle('light-theme',t==='light');
+    d.setAttribute('data-theme-mode',mode);
+    try{localStorage.setItem('app-theme',t);localStorage.removeItem('gobesnet_portal_theme');}catch(e){}
+    var label=(mode==='auto'?'Otomatis ('+LABELS[t]+')':LABELS[t]);
+    document.querySelectorAll('.gobes-role-theme-btn').forEach(function(b){
+      b.querySelector('.gobes-role-theme-label').textContent=(mode==='auto'?'Otomatis·'+LABELS[t]:LABELS[t]);
+      b.setAttribute('aria-label','Tema '+label+', tekan untuk ganti tema');
+      b.title='Tema: '+label+' — Terang 06–16, Redup 16–19, Gelap 19–06 WIB bila Otomatis (tekan ganti)';
+    });
+    if(themeChanged){try{window.dispatchEvent(new CustomEvent('gobes-theme-change',{detail:{theme:t}}));}catch(e){}}
+  }
+  function current(){
+    var mode=readMode(),t=null;
+    try{
+      t=localStorage.getItem('app-theme');
+      if(['light','dim','dark'].indexOf(t)<0){
+        var old=localStorage.getItem('gobesnet_portal_theme');
+        if(['light','dim','dark'].indexOf(old)>=0)t=old;
+      }
+    }catch(e){}
+    if(mode==='auto')t=hourTheme();
+    if(['light','dim','dark'].indexOf(t)<0)t=DEFAULT_THEME;
+    return {theme:t,mode:mode};
+  }
+  window.gobesToggleRoleTheme=function(){
+    var c=current(),order=['light','dim','dark'],next,mode='manual';
+    if(c.mode==='auto')next='light';
+    else if(c.theme==='dark'){next=hourTheme();mode='auto';}
+    else next=order[(order.indexOf(c.theme)+1)%order.length];
+    try{localStorage.setItem('gobes-theme-mode',mode);}catch(e){}
+    apply(next,mode);
+  };
+  var init=current();apply(init.theme,init.mode);
+  if(window.setInterval)window.setInterval(function(){
+    if(readMode()==='auto')apply(hourTheme(),'auto');
+  },60000);
+  document.addEventListener('DOMContentLoaded',function(){
+    var c=current();apply(c.theme,c.mode);
+    if(document.querySelector('.gobes-role-theme-btn,#themeToggle'))return;
+    var btn=document.createElement('button');
+    btn.type='button';btn.className='gobes-role-theme-btn';
+    btn.innerHTML='<span aria-hidden="true">◐</span> <span class="gobes-role-theme-label"></span>';
+    btn.addEventListener('click',window.gobesToggleRoleTheme);
+    var host=document.querySelector('[data-gobes-theme-host]')||document.querySelector('.navbar .container,.topbar .inner,.topbar,.top-nav,header,.head .justify-content-between,.hero-section,.register-header,.otp-header,.donate-header,.login-card,.error-card,.app-connect-card');
+    if(host)host.appendChild(btn);else{document.body.appendChild(btn);btn.classList.add('gobes-role-theme-floating');}
+    apply(c.theme,c.mode);
+  });
+})();</script>
+<style id="gobes-role-theme">
+/* Token peran + definisi ulang variabel lama halaman (seller/kolektor/
+   pelanggan memakai --bg/--panel/--text dst yang dulu gelap keras):
+   panel dalam ikut tema, bukan gelap di tema Terang. */
+:root,html[data-theme="dark"]{--role-bg:#0b1220;--role-panel:#111a2e;--role-panel2:#1a2742;--role-text:#e8eef7;--role-muted:#a7b8cc;--role-border:rgba(148,197,255,.16);--role-accent:#7dd3fc;--role-success:#4ade80;--role-warning:#fbbf24;--role-danger:#fca5a5;--role-violet:#c4b5fd;color-scheme:dark}
+html[data-theme="dim"]{--role-bg:#1c2739;--role-panel:#24334d;--role-panel2:#2d405f;--role-text:#eef4fb;--role-muted:#b8c7da;--role-border:rgba(191,219,254,.18);--role-accent:#7dd3fc;--role-success:#86efac;--role-warning:#fde68a;--role-danger:#fecaca;--role-violet:#ddd6fe;color-scheme:dark}
+html[data-theme="light"]{--role-bg:#f4f1e8;--role-panel:#fffdf7;--role-panel2:#ede8da;--role-text:#1e293b;--role-muted:#52637a;--role-border:rgba(71,85,105,.2);--role-accent:#1d4ed8;--role-success:#166534;--role-warning:#92400e;--role-danger:#991b1b;--role-violet:#5b21b6;color-scheme:light}
+html[data-theme]{--bg:var(--role-bg);--bg2:var(--role-panel);--bg3:var(--role-panel2);--bg-dark:var(--role-bg);--panel:var(--role-panel);--panel2:var(--role-panel2);--card-bg:var(--role-panel);--card-border:var(--role-border);--text:var(--role-text);--text-main:var(--role-text);--muted:var(--role-muted);--text-muted:var(--role-muted);--border:var(--role-border);--att-bg:var(--role-bg);--att-panel:var(--role-panel);--att-panel2:var(--role-panel2);--att-text:var(--role-text);--att-muted:var(--role-muted);--att-border:var(--role-border);--border-color:var(--role-border)}
+html{background:var(--role-bg)}
+body{background:var(--role-bg)!important;color:var(--role-text)!important}
+.gobes-role-theme-btn{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--role-border);background:var(--role-panel);color:var(--role-text);font:700 13px system-ui,sans-serif;cursor:pointer;white-space:nowrap;flex:0 0 auto}
+.topbar>*,.top-nav>*,header>*{min-width:0}
+.top-nav-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-gobes-theme-host]{display:contents}
+.login-card .gobes-role-theme-btn,.hero-section .gobes-role-theme-btn,.register-header .gobes-role-theme-btn,.otp-header .gobes-role-theme-btn,.donate-header .gobes-role-theme-btn,.error-card .gobes-role-theme-btn,.app-connect-card .gobes-role-theme-btn{margin-top:14px}
+@media(max-width:480px){.gobes-role-theme-btn{padding:8px 10px;font-size:12px}}
+.gobes-role-theme-floating{position:fixed;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:2147483000;box-shadow:0 14px 36px rgba(0,0,0,.35)}
+/* Kartu/hero/statistik/gauge/saldo/riwayat: latar + teks kunci ikut tema
+   di semua tema (nama/nominal/saldo tidak hilang di Terang). */
+.card,.cardx,.glass-card,.glass-header,.hero-banner,.bill-hero-card,.action-item,
+.bni,.nav-item,.card-panel,.history-card,.balance-card,.stat-card,.stat-box,
+.t-card,.kpi .k,.itemx,.pill,.chip,.vcard,.payment-card,.payment-card-agent,
+.wifi-box,.accordion-item,.accordion-body,.modal-content,.modal-header,
+.modal-body,.modal-footer,.offcanvas,.notif-drawer-content,.notif-item,
+.topbar,.top-nav,.navbar,.bn,.bottom-nav,.customer-bottom-nav,
+.customer-public-bottom-nav,.login-card,.register-card,.otp-card,
+.content-card,.donate-card,.error-card,.activation-card,.voucher-card,
+.pay-method-item,.qris-box,.code-box,.step-item,.contact-item,.info-box,
+.otp-info,.head,.hero-section,.register-header,.otp-header,.donate-header{
+  background-color:var(--role-panel)!important;color:var(--role-text)!important;border-color:var(--role-border)!important}
+.hero-banner,.bill-hero-card,.balance-card{background:linear-gradient(135deg,var(--role-panel2),var(--role-panel))!important}
+.glass-header,.action-item,.stat-card,.notif-item,.preset-btn:not(.active),
+.payment-card,.payment-card-agent,.kpi .k,.itemx,.vcard,.pill,.chip{
+  background-color:var(--role-panel2)!important}
+.action-label,.stat-label,.traffic-gauge-unit,.traffic-gauge-scale,
+.balance-info p,.payment-fee,.form-group label,.topbar a{color:var(--role-muted)!important}
+.stat-value,.traffic-gauge-value,.balance-info h2,.card-panel h3,
+.history-card h3,.topbar h1,.payment-name,.payment-name-agent,
+.navbar-brand,.glass-header h5,.modal-title,.login-title,.company-title,.lead,.form-label{color:var(--role-text)!important}
+input,select,textarea,.form-control,.form-select,.form-control-custom{background-color:var(--role-panel2)!important;color:var(--role-text)!important;border-color:var(--role-border)!important}
+input::placeholder,textarea::placeholder{color:var(--role-muted)!important;opacity:1}
+.text-muted,.text-secondary,.muted,.form-text,.lbl,.desc,.error-desc,.footer,.footer-text,.footer-cs,.error-credit,.pub-foot,.credit,.field-help{color:var(--role-muted)!important}
+/* Label metode bayar publik + chip: token tema (Terang tidak putih-di-putih). */
+.pub-foot a{color:var(--role-violet)!important}
+code{color:var(--role-accent)}
+/* Audit41 S3: outline fokus publik token aksen tema (Terang #1d4ed8,
+   Redup/Gelap #7dd3fc); kuning style.css hilang di latar Terang. */
+:focus-visible{outline:3px solid var(--role-accent);outline-offset:2px}
+.p-name{color:var(--role-text)!important}
+.p-sub{color:var(--role-muted)!important}
+.p-chip{background:var(--role-panel2)!important;color:var(--role-text)!important;border-color:var(--role-border)!important}
+/* Navbar dashboard pelanggan: tombol tema di host navbar, baris boleh membungkus di HP. */
+.navbar .container{flex-wrap:wrap;row-gap:8px}
+a{color:var(--role-accent)}
+.text-success{color:var(--role-success)!important}
+.text-danger{color:var(--role-danger)!important}
+.text-warning{color:var(--role-warning)!important}
+.text-info,.text-primary{color:var(--role-accent)!important}
+table{--bs-table-bg:transparent;--bs-table-color:var(--role-text);--bs-table-hover-color:var(--role-text);color:var(--role-text)}
+th,td{border-color:var(--role-border)!important;color:var(--role-text)}
+.invoice-table{--bs-table-color:var(--role-text);--bs-table-bg:transparent;--bs-table-hover-color:var(--role-text);--bs-table-striped-color:var(--role-text);--bs-table-active-color:var(--role-text);color:var(--role-text)!important}
+.invoice-table thead tr,.invoice-table tbody tr{background:var(--role-panel2)!important}
+.invoice-table thead th,.invoice-table tbody td,.invoice-table .col-periode{color:var(--role-text)!important;background:transparent!important}
+.invoice-table .col-paket{color:var(--role-muted)!important}
+.invoice-table .col-jumlah{color:var(--role-accent)!important}
+.btn-outline-light,.btn-outline-secondary,.btn-outline-dark,.btn-back,.btn-outline{color:var(--role-text)!important;border-color:var(--role-muted)!important;background:var(--role-panel)!important}
+/* Tombol gradien terang berteks putih digelapkan (kontras >= 4,5). */
+.btn-pay-hero{background:linear-gradient(135deg,#b45309,#9a3412)!important;color:#fff!important}
+.btn-submit,.btn-pay{background:linear-gradient(135deg,#0369a1,#075985)!important;color:#fff!important}
+.badge-dana{background:linear-gradient(135deg,#1d4ed8,#0369a1)!important;color:#fff!important}
+.badge-gopay{background:linear-gradient(135deg,#15803d,#166534)!important;color:#fff!important}
+.badge-shopee,.badge-linkaja{background:linear-gradient(135deg,#c2410c,#b91c1c)!important;color:#fff!important}
+.badge-ovo,.badge-qris{background:linear-gradient(135deg,#6d28d9,#4338ca)!important;color:#fff!important}
+/* Status pelanggan + lencana riwayat terbaca di semua tema. */
+.status-pill.online{background:color-mix(in srgb,var(--role-success) 16%,var(--role-panel))!important;color:var(--role-success)!important;border-color:var(--role-success)!important}
+.status-pill.offline{background:var(--role-panel2)!important;color:var(--role-muted)!important;border-color:var(--role-border)!important}
+.status-pill.suspended{background:color-mix(in srgb,var(--role-danger) 16%,var(--role-panel))!important;color:var(--role-danger)!important;border-color:var(--role-danger)!important}
+.badge-success{color:var(--role-success)!important}
+/* Audit40 S1/R2: lencana kecil Bootstrap (9-11px) latar digelapkan
+   agar teks putih kontras >= 4,5 (bg-success #198754 hanya 4,53,
+   bg-primary #0d6efd 4,50, bg-danger #dc3545 4,53). */
+.badge.bg-success{background:#15803d!important;color:#fff!important}
+.badge.bg-primary{background:#1d4ed8!important;color:#fff!important}
+.badge.bg-danger{background:#b91c1c!important;color:#fff!important}
+/* Audit31: latar alert ikut tema. Bootstrap .alert-danger berlatar
+   pink terang #f8d7da; teks token gelap di atasnya kontras
+   1,08-1,42. Campuran token 14% di panel >= 5,2 semua tema. */
+.alert-danger{background:color-mix(in srgb,var(--role-danger) 14%,var(--role-panel))!important;color:var(--role-danger)!important;border-color:var(--role-danger)!important}
+.alert-success{background:color-mix(in srgb,var(--role-success) 14%,var(--role-panel))!important;color:var(--role-success)!important;border-color:var(--role-success)!important}
+.alert-warning{background:color-mix(in srgb,var(--role-warning) 14%,var(--role-panel))!important;color:var(--role-warning)!important;border-color:var(--role-warning)!important}
+.alert-info{background:color-mix(in srgb,var(--role-accent) 14%,var(--role-panel))!important;color:var(--role-accent)!important;border-color:var(--role-accent)!important}
+.otp-warning{color:var(--role-warning)!important}
+/* Audit31: kontrol Leaflet portal >= 40px (bawaan 30px). */
+.leaflet-control-zoom a,.leaflet-control-layers-toggle,.leaflet-bar a{width:40px!important;height:40px!important;line-height:40px!important}
+.leaflet-popup-close-button{width:40px!important;height:40px!important;line-height:40px!important}
+.leaflet-control-layers label{min-height:40px;display:flex;align-items:center;gap:6px}
+.alert-d{color:var(--role-danger)!important}
+/* Tombol utama publik gradien jenuh terang digelapkan (putih >= 4,5). */
+.btn-primary,.btn-register,.btn-verify,.btn-home,.btn-action-primary,.preset-btn.active{background:linear-gradient(135deg,#1d4ed8,#1e40af)!important;color:#fff!important;border-color:transparent!important}
+.btn-success,.btn-action-success{background:linear-gradient(135deg,#047857,#065f46)!important;color:#fff!important;border-color:transparent!important}
+.badge-pending{color:var(--role-warning)!important}
+.badge-failed,.alert-danger{color:var(--role-danger)!important}
+.badgey.s,.chip.g{color:var(--role-success)!important}
+.badgey.w{color:var(--role-warning)!important}
+.badgey.d,.chip.r{color:var(--role-danger)!important}
+.chip.b{color:var(--role-violet)!important}
+.no-data{color:var(--role-muted)!important}
+.att-status-card{background:linear-gradient(135deg,#5b21b6,#6d28d9)!important;border:none!important;color:#fff!important}
+/* Dialog: X putih (btn-close-white) hilang di panel Terang. */
+html[data-theme="light"] .btn-close-white{filter:none!important;opacity:.8}
+html[data-theme="dim"] .btn-close-white,html[data-theme="dark"] .btn-close-white{filter:invert(1) grayscale(100%) brightness(200%)!important;opacity:.9}
+.modal-content .form-label,.modal-content label{color:var(--role-text)!important}
+/* Kontainer gelap inline lama ikut panel tema. */
+[style*="background:rgba(15,23,42"],[style*="background: rgba(15,23,42"],
+[style*="background:rgba(15, 23, 42"],[style*="background: rgba(15, 23, 42"],
+[style*="background:rgba(30,41,59"],[style*="background: rgba(30,41,59"],
+[style*="background:rgba(30, 41, 59"],[style*="background: rgba(30, 41, 59"],
+[style*="background:#0f172a"],[style*="background: #0f172a"],
+[style*="background:#1e293b"],[style*="background: #1e293b"],
+[style*="background: rgba(0, 0, 0"],[style*="background:rgba(0,0,0"]{
+  background:var(--role-panel2)!important}
+/* Tema Terang: teks terang keras + status cerah jadi terbaca.
+   Tombol/lencana jenuh berteks putih tidak disentuh (kelas btn/badge). */
+html[data-theme="light"] .text-white:not(.btn):not(.badge),
+html[data-theme="light"] .text-light:not(.btn):not(.badge),
+html[data-theme="light"] [style*="color:#fff"]:not(.btn):not(.badge),
+html[data-theme="light"] [style*="color: #fff"]:not(.btn):not(.badge),
+html[data-theme="light"] [style*="color:#ffffff"]:not(.btn):not(.badge),
+html[data-theme="light"] [style*="color: #ffffff"]:not(.btn):not(.badge),
+html[data-theme="light"] [style*="color:white"]:not(.btn):not(.badge),
+html[data-theme="light"] [style*="color: white"]:not(.btn):not(.badge),
+html[data-theme="light"] [style*="color:#f8fafc"],html[data-theme="light"] [style*="color: #f8fafc"],
+html[data-theme="light"] [style*="color:#e2e8f0"],html[data-theme="light"] [style*="color: #e2e8f0"],
+html[data-theme="light"] [style*="color:#f1f5f9"],html[data-theme="light"] [style*="color: #f1f5f9"],html[data-theme="light"] [style*="color:#cbd5e1"],
+html[data-theme="light"] [style*="color: #cbd5e1"]{color:var(--role-text)!important}
+html[data-theme="light"] [style*="color:#94a3b8"],html[data-theme="light"] [style*="color: #94a3b8"],
+html[data-theme="light"] [style*="color:#64748b"],html[data-theme="light"] [style*="color: #64748b"],html[data-theme="light"] [style*="color:#b6c4d6"],
+html[data-theme="light"] [style*="color: #b6c4d6"]{color:var(--role-muted)!important}
+html[data-theme="light"] [style*="color:#fde047"],html[data-theme="light"] [style*="color: #fde047"]{color:#92400e!important}
+html[data-theme="light"] [style*="color:#ff7b72"],html[data-theme="light"] [style*="color: #ff7b72"]{color:#991b1b!important}
+/* Judul/paragraf/list gaya gelap bawaan halaman publik terbaca di Terang. */
+html[data-theme="light"] :where(h1,h2,h3,h4,h5,h6,p,li,strong):not(.btn):not(.badge){color:var(--role-text)!important}
+html[data-theme="light"] [style*="color:#4ade80"],html[data-theme="light"] [style*="color: #4ade80"],html[data-theme="light"] [style*="color:#22c55e"],html[data-theme="light"] [style*="color: #22c55e"],
+html[data-theme="light"] [style*="color:#10b981"],html[data-theme="light"] [style*="color: #10b981"],html[data-theme="light"] [style*="color:#34d399"],html[data-theme="light"] [style*="color: #34d399"],
+html[data-theme="light"] [style*="color:#86efac"],html[data-theme="light"] [style*="color: #86efac"],html[data-theme="light"] [style*="color:#bbf7d0"],html[data-theme="light"] [style*="color: #bbf7d0"]{color:#166534!important}
+html[data-theme="light"] [style*="color:#f87171"],html[data-theme="light"] [style*="color: #f87171"],html[data-theme="light"] [style*="color:#ef4444"],html[data-theme="light"] [style*="color: #ef4444"],
+html[data-theme="light"] [style*="color:#fca5a5"],html[data-theme="light"] [style*="color: #fca5a5"],html[data-theme="light"] [style*="color:#fecaca"],html[data-theme="light"] [style*="color: #fecaca"]{color:#991b1b!important}
+html[data-theme="light"] [style*="color:#fbbf24"],html[data-theme="light"] [style*="color: #fbbf24"],html[data-theme="light"] [style*="color:#f59e0b"],html[data-theme="light"] [style*="color: #f59e0b"],
+html[data-theme="light"] [style*="color:#fde68a"],html[data-theme="light"] [style*="color: #fde68a"]{color:#92400e!important}
+html[data-theme="light"] [style*="color:#38bdf8"],html[data-theme="light"] [style*="color: #38bdf8"],html[data-theme="light"] [style*="color:#7dd3fc"],html[data-theme="light"] [style*="color: #7dd3fc"],
+html[data-theme="light"] [style*="color:#93c5fd"],html[data-theme="light"] [style*="color: #93c5fd"],html[data-theme="light"] [style*="color:#0ea5e9"],html[data-theme="light"] [style*="color: #0ea5e9"]{color:#075985!important}
+html[data-theme="light"] [style*="color:#a5b4fc"],html[data-theme="light"] [style*="color: #a5b4fc"],html[data-theme="light"] [style*="color:#818cf8"],html[data-theme="light"] [style*="color: #818cf8"],
+html[data-theme="light"] [style*="color:#c7d2fe"],html[data-theme="light"] [style*="color: #c7d2fe"],html[data-theme="light"] [style*="color:#a78bfa"],html[data-theme="light"] [style*="color: #a78bfa"],
+html[data-theme="light"] [style*="color:#a855f7"],html[data-theme="light"] [style*="color: #a855f7"]{color:#5b21b6!important}
+html[data-theme="light"] .accordion-button{color:var(--role-text)!important;background:var(--role-panel)!important}
+html[data-theme="light"] .bg-dark{background:var(--role-panel2)!important;color:var(--role-text)!important}
+/* Audit30 tampilan: pengecualian putih tema Terang. Kartu absensi
+   ungu (.att-status-card teknisi/kolektor) dan slide promo bawaan
+   dashboard pelanggan (#promoCarousel gradien indigo/biru) latarnya
+   tetap gelap jenuh di semua tema, jadi aturan Terang di atas yang
+   mengubah teks putih/terang jadi gelap tidak boleh berlaku di
+   dalamnya (teks gelap di ungu kontrasnya hanya 1,0-2,3). Selektor
+   pengecualian sengaja lebih spesifik daripada aturan penggelap
+   (termasuk :not tombol/kontrol formulir) dan diletakkan sesudahnya.
+   Tombol dan textarea/input tidak dipaksa putih: tombol memakai
+   warna latarnya sendiri, textarea latar panel tema berteks gelap
+   tetap terbaca. Warna status dipertahankan versi terangnya. */
+html[data-theme="light"] .att-status-card:not(.btn):not(.badge){color:#ffffff!important}
+html[data-theme="light"] .att-status-card *:not(.btn):not(input):not(select):not(textarea):not(.badge-status){color:#ffffff!important}
+html[data-theme="light"] .att-status-card [style*="#fde68a"]:not(.btn):not(input):not(select):not(textarea):not(.badge-status){color:#fde68a!important}
+html[data-theme="light"] .att-status-card [style*="#fecaca"]:not(.btn):not(input):not(select):not(textarea):not(.badge-status){color:#fee2e2!important}
+html[data-theme="light"] .att-status-card .badge-status{color:#ffffff!important}
+html[data-theme="light"] .att-status-card .badge-status[style*="#10b981"]{color:#bbf7d0!important;border-color:#bbf7d0!important}
+html[data-theme="light"] .att-status-card .badge-status[style*="#ef4444"]{color:#fee2e2!important;border-color:#fee2e2!important}
+html[data-theme="light"] #promoCarousel *:not(.btn){color:#ffffff!important}
+/* Tombol garis merah di atas ungu tidak terbaca di tema mana pun. */
+.att-status-card .btn-outline-danger{color:#fee2e2!important;border-color:rgba(254,226,226,.75)!important;background:transparent!important}
+/* Nav aktif terbaca di semua tema (seller/kolektor/pelanggan/teknisi). */
+.bn-item.active,.bni.active,.nav-item.active{color:#c7d2fe!important;background:rgba(99,102,241,.2)!important;border-color:rgba(129,140,248,.55)!important}
+.bn-item.active i,.bni.active i,.nav-item.active i{color:#c7d2fe!important}
+html[data-theme="light"] .bn-item.active,html[data-theme="light"] .bni.active,
+html[data-theme="light"] .nav-item.active{color:#1d4ed8!important;background:#dbeafe!important;border-color:#93c5fd!important}
+html[data-theme="light"] .bn-item.active i,html[data-theme="light"] .bni.active i,
+html[data-theme="light"] .nav-item.active i{color:#1d4ed8!important}
+.customer-bottom-nav .nav-item{color:var(--role-muted)}
+.customer-bottom-nav .nav-item:hover{color:var(--role-text)}
+/* HP kecil: nav seller ikon di atas label, label tidak terpotong. */
+@media(max-width:480px){
+  .bn-wrap{gap:6px!important}
+  .bn-item{flex-direction:column!important;gap:3px!important;min-width:0!important;padding:8px 2px!important;font-size:11px!important;line-height:1.15;text-align:center;overflow-wrap:anywhere}
+  .bn-item i{font-size:19px!important}
+}
+/* Audit44 R2+R3 tampilan web peran/publik: font kecil inline
+   8-11px -> 12px di layar (cetak tidak berubah), kontrol sentuh
+   minimal 44px (tombol/input/select/tab/nav/Leaflet/tutup). */
+@media screen{
+  [style*="font-size:8px"],[style*="font-size: 8px"],
+  [style*="font-size:8.5px"],[style*="font-size: 8.5px"],
+  [style*="font-size:9px"],[style*="font-size: 9px"],
+  [style*="font-size:9.5px"],[style*="font-size: 9.5px"],
+  [style*="font-size:10px"],[style*="font-size: 10px"],
+  [style*="font-size:10.5px"],[style*="font-size: 10.5px"],
+  [style*="font-size:11px"],[style*="font-size: 11px"]{font-size:12px!important}
+  button,.btn,[role="button"],summary,.nav-item,.bn-item,.bni,
+  .btn-close,.gobes-role-theme-btn{min-height:44px}
+  .btn-close{min-width:44px}
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  select,textarea,.form-control,.form-select{min-height:44px}
+  input[type="checkbox"],input[type="radio"]{
+    width:24px!important;height:24px!important;flex:0 0 auto}
+  label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){
+    min-height:44px;display:inline-flex;align-items:center;gap:8px}
+  .leaflet-control-zoom a,.leaflet-control-layers-toggle,.leaflet-bar a,
+  .leaflet-popup-close-button{
+    width:44px!important;height:44px!important;line-height:44px!important}
+  .leaflet-control-layers label{min-height:44px}
+}
+@media print{.gobes-role-theme-btn{display:none!important}}
+/* Audit26 tampilan: cetak Ctrl+P — nav bawah/atas fixed semua peran
+   (seller/kolektor/pelanggan/teknisi/publik) + toast/modal/floating
+   tidak ikut tercetak berulang putih-di-putih di tiap halaman. */
+@media print{
+  .bottom-nav,.customer-bottom-nav,.customer-public-bottom-nav,.bn,.top-nav,.navbar,.sidebar,.topbar,.floating-wa,#pwa-install-banner,dialog.pwa-dialog,.gobes-role-theme-btn,.gobes-role-theme-floating,.toast-notif,#soundboxToastContainer,.soundbox-toast-card,.gobes-palette,.gobes-palette.open,.modal.show,.gobes-tools,.gobes-swatches,.gobes-search-btn,.gobes-focus-exit,#gobes-quick-help,.gobes-dock-tip,.gobes-schematic,.modal,.modal-backdrop,.mo,.modal-overlay,.modal-wrapper,.ap-modal,#lockedMenuModal,.noc-chat-fab,.noc-chat-panel,.ai-voice-hud,.gobes-fs-toast,.noc-overlay,.print-controls,.top-actions,.leaflet-control-container,#appMapCredit,#seller-copy-toast,.floating-btn,.no-print{display:none!important}
+  body{padding-top:0!important;padding-bottom:0!important}
+  .container{padding-bottom:0!important}
+}
+/* Audit28 tampilan: cetak portal/login peran hitam di atas putih dan
+   mengalir antarhalaman. Tema Gelap/Redup layar (teks terang di panel
+   gelap) sebelumnya tercetak putih-di-putih bila latar tidak dicetak,
+   dan wadah 100vh/overflow hidden memotong isi sesudah halaman 1.
+   Selektor elemen (spesifisitas rendah) agar halaman cetak khusus
+   berkelas sendiri (stiker ONU) tetap menang. */
+@media print{
+  *,*::before,*::after{background:transparent!important;color:#000000!important;
+    box-shadow:none!important;text-shadow:none!important}
+  html,body{background:#ffffff!important;color:#000000!important;
+    height:auto!important;min-height:0!important;max-height:none!important;
+    overflow:visible!important;position:static!important}
+  body::before,body::after{display:none!important}
+  div,section,main,article,header,footer,form,ul,ol{
+    height:auto!important;max-height:none!important;overflow:visible!important}
+  div,section{flex-wrap:wrap!important;min-width:0!important}
+  .container,.container-fluid,.wrap,.mw,.page,.login-card,.register-card,
+  .otp-card,.content-card,.card,.cardx,.glass-card{
+    width:auto!important;max-width:100%!important;height:auto!important;
+    max-height:none!important;overflow:visible!important;position:static!important}
+  table{min-width:0!important;width:100%!important;max-width:100%!important}
+  th,td{min-width:0!important;overflow-wrap:anywhere}
+  img,canvas,svg{max-width:100%!important}
+  a{color:#000000!important;text-decoration:none!important}
+}
+/* Audit29 tampilan: gerak dikurangi di semua portal peran (pelanggan/
+   seller/kolektor/teknisi/publik yang memakai bootstrap ini), sama
+   seperti admin.css + login publik. Animasi denyut/spinner/transisi
+   dan gulir halus dimatikan; isi tetap tampil utuh. */
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto!important}
+  *,*::before,*::after{animation-duration:.01ms!important;
+    animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+/* Audit46 tampilan peran/publik: sisa Audit44/45. Sentuh tautan
+   tab/paginasi/chip + tutup alert 44x44 (dulu tanpa gaya), font
+   kelas dashboard/nav/biaya 9-10px -> 11-12px, overflow HP
+   select/tab/judul, Terang warna pastel yang belum terpetakan +
+   varian huruf besar, cetak reveal/tutup tidak hilang/melayang. */
+@media screen{
+ .pagination a,.pagination button,.nav-tabs a,.nav-tabs button,
+ .tab-bar a,.tab-bar button,.tabs a,.tabs button,.chip a,a.chip,
+ button.chip{min-height:44px;display:inline-flex;align-items:center;
+   justify-content:center}
+ .btn-close,.gobes-alert-close{min-width:44px;min-height:44px}
+ .alert{position:relative}
+ .alert .gobes-alert-close{margin-left:auto;flex:none;width:44px;height:44px;
+   border:1px solid currentColor;border-radius:8px;background:transparent;
+   color:inherit;cursor:pointer;font-size:16px;line-height:1}
+ .stat-label,.action-label,.traffic-gauge-unit,.traffic-gauge-scale,
+ .payment-fee,.p-chip{font-size:12px!important;line-height:1.35}
+ .notif-badge-count,.bni span{font-size:11px!important;line-height:1.3}
+ select,input,textarea{max-width:100%;min-width:0}
+ .tab-bar,.tabs,.nav-tabs,.filter-bar{flex-wrap:wrap;max-width:100%}
+ .tab-bar>*,.tabs>*,.nav-tabs>*,.filter-bar>*,.card-hd>*,.topbar>*{min-width:0}
+ h1,h2,h3,.top-nav-title{overflow-wrap:anywhere}
+ .top-nav-title{white-space:normal}
+ html[data-theme="light"] [style*="color:#bae6fd" i],
+ html[data-theme="light"] [style*="color: #bae6fd" i]{color:#075985!important}
+ html[data-theme="light"] [style*="color:#a7f3d0" i],
+ html[data-theme="light"] [style*="color: #a7f3d0" i]{color:#065f46!important}
+ html[data-theme="light"] [style*="color:#e0e7ff" i],
+ html[data-theme="light"] [style*="color: #e0e7ff" i],
+ html[data-theme="light"] [style*="color:#fff7ed" i],
+ html[data-theme="light"] [style*="color: #fff7ed" i]{color:var(--role-text)!important}
+ html[data-theme="light"] [style*="color:#FFFFFF" i]:not(.btn):not(.badge),
+ html[data-theme="light"] [style*="color: #FFFFFF" i]:not(.btn):not(.badge),
+ html[data-theme="light"] [style*="color:#F8FAFC" i],
+ html[data-theme="light"] [style*="color: #F8FAFC" i]{color:var(--role-text)!important}
+}
+@media print{
+ .reveal{opacity:1!important;transform:none!important}
+ .gobes-alert-close,.sidebar-overlay{display:none!important}
+ thead{display:table-header-group!important}
+ tr{break-inside:avoid!important}
+}
+</style>
+<script>
+/* Audit28 tampilan: pengait aksesibilitas otomatis (sistemik, aman).
+   Label tanpa for yang bersebelahan dengan satu kontrol diikat ke
+   kontrol itu; gambar tanpa alt diberi alt dari konteks/tautan
+   (kosong = dekoratif); modal jadi role=dialog berlabel judulnya,
+   fokus masuk saat dibuka, Tab berputar di dalam, Escape menutup
+   lewat tombol tutup aslinya, fokus kembali saat ditutup; checkbox/
+   radio binding yang display:none dibuat bisa difokus keyboard
+   (tetap tak terlihat, label ber-outline saat fokus). Tidak mengubah
+   data/transaksi; guard mencegah dobel bila gobes-ui + theme_bootstrap
+   sama-sama dimuat. */
+(function(){
+'use strict';
+if(window.__gobesA11yInit)return;window.__gobesA11yInit=true;
+var seq=0,lastFocus=null,openModal=null;
+var MODAL_SEL='.modal,.mo,.modal-overlay,.ap-modal,.modal-wrapper,.gobes-schematic,#lockedMenuModal'; /* Audit34 R9 */
+function labelable(el){
+ return !!el&&((el.tagName==='INPUT'&&el.type!=='hidden')||
+  el.tagName==='SELECT'||el.tagName==='TEXTAREA');
+}
+function hasLabel(el){
+ if(el.getAttribute('aria-label')||el.getAttribute('aria-labelledby'))return true;
+ if(el.closest&&el.closest('label'))return true;
+ if(!el.id)return false;
+ try{return !!document.querySelector(
+  'label[for="'+el.id.replace(/["\\]/g,'\\$&')+'"]');}catch(e){return false;}
+}
+function bindLabels(root){
+ var labels=root.querySelectorAll?root.querySelectorAll('label:not([for])'):[];
+ Array.prototype.forEach.call(labels,function(label){
+  if(label.querySelector('input,select,textarea'))return;
+  if(!label.textContent.replace(/\s+/g,' ').trim())return;
+  var node=label.parentElement,depth=0,candidate=null;
+  while(node&&depth<4&&!candidate){
+   var controls=node.querySelectorAll('input,select,textarea');
+   for(var i=0;i<controls.length;i++){
+    var c=controls[i];
+    if(!labelable(c)||hasLabel(c))continue;
+    if(!(label.compareDocumentPosition(c)&Node.DOCUMENT_POSITION_FOLLOWING))continue;
+    /* Label lain di antara label ini dan kontrol = kontrol milik
+       label terdekat itu, bukan judul kelompok ini. */
+    var between=false,others=node.querySelectorAll('label');
+    for(var j=0;j<others.length;j++){
+     var o=others[j];
+     if(o!==label&&
+        (label.compareDocumentPosition(o)&Node.DOCUMENT_POSITION_FOLLOWING)&&
+        (o.compareDocumentPosition(c)&Node.DOCUMENT_POSITION_FOLLOWING)){
+      between=true;break;
+     }
+    }
+    if(!between){candidate=c;break;}
+   }
+   if(node.tagName==='FORM'||node===document.body)break;
+   node=node.parentElement;depth++;
+  }
+  if(!candidate)return;
+  if(!candidate.id){
+   do{seq++;candidate.id='gobes-f-'+seq;}while(document.getElementById(candidate.id)!==candidate);
+  }
+  label.setAttribute('for',candidate.id);
+ });
+}
+/* Audit45 R3: kontrol filter web (select bulan/tahun/status/
+   area/router/server/kategori + cari) dulu hanya mengandalkan
+   teks opsi/placeholder: select tanpa placeholder tidak punya
+   nama aksesibel sama sekali. Label diturunkan hanya dalam
+   konteks filter nyata (form GET, .filter-bar/.srow, id/name/
+   class filter/search, monthSelect/yearSelect laporan) agar
+   field form edit (status/area di modal) tidak salah label. */
+function filterLabel(el){
+ var key=((el.id||'')+' '+(el.getAttribute('name')||'')+' '+
+   (typeof el.className==='string'?el.className:'')).toLowerCase();
+ var inFilter=false;
+ try{inFilter=!!(el.closest&&el.closest(
+   '.filter-bar,.srow,.filter-group,.ew-filters,.panel-filter-bar,'+
+   'form[method="GET" i],form[id*="filter" i],[class*="filter" i]'));}
+ catch(e){inFilter=false;}
+ if(!inFilter&&!/filter|search|cari|saring|monthselect|yearselect/.test(key))
+   return '';
+ var map=[
+  [/month|bulan/,'Filter bulan'],[/year|tahun/,'Filter tahun'],
+  [/status/,'Filter status'],[/area|wilayah/,'Filter area'],
+  [/router/,'Filter router'],[/server|acs/,'Filter server'],
+  [/date|tanggal/,'Filter tanggal'],
+  [/categor|kategori|cat-filter/,'Filter kategori'],
+  [/gps/,'Filter status titik koordinat'],
+  [/process|proses/,'Filter proses'],[/mode/,'Filter mode'],
+  [/count|jumlah|limit/,'Jumlah ditampilkan'],
+  [/search|cari|saring|\bq\b/,'Cari / saring daftar']];
+ for(var i=0;i<map.length;i++)if(map[i][0].test(key))return map[i][1];
+ if(el.tagName==='SELECT'&&el.options&&el.options[0]){
+   var first=(el.options[0].textContent||'').replace(/\s+/g,' ').trim();
+   var m=first.match(/^(?:semua|all)\s+(.+)$/i);
+   if(m)return 'Filter '+m[1].charAt(0).toLowerCase()+m[1].slice(1);
+   return 'Filter pilihan';
+ }
+ return 'Cari / saring daftar';
+}
+function labelControls(root){
+ if(!root.querySelectorAll)return;
+ Array.prototype.forEach.call(
+  root.querySelectorAll('input,select,textarea'),function(el){
+   if(!labelable(el)||hasLabel(el))return;
+   var hint=(el.getAttribute('placeholder')||el.getAttribute('title')||'')
+     .replace(/\s+/g,' ').trim();
+   var label=hint||filterLabel(el);
+   if(label)el.setAttribute('aria-label',label);
+  });
+ /* Audit46 label web: tombol/tautan ikon-saja ber-title (atau
+    hanya simbol tutup) diberi nama aksesibel dari title-nya;
+    yang sudah berteks/aria-label tidak disentuh. */
+ Array.prototype.forEach.call(
+  root.querySelectorAll('button,a'),function(el){
+   if(el.getAttribute('aria-label')||el.getAttribute('aria-labelledby'))return;
+   var text=(el.textContent||'').replace(/\s+/g,' ').trim();
+   var title=(el.getAttribute('title')||'').replace(/\s+/g,' ').trim();
+   if(title&&(!text||text.length<=2))el.setAttribute('aria-label',title);
+   else if(/^[\u00d7\u2715\u2716xX]$/.test(text))
+     el.setAttribute('aria-label','Tutup');
+  });
+}
+function fixImages(root){
+ if(!root.querySelectorAll)return;
+ Array.prototype.forEach.call(root.querySelectorAll('img:not([alt])'),function(img){
+  var host=img.closest?img.closest('a,button'):null;
+  var alt=img.getAttribute('title')||
+   (host&&(host.getAttribute('aria-label')||host.getAttribute('title')))||'';
+  img.setAttribute('alt',String(alt).replace(/\s+/g,' ').trim());
+ });
+}
+function fixHiddenChecks(root){
+ if(!root.querySelectorAll)return;
+ var found=false;
+ Array.prototype.forEach.call(root.querySelectorAll(
+  'label input[type="checkbox"],label input[type="radio"]'),function(el){
+  if(el.classList.contains('gobes-a11y-check'))return;
+  var cs=window.getComputedStyle?getComputedStyle(el):null;
+  if(cs&&cs.display==='none'){
+   el.classList.add('gobes-a11y-check');
+   var label=el.closest('label');
+   if(label)label.classList.add('gobes-a11y-toggle');
+   found=true;
+  }
+ });
+ if(found&&!document.getElementById('gobes-a11y-style')){
+  var st=document.createElement('style');st.id='gobes-a11y-style';
+  st.textContent='.gobes-a11y-toggle{position:relative}'+
+   '.gobes-a11y-check{position:absolute!important;opacity:0!important;'+
+   'width:1px!important;height:1px!important;margin:0!important;display:block!important}'+
+   '.gobes-a11y-toggle:focus-within{outline:3px solid currentColor;outline-offset:2px}';
+  (document.head||document.documentElement).appendChild(st);
+ }
+}
+/* Audit31 tampilan: div-klik bisa keyboard sistemik. Elemen
+   non-native ber-onclick / data-dash-action (kartu statistik,
+   lonceng notifikasi, nav bawah pelanggan, orb+chip Cindy,
+   hasil cari peta, kartu filter) jadi tabindex=0 role=button,
+   Enter/Spasi = klik. Overlay latar modal/sidebar dikecualikan
+   (tutup lewat tombol/Escape), tab role=tab punya panahnya
+   sendiri. Node dinamis ikut lewat scan() MutationObserver. */
+function fixClickables(root){
+ if(!root.querySelectorAll)return;
+ var list=Array.prototype.slice.call(
+  root.querySelectorAll('[onclick],[data-dash-action]'));
+ if(root.matches&&root.matches('[onclick],[data-dash-action]'))list.unshift(root);
+ list.forEach(function(el){
+  var tag=el.tagName;
+  if(tag==='A'||tag==='BUTTON'||tag==='INPUT'||tag==='SELECT'||
+     tag==='TEXTAREA'||tag==='LABEL'||tag==='SUMMARY')return;
+  if(el.classList&&(el.classList.contains('sidebar-overlay')||
+     el.classList.contains('modal-overlay')||
+     el.classList.contains('mo')))return;
+  if(el.getAttribute('role')==='tab')return;
+  if(el.hasAttribute('data-gobes-kbd'))return;
+  el.setAttribute('data-gobes-kbd','1');
+  if(!el.hasAttribute('tabindex'))el.setAttribute('tabindex','0');
+  if(!el.getAttribute('role'))el.setAttribute('role','button');
+  if(!el.getAttribute('aria-label')&&el.title){
+   el.setAttribute('aria-label',el.title);
+  }
+ });
+ if(document.getElementById&&!document.getElementById('gobes-kbd-style')){
+  var st=document.createElement('style');st.id='gobes-kbd-style';
+  st.textContent='[data-gobes-kbd]:focus-visible{outline:3px solid currentColor;outline-offset:2px}';
+  (document.head||document.documentElement).appendChild(st);
+ }
+}
+document.addEventListener('keydown',function(e){
+ if(e.key!=='Enter'&&e.key!==' ')return;
+ var el=e.target&&e.target.closest?
+  e.target.closest('[data-gobes-kbd]'):null;
+ if(!el)return;
+ if(e.target!==el&&/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/
+    .test(e.target.tagName||''))return;
+ e.preventDefault();el.click();
+});
+function prepareModal(m){
+ if(!m.getAttribute('role'))m.setAttribute('role','dialog');
+ if(!m.getAttribute('aria-modal'))m.setAttribute('aria-modal','true');
+ if(!m.hasAttribute('tabindex'))m.setAttribute('tabindex','-1');
+ if(!m.getAttribute('aria-label')&&!m.getAttribute('aria-labelledby')){
+  /* Audit35 R2: judul modal admin adalah .mh .mt (72 judul),
+     bukan h1-h6; cari itu dulu agar label dialog = judul nyata. */
+  var head=m.querySelector('.mh .mt,.mt,.modal-title,.mh h1,.mh h2,.mh h3,.mh h4,'+
+   '.modal-header h1,.modal-header h2,.modal-header h3,.modal-header h4,'+
+   '.modal-header h5,.modal-header h6,h1,h2,h3,h4,h5,h6');
+  var text=head?head.textContent.replace(/\s+/g,' ').trim().slice(0,80):'';
+  if(head&&text){
+   /* aria-labelledby (bukan salinan aria-label): judul yang
+      berubah Tambah->Edit ikut terbaca pembaca layar. */
+   if(!head.id){
+    var taken;
+    do{head.id='gobes-modal-title-'+(prepareModal.seq=(prepareModal.seq||0)+1);
+     taken=document.getElementById?document.getElementById(head.id):null;}
+    while(taken&&taken!==head);
+   }
+   m.setAttribute('aria-labelledby',head.id);
+  }
+  else m.setAttribute('aria-label',text||'Dialog');
+ }
+}
+/* Audit37 R4: kontainer tersembunyi di dalam modal (tab pane /
+   details tertutup / display:none pada induk) dulu tetap masuk
+   daftar fokus karena hanya gaya elemen itu sendiri yang dicek,
+   dan modal "teratas" dipilih dari urutan DOM, bukan tumpukan
+   tampil (z-index). Sekarang: terlihat = seluruh leluhur sampai
+   modal terlihat; teratas = z-index tertinggi (seri = DOM
+   terakhir); tumpukan modal mengingat fokus kembali per modal. */
+function elementVisible(el,stopAt){
+ var node=el,child=null;
+ while(node&&node!==stopAt){
+  if(node.hidden)return false;
+  if(node.hasAttribute&&node.hasAttribute('inert'))return false;
+  /* Audit38 R4: aria-hidden + details tertutup (selain
+     summary-nya) bukan tempat fokus yang sah. */
+  if(node.getAttribute&&node.getAttribute('aria-hidden')==='true')return false;
+  if(child&&node.tagName==='DETAILS'&&!node.open&&
+     child.tagName!=='SUMMARY')return false;
+  var cs=window.getComputedStyle?getComputedStyle(node):null;
+  if(cs&&(cs.display==='none'||cs.visibility==='hidden'||
+     cs.visibility==='collapse'))return false;
+  child=node;node=node.parentElement;
+ }
+ return true;
+}
+function fieldsetDisabled(el){
+ var fs=el.closest?el.closest('fieldset[disabled]'):null;
+ if(!fs)return false;
+ var legend=fs.querySelector(':scope > legend');
+ return !(legend&&legend.contains(el));
+}
+function modalVisible(m){
+ if(!m||!document.contains(m))return false;
+ if(!elementVisible(m,null))return false;
+ return !!(m.offsetWidth||m.offsetHeight||m.getClientRects().length);
+}
+function focusables(m){
+ return Array.prototype.filter.call(m.querySelectorAll(
+  'input:not([type="hidden"]),select,textarea,button,a[href],summary,'+
+  '[contenteditable]:not([contenteditable="false"]),iframe,[tabindex]'),
+  function(el){
+   var ti=el.getAttribute('tabindex');
+   if(el.disabled||fieldsetDisabled(el)||
+      (ti!==null&&parseInt(ti,10)<0))return false;
+   if(!elementVisible(el,m))return false;
+   return !!(el.offsetWidth||el.offsetHeight||el.getClientRects().length);
+  });
+}
+var modalStack=[];
+function topModal(){
+ var visible=Array.prototype.filter.call(
+  document.querySelectorAll(MODAL_SEL),modalVisible);
+ visible.sort(function(a,b){
+  var za=parseInt(window.getComputedStyle?getComputedStyle(a).zIndex:'',10)||0;
+  var zb=parseInt(window.getComputedStyle?getComputedStyle(b).zIndex:'',10)||0;
+  if(za!==zb)return za-zb;
+  return (a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING)?-1:1;
+ });
+ return visible.length?visible[visible.length-1]:null;
+}
+function trackModals(){
+ var top=topModal(),pendingReturn=null;
+ /* Modal yang sudah tertutup keluar tumpukan; fokus kembali ke
+    elemen pembukanya bila tidak ada modal lain di atasnya. */
+ for(var i=modalStack.length-1;i>=0;i--){
+  if(!modalVisible(modalStack[i].modal)){
+   var closed=modalStack.splice(i,1)[0];
+   if(openModal===closed.modal)openModal=null;
+   if(top&&closed.returnFocus&&top.contains(closed.returnFocus))
+    pendingReturn=closed.returnFocus;
+   if(!top&&closed.returnFocus&&document.contains(closed.returnFocus)&&
+      closed.returnFocus.focus&&
+      (!document.activeElement||document.activeElement===document.body||
+       !modalVisible(closed.modal))){
+    try{closed.returnFocus.focus();}catch(e){}
+   }
+  }
+ }
+ if(!top){openModal=null;lastFocus=null;return;}
+ if(top===openModal)return;
+ var known=false;
+ modalStack.forEach(function(entry){if(entry.modal===top)known=true;});
+ if(!known){
+  var back=(document.activeElement&&!top.contains(document.activeElement))
+   ?document.activeElement:null;
+  modalStack.push({modal:top,returnFocus:back});
+  if(!lastFocus)lastFocus=back;
+ }
+ openModal=top;prepareModal(top);
+ if(!top.contains(document.activeElement)||pendingReturn){
+  var list=focusables(top);
+  var auto=top.querySelector('[autofocus]');
+  /* Modal atas tertutup: fokus ke tombol pembukanya di modal
+     bawah, bukan melompat ke elemen pertama modal bawah. */
+  var target=(pendingReturn&&list.indexOf(pendingReturn)!==-1)
+   ?pendingReturn
+   :((auto&&list.indexOf(auto)!==-1)?auto:(list[0]||top));
+  try{target.focus();}catch(e){}
+ }
+}
+/* Audit32 tampilan: landmark portal peran/pelanggan. Elemen
+   bertanda data-gobes-main diganti <main> berkelas sama dan judul
+   bertanda data-gobes-h1 jadi <h1> (ukuran huruf dipertahankan),
+   pola audit31 admin. Guard: tidak mendobel main/h1 yang sudah ada. */
+function upgradeLandmarks(){
+ var src=document.querySelector('[data-gobes-main]');
+ if(src&&!document.querySelector('main')&&src.parentNode){
+  var main=document.createElement('main');
+  Array.prototype.forEach.call(src.attributes,function(a){
+   if(a.name!=='data-gobes-main')main.setAttribute(a.name,a.value);
+  });
+  while(src.firstChild)main.appendChild(src.firstChild);
+  src.parentNode.replaceChild(main,src);
+ }
+ var title=document.querySelector('[data-gobes-h1]');
+ if(title&&title.tagName!=='H1'&&!document.querySelector('h1')&&title.parentNode){
+  var cs=window.getComputedStyle?window.getComputedStyle(title):null;
+  var h1=document.createElement('h1');
+  Array.prototype.forEach.call(title.attributes,function(a){
+   if(a.name!=='data-gobes-h1')h1.setAttribute(a.name,a.value);
+  });
+  if(cs){h1.style.fontSize=cs.fontSize;h1.style.lineHeight=cs.lineHeight;}
+  if(!h1.style.margin)h1.style.margin='0';
+  while(title.firstChild)h1.appendChild(title.firstChild);
+  title.parentNode.replaceChild(h1,title);
+ }
+}
+function scan(root){
+ if(!root||root.nodeType!==1&&root!==document)return;
+ bindLabels(root);labelControls(root);fixImages(root);fixHiddenChecks(root);
+ fixClickables(root);
+ if(root.querySelectorAll)Array.prototype.forEach.call(
+  root.querySelectorAll(MODAL_SEL),prepareModal);
+ if(root.matches&&root.matches(MODAL_SEL))prepareModal(root);
+ trackModals();
+}
+function init(){upgradeLandmarks();scan(document);}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);
+else init();
+if(window.MutationObserver){
+ var queued=false,pending=[],scanTimer=null;
+ function scanSoon(root){
+  if(pending.indexOf(root)<0)pending.push(root);
+  if(scanTimer)return;
+  scanTimer=setTimeout(function(){
+   scanTimer=null;var roots=pending;pending=[];
+   roots.forEach(scan);
+  },200);
+ }
+ new MutationObserver(function(records){
+  var modalTouched=false;
+  records.forEach(function(r){
+   if(r.type==='attributes'){
+    var t=r.target;
+    if(t.matches&&(t.matches(MODAL_SEL)||
+       (t.closest&&t.closest(MODAL_SEL))||
+       (t.querySelector&&t.querySelector(MODAL_SEL))))
+     modalTouched=true;
+    return;
+   }
+   Array.prototype.forEach.call(r.addedNodes,function(node){
+    if(node.nodeType===1)scanSoon(node.parentElement||node);
+   });
+   Array.prototype.forEach.call(r.removedNodes,function(node){
+    if(node.nodeType===1&&(node.matches&&node.matches(MODAL_SEL)||
+       node.querySelector&&node.querySelector(MODAL_SEL)))
+     modalTouched=true;
+   });
+  });
+  if(modalTouched&&!queued){
+   queued=true;
+   setTimeout(function(){queued=false;trackModals();},0);
+  }
+ }).observe(document.documentElement,{
+  childList:true,subtree:true,attributes:true,
+  attributeFilter:['class','style','hidden','inert','open',
+   'aria-hidden','disabled']});
+}
+document.addEventListener('keydown',function(e){
+ if(e.defaultPrevented||e.isComposing)return;
+ var currentTop=topModal();
+ if(currentTop!==openModal)trackModals();
+ if(!openModal||!modalVisible(openModal))return;
+ /* Palet Ctrl+K / bantuan cepat di atas modal: Escape/Tab miliknya. */
+ if(document.querySelector('.gobes-palette.open,#gobes-quick-help'))return;
+ if(e.key==='Escape'){
+  if(openModal.getAttribute('data-bs-keyboard')==='false'||
+     openModal.getAttribute('data-keyboard')==='false')return;
+  e.preventDefault();
+  var close=null;
+  Array.prototype.forEach.call(openModal.querySelectorAll(
+   '[data-bs-dismiss="modal"],.btn-close,[aria-label="Tutup"],'+
+   '[aria-label="Close"],.close'),function(el){
+   if(!close&&!el.disabled&&!fieldsetDisabled(el)&&
+      elementVisible(el,openModal)&&
+      (el.offsetWidth||el.offsetHeight||el.getClientRects().length))
+    close=el;
+  });
+  if(close){close.click();return;}
+  openModal.classList.remove('show','open','active');
+  if(openModal.style&&openModal.style.display)openModal.style.display='none';
+  trackModals();
+ }else if(e.key==='Tab'){
+  var list=focusables(openModal);
+  if(!list.length){e.preventDefault();openModal.focus();return;}
+  var first=list[0],last=list[list.length-1];
+  if(e.shiftKey&&document.activeElement===first){
+   e.preventDefault();last.focus();
+  }else if(!e.shiftKey&&document.activeElement===last){
+   e.preventDefault();first.focus();
+  }else if(!openModal.contains(document.activeElement)){
+   e.preventDefault();first.focus();
+  }
+ }
+});
+
+/* Audit33: alert error/peringatan tidak hilang sendiri; beri tombol
+   tutup + petakan nama field mentah server ke Bahasa Indonesia. */
+function initGobesAlerts(){
+ var map=[[/\bconfirm_used\s*=\s*1\b/gi,'konfirmasi voucher terpakai'],[/\bconfirm_used\b(?!\s*=)/gi,'konfirmasi voucher terpakai'],[/\bdefault_gateway\b/gi,'gerbang pembayaran utama'],[/\bqris_static_payload\b/gi,'payload QRIS statis'],[/\bprice_override_reason\b/gi,'alasan perubahan harga'],[/\bexpired_at_reason\b/gi,'alasan perubahan tanggal kedaluwarsa'],[/\bconfirm_money_settings\s*=\s*1\b/gi,'centang konfirmasi pengaturan pembayaran'],[/\bconfirm_money_settings\b(?!\s*=)/gi,'centang konfirmasi pengaturan pembayaran'],[/\bhourly_report_enabled\b/gi,'saklar report tiap 1 jam']];
+ document.querySelectorAll('.alert').forEach(function(a){
+  var walker=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);var nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
+  nodes.forEach(function(n){var v=n.nodeValue;map.forEach(function(m){v=v.replace(m[0],m[1]);});n.nodeValue=v;});
+  if(!a.querySelector('.gobes-alert-close,[data-bs-dismiss="alert"],.btn-close')&&!a.classList.contains('alert-permanent')){
+   var b=document.createElement('button');b.type='button';b.className='gobes-alert-close';b.setAttribute('aria-label','Tutup pesan');b.textContent='\u00d7';
+   b.addEventListener('click',function(){a.style.display='none';});a.appendChild(b);
+  }
+ });
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initGobesAlerts);else initGobesAlerts();
+})();
+</script>

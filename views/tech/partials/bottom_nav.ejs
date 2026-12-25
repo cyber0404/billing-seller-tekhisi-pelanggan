@@ -1,33 +1,34 @@
+    <div class="credit" style="text-align:center;font-size:12px;color:var(--role-muted);padding:18px 12px 8px">Created by Cyber 004</div>
   </div> <!-- End container -->
 
   <nav class="bottom-nav">
-    <a href="/tech" class="nav-item <%= activePage === 'dashboard' ? 'active' : '' %>">
+    <a href="/tech" class="nav-item <%= activePage === 'dashboard' ? 'active' : '' %>"<% if (activePage === 'dashboard') { %> aria-current="page"<% } %>>
       <i class="bi bi-briefcase-fill"></i>
       <span><%= t('tech.nav.my_tasks', 'Tugas Saya') %></span>
     </a>
-    <a href="/tech/pool" class="nav-item <%= activePage === 'pool' ? 'active' : '' %>">
+    <a href="/tech/pool" class="nav-item <%= activePage === 'pool' ? 'active' : '' %>"<% if (activePage === 'pool') { %> aria-current="page"<% } %>>
       <i class="bi bi-inbox-fill"></i>
       <span><%= t('tech.nav.new_tickets', 'Tiket Baru') %></span>
     </a>
-    <a href="/tech/attendance" class="nav-item <%= activePage === 'attendance' ? 'active' : '' %>">
+    <a href="/tech/attendance" class="nav-item <%= activePage === 'attendance' ? 'active' : '' %>"<% if (activePage === 'attendance') { %> aria-current="page"<% } %>>
       <i class="bi bi-calendar-check-fill"></i>
       <span>Absensi</span>
     </a>
-    <a href="/tech/map" class="nav-item <%= activePage === 'map' ? 'active' : '' %>">
+    <a href="/tech/map" class="nav-item <%= activePage === 'map' ? 'active' : '' %>"<% if (activePage === 'map') { %> aria-current="page"<% } %>>
       <i class="bi bi-map-fill"></i>
       <span><%= t('tech.nav.map', 'Peta') %></span>
     </a>
-    <a href="/tech/monitoring" class="nav-item <%= activePage === 'monitoring' ? 'active' : '' %>">
+    <a href="/tech/monitoring" class="nav-item <%= activePage === 'monitoring' ? 'active' : '' %>"<% if (activePage === 'monitoring') { %> aria-current="page"<% } %>>
       <i class="bi bi-display-fill"></i>
       <span><%= t('tech.nav.monitor', 'Monitor') %></span>
     </a>
   </nav>
 
   <script>
+    /* Audit33: hanya sukses yang hilang sendiri; error tetap sampai ditutup */
     setTimeout(() => {
-      document.querySelectorAll('.alert').forEach(a => {
-        const bsAlert = new bootstrap.Alert(a);
-        bsAlert.close();
+      document.querySelectorAll('.alert-success').forEach(a => {
+        try { new bootstrap.Alert(a).close(); } catch (e) { a.style.display = 'none'; }
       });
     }, 4000);
   </script>

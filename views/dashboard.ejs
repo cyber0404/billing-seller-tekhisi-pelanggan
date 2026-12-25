@@ -1,18 +1,28 @@
 <!DOCTYPE html>
+<% /* Status mentah (Terhubung/Terputus/Suspended/dll) tidak tampil apa
+      adanya ke pelanggan: semua label lewat pemetaan Indonesia ini. */
+   const statusLabelId = (st) => ({
+     online: 'Terhubung', active: 'Terhubung',
+     offline: 'Terputus', inactive: 'Belum Aktif',
+     suspended: 'Isolir', isolated: 'Isolir',
+     deferred: 'Ditangguhkan', ditangguhkan: 'Ditangguhkan',
+     unknown: 'Belum Terbaca', 'tidak ditemukan': 'Tidak Ditemukan'
+   })[String(st || '').trim().toLowerCase()] || 'Status Lain'; %>
 <html lang="<%= lang || 'id' %>">
 
 <head>
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <style id="gobes-critical-bg">html{background:#090d16;color-scheme:dark}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= t('customer.dashboard_title', 'Dashboard Pelanggan') %> | GobesNet</title>
+  <title><%= t('customer.dashboard_title', 'Dasbor Pelanggan') %> | GobesNet</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/gobes-error-text.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=audit40' %>"></script>
   <link rel="stylesheet" href="/css/style.css">
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#0f172a">
@@ -35,32 +45,32 @@
     }
 
     .text-muted {
-      color: #cbd5e1 !important;
+      color: var(--role-muted, #cbd5e1) !important;
     }
 
     /* ── HIGH CONTRAST FORM & PLACEHOLDER STYLING ── */
     .form-control, .form-select {
-      color: #ffffff !important;
-      background: rgba(30, 41, 59, 0.95) !important;
+      color: var(--role-text, #ffffff) !important;
+      background: var(--role-panel2, rgba(30, 41, 59, 0.95)) !important;
     }
 
     .form-control::placeholder,
     textarea::placeholder,
     input::placeholder {
-      color: #cbd5e1 !important; /* Ultra-clear bright slate placeholder */
+      color: var(--role-muted, #cbd5e1) !important; /* Placeholder ikut tema: terbaca di Terang/Redup/Gelap */
       opacity: 1 !important;
       font-weight: 500 !important;
     }
 
     .form-label {
-      color: #f8fafc !important;
+      color: var(--role-text, #f8fafc) !important;
       font-weight: 700 !important;
       font-size: 13px !important;
       margin-bottom: 6px !important;
     }
 
     .form-text {
-      color: #e2e8f0 !important;
+      color: var(--role-muted, #e2e8f0) !important;
       font-weight: 600 !important;
       font-size: 12px !important;
       margin-top: 6px !important;
@@ -100,6 +110,15 @@
       font-size: 17px;
     }
 
+    .navbar-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
+    @media (max-width: 640px) {
+      .navbar .container { column-gap: 8px; padding-left: 12px; padding-right: 12px; }
+      .navbar-brand { font-size: 15px; min-width: 0; gap: 8px; }
+      .navbar-actions { margin-left: auto; }
+      .navbar-actions .btn { min-height: 44px; display: inline-flex; align-items: center; }
+      .notif-bell-btn { width: 44px; height: 44px; flex: 0 0 auto; }
+      .navbar .gobes-role-theme-btn { margin-left: auto; }
+    }
     .navbar-brand img {
       height: 38px;
       width: auto;
@@ -134,7 +153,7 @@
       position: absolute;
       top: -4px;
       right: -4px;
-      background: #ef4444;
+      background: #b91c1c;
       color: #fff;
       font-size: 10px;
       font-weight: 800;
@@ -181,7 +200,7 @@
     }
 
     .pulse-dot.green { background: #10b981; box-shadow: 0 0 8px #10b981; }
-    .pulse-dot.red { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+    .pulse-dot.red { background: #b91c1c; box-shadow: 0 0 8px #ef4444; }
 
     @keyframes pulseAnim {
       0%, 100% { opacity: 1; transform: scale(1); }
@@ -290,12 +309,12 @@
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
     }
 
-    .ai-pay { background: linear-gradient(135deg, #6366f1, #4f46e5); }
-    .ai-ssid { background: linear-gradient(135deg, #06b6d4, #0891b2); }
-    .ai-pass { background: linear-gradient(135deg, #10b981, #059669); }
-    .ai-reboot { background: linear-gradient(135deg, #f59e0b, #d97706); }
+    .ai-pay { background: linear-gradient(135deg, #4f46e5, #4338ca); }
+    .ai-ssid { background: linear-gradient(135deg, #155e75, #164e63); }
+    .ai-pass { background: linear-gradient(135deg, #047857, #065f46); }
+    .ai-reboot { background: linear-gradient(135deg, #b45309, #92400e); }
     .ai-ppob { background: linear-gradient(135deg, #ec4899, #db2777); }
-    .ai-ticket { background: linear-gradient(135deg, #8b5cf6, #7c3aed); }
+    .ai-ticket { background: linear-gradient(135deg, #7c3aed, #6d28d9); }
 
     .action-label {
       font-size: 11px;
@@ -325,7 +344,7 @@
     }
 
     .btn-pay-hero {
-      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      background: linear-gradient(135deg, #b45309, #9a3412);
       color: #fff;
       font-weight: 800;
       border: none;
@@ -378,11 +397,11 @@
       color: white;
     }
 
-    .stat-icon.online { background: linear-gradient(135deg, #10b981, #059669); }
+    .stat-icon.online { background: linear-gradient(135deg, #047857, #065f46); }
     .stat-icon.offline { background: linear-gradient(135deg, #64748b, #475569); }
-    .stat-icon.person { background: linear-gradient(135deg, #f59e0b, #d97706); }
-    .stat-icon.activity { background: linear-gradient(135deg, #06b6d4, #0891b2); }
-    .stat-icon.people { background: linear-gradient(135deg, #ef4444, #dc2626); }
+    .stat-icon.person { background: linear-gradient(135deg, #b45309, #92400e); }
+    .stat-icon.activity { background: linear-gradient(135deg, #155e75, #164e63); }
+    .stat-icon.people { background: linear-gradient(135deg, #dc2626, #b91c1c); }
 
     .stat-label {
       font-size: 10px;
@@ -735,17 +754,18 @@
       }
     }
   </style>
+<%- include('partials/theme_bootstrap') %>
 </head>
 
 <body>
   <!-- NAVBAR -->
   <nav class="navbar navbar-dark shadow-sm">
     <div class="container d-flex justify-content-between align-items-center">
-      <span class="navbar-brand">
-        <img src="/img/logo.png?v=gn20261220" alt="Logo"> <%= t('customer.dashboard.portal', 'Portal Pelanggan') %>
+      <span class="navbar-brand" data-gobes-h1>
+        <img alt="Logo Gobes Net" src="/img/logo.png?v=gn20261220"> <%= t('customer.dashboard.portal', 'Portal Pelanggan') %>
       </span>
 
-      <div class="d-flex align-items-center gap-2">
+      <div class="d-flex align-items-center gap-2 navbar-actions">
         <!-- PWA INSTALL -->
         <button type="button" id="btn-install-pwa-dash" class="btn btn-warning btn-sm fw-bold shadow-sm d-none d-sm-inline-flex align-items-center" onclick="triggerPwaInstall()" style="border-radius:10px; font-size:12px;">
           <i class="bi bi-download me-1"></i> App
@@ -753,7 +773,7 @@
 
         <!-- CUSTOMER BALANCE / SALDO PPOB -->
         <% if (showPPOB) { %>
-        <a href="/customer/topup" class="btn btn-dark btn-sm d-inline-flex align-items-center gap-1 text-decoration-none shadow-sm" style="border:1px solid rgba(16,185,129,0.3); background:rgba(16,185,129,0.1); color:#34d399; border-radius:10px; font-size:12px; font-weight:700;">
+        <a href="/customer/topup" class="btn btn-dark btn-sm d-inline-flex align-items-center gap-1 text-decoration-none shadow-sm" style="border:1px solid rgba(16,185,129,0.3); background:rgba(16,185,129,0.1); color:var(--role-success); border-radius:10px; font-size:12px; font-weight:700;">
           <i class="bi bi-wallet2 text-success"></i> Rp <%= customerBalance.toLocaleString('id-ID') %>
         </a>
         <% } %>
@@ -766,21 +786,21 @@
 
         <!-- STATUS BADGE -->
         <% if (customer.status === 'Online') { %>
-          <span class="status-pill online d-none d-md-inline-flex"><span class="pulse-dot green"></span> <%= t('customer.devices.online', 'Online') %></span>
+          <span class="status-pill online d-none d-md-inline-flex"><span class="pulse-dot green"></span> <%= statusLabelId(customer.status) %></span>
         <% } else { %>
-          <span class="status-pill offline d-none d-md-inline-flex"><%= customer.status %></span>
+          <span class="status-pill offline d-none d-md-inline-flex"><%= statusLabelId(customer.status) %></span>
         <% } %>
 
         <!-- RECONNECT INTERNET INSTAN -->
         <form method="POST" action="/customer/reconnect" class="d-inline" title="Muat Ulang & Sambung Ulang Internet Instan">
           <button type="submit" class="btn btn-success btn-sm fw-bold d-inline-flex align-items-center gap-1 shadow-sm" style="border-radius:10px; padding: 6px 12px; font-size:12px;">
-            <i class="bi bi-arrow-repeat"></i> Re-Connect
+            <i class="bi bi-arrow-repeat"></i> Sambung Ulang
           </button>
         </form>
 
         <!-- LOGOUT -->
         <form method="POST" action="/customer/logout" class="d-inline" onsubmit="clearPrivateCache()">
-          <button type="submit" class="btn btn-outline-danger btn-sm" style="border-radius:10px; padding: 7px 11px;">
+          <button aria-label="Keluar" type="submit" class="btn btn-outline-danger btn-sm" style="border-radius:10px; padding: 7px 11px;">
             <i class="bi bi-box-arrow-right"></i>
           </button>
         </form>
@@ -788,7 +808,8 @@
     </div>
   </nav>
 
-  <div class="container mt-4">
+  <div class="container mt-4" data-gobes-main>
+    <%- include('partials/portal_banner') %>
     <!-- ALERT NOTIFICATION -->
     <% if (typeof notif !== 'undefined' && notif && notif.text) { %>
       <% var nClass = 'alert-' + (notif.type === 'danger' ? 'danger' : notif.type === 'warning' ? 'warning' : notif.type === 'info' ? 'info' : 'success'); %>
@@ -796,14 +817,14 @@
         <i class="bi bi-info-circle me-2"></i> <%= notif.text %>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
       </div>
-      <script>setTimeout(() => { var a = document.getElementById('notif-alert'); if (a) a.classList.remove('show'); }, 4000);</script>
+      <% if (notif.type !== 'danger' && notif.type !== 'warning') { %><script>setTimeout(() => { var a = document.getElementById('notif-alert'); if (a) a.classList.remove('show'); }, 4000);</script><% } %>
     <% } %>
 
     <!-- PROMO SLIDES CAROUSEL -->
     <div id="promoCarousel" class="carousel slide carousel-fade mb-4" data-bs-ride="carousel" data-bs-interval="5000" style="border-radius: 20px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.3); border:1px solid var(--card-border);">
       <div class="carousel-inner">
         <div class="carousel-item active">
-          <div style="background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%); aspect-ratio: 16/6; min-height: 110px; display: flex; align-items: center; justify-content: center; color: white; font-size: 18px; font-weight: bold;">
+          <div style="background: linear-gradient(135deg, #4f46e5 0%, #1d4ed8 100%); aspect-ratio: 16/6; min-height: 110px; display: flex; align-items: center; justify-content: center; color: white; font-size: 18px; font-weight: bold;">
             <i class="bi bi-wifi me-2"></i><span>Selamat Datang di Portal Pelanggan</span>
           </div>
         </div>
@@ -811,18 +832,55 @@
     </div>
     <script>
       fetch('/customer/api/promo-slides')
-        .then(r => r.json())
+        .then(async r => { const _d = await r.json().catch(() => ({})); if (!r.ok && _d && typeof _d === 'object') { _d.success = false; _d.ok = false; } return _d; })
         .then(slides => {
-          if (slides && slides.length > 0) {
-            const inner = document.querySelector('#promoCarousel .carousel-inner');
-            inner.innerHTML = slides.map((s, i) => `
-              <div class="carousel-item ${i === 0 ? 'active' : ''}">
-                <a href="${s.url || '#'}" ${s.open_in_new_tab ? 'target="_blank"' : ''}>
-                  <img src="${s.image_path}" alt="${s.title || 'Promo'}" style="width:100%; aspect-ratio:16/6; object-fit:cover;" onerror="var it=this.closest('.carousel-item'); if(it){var wasActive=it.classList.contains('active'); it.remove(); var first=document.querySelector('#promoCarousel .carousel-item'); if(first && wasActive) first.classList.add('active'); if(!first){var c=document.getElementById('promoCarousel'); if(c) c.style.display='none';}}">
-                </a>
-              </div>
-            `).join('');
-          }
+          if (!Array.isArray(slides) || slides.length === 0) return;
+          const inner = document.querySelector('#promoCarousel .carousel-inner');
+          if (!inner) return;
+          // DOM + properti, bukan innerHTML: judul/URL/gambar promo
+          // tidak bisa keluar dari atribut menjadi markup/JS.
+          // URL hanya http(s) atau path lokal satu garis miring;
+          // gambar hanya path upload lokal atau http(s).
+          const safeUrl = (raw, fallback) => {
+            const v = String(raw || '').trim();
+            if (/^https?:\/\//i.test(v)) {
+              try { return new URL(v).toString(); } catch (_) { return fallback; }
+            }
+            if (v.startsWith('/') && !v.startsWith('//') && !v.startsWith('/\\')) return v;
+            return fallback;
+          };
+          const items = [];
+          slides.forEach((slide) => {
+            const imgSrc = safeUrl(slide && slide.image_path, '');
+            if (!imgSrc) return;
+            const item = document.createElement('div');
+            item.className = 'carousel-item' + (items.length === 0 ? ' active' : '');
+            const link = document.createElement('a');
+            link.href = safeUrl(slide.url, '#');
+            if (slide.open_in_new_tab === true || slide.open_in_new_tab === 1 ||
+                slide.open_in_new_tab === '1' || slide.open_in_new_tab === 'true') {
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+            }
+            const img = document.createElement('img');
+            img.src = imgSrc;
+            img.alt = String(slide.title || 'Promo');
+            img.style.cssText = 'width:100%; aspect-ratio:16/6; object-fit:cover;';
+            img.addEventListener('error', () => {
+              const wasActive = item.classList.contains('active');
+              item.remove();
+              const first = document.querySelector('#promoCarousel .carousel-item');
+              if (first && wasActive) first.classList.add('active');
+              if (!first) {
+                const c = document.getElementById('promoCarousel');
+                if (c) c.style.display = 'none';
+              }
+            });
+            link.appendChild(img);
+            item.appendChild(link);
+            items.push(item);
+          });
+          if (items.length) inner.replaceChildren(...items);
         }).catch(() => {});
     </script>
 
@@ -835,9 +893,9 @@
               ID: <%= profile ? (profile.genieacs_tag || profile.pppoe_username || profile.phone) : customer.phone %>
             </span>
             <% if (profile) { %>
-              <span class="status-pill <%= profile.status === 'active' ? 'online' : 'suspended' %>">
-                <span class="pulse-dot <%= profile.status === 'active' ? 'green' : 'red' %>"></span>
-                Layanan: <%= profile.status === 'active' ? 'AKTIF' : profile.status === 'suspended' ? 'ISOLIR' : profile.status === 'inactive' ? 'BELUM AKTIF' : String(profile.status || '-').toUpperCase() %>
+              <span class="status-pill <%= String(profile.status || '').trim().toLowerCase() === 'active' ? 'online' : 'suspended' %>">
+                <span class="pulse-dot <%= String(profile.status || '').trim().toLowerCase() === 'active' ? 'green' : 'red' %>"></span>
+                Layanan: <%= String(profile.status || '').trim().toLowerCase() === 'active' ? 'AKTIF' : statusLabelId(profile.status).toUpperCase() %>
               </span>
             <% } %>
           </div>
@@ -845,7 +903,7 @@
             <%= t('customer.dashboard.hello', 'Halo') %>, <%= profile ? profile.name : customer.phone %> 👋
           </h3>
           <p class="text-muted small mb-0 d-flex align-items-center gap-2">
-            <span><i class="bi bi-reception-4 text-success"></i> Sinyal Optik: <strong><%= (customer.rxPower && customer.rxPower !== '-') ? customer.rxPower : 'belum terbaca' %></strong></span>
+            <span><i class="bi bi-reception-4 text-success"></i> Sinyal Optik: <strong><%= (() => { const rx = customer.rxPower; if (rx === null || rx === undefined || rx === '' || rx === '-' || rx === 'N/A') return 'belum terbaca'; if (String(rx).toUpperCase() === 'LOS') return 'LOS (sinyal hilang)'; const n = Number(String(rx).replace(',', '.')); return (Number.isFinite(n) && n !== 0) ? n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' dBm' : 'belum terbaca'; })() %></strong></span>
             <span>•</span>
             <span><i class="bi bi-hdd-network text-info"></i> <%= customer.pppoeUsername || (profile && profile.pppoe_username) || 'PPPoE belum terbaca' %></span>
           </p>
@@ -853,17 +911,62 @@
 
         <!-- RE-SYNC / ONU POLL BUTTON -->
         <% if (profile && !profile.birth_date) { %>
-<div style="position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:16px">
-<div style="background:#fff;color:#111;border-radius:20px;padding:24px;max-width:420px;width:100%;text-align:center">
-<div style="font-size:42px">🎂</div>
-<h3 style="margin:8px 0">Lengkapi Tanggal Lahir</h3>
+<!-- Audit37 R8: overlay bisa digeser di layar pendek/landscape,
+     dialog tidak terpotong; ikon profil/keamanan, bukan kue
+     ulang tahun (alasan data ini profil + keamanan akun). -->
+<div id="birthDateOverlay" style="position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.75);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;overscroll-behavior:contain">
+<div id="birthDateDialog" role="dialog" aria-modal="true" aria-labelledby="birthDateTitle" style="background:var(--role-panel,#fffdf7);color:var(--role-text,#1e293b);border:1px solid var(--role-border,rgba(71,85,105,.2));border-radius:20px;padding:24px;max-width:420px;width:100%;text-align:center;margin:auto;max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain">
+<div style="font-size:42px;line-height:1" aria-hidden="true"><i class="bi bi-shield-check"></i></div>
+<h3 id="birthDateTitle" style="margin:8px 0">Lengkapi Tanggal Lahir</h3>
 <p>Mohon lengkapi data profil Anda untuk melanjutkan. Data ini diperlukan untuk melengkapi profil pelanggan dan keamanan akun Anda.</p>
-<% if (typeof notif !== 'undefined' && notif && notif.type === 'danger' && notif.text) { %><div role="alert" style="background:#fee2e2;color:#991b1b;border-radius:12px;padding:10px;margin-bottom:12px;font-weight:600"><%= notif.text %></div><% } %>
-<div id="birthDateError" role="alert" style="display:none;background:#fee2e2;color:#991b1b;border-radius:12px;padding:10px;margin-bottom:12px;font-weight:600"></div>
+<% if (typeof notif !== 'undefined' && notif && notif.type === 'danger' && notif.text) { %><div role="alert" style="background:color-mix(in srgb,var(--role-danger,#991b1b) 14%,var(--role-panel,#fffdf7));color:var(--role-danger,#991b1b);border-radius:12px;padding:10px;margin-bottom:12px;font-weight:600"><%= notif.text %></div><% } %>
+<div id="birthDateError" role="alert" style="display:none;background:color-mix(in srgb,var(--role-danger,#991b1b) 14%,var(--role-panel,#fffdf7));color:var(--role-danger,#991b1b);border-radius:12px;padding:10px;margin-bottom:12px;font-weight:600"></div>
 <form method="POST" action="/customer/birth-date" onsubmit="return validateBirthDate(this)">
-<input type="date" name="birth_date" required max="<%= new Date().toISOString().slice(0,10) %>" style="width:100%;padding:12px;border-radius:12px;border:1px solid #ccc;margin-bottom:12px">
-<button type="submit" style="width:100%;padding:12px;border:0;border-radius:12px;background:#ea580c;color:#fff;font-weight:700">Simpan dan Lanjutkan</button>
+<label for="birthDateInput" style="display:block;text-align:left;font-weight:700;margin-bottom:6px">Tanggal lahir</label>
+<input id="birthDateInput" type="date" name="birth_date" required max="<%= new Date().toISOString().slice(0,10) %>" style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--role-border,rgba(71,85,105,.35));background:var(--role-panel2,#ede8da);color:var(--role-text,#1e293b);margin-bottom:12px">
+<button type="submit" style="width:100%;padding:12px;border:0;border-radius:12px;background:#c2410c;color:#fff;font-weight:700;min-height:48px">Simpan dan Lanjutkan</button>
 </form></div></div>
+<script>
+  /* Audit36-10: fokus awal masuk dialog tanggal lahir dan Tab
+     terperangkap di dalam dialog (aria-modal), tidak lari ke
+     halaman di belakangnya. Dialog wajib diisi, jadi tidak ada
+     tombol tutup/Escape. */
+  (function () {
+    var dialog = document.getElementById('birthDateDialog');
+    if (!dialog) return;
+    /* Halaman di belakang dialog tidak ikut bergeser. */
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    function focusables() {
+      return Array.prototype.slice.call(dialog.querySelectorAll(
+        'input, button, select, textarea, a[href], [tabindex]:not([tabindex="-1"])'))
+        .filter(function (el) { return !el.disabled && el.offsetParent !== null; });
+    }
+    var input = document.getElementById('birthDateInput');
+    setTimeout(function () { if (input) input.focus(); }, 50);
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab') return;
+      var els = focusables();
+      if (!els.length) { e.preventDefault(); return; }
+      var first = els[0], last = els[els.length - 1];
+      var active = document.activeElement;
+      if (!dialog.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault(); first.focus();
+      }
+    }, true);
+    document.addEventListener('focusin', function (e) {
+      if (!dialog.contains(e.target)) {
+        var els = focusables();
+        if (els.length) els[0].focus();
+      }
+    }, true);
+  })();
+</script>
 <% } %>
 <div id="deviceSyncPanel" data-sync-in-progress="<%= customer.syncInProgress ? 'true' : 'false' %>">
           <button type="button" id="btnDeviceRefresh" class="btn btn-outline-light btn-sm fw-bold px-3 py-2" style="border-radius:12px; border-color:rgba(99,102,241,0.4); background:rgba(15,23,42,0.6);">
@@ -876,8 +979,9 @@
 
     <!-- INVOICE STATUS HERO CARD -->
     <% 
-      const paidInvoices = (invoices || []).filter(i => i.status === 'paid');
-      const unpaidInvoices = (invoices || []).filter(i => i.status !== 'paid');
+      const _invSt = (i) => String((i && i.status) || '').trim().toLowerCase();
+      const paidInvoices = (invoices || []).filter(i => ['paid','lunas'].includes(_invSt(i)));
+      const unpaidInvoices = (invoices || []).filter(i => _invSt(i) === 'unpaid');
       const hasUnpaid = unpaidInvoices.length > 0;
       const latestUnpaid = hasUnpaid ? unpaidInvoices[0] : null;
 
@@ -885,7 +989,7 @@
       const payInvoice = hasUnpaid ? unpaidInvoices[unpaidInvoices.length - 1] : null;
       const payInvoiceAmount = payInvoice ? (Number(payInvoice.amount != null ? payInvoice.amount : (payInvoice.package_price != null ? payInvoice.package_price : 0)) || 0) : 0;
       const otherUnpaidAmount = Math.max(0, totalUnpaidAmount - payInvoiceAmount);
-      const unpaidPeriods = unpaidInvoices.map(i => `${i.period_month}/${i.period_year}`).join(', ');
+      const unpaidPeriods = unpaidInvoices.map(i => (i.period_month>=1&&i.period_month<=12&&i.period_year>=2000&&i.period_year<=2100)?`${i.period_month}/${i.period_year}`:'periode belum terbaca').join(', ');
       const unpaidCount = unpaidInvoices.length;
     %>
     <div class="bill-hero-card <%= !hasUnpaid ? 'paid' : '' %>">
@@ -901,7 +1005,7 @@
             <h5 class="fw-bold mb-0 text-white">Rp <%= parseInt(totalUnpaidAmount || 0).toLocaleString('id-ID') %></h5>
             <div class="small" style="color:#cbd5e1; font-weight:500; margin-top:2px;">
               Periode <%= unpaidPeriods %> <%= unpaidCount > 1 ? '• Total semua tunggakan' : '• Jatuh tempo tgl 2' %>
-              <% if (unpaidCount > 1) { %><br>Tombol bayar melunasi tagihan tertua (<%= payInvoice.period_month %>/<%= payInvoice.period_year %>) sebesar Rp <%= payInvoiceAmount.toLocaleString('id-ID') %>; sisa tunggakan lain Rp <%= otherUnpaidAmount.toLocaleString('id-ID') %> dibayar terpisah.<% } %>
+              <% if (unpaidCount > 1) { %><br>Tombol bayar melunasi tagihan tertua (<%= (payInvoice.period_month>=1&&payInvoice.period_month<=12&&payInvoice.period_year>=2000&&payInvoice.period_year<=2100)?(payInvoice.period_month+'/'+payInvoice.period_year):'periode belum terbaca' %>) sebesar Rp <%= payInvoiceAmount.toLocaleString('id-ID') %>; sisa tunggakan lain Rp <%= otherUnpaidAmount.toLocaleString('id-ID') %> dibayar terpisah.<% } %>
             </div>
           <% } else { %>
             <div class="badge bg-success fw-bold mb-1" style="font-size:10px; letter-spacing:0.5px;">SEMUA TAGIHAN LUNAS</div>
@@ -912,7 +1016,7 @@
       </div>
 
       <% if (hasUnpaid) { %>
-        <button type="button" class="btn-pay-hero" onclick="openPaymentModal('<%= payInvoice.id %>', '<%= payInvoiceAmount %>')">
+        <button type="button" class="btn-pay-hero" data-dash-action="pay" data-invoice-id="<%= payInvoice.id %>" data-amount="<%= payInvoiceAmount %>">
           <i class="bi bi-qr-code-scan"></i> BAYAR SEKARANG (QRIS)
         </button>
       <% } %>
@@ -921,21 +1025,21 @@
     <!-- QUICK ACTION DOCK (6 ICONS) -->
     <div class="action-grid">
       <% const navPayAmt = hasUnpaid ? payInvoiceAmount : 0; %>
-      <div class="action-item" onclick="<%= hasUnpaid ? `openPaymentModal('${payInvoice.id}', '${navPayAmt}')` : `location.href='#billing-section'` %>">
+      <div class="action-item" data-dash-action="<%= hasUnpaid ? 'pay' : 'billing' %>"<% if (hasUnpaid) { %> data-invoice-id="<%= payInvoice.id %>" data-amount="<%= navPayAmt %>"<% } %>>
         <div class="action-icon ai-pay"><i class="bi bi-credit-card-2-front-fill"></i></div>
         <div class="action-label">Bayar Tagihan</div>
       </div>
-      <div class="action-item" onclick="editSsid('<%= (customer.tags && customer.tags[0]) || customer.id %>', '<%= customer.ssid %>')">
+      <div class="action-item" data-dash-action="ssid" data-device-id="<%= (customer.tags && customer.tags[0]) || customer.id %>" data-ssid="<%= customer.ssid || '' %>">
         <div class="action-icon ai-ssid"><i class="bi bi-wifi"></i></div>
         <div class="action-label">Nama WiFi</div>
       </div>
-      <div class="action-item" onclick="editPassword('<%= (customer.tags && customer.tags[0]) || customer.id %>')">
+      <div class="action-item" data-dash-action="password" data-device-id="<%= (customer.tags && customer.tags[0]) || customer.id %>">
         <div class="action-icon ai-pass"><i class="bi bi-key-fill"></i></div>
         <div class="action-label">Sandi WiFi</div>
       </div>
-      <div class="action-item" onclick="rebootDevice('<%= (customer.tags && customer.tags[0]) || customer.id %>')">
+      <div class="action-item" data-dash-action="reboot" data-device-id="<%= (customer.tags && customer.tags[0]) || customer.id %>">
         <div class="action-icon ai-reboot"><i class="bi bi-arrow-clockwise"></i></div>
-        <div class="action-label">Restart Modem</div>
+        <div class="action-label">Mulai Ulang Modem</div>
       </div>
       <div class="action-item" onclick="const m = new bootstrap.Modal(document.getElementById('ticketModal')); m.show();">
         <div class="action-icon ai-ticket"><i class="bi bi-headset"></i></div>
@@ -959,21 +1063,21 @@
                   <i class="bi bi-power"></i>
                 </div>
                 <div class="stat-label">Status Router</div>
-                <div class="stat-value"><%= customer.status %></div>
+                <div class="stat-value"><%= statusLabelId(customer.status) %></div>
               </div>
               <div class="stat-card">
                 <div class="stat-icon activity">
                   <i class="bi bi-reception-4"></i>
                 </div>
                 <div class="stat-label">Rx Optical</div>
-                <div class="stat-value"><%= customer.rxPower %></div>
+                <div class="stat-value"><%= (() => { const rx = customer.rxPower; if (rx === null || rx === undefined || rx === '' || rx === '-' || rx === 'N/A') return 'belum terbaca'; if (String(rx).toUpperCase() === 'LOS') return 'LOS (sinyal hilang)'; const n = Number(String(rx).replace(',', '.')); return (Number.isFinite(n) && n !== 0) ? n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' dBm' : 'belum terbaca'; })() %></div>
               </div>
               <div class="stat-card">
                 <div class="stat-icon people">
                   <i class="bi bi-laptop"></i>
                 </div>
                 <div class="stat-label">Pengguna Terhubung</div>
-                <div class="stat-value"><%= customer.totalAssociations || 0 %> User</div>
+                <div class="stat-value"><%= (customer.totalAssociations === null || customer.totalAssociations === undefined || customer.totalAssociations === '' || customer.totalAssociations === '-') ? 'belum terbaca' : Number(customer.totalAssociations).toLocaleString('id-ID') + ' Pengguna' %></div>
               </div>
             </div>
 
@@ -981,13 +1085,13 @@
             <div class="wifi-box mb-3" style="background:rgba(15,23,42,0.7); border:1px solid var(--card-border); border-radius:16px; padding:16px;">
               <div class="d-flex align-items-center justify-content-between mb-2">
                 <span class="small fw-bold" style="color:#93c5fd;"><i class="bi bi-wifi text-info me-1"></i> Nama SSID WiFi</span>
-                <button class="btn btn-link btn-sm text-info p-0 text-decoration-none fw-bold" onclick="editSsid('<%= (customer.tags && customer.tags[0]) || customer.id %>', '<%= customer.ssid %>')">Ubah <i class="bi bi-pencil"></i></button>
+                <button type="button" class="btn btn-link btn-sm text-info p-0 text-decoration-none fw-bold" data-dash-action="ssid" data-device-id="<%= (customer.tags && customer.tags[0]) || customer.id %>" data-ssid="<%= customer.ssid || '' %>">Ubah <i class="bi bi-pencil"></i></button>
               </div>
               <div class="fw-bold text-white mb-3" style="font-size:16px;"><%= customer.ssid || '-' %></div>
 
               <div class="d-flex align-items-center justify-content-between mb-1">
-                <span class="small fw-bold" style="color:#86efac;"><i class="bi bi-shield-lock text-success me-1"></i> Password WiFi</span>
-                <button class="btn btn-link btn-sm text-success p-0 text-decoration-none fw-bold" onclick="editPassword('<%= (customer.tags && customer.tags[0]) || customer.id %>')">Ubah <i class="bi bi-pencil"></i></button>
+                <span class="small fw-bold" style="color:#86efac;"><i class="bi bi-shield-lock text-success me-1"></i> Kata Sandi WiFi</span>
+                <button type="button" class="btn btn-link btn-sm text-success p-0 text-decoration-none fw-bold" data-dash-action="password" data-device-id="<%= (customer.tags && customer.tags[0]) || customer.id %>">Ubah <i class="bi bi-pencil"></i></button>
               </div>
               <div class="small" style="color:#cbd5e1;">Sandi WiFi tersembunyi demi keamanan dan tidak ditampilkan di portal. Gunakan tombol Ubah bila ingin menggantinya.</div>
             </div>
@@ -1021,14 +1125,14 @@
         <div class="glass-card h-100 mb-0">
           <div class="glass-header">
             <h5><i class="bi bi-speedometer2 me-2 text-info"></i> Pemantauan Trafik Real-Time</h5>
-            <span class="badge bg-info text-dark" style="border-radius:8px;">Live Mbps</span>
+            <span class="badge bg-info text-dark" style="border-radius:8px;">Mbps Langsung</span>
           </div>
           <div class="p-3 p-md-4 d-flex flex-column justify-content-center">
             <div class="row g-3 text-center">
               <div class="col-6">
-                <div class="stat-label" style="color:#cbd5e1; font-weight:600;">Trafik Download</div>
+                <div class="stat-label" style="color:#cbd5e1; font-weight:600;">Trafik Unduh</div>
                 <div class="traffic-gauge">
-                  <canvas id="pppoe_rx_gauge" width="220" height="140" data-max="<%= typeof trafficMaxDownMbps !== 'undefined' ? trafficMaxDownMbps : 10 %>"></canvas>
+                  <canvas id="pppoe_rx_gauge" width="220" height="140" role="img" aria-label="Meteran trafik download saat ini dalam Mbps" data-max="<%= typeof trafficMaxDownMbps !== 'undefined' ? trafficMaxDownMbps : 10 %>"></canvas>
                   <div class="traffic-gauge-center">
                     <div class="traffic-gauge-value" id="pppoe_rx_value">-</div>
                     <div class="traffic-gauge-unit" id="pppoe_rx_unit">&nbsp;</div>
@@ -1040,9 +1144,9 @@
                 </div>
               </div>
               <div class="col-6">
-                <div class="stat-label" style="color:#cbd5e1; font-weight:600;">Trafik Upload</div>
+                <div class="stat-label" style="color:#cbd5e1; font-weight:600;">Trafik Unggah</div>
                 <div class="traffic-gauge">
-                  <canvas id="pppoe_tx_gauge" width="220" height="140" data-max="<%= typeof trafficMaxUpMbps !== 'undefined' ? trafficMaxUpMbps : 10 %>"></canvas>
+                  <canvas id="pppoe_tx_gauge" width="220" height="140" role="img" aria-label="Meteran trafik upload saat ini dalam Mbps" data-max="<%= typeof trafficMaxUpMbps !== 'undefined' ? trafficMaxUpMbps : 10 %>"></canvas>
                   <div class="traffic-gauge-center">
                     <div class="traffic-gauge-value" id="pppoe_tx_value">-</div>
                     <div class="traffic-gauge-unit" id="pppoe_tx_unit">&nbsp;</div>
@@ -1054,7 +1158,7 @@
                 </div>
               </div>
             </div>
-            <div class="alert alert-info border-0 mt-4 mb-0 py-2 small text-center" style="background:rgba(6,182,212,0.15); color:#a5f3fc; font-weight:500;">
+            <div class="alert alert-info border-0 mt-4 mb-0 py-2 small text-center" style="background:rgba(6,182,212,0.15); color:var(--role-accent); font-weight:500;">
               <i class="bi bi-info-circle me-1"></i> <%= (typeof trafficScaleDownKnown !== 'undefined' && trafficScaleDownKnown) ? 'Skala gauge mengikuti kecepatan paket Anda.' : 'Kecepatan paket belum tercatat; skala gauge sementara, angka trafik tetap hasil ukur nyata.' %>
             </div>
           </div>
@@ -1088,35 +1192,46 @@
                 <tbody>
                   <% if (invoices && invoices.length > 0) { %>
                     <% invoices.forEach(inv => { %>
+                      <% const invSt = String(inv.status || '').trim().toLowerCase(); %>
                       <% const itemAmt = inv.amount != null ? inv.amount : (inv.package_price != null ? inv.package_price : 0); %>
+                      <tr>
                             <td class="text-start" style="white-space:nowrap; padding:12px 14px;">
-                          <% if (inv.status !== 'paid') { %>
-                            <button class="btn btn-sm text-dark fw-bold shadow-sm" onclick="openPaymentModal('<%= inv.id %>', '<%= itemAmt %>')" style="background: linear-gradient(135deg, #f59e0b, #fbbf24); border:none; border-radius:8px; padding: 7px 14px; font-size:12px; display:inline-flex; align-items:center; gap:6px;">
+                          <% if (invSt === 'unpaid') { %>
+                            <button class="btn btn-sm text-dark fw-bold shadow-sm" data-dash-action="pay" data-invoice-id="<%= inv.id %>" data-amount="<%= itemAmt %>" style="background: linear-gradient(135deg, #f59e0b, #fbbf24); border:none; border-radius:8px; padding: 7px 14px; font-size:12px; display:inline-flex; align-items:center; gap:6px;">
                               <i class="bi bi-qr-code-scan" style="font-size:15px; color:#0f172a;"></i> <span>Bayar</span>
                             </button>
+                            <% if (Number(itemAmt) > 0 && Number(customerBalance || 0) >= Number(itemAmt)) { %>
+                            <button type="button" class="btn btn-sm text-white fw-bold shadow-sm ms-1" data-dash-action="pay-balance" data-invoice-id="<%= inv.id %>" data-amount="<%= itemAmt %>" data-balance="<%= Number(customerBalance || 0) %>" style="background:#047857; border:none; border-radius:8px; padding:7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px;">
+                              <i class="bi bi-wallet2" style="font-size:15px;"></i> <span>Bayar pakai saldo</span>
+                            </button>
+                            <% } else if (Number(itemAmt) > 0) { %>
+                            <span class="d-inline-block ms-1" style="font-size:11px;color:#fde68a;white-space:normal;max-width:190px;vertical-align:middle">Saldo kurang (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %>). <a href="/customer/topup" style="color:#7dd3fc;font-weight:700">Isi saldo</a> dulu untuk bayar pakai saldo.</span>
+                            <% } %>
                             <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#38bdf8;"></i> <span style="color:#ffffff;">PDF</span>
                             </a>
-                          <% } else { %>
-                            <a href="/customer/invoice/<%= inv.id %>/print-thermal" class="btn btn-sm text-white fw-bold shadow-sm" style="background: linear-gradient(135deg, #059669, #10b981); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Cetak Struk Bluetooth Thermal 58mm">
+                          <% } else if (['paid','lunas'].includes(invSt)) { %>
+                            <a href="/customer/invoice/<%= inv.id %>/print-thermal" class="btn btn-sm text-white fw-bold shadow-sm" style="background: linear-gradient(135deg, #047857, #065f46); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Cetak Struk Bluetooth Thermal 58mm">
                               <i class="bi bi-receipt" style="font-size:15px; color:#ffffff;"></i> <span>Struk Thermal</span>
                             </a>
-                            <a href="/customer/invoice/<%= inv.id %>/print" class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: linear-gradient(135deg, #4f46e5, #6366f1); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Cetak Faktur A4 Standar">
+                            <a href="/customer/invoice/<%= inv.id %>/print" class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: linear-gradient(135deg, #4338ca, #4f46e5); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Cetak Faktur A4 Standar">
                               <i class="bi bi-printer-fill" style="font-size:15px; color:#ffffff;"></i> <span>Faktur A4</span>
                             </a>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: linear-gradient(135deg, #0284c7, #06b6d4); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh PDF">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh PDF">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#ffffff;"></i> <span>PDF</span>
                             </a>
                           <% } %>
                         </td>
-                        <td class="col-periode fw-bold" style="white-space:nowrap;"><%= inv.period_month %>/<%= inv.period_year %></td>
+                        <td class="col-periode fw-bold" style="white-space:nowrap;"><%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(inv.period_month+'/'+inv.period_year):'periode belum terbaca' %></td>
                         <td class="col-paket"><%= inv.package_name || 'Paket Internet' %></td>
                         <td class="col-jumlah">Rp <%= parseInt(itemAmt || 0).toLocaleString('id-ID') %></td>
                         <td style="padding:12px 14px;">
-                          <% if (inv.status === 'paid') { %>
+                          <% if (['paid','lunas'].includes(invSt)) { %>
                             <span class="badge bg-success text-white" style="border-radius:8px; padding:6px 12px; font-size:11px; font-weight:700;">LUNAS</span>
-                          <% } else { %>
+                          <% } else if (invSt === 'unpaid') { %>
                             <span class="badge text-white" style="background:#dc2626; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:700;">BELUM BAYAR</span>
+                          <% } else { %>
+                            <span class="badge text-white" style="background:#64748b; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:700;">Status belum terbaca</span>
                           <% } %>
                         </td>
                       </tr>
@@ -1133,16 +1248,19 @@
               <% if (invoices && invoices.length > 0) { %>
                 <div class="d-flex flex-column gap-3">
                   <% invoices.forEach(inv => { %>
+                    <% const invSt = String(inv.status || '').trim().toLowerCase(); %>
                     <% const itemAmt = inv.amount != null ? inv.amount : (inv.package_price != null ? inv.package_price : 0); %>
                     <div class="mobile-invoice-card" style="background:rgba(15,23,42,0.85); border:1px solid rgba(255,255,255,0.12); box-shadow:0 4px 16px rgba(0,0,0,0.25);">
                       <!-- Top Info Bar -->
                       <div class="d-flex align-items-center justify-content-between mb-2">
-                        <% if (inv.status === 'paid') { %>
+                        <% if (['paid','lunas'].includes(invSt)) { %>
                           <span class="badge bg-success text-white" style="border-radius:6px; padding:5px 10px; font-size:10px; font-weight:700;">LUNAS</span>
-                        <% } else { %>
+                        <% } else if (invSt === 'unpaid') { %>
                           <span class="badge text-white" style="background:#dc2626; border-radius:6px; padding:5px 10px; font-size:10px; font-weight:700;">BELUM BAYAR</span>
+                        <% } else { %>
+                          <span class="badge text-white" style="background:#64748b; border-radius:6px; padding:5px 10px; font-size:10px; font-weight:700;">Status belum terbaca</span>
                         <% } %>
-                        <span class="fw-bold" style="color:#cbd5e1; font-size:12px;"><i class="bi bi-calendar-event me-1"></i> Periode <%= inv.period_month %>/<%= inv.period_year %></span>
+                        <span class="fw-bold" style="color:#cbd5e1; font-size:12px;"><i class="bi bi-calendar-event me-1"></i> Periode <%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(inv.period_month+'/'+inv.period_year):'periode belum terbaca' %></span>
                       </div>
 
                       <!-- Service & Amount -->
@@ -1153,24 +1271,31 @@
 
                       <!-- Mobile Action Buttons -->
                       <div>
-                        <% if (inv.status !== 'paid') { %>
+                        <% if (invSt === 'unpaid') { %>
                           <div class="d-flex flex-column gap-2">
-                            <button class="btn text-dark fw-bold w-100 shadow" onclick="openPaymentModal('<%= inv.id %>', '<%= itemAmt %>')" style="background: linear-gradient(135deg, #f59e0b, #fbbf24); border:none; border-radius:10px; padding:10px; font-size:13px; display:flex; align-items:center; justify-content:center; gap:8px;">
+                            <button class="btn text-dark fw-bold w-100 shadow" data-dash-action="pay" data-invoice-id="<%= inv.id %>" data-amount="<%= itemAmt %>" style="background: linear-gradient(135deg, #f59e0b, #fbbf24); border:none; border-radius:10px; padding:10px; font-size:13px; display:flex; align-items:center; justify-content:center; gap:8px;">
                               <i class="bi bi-qr-code-scan" style="font-size:17px; color:#0f172a;"></i> <span>BAYAR SEKARANG (QRIS)</span>
                             </button>
+                            <% if (Number(itemAmt) > 0 && Number(customerBalance || 0) >= Number(itemAmt)) { %>
+                            <button type="button" class="btn text-white fw-bold w-100 shadow" data-dash-action="pay-balance" data-invoice-id="<%= inv.id %>" data-amount="<%= itemAmt %>" data-balance="<%= Number(customerBalance || 0) %>" style="background:#047857; border:none; border-radius:10px; padding:10px; font-size:13px; display:flex; align-items:center; justify-content:center; gap:8px;">
+                              <i class="bi bi-wallet2" style="font-size:17px;"></i> <span>Bayar pakai saldo (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %>)</span>
+                            </button>
+                            <% } else if (Number(itemAmt) > 0) { %>
+                            <div style="font-size:12px;color:#fde68a">Saldo kurang (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %> dari Rp <%= Number(itemAmt).toLocaleString('id-ID') %>). <a href="/customer/topup" style="color:#7dd3fc;font-weight:700">Isi saldo</a> dulu untuk bayar pakai saldo.</div>
+                            <% } %>
                             <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn text-white fw-bold w-100 shadow" style="background: rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.25); border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:16px; color:#38bdf8;"></i> <span style="color:#ffffff;">Unduh Tagihan PDF</span>
                             </a>
                           </div>
-                        <% } else { %>
+                        <% } else if (['paid','lunas'].includes(invSt)) { %>
                           <div class="d-flex gap-2 flex-wrap">
-                            <a href="/customer/invoice/<%= inv.id %>/print-thermal" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #059669, #10b981); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
+                            <a href="/customer/invoice/<%= inv.id %>/print-thermal" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #047857, #065f46); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
                               <i class="bi bi-receipt" style="font-size:15px; color:#ffffff;"></i> <span>Struk Thermal</span>
                             </a>
-                            <a href="/customer/invoice/<%= inv.id %>/print" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #4f46e5, #6366f1); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
+                            <a href="/customer/invoice/<%= inv.id %>/print" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #4338ca, #4f46e5); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
                               <i class="bi bi-printer-fill" style="font-size:15px; color:#ffffff;"></i> <span>Faktur A4</span>
                             </a>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #0284c7, #06b6d4); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#ffffff;"></i> <span>PDF</span>
                             </a>
                           </div>
@@ -1198,7 +1323,7 @@
           <div class="accordion-body p-4">
             <div class="d-flex justify-content-between align-items-center mb-3">
               <h6 class="fw-bold text-white mb-0">Daftar Tiket Keluhan Anda</h6>
-              <button class="btn btn-primary btn-sm fw-bold" onclick="const m = new bootstrap.Modal(document.getElementById('ticketModal')); m.show();" style="border-radius:10px; background:linear-gradient(135deg,#6366f1,#3b82f6); border:none;">
+              <button class="btn btn-primary btn-sm fw-bold" onclick="const m = new bootstrap.Modal(document.getElementById('ticketModal')); m.show();" style="border-radius:10px; background:linear-gradient(135deg,#4f46e5,#1d4ed8); border:none;">
                 <i class="bi bi-plus-lg me-1"></i> Buat Tiket
               </button>
             </div>
@@ -1214,7 +1339,18 @@
                     </tr>
                   </thead>
                   <tbody>
-                    <% tickets.forEach(t => { %>
+                    <% const formatTanggalWib = (raw) => {
+  if (!raw) return 'tanggal belum terbaca';
+  let v = String(raw).trim();
+  if (!v || v === '-' || v.toLowerCase() === 'null') return 'tanggal belum terbaca';
+  // Tanggal polos server = WIB; offset/Z eksplisit dihormati.
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(v)) v = v.replace(' ', 'T') + '+07:00';
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(v)) v = v + 'T00:00:00+07:00';
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return 'tanggal belum terbaca';
+  return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(d).replace(/\./g, '.') + ' WIB';
+}; %>
+<% tickets.forEach(t => { %>
                       <tr style="border-bottom: 1px solid rgba(255,255,255,0.05); background:rgba(30,41,59,0.4);">
                         <td class="fw-bold text-info">#TK-<%= t.id %></td>
                         <td class="text-white">
@@ -1234,7 +1370,7 @@
                                 <% if (t.rating_comment) { %><div style="color:#e2e8f0;">“<%= t.rating_comment %>”</div><% } %>
                               </div>
                             <% } else { %>
-                              <form action="/customer/tickets/<%= t.id %>/rating" method="POST" class="mt-2 p-2" style="background:rgba(15,23,42,.55);border:1px solid rgba(251,191,36,.35);border-radius:12px;min-width:240px;">
+                              <form action="/customer/tickets/<%= t.id %>/rating" method="POST" class="mt-2 p-2" style="background:rgba(15,23,42,.55);border:1px solid rgba(251,191,36,.35);border-radius:12px;min-width:min(240px,100%);">
                                 <div class="small fw-bold" style="color:#fde68a;">Beri penilaian hasil pengerjaan</div>
                                 <div class="d-flex gap-2 my-2" role="radiogroup" aria-label="Penilaian bintang tiket <%= t.id %>">
                                   <% [1,2,3,4,5].forEach(star => { %>
@@ -1249,10 +1385,11 @@
                             <% } %>
                           <% } %>
                         </td>
-                        <td class="text-muted"><%= t.created_at %></td>
+                        <td class="text-muted"><%= formatTanggalWib(t.created_at) %></td>
                         <td>
-                          <span class="badge <%= t.status === 'open' ? 'bg-warning text-dark' : t.status === 'in_progress' ? 'bg-info text-dark' : 'bg-success' %>" style="border-radius:8px;">
-                            <%= t.status === 'open' ? 'TERKIRIM' : t.status === 'in_progress' ? 'DIPROSES TEKNISI' : 'SELESAI' %>
+                          <% const _ticketStatus = { open: ['TERKIRIM', 'bg-warning text-dark'], in_progress: ['DIPROSES TEKNISI', 'bg-info text-dark'], pending: ['MENUNGGU', 'bg-warning text-dark'], resolved: ['SELESAI', 'bg-success'], closed: ['DITUTUP', 'bg-secondary'], cancelled: ['DIBATALKAN', 'bg-secondary'], canceled: ['DIBATALKAN', 'bg-secondary'] }[String(t.status || '').trim().toLowerCase()] || ['STATUS BELUM TERBACA', 'bg-secondary']; %>
+                          <span class="badge <%= _ticketStatus[1] %>" style="border-radius:8px;">
+                            <%= _ticketStatus[0] %>
                           </span>
                         </td>
                       </tr>
@@ -1288,7 +1425,7 @@
             <!-- DYNAMIC CHANNELS OR DEFAULTS -->
             <% if (typeof paymentChannels !== 'undefined' && paymentChannels && paymentChannels.length > 0) { %>
               <% paymentChannels.forEach(ch => { %>
-                <button class="btn btn-outline-light p-3 text-start d-flex align-items-center justify-content-between" onclick="submitPayment('<%= ch.code %>')" style="border-radius:16px; border:1px solid rgba(99,102,241,0.35); background:rgba(30,41,59,0.75); transition:all 0.2s ease;">
+                <button class="btn btn-outline-light p-3 text-start d-flex align-items-center justify-content-between" data-dash-action="submit-payment" data-method="<%= ch.code %>" style="border-radius:16px; border:1px solid rgba(99,102,241,0.35); background:rgba(30,41,59,0.75); transition:all 0.2s ease;">
                   <div class="d-flex align-items-center gap-3">
                     <div style="width:44px; height:44px; border-radius:12px; background:rgba(99,102,241,0.2); display:flex; align-items:center; justify-content:center; color:#818cf8; font-size:20px; font-weight:bold;">
                       <% if (ch.code.includes('QRIS') || ch.code.includes('SNAP') || ch.code.includes('XENDIT') || ch.code.includes('DUITKU')) { %>
@@ -1299,14 +1436,14 @@
                     </div>
                     <div>
                       <div class="fw-bold text-white" style="font-size:15px;"><%= ch.name %></div>
-                      <div class="small fw-semibold" style="color:#cbd5e1; font-size:12px;"><%= ch.group || 'Metode Pembayaran Online' %></div>
+                      <div class="small fw-semibold" style="color:#cbd5e1; font-size:12px;"><%= ch.group || 'Metode Pembayaran Daring' %></div>
                     </div>
                   </div>
                   <span class="badge bg-primary text-white px-2 py-1" style="font-size:11px; border-radius:6px;">PILIH <i class="bi bi-chevron-right ms-1"></i></span>
                 </button>
               <% }) %>
-            <% } else if (settings && (settings.qris_static_payload || settings.qris_static_qr_url) && settings.qris_static_enabled !== false && settings.qris_static_enabled !== 'false' && settings.qris_static_enabled !== 0 && settings.qris_static_enabled !== '0') { %>
-              <button class="btn btn-outline-light p-3 text-start d-flex align-items-center justify-content-between" onclick="submitPayment('QRIS_STATIC')" style="border-radius:16px; border:1px solid rgba(99,102,241,0.4); background:linear-gradient(135deg, rgba(99,102,241,0.18) 0%, rgba(30,41,59,0.8) 100%);">
+            <% } else if (settings && (settings.qris_static_payload || settings.qris_static_qr_url) && !(settings.qris_static_enabled===false||settings.qris_static_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.qris_static_enabled??'').trim().toLowerCase()))) { %>
+              <button class="btn btn-outline-light p-3 text-start d-flex align-items-center justify-content-between" data-dash-action="submit-payment" data-method="QRIS_STATIC" style="border-radius:16px; border:1px solid rgba(99,102,241,0.4); background:linear-gradient(135deg, rgba(99,102,241,0.18) 0%, rgba(30,41,59,0.8) 100%);">
                 <div class="d-flex align-items-center gap-3">
                   <div style="width:46px; height:46px; border-radius:12px; background:rgba(6,182,212,0.2); border:1px solid rgba(6,182,212,0.4); display:flex; align-items:center; justify-content:center; color:#38bdf8; font-size:22px;">
                     <i class="bi bi-qr-code-scan"></i>
@@ -1333,7 +1470,7 @@
       <div class="modal-content notif-drawer-content" style="border-radius:20px 0 0 20px;">
         <div class="modal-header border-0 pb-0">
           <h5 class="modal-title fw-bold"><i class="bi bi-bell-fill me-2 text-warning"></i>Pusat Notifikasi</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          <button aria-label="Tutup" type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body p-4" id="notifListContainer">
           <!-- DYNAMIC NOTIFICATIONS -->
@@ -1354,7 +1491,7 @@
           <div class="modal-body p-4">
             <div class="mb-3">
               <label class="form-label fw-bold" style="color:#f8fafc; font-size:13px;">Nama WiFi (SSID) Baru</label>
-              <input type="text" name="ssid" id="modalSsidInput" class="form-control text-white p-3" style="background:rgba(30,41,59,0.95); border:1px solid rgba(6,182,212,0.4); border-radius:14px; font-weight:600; color:#ffffff;" placeholder="Contoh: WiFi_Rumah_Keluarga" required>
+              <input autocomplete="off" type="text" name="ssid" id="modalSsidInput" class="form-control text-white p-3" style="background:rgba(30,41,59,0.95); border:1px solid rgba(6,182,212,0.4); border-radius:14px; font-weight:600; color:#ffffff;" placeholder="Contoh: WiFi_Rumah_Keluarga" required>
               <div class="form-text small" style="color:#e2e8f0; font-weight:600;">Format nama WiFi bebas. Perangkat akan terputus sesaat setelah nama WiFi diubah.</div>
             </div>
           </div>
@@ -1372,20 +1509,20 @@
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content" style="background:#0f172a; border:1px solid rgba(16,185,129,0.4); border-radius:24px; color:#fff; box-shadow:0 25px 70px rgba(0,0,0,0.6);">
         <div class="modal-header border-0 pb-0" style="padding:24px 24px 10px;">
-          <h5 class="modal-title fw-bold text-white fs-5"><i class="bi bi-shield-lock me-2 text-success fs-4"></i>Ubah Password WiFi</h5>
+          <h5 class="modal-title fw-bold text-white fs-5"><i class="bi bi-shield-lock me-2 text-success fs-4"></i>Ubah Kata Sandi WiFi</h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
         <form action="/customer/change-password" method="POST">
           <div class="modal-body p-4">
             <div class="mb-3">
-              <label class="form-label fw-bold" style="color:#f8fafc; font-size:13px;">Password WiFi Baru (Minimal 8 Karakter)</label>
-              <input type="password" name="password" id="modalPassInput" class="form-control text-white p-3" minlength="8" style="background:rgba(30,41,59,0.95); border:1px solid rgba(16,185,129,0.4); border-radius:14px; font-weight:600; color:#ffffff;" placeholder="Contoh: Rahasia12345" required>
+              <label class="form-label fw-bold" style="color:#f8fafc; font-size:13px;">Kata Sandi WiFi Baru (Minimal 8 Karakter)</label>
+              <input autocomplete="new-password" type="password" name="password" id="modalPassInput" class="form-control text-white p-3" minlength="8" style="background:rgba(30,41,59,0.95); border:1px solid rgba(16,185,129,0.4); border-radius:14px; font-weight:600; color:#ffffff;" placeholder="Contoh: Rahasia12345" required>
               <div class="form-text small" style="color:#e2e8f0; font-weight:600;">Gunakan minimal 8 kombinasi huruf dan angka. Simpan password baru ini baik-baik.</div>
             </div>
           </div>
           <div class="modal-footer border-0 pt-0 pb-4 px-4 d-flex gap-2">
             <button type="button" class="btn btn-outline-secondary px-4 text-white" data-bs-dismiss="modal" style="border-radius:12px;">Batal</button>
-            <button type="submit" class="btn btn-success text-white fw-bold px-4 flex-grow-1" style="border-radius:12px;">Simpan Password</button>
+            <button type="submit" class="btn btn-success text-white fw-bold px-4 flex-grow-1" style="border-radius:12px;">Simpan Kata Sandi</button>
           </div>
         </form>
       </div>
@@ -1397,7 +1534,7 @@
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content" style="background:#0f172a; border:1px solid rgba(245,158,11,0.4); border-radius:24px; color:#fff; box-shadow:0 25px 70px rgba(0,0,0,0.6);">
         <div class="modal-header border-0 pb-0" style="padding:24px 24px 10px;">
-          <h5 class="modal-title fw-bold text-white fs-5"><i class="bi bi-arrow-clockwise me-2 text-warning fs-4"></i>Reboot Router / Modem</h5>
+          <h5 class="modal-title fw-bold text-white fs-5"><i class="bi bi-arrow-clockwise me-2 text-warning fs-4"></i>Mulai Ulang Router / Modem</h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
         <form action="/customer/reboot" method="POST">
@@ -1410,7 +1547,7 @@
           </div>
           <div class="modal-footer border-0 pt-0 pb-4 px-4 d-flex gap-2">
             <button type="button" class="btn btn-outline-secondary px-4 text-white" data-bs-dismiss="modal" style="border-radius:12px;">Batal</button>
-            <button type="submit" class="btn btn-warning text-dark fw-bold px-4 flex-grow-1" style="border-radius:12px;">Ya, Reboot Sekarang</button>
+            <button type="submit" class="btn btn-warning text-dark fw-bold px-4 flex-grow-1" style="border-radius:12px;">Ya, Mulai Ulang Sekarang</button>
           </div>
         </form>
       </div>
@@ -1434,7 +1571,7 @@
                 <option value="Koneksi Terputus / Tidak Bisa Konek" class="bg-dark text-white">Koneksi Terputus / Tidak Bisa Konek</option>
                 <option value="Koneksi Lambat / Lemot" class="bg-dark text-white">Koneksi Lambat / Lemot</option>
                 <option value="Lampu PON Merah / Los Sinyal" class="bg-dark text-white">Lampu PON Merah / Los Sinyal</option>
-                <option value="Kendala Lupa Password WiFi" class="bg-dark text-white">Kendala Lupa Password WiFi</option>
+                <option value="Kendala Lupa Kata Sandi WiFi" class="bg-dark text-white">Kendala Lupa Kata Sandi WiFi</option>
                 <option value="Pertanyaan Tagihan & Pembayaran" class="bg-dark text-white">Pertanyaan Tagihan & Pembayaran</option>
                 <option value="Lainnya" class="bg-dark text-white">Lainnya</option>
               </select>
@@ -1450,12 +1587,14 @@
           </div>
           <div class="modal-footer border-0 pt-0 pb-4 px-4 d-flex gap-2">
             <button type="button" class="btn btn-outline-secondary px-4 text-white" data-bs-dismiss="modal" style="border-radius:12px;">Batal</button>
-            <button type="submit" class="btn text-white fw-bold px-4 flex-grow-1" style="background:linear-gradient(135deg,#a855f7,#7c3aed); border-radius:12px;">Kirim Tiket Keluhan</button>
+            <button type="submit" class="btn text-white fw-bold px-4 flex-grow-1" style="background:linear-gradient(135deg,#9333ea,#6d28d9); border-radius:12px;">Kirim Tiket Keluhan</button>
           </div>
         </form>
       </div>
     </div>
   </div>
+
+  <div class="credit" style="text-align:center;font-size:12px;color:var(--role-muted);padding:18px 12px 8px">Created by Cyber 004</div>
 
   <%- include('partials/customer_bottom_nav', { activeNav: 'home' }) %>
 
@@ -1512,6 +1651,10 @@
         if (input) input.focus();
         return false;
       }
+      if (form.dataset.submitting === '1') return false;
+      form.dataset.submitting = '1';
+      var btn = form.querySelector('button[type="submit"]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan…'; }
       return true;
     }
 
@@ -1536,6 +1679,72 @@
       const m = new bootstrap.Modal(document.getElementById('rebootModal'));
       m.show();
     }
+
+    // Bayar pakai saldo: kunci idempotency stabil per tombol
+    // (satu render = satu kunci; klik dobel/retry jaringan memakai
+    // kunci sama, server menolak potong saldo dua kali).
+    async function payInvoiceWithBalance(btn) {
+      if (!btn || btn.disabled) return;
+      const invoiceId = btn.dataset.invoiceId;
+      const amount = Number(btn.dataset.amount || 0);
+      const balance = Number(btn.dataset.balance || 0);
+      if (!invoiceId || !(amount > 0)) return;
+      const sisa = balance - amount;
+      if (!confirm('Bayar tagihan Rp ' + amount.toLocaleString('id-ID') +
+          ' pakai saldo?\nSaldo Anda Rp ' + balance.toLocaleString('id-ID') +
+          ', sisa sesudah bayar Rp ' + sisa.toLocaleString('id-ID') + '.')) return;
+      if (!btn.dataset.idempotencyKey) {
+        btn.dataset.idempotencyKey = 'web-pay-balance-' +
+          (window.crypto && crypto.randomUUID ? crypto.randomUUID()
+            : Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                b => b.toString(16).padStart(2, '0')).join(''));
+      }
+      const label = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<i class="bi bi-hourglass-split"></i> <span>Memproses…</span>';
+      let definitive = false;
+      try {
+        const res = await fetch('/customer/invoices/' +
+          encodeURIComponent(invoiceId) + '/pay-balance', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idempotency_key: btn.dataset.idempotencyKey })
+        });
+        const data = await res.json().catch(() => null);
+        definitive = true;
+        if (!res.ok || !data || data.success !== true) {
+          throw new Error(gobesErrorText(data && data.message,
+            'Pembayaran saldo belum terbaca cocok; muat ulang sebelum mencoba lagi.'));
+        }
+        const after = data.data && Number.isFinite(Number(data.data.balanceAfter))
+          ? Number(data.data.balanceAfter) : null;
+        alert('Tagihan lunas memakai saldo.' +
+          (after !== null ? ' Sisa saldo Rp ' + after.toLocaleString('id-ID') + '.' : ''));
+        location.reload();
+        return;
+      } catch (e) {
+        // Jawaban pasti server (ditolak): percobaan berikut kunci
+        // baru. Gagal jaringan: kunci sama dipertahankan.
+        if (definitive) delete btn.dataset.idempotencyKey;
+        alert(gobesErrorText(e, 'Pembayaran saldo gagal; saldo tidak dipotong.'));
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = label;
+      }
+    }
+
+    document.addEventListener('click', (event) => {
+      const target = event.target.closest('[data-dash-action]');
+      if (!target) return;
+      const ds = target.dataset;
+      if (ds.dashAction === 'pay') openPaymentModal(ds.invoiceId, ds.amount);
+      else if (ds.dashAction === 'pay-balance') payInvoiceWithBalance(target);
+      else if (ds.dashAction === 'billing') location.href = '#billing-section';
+      else if (ds.dashAction === 'ssid') editSsid(ds.deviceId, ds.ssid);
+      else if (ds.dashAction === 'password') editPassword(ds.deviceId);
+      else if (ds.dashAction === 'reboot') rebootDevice(ds.deviceId);
+      else if (ds.dashAction === 'submit-payment') submitPayment(ds.method);
+    });
 
     // LIVE TRAFFIC GAUGES CANVAS
     function drawGauge(canvasId, valueMbps, maxMbps, strokeColor) {
@@ -1588,7 +1797,7 @@
         const down = data.downloadMbps === null || data.downloadMbps === undefined ? null : Number(data.downloadMbps);
         const up = data.uploadMbps === null || data.uploadMbps === undefined ? null : Number(data.uploadMbps);
         const stateText = data.available === false ? 'Belum terbaca'
-          : data.online === false ? 'Offline'
+          : data.online === false ? 'Terputus'
           : data.warmup ? 'Menghitung…' : null;
         const show = (valEl, unitEl, value) => {
           if (!valEl || !unitEl) return;
@@ -1599,7 +1808,7 @@
             return;
           }
           valEl.style.fontSize = '';
-          valEl.innerText = value < 0.1 ? (value * 1000).toFixed(0) : value.toFixed(2);
+          valEl.innerText = value < 0.1 ? (value * 1000).toFixed(0) : value.toFixed(2).replace('.', ',');
           unitEl.innerText = value < 0.1 ? 'Kbps' : 'Mbps';
         };
         show(document.getElementById('pppoe_rx_value'), document.getElementById('pppoe_rx_unit'), down);
@@ -1607,7 +1816,7 @@
         drawGauge('pppoe_rx_gauge', down || 0, maxDown, '#06b6d4');
         drawGauge('pppoe_tx_gauge', up || 0, maxUp, '#10b981');
       } catch (e) {
-        console.error('[Traffic] Fetch error:', e);
+        console.error('[Trafik] Gagal mengambil data:', e);
       }
     }
 
@@ -1643,7 +1852,7 @@
             id: 'paid-<%= inv.id %>',
             type: 'payment',
             title: 'Pelunasan Tagihan Berhasil',
-            message: 'Tagihan bulan <%= inv.period_month %>/<%= inv.period_year %> sebesar Rp <%= parseInt(pAmt || 0).toLocaleString("id-ID") %> telah LUNAS.',
+            message: 'Tagihan bulan <%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(inv.period_month+'/'+inv.period_year):'periode belum terbaca' %> sebesar <%= (pAmt===null||pAmt===undefined||pAmt==='')?'nominal belum terbaca':'Rp '+parseInt(pAmt).toLocaleString('id-ID') %> telah LUNAS.',
             time: 'Terkonfirmasi Sistem'
           });
         <% }) %>
@@ -1655,7 +1864,7 @@
           id: 'unpaid-latest',
           type: 'warning',
           title: 'Pengingat Tagihan Bulanan',
-          message: 'Tagihan bulan <%= latestUnpaid.period_month %>/<%= latestUnpaid.period_year %> sebesar Rp <%= parseInt(uAmt || 0).toLocaleString("id-ID") %> menunggu pembayaran.',
+          message: 'Tagihan bulan <%= (latestUnpaid.period_month>=1&&latestUnpaid.period_month<=12&&latestUnpaid.period_year>=2000&&latestUnpaid.period_year<=2100)?(latestUnpaid.period_month+'/'+latestUnpaid.period_year):'periode belum terbaca' %> sebesar <%= (uAmt===null||uAmt===undefined||uAmt==='')?'nominal belum terbaca':'Rp '+parseInt(uAmt).toLocaleString('id-ID') %> menunggu pembayaran.',
           time: 'Jatuh Tempo Tgl 2'
         });
       <% } %>
@@ -1669,16 +1878,29 @@
       if (notifs.length === 0) {
         container.innerHTML = '<div class="text-center text-muted py-4"><i class="bi bi-bell-slash fs-1 d-block mb-2"></i>Belum ada notifikasi baru</div>';
       } else {
-        container.innerHTML = notifs.map(n => `
-          <div class="notif-item ${n.type === 'payment' ? 'unread' : ''}">
-            <div class="d-flex align-items-center gap-2 mb-1">
-              <i class="bi bi-${n.type === 'payment' ? 'check-circle-fill text-success' : 'exclamation-circle-fill text-warning'}"></i>
-              <span class="fw-bold small text-white">${n.title}</span>
-            </div>
-            <div class="small text-slate-300 mb-1" style="font-size:12px;">${n.message}</div>
-            <div class="text-muted" style="font-size:10px;">${n.time}</div>
-          </div>
-        `).join('');
+        container.replaceChildren(...notifs.map(n => {
+          const item = document.createElement('div');
+          item.className = 'notif-item' + (n.type === 'payment' ? ' unread' : '');
+          const head = document.createElement('div');
+          head.className = 'd-flex align-items-center gap-2 mb-1';
+          const icon = document.createElement('i');
+          icon.className = 'bi bi-' + (n.type === 'payment'
+            ? 'check-circle-fill text-success' : 'exclamation-circle-fill text-warning');
+          const title = document.createElement('span');
+          title.className = 'fw-bold small text-white';
+          title.textContent = String(n.title || '');
+          head.append(icon, title);
+          const body = document.createElement('div');
+          body.className = 'small text-slate-300 mb-1';
+          body.style.fontSize = '12px';
+          body.textContent = typeof n.message === 'string' ? n.message : 'Pesan belum terbaca';
+          const time = document.createElement('div');
+          time.className = 'text-muted';
+          time.style.fontSize = '10px';
+          time.textContent = String(n.time || '');
+          item.append(head, body, time);
+          return item;
+        }));
       }
     }
   </script>

@@ -2,7 +2,7 @@
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
@@ -41,17 +41,17 @@
     .form-check-input{width:22px;height:22px;flex:0 0 auto;margin:0;accent-color:#6366f1}
     .form-check-label{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
     .head-logo{width:46px;height:46px;object-fit:contain;flex:0 0 auto}
-    .pub-foot{color:rgba(148,163,184,.95);font-size:13px;margin-top:24px;text-align:center;line-height:1.9}
-    .pub-foot a{color:#a5b4fc;font-weight:600;text-decoration:none}
+    .pub-foot{color:var(--role-muted);font-size:13px;margin-top:24px;text-align:center;line-height:1.9}
+    .pub-foot a{color:var(--role-violet);font-weight:600;text-decoration:none}
     .pub-foot .credit{font-style:italic;font-size:12px}
     @media (max-width:576px){.head{padding:18px 16px}}
     .btnx{border-radius:12px;font-weight:700}
-    .btn-primary{background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);border:none}
+    .btn-primary{background: linear-gradient(135deg, #4f46e5 0%, #1d4ed8 100%);border:none}
     .qris-box{background: rgba(15, 23, 42, 0.55);border: 1px solid rgba(148, 163, 184, 0.16);border-radius: 18px;padding:16px}
     .qrimg{width:100%;max-width:320px;border-radius:16px;background:#fff;padding:10px;box-shadow:0 12px 30px rgba(0,0,0,.45)}
     .mono{font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace}
     .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800;border:1px solid rgba(148,163,184,.18)}
-    .pill-u{background: rgba(99,102,241,.12);color:#c7d2fe;border-color: rgba(99,102,241,.28)}
+    .pill-u{background:color-mix(in srgb,var(--role-violet) 14%,var(--role-panel))!important;color:var(--role-violet)!important;border-color:var(--role-violet)!important}
 
     /* Mode Embedded / Pop-up di Loginpage */
     body.is-embedded {
@@ -85,6 +85,7 @@
       });
     }
   </script>
+<%- include('partials/theme_bootstrap', { defaultTheme: 'dark' }) %>
 </head>
 <body>
   <div class="wrap">
@@ -92,7 +93,7 @@
       <div class="head">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
           <div class="d-flex align-items-center gap-3" style="min-width:0">
-            <img class="head-logo" src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="46" height="46">
+            <img class="head-logo" alt="Logo Gobes.Net" src="/img/logo-gn.png?v=gn20261220" width="46" height="46">
             <div style="min-width:0">
             <h1 class="fw-bold mb-0" style="font-size:18px">QRIS Pembayaran WiFi</h1>
             <div class="muted small"><%= settings.company_header || 'Gobes Net' %></div>
@@ -133,7 +134,7 @@
           <div class="qris-box">
             <div class="d-flex flex-column align-items-center text-center gap-3">
               <% if (qrisQrUrl) { %>
-                <img class="qrimg" src="<%= qrisQrUrl %>" alt="Kode QRIS pembayaran WiFi">
+                <img class="qrimg" alt="Kode QRIS pembayaran WiFi" src="<%= qrisQrUrl %>">
               <% } else { %>
                 <div class="alert alert-warning mb-0 w-100">
                   QRIS belum diatur oleh admin.
@@ -154,14 +155,14 @@
                   </button>
                   <% if (qrisQrUrl) { %>
                     <button class="btn btn-outline-light btn-sm btnx" type="button" id="downloadQrBtn">
-                      <i class="bi bi-download me-1"></i> Download QRIS
+                      <i class="bi bi-download me-1"></i> Unduh QRIS
                     </button>
                   <% } %>
                 </div>
               </div>
 
               <div class="muted small">
-                Scan QRIS di atas (DANA/OVO/ShopeePay/LinkAja/GoPay, dll), lalu masukkan nominal sesuai yang tertera.
+                Pindai QRIS di atas (DANA/OVO/ShopeePay/LinkAja/GoPay, dll), lalu masukkan nominal sesuai yang tertera.
                 Status lunas akan terverifikasi setelah pembayaran terdeteksi.
               </div>
             </div>
@@ -181,7 +182,7 @@
                 <label class="muted small fw-bold" for="proofFile">Foto bukti pembayaran</label>
                 <input class="form-control" id="proofFile" type="file" name="proof" accept="image/png,image/jpeg,image/jpg,image/webp" required>
                 <button class="btn btn-primary btnx" type="submit">
-                  <i class="bi bi-cloud-upload me-1"></i> Upload Bukti
+                  <i class="bi bi-cloud-upload me-1"></i> Unggah Bukti
                 </button>
               </form>
 
@@ -193,7 +194,7 @@
 
               <%
                 const adminWa = String(adminWaDigits || '').trim();
-                const titleKind = isVoucher ? 'Konfirmasi pembayaran Voucher (QRIS)' : (isTopup ? 'Konfirmasi Top-Up Saldo (QRIS)' : 'Konfirmasi pembayaran QRIS');
+                const titleKind = isVoucher ? 'Konfirmasi pembayaran Voucher (QRIS)' : (isTopup ? 'Konfirmasi Isi Saldo (QRIS)' : 'Konfirmasi pembayaran QRIS');
                 const msgLines = [
                   titleKind,
                   `${refPrefix}-${invoiceId}${periodText ? ' • ' + periodText : ''}`,
@@ -232,6 +233,7 @@
     </div>
   </div>
 
+  <div id="poll-status-note" class="alert alert-info" style="display:none;margin:12px"></div>
   <script>
     /* eslint-disable */
     (function () {
@@ -308,9 +310,16 @@
       var maxPolls = 120; // Max 10 menit (120 x 5 detik)
       var pollCount = 0;
 
+      var lastStatus = '';
       var checkPaymentStatus = async function () {
         if (pollCount >= maxPolls) {
-          console.log('Polling stopped: max attempts reached');
+          var box = document.getElementById('poll-status-note');
+          if (box) {
+            box.style.display = 'block';
+            box.textContent = ['fulfilling','paid','lunas','success'].includes(String(lastStatus||'').trim().toLowerCase())
+              ? 'Pembayaran sudah diterima dan voucher sedang dibuat lebih lama dari biasanya. Jangan bayar lagi. Muat ulang halaman status atau hubungi admin bila tetap belum selesai.'
+              : 'Status belum berubah. Muat ulang halaman ini untuk memeriksa lagi; jangan bayar dua kali.';
+          }
           return;
         }
         pollCount++;
@@ -335,8 +344,21 @@
 
           var data = await res.json();
 
-          // Jika status sudah fulfilled/paid, redirect ke halaman status
-          if (data.status === 'fulfilled' || data.status === 'paid') {
+          lastStatus = String(data.status || '');
+          // fulfilling = pembayaran diterima, voucher SEDANG dibuat:
+          // belum selesai, bukan error/lunas. Tampilkan jujur dan
+          // lanjut polling; redirect hanya paid/fulfilled.
+          if (String(data.status || '').trim().toLowerCase() === 'fulfilling') {
+            var note = document.getElementById('poll-status-note');
+            if (note) {
+              note.style.display = 'block';
+              note.textContent = gobesErrorText(data && data.message,
+                'Pembayaran sudah diterima dan voucher sedang dibuat. Jangan bayar lagi.');
+            }
+            setTimeout(checkPaymentStatus, pollInterval);
+            return;
+          }
+          if (['fulfilled','paid','lunas','success'].includes(String(data.status || '').trim().toLowerCase())) { // Audit46 #4 topup/donasi/voucher
             if (data.voucher_code && window.parent && window.parent !== window) {
               window.parent.postMessage({
                 type: 'VOUCHER_AUTO_LOGIN',

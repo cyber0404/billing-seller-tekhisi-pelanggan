@@ -2,7 +2,7 @@
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0b1120;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
@@ -85,7 +85,7 @@
       background: rgba(15, 23, 42, 0.6);
       border: 1px solid rgba(148, 163, 184, 0.2);
       border-radius: 14px;
-      color: #e2e8f0;
+      color: var(--role-text, #e2e8f0);
       padding: 12px 14px;
       font-weight: 700;
       font-size: 14px;
@@ -94,14 +94,15 @@
       text-align: center;
       width: 100%;
     }
-    .preset-btn:hover {
+    .preset-btn:hover, .preset-btn:focus-visible {
       background: rgba(99, 102, 241, 0.2);
       border-color: rgba(99, 102, 241, 0.4);
-      color: #fff;
+      /* Token tema: putih di panel Terang tidak terbaca. */
+      color: var(--role-text, #fff);
       transform: translateY(-2px);
     }
     .preset-btn.active {
-      background: linear-gradient(135deg, #6366f1, #4f46e5);
+      background: linear-gradient(135deg, #4f46e5, #4338ca);
       border-color: #818cf8;
       color: #ffffff;
       box-shadow: 0 8px 20px rgba(99, 102, 241, 0.35);
@@ -150,7 +151,7 @@
       display: block;
     }
     .btn-action-primary {
-      background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
+      background: linear-gradient(135deg, #4f46e5 0%, #1d4ed8 100%);
       border: none;
       color: #fff;
       font-weight: 700;
@@ -167,7 +168,7 @@
       color: #fff;
     }
     .btn-action-success {
-      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      background: linear-gradient(135deg, #047857 0%, #065f46 100%);
       border: none;
       color: #fff;
       font-weight: 700;
@@ -200,8 +201,8 @@
       margin-top: 20px;
     }
     .code-box {
-      background: #0f172a;
-      border: 2px dashed #f59e0b;
+      background: var(--role-panel2);
+      border: 2px dashed var(--role-warning);
       border-radius: 14px;
       padding: 12px 18px;
       display: flex;
@@ -214,13 +215,13 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 22px;
       font-weight: 900;
-      color: #fbbf24;
+      color: var(--role-warning);
       letter-spacing: 2px;
     }
     .footer-text {
       text-align: center;
       padding: 20px;
-      color: #a8b8cc;
+      color: var(--role-muted);
       font-size: 13px;
     }
     .step-item {
@@ -229,14 +230,14 @@
       gap: 12px;
       margin-bottom: 12px;
       font-size: 13px;
-      color: #cbd5e1;
+      color: var(--role-text);
     }
     .step-num {
       width: 24px;
       height: 24px;
       border-radius: 50%;
-      background: rgba(99, 102, 241, 0.2);
-      color: #818cf8;
+      background: color-mix(in srgb, var(--role-violet) 16%, var(--role-panel));
+      color: var(--role-violet);
       font-weight: 800;
       display: grid;
       place-items: center;
@@ -244,6 +245,7 @@
       font-size: 12px;
     }
   </style>
+<%- include('partials/theme_bootstrap', { defaultTheme: 'dark' }) %>
 </head>
 <body>
 
@@ -251,9 +253,9 @@
     <div class="donate-card">
       <!-- HEADER -->
       <div class="donate-header">
-        <img class="donate-logo" src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="64" height="64">
+        <img class="donate-logo" alt="Logo Gobes.Net" src="/img/logo-gn.png?v=gn20261220" width="64" height="64">
         <h1 class="fw-bold mb-1" style="color:#f8fafc;font-size:1.6rem">Donasi Aktivasi Premium Lifetime</h1>
-        <p class="mb-0 text-muted small" style="color:#94a3b8 !important">
+        <p class="mb-0 text-muted small" style="color:var(--role-muted)">
           <%= settings.company_header || 'Gobes Net' %> • Lifetime Rp250.000 sekali donasi • 1 device • Verifikasi manual • Menu inti tetap gratis
         </p>
       </div>
@@ -332,13 +334,13 @@
           <!-- QRIS DISPLAY & KONFIRMASI KANAN -->
           <div class="col-lg-6">
             <h5 class="fw-bold mb-3 d-flex align-items-center gap-2">
-              <i class="bi bi-qr-code text-warning"></i> 2. Scan QRIS Donasi Aktivasi <span class="small" style="color:#94a3b8">(bukan pembayaran WiFi)</span>
+              <i class="bi bi-qr-code text-warning"></i> 2. Pindai QRIS Donasi Aktivasi <span class="small" style="color:#94a3b8">(bukan pembayaran WiFi)</span>
             </h5>
 
             <div class="text-center p-3 rounded-4" style="background: rgba(15, 23, 42, 0.65); border: 1px solid var(--border-color);">
               <div class="qr-container mb-3">
                 <% if (typeof donationQrisConfigured !== 'undefined' && donationQrisConfigured) { %>
-                <img id="qrImage" src="/donasi/qris.jpg?amount=250000" alt="QRIS Donasi Gobes Net" onerror="handleQrError()">
+                <img id="qrImage" alt="QRIS Donasi Gobes Net" src="/donasi/qris.jpg?amount=250000" onerror="handleQrError()">
                 <% } else { %>
                 <div id="qrImage" style="display:flex;align-items:center;justify-content:center;min-height:220px;color:#94a3b8;font-weight:700;text-align:center;padding:20px">QR donasi Gobes Net<br>sedang dinonaktifkan<br><span style="font-weight:400">Donasi via DANA / WhatsApp: <a href="https://wa.me/6282316968658" target="_blank" rel="noopener">082316968658</a></span></div>
                 <% } %>
@@ -362,23 +364,23 @@
                     <i class="bi bi-clipboard me-1"></i> Salin Nominal
                   </button>
                   <button type="button" class="btn btn-outline-light btn-sm rounded-pill px-3" onclick="downloadQr()">
-                    <i class="bi bi-download me-1"></i> Download QR
+                    <i class="bi bi-download me-1"></i> Unduh QR
                   </button>
                 </div>
               </div>
 
               <!-- LIVE PAYMENT DETECTION STATUS -->
-              <div id="paymentStatusBox" class="p-2 px-3 rounded-3 small mb-3 text-center" style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.35); color: #93c5fd;">
+              <div id="paymentStatusBox" class="p-2 px-3 rounded-3 small mb-3 text-center" style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.35); color: var(--role-accent);">
                 <div class="d-flex align-items-center justify-content-center gap-2">
                   <div class="spinner-grow spinner-grow-sm text-info" role="status"></div>
                   <span class="fw-bold" id="statusBoxText">Menunggu Pembayaran Masuk...</span>
                 </div>
-                <div class="small text-muted mt-1" style="color: #cbd5e1 !important; font-size: 11.5px;">
+                <div class="small text-muted mt-1" style="color: var(--role-muted); font-size: 11.5px;">
                   Sesudah nomor WhatsApp dan ID instalasi diisi, nominal unik membantu mengenali transfer. Aktivasi tidak otomatis: kirim bukti + ID instalasi lewat WhatsApp 082316968658, kode sekali pakai diberikan sesudah verifikasi manual.
                 </div>
               </div>
 
-              <div class="small text-start p-3 rounded-3 mb-3" style="background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255,255,255,0.08); color: #e2e8f0;">
+              <div class="small text-start p-3 rounded-3 mb-3" style="background: var(--role-panel2); border: 1px solid var(--role-border); color: var(--role-text);">
                 <div class="fw-bold text-light mb-2"><i class="bi bi-info-circle text-primary me-1"></i> Cara Pembayaran:</div>
                 <div class="step-item mb-1">
                   <span class="step-num">1</span>
@@ -386,7 +388,7 @@
                 </div>
                 <div class="step-item mb-1">
                   <span class="step-num">2</span>
-                  <span>Pilih menu <strong>Scan QRIS</strong> dan arahkan kamera ke QR Code di atas.</span>
+                  <span>Pilih menu <strong>Pindai QRIS</strong> dan arahkan kamera ke QR Code di atas.</span>
                 </div>
                 <div class="step-item mb-0">
                   <span class="step-num">3</span>
@@ -403,17 +405,17 @@
         </div>
 
         <!-- PLACEHOLDER SEBELUM DONASI (HIGH CONTRAST & CLEAR) -->
-        <div id="activationPlaceholder" class="activation-card" style="background: rgba(15, 23, 42, 0.75); border: 1.5px dashed rgba(99, 102, 241, 0.45); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);">
+        <div id="activationPlaceholder" class="activation-card" style="background: var(--role-panel2); border: 1.5px dashed rgba(99, 102, 241, 0.45); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);">
           <div class="d-flex align-items-center gap-2 mb-2">
-            <span class="badge" style="background: rgba(99, 102, 241, 0.25); color: #c7d2fe; border: 1px solid rgba(99, 102, 241, 0.5); font-weight: 800; font-size: 12px; padding: 5px 10px;">
+            <span class="badge" style="background: rgba(99, 102, 241, 0.25); color: var(--role-violet); border: 1px solid rgba(99, 102, 241, 0.5); font-weight: 800; font-size: 12px; padding: 5px 10px;">
               <i class="bi bi-lock-fill me-1"></i> KODE AKTIVASI SIDEBAR
             </span>
             <span class="fw-bold" style="color: #f8fafc; font-size: 14px;">
-              Status: <span style="color: #fbbf24; font-weight: 800;" id="statusText">Menunggu Verifikasi Manual</span>
+              Status: <span style="color: var(--role-warning); font-weight: 800;" id="statusText">Menunggu Verifikasi Manual</span>
             </span>
           </div>
-          <p style="color: #e2e8f0; font-size: 13.5px; line-height: 1.6; margin: 0;">
-            <i class="bi bi-info-circle text-info me-1"></i> Donasi <strong style="color:#fde047;">Rp250.000</strong> untuk aktivasi premium <strong>lifetime 1 device</strong>. Kirim bukti transfer + ID instalasi lewat WhatsApp <strong style="color:#38bdf8;">082316968658</strong>; sesudah verifikasi manual, kode aktivasi sekali pakai khusus device Anda diberikan lewat WhatsApp. Kunci tidak terbuka otomatis.
+          <p style="color: var(--role-text); font-size: 13.5px; line-height: 1.6; margin: 0;">
+            <i class="bi bi-info-circle text-info me-1"></i> Donasi <strong style="color:var(--role-warning);">Rp250.000</strong> untuk aktivasi premium <strong>lifetime 1 device</strong>. Kirim bukti transfer + ID instalasi lewat WhatsApp <strong style="color:var(--role-accent);">082316968658</strong>; sesudah verifikasi manual, kode aktivasi sekali pakai khusus device Anda diberikan lewat WhatsApp. Kunci tidak terbuka otomatis.
           </p>
         </div>
 
@@ -445,10 +447,10 @@
     <div class="footer-text">
       &copy; <%= new Date().getFullYear() %> • <%= settings.company_header || 'Gobes Net' %> • Terima kasih atas setiap dukungan dan kebaikan Anda.
       <div class="mt-1">
-        <a href="/admin" class="text-decoration-none me-3" style="color:#a5b4fc"><i class="bi bi-speedometer2"></i> Admin Panel</a>
-        <a href="/customer" class="text-decoration-none me-3" style="color:#a5b4fc"><i class="bi bi-person"></i> Portal Pelanggan</a>
-        <a href="/customer/privacy" class="text-decoration-none me-3" style="color:#a5b4fc">Kebijakan Privasi</a>
-        <a href="/customer/tos" class="text-decoration-none" style="color:#a5b4fc">Syarat &amp; Ketentuan</a>
+        <a href="/admin" class="text-decoration-none me-3" style="color:var(--role-violet)"><i class="bi bi-speedometer2"></i> Admin Panel</a>
+        <a href="/customer" class="text-decoration-none me-3" style="color:var(--role-violet)"><i class="bi bi-person"></i> Portal Pelanggan</a>
+        <a href="/customer/privacy" class="text-decoration-none me-3" style="color:var(--role-violet)">Kebijakan Privasi</a>
+        <a href="/customer/tos" class="text-decoration-none" style="color:var(--role-violet)">Syarat &amp; Ketentuan</a>
       </div>
       <div style="font-style:italic;font-size:12px">Created by Cyber 004</div>
     </div>
@@ -574,7 +576,7 @@
           if (!res.ok) return;
           const data = await res.json();
 
-          if (data.success && data.status === 'paid') {
+          if (data.success && ['paid','lunas','success'].includes(String(data.status || '').trim().toLowerCase()) /* Audit46 #4 */) {
             isPaid = true;
             clearInterval(pollInterval);
             onPaymentDetected(data);
@@ -592,10 +594,10 @@
       // Update status box
       const statusBox = document.getElementById('paymentStatusBox');
       if (statusBox) {
-        statusBox.style.background = 'rgba(16, 185, 129, 0.2)';
-        statusBox.style.borderColor = 'rgba(16, 185, 129, 0.5)';
-        statusBox.style.color = '#34d399';
-        statusBox.innerHTML = '<div class="d-flex align-items-center justify-content-center gap-2"><i class="bi bi-check-circle-fill fs-5"></i><span class="fw-bold fs-6">DONASI TERDETEKSI — MENUNGGU VERIFIKASI MANUAL</span></div><div class="small mt-1" style="color:#a7f3d0 !important;">Kirim bukti transfer + ID instalasi ke WhatsApp 082316968658. Kode aktivasi lifetime sekali pakai khusus device Anda diberikan sesudah verifikasi manual.</div>';
+        statusBox.style.background = 'color-mix(in srgb, var(--role-success) 16%, var(--role-panel))';
+        statusBox.style.borderColor = 'var(--role-success)';
+        statusBox.style.color = 'var(--role-success)';
+        statusBox.innerHTML = '<div class="d-flex align-items-center justify-content-center gap-2"><i class="bi bi-check-circle-fill fs-5"></i><span class="fw-bold fs-6">DONASI TERDETEKSI — MENUNGGU VERIFIKASI MANUAL</span></div><div class="small mt-1" style="color:var(--role-success) !important;">Kirim bukti transfer + ID instalasi ke WhatsApp 082316968658. Kode aktivasi lifetime sekali pakai khusus device Anda diberikan sesudah verifikasi manual.</div>';
       }
 
       const placeholder = document.getElementById('activationPlaceholder');
@@ -623,7 +625,7 @@
     async function copyNominal() {
       try {
         await navigator.clipboard.writeText(String(currentAmount));
-        alert('Nominal Rp ' + currentAmount.toLocaleString('id-ID') + ' berhasil disalin!');
+        alert(Number.isFinite(Number(currentAmount)) && Number(currentAmount) > 0 ? 'Nominal Rp ' + Number(currentAmount).toLocaleString('id-ID') + ' berhasil disalin!' : 'Nominal belum terbaca — pilih nominal dulu.');
       } catch (e) {
         const ta = document.createElement('textarea');
         ta.value = String(currentAmount);
@@ -631,7 +633,7 @@
         ta.select();
         document.execCommand('copy');
         document.body.removeChild(ta);
-        alert('Nominal Rp ' + currentAmount.toLocaleString('id-ID') + ' berhasil disalin!');
+        alert(Number.isFinite(Number(currentAmount)) && Number(currentAmount) > 0 ? 'Nominal Rp ' + Number(currentAmount).toLocaleString('id-ID') + ' berhasil disalin!' : 'Nominal belum terbaca — pilih nominal dulu.');
       }
     }
 
@@ -681,20 +683,20 @@
 
         if (data.success && data.pending) {
           // Konfirmasi diterima bukan berarti terverifikasi/aktif.
-          alert(data.message || 'Konfirmasi diterima, menunggu verifikasi manual. Kirim bukti transfer + ID instalasi lewat WhatsApp 082316968658.');
+          alert(gobesErrorText(data && data.message, 'Konfirmasi diterima, menunggu verifikasi manual. Kirim bukti transfer + ID instalasi lewat WhatsApp 082316968658.'));
           document.getElementById('statusText').textContent = 'Menunggu Verifikasi Manual';
-        } else if (data.success) {
+        } else if (res.ok && data.success === true) {
           isPaid = true;
           if (pollInterval) clearInterval(pollInterval);
           onPaymentDetected(data);
         } else {
-          alert('Info: ' + (data.message || 'Gagal memproses donasi.'));
+          alert('Info: ' + gobesErrorText(data && data.message, 'Gagal memproses donasi.'));
         }
       } catch (err) {
         btn.disabled = false;
         btn.innerHTML = origText;
         console.error(err);
-        alert('Terjadi kesalahan saat memproses donasi: ' + err.message);
+        alert('Terjadi kesalahan saat memproses donasi: ' + gobesErrorText(err));
       }
     }
 

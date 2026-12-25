@@ -8,13 +8,15 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <title>Layanan Terisolir | <%= company %></title>
 <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
-<script>/* Tema sama /customer/login, sebelum render agar tidak blank putih */(function(){try{var t=localStorage.getItem('gobesnet_portal_theme');if(['light','dim','dark'].indexOf(t)<0)t='dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
+<link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
+<script>/* Tema sama /customer/login, sebelum render agar tidak blank putih */(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0){t=localStorage.getItem('gobesnet_portal_theme');if(['light','dim','dark'].indexOf(t)>=0){localStorage.setItem('app-theme',t);localStorage.removeItem('gobesnet_portal_theme');}}if(['light','dim','dark'].indexOf(t)<0)t='dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-:root{--gold:#f5b84c;--gold2:#f59e0b;--danger:#f87171;--success:#34d399;--radius:22px}
+:root{--gold:#f5b84c;--gold2:#f59e0b;--danger:#f87171;--success:#34d399;--radius:22px;--unique-bg:rgba(245,184,76,.18);--unique-text:#f5b84c;--unique-line:rgba(245,184,76,.45)}
 html[data-theme="dark"]{color-scheme:dark;--bg:#071426;--bg2:#123f63;--card:rgba(13,34,59,.92);--card2:#0b1e35;--line:#2b5a86;--text:#f8fafc;--muted:#b6c7dc;--input:#0f2745}
 html[data-theme="dim"]{color-scheme:dark;--bg:#16283f;--bg2:#2c4a6b;--card:rgba(30,52,78,.94);--card2:#1d3552;--line:#47698c;--text:#f1f5f9;--muted:#c3d2e4;--input:#243e5e}
-html[data-theme="light"]{color-scheme:light;--bg:#ffffff;--bg2:#dbeafe;--card:#ffffff;--card2:#f1f5f9;--line:#cbd5e1;--text:#0f172a;--muted:#52657d;--input:#ffffff;--danger:#dc2626;--success:#059669}
+html[data-theme="light"]{color-scheme:light;--bg:#ffffff;--bg2:#dbeafe;--card:#ffffff;--card2:#f1f5f9;--line:#cbd5e1;--text:#0f172a;--muted:#52657d;--input:#ffffff;--danger:#dc2626;--success:#059669;--unique-bg:#fef3c7;--unique-text:#92400e;--unique-line:#b45309}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;min-height:100dvh;padding:16px;background:radial-gradient(900px 520px at 85% -10%,var(--bg2) 0%,transparent 60%),var(--bg);color:var(--text)}
 .wrap{width:100%;max-width:520px;margin:0 auto}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 2px 16px}
@@ -34,26 +36,33 @@ h1{font-size:28px;line-height:1.15;margin:15px 0 9px}.desc{color:var(--muted);li
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;padding:13px 16px;border-radius:15px;border:0;font-size:15px;font-weight:900;text-decoration:none;cursor:pointer;text-align:center}
 .btn-gold{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#111827;box-shadow:0 10px 24px rgba(245,158,11,.28)}
 .btn-ghost{background:transparent;color:var(--text);border:1px solid var(--line);margin-top:9px;font-size:14px}
-.btn-wa{background:#059669;color:#fff;margin-top:10px}
+.btn-wa{background:#047857;color:#fff;margin-top:10px}
 .search{display:flex;gap:8px;margin-top:10px}.search input{flex:1;min-width:0;min-height:50px;border-radius:14px;border:1px solid var(--line);background:var(--input);color:var(--text);padding:0 13px;font-size:15px}.search button{width:auto;padding:0 18px}
 .error{color:var(--danger);font-size:13px;margin-top:9px;line-height:1.45}
 .footer{text-align:center;color:var(--muted);font-size:12px;line-height:1.6;padding:20px 8px 4px}
 .modal{position:fixed;inset:0;background:rgba(3,10,22,.82);display:flex;align-items:center;justify-content:center;padding:16px;z-index:99;opacity:0;visibility:hidden;transition:.2s}.modal.active{opacity:1;visibility:visible}
+/* Audit26 tampilan: cetak Ctrl+P — modal fixed tidak tercetak. */
+/* Audit46 cetak isolir: hitam di putih mengalir, tombol tema/
+   pencarian/aksi tidak ikut, modal QR tetap tidak tercetak. */
+@media print{.modal,.theme-btn,.search,.btn{display:none!important}body{background:#fff!important;color:#000!important;padding:0}.hero,.panel,.invoice{background:#fff!important;color:#000!important;box-shadow:none!important}.desc,.row span,.total-label,.inv-id,.footer{color:#000!important}}
 .modal-card{width:100%;max-width:440px;max-height:92dvh;overflow:auto;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:26px;padding:22px;text-align:center;position:relative}
-.close{position:absolute;right:14px;top:12px;width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:20px;cursor:pointer}
+.close{position:absolute;right:14px;top:12px;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:20px;cursor:pointer}
 .qr-box{background:#fff;border-radius:18px;padding:14px;width:min(280px,82vw);aspect-ratio:1;margin:16px auto;display:flex;align-items:center;justify-content:center}.qr-box img{width:100%;height:100%;object-fit:contain}
-.qr-amount{background:var(--card2);border:1px solid var(--line);border-radius:15px;padding:13px}.qr-amount small{color:var(--muted);text-transform:uppercase;font-weight:800}.qr-amount b{display:block;font-size:27px;margin-top:3px}
-.unique{display:inline-block;margin-top:6px;background:rgba(245,184,76,.18);color:var(--gold);border:1px solid rgba(245,184,76,.45);border-radius:999px;padding:3px 9px;font-size:12px;font-weight:800}
+.qr-amount{background:var(--card2);border:1px solid var(--line);border-radius:15px;padding:13px}.qr-amount small{color:var(--muted);text-transform:uppercase;font-weight:800}.qr-amount b{display:block;font-size:27px;margin-top:3px;overflow-wrap:anywhere;line-height:1.2}
+.unique{display:inline-block;margin-top:6px;background:var(--unique-bg);color:var(--unique-text);border:1px solid var(--unique-line);border-radius:999px;padding:3px 9px;font-size:12px;font-weight:800}
 .poll{display:flex;justify-content:center;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin:14px 0}.dot{width:10px;height:10px;border-radius:50%;background:var(--gold);animation:pulse 1.1s infinite}@keyframes pulse{50%{transform:scale(1.35);opacity:.45}}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}.actions .btn{margin:0}.help{color:var(--muted);font-size:12.5px;line-height:1.55;margin-top:14px}
 .success-icon{font-size:64px;color:var(--success)}
+/* Audit29: portal isolir tanpa theme_bootstrap ikut gerak dikurangi. */
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 @media(max-width:380px){body{padding:10px}.hero{padding:17px}h1{font-size:24px}.total{font-size:29px}.theme-btn{padding:0 10px}.actions{grid-template-columns:1fr}}
 </style>
+<script src="/js/gobes-error-text.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=audit40' %>"></script>
 </head>
 <body>
 <main class="wrap">
   <header class="top">
-    <div class="brand"><img src="<%= settings.company_logo || '/img/logo-gn.png?v=gn20261220' %>" alt="Logo <%= company %>" onerror="this.onerror=null;this.src='/img/logo-gn.png?v=gn20261220'"><div><b><%= company %></b><small>Portal Pelanggan</small></div></div>
+    <div class="brand"><img alt="Logo <%= company %>" src="<%= settings.company_logo || '/img/logo-gn.png?v=gn20261220' %>" onerror="this.onerror=null;this.src='/img/logo-gn.png?v=gn20261220'"><div><b><%= company %></b><small>Portal Pelanggan</small></div></div>
     <button type="button" class="theme-btn" id="themeToggle" aria-label="Ganti tema tampilan">◐ <span id="themeLabel">Gelap</span></button>
   </header>
 
@@ -64,14 +73,15 @@ h1{font-size:28px;line-height:1.15;margin:15px 0 9px}.desc{color:var(--muted);li
       <p class="desc">Tidak ada tagihan tertunggak atas nama akun Anda. Jika koneksi belum normal, pulihkan koneksi di bawah.</p>
       <div class="panel">
         <div class="row"><span>Nama Pelanggan</span><b><%= customer.name %></b></div>
-        <div class="row"><span>No. Telepon</span><b><%= String(customer.phone || '').replace(/\D/g, '').replace(/^(\d{4})\d+(\d{3})$/, '$1••••$2') %></b></div>
+        <div class="row"><span>No. Telepon</span><b><%= (() => { const d = String(customer.phone || '').replace(/\D/g, ''); return d ? d.replace(/^(\d{4})\d+(\d{3})$/, '$1••••$2') : 'belum terbaca'; })() %></b></div>
         <% if (customer.package_name) { %><div class="row"><span>Paket Internet</span><b><%= customer.package_name %></b></div><% } %>
       </div>
-      <form action="/customer/reconnect" method="POST" style="margin-top:16px"><button type="submit" class="btn btn-gold">↻ Pulihkan &amp; Refresh Koneksi</button></form>
+      <form action="/customer/reconnect" method="POST" style="margin-top:16px"><button type="submit" class="btn btn-gold">↻ Pulihkan &amp; Muat Ulang Koneksi</button></form>
       <a href="/customer/dashboard" class="btn btn-ghost">Buka Portal Pelanggan</a>
     </section>
   <% } else if (customer && hasUnpaidInvoices) { %>
-    <% const totalTagihan = invoices.reduce((s, inv) => s + Number(inv.amount || 0), 0); %>
+    <% const _nominalSah = invoices.every(inv => inv.amount !== null && inv.amount !== undefined && String(inv.amount).trim() !== '' && Number.isFinite(Number(inv.amount)) && Number(inv.amount) >= 0); %>
+    <% const totalTagihan = _nominalSah ? invoices.reduce((s, inv) => s + Number(inv.amount), 0) : null; %>
     <section class="hero">
       <span class="badge">⚠ TERISOLIR</span>
       <h1>Internet berhenti sementara</h1>
@@ -79,13 +89,13 @@ h1{font-size:28px;line-height:1.15;margin:15px 0 9px}.desc{color:var(--muted);li
       <div class="panel">
         <div class="row"><span>ID / PPPoE</span><b><%= customer.pppoe_username || ('ID:' + customer.id) %></b></div>
         <% if (customer.package_name) { %><div class="row"><span>Paket Langganan</span><b><%= customer.package_name %></b></div><% } %>
-        <div style="border-top:1px solid var(--line);margin-top:10px;padding-top:12px"><div class="total-label">Total tagihan belum lunas</div><div class="total">Rp <%= totalTagihan.toLocaleString('id-ID') %></div><div class="desc"><%= invoices.length %> tagihan</div></div>
+        <div style="border-top:1px solid var(--line);margin-top:10px;padding-top:12px"><div class="total-label">Total tagihan belum lunas</div><div class="total"><%= totalTagihan === null ? 'nominal belum terbaca' : 'Rp ' + totalTagihan.toLocaleString('id-ID') %></div><div class="desc"><%= invoices.length %> tagihan</div></div>
       </div>
       <div class="section">Tagihan belum dibayar</div>
       <% invoices.forEach(inv => { %>
         <article class="invoice">
-          <div class="inv-top"><div><div class="period">Periode <%= inv.period_month %>/<%= inv.period_year %></div><div class="inv-id">Invoice #<%= inv.id %></div></div><span class="unpaid">BELUM LUNAS</span></div>
-          <div class="amount">Rp <%= Number(inv.amount || 0).toLocaleString('id-ID') %></div>
+          <div class="inv-top"><div><div class="period">Periode <%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][inv.period_month-1]+' '+inv.period_year):'periode belum terbaca' %></div><div class="inv-id">Tagihan <%= (Number.isSafeInteger(Number(inv.id)) && Number(inv.id) > 0) ? '#' + Number(inv.id) : '(nomor belum terbaca)' %></div></div><span class="unpaid">BELUM LUNAS</span></div>
+          <div class="amount"><%= (inv.amount === null || inv.amount === undefined || String(inv.amount).trim() === '' || !Number.isFinite(Number(inv.amount)) || Number(inv.amount) < 0) ? 'nominal belum terbaca' : 'Rp ' + Number(inv.amount).toLocaleString('id-ID') %></div>
           <button type="button" class="btn btn-gold" onclick="openQuickQris(<%= inv.id %>, '<%= inv.publicToken %>')">Bayar Sekarang via QRIS</button>
           <a href="/customer/payment/create/<%= inv.id %>?t=<%= encodeURIComponent(inv.publicToken) %>" class="btn btn-ghost">Opsi Pembayaran Lainnya</a>
         </article>
@@ -97,17 +107,17 @@ h1{font-size:28px;line-height:1.15;margin:15px 0 9px}.desc{color:var(--muted);li
     <section class="hero">
       <span class="badge">⚠ TERISOLIR</span>
       <h1>Internet berhenti sementara</h1>
-      <p class="desc">Perangkat Anda diarahkan ke portal pembayaran <%= company %>. Masukkan Nomor WhatsApp, ID, atau username PPPoE untuk menampilkan tagihan.</p>
+      <p class="desc">Perangkat Anda diarahkan ke portal pembayaran <%= company %>. Masukkan potongan nomor WhatsApp (minimal 9 digit terakhir) atau username PPPoE persis untuk menampilkan tagihan. Nama dan ID pendek tidak bisa dipakai.</p>
       <div class="panel">
         <label for="isolatedQuery" style="font-weight:800">Cari tagihan Anda</label>
-        <form method="GET" action="/isolated" class="search">
-          <input id="isolatedQuery" name="q" value="<%= searchQuery || '' %>" placeholder="No. WA / ID / Username" required autofocus autocomplete="off" autocapitalize="none" spellcheck="false">
+        <form method="POST" action="/isolated" class="search">
+          <input id="isolatedQuery" name="q" placeholder="9 digit terakhir No. WA / username PPPoE persis" required autofocus autocomplete="off" autocapitalize="none" spellcheck="false">
           <button type="submit" class="btn btn-gold">Cek</button>
         </form>
-        <% if (searchQuery && !customer) { %><div class="error">Data untuk “<b><%= searchQuery %></b>” tidak ditemukan. Pastikan nomor WhatsApp atau ID sudah benar.</div><% } %>
+        <% if (typeof isolatedError !== 'undefined' && isolatedError) { %><div class="error"><%= isolatedError %></div><% } %>
       </div>
       <a href="/customer/login" class="btn btn-ghost">Masuk ke Portal Pelanggan</a>
-      <% if (adminPhone) { %><a class="btn btn-wa" target="_blank" rel="noopener" href="https://wa.me/<%= String(adminPhone).replace(/\D/g, '').replace(/^0/, '62') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20internet%20saya%20terisolir%20tapi%20tagihan%20tidak%20muncul.%20Mohon%20bantuan.">Hubungi Customer Service</a><% } %>
+      <% if (adminPhone) { %><a class="btn btn-wa" target="_blank" rel="noopener" href="https://wa.me/<%= String(adminPhone).replace(/\D/g, '').replace(/^0/, '62') %>?text=Halo%20Admin%20<%= encodeURIComponent(company) %>,%20internet%20saya%20terisolir%20tapi%20tagihan%20tidak%20muncul.%20Mohon%20bantuan.">Hubungi Layanan Pelanggan</a><% } %>
     </section>
   <% } %>
   <footer class="footer">Akses otomatis pulih setelah pembayaran terkonfirmasi.<br><em>Created by Cyber 004</em></footer>
@@ -120,12 +130,12 @@ h1{font-size:28px;line-height:1.15;margin:15px 0 9px}.desc{color:var(--muted);li
     <div id="qrisContentState" style="display:none">
       <div style="font-weight:900;letter-spacing:.4px" id="qrisGatewayTitle">PEMBAYARAN QRIS</div>
       <div class="desc" id="qrisInvoicePeriod">Tagihan Internet</div>
-      <div class="qr-box"><img id="qrisImage" src="" alt="Kode QRIS pembayaran"></div>
-      <div class="qr-amount"><small>Total pembayaran</small><b id="qrisAmountDisplay">Rp 0</b><span class="unique" id="qrisUniqueBadge" style="display:none"></span></div>
+      <div class="qr-box"><img id="qrisImage" alt="Kode QRIS pembayaran"></div>
+      <div class="qr-amount"><small>Total pembayaran</small><b id="qrisAmountDisplay">nominal belum terbaca</b><span class="unique" id="qrisUniqueBadge" style="display:none"></span></div>
       <div class="poll"><span class="dot"></span><span>Menunggu pembayaran… cek otomatis</span></div>
       <div class="actions"><button type="button" class="btn btn-ghost" onclick="downloadQrImage()">Simpan Gambar</button><button type="button" class="btn btn-ghost" onclick="copyAmount()">Salin Nominal</button></div>
-      <div id="qrisExternalCheckout" style="display:none;margin-top:9px"><a id="qrisCheckoutLink" href="#" target="_blank" rel="noopener" class="btn btn-ghost">Buka Halaman Gateway</a></div>
-      <p class="help" id="qrisHelpText">Scan QRIS dengan m-Banking atau e-wallet. Bila aplikasi pembayaran tidak bisa internet lewat WiFi ini, gunakan data seluler atau HP lain, lalu halaman ini akan terdeteksi lunas otomatis.</p>
+      <div id="qrisExternalCheckout" style="display:none;margin-top:9px"><a id="qrisCheckoutLink" href="#" target="_blank" rel="noopener" class="btn btn-ghost">Buka Halaman Pembayaran</a></div>
+      <p class="help" id="qrisHelpText">Pindai QRIS dengan m-Banking atau e-wallet. Bila aplikasi pembayaran tidak bisa internet lewat WiFi ini, gunakan data seluler atau HP lain, lalu halaman ini akan terdeteksi lunas otomatis.</p>
     </div>
     <div id="qrisSuccessState" style="display:none;padding:24px 0"><div class="success-icon">✓</div><h2>Pembayaran berhasil</h2><p class="desc" style="margin:10px 0 18px">Terima kasih. Layanan internet sedang diaktifkan kembali otomatis…</p><div class="dot" style="margin:auto"></div></div>
   </div>
@@ -134,26 +144,32 @@ h1{font-size:28px;line-height:1.15;margin:15px 0 9px}.desc{color:var(--muted);li
 (function(){var labels={dark:'Gelap',dim:'Redup',light:'Terang'},order=['dark','dim','light'],btn=document.getElementById('themeToggle'),label=document.getElementById('themeLabel');
 function apply(t){document.documentElement.setAttribute('data-theme',t);if(label)label.textContent=labels[t];var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#ffffff':t==='dim'?'#16283f':'#071426');}
 apply(document.documentElement.getAttribute('data-theme')||'dark');
-if(btn)btn.addEventListener('click',function(){var cur=document.documentElement.getAttribute('data-theme')||'dark';var next=order[(order.indexOf(cur)+1)%order.length];apply(next);try{localStorage.setItem('gobesnet_portal_theme',next);}catch(e){}});})();
+if(btn)btn.addEventListener('click',function(){var cur=document.documentElement.getAttribute('data-theme')||'dark';var next=order[(order.indexOf(cur)+1)%order.length];apply(next);try{localStorage.setItem('app-theme',next);localStorage.removeItem('gobesnet_portal_theme');}catch(e){}});})();
 let currentInvoiceId=null,currentPublicToken=null,pollInterval=null,currentAmountNumber=0;
 function openQuickQris(invoiceId,token){currentInvoiceId=invoiceId;currentPublicToken=token;var o=document.getElementById('qrisModalOverlay');o.classList.add('active');
 document.getElementById('qrisLoadingState').style.display='block';document.getElementById('qrisContentState').style.display='none';document.getElementById('qrisSuccessState').style.display='none';
-fetch('/isolated/quick-qris/'+invoiceId,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token})}).then(function(r){return r.json();}).then(function(data){
-if(!data.success){if(data.paid){showSuccessState();return;}alert(data.message||'Gagal menyiapkan pembayaran QRIS.');closeQuickQris();return;}
+fetch('/isolated/quick-qris/'+invoiceId,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token})}).then(async function(r){const _d=await r.json().catch(function(){return {};});if(!r.ok&&_d&&typeof _d==='object'){_d.success=false;_d.ok=false;}return _d;}).then(function(data){
+if(!data.success){if(data.paid){showSuccessState();return;}alert(gobesErrorText(data && data.message, 'Gagal menyiapkan pembayaran QRIS.'));closeQuickQris();return;}
 document.getElementById('qrisLoadingState').style.display='none';document.getElementById('qrisContentState').style.display='block';
-document.getElementById('qrisGatewayTitle').textContent=data.gatewayName||'PEMBAYARAN QRIS';
-document.getElementById('qrisInvoicePeriod').textContent='Invoice #'+data.invoiceId+' • Periode '+(data.periodText||'');
-document.getElementById('qrisImage').src=data.qrDataUrl||'';currentAmountNumber=data.amount;
-document.getElementById('qrisAmountDisplay').textContent='Rp '+Number(data.amount).toLocaleString('id-ID');
-var b=document.getElementById('qrisUniqueBadge');if(data.uniqueCode>0){b.style.display='inline-block';b.textContent='Termasuk kode unik +'+data.uniqueCode;}else b.style.display='none';
+document.getElementById('qrisGatewayTitle').textContent=(data.gatewayName?(/pembayaran/i.test(data.gatewayName)?data.gatewayName:'Pembayaran '+data.gatewayName):'PEMBAYARAN QRIS');
+var _invId=Number(data.invoiceId);
+document.getElementById('qrisInvoicePeriod').textContent='Tagihan '+(Number.isSafeInteger(_invId)&&_invId>0?'#'+_invId:'(nomor belum terbaca)')+' • Periode '+gobesPesanAman(data.periodText,'periode belum terbaca');
+var _qrImg=document.getElementById('qrisImage');
+if(data.qrDataUrl){_qrImg.src=data.qrDataUrl;_qrImg.style.display='';}else{_qrImg.removeAttribute('src');_qrImg.style.display='none';}
+var _amt=Number(data.amount);
+currentAmountNumber=(Number.isFinite(_amt)&&_amt>0)?_amt:0;
+currentAmountNumber=Math.round(currentAmountNumber);
+document.getElementById('qrisAmountDisplay').textContent=currentAmountNumber>0?'Rp '+currentAmountNumber.toLocaleString('id-ID',{maximumFractionDigits:0}):'nominal belum terbaca';
+_qrImg.alt=currentAmountNumber>0?'Kode QRIS pembayaran sebesar Rp '+currentAmountNumber.toLocaleString('id-ID',{maximumFractionDigits:0}):'Kode QRIS pembayaran, nominal belum terbaca';
+var b=document.getElementById('qrisUniqueBadge');var _uniq=Number(data.uniqueCode);if(Number.isFinite(_uniq)&&_uniq>0){b.style.display='inline-block';b.textContent='Termasuk kode unik +'+Math.round(_uniq).toLocaleString('id-ID',{maximumFractionDigits:0});}else b.style.display='none';
 if(data.helpText)document.getElementById('qrisHelpText').textContent=data.helpText+' Bila aplikasi pembayaran tidak bisa internet lewat WiFi ini, gunakan data seluler atau HP lain.';
 var box=document.getElementById('qrisExternalCheckout');if(data.checkoutUrl){box.style.display='block';document.getElementById('qrisCheckoutLink').href=data.checkoutUrl;}else box.style.display='none';
-startPollingPayment(invoiceId,token);}).catch(function(err){alert('Gagal memuat QRIS: '+err.message);closeQuickQris();});}
+startPollingPayment(invoiceId,token);}).catch(function(err){alert('Gagal memuat QRIS: '+gobesErrorText(err));closeQuickQris();});}
 function closeQuickQris(){document.getElementById('qrisModalOverlay').classList.remove('active');if(pollInterval){clearInterval(pollInterval);pollInterval=null;}}
-function startPollingPayment(invoiceId,token){if(pollInterval)clearInterval(pollInterval);pollInterval=setInterval(function(){fetch('/customer/payment/status/'+invoiceId+'?t='+encodeURIComponent(token)).then(function(r){return r.json();}).then(function(data){if(data.success&&(data.status==='paid'||data.paid_at)){clearInterval(pollInterval);pollInterval=null;showSuccessState();}}).catch(function(){});},3000);}
+function startPollingPayment(invoiceId,token){if(pollInterval)clearInterval(pollInterval);pollInterval=setInterval(function(){fetch('/customer/payment/status/'+invoiceId+'?t='+encodeURIComponent(token)).then(async function(r){const _d=await r.json().catch(function(){return {};});if(!r.ok&&_d&&typeof _d==='object'){_d.success=false;_d.ok=false;}return _d;}).then(function(data){if(data.success&&(['paid','lunas'].includes(String(data.status||'').trim().toLowerCase())||data.paid_at)){clearInterval(pollInterval);pollInterval=null;showSuccessState();}}).catch(function(){});},3000);}
 function showSuccessState(){document.getElementById('qrisLoadingState').style.display='none';document.getElementById('qrisContentState').style.display='none';document.getElementById('qrisSuccessState').style.display='block';setTimeout(function(){window.location.reload();},2500);}
-function downloadQrImage(){var img=document.getElementById('qrisImage');if(!img||!img.src)return;var a=document.createElement('a');a.href=img.src;a.download='QRIS-Tagihan-'+currentInvoiceId+'.png';document.body.appendChild(a);a.click();a.remove();}
-function copyAmount(){if(!currentAmountNumber)return;if(navigator.clipboard)navigator.clipboard.writeText(String(currentAmountNumber)).then(function(){alert('Nominal Rp '+Number(currentAmountNumber).toLocaleString('id-ID')+' berhasil disalin.');});else alert('Nominal: Rp '+currentAmountNumber);}
+function downloadQrImage(){var img=document.getElementById('qrisImage');if(!img||!img.getAttribute('src')){alert('Gambar QRIS belum terbaca — tutup lalu buka lagi QRIS-nya.');return;}var a=document.createElement('a');a.href=img.src;a.download='QRIS-Tagihan-'+currentInvoiceId+'.png';document.body.appendChild(a);a.click();a.remove();}
+function copyAmount(){if(!Number.isFinite(Number(currentAmountNumber))||Number(currentAmountNumber)<=0){alert('Nominal belum terbaca — tutup lalu buka lagi QRIS-nya.');return;}if(navigator.clipboard)navigator.clipboard.writeText(String(Math.round(currentAmountNumber))).then(function(){alert('Nominal Rp '+Number(currentAmountNumber).toLocaleString('id-ID')+' berhasil disalin.');});else alert('Nominal: Rp '+currentAmountNumber);}
 </script>
 </body>
 </html>

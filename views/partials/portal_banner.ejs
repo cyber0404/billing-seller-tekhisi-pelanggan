@@ -1,0 +1,27 @@
+<% /*
+  Audit35 R5: banner pengumuman portal tampil KONSISTEN di beranda
+  login (views/login.ejs, gaya .announce sendiri), dashboard
+  pelanggan, dan halaman voucher publik. Dulu settings menjanjikan
+  "setiap pengunjung" padahal hanya login yang merender.
+  APK tidak menampilkan banner ini (teks settings menyatakan itu).
+*/ %>
+<%
+  const _pbSettings = (typeof settings !== 'undefined' && settings) ? settings : {};
+  const _pbOn = (_pbSettings.portal_banner_enabled===true||_pbSettings.portal_banner_enabled===1||['1','true','on','yes','ya','aktif'].includes(String(_pbSettings.portal_banner_enabled??'').trim().toLowerCase())); /* Audit44 integrasi */
+  const _pbText = String(_pbSettings.portal_banner_text || '').trim();
+  const _pbType = ['info','warning','danger','success'].includes(_pbSettings.portal_banner_type)
+    ? _pbSettings.portal_banner_type : 'info';
+  const _pbColors = {
+    info: 'background:rgba(56,189,248,.14);border-color:rgba(56,189,248,.45);color:inherit',
+    warning: 'background:rgba(245,158,11,.16);border-color:rgba(245,158,11,.55);color:inherit',
+    danger: 'background:rgba(220,38,38,.16);border-color:rgba(220,38,38,.6);color:inherit',
+    success: 'background:rgba(22,163,74,.16);border-color:rgba(22,163,74,.55);color:inherit'
+  };
+  const _pbIcon = { info:'bi-info-circle-fill', warning:'bi-exclamation-triangle-fill',
+    danger:'bi-exclamation-octagon-fill', success:'bi-megaphone-fill' }[_pbType];
+%>
+<% if (_pbOn && _pbText) { %>
+<div id="portalAnnouncement" role="status" style="border:1px solid;border-radius:12px;padding:12px 16px;margin:0 0 16px;font-size:14px;line-height:1.55;overflow-wrap:anywhere;<%= _pbColors[_pbType] %>">
+  <i class="bi <%= _pbIcon %>" aria-hidden="true"></i> <span><%= _pbText %></span>
+</div>
+<% } %>

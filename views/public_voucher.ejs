@@ -2,7 +2,7 @@
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta name="color-scheme" content="dark">
-  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}</style>
+  <style id="gobes-critical-bg">html{background:#0f172a;color-scheme:dark}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
   <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
@@ -44,37 +44,44 @@
     .form-check-input{width:22px;height:22px;flex:0 0 auto;margin:0;accent-color:#6366f1}
     .form-check-label{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
     .head-logo{width:46px;height:46px;object-fit:contain;flex:0 0 auto}
-    .pub-foot{color:rgba(148,163,184,.95);font-size:13px;margin-top:24px;text-align:center;line-height:1.9}
-    .pub-foot a{color:#a5b4fc;font-weight:600;text-decoration:none}
+    .pub-foot{color:var(--role-muted);font-size:13px;margin-top:24px;text-align:center;line-height:1.9}
+    .pub-foot a{color:var(--role-violet);font-weight:600;text-decoration:none}
     .pub-foot .credit{font-style:italic;font-size:12px}
     @media (max-width:576px){.head{padding:18px 16px}}
 
     .btnx{border-radius:12px;font-weight:700}
-    .btn-primary{background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);border:none}
-    a{color:#a5b4fc}
+    .btn-primary{background: linear-gradient(135deg, #4f46e5 0%, #1d4ed8 100%);border:none}
+    a{color:var(--role-violet)}
     .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid rgba(148,163,184,.18)}
-    .pill-u{background: rgba(248, 81, 73, .12);color:#fca5a5;border-color: rgba(248, 81, 73, .28)}
-    .pill-p{background: rgba(63, 185, 80, .12);color:#86efac;border-color: rgba(63, 185, 80, .28)}
-    .pill-d{background: rgba(100, 116, 139, .15);color:#cbd5e1;border-color: rgba(148, 163, 184, .3)}
-    .voucher-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
-    @media (max-width: 576px){.voucher-grid{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}}
+    .pill-u{background:color-mix(in srgb,var(--role-danger) 14%,var(--role-panel))!important;color:var(--role-danger)!important;border-color:var(--role-danger)!important}
+    .pill-p{background:color-mix(in srgb,var(--role-success) 14%,var(--role-panel))!important;color:var(--role-success)!important;border-color:var(--role-success)!important}
+    .pill-d{background:var(--role-panel2)!important;color:var(--role-muted)!important;border-color:var(--role-border)!important}
+    .voucher-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:10px}
+    @media (max-width: 576px){.voucher-grid{grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px}}
     .voucher-radio{position:absolute;opacity:0;pointer-events:none}
-    .voucher-radio:focus-visible + .voucher-card{outline:3px solid #f5b84c;outline-offset:2px}
+    .voucher-radio:focus-visible + .voucher-card{outline:3px solid var(--role-accent);outline-offset:2px}
     .voucher-title{flex-wrap:wrap}
     .voucher-title>span:first-child{overflow-wrap:anywhere;min-width:0}
     .voucher-price{white-space:nowrap}
     .voucher-card{border:1px solid rgba(148,163,184,.18);background: rgba(15, 23, 42, 0.28);border-radius:14px;padding:12px 12px;cursor:pointer;transition: all .18s ease}
     .voucher-card:hover{transform: translateY(-1px);border-color: rgba(99, 102, 241, 0.6);box-shadow: 0 14px 28px rgba(0, 0, 0, 0.25)}
     .voucher-radio:checked + .voucher-card{border-color: rgba(99, 102, 241, 0.95);box-shadow: 0 18px 34px rgba(99, 102, 241, 0.14)}
+    /* Audit36-9: tanda paket terpilih yang jelas, bukan hanya
+       warna tepi kartu. */
+    /* Audit37 S5: badge Terpilih solid indigo + teks putih agar
+       kontras di tema Terang maupun Gelap (dulu teks pucat di atas
+       latar transparan, hilang di kartu terang). */
+    .voucher-selected{display:none;align-items:center;gap:4px;margin-top:8px;padding:3px 9px;border-radius:999px;background:#4338ca;border:1px solid #3730a3;color:#ffffff;font-size:11px;font-weight:800}
+    .voucher-radio:checked + .voucher-card .voucher-selected{display:inline-flex}
     .voucher-title{font-weight:800;font-size:14px;margin:0 0 4px 0;display:flex;align-items:center;justify-content:space-between;gap:10px}
-    .voucher-meta{margin:0;color: rgba(148, 163, 184, 0.95);font-size:12px;line-height:1.35}
+    .voucher-meta{margin:0;color:var(--role-muted);font-size:12px;line-height:1.35}
     .voucher-price{font-weight:900}
     .payment-methods-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px;margin-top:12px}
     @media (max-width: 768px){.payment-methods-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}}
     @media (max-width: 576px){.payment-methods-grid{grid-template-columns:repeat(2,1fr);gap:10px}}
     
     .pm-radio{position:absolute;opacity:0;pointer-events:none}
-    .pm-radio:focus-visible + .pay-method-item{outline:3px solid #f5b84c;outline-offset:2px}
+    .pm-radio:focus-visible + .pay-method-item{outline:3px solid var(--role-accent);outline-offset:2px}
     .pay-method-item{
       display:flex;
       align-items:center;
@@ -121,7 +128,7 @@
       right:8px;
       width:20px;
       height:20px;
-      background: linear-gradient(135deg, #6366f1, #3b82f6);
+      background: linear-gradient(135deg, #4f46e5, #1d4ed8);
       border-radius:50%;
       display:flex;
       align-items:center;
@@ -165,13 +172,13 @@
       font-size:20px;
       font-weight:800;
     }
-    .pb-dana{background: linear-gradient(135deg, #3b82f6, #0ea5e9);color:#fff}
-    .pb-ovo{background: linear-gradient(135deg, #a855f7, #6366f1);color:#fff}
-    .pb-shopeepay{background: linear-gradient(135deg, #f97316, #f43f5e);color:#fff}
-    .pb-linkaja{background: linear-gradient(135deg, #ef4444, #f43f5e);color:#fff}
-    .pb-gopay{background: linear-gradient(135deg, #22c55e, #10b981);color:#fff}
+    .pb-dana{background: linear-gradient(135deg, #60a5fa, #38bdf8);color:#0b1220}
+    .pb-ovo{background: linear-gradient(135deg, #c084fc, #818cf8);color:#0b1220}
+    .pb-shopeepay{background: linear-gradient(135deg, #fb923c, #fb7185);color:#0b1220}
+    .pb-linkaja{background: linear-gradient(135deg, #f87171, #fb7185);color:#0b1220}
+    .pb-gopay{background: linear-gradient(135deg, #4ade80, #34d399);color:#0b1220}
     .pb-bank{background: linear-gradient(135deg, #1e293b, #334155);color:#e2e8f0}
-    .pb-qris{background: linear-gradient(135deg, #6366f1, #8b5cf6);color:#fff}
+    .pb-qris{background: linear-gradient(135deg, #818cf8, #a78bfa);color:#0b1220}
     
     .p-info{
       display:flex;
@@ -185,13 +192,13 @@
     .p-name{
       font-size:13px;
       font-weight:700;
-      color:#f8fafc;
+      color:var(--role-text);
       line-height:1.3;
       word-break:break-word;
     }
     .p-sub{
       font-size:11px;
-      color: rgba(148, 163, 184, 0.95);
+      color:var(--role-muted);
       display:flex;
       flex-wrap:wrap;
       gap:4px;
@@ -203,14 +210,21 @@
       align-items:center;
       padding:3px 7px;
       border-radius:999px;
-      border:1px solid rgba(99, 102, 241, 0.3);
-      background: rgba(99, 102, 241, 0.12);
-      color: rgba(226, 232, 240, 0.95);
+      border:1px solid var(--role-border);
+      background:var(--role-panel2);
+      color:var(--role-text);
       font-size:11px;
       font-weight:700;
       line-height:1.2;
-      white-space:nowrap;
+      /* Audit38 S8: chip panjang ("Semua E-Wallet & Bank")
+         membungkus di HP 320px, tidak terpotong overflow kartu. */
+      white-space:normal;
+      overflow-wrap:anywhere;
+      text-align:center;
+      max-width:100%;
     }
+    .p-sub{max-width:100%}
+    .pill{white-space:normal;overflow-wrap:anywhere;text-align:center}
     
     @media (min-width: 769px){
       .pay-method-item{
@@ -229,6 +243,19 @@
       .p-name{font-size:12px}
       .p-sub{font-size:11px}
       .p-chip{padding:2px 6px;font-size:10px}
+    }
+    /* Audit38 S8: HP 320px — ruang isi lebih lega, metode
+       bayar satu kolom agar chip/nama tidak sempit terpotong,
+       paket satu kolom, tombol login tidak menekan judul. */
+    @media (max-width: 400px){
+      .wrap{padding:10px}
+      .head{padding:14px 12px}
+      .body{padding:16px 12px}
+      .payment-methods-grid{grid-template-columns:1fr}
+      .voucher-grid{grid-template-columns:1fr}
+      .pay-method-item{padding:12px}
+      .p-chip{font-size:11px;padding:3px 8px}
+      .head-logo{width:38px;height:38px}
     }
 
     /* Mode Embedded / Pop-up di Loginpage */
@@ -254,6 +281,10 @@
     body.is-embedded .body {
       padding: 14px 16px;
     }
+    /* Audit34 R3: popup embedded tanpa tombol tema melayang. */
+    body.is-embedded .gobes-role-theme-btn,
+    html.is-embedded .gobes-role-theme-btn,
+    body.is-embedded .gobes-role-theme-floating { display:none !important; }
   </style>
   <script>
     if (window.parent && window.parent !== window) {
@@ -263,14 +294,48 @@
       });
     }
   </script>
+<%- include('partials/theme_bootstrap', { defaultTheme: 'dark' }) %>
 </head>
 <body>
+<%
+  /* Audit37 R8: persen/rupiah biaya + harga voucher divalidasi.
+     Nilai rusak (NaN, teks, boolean, Rp0 palsu dari "0"/kosong)
+     tidak ditampilkan sebagai angka; persen tampil format id-ID. */
+  const _angkaPositif = (v) => {
+    if (v === null || v === undefined || typeof v === 'boolean' ||
+        typeof v === 'object') return null;
+    if (typeof v === 'string' && !/^\d+(\.\d+)?$/.test(v.trim())) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const _hargaLabel = (v) => {
+    const n = _angkaPositif(v);
+    return n === null ? 'harga belum terbaca'
+      : 'Rp ' + n.toLocaleString('id-ID', { maximumFractionDigits: 0 });
+  };
+  /* Audit41 integrasi: sama topup/cek tagihan — flat rupiah bulat
+     (tanpa sen), nol sah tampil "Tanpa biaya tambahan", nilai
+     rusak tidak dikarang. */
+  const _angkaNolSah = (v) => (v === 0 || v === '0' ||
+    (typeof v === 'string' && /^0(\.0+)?$/.test(v.trim())));
+  const _biayaLabel = (fee) => {
+    if (!fee || typeof fee !== 'object') return '';
+    const pct = _angkaPositif(fee.percent);
+    const flat = _angkaPositif(fee.flat);
+    const parts = [];
+    if (pct !== null) parts.push(pct.toLocaleString('id-ID', { maximumFractionDigits: 2 }) + '%');
+    if (flat !== null) parts.push('Rp ' + flat.toLocaleString('id-ID', { maximumFractionDigits: 0 }));
+    if (parts.length) return parts.join(' + ');
+    return (_angkaNolSah(fee.percent) || _angkaNolSah(fee.flat))
+      ? 'Tanpa biaya tambahan' : '';
+  };
+%>
   <div class="wrap">
     <div class="cardx">
       <div class="head">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
           <div class="d-flex align-items-center gap-3" style="min-width:0">
-            <img class="head-logo" src="/img/logo-gn.png?v=gn20261220" alt="Logo Gobes.Net" width="46" height="46">
+            <img class="head-logo" alt="Logo Gobes.Net" src="/img/logo-gn.png?v=gn20261220" width="46" height="46">
             <div style="min-width:0">
             <h1 class="fw-bold mb-0" style="font-size:18px">Voucher Hotspot</h1>
             <div class="muted small"><%= settings.company_header || 'Gobes Net' %></div>
@@ -282,6 +347,7 @@
         </div>
       </div>
       <div class="body">
+        <%- include('partials/portal_banner') %>
         <% if (error) { %>
           <div class="alert alert-danger">
             <i class="bi bi-exclamation-triangle me-2"></i><%= error %>
@@ -304,26 +370,36 @@
                 <% const st = String(order.status || 'pending'); %>
                 <% if (st === 'fulfilled') { %>
                   <span class="pill pill-p"><i class="bi bi-check-circle"></i> Selesai</span>
+                <% } else if (st === 'fulfilling') { %>
+                  <span class="pill pill-u"><i class="bi bi-hourglass-split"></i> Sedang dibuat</span>
                 <% } else if (st === 'paid') { %>
                   <span class="pill pill-u"><i class="bi bi-hourglass-split"></i> Diproses</span>
                 <% } else if (st === 'expired') { %>
                   <span class="pill pill-d"><i class="bi bi-x-circle"></i> Kedaluwarsa</span>
-                <% } else if (st === 'cancelled') { %>
+                <% } else if (st === 'cancelled' || st === 'canceled') { %>
                   <span class="pill pill-d"><i class="bi bi-x-circle"></i> Dibatalkan</span>
-                <% } else { %>
+                <% } else if (st === 'failed') { %>
+                  <span class="pill pill-d"><i class="bi bi-x-circle"></i> Gagal</span>
+                <% } else if (st === 'pending') { %>
                   <span class="pill pill-u"><i class="bi bi-clock"></i> Menunggu</span>
+                <% } else { %>
+                  <% /* Audit35 R7: status asing bukan "Menunggu". */ %>
+                  <span class="pill pill-d"><i class="bi bi-question-circle"></i> Status belum terbaca</span>
                 <% } %>
               </div>
             </div>
             <div class="mt-2">
-              <div class="muted small">Paket: <span class="text-white"><%= order.profile_name %></span> • Durasi: <span class="text-white"><%= order.validity_label || order.validity || '-' %></span> • Harga: <span class="text-white">Rp <%= Number(order.price || 0).toLocaleString('id-ID') %></span></div>
-              <% if (String(order.status) === 'fulfilled' && order.voucher_code) { %>
+              <div class="muted small">Paket: <span class="text-white"><%= order.profile_name %></span> • Durasi: <span class="text-white"><%= order.validity_label || order.validity || 'belum terbaca' %></span> • Harga: <span class="text-white"><%= _hargaLabel(order.price) %></span></div>
+              <% if (String(order.status || '').trim().toLowerCase() === 'fulfilled' && order.voucher_code) { %>
                 <div class="alert alert-success mt-3 mb-0">
                   <div class="fw-bold mb-1"><i class="bi bi-ticket-perforated me-2"></i>Voucher Siap</div>
-                  <div style="overflow-wrap:anywhere">User: <b><%= order.voucher_code %></b></div>
-                  <div style="overflow-wrap:anywhere">Pass: <b><%= order.voucher_password %></b></div>
+                  <% /* Audit36-9: kata sandi kosong = sama dengan kode
+                       voucher (sama seperti auto-login); tampilkan kode
+                       sebenarnya, bukan kosong. Label Bahasa Indonesia. */ %>
+                  <div style="overflow-wrap:anywhere">Kode voucher / nama pengguna: <b><%= order.voucher_code %></b></div>
+                  <div style="overflow-wrap:anywhere">Kata sandi: <b><%= order.voucher_password || order.voucher_code %></b><% if (!order.voucher_password) { %> <span class="muted small">(sama dengan kode voucher)</span><% } %></div>
                   <button class="btn btn-success btnx w-100 mt-2 py-2 fw-bold" type="button" onclick="triggerAutoLogin()">
-                    <i class="bi bi-lightning-charge-fill me-1"></i> Hubungkan WiFi Sekarang (Auto-Login)
+                    <i class="bi bi-lightning-charge-fill me-1"></i> Hubungkan WiFi Sekarang (Masuk Otomatis)
                   </button>
                   <script>
                     function triggerAutoLogin() {
@@ -347,26 +423,26 @@
                   <% if (Number(order.wa_sent || 0) === 1) { %>
                     <div class="muted small mt-1">Voucher berhasil dikirim ke WhatsApp pembeli.</div>
                   <% } else if (order.wa_error) { %>
-                    <div class="text-warning small mt-1">WhatsApp gagal terkirim: <%= order.wa_error %></div>
+                    <div class="text-warning small mt-1">WhatsApp gagal terkirim ke nomor pembeli. Kode voucher di halaman ini tetap berlaku.</div>
                     <div class="muted small">Cadangan: simpan kode voucher yang tampil di halaman ini.</div>
                   <% } else { %>
                     <div class="muted small mt-1">Jika WhatsApp gagal terkirim, kode voucher tetap tampil di halaman ini.</div>
                   <% } %>
                 </div>
-              <% } else if (String(order.status) === 'paid') { %>
+              <% } else if (['paid','lunas','success','fulfilling'].includes(String(order.status || '').trim().toLowerCase())) { %>
                 <div class="alert alert-info mt-3 mb-0">
-                  <div class="fw-bold mb-1"><i class="bi bi-hourglass-split me-2"></i>Pembayaran Berhasil</div>
-                  <div class="muted small">Voucher sedang dibuat di MikroTik. Halaman ini akan diperbarui otomatis.</div>
+                  <div class="fw-bold mb-1"><i class="bi bi-hourglass-split me-2"></i>Pembayaran Sudah Diterima</div>
+                  <div class="muted small"><%= order.status_info ? order.status_info.message : 'Voucher sedang dibuat di MikroTik. Jangan bayar lagi.' %> Halaman ini akan diperbarui otomatis.</div>
                 </div>
-              <% } else if (String(order.status) === 'pending' && (String(order.payment_gateway || '') === 'qris_static' || order.qris_amount_unique)) { %>
+              <% } else if (String(order.status || '').trim().toLowerCase() === 'pending' && (String(order.payment_gateway || '') === 'qris_static' || order.qris_amount_unique)) { %>
                 <% if (orderToken) { %>
                   <a class="btn btn-primary btnx mt-3 w-100" href="/customer/voucher/qris/<%= order.id %>?t=<%= encodeURIComponent(orderToken) %>">
                     <i class="bi bi-qr-code-scan me-1"></i> Buka QRIS Statis
                   </a>
                 <% } else { %>
-                  <div class="alert alert-warning mt-3 mb-0">Link QRIS tidak tersedia.</div>
+                  <div class="alert alert-warning mt-3 mb-0">Tautan QRIS tidak tersedia.</div>
                 <% } %>
-              <% } else if (String(order.status) === 'pending' && order.payment_link) { %>
+              <% } else if (String(order.status || '').trim().toLowerCase() === 'pending' && order.payment_link) { %>
                 <a class="btn btn-primary btnx mt-3 w-100" href="<%= order.payment_link %>">
                   <i class="bi bi-credit-card me-1"></i> Lanjutkan Pembayaran
                 </a>
@@ -376,7 +452,8 @@
           <hr style="border-color: rgba(148,163,184,.18)">
         <% } %>
 
-        <form method="POST" action="/customer/public/voucher/create-payment" class="d-grid gap-2">
+        <form method="POST" action="/customer/public/voucher/create-payment" class="d-grid gap-2" id="publicVoucherForm">
+          <input type="hidden" name="idempotency_key" id="publicVoucherIdempotencyKey" value="">
           <div class="row g-2">
             <div class="col-12 col-lg-7">
               <div class="muted small mb-1 fw-bold">Paket Voucher</div>
@@ -396,11 +473,12 @@
                     <label class="voucher-card" for="vprofile_<%= idx %>">
                       <div class="voucher-title">
                         <span><%= p.name %></span>
-                        <span class="voucher-price">Rp <%= Number(p.price||0).toLocaleString('id-ID') %></span>
+                        <span class="voucher-price"><%= _hargaLabel(p.price) %></span>
                       </div>
                       <p class="voucher-meta">
-                        <i class="bi bi-hourglass-split me-1"></i>Masa aktif nyata: <%= p.validity_label || p.validity %>
+                        <i class="bi bi-hourglass-split me-1"></i>Masa aktif nyata: <%= p.validity_label || p.validity || 'belum terbaca' %>
                       </p>
+                      <span class="voucher-selected"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> Terpilih</span>
                       <% if (p.duration_mismatch) { %>
                       <p class="voucher-meta" style="color:#fbbf24">
                         <i class="bi bi-exclamation-triangle me-1"></i>Nama paket tidak sama dengan masa aktif. Yang berlaku masa aktif nyata <%= p.duration_mismatch.actualLabel %>.
@@ -415,7 +493,7 @@
             <div class="col-12 col-lg-5">
               <div class="muted small mb-1 fw-bold">Metode Pembayaran</div>
               <% 
-                const hasStaticQris = (String(settings.qris_static_qr_url || '').trim() || String(settings.qris_static_payload || '').trim()) && (settings.qris_static_enabled !== false && settings.qris_static_enabled !== 'false' && settings.qris_static_enabled !== 0 && settings.qris_static_enabled !== '0');
+                const hasStaticQris = (String(settings.qris_static_qr_url || '').trim() || String(settings.qris_static_payload || '').trim()) && (!(settings.qris_static_enabled===false||settings.qris_static_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.qris_static_enabled??'').trim().toLowerCase())));
                 const isQrisStatic = (typeof gateway !== 'undefined' && gateway === 'qris_static') || (!gateway && hasStaticQris);
               %>
               <% if (!hasStaticQris && (!paymentChannels || paymentChannels.length === 0)) { %>
@@ -462,7 +540,7 @@
                       <div class="p-info">
                         <span class="p-name">QRIS Statis (Nominal Unik)</span>
                         <span class="p-sub">
-                          <span class="p-chip">Scan QRIS</span>
+                          <span class="p-chip">Pindai QRIS</span>
                         </span>
                       </div>
                     </label>
@@ -512,18 +590,22 @@
                     <label class="pay-method-item" for="pm_<%= idx %>">
                       <div class="p-icon">
                         <% if (ch.icon_url) { %>
-                          <img src="<%= ch.icon_url %>" alt="<%= name %>" class="p-logo">
+                          <img alt="" src="<%= ch.icon_url %>" class="p-logo" onerror="this.style.display='none';this.nextElementSibling.style.display=''">
+                          <div class="p-badge <%= badgeClass %>" style="display:none" aria-hidden="true">
+                            <i class="bi <%= icon %>"></i>
+                          </div>
                         <% } else { %>
                           <div class="p-badge <%= badgeClass %>">
-                            <i class="<%= icon %>"></i>
+                            <i class="bi <%= icon %>" aria-hidden="true"></i>
                           </div>
                         <% } %>
                       </div>
                       <div class="p-info">
                         <span class="p-name"><%= name %></span>
-                        <% if (ch.total_fee && (ch.total_fee.flat || ch.total_fee.percent)) { %>
+                        <% const _biaya = _biayaLabel(ch.total_fee); %>
+                        <% if (_biaya) { %>
                           <span class="p-sub">
-                            <span class="p-chip">Biaya: <% if (ch.total_fee.percent) { %><%= ch.total_fee.percent %>%<% } %><% if (ch.total_fee.flat) { %><%= ch.total_fee.percent ? ' + ' : '' %>Rp <%= Number(ch.total_fee.flat).toLocaleString('id-ID') %><% } %></span>
+                            <span class="p-chip"><%= _biaya === 'Tanpa biaya tambahan' ? _biaya : 'Biaya: ' + _biaya %></span>
                           </span>
                         <% } %>
                       </div>
@@ -548,18 +630,18 @@
           </div>
 
           <% const noPaymentMethod = !hasStaticQris && (!paymentChannels || paymentChannels.length === 0); %>
-          <button class="btn btn-primary btnx mt-2" type="submit" <%= (!profiles || profiles.length === 0 || noPaymentMethod) ? 'disabled' : '' %>>
+          <button class="btn btn-primary btnx mt-2" type="submit" id="publicVoucherSubmitBtn" <%= (!profiles || profiles.length === 0 || noPaymentMethod) ? 'disabled' : '' %>>
             <i class="bi bi-credit-card me-1"></i> Bayar & Buat Voucher
           </button>
         </form>
 
         <hr style="border-color: rgba(148,163,184,.18)">
-        <form method="POST" action="/customer/voucher/forgot" class="d-grid gap-2">
+        <form method="POST" action="/customer/voucher/forgot" class="d-grid gap-2" id="forgotVoucherForm">
           <div class="fw-bold"><i class="bi bi-key me-1"></i>Lupa Kode Voucher?</div>
           <div class="muted small">Sudah bayar tetapi kode hilang/terhapus? Masukkan nomor WhatsApp saat membeli, kode akan dikirim ulang ke WhatsApp nomor tersebut. Demi keamanan kode tidak ditampilkan di halaman ini.</div>
           <label class="muted small mb-1 fw-bold" for="forgotPhone">Nomor WhatsApp Pembeli</label>
           <input class="form-control" id="forgotPhone" type="tel" name="buyer_phone" placeholder="Contoh: 08xxxxxxxxxx" required inputmode="tel" autocomplete="tel">
-          <button class="btn btn-outline-light btnx" type="submit">
+          <button class="btn btn-outline-light btnx" type="submit" id="forgotVoucherSubmitBtn">
             <i class="bi bi-whatsapp me-1"></i> Kirim Ulang Kode ke WhatsApp
           </button>
         </form>
@@ -572,11 +654,140 @@
       </div>
     </div>
   </div>
-  <% if (order && (String(order.status) === 'paid' || String(order.status) === 'pending') && !order.voucher_code) { %>
   <script>
-    setTimeout(() => {
-      try { window.location.reload(); } catch (e) {}
-    }, 5000);
+    /* Kunci idempotency stabil per dialog/halaman ini: dibuat
+       sekali, klik dobel/submit ulang memakai kunci yang sama
+       sehingga server memakai order yang sama, bukan dua order.
+       Mengganti paket/metode/nomor = pesanan berbeda, kunci baru. */
+    (function () {
+      var form = document.getElementById('publicVoucherForm');
+      if (!form) return;
+      var keyEl = document.getElementById('publicVoucherIdempotencyKey');
+      function newKey() {
+        if (window.crypto && crypto.randomUUID) return 'web-voucher-' + crypto.randomUUID();
+        if (window.crypto && crypto.getRandomValues) {
+          return 'web-voucher-' + Array.from(crypto.getRandomValues(new Uint8Array(16)),
+            function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        }
+        return 'web-voucher-' + Date.now().toString(36) + '-' +
+          Math.random().toString(36).slice(2, 14);
+      }
+      if (keyEl && !keyEl.value) keyEl.value = newKey();
+      form.addEventListener('change', function (e) {
+        if (e.target && ['profile_name', 'method', 'buyer_phone'].indexOf(e.target.name) >= 0 && keyEl) {
+          keyEl.value = newKey();
+        }
+      });
+      var submitting = false;
+      form.addEventListener('submit', function (e) {
+        if (submitting) { e.preventDefault(); return; }
+        submitting = true;
+        if (keyEl && !keyEl.value) keyEl.value = newKey();
+        var btn = document.getElementById('publicVoucherSubmitBtn');
+        /* Kunci sesudah data form terkirim agar isian tetap ikut POST. */
+        setTimeout(function () {
+          if (btn) { btn.disabled = true; btn.textContent = 'Memproses… jangan klik lagi'; }
+          form.querySelectorAll('input,button').forEach(function (el) { el.disabled = true; });
+        }, 0);
+      });
+    })();
+    /* Audit38 S8: form lupa kode kunci dobel sama seperti form
+       beli (klik dobel dulu mengirim WA kode dua kali). */
+    (function () {
+      var form = document.getElementById('forgotVoucherForm');
+      if (!form) return;
+      var submitting = false;
+      form.addEventListener('submit', function (e) {
+        if (submitting) { e.preventDefault(); return; }
+        submitting = true;
+        var btn = document.getElementById('forgotVoucherSubmitBtn');
+        setTimeout(function () {
+          if (btn) { btn.disabled = true; btn.textContent = 'Mengirim… jangan klik lagi'; }
+          form.querySelectorAll('input,button').forEach(function (el) { el.disabled = true; });
+        }, 0);
+      });
+    })();
+  </script>
+  <% if (order && ['paid','lunas','success','fulfilling','pending'].includes(String(order.status || '').trim().toLowerCase()) && !order.voucher_code) { %>
+  <div id="voucherStatusNotice" class="alert alert-info" role="status" style="display:none;margin:12px 18px">
+    <span id="voucherStatusNoticeText">Status pesanan berubah. Isian form Anda tidak dihapus.</span>
+    <button type="button" class="btn btn-primary btn-sm" onclick="window.location.reload()">Muat Ulang Status</button>
+  </div>
+  <script>
+    /* Audit34 S2: polling status via fetch (seperti QRIS statis),
+       BUKAN reload 5 detik yang menghapus isian form beli/lupa kode.
+       Reload hanya bila status benar berubah DAN form belum disentuh;
+       bila form disentuh/fokus, tampil pemberitahuan + tombol. */
+    (function () {
+      var initialStatus = <%- JSON.stringify(['lunas','success'].includes(String(order.status||'').trim().toLowerCase()) ? 'paid' : String(order.status||'').trim().toLowerCase()) %>; // Audit46 #4
+      var orderId = <%- JSON.stringify(Number(order.id) || 0) %>;
+      var token = <%- JSON.stringify(typeof orderToken !== 'undefined' && orderToken ? String(orderToken) : '') %>;
+      var touched = false;
+      document.querySelectorAll('form').forEach(function (f) {
+        f.addEventListener('input', function () { touched = true; });
+        f.addEventListener('change', function () { touched = true; });
+      });
+      function formBusy() {
+        var a = document.activeElement;
+        return touched || !!(a && a.closest && a.closest('form') &&
+          /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName || ''));
+      }
+      function statusChanged() {
+        if (formBusy()) {
+          var n = document.getElementById('voucherStatusNotice');
+          if (n) n.style.display = 'block';
+          return;
+        }
+        try { window.location.reload(); } catch (e) {}
+      }
+      var tries = 0;
+      /* Audit35 R7: sesudah batas +-10 menit pemeriksaan otomatis
+         berhenti TERANG-TERANGAN + tombol muat ulang manual,
+         bukan diam padahal halaman menjanjikan otomatis. */
+      function showManualReload(text) {
+        var n = document.getElementById('voucherStatusNotice');
+        var t = document.getElementById('voucherStatusNoticeText');
+        if (t && text) t.textContent = text;
+        if (n) n.style.display = 'block';
+      }
+      function poll() {
+        tries++;
+        if (tries > 120) {
+          showManualReload('Pemeriksaan otomatis berhenti sesudah sekitar 10 menit. ' +
+            'Status terakhir belum berubah. Tekan Muat Ulang Status untuk memeriksa lagi; jangan bayar lagi.');
+          return;
+        }
+        if (!token) {
+          /* Tanpa token status tidak bisa dicek via fetch: tunda
+             muat ulang selama form disentuh/fokus, cek lagi nanti. */
+          setTimeout(function () {
+            if (formBusy()) { poll(); return; }
+            statusChanged();
+          }, 5000);
+          return;
+        }
+        fetch('/customer/voucher/status/' + orderId + '?t=' + encodeURIComponent(token),
+          { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+          .then(function (r) { return r.json().catch(function () { return null; }); })
+          .then(function (data) {
+            var st = data && String(data.status || '');
+            var known = ['pending','paid','lunas','success','fulfilling','fulfilled','expired','refunded',
+              'cancelled','canceled','failed'];
+            if (st && known.indexOf(st) === -1 && !data.voucher_code) {
+              showManualReload('Status pesanan belum terbaca dari server. ' +
+                'Tekan Muat Ulang Status untuk memeriksa lagi; jangan bayar lagi.');
+              return;
+            }
+            if (st && (st !== initialStatus || data.voucher_code)) {
+              statusChanged();
+              return;
+            }
+            setTimeout(poll, 5000);
+          })
+          .catch(function () { setTimeout(poll, 5000); });
+      }
+      setTimeout(poll, 5000);
+    })();
   </script>
   <% } %>
 </body>
