@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.144222",
-  "notes": "NOC rombak profesional satu layar speedometer skala lengkap tanpa scroll",
+  "version": "2026.12.25.150605",
+  "notes": "NOC data cepat panel terisi speedometer tetap rapi",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2268,9 +2268,14 @@
       "size": 19633
     },
     {
+      "path": "scripts/test-noc-data-cepat-20261225.js",
+      "sha256": "3d52603fdc49d32cac3c09d6ff52e75f7cd7fa4d5dc814bd0751b66a570d61e6",
+      "size": 2810
+    },
+    {
       "path": "scripts/test-noc-display.js",
-      "sha256": "93a2bcaa6991a74323ac37116ae59d674817810c1a7590b80ce3e9e2f0bb53c8",
-      "size": 36971
+      "sha256": "5b0d4e5b9b59fd7cd88745e64de38c7fa2637015b865317b3fdffda5815d624b",
+      "size": 36974
     },
     {
       "path": "scripts/test-noc-ont-offline.js",
@@ -2769,8 +2774,8 @@
     },
     {
       "path": "services/dashboardSnapshotService.js",
-      "sha256": "6f96807e7bf6c2fe28af7bd93844c2bdafc7f7bfdcd0db75507b30a47e79ae9a",
-      "size": 37460
+      "sha256": "31f285f32d3e9fbd700f4e94ba92f21182d7ff703f5775472e428cee367f5882",
+      "size": 37708
     },
     {
       "path": "services/diagnosticsService.js",
@@ -2789,8 +2794,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "dfbffb396acda1f4d5914d2be9583e47e1e4c49bdadf784ceb7d719bcf152b96",
-      "size": 80896
+      "sha256": "4b6dbf5943b4d09f8fca276470e33f9378ad6b149d4c41995e75722e64c2d48c",
+      "size": 84885
     },
     {
       "path": "services/hourlyReportService.js",
@@ -2849,8 +2854,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "8571624f0c3d7234d83076ae2b48c11853b9404c4767bc0c73c5ac573504a08d",
-      "size": 198889
+      "sha256": "eb3e5cdd145f463f07d2e0e98b9c291044c95e1ce2810f3839cf0abefb0ba5f9",
+      "size": 203366
     },
     {
       "path": "services/nocVoiceService.js",
@@ -3539,8 +3544,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "abd34179af62a94576ca74b0323cbd87487ef30a5270a6ab8ef0fa84b4f61627",
-      "size": 415452
+      "sha256": "5e2d493efcefc3d4f77859bbac42c6e7403582d3ca87178665f7e2ae8fafba32",
+      "size": 415830
     },
     {
       "path": "views/admin/money_review.ejs",
