@@ -34,6 +34,7 @@
   "genieacs_timeout": 10000,
   "genieacs_monitoring_enabled": false,
   "use_builtin_acs": false,
+  "noc_tv_ips": "",
   "mikrotik_host": "",
   "mikrotik_user": "",
   "mikrotik_password": "",

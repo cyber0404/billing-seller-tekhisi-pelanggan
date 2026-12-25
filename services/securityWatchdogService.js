@@ -192,8 +192,8 @@ class SecurityWatchdogService {
     auditTrail.logLoginFailed({ portal: type, username, ip, userAgent, reason: 'kredensial_salah' });
 
     const adminThreshold = Math.max(Number(getSetting('security_admin_threshold', APP_CRITICAL_THRESHOLD)) || APP_CRITICAL_THRESHOLD, 2);
-    const autoBlockEnabled = getSetting('security_auto_block_enabled', true);
-    const shouldBlock = autoBlockEnabled !== false && autoBlockEnabled !== 'false';
+    const autoBlockEnabled = require('../utils/backupSchedule').parseBooleanSetting(getSetting('security_auto_block_enabled', true), true); // Audit44 #2
+    const shouldBlock = autoBlockEnabled;
 
     const alertKey = ip + ':' + type;
     const alertCooldownMs = 60 * 60 * 1000; // maks 1 alert/jam per IP+portal
@@ -219,20 +219,24 @@ class SecurityWatchdogService {
         amount: 0,
         customerName: `IP: ${ip} (Target: ${targetList})`
       });
-      const waMsg = 
-        `🚨 *PERINGATAN KEAMANAN (BRUTE FORCE APLIKASI DIBLOKIR)*\n\n` +
+      const waMsg =
+        (shouldBlock
+          ? `🚨 *PERINGATAN KEAMANAN (BRUTE FORCE APLIKASI DIBLOKIR)*\n\n`
+          : `⚠️ *PERINGATAN KEAMANAN (BRUTE FORCE APLIKASI TERDETEKSI - AUTO BLOCK OFF)*\n\n`) +
         `Sistem mendeteksi percobaan login gagal berulang kali ke portal *${type.toUpperCase()}*:\n` +
         `🌐 *Alamat IP:* \`${ip}\`\n` +
         `👤 *Target Username:* ${targetList}\n` +
         `📊 *Jumlah Kegagalan:* ${record.count} kali dalam 5 menit\n` +
         `⏱️ *Waktu:* ${new Date().toLocaleString('id-ID')}\n` +
-        `🛡️ *Status Tindakan:* IP telah diblokir sementara dari akses aplikasi selama 15 menit.\n\n` +
+        (shouldBlock
+          ? `🛡️ *Status Tindakan:* IP telah diblokir sementara dari akses aplikasi selama 15 menit.\n\n`
+          : `🛡️ *Status Tindakan:* Mode pantau, auto-block nonaktif; IP tidak diblokir.\n\n`) +
         `_Peringatan suara telah dibunyikan otomatis melalui Soundbox._`;
 
       this._notifyAppCritical(
         `login_failed:app:${type}:${ip}:${Math.floor(now / 3600000)}`,
         `Brute force portal ${type} dari IP ${ip}, target ${targetList}, ${record.count} kali gagal.`,
-        waMsg);
+        waMsg, speechText);
       await this._notifyAdmin(waMsg, `login_failed:app:${type}:${ip}:${Math.floor(now / 3600000)}`);
 
       this._recordAudit({
@@ -455,13 +459,13 @@ class SecurityWatchdogService {
         const addrListMenu = conn.client.menu('/ip/firewall/address-list');
         const addrLists = await addrListMenu.get();
         const existingList = addrLists.find(a =>
-          (a.list === 'BLACKLIST_BRUTEFORCE' || a.list === 'BLACKLIST_ANOMALY') &&
+          ['BLACKLIST_BRUTEFORCE', 'BLACKLIST_ANOMALY', 'Daftar blokir brute force'].includes(a.list) &&
           a.address === ip
         );
 
         if (!existingList) {
           await addrListMenu.add({
-            list: 'Daftar blokir brute force',
+            list: 'BLACKLIST_BRUTEFORCE',
             address: ip,
             timeout: '1d',
             comment: `AI_BLOCKED: ${service.toUpperCase()} (${count}x gagal, user: ${targetsStr})`
@@ -487,97 +491,134 @@ class SecurityWatchdogService {
    * Buka Blokir IP atau MAC Address di MikroTik & Billing
    */
   async unblockMikrotikTarget({ target, routerId = null }) {
-    if (!target) return { success: false, message: 'Target IP atau MAC address harus disebutkan.' };
+    // Audit36 #1: jujur gagal/tertahan. Error koneksi/baca/hapus
+    // per router TIDAK ditelan jadi sukses; sukses hanya bila
+    // semua router tujuan terbaca dan sasaran terverifikasi
+    // sudah tidak ada sesudah penghapusan.
+    if (!target) return { success: false, found: false, message: 'Target IP atau MAC address harus disebutkan.' };
     const cleanTarget = String(target).trim();
     const isMac = /^([0-9a-fA-F]{2}[:-]){5}([0-9a-fA-F]{2})$/.test(cleanTarget);
+    const isIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(cleanTarget) &&
+      cleanTarget.split('.').every((o) => Number(o) <= 255);
+    if (!isMac && !isIp)
+      return { success: false, found: false, message: 'Target bukan IP/MAC yang sah; tidak ada yang dibuka.' };
     const mt = require('./mikrotikService');
-
     let routers = [];
-    if (routerId) {
-      const r = db.prepare('SELECT id, name, host FROM routers WHERE id = ?').get(routerId);
-      if (r) routers.push(r);
-    } else {
-      routers = db.prepare('SELECT id, name, host FROM routers WHERE is_active = 1').all() || [];
+    try {
+      if (routerId) {
+        const r = db.prepare('SELECT id, name, host FROM routers WHERE id = ?').get(routerId);
+        if (r) routers.push(r);
+      } else {
+        routers = db.prepare('SELECT id, name, host FROM routers WHERE is_active = 1').all() || [];
+      }
+    } catch (e) {
+      return { success: false, found: false, held: true,
+        message: 'Daftar router belum terbaca (' + String(e.message || e).slice(0, 120) + '); blokir belum dibuka.' };
     }
-
+    const appWasBlocked = isIp && this.isIpBlocked(cleanTarget);
     if (routers.length === 0) {
-      return { success: false, message: 'Tidak ditemukan router MikroTik yang aktif.' };
+      if (appWasBlocked) {
+        this.unblockIp(cleanTarget);
+        return { success: true, found: true, appUnblocked: true, unblockedDetails: ['Portal aplikasi'],
+          message: 'Blokir portal aplikasi dibuka; tidak ada router MikroTik aktif yang perlu dibuka.' };
+      }
+      return { success: false, found: false, held: true,
+        message: routerId ? 'Router tujuan tidak ditemukan; blokir belum dibuka.'
+          : 'Tidak ditemukan router MikroTik yang aktif; blokir belum bisa dipastikan terbuka.' };
     }
-
     const unblockedDetails = [];
-
+    const failedRouters = [];
+    let foundAny = false;
+    let checkedRouters = 0;
+    const BLOCK_LISTS = ['BLACKLIST_BRUTEFORCE', 'BLACKLIST_ANOMALY', 'Daftar blokir brute force'];
     for (const r of routers) {
+      let conn = null;
       try {
-        const conn = await mt.getConnection(r.id);
-        if (!conn || !conn.client) continue;
-
-        // 1. Jika MAC Address: buka dari /ip hotspot ip-binding
+        conn = await mt.getConnection(r.id);
+        if (!conn || !conn.client)
+          throw new Error('koneksi MikroTik tidak tersedia');
+        const matches = [];
         if (isMac) {
-          const ipBindingMenu = conn.client.menu('/ip/hotspot/ip-binding');
-          const bindings = await ipBindingMenu.get();
+          const menu = conn.client.menu('/ip/hotspot/ip-binding');
+          const bindings = await menu.get();
+          if (!Array.isArray(bindings)) throw new Error('daftar IP-Binding tidak terbaca');
           for (const b of bindings) {
-            const m = (b['mac-address'] || b.macAddress || '').toUpperCase();
-            if (m === cleanTarget.toUpperCase() && b.type === 'blocked') {
-              await ipBindingMenu.remove(b['.id']).catch(() => {});
-              unblockedDetails.push(`Router ${r.name}: Menghapus blokir MAC ${cleanTarget} dari Hotspot IP-Binding`);
-            }
+            const m = String(b['mac-address'] || b.macAddress || '').toUpperCase().replace(/-/g, ':');
+            if (m === cleanTarget.toUpperCase().replace(/-/g, ':') && b.type === 'blocked')
+              matches.push({ menu, id: b['.id'], label: `Router ${r.name}: blokir MAC dihapus dari Hotspot IP-Binding` });
           }
-        }
-
-        // 2. Jika IP Address (atau buka MAC binding yang terkait IP)
-        if (!isMac) {
-          const addrListMenu = conn.client.menu('/ip/firewall/address-list');
-          const addrLists = await addrListMenu.get();
+        } else {
+          const addrMenu = conn.client.menu('/ip/firewall/address-list');
+          const addrLists = await addrMenu.get();
+          if (!Array.isArray(addrLists)) throw new Error('daftar address-list tidak terbaca');
           for (const a of addrLists) {
-            if (a.address === cleanTarget && (a.list === 'BLACKLIST_BRUTEFORCE' || a.list === 'BLACKLIST_ANOMALY')) {
-              await addrListMenu.remove(a['.id']).catch(() => {});
-              unblockedDetails.push(`Router ${r.name}: Menghapus IP ${cleanTarget} dari Firewall Address-List '${a.list}'`);
-            }
+            if (a.address === cleanTarget && BLOCK_LISTS.includes(a.list))
+              matches.push({ menu: addrMenu, id: a['.id'], label: `Router ${r.name}: IP dihapus dari Firewall Address-List` });
           }
-
-          // Cek juga apakah ada IP binding blocked dengan address ini
-          const ipBindingMenu = conn.client.menu('/ip/hotspot/ip-binding');
-          const bindings = await ipBindingMenu.get();
+          const bindMenu = conn.client.menu('/ip/hotspot/ip-binding');
+          const bindings = await bindMenu.get();
+          if (!Array.isArray(bindings)) throw new Error('daftar IP-Binding tidak terbaca');
           for (const b of bindings) {
-            if (b.address === cleanTarget && b.type === 'blocked') {
-              await ipBindingMenu.remove(b['.id']).catch(() => {});
-              unblockedDetails.push(`Router ${r.name}: Menghapus blokir IP ${cleanTarget} dari Hotspot IP-Binding`);
-            }
+            if (b.address === cleanTarget && b.type === 'blocked')
+              matches.push({ menu: bindMenu, id: b['.id'], label: `Router ${r.name}: blokir IP dihapus dari Hotspot IP-Binding` });
           }
-
-          // Hapus dari in-memory blacklist web app
-          this.unblockIp(cleanTarget);
         }
-
-        await conn.api.close().catch(() => {});
+        if (matches.length) foundAny = true;
+        for (const m of matches) {
+          await m.menu.remove(m.id); // error TIDAK ditelan
+          unblockedDetails.push(m.label);
+        }
+        // Verifikasi ulang: sasaran harus sudah tidak ada.
+        if (isMac) {
+          const bindings = await conn.client.menu('/ip/hotspot/ip-binding').get();
+          const still = (bindings || []).some((b) =>
+            String(b['mac-address'] || b.macAddress || '').toUpperCase().replace(/-/g, ':') ===
+              cleanTarget.toUpperCase().replace(/-/g, ':') && b.type === 'blocked');
+          if (still) throw new Error('blokir MAC masih ada sesudah penghapusan');
+        } else {
+          const addrLists = await conn.client.menu('/ip/firewall/address-list').get();
+          const bindings = await conn.client.menu('/ip/hotspot/ip-binding').get();
+          const still = (addrLists || []).some((a) => a.address === cleanTarget && BLOCK_LISTS.includes(a.list)) ||
+            (bindings || []).some((b) => b.address === cleanTarget && b.type === 'blocked');
+          if (still) throw new Error('blokir IP masih ada sesudah penghapusan');
+        }
+        checkedRouters++;
       } catch (err) {
+        failedRouters.push({ id: r.id, name: r.name,
+          error: String(err.message || err).slice(0, 160) });
         logger.warn(`[SecurityWatchdog] Gagal unblock di router ${r.name}: ${err.message}`);
+      } finally {
+        if (conn && conn.api) { try { await conn.api.close(); } catch (_) {} }
       }
     }
-
-    // Catat ke audit log
-    this._recordAudit({
-      action: 'SECURITY_TARGET_UNBLOCKED',
-      entity_type: isMac ? 'mac_address' : 'ip_address',
-      entity_id: cleanTarget,
-      details: {
-        target: cleanTarget,
-        isMac,
-        unblockedDetails
-      }
-    });
-
-    if (unblockedDetails.length === 0) {
-      return {
-        success: true,
-        message: `Target ${cleanTarget} tidak ditemukan dalam daftar blokir aktif di MikroTik, atau sudah tidak diblokir.`
-      };
+    let appUnblocked = false;
+    if (isIp && appWasBlocked) { this.unblockIp(cleanTarget); appUnblocked = true; }
+    const partial = failedRouters.length > 0 && (unblockedDetails.length > 0 || appUnblocked);
+    const success = failedRouters.length === 0;
+    if (success && (foundAny || appUnblocked)) {
+      this._recordAudit({
+        action: 'SECURITY_TARGET_UNBLOCKED',
+        entity_type: isMac ? 'mac_address' : 'ip_address',
+        entity_id: cleanTarget,
+        details: { target: cleanTarget, isMac, unblockedDetails, appUnblocked }
+      });
     }
-
-    return {
-      success: true,
-      message: `✅ Berhasil membuka blokir untuk ${cleanTarget}:\n` + unblockedDetails.map(d => `• ${d}`).join('\n')
-    };
+    if (!success) {
+      return { success: false, found: foundAny, partial, held: !partial,
+        failedRouters, checkedRouters, unblockedDetails, appUnblocked,
+        message: (partial ? 'Buka blokir SEBAGIAN; ' : 'Buka blokir gagal/tertahan; ') +
+          'router belum terbaca/gagal: ' +
+          failedRouters.map((f) => f.name + ' (' + f.error + ')').join(', ') +
+          '. Belum bisa dipastikan terbuka penuh, coba lagi.' };
+    }
+    if (!foundAny && !appUnblocked) {
+      return { success: true, found: false, checkedRouters, unblockedDetails,
+        message: 'Target tidak ditemukan dalam daftar blokir aktif di MikroTik (semua router terbaca), atau sudah tidak diblokir.' };
+    }
+    return { success: true, found: true, checkedRouters, unblockedDetails, appUnblocked,
+      message: 'Berhasil membuka blokir:\n' +
+        [...unblockedDetails, ...(appUnblocked ? ['Portal aplikasi: blokir IP dibuka'] : [])]
+          .map((d) => '• ' + d).join('\n') };
   }
 
   /**
@@ -598,7 +639,7 @@ class SecurityWatchdogService {
     try {
       const mt = require('./mikrotikService');
       const routers = db.prepare("SELECT id, name, host FROM routers WHERE is_active = 1").all() || [];
-      const autoBlockEnabled = getSetting('security_auto_block_enabled', true);
+      const autoBlockEnabled = require('../utils/backupSchedule').parseBooleanSetting(getSetting('security_auto_block_enabled', true), true); // Audit44 #2
       const hotspotThreshold = Math.max(Number(getSetting('security_hotspot_threshold', 5)) || 5, 2);
       const adminThreshold = Math.max(Number(getSetting('security_admin_threshold', 5)) || 5, 2);
 
@@ -929,7 +970,7 @@ class SecurityWatchdogService {
 
                 // 1. ANNOUNCEMENT VOICE VIA SOUNDBOX (SPEAKER KASIR / ADMIN)
                 const attackTypeLabel = data.type === 'hotspot' ? 'hotspot voucher' : `admin ${data.service}`;
-                const speechText = autoBlockEnabled
+                const speechText = autoBlockEnabled && actionResults.some((a) => /dimasukkan ke|sudah berstatus blocked|sudah terdaftar/i.test(a)) && !actionResults.some((a) => /^Error /i.test(a))
                   ? `Peringatan darurat! Terdeteksi serangan brute force login ${attackTypeLabel} pada router MikroTik ${r.name} dari alamat i pe ${ipSpoken}. Sistem telah memblokir akses tersebut secara otomatis.`
                   : `Peringatan siaga! Terdeteksi aktivitas brute force login ${attackTypeLabel} pada router MikroTik ${r.name} dari alamat i pe ${ipSpoken}. Pemblokiran otomatis saat ini dinonaktifkan.`;
                 
@@ -941,17 +982,27 @@ class SecurityWatchdogService {
                   customerName: `Router: ${r.name} | IP: ${attackerIp} | MAC: ${macAddress || '-'}`
                 });
                 // 2. KIRIM NOTIFIKASI SIAGA KE TELEGRAM ADMIN & WHATSAPP
-                const actionListText = autoBlockEnabled && actionResults.length > 0 
-                  ? actionResults.map(a => `• ✅ ${a}`).join('\n')
+                // Audit36 #13: header/tips mengikuti bukti blokir
+                // nyata, bukan sekadar saklar auto-block. Error
+                // IP-Binding/Firewall = belum terbukti terblokir.
+                const blockProven = Boolean(autoBlockEnabled) &&
+                  actionResults.some((a) => /dimasukkan ke|sudah berstatus blocked|sudah terdaftar|sudah ada di Hotspot/i.test(a)) &&
+                  !actionResults.some((a) => /^Error /i.test(a));
+                const actionListText = autoBlockEnabled && actionResults.length > 0
+                  ? actionResults.map(a => (/^Error /i.test(a) ? `• ❌ ${a}` : `• ✅ ${a}`)).join('\n')
                   : '• ⚠️ Auto-block dinonaktifkan di pengaturan (Hanya pantau & notifikasi, target tidak diblokir).';
 
-                const alertHeader = autoBlockEnabled
+                const alertHeader = blockProven
                   ? `🚨 *PERINGATAN KEAMANAN (BRUTE FORCE DIBLOKIR OTOMATIS)*`
-                  : `⚠️ *PERINGATAN KEAMANAN (BRUTE FORCE TERDETEKSI - AUTO BLOCK OFF)*`;
+                  : autoBlockEnabled
+                    ? `⚠️ *PERINGATAN KEAMANAN (BRUTE FORCE TERDETEKSI - BLOKIR BELUM TERBUKTI)*`
+                    : `⚠️ *PERINGATAN KEAMANAN (BRUTE FORCE TERDETEKSI - AUTO BLOCK OFF)*`;
 
-                const alertTip = autoBlockEnabled
-                  ? `_💡 Tips Admin: Untuk membuka blokir kembali, Anda cukup chat bot: "Buka blokir IP ${attackerIp}" atau "Buka blokir MAC ${macAddress || ''}"_`
-                  : `_💡 Tips Admin: Auto-block sedang nonaktif. Jika ingin memblokirnya manual, chat bot: "Blokir IP ${attackerIp}". Untuk mengaktifkan kembali blokir otomatis, chat: "Aktifkan auto block"._`;
+                const alertTip = blockProven
+                  ? `_💡 Tips Admin: balas pesan WhatsApp ini ketik BUKA untuk membuka blokir._`
+                  : autoBlockEnabled
+                    ? `_💡 Tips Admin: blokir otomatis belum terbukti berhasil; periksa MikroTik sebelum menganggap target terblokir._`
+                    : `_💡 Tips Admin: Auto-block sedang nonaktif. Jika ingin memblokirnya manual, chat bot: "Blokir IP ${attackerIp}". Untuk mengaktifkan kembali blokir otomatis, chat: "Aktifkan auto block"._`;
 
                 const alertMessage = 
                   `${alertHeader}\n\n` +
@@ -969,7 +1020,7 @@ class SecurityWatchdogService {
                 this._notifyAppCritical(
                   `login_failed:mikrotik:${r.id}:${data.type}:${data.service}:${attackerIp}:${Math.floor(now / 21600000)}`,
                   `Brute force ${data.type} ${data.service} di router ${r.name} dari IP ${attackerIp}, ${data.count} kali gagal.`,
-                  alertMessage);
+                  alertMessage, speechText);
                 await this._notifyAdmin(alertMessage, `login_failed:mikrotik:${r.id}:${data.type}:${data.service}:${attackerIp}:${Math.floor(now / 21600000)}`);
 
                 // 3. CATAT KE AUDIT TRAIL
@@ -1018,17 +1069,21 @@ class SecurityWatchdogService {
 
     const mikrotikBlockedIps = [];
     const mikrotikBlockedMacs = [];
+    // Audit36 #1: router gagal/tidak terbaca dicatat; daftar
+    // kosong karena gagal BUKAN berarti aman/tidak ada blokir.
+    const failedRouters = [];
+    let checkedRouters = 0;
 
     for (const r of routers) {
       try {
         const conn = await mt.getConnection(r.id);
-        if (!conn || !conn.client) continue;
+        if (!conn || !conn.client) throw new Error('koneksi MikroTik tidak tersedia');
 
         // Ambil IP address-list yang diblokir
         const addrListMenu = conn.client.menu('/ip/firewall/address-list');
         const addrLists = await addrListMenu.get();
         for (const a of addrLists) {
-          if (a.list === 'BLACKLIST_BRUTEFORCE' || a.list === 'BLACKLIST_ANOMALY') {
+          if (['BLACKLIST_BRUTEFORCE', 'BLACKLIST_ANOMALY', 'Daftar blokir brute force'].includes(a.list)) {
             mikrotikBlockedIps.push({
               routerId: r.id,
               router: r.name,
@@ -1055,8 +1110,11 @@ class SecurityWatchdogService {
           }
         }
 
+        checkedRouters++;
         await conn.api.close().catch(() => {});
       } catch (err) {
+        failedRouters.push({ id: r.id, name: r.name,
+          error: String(err.message || err).slice(0, 160) });
         logger.warn(`[SecurityWatchdog] Gagal get status blokir router ${r.name}: ${err.message}`);
       }
     }
@@ -1098,10 +1156,14 @@ class SecurityWatchdogService {
       });
     } catch (_) {}
 
+    const partial = failedRouters.length > 0 || routers.length === 0;
     return {
-      status: (mikrotikBlockedIps.length > 0 || mikrotikBlockedMacs.length > 0 || appBlocked.length > 0) ? 'guarded' : 'secure',
+      status: (mikrotikBlockedIps.length > 0 || mikrotikBlockedMacs.length > 0 || appBlocked.length > 0)
+        ? 'guarded' : partial ? 'unknown' : 'secure',
+      partial, complete: !partial,
+      failedRouters, checkedRouters, routersTotal: routers.length,
       policy: {
-        autoBlockEnabled: getSetting('security_auto_block_enabled', true),
+        autoBlockEnabled: require('../utils/backupSchedule').parseBooleanSetting(getSetting('security_auto_block_enabled', true), true), // Audit44 #2
         hotspotThreshold: Math.max(Number(getSetting('security_hotspot_threshold', 5)) || 5, 2),
         adminThreshold: Math.max(Number(getSetting('security_admin_threshold', 5)) || 5, 2),
         hotspotDistinctUsers: Math.max(Number(getSetting('security_hotspot_distinct_users', 3)) || 3, 2)
@@ -1115,13 +1177,17 @@ class SecurityWatchdogService {
   }
 
   /** Satu notifikasi aplikasi kritis per insiden (Admin+Teknisi, kasir tersaring). */
-  _notifyAppCritical(dedupeKey, body, telegramText) {
+  _notifyAppCritical(dedupeKey, body, telegramText, speechText) {
     try {
       require('./adminNotifyService').notify({
         dedupeKey, telegramDedupeKey: `brute-force:${dedupeKey}`,
         type: 'login_failed', severity: 'critical', immediate: true,
         title: '🚨 Login gagal / brute force', body,
-        speech: 'Peringatan keamanan. Terdeteksi percobaan login gagal atau brute force.',
+        // Teks suara SAMA PERSIS dengan soundbox: APK mengklaim
+        // suara per hash insiden, jadi admin tidak mendengar
+        // peringatan brute-force yang sama dua kali.
+        speech: speechText || 'Peringatan keamanan. Terdeteksi percobaan login gagal atau brute force.',
+        payload: { incidentKey: dedupeKey },
         // Teks detail yang sama dengan WA/Telegram watchdog, agar
         // salinan generik tidak menang dedupe dan detail hilang.
         telegramText: telegramText || undefined
@@ -1140,7 +1206,7 @@ class SecurityWatchdogService {
     let technicians = [];
     try {
       technicians = db.prepare(
-        'SELECT phone, is_active FROM technicians WHERE is_active = 1 AND phone IS NOT NULL AND TRIM(phone) <> \'\''
+        "SELECT phone, is_active FROM technicians WHERE LOWER(TRIM(COALESCE(is_active,'1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t') AND phone IS NOT NULL AND TRIM(phone) <> ''"
       ).all() || [];
     } catch (err) {
       logger.warn(`[SecurityWatchdog] Gagal membaca nomor teknisi aktif: ${err.message}`);
@@ -1217,7 +1283,8 @@ class SecurityWatchdogService {
       const { sendWA } = await import('./whatsappBot.mjs');
       for (const phone of groups.recipients) {
         try {
-          const ok = await sendWA(phone, message, { spintax: false, category: 'alert' });
+          const ok = await sendWA(phone, message, { spintax: false, category: 'alert',
+            recipientRole: groups.adminRecipients.includes(phone) ? 'admin' : 'teknisi' });
           if (ok) result.whatsappSent++;
           else result.whatsappFailed++;
         } catch (err) {

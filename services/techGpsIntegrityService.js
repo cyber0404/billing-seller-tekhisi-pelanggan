@@ -29,9 +29,16 @@ function num(v) {
   return Number.isFinite(n) ? n : null;
 }
 function boolOrNull(v) {
-  if (v === null || v === undefined || v === '') return null;
-  if (v === true || v === 1 || v === '1' || v === 'true') return true;
-  if (v === false || v === 0 || v === '0' || v === 'false') return false;
+  // Audit42 #5: sama parser absensi (kapital/spasi/yes/ya).
+  if (v === null || v === undefined ||
+      (typeof v === 'string' && v.trim() === '')) return null;
+  if (v === true || v === 1) return true;
+  if (v === false || v === 0) return false;
+  if (typeof v === 'string') {
+    const s = v.trim().toLowerCase();
+    if (['true', '1', 'yes', 'ya'].includes(s)) return true;
+    if (['false', '0', 'no', 'tidak'].includes(s)) return false;
+  }
   return null;
 }
 function haversineMeters(lat1, lng1, lat2, lng2) {
@@ -343,7 +350,7 @@ function createService(db) {
       SELECT s.*, tech.name
       FROM tech_gps_integrity_state s
       JOIN technicians tech ON tech.id = s.technician_id
-      WHERE s.level > 0 AND tech.is_active = 1
+      WHERE s.level > 0 AND LOWER(TRIM(COALESCE(tech.is_active,'1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t') -- Audit45 #4
     `).all();
     const results = [];
     for (const row of rows) {

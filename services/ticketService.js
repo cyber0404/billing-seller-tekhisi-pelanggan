@@ -19,25 +19,37 @@ function assertStockReportBeforeComplete(ticketId, nextStatus, nextTechnicianId)
   if (!['resolved', 'closed'].includes(finalStatus)) return;
   const ticket = db.prepare('SELECT id, status, technician_id, checklist_json FROM tickets WHERE id = ?').get(ticketId);
   if (!ticket) throw new Error('Tiket tidak ditemukan.');
-  if (['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase())) return;
-  const technicianId = nextTechnicianId === undefined ? ticket.technician_id : nextTechnicianId;
-  if (!technicianId) return;
-  const evidenceRows = db.prepare(
-    "SELECT phase FROM tech_ticket_photos WHERE ticket_id = ? AND phase IN ('rx','speedtest') GROUP BY phase"
-  ).all(ticket.id);
-  const evidencePhases = new Set(evidenceRows.map(r => r.phase));
-  const missingEvidence = [];
-  if (!evidencePhases.has('rx')) missingEvidence.push('screenshot RX/redaman');
-  if (!evidencePhases.has('speedtest')) missingEvidence.push('screenshot speed test');
-  if (missingEvidence.length) {
-    throw new Error(`Tiket teknisi belum bisa diselesaikan: ${missingEvidence.join(' dan ')} wajib masuk dulu sesudah pemasangan/perbaikan.`);
+  if (['resolved','closed','done','completed','selesai','ditutup'].includes(String(ticket.status || '').trim().toLowerCase())) return;
+  // Audit 21 #5: melepas teknisi sambil menyelesaikan tidak
+  // melewati stok/checklist. Tiket yang pernah/sedang
+  // ditugaskan (teknisi lama) atau ditugaskan pada update ini
+  // (teknisi baru) tetap wajib; hanya tiket yang tidak pernah
+  // ditugaskan yang boleh ditutup admin tanpa gerbang teknisi.
+  let technicianId = ticket.technician_id || nextTechnicianId;
+  if (!technicianId) {
+    // Sudah dilepas pada update sebelumnya tetapi pernah
+    // dikerjakan teknisi (event/bahan tercatat): tetap wajib.
+    try {
+      const evidence = db.prepare(
+        `SELECT 1 AS x FROM tech_ticket_events WHERE ticket_id = ?
+           AND technician_id IS NOT NULL
+         UNION ALL
+         SELECT 1 AS x FROM tech_ticket_materials WHERE ticket_id = ?
+         LIMIT 1`).get(ticket.id, ticket.id);
+      if (evidence) technicianId = -1;
+    } catch (_) {}
   }
+  if (!technicianId) return;
+  // Keputusan Imam: teknisi TANPA take foto. Screenshot RX/speedtest
+  // tidak lagi mengunci penyelesaian; konfirmasi barang/laporan stok
+  // simpel tanpa kamera yang wajib.
   const valid = require('./techStockReportService').validTicketStockReport(ticket.id);
   if (!valid) {
     throw new Error('Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu (ada bahan terpakai atau tidak pakai bahan).');
   }
-  // Checklist SOP baku wajib lengkap (semua item dicentang teknisi).
-  require('../utils/techSopChecklist').assertSavedSopChecklistComplete(ticket.checklist_json);
+  // Checklist SOP baku + label ekstra admin wajib lengkap.
+  const sop = require('../utils/techSopChecklist');
+  sop.assertSavedSopChecklistComplete(ticket.checklist_json, sop.configuredExtraLabels());
 }
 
 function getAllTickets(status = null) {
@@ -53,11 +65,22 @@ function getAllTickets(status = null) {
   `;
   
   if (status && status !== 'all') {
-    query += ` WHERE t.status = ? ORDER BY datetime(t.created_at) DESC, t.id DESC`;
-    return cleanTicketRows(db.prepare(query).all(status));
+    // Audit42 #1: filter selesai/ditutup mencakup legacy
+    // done/completed/selesai/ditutup + kapital/spasi.
+    const wanted = String(status).trim().toLowerCase();
+    if (wanted === 'resolved') {
+      query += ` WHERE LOWER(TRIM(COALESCE(t.status,''))) IN ('resolved','done','completed','selesai') ORDER BY datetime(t.created_at) DESC, t.id DESC`;
+      return cleanTicketRows(db.prepare(query).all());
+    }
+    if (wanted === 'closed') {
+      query += ` WHERE LOWER(TRIM(COALESCE(t.status,''))) IN ('closed','ditutup') ORDER BY datetime(t.created_at) DESC, t.id DESC`;
+      return cleanTicketRows(db.prepare(query).all());
+    }
+    query += ` WHERE REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') = ? ORDER BY datetime(t.created_at) DESC, t.id DESC`;
+    return cleanTicketRows(db.prepare(query).all(wanted.replace(/[\s-]+/g, '_')));
   }
-  
-  query += ` ORDER BY CASE WHEN t.status = 'open' THEN 1 WHEN t.status = 'in_progress' THEN 2 WHEN t.status = 'pending' THEN 3 ELSE 4 END, datetime(t.created_at) DESC, t.id DESC`;
+
+  query += ` ORDER BY CASE WHEN LOWER(TRIM(COALESCE(t.status,''))) = 'open' THEN 1 WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') = 'in_progress' THEN 2 WHEN LOWER(TRIM(COALESCE(t.status,''))) = 'pending' THEN 3 ELSE 4 END, datetime(t.created_at) DESC, t.id DESC`;
   return cleanTicketRows(db.prepare(query).all());
 }
 
@@ -108,10 +131,21 @@ function createTicket(customerId, subject, message, extraData = {}) {
   );
 }
 
+const TICKET_STATUSES = ['open', 'in_progress', 'pending', 'resolved', 'closed'];
 function updateTicketStatus(id, status, technicianId = undefined) {
   const finalStatus = String(status || '').trim().toLowerCase();
-  if (!['open', 'in_progress', 'pending', 'resolved', 'closed'].includes(finalStatus)) {
-    throw new Error('Status tiket tidak valid.');
+  if (!finalStatus) throw new Error('Status tiket wajib dipilih. Status lama tidak diubah.');
+  if (!TICKET_STATUSES.includes(finalStatus)) {
+    throw new Error('Status tiket tidak valid: ' + finalStatus);
+  }
+  const existingTicket = db.prepare('SELECT id FROM tickets WHERE id = ?').get(id);
+  if (!existingTicket) throw new Error('Tiket tidak ditemukan.');
+  if (technicianId !== undefined && technicianId !== null && String(technicianId).trim() !== '') {
+    const tid = parseInt(technicianId, 10);
+    if (!Number.isInteger(tid) || tid <= 0 ||
+        !db.prepare('SELECT id FROM technicians WHERE id = ?').get(tid)) {
+      throw new Error('Teknisi yang dipilih tidak ditemukan. Penugasan lama tidak diubah.');
+    }
   }
   assertStockReportBeforeComplete(id, finalStatus,
     technicianId === undefined ? undefined
@@ -123,7 +157,7 @@ function updateTicketStatus(id, status, technicianId = undefined) {
       UPDATE tickets 
       SET status = ?, technician_id = ?,
           completed_at = CASE WHEN ? IN ('resolved','closed')
-            THEN COALESCE(completed_at, (NOW_LOCAL())) ELSE NULL END,
+            THEN COALESCE(NULLIF(TRIM(completed_at), ''), (NOW_LOCAL())) ELSE NULL END,
           updated_at = (NOW_LOCAL())
       WHERE id = ?
     `).run(status, techId, status, id);
@@ -132,7 +166,7 @@ function updateTicketStatus(id, status, technicianId = undefined) {
       UPDATE tickets 
       SET status = ?,
           completed_at = CASE WHEN ? IN ('resolved','closed')
-            THEN COALESCE(completed_at, (NOW_LOCAL())) ELSE NULL END,
+            THEN COALESCE(NULLIF(TRIM(completed_at), ''), (NOW_LOCAL())) ELSE NULL END,
           updated_at = (NOW_LOCAL())
       WHERE id = ?
     `).run(status, status, id);
@@ -159,7 +193,9 @@ function deleteTicket(id) {
 
 const TICKET_STATUS_LABELS = {
   open: 'Belum Ditangani', in_progress: 'Sedang Dikerjakan',
-  pending: 'Menunggu', resolved: 'Selesai', closed: 'Ditutup'
+  pending: 'Menunggu', resolved: 'Selesai', done: 'Selesai',
+  completed: 'Selesai', selesai: 'Selesai',
+  closed: 'Ditutup', ditutup: 'Ditutup'
 };
 function ticketStatusLabel(status) {
   return TICKET_STATUS_LABELS[String(status || '').trim().toLowerCase()] || 'Status tidak dikenal';
@@ -167,11 +203,11 @@ function ticketStatusLabel(status) {
 function getTicketStats() {
   const row = db.prepare(`
     SELECT
-      SUM(CASE WHEN LOWER(status)='open' THEN 1 ELSE 0 END) AS open,
-      SUM(CASE WHEN LOWER(status)='in_progress' THEN 1 ELSE 0 END) AS inProgress,
-      SUM(CASE WHEN LOWER(status)='pending' THEN 1 ELSE 0 END) AS pending,
-      SUM(CASE WHEN LOWER(status)='resolved' THEN 1 ELSE 0 END) AS resolved,
-      SUM(CASE WHEN LOWER(status)='closed' THEN 1 ELSE 0 END) AS closed,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(status,'')))='open' THEN 1 ELSE 0 END) AS open,
+      SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_')='in_progress' THEN 1 ELSE 0 END) AS inProgress,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(status,'')))='pending' THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('resolved','done','completed','selesai') THEN 1 ELSE 0 END) AS resolved,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('closed','ditutup') THEN 1 ELSE 0 END) AS closed,
       COUNT(*) AS total
     FROM tickets`).get() || {};
   const stats = {
@@ -195,5 +231,6 @@ module.exports = {
   deleteTicket,
   getTicketStats,
   ticketStatusLabel,
-  TICKET_STATUS_LABELS
+  TICKET_STATUS_LABELS,
+  TICKET_STATUSES
 };

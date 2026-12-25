@@ -66,19 +66,34 @@ function createService(db) {
   function candidates() {
     if (!tableExists(db, 'technicians') || !tableExists(db, 'attendance')) return [];
     const hasLoc = tableExists(db, 'tech_live_locations');
+    const hasRecorded = hasLoc && db.prepare(
+      'PRAGMA table_info(tech_live_locations)').all()
+      .some(c => c.name === 'recorded_at_ms');
     return db.prepare(`
       SELECT tech.id AS technician_id, tech.name,
              att.check_in_time,
-             ${hasLoc ? 'loc.is_tracking, loc.received_at_ms' : 'NULL AS is_tracking, NULL AS received_at_ms'}
+             ${hasLoc ? `loc.is_tracking, loc.received_at_ms, ${hasRecorded ? 'loc.recorded_at_ms' : 'NULL AS recorded_at_ms'}` : 'NULL AS is_tracking, NULL AS received_at_ms, NULL AS recorded_at_ms'}
       FROM technicians tech
       JOIN attendance att ON att.id = (
         SELECT a.id FROM attendance a
-        WHERE a.employee_type = 'technician' AND a.employee_id = tech.id
-          AND date(a.check_in_time) = date(NOW_LOCAL())
+        WHERE LOWER(TRIM(COALESCE(a.employee_type, ''))) = 'technician'
+          AND a.employee_id = tech.id
+          -- Audit41 #2: kandidat = sesi AKTIF terakhir saja.
+          -- Baris hari ini yang sudah pulang tidak menutupi
+          -- sesi aktif lain, dan checked_in yang check-out-nya
+          -- sudah terisi bukan kandidat.
+          AND LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
+          AND NULLIF(TRIM(a.check_out_time), '') IS NULL
+          AND date(a.check_in_time) >= date(NOW_LOCAL(), '-1 day')
+          AND a.check_in_time <= datetime(NOW_LOCAL(), '+5 minutes')
         ORDER BY a.id DESC LIMIT 1
       )
       ${hasLoc ? 'LEFT JOIN tech_live_locations loc ON loc.technician_id = tech.id' : ''}
-      WHERE tech.is_active = 1 AND att.status != 'checked_out'
+      WHERE LOWER(TRIM(COALESCE(tech.is_active,'1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t') -- Audit45 #4
+        AND LOWER(TRIM(COALESCE(att.status, ''))) = 'checked_in'
+        AND NULLIF(TRIM(att.check_out_time), '') IS NULL
+        AND date(att.check_in_time) >= date(NOW_LOCAL(), '-1 day')
+        AND att.check_in_time <= datetime(NOW_LOCAL(), '+5 minutes')
     `).all();
   }
 
@@ -86,8 +101,11 @@ function createService(db) {
     const techId = Number(row.technician_id);
     const name = row.name || 'Teknisi';
     const checkInMs = parseLocalMs(row.check_in_time);
-    const receivedMs = row.received_at_ms === null || row.received_at_ms === undefined
-      ? null : Number(row.received_at_ms);
+    // Audit39 #1: segar dari recorded_at, bukan received_at;
+    // titik lama yang baru terkirim bukan GPS real-time.
+    let receivedMs = row.recorded_at_ms === null || row.recorded_at_ms === undefined
+      ? null : Number(row.recorded_at_ms);
+    const serverReceivedMs = Number(row.received_at_ms || 0) || null;
     const tracking = receivedMs !== null && Number(row.is_tracking ?? 1) === 1;
     const prev = db.prepare(
       'SELECT * FROM tech_gps_alert_state WHERE technician_id = ?'
@@ -103,6 +121,22 @@ function createService(db) {
         updated_ts=excluded.updated_ts
     `).run(techId, level, notifiedTs, nowMs);
 
+    // Titik masa depan jauh = jam HP salah, bukan bukti GPS
+    // menyala selamanya (zombie masa depan).
+    if (tracking && receivedMs > nowMs + 5 * 60 * 1000) {
+      // Audit41 #3: titik masa depan legacy yang DITERIMA
+      // server sudah lama bukan bukti GPS menyala: umur
+      // dihitung dari waktu server menerima, lalu eskalasi
+      // basi biasa berjalan. Baru diterima = jam HP salah,
+      // diam sesaat (future_point).
+      if (!serverReceivedMs || nowMs - serverReceivedMs <= GRACE_MS) {
+        save(prevLevel, lastNotified);
+        return { technician_id: techId, level: prevLevel,
+          phase: 'future_point', reason: 'future_point',
+          age_ms: 0 };
+      }
+      receivedMs = serverReceivedMs;
+    }
     // Titik segar: GPS menyala dan terkirim.
     if (tracking && nowMs - receivedMs <= FRESH_MS) {
       if (prevLevel > 0) {

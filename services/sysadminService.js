@@ -126,7 +126,7 @@ Ketik atau katakan salah satu perintah berikut:
 /**
  * 2. Menjalankan Pembaruan Sistem (OS / Node.js / Keduanya)
  */
-async function manageSystemUpgrade({ target = 'all', confirm = false, adminName = 'Admin' } = {}) {
+async function manageSystemUpgrade({ target = 'all', confirm = false, serverConfirmed = false, adminName = 'Admin' } = {}) {
   const cleanTarget = String(target || 'all').toLowerCase();
   const isLinux = process.platform === 'linux';
 
@@ -134,8 +134,10 @@ async function manageSystemUpgrade({ target = 'all', confirm = false, adminName 
     return `⚠️ Perintah pembaruan sistem operasi dan runtime Node.js berbasis shell script dirancang untuk server produksi Linux (Ubuntu/Debian). Server lokal Windows Anda saat ini berada pada kondisi normal.`;
   }
 
-  // Jika belum dikonfirmasi oleh Admin, berikan checklist rencana pre-flight
-  if (!confirm) {
+  // Argumen confirm (mis. dari model AI) TIDAK cukup: eksekusi hanya
+  // bila server sudah menukar kode konfirmasi sekali pakai admin
+  // (adminAiTools.confirmPendingAdminTool -> serverConfirmed).
+  if (!serverConfirmed) {
     let targetLabel = 'Seluruh Sistem (Paket OS Linux + Runtime Node.js v22 LTS)';
     if (cleanTarget === 'os' || cleanTarget === 'os_packages') targetLabel = 'Hanya Paket Sistem Operasi Linux (apt upgrade)';
     if (cleanTarget === 'nodejs' || cleanTarget === 'node') targetLabel = 'Hanya Runtime Node.js v22 LTS & Compile Ulang C++ Modul';
@@ -150,8 +152,7 @@ Halo *${adminName}*, berikut adalah rincian rencana eksekusi upgrade:
 
 Pembaruan ini akan memerlukan waktu sekitar 1 - 2 menit dan akan dilakukan tanpa downtime panjang.
 
-👉 Untuk melanjutkan eksekusi, silakan balas dengan pesan:
-\`Konfirmasi upgrade server sekarang\` (atau ketik: \`ya lanjutkan upgrade\`)`;
+👉 Untuk melanjutkan, minta usulan upgrade lewat AI admin lalu balas kode sekali pakai dari server persis: \`KONFIRMASI <kode>\`. Kata konfirmasi biasa tanpa kode tidak menjalankan apa pun.`;
   }
 
   // JIKA SUDAH DIKONFIRMASI: Eksekusi pipeline upgrade secara aman!

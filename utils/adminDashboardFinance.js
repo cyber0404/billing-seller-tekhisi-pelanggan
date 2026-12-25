@@ -1,4 +1,5 @@
 'use strict';
+/* Audit42 #15: type/kind/entity/gateway legacy beda huruf/spasi dinormalisasi di SQL. */
 
 /**
  * Keuangan dashboard Admin — DUA definisi yang TIDAK boleh dicampur
@@ -47,14 +48,14 @@ function periodAndUnpaid(db, month, year) {
   const period = one(db, `
     SELECT
       COALESCE(SUM(amount),0) AS total_amount, COUNT(*) AS total_count,
-      COALESCE(SUM(CASE WHEN LOWER(status) IN ('paid','lunas') THEN amount ELSE 0 END),0) AS paid_amount,
-      SUM(CASE WHEN LOWER(status) IN ('paid','lunas') THEN 1 ELSE 0 END) AS paid_count,
-      COUNT(DISTINCT CASE WHEN LOWER(status) IN ('paid','lunas') THEN customer_id END) AS paid_customers,
-      COALESCE(SUM(CASE WHEN LOWER(status)='unpaid' THEN amount ELSE 0 END),0) AS unpaid_amount,
-      SUM(CASE WHEN LOWER(status)='unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
-      COUNT(DISTINCT CASE WHEN LOWER(status)='unpaid' THEN customer_id END) AS unpaid_customers,
-      COALESCE(SUM(CASE WHEN COALESCE(LOWER(status),'') NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END),0) AS other_amount,
-      SUM(CASE WHEN COALESCE(LOWER(status),'') NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) AS other_count
+      COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') THEN amount ELSE 0 END),0) AS paid_amount,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') THEN 1 ELSE 0 END) AS paid_count,
+      COUNT(DISTINCT CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') THEN customer_id END) AS paid_customers,
+      COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(status,'')))='unpaid' THEN amount ELSE 0 END),0) AS unpaid_amount,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(status,'')))='unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
+      COUNT(DISTINCT CASE WHEN LOWER(TRIM(COALESCE(status,'')))='unpaid' THEN customer_id END) AS unpaid_customers,
+      COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) NOT IN ('paid','lunas','unpaid') THEN amount ELSE 0 END),0) AS other_amount,
+      SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) AS other_count
     FROM invoices WHERE period_month = ? AND period_year = ?`, [month, year]);
   const unpaid = one(db, `
     SELECT
@@ -69,7 +70,7 @@ function periodAndUnpaid(db, month, year) {
       COUNT(DISTINCT CASE WHEN (period_year*12+period_month) > ? THEN customer_id END) AS future_customers,
       COALESCE(SUM(amount),0) AS all_amount, COUNT(*) AS all_count,
       COUNT(DISTINCT customer_id) AS all_customers
-    FROM invoices WHERE LOWER(status) = 'unpaid'`,
+    FROM invoices WHERE LOWER(TRIM(COALESCE(status,''))) = 'unpaid'`,
   [idx, idx, idx, idx, idx, idx, idx, idx, idx]);
   const grp = (row, prefix) => ({
     amount: Number(row[`${prefix}_amount`] || 0),
@@ -95,49 +96,102 @@ function periodAndUnpaid(db, month, year) {
 }
 
 function getAdminDashboardFinance(db, voucherOmzet) {
-  const nowRow = one(db, `SELECT CAST(strftime('%m','now','localtime') AS INTEGER) AS m,
-    CAST(strftime('%Y','now','localtime') AS INTEGER) AS y`);
+  const nowRow = one(db, `SELECT CAST(strftime('%m',(NOW_LOCAL())) AS INTEGER) AS m,
+    CAST(strftime('%Y',(NOW_LOCAL())) AS INTEGER) AS y`);
   const month = Number(nowRow.m) || (new Date().getMonth() + 1);
   const year = Number(nowRow.y) || new Date().getFullYear();
   // Diterima (paid_at / tanggal penjualan voucher).
   const pppoe = one(db, `
     SELECT
-      COALESCE(SUM(CASE WHEN date(paid_at)=date('now','localtime') THEN amount ELSE 0 END),0) AS today_amount,
-      COALESCE(SUM(CASE WHEN date(paid_at)=date('now','localtime') THEN 1 ELSE 0 END),0) AS today_count,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',paid_at)=strftime('%Y-%m','now','localtime') THEN amount ELSE 0 END),0) AS month_amount,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',paid_at)=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END),0) AS month_count
+      COALESCE(SUM(CASE WHEN date(paid_at)=date((NOW_LOCAL())) THEN amount ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(paid_at)=date((NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',paid_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN amount ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',paid_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS month_count
     FROM invoices
-    WHERE LOWER(status) IN ('paid','lunas') AND paid_at IS NOT NULL`);
+    WHERE LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') AND paid_at IS NOT NULL`);
+  // Audit33 S7: omzet voucher dikurangi voucher_sale_reversal
+  // pada periode reversal-nya (hari/bulan), jumlah ikut berkurang.
   const agentVoucher = one(db, `
     SELECT
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','localtime') THEN amount_sell ELSE 0 END),0) AS today_amount,
-      COALESCE(SUM(CASE WHEN date(created_at)=date('now','localtime') THEN 1 ELSE 0 END),0) AS today_count,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN amount_sell ELSE 0 END),0) AS month_amount,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END),0) AS month_count
-    FROM agent_transactions WHERE type='voucher_sale'`);
+      COALESCE(SUM(CASE WHEN date(created_at)=date((NOW_LOCAL()))
+        THEN CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -amount_sell ELSE amount_sell END ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(created_at)=date((NOW_LOCAL()))
+        THEN CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL()))
+        THEN CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -amount_sell ELSE amount_sell END ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL()))
+        THEN CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END ELSE 0 END),0) AS month_count
+    FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,''))) IN ('voucher_sale','voucher_sale_reversal')`);
+  const voucherReversal = one(db, `
+    SELECT
+      COALESCE(SUM(CASE WHEN date(created_at)=date((NOW_LOCAL())) THEN amount_sell ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(created_at)=date((NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN amount_sell ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS month_count
+    FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal'`);
   const publicVoucher = one(db, `
     SELECT
-      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','localtime') THEN price ELSE 0 END),0) AS today_amount,
-      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','localtime') THEN 1 ELSE 0 END),0) AS today_count,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','localtime') THEN price ELSE 0 END),0) AS month_amount,
-      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','localtime') THEN 1 ELSE 0 END),0) AS month_count
-    FROM public_voucher_orders WHERE status IN ('paid','fulfilled')`);
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date((NOW_LOCAL())) THEN price ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date((NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m',(NOW_LOCAL())) THEN price ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m',(NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS month_count
+    FROM public_voucher_orders WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled','refunded') /* Audit46 #5 */`);
+  // Audit34 T10: refund voucher publik kurangi periode reversal.
+  // Audit40 #1: pengurang omzet dibatasi harga DASAR order.
+  // Refund penuh QRIS = harga + kode unik; kode unik bukan
+  // omzet penjualan, menguranginya membuat omzet kurang sebesar
+  // kode unik (penjualan hanya menghitung harga dasar).
+  const publicRefund = one(db, `
+    SELECT
+      COALESCE(SUM(CASE WHEN date(created_at)=date((NOW_LOCAL())) THEN amount ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(created_at)=date((NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN amount ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS month_count
+    FROM (SELECT r.entity_id,
+        MIN(r.amount, COALESCE(o.price, r.amount)) AS amount,
+        r.created_at AS created_at
+      FROM (SELECT entity_id, MAX(amount) AS amount, MIN(created_at) AS created_at
+        FROM money_reversals
+        WHERE LOWER(TRIM(COALESCE(kind,'')))='gateway_refund' AND LOWER(TRIM(COALESCE(entity_type,'')))='voucher_order'
+          AND LOWER(TRIM(COALESCE(status,'')))='done'
+        GROUP BY entity_id) r
+      LEFT JOIN public_voucher_orders o
+        ON o.id = CAST(r.entity_id AS INTEGER))`);
   const combine = (a, b) => ({ amount: a.amount + b.amount, count: a.count + b.count });
   const pppoeToday = bucket(pppoe, 'today');
   const pppoeMonth = bucket(pppoe, 'month');
-  const recordedToday = combine(bucket(agentVoucher, 'today'), bucket(publicVoucher, 'today'));
-  const recordedMonth = combine(bucket(agentVoucher, 'month'), bucket(publicVoucher, 'month'));
+  const netPublic = (k) => ({ amount: bucket(publicVoucher, k).amount - bucket(publicRefund, k).amount,
+    count: bucket(publicVoucher, k).count - bucket(publicRefund, k).count });
+  const recordedToday = combine(bucket(agentVoucher, 'today'), netPublic('today'));
+  const recordedMonth = combine(bucket(agentVoucher, 'month'), netPublic('month'));
   // Bila layanan sumber voucher tersedia, total voucher = penjualan
   // tercatat + aktivasi Mikhmon belum tercatat (tanpa dobel kode).
   const voucherToday = voucherOmzet && voucherOmzet.today
-    ? { amount: Number(voucherOmzet.today.amount || 0), count: Number(voucherOmzet.today.count || 0) }
+    ? { amount: Number(voucherOmzet.today.amount || 0) - Number(voucherReversal.today_amount || 0) - bucket(publicRefund,'today').amount,
+        count: Number(voucherOmzet.today.count || 0) - Number(voucherReversal.today_count || 0) - bucket(publicRefund,'today').count }
     : recordedToday;
   const voucherMonth = voucherOmzet && voucherOmzet.month
-    ? { amount: Number(voucherOmzet.month.amount || 0), count: Number(voucherOmzet.month.count || 0) }
+    ? { amount: Number(voucherOmzet.month.amount || 0) - Number(voucherReversal.month_amount || 0) - bucket(publicRefund,'month').amount,
+        count: Number(voucherOmzet.month.count || 0) - Number(voucherReversal.month_count || 0) - bucket(publicRefund,'month').count }
     : recordedMonth;
+  // Audit32: pisahkan kas riil (bukan lunas saldo seller/saldo
+  // pelanggan, kasnya masuk saat topup) dari omzet diterima.
+  // Definisi omzet Imam TIDAK diubah; ini angka tambahan berlabel.
+  const pppoeCashReal = one(db, `
+    SELECT
+      COALESCE(SUM(CASE WHEN date(paid_at)=date((NOW_LOCAL())) THEN amount ELSE 0 END),0) AS today_amount,
+      COALESCE(SUM(CASE WHEN date(paid_at)=date((NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS today_count,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',paid_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN amount ELSE 0 END),0) AS month_amount,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m',paid_at)=strftime('%Y-%m',(NOW_LOCAL())) THEN 1 ELSE 0 END),0) AS month_count
+    FROM invoices
+    WHERE LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') AND paid_at IS NOT NULL
+      AND COALESCE(paid_by_name,'') NOT LIKE 'Agent %'
+      AND COALESCE(paid_by_name,'') <> 'Saldo pelanggan'`);
   const received = {
     definition: 'paid_at',
     label: 'Diterima (tanggal bayar/penjualan)',
+    cashRealLabel: 'Kas riil PPPoE (tanpa lunas saldo seller/pelanggan)',
+    cashRealPppoe: { today: bucket(pppoeCashReal, 'today'), month: bucket(pppoeCashReal, 'month') },
     pppoe: { today: pppoeToday, month: pppoeMonth },
     voucher: { today: voucherToday, month: voucherMonth },
     total: {
@@ -169,17 +223,34 @@ function getAdminDashboardFinance(db, voucherOmzet) {
   // (anti dobel kode). Bila laporan Mikhmon belum terbaca, ranking
   // hanya penjualan tercatat dan wajib berlabel sebagian, sama
   // seperti laporan seller pada keadaan partial.
-  const sellerRankingRows = voucherOmzet && voucherOmzet.bySeller
+  let sellerRankingRows = voucherOmzet && voucherOmzet.bySeller
     && Array.isArray(voucherOmzet.bySeller.month)
     ? voucherOmzet.bySeller.month
     : all(db, `
       SELECT t.agent_id AS agentId, a.name AS name, a.username AS username,
-        COALESCE(SUM(t.amount_sell),0) AS amount, COUNT(*) AS count
+        COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale_reversal' THEN -t.amount_sell ELSE t.amount_sell END),0) AS amount,
+        COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END),0) AS count
       FROM agent_transactions t
       LEFT JOIN agents a ON a.id = t.agent_id
-      WHERE t.type='voucher_sale'
-        AND strftime('%Y-%m',t.created_at)=strftime('%Y-%m','now','localtime')
+      WHERE LOWER(TRIM(COALESCE(t.type,''))) IN ('voucher_sale','voucher_sale_reversal')
+        AND strftime('%Y-%m',t.created_at)=strftime('%Y-%m',(NOW_LOCAL()))
       GROUP BY t.agent_id, a.name, a.username`);
+  // Ranking dari voucherOmzet eksternal: kurangi reversal bulan ini per seller.
+  if (voucherOmzet && voucherOmzet.bySeller && Array.isArray(voucherOmzet.bySeller.month)) {
+    const revByAgent = all(db, `
+      SELECT agent_id AS agentId, COALESCE(SUM(amount_sell),0) AS amount, COUNT(*) AS count
+      FROM agent_transactions WHERE LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal'
+        AND strftime('%Y-%m',created_at)=strftime('%Y-%m',(NOW_LOCAL()))
+      GROUP BY agent_id`);
+    const revMap = new Map(revByAgent.map(r => [Number(r.agentId), r]));
+    // Audit34 T10: SALIN baris cache; mutasi menggerus omzet
+    // berulang tiap dashboard dibuka.
+    sellerRankingRows = sellerRankingRows.map((r) => {
+      const rev = revMap.get(Number(r.agentId || r.agent_id));
+      return rev ? { ...r, amount: Number(r.amount || 0) - Number(rev.amount || 0),
+        count: Number(r.count || 0) - Number(rev.count || 0) } : { ...r };
+    });
+  }
   const sellerRankingMonth = {
     partial: !voucherOmzet || !voucherOmzet.reportAvailable || !!voucherOmzet.partial,
     partialLabel: voucherOmzet && voucherOmzet.reportAvailable
@@ -285,17 +356,40 @@ function getMonthlyFinance(db, month, year) {
   const pppoe = q(`
     SELECT COALESCE(SUM(amount),0) AS amount, COUNT(*) AS count
     FROM invoices
-    WHERE LOWER(status) IN ('paid','lunas') AND paid_at IS NOT NULL
+    WHERE LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') AND paid_at IS NOT NULL
       AND strftime('%Y-%m', paid_at) = ?`);
   const agentVoucher = q(`
-    SELECT COALESCE(SUM(amount_sell),0) AS amount, COUNT(*) AS count
+    SELECT COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -amount_sell ELSE amount_sell END),0) AS amount,
+      COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END),0) AS count
     FROM agent_transactions
-    WHERE type='voucher_sale' AND strftime('%Y-%m', created_at) = ?`);
-  const publicVoucher = q(`
+    WHERE LOWER(TRIM(COALESCE(type,''))) IN ('voucher_sale','voucher_sale_reversal') AND strftime('%Y-%m', created_at) = ?`);
+  // Audit40 #1: sama dashboard/laporan — order refunded tetap
+  // di bulan penjualan, refund mengurangi bulan reversal
+  // sebesar harga dasar saja (kode unik bukan omzet). Dulu
+  // refunded hilang dari bulan penjualan dan bulan refund
+  // tidak dikurangi: omzet antarbulan tidak sama permukaan lain.
+  const publicVoucherGross = q(`
     SELECT COALESCE(SUM(price),0) AS amount, COUNT(*) AS count
     FROM public_voucher_orders
-    WHERE status IN ('paid','fulfilled')
+    WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled','refunded') /* Audit46 #5 */
       AND strftime('%Y-%m', COALESCE(paid_at, fulfilled_at, created_at)) = ?`);
+  const publicRefundMonth = q(`
+    SELECT COALESCE(SUM(amount),0) AS amount, COUNT(*) AS count
+    FROM (SELECT r.entity_id,
+        MIN(r.amount, COALESCE(o.price, r.amount)) AS amount,
+        r.created_at AS created_at
+      FROM (SELECT entity_id, MAX(amount) AS amount, MIN(created_at) AS created_at
+        FROM money_reversals
+        WHERE LOWER(TRIM(COALESCE(kind,'')))='gateway_refund' AND LOWER(TRIM(COALESCE(entity_type,'')))='voucher_order'
+          AND LOWER(TRIM(COALESCE(status,'')))='done'
+        GROUP BY entity_id) r
+      LEFT JOIN public_voucher_orders o
+        ON o.id = CAST(r.entity_id AS INTEGER))
+    WHERE strftime('%Y-%m', created_at) = ?`);
+  const publicVoucher = {
+    amount: Number(publicVoucherGross.amount || 0) - Number(publicRefundMonth.amount || 0),
+    count: Number(publicVoucherGross.count || 0) - Number(publicRefundMonth.count || 0)
+  };
   const pppoeIncome = Number(pppoe.amount || 0);
   const voucherIncome = Number(agentVoucher.amount || 0) + Number(publicVoucher.amount || 0);
   const voucherCount = Number(agentVoucher.count || 0) + Number(publicVoucher.count || 0);

@@ -1,0 +1,380 @@
+'use strict';
+/**
+ * Aturan absensi yang sama untuk web dan API/APK:
+ * - GPS wajib dari perangkat, koordinat sah (bukan 0,0 / di luar
+ *   rentang bumi), GPS palsu (mock) yang terdeteksi ditolak.
+ * - Isi berkas foto wajib benar-benar gambar JPEG/PNG/WebP
+ *   (magic bytes), bukan sekadar mimetype/nama kiriman, dan
+ *   tidak terlalu kecil (sama batas API saveVerifiedImage).
+ * Pesan kesalahan sama persis dengan jalur API agar pengguna
+ * membaca keterangan yang sama di web maupun aplikasi.
+ */
+function attendanceError(message) {
+  const e = new Error(message);
+  e.statusCode = 400;
+  return e;
+}
+
+function strictNumber(value) {
+  // Hanya angka asli / string angka desimal; array/boolean/objek
+  // tidak boleh terkoersi diam-diam menjadi koordinat/meta.
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const t = value.trim().replace(',', '.');
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(t)) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+function parseCoordinate(value) {
+  if (value === undefined || value === null ||
+      (typeof value === 'string' && value.trim() === '')) return null;
+  return strictNumber(value);
+}
+
+// Audit42 #5: SATU parser mock untuk web + API + live GPS.
+// Alias semua dikenali, kapital/spasi dinormalkan, nilai hadir
+// tetapi tidak dikenal / alias bertentangan = ditolak (gagal
+// tertutup), bukan dianggap GPS asli.
+const MOCK_ALIASES = ['isMock', 'is_mock', 'mock',
+  'isFromMockProvider', 'is_from_mock_provider'];
+function parseMockValue(value) {
+  if (value === undefined || value === null ||
+      (typeof value === 'string' && value.trim() === '')) return undefined;
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0) return false;
+  if (typeof value === 'string') {
+    const s = value.trim().toLowerCase();
+    if (['true', '1', 'yes', 'ya'].includes(s)) return true;
+    if (['false', '0', 'no', 'tidak'].includes(s)) return false;
+  }
+  return null; // hadir tetapi tidak dikenal
+}
+function parseMockFlag(body) {
+  const src = body && typeof body === 'object' ? body : {};
+  let result;
+  for (const key of MOCK_ALIASES) {
+    if (!(key in src)) continue;
+    const parsed = parseMockValue(src[key]);
+    if (parsed === undefined) continue;
+    if (parsed === null || (result !== undefined && result !== parsed)) {
+      throw attendanceError('Status GPS palsu (mock) belum terbaca. Nyalakan GPS asli lalu absen lagi.');
+    }
+    result = parsed;
+  }
+  return result === undefined ? null : result;
+}
+function isMockFlag(value) {
+  return parseMockValue(value) === true;
+}
+function assertMockFlagKnown(body) {
+  parseMockFlag(body || {});
+}
+function assertNotMockGps(body) {
+  if (parseMockFlag(body || {}) === true) {
+    throw attendanceError('GPS palsu (mock location) terdeteksi. Matikan aplikasi GPS palsu, nyalakan GPS asli, lalu absen lagi.');
+  }
+}
+
+const GPS_MAX_AGE_MS = 120 * 1000; // titik GPS maks 2 menit (sama GpsGuard APK)
+const GPS_MAX_ACCURACY_M = 50; // akurasi maks 50 meter (sama GpsGuard APK)
+
+function firstPresent(body, keys) {
+  for (const k of keys) {
+    if (body && body[k] !== undefined && body[k] !== null &&
+        !(typeof body[k] === 'string' && body[k].trim() === '')) return body[k];
+  }
+  return undefined;
+}
+
+/**
+ * Validasi umur + akurasi GPS yang dikirim client BILA dikirim:
+ * umur negatif (titik masa depan / sentinel belum terbaca) atau
+ * >120 detik ditolak, akurasi >50 m ditolak. Nilai bukan angka
+ * ditolak, bukan diabaikan diam-diam. Client lama yang tidak
+ * mengirim field ini tidak dihukum (lat/lng+mock tetap wajib).
+ */
+function validateAttendanceGpsMeta(body = {}) {
+  // Audit 13 #25: client baru menandai attendanceClientVersion>=2;
+  // untuk client itu meta GPS WAJIB ada dan tidak boleh 0 (0 bukan
+  // "sempurna", melainkan belum terbaca). Client lama tanpa penanda
+  // tidak dihukum karena tidak bisa dibedakan.
+  const versionRaw = firstPresent(body, ['attendanceClientVersion', 'attendance_client_version']);
+  // Kontrak: tanpa marker = client lama sah (tidak dihukum);
+  // marker ADA tetapi rusak = tolak, bukan dianggap lama.
+  const clientVersion = versionRaw === undefined ? 0 : strictNumber(versionRaw);
+  if (versionRaw !== undefined &&
+      (clientVersion === null || !Number.isInteger(clientVersion) || clientVersion < 0)) {
+    throw attendanceError('Versi aplikasi absensi belum terbaca. Perbarui aplikasi lalu absen lagi.');
+  }
+  const isNewClient = clientVersion >= 2;
+  const ageRaw = firstPresent(body, ['gpsAgeMs', 'gps_age_ms', 'locationAgeMs', 'gpsAge']);
+  if (isNewClient && ageRaw === undefined) {
+    throw attendanceError('Umur titik GPS wajib dikirim aplikasi versi baru. Tunggu GPS mengunci posisi baru lalu absen lagi.');
+  }
+  if (ageRaw !== undefined) {
+    const age = strictNumber(ageRaw);
+    if (age === null || age < 0 || (isNewClient && age === 0)) {
+      throw attendanceError('Umur titik GPS tidak wajar (negatif/belum terbaca). Tunggu GPS mengunci posisi baru lalu absen lagi.');
+    }
+    if (age > GPS_MAX_AGE_MS) {
+      throw attendanceError('Titik GPS sudah basi (lebih dari 120 detik). Tunggu GPS mengunci posisi baru lalu absen lagi.');
+    }
+  }
+  const accRaw = firstPresent(body, ['accuracy', 'gpsAccuracyM', 'accuracyM', 'accuracy_m', 'gps_accuracy']);
+  if (isNewClient && accRaw === undefined) {
+    throw attendanceError('Akurasi GPS wajib dikirim aplikasi versi baru. Pindah ke tempat terbuka, tunggu GPS mengunci posisi, lalu absen lagi.');
+  }
+  if (accRaw !== undefined) {
+    const acc = strictNumber(accRaw);
+    if (acc === null || acc <= 0) {
+      throw attendanceError('Akurasi GPS belum terbaca. Pindah ke tempat terbuka, tunggu GPS mengunci posisi, lalu absen lagi.');
+    }
+    if (acc > GPS_MAX_ACCURACY_M) {
+      throw attendanceError('Akurasi GPS melebihi batas 50 m. Pindah ke tempat terbuka lalu absen lagi.');
+    }
+  }
+  return true;
+}
+
+/**
+ * Validasi GPS absensi. Mengembalikan { lat, lng } angka.
+ * @throws Error 400 bila GPS hilang/tidak sah/mock.
+ */
+function validateAttendanceGps(body = {}) {
+  const lat = parseCoordinate(body.lat);
+  const lng = parseCoordinate(body.lng);
+  if (lat === null && lng === null) {
+    throw attendanceError('Lokasi GPS (lat/lng) wajib dikirim dari perangkat.');
+  }
+  assertNotMockGps(body);
+  if (lat === null || lng === null || lat < -90 || lat > 90 ||
+      lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
+    throw attendanceError('Koordinat GPS tidak valid.');
+  }
+  validateAttendanceGpsMeta(body);
+  return { lat, lng };
+}
+
+/** Kenali gambar dari magic bytes; null bila bukan JPEG/PNG/WebP. */
+function detectImageKind(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { ext: 'jpg', mime: 'image/jpeg' };
+  }
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e &&
+      buffer[3] === 0x47 && buffer[4] === 0x0d && buffer[5] === 0x0a &&
+      buffer[6] === 0x1a && buffer[7] === 0x0a) {
+    return { ext: 'png', mime: 'image/png' };
+  }
+  if (buffer.toString('ascii', 0, 4) === 'RIFF' &&
+      buffer.toString('ascii', 8, 12) === 'WEBP') {
+    return { ext: 'webp', mime: 'image/webp' };
+  }
+  return null;
+}
+
+const MIN_SELFIE_BYTES = 1024;
+const MAX_IMAGE_SIDE = 8000;
+const MAX_IMAGE_PIXELS = 40 * 1000 * 1000;
+function assertImageDimensions(width, height) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) ||
+      width <= 0 || height <= 0 || width > MAX_IMAGE_SIDE ||
+      height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS) {
+    throw imageError();
+  }
+}
+
+const CRC_TABLE = (() => {
+  const table = new Int32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c;
+  }
+  return table;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function imageError() {
+  return attendanceError('Berkas gambar rusak/tidak terbaca utuh. Ambil ulang foto lalu coba lagi.');
+}
+function sanitizeJpeg(buffer) {
+  const parts = [buffer.subarray(0, 2)]; // SOI
+  let offset = 2; let sawSof = false; let sawSos = false; let sofWidth = 0; let sofHeight = 0;
+  while (offset < buffer.length) {
+    if (buffer[offset] !== 0xff) throw imageError();
+    let marker = buffer[offset + 1];
+    while (marker === 0xff) { offset++; marker = buffer[offset + 1]; }
+    if (marker === undefined || marker === 0x00) throw imageError();
+    if (marker === 0xd9) { // EOI sebelum SOS = bukan foto utuh
+      if (!sawSos) throw imageError();
+      parts.push(buffer.subarray(offset, offset + 2));
+      return Buffer.concat(parts);
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      parts.push(buffer.subarray(offset, offset + 2)); offset += 2; continue;
+    }
+    if (offset + 4 > buffer.length) throw imageError();
+    const len = buffer.readUInt16BE(offset + 2);
+    if (len < 2 || offset + 2 + len > buffer.length) throw imageError();
+    const segment = buffer.subarray(offset, offset + 2 + len);
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (len < 7) throw imageError();
+      const height = buffer.readUInt16BE(offset + 5);
+      const width = buffer.readUInt16BE(offset + 7);
+      assertImageDimensions(width, height);
+      if (sawSof && (width !== sofWidth || height !== sofHeight)) throw imageError();
+      sofWidth = width; sofHeight = height;
+      sawSof = true;
+    }
+    // Buang metadata: APP1 (EXIF/XMP), APP2..APP13/APP15, COM.
+    // APP0 (JFIF) + APP14 (Adobe) dipertahankan agar decode tetap benar.
+    const isApp = marker >= 0xe0 && marker <= 0xef;
+    const drop = marker === 0xfe || (isApp && marker !== 0xe0 && marker !== 0xee);
+    if (!drop) parts.push(segment);
+    offset += 2 + len;
+    if (marker === 0xda) { // SOS: entropy sampai EOI
+      if (!sawSof) throw imageError();
+      sawSos = true;
+      let i = offset;
+      let scanEndedAtMarker = false;
+      while (i < buffer.length - 1) {
+        if (buffer[i] === 0xff) {
+          const next = buffer[i + 1];
+          if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) { i += 2; continue; }
+          if (next === 0xd9) {
+            parts.push(buffer.subarray(offset, i));
+            parts.push(buffer.subarray(i, i + 2));
+            return Buffer.concat(parts);
+          }
+          // JPEG progresif sah: scan berikutnya (SOS/DHT/DQT/DRI…)
+          // mengakhiri entropy scan ini; lanjut parse marker.
+          if (next !== 0x00) {
+            parts.push(buffer.subarray(offset, i));
+            offset = i;
+            scanEndedAtMarker = true;
+            break;
+          }
+          throw imageError();
+        }
+        i++;
+      }
+      if (scanEndedAtMarker) continue;
+      throw imageError();
+    }
+  }
+  throw imageError();
+}
+function sanitizePng(buffer) {
+  const parts = [buffer.subarray(0, 8)];
+  let offset = 8; let sawIhdr = false; let sawIdat = false; let sawIend = false;
+  const keepTypes = new Set(['IHDR','PLTE','tRNS','IDAT','IEND','gAMA','cHRM','sRGB','sBIT','bKGD','hIST','pHYs','sPLT']);
+  const seenSingle = new Set();
+  while (offset + 12 <= buffer.length) {
+    const len = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    if (!/^[A-Za-z]{4}$/.test(type) || offset + 12 + len > buffer.length) throw imageError();
+    const data = buffer.subarray(offset + 8, offset + 8 + len);
+    const crc = buffer.readUInt32BE(offset + 8 + len);
+    if (crc32(Buffer.concat([Buffer.from(type, 'ascii'), data])) !== crc) throw imageError();
+    if (!sawIhdr && type !== 'IHDR') throw imageError();
+    if (type === 'IHDR') {
+      if (sawIhdr || len !== 13) throw imageError();
+      assertImageDimensions(data.readUInt32BE(0), data.readUInt32BE(4));
+      sawIhdr = true;
+    }
+    if (['PLTE','tRNS','gAMA','cHRM','sRGB','sBIT','bKGD','hIST','pHYs'].includes(type)) {
+      if (seenSingle.has(type)) throw imageError();
+      seenSingle.add(type);
+    }
+    if (sawIdat && type !== 'IDAT' && type !== 'IEND') throw imageError();
+    if (type === 'IDAT') sawIdat = true;
+    if (keepTypes.has(type)) parts.push(buffer.subarray(offset, offset + 12 + len));
+    offset += 12 + len;
+    if (type === 'IEND') { sawIend = true; break; }
+  }
+  if (!sawIhdr || !sawIdat || !sawIend) throw imageError();
+  return Buffer.concat(parts);
+}
+function sanitizeWebp(buffer) {
+  const riffSize = buffer.readUInt32LE(4);
+  if (riffSize + 8 > buffer.length || riffSize < 4) throw imageError();
+  const parts = []; let offset = 12; let sawImage = false; let sawVp8x = false;
+  while (offset + 8 <= 8 + riffSize) {
+    const type = buffer.toString('ascii', offset, offset + 4);
+    const len = buffer.readUInt32LE(offset + 4);
+    const padded = len + (len % 2);
+    if (offset + 8 + padded > 8 + riffSize) throw imageError();
+    let chunk = buffer.subarray(offset, offset + 8 + padded);
+    if (type === 'ANIM' || type === 'ANMF') throw imageError();
+    if (!['VP8 ','VP8L','VP8X','ALPH'].includes(type)) { offset += 8 + padded; continue; }
+    if (type === 'VP8 ') {
+      if (len < 10) throw imageError();
+      const d = buffer.subarray(offset + 8, offset + 8 + len);
+      if (!(d[3] === 0x9d && d[4] === 0x01 && d[5] === 0x2a)) throw imageError();
+      assertImageDimensions(d.readUInt16LE(6) & 0x3fff, d.readUInt16LE(8) & 0x3fff);
+    }
+    if (type === 'VP8L') {
+      if (len < 5 || buffer[offset + 8] !== 0x2f) throw imageError();
+      const bits = buffer.readUInt32LE(offset + 9);
+      assertImageDimensions((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1);
+    }
+    if (type === 'VP8 ' || type === 'VP8L') sawImage = true;
+    if (type === 'VP8X') {
+      sawVp8x = true;
+      if (len < 10) throw imageError();
+      const d = buffer.subarray(offset + 8, offset + 8 + len);
+      assertImageDimensions(d.readUIntLE(4, 3) + 1, d.readUIntLE(7, 3) + 1);
+      if (d[0] & 0x02) throw imageError(); // animasi bukan selfie
+      chunk = Buffer.from(chunk);
+      chunk[8] &= ~(0x08 | 0x04); // hapus flag EXIF + XMP
+    }
+    parts.push(chunk);
+    offset += 8 + padded;
+  }
+  if (!sawImage && !sawVp8x) throw imageError();
+  if (sawVp8x && !sawImage) throw imageError();
+  const body = Buffer.concat([Buffer.from('WEBP', 'ascii'), ...parts]);
+  const header = Buffer.alloc(8);
+  header.write('RIFF', 0, 'ascii'); header.writeUInt32LE(body.length, 4);
+  return Buffer.concat([header, body]);
+}
+/**
+ * Validasi struktur/decode dasar + buang EXIF/metadata. Buffer hasil
+ * inilah yang disimpan & di-hash, jadi foto sama dengan EXIF berbeda
+ * tetap terdeteksi dipakai ulang.
+ */
+function sanitizeImageBuffer(buffer) {
+  const kind = detectImageKind(buffer);
+  if (!kind) throw attendanceError('Berkas bukan gambar JPEG/PNG/WebP yang valid.');
+  const clean = kind.ext === 'jpg' ? sanitizeJpeg(buffer)
+    : kind.ext === 'png' ? sanitizePng(buffer) : sanitizeWebp(buffer);
+  return { buffer: clean, kind };
+}
+
+/**
+ * Isi foto selfie wajib gambar asli. Mengembalikan jenis gambar
+ * terdeteksi agar ekstensi berkas bisa disamakan dengan isinya.
+ */
+function assertSelfieImageContent(buffer) {
+  const { kind } = sanitizeImageBuffer(buffer);
+  if (!kind) {
+    throw attendanceError('Berkas bukan gambar JPEG/PNG/WebP yang valid.');
+  }
+  if (buffer.length < MIN_SELFIE_BYTES) {
+    throw attendanceError('Gambar terlalu kecil/tidak terbaca, ambil ulang foto.');
+  }
+  return kind;
+}
+
+module.exports = {
+  validateAttendanceGps, validateAttendanceGpsMeta,
+  GPS_MAX_AGE_MS, GPS_MAX_ACCURACY_M,
+  detectImageKind, assertSelfieImageContent, sanitizeImageBuffer, crc32,
+  isMockFlag, parseMockFlag, parseMockValue, assertMockFlagKnown,
+  assertNotMockGps, MOCK_ALIASES,
+  MIN_SELFIE_BYTES, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS
+};

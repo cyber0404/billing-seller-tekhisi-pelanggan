@@ -16,25 +16,25 @@ async function getAvailablePaymentMethods() {
 
   try {
     // Tripay methods
-    if (settings.tripay_enabled && settings.tripay_api_key && settings.tripay_private_key && settings.tripay_merchant_code) {
+    if (paymentSvc.isGatewayConfigured(settings, 'tripay')) {
       const tripayMethods = await getTripayPaymentMethods(settings);
       methods.push(...tripayMethods);
     }
 
     // Midtrans methods (Snap)
-    if (settings.midtrans_enabled && settings.midtrans_server_key) {
+    if (paymentSvc.isGatewayConfigured(settings, 'midtrans')) {
       const midtransMethods = await getMidtransPaymentMethods(settings);
       methods.push(...midtransMethods);
     }
 
     // Xendit methods
-    if (settings.xendit_enabled && settings.xendit_api_key) {
+    if (paymentSvc.isGatewayConfigured(settings, 'xendit')) {
       const xenditMethods = await getXenditPaymentMethods(settings);
       methods.push(...xenditMethods);
     }
 
     // Duitku methods
-    if (settings.duitku_enabled && settings.duitku_api_key && settings.duitku_merchant_code) {
+    if (paymentSvc.isGatewayConfigured(settings, 'duitku')) {
       const duitkuMethods = await getDuitkuPaymentMethods(settings);
       methods.push(...duitkuMethods);
     }
@@ -186,7 +186,15 @@ async function createVoucherPayment(voucherOrder, paymentMethod, appUrl = '') {
     throw new Error('Payment method tidak valid');
   }
 
-  const gateway = paymentMethod.gateway.toLowerCase();
+  const gateway = String(paymentMethod.gateway).toLowerCase();
+  // Gateway tidak diterima mentah dari pemanggil/klien: wajib
+  // gateway terkonfigurasi server untuk nominal ini (audit18),
+  // bukan gateway nonaktif/asing yang jatuh ke cabang lain.
+  const configuredGateway = paymentSvc.resolveConfiguredGatewayForAmount(
+    settings, Number(voucherOrder.price || 0));
+  if (!configuredGateway || gateway !== configuredGateway) {
+    throw new Error('Metode pembayaran online belum aktif untuk nominal voucher ini.');
+  }
 
   // Prepare invoice object
   const invoice = {
@@ -252,25 +260,12 @@ async function createVoucherPayment(voucherOrder, paymentMethod, appUrl = '') {
  */
 function getDefaultPaymentGateway() {
   const settings = getSettingsWithCache();
-  const defaultGateway = settings.default_gateway || 'tripay';
-
-  const gatewaySettings = {
-    tripay: { enabled: settings.tripay_enabled, key: settings.tripay_api_key },
-    midtrans: { enabled: settings.midtrans_enabled, key: settings.midtrans_server_key },
-    xendit: { enabled: settings.xendit_enabled, key: settings.xendit_api_key },
-    duitku: { enabled: settings.duitku_enabled, key: settings.duitku_api_key }
-  };
-
-  if (gatewaySettings[defaultGateway]?.enabled && gatewaySettings[defaultGateway]?.key) {
-    return defaultGateway;
+  const def = String(settings.default_gateway || 'tripay').trim().toLowerCase();
+  const order = ['tripay', 'midtrans', 'xendit', 'duitku'];
+  if (paymentSvc.isGatewayConfigured(settings, def)) return def;
+  for (const g of order) {
+    if (paymentSvc.isGatewayConfigured(settings, g)) return g;
   }
-
-  for (const [gateway, config] of Object.entries(gatewaySettings)) {
-    if (config.enabled && config.key) {
-      return gateway;
-    }
-  }
-
   return null;
 }
 

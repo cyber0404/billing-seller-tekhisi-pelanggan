@@ -4,6 +4,7 @@ const db = require('../config/database');
 const metaWAService = require('./metaWhatsappService');
 const fonnteWAService = require('./fonnteWhatsappService');
 const waGuard = require('../utils/waGuard');
+const ticketGreeting = require('../utils/ticketGreeting');
 
 /**
  * Unified WhatsApp Gateway Service
@@ -17,82 +18,170 @@ const waGuard = require('../utils/waGuard');
  * @param {object} options Opsi tambahan: { templateName, parameters, langCode, url, filename }
  */
 async function sendWhatsAppMessage(toPhone, messageText, options = {}) {
-  if (!getSetting('whatsapp_enabled', true)) throw new Error('WA_DISABLED: WhatsApp dimatikan di pengaturan.');
-  const gatewayType = getSetting('wa_gateway_type', 'baileys'); // 'baileys', 'fonnte', or 'meta'
-  // Kiriman ditahan penjaga anti-spam harus terlihat sebagai error
-  // khusus WA_GUARD_HELD di SEMUA gateway, bukan false diam-diam:
-  // pemanggil broadcast dulu menghitung false Fonnte/Meta sebagai
-  // "terkirim" (pelanggan tidak menerima, progres ditandai selesai)
-  // dan me-retry kiriman Baileys yang ditahan sampai 3x.
+  // Kontrak hasil SATU bentuk untuk semua gateway:
+  // { sent:true, success:true, provenFailed:false, unknownShape:false,
+  //   gateway, messageId } hanya bila gateway menyatakan terkirim.
+  // Gagal/ditahan/bentuk tak dikenal = throw, tidak pernah sukses palsu
+  // dan tidak pernah false/objek mentah yang terbaca truthy.
+  const moneyPolicy = require('../utils/moneyRolePolicy');
+  // Audit43 integrasi: satu definisi boolean settings di jalur
+  // baca juga ('tidak'/'nonaktif' = mati, 'ya'/'aktif' = hidup).
+  const enabled = require('../utils/backupSchedule')
+    .parseBooleanSetting(getSetting('whatsapp_enabled', true), true);
+  if (!enabled) throw new Error('WA_DISABLED: WhatsApp dimatikan di pengaturan.');
+  if (!String(messageText || '').trim() && !options.templateName && !options.image) {
+    throw new Error('Isi pesan WhatsApp kosong; tidak dikirim.');
+  }
+  const gatewayType = String(getSetting('wa_gateway_type', 'baileys') || 'baileys')
+    .trim().toLowerCase();
+  if (!['baileys', 'fonnte', 'meta'].includes(gatewayType)) {
+    throw new Error('Gateway WhatsApp tidak dikenal; pesan tidak dikirim. Periksa Pengaturan WhatsApp.');
+  }
+  // Spintax {A|B} diurai SATU pintu sebelum gateway apa pun
+  // (Audit33 #13): dulu hanya Baileys yang mengurai, Fonnte/
+  // Meta menerima literal {A|B}. Template Meta resmi
+  // (templateName) parameternya tidak diubah di sini.
+  // Audit34 #6: opt-out eksplisit spintax:false DIHORMATI
+  // untuk admin/internal — antrean teknisi (techWaNotify)
+  // + securityWatchdog mengirim pola {a|b} sebagai
+  // isi/fakta utuh, bukan pilihan. Audit35 #4: penerima
+  // PELANGGAN tidak boleh literal {A|B} templat; opt-out
+  // spintax:false untuk customer/payment_customer diabaikan
+  // di pintu ini (pendaftaran/tiket selesai teks akhir).
+  // Audit43 #6: recipientRole legacy (' Payment Customer ',
+  // 'customer ') sama pelanggan untuk sapaan + spintax;
+  // kategori legacy sama untuk konteks sapaan.
+  const recipientRoleNorm = waGuard.normalizeRecipientRole(options.recipientRole);
+  const categoryNorm = waGuard.normalizeCategory(options.category);
+  const spintaxOptOut = options.spintax === false &&
+    !['customer', 'payment_customer'].includes(recipientRoleNorm);
+  if (String(messageText || '').trim() && !options.templateName &&
+      !spintaxOptOut) {
+    messageText = ticketGreeting.parseSpintax(messageText);
+  } else if (messageText) {
+    // Audit38 #9: jalur tanpa spintax tetap memulihkan
+    // kurung fakta bertanda renderer, penanda tidak bocor.
+    messageText = ticketGreeting.restoreFactBraces(messageText);
+  }
+  // Sapaan sopan semua WA pelanggan (Imam): hanya recipientRole
+  // pelanggan/pembeli; admin/teknisi/seller/briefing tidak diubah.
+  // Nama eksplisit (termasuk '' untuk broadcast gabungan satu
+  // nomor banyak pelanggan -> cukup "Kak") dihormati; tanpa nama
+  // eksplisit dicari dari data pelanggan nomor tujuan, dan bila
+  // satu nomor dipakai banyak pelanggan nama tidak ditebak.
+  const isCustomerRecipient = ['customer', 'payment_customer']
+    .includes(recipientRoleNorm) &&
+    !/(?:payment_seller|seller_topup|seller_deposit|agent_topup)/i.test(String(options.eventType || '')) &&
+    !options.noCustomerGreeting;
+  if (isCustomerRecipient && String(messageText || '').trim()) {
+    let greetingName = options.customerName !== undefined
+      ? options.customerName
+      : (options.greetingName !== undefined ? options.greetingName : undefined);
+    if (greetingName === undefined) {
+      greetingName = '';
+      try {
+        const digits = String(toPhone || '').replace(/\D/g, '');
+        const suffix = digits.slice(-10);
+        if (suffix.length >= 9) {
+          const rows = db.prepare(
+            'SELECT name, phone FROM customers WHERE phone LIKE ?')
+            .all('%' + suffix).filter((r) =>
+              String(r.phone || '').replace(/\D/g, '').slice(-10) === suffix);
+          if (rows.length === 1) greetingName = rows[0].name || '';
+        }
+      } catch (_) {}
+    }
+    messageText = ticketGreeting.ensureCustomerMessage(messageText, {
+      name: greetingName || '',
+      context: options.customerContext || options.context ||
+        (categoryNorm === 'otp' ? 'otp'
+          : categoryNorm === 'broadcast' ? 'broadcast'
+          : categoryNorm === 'isolir' ? 'isolir'
+          : categoryNorm === 'payment' ? 'payment_success'
+          : categoryNorm === 'manual' ? 'manual' : ''),
+    });
+  }
+  // Audit36 #9: corong semua gateway (Fonnte/Meta tidak lewat
+  // sendWA Baileys) — hint BUKA hanya admin terbukti, teknisi
+  // tanpa hint. Template Meta resmi tidak diubah.
+  if (String(messageText || '').trim() && !options.templateName) {
+    try {
+      const brute36 = require('./bruteUnblockService');
+      messageText = brute36.bruteAlertHintText(messageText, gatewayType,
+        { isAdmin: brute36.isBukaAdminRole(options.recipientRole) });
+    } catch (_) {}
+  }
   let heldReason = null;
   const guardOpts = {
     to: toPhone, text: messageText, category: options.category,
     allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey,
     eventType: options.eventType, recipientRole: options.recipientRole,
-    onHeld: (reason) => { heldReason = reason; }
+    onHeld: (reason) => {
+      heldReason = reason;
+      if (typeof options.onHeld === 'function') {
+        try { options.onHeld(reason); } catch (_) {}
+      }
+    }
   };
-  const throwIfHeld = (result) => {
+  const finish = (result) => {
     if (!result && heldReason) throw waGuard.heldError(heldReason);
-    return result;
+    const norm = moneyPolicy.normalizeWaSendResult(result);
+    if (!norm.sent) {
+      // Audit 26 #2: hasil uncertain mempertahankan kodenya
+      // WA_SEND_UNCERTAIN sampai antrean (techWaNotify), bukan
+      // diratakan jadi error generik yang di-retry membabi buta.
+      if (norm.uncertain) {
+        throw waGuard.uncertainError(new Error(norm.message ||
+          'hasil kirim WhatsApp tidak pasti'));
+      }
+      throw new Error(norm.message ||
+        'WhatsApp belum terbukti terkirim; jangan anggap sukses.');
+    }
+    return { sent: true, success: true, provenFailed: false,
+      unknownShape: false, gateway: gatewayType,
+      messageId: norm.messageId || null,
+      ...(options.image && gatewayType !== 'baileys'
+        ? { imageSent: false,
+            warning: 'Gambar tidak terkirim lewat gateway ini; hanya teks yang terkirim.' }
+        : {}) };
   };
+  if (options.image && gatewayType !== 'baileys') {
+    logger.warn('[WA] Gateway ' + gatewayType +
+      ' tidak mengirim gambar dari jalur ini; hanya teks dikirim.');
+  }
 
   if (gatewayType === 'fonnte') {
-    // Mode FONNTE API GATEWAY (Cloud / Self-Hosted) — lewat penjaga anti-spam
-    return throwIfHeld(await waGuard.run(guardOpts, async () => {
-      const res = await fonnteWAService.sendFonnteMessage(toPhone, messageText, options);
-      return !!(res && res.success);
-    }));
-  } else if (gatewayType === 'meta') {
-    return throwIfHeld(await waGuard.run(guardOpts, async () => {
-    // Mode META API RESMI
-    if (options.templateName) {
-      // Kirim via Meta Template Message
-      return await metaWAService.sendMetaTemplateMessage(
-        toPhone,
-        options.templateName,
-        options.langCode || 'id',
-        options.parameters || []
-      );
-    } else {
-      // Kirim via Meta Direct Text Message
-      return await metaWAService.sendMetaTextMessage(toPhone, messageText);
-    }
-    }));
-  } else {
-    // Mode BAILEYS WEB (Default Socket) — sendWA sendiri lewat
-    // penjaga anti-spam yang sama (satu antrean semua gateway).
-    const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');
-
-    if (!whatsappStatus || whatsappStatus.connection !== 'open') {
-      throw new Error('Bot WhatsApp (Baileys) belum terhubung / offline. Silakan scan QR Code di menu /admin/whatsapp.');
-    }
-
-    const ok = throwIfHeld(await sendWA(toPhone, messageText, { ...options, onHeld: guardOpts.onHeld }));
-
-    if (!ok) {
-      throw new Error('Gagal mengirim pesan via Baileys. Pastikan nomor HP tujuan terdaftar di WhatsApp.');
-    }
-
-    // Logging ke wa_chat_messages untuk Inbox / Live Chat
-    try {
-      const phone = metaWAService.normalizePhone(toPhone);
-      let custName = ''; // nama generik tidak disimpan; tampilan memakai nomor + label belum dikenal
-      let custId = null;
-      const cust = db.prepare('SELECT id, name FROM customers WHERE phone LIKE ? OR phone LIKE ?').get(`%${phone.slice(-8)}%`, `%${phone}%`);
-      if (cust) {
-        custName = cust.name;
-        custId = cust.id;
-      }
-
-      db.prepare(`
-        INSERT INTO wa_chat_messages 
-        (direction, gateway, sender_phone, recipient_phone, customer_id, customer_name, message_text, status)
-        VALUES ('outbound', 'baileys', 'baileys_bot', ?, ?, ?, ?, 'sent')
-      `).run(phone, custId, custName, messageText);
-    } catch (e) {}
-
-    return ok;
+    return finish(await waGuard.run(guardOpts, async () =>
+      fonnteWAService.sendFonnteMessage(toPhone, messageText, options)));
   }
+  if (gatewayType === 'meta') {
+    return finish(await waGuard.run(guardOpts, async () =>
+      options.templateName
+        ? metaWAService.sendMetaTemplateMessage(
+            toPhone, options.templateName, options.langCode || 'id',
+            options.parameters || [], options)
+        : metaWAService.sendMetaTextMessage(toPhone, messageText, options)));
+  }
+  // Baileys: sendWA sendiri lewat penjaga yang sama (satu antrean).
+  const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');
+  if (!whatsappStatus || whatsappStatus.connection !== 'open') {
+    throw new Error('Bot WhatsApp (Baileys) belum terhubung / offline. Silakan scan QR Code di menu /admin/whatsapp.');
+  }
+  const result = finish(await sendWA(toPhone, messageText,
+    { ...options, onHeld: guardOpts.onHeld }));
+  try {
+    const phone = metaWAService.normalizePhone(toPhone);
+    let custName = '';
+    let custId = null;
+    const cust = db.prepare('SELECT id, name FROM customers WHERE phone LIKE ? OR phone LIKE ?').get(`%${phone.slice(-8)}%`, `%${phone}%`);
+    if (cust) { custName = cust.name; custId = cust.id; }
+    db.prepare(`
+      INSERT INTO wa_chat_messages
+      (direction, gateway, sender_phone, recipient_phone, customer_id, customer_name, message_text, status)
+      VALUES ('outbound', 'baileys', 'baileys_bot', ?, ?, ?, ?, 'sent')
+    `).run(phone, custId, custName, messageText);
+  } catch (e) {}
+  return result;
 }
 
 /**
@@ -144,10 +233,12 @@ function getRecentConversations(limit = 30) {
 }
 
 const DEFAULT_PAYMENT_SUCCESS_TEMPLATE = 
-`🧾 *BUKTI PEMBAYARAN RESMI (LUNAS)*
+`{{sapaan}}
+
+🧾 *BUKTI PEMBAYARAN RESMI (LUNAS)*
 🏢 *{{company}}*
 ────────────────────────────
-Yth. Pelanggan *{{nama}}*,
+👤 *Pelanggan:* {{nama}}
 
 Terima kasih, pembayaran tagihan internet Anda telah kami terima dan diverifikasi.
 
@@ -171,7 +262,7 @@ Layanan internet Anda saat ini dalam status *AKTIF* dan dapat digunakan dengan n
 📞 *Bantuan & Layanan Pelanggan:*
 WhatsApp: {{company_phone}}
 
-_Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
+_Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._\n\nSalam,\nTim Gobes Net`;
 
 /**
  * Template lunas lama di database bisa memuat metode tetap
@@ -181,22 +272,28 @@ _Simpan pesan ini sebagai bukti pembayaran yang sah dari {{company}}._`;
  * {{metode}} saja. Logika/QR pembayaran tidak diubah.
  */
 function normalizePaymentSuccessTemplate(template) {
-  return String(template || '').replace(
+  const cleaned = String(template || '').replace(
     /^([^\n]*?\b(?:Metode\s+(?:Bayar|Pembayaran)|Payment\s+Method)\b\s*(?:\*?\s*:\s*\*?)\s*)[^\n]*$/gim,
     (line, prefix) => /bank\s+transfer/i.test(line) ? prefix + '{{metode}}' : line
   );
+  return cleaned.trim()
+    ? ticketGreeting.ensureCustomerTemplate(cleaned, 'payment_success')
+    : cleaned;
 }
 
 const DEFAULT_BROADCAST_PAID_TEMPLATE =
-`Yth. Pelanggan {{nama}},
+`{{sapaan}}
 
-Broadcast tagihan {{company}} tanggal 28: tagihan Anda saat ini *sudah lunas / tidak ada tunggakan*.
+Terima kasih sudah membayar tepat waktu, Kak.
+
+👤 *Pelanggan:* {{nama}}
+Broadcast tagihan {{company}} tanggal 28: tagihan Kakak saat ini *sudah lunas / tidak ada tunggakan*.
 
 📦 *Paket:* {{paket}}
-Terima kasih sudah membayar tepat waktu. Portal pelanggan: {{link}}
+Portal pelanggan: {{link}}
 
 Salam,
-Admin {{company}}`;
+Tim Gobes Net`;
 
 /**
  * Kabar lunas broadcast tanggal 28 template terpisah dari pengingat
@@ -214,32 +311,48 @@ function normalizeBroadcastPaidTemplate(template) {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return cleaned || DEFAULT_BROADCAST_PAID_TEMPLATE;
+  return ticketGreeting.ensureCustomerTemplate(
+    cleaned || DEFAULT_BROADCAST_PAID_TEMPLATE, 'broadcast_paid');
 }
 
 function renderBroadcastPaidTemplate(template, values = {}) {
   const portal = values.link || values.linkPortal || '-';
+  const greetingName = values.greetingName !== undefined
+    ? values.greetingName : values.nama;
+  // Audit38 integrasi: nilai fakta (nama/paket/periode) yang
+  // berisi {{...}}/{A|B}/$& bukan placeholder template; tandai
+  // kurungnya + replacer fungsi agar tidak ikut terganti
+  // berurutan. Parser spintax pengirim memulihkannya persis.
+  const fact = (v) => ticketGreeting.protectFactBraces(v ?? '');
   return normalizeBroadcastPaidTemplate(template)
-    .replace(/{{nama}}/gi, values.nama || 'Pelanggan')
-    .replace(/{{paket}}/gi, values.paket || '-')
-    .replace(/{{periode}}/gi, values.periode || '-')
-    .replace(/{{rincian}}/gi, values.rincian || values.periode || '-')
-    .replace(/{{company}}/gi, values.company || 'GOBESNET')
-    .replace(/{{link_portal}}/gi, portal)
-    .replace(/{{link}}/gi, portal);
+    .replace(/\{\{sapaan\}\}|\{sapaan\}/gi,
+      () => fact(ticketGreeting.sapaanPelanggan(greetingName || '')))
+    .replace(/\{\{waktu_sapaan\}\}|\{waktu_sapaan\}/gi,
+      () => ticketGreeting.waktuSapaan())
+    .replace(/{{nama}}/gi, () => fact(values.nama || 'Pelanggan'))
+    .replace(/{{paket}}/gi, () => fact(values.paket || '-'))
+    .replace(/{{periode}}/gi, () => fact(values.periode || '-'))
+    .replace(/{{rincian}}/gi, () => fact(values.rincian || values.periode || '-'))
+    .replace(/{{company}}/gi, () => fact(values.company || 'GOBESNET'))
+    .replace(/{{link_portal}}/gi, () => portal)
+    .replace(/{{link}}/gi, () => portal);
 }
 
 
 const DEFAULT_ISOLIR_TEMPLATE =
-`Yth. Pelanggan {{nama}},
+`{{sapaan}}
 
-Layanan internet Anda (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.
+Mohon maaf atas ketidaknyamanannya, layanan Kakak saat ini terisolir sementara. Terima kasih atas pengertian Kakak.
+
+👤 *Pelanggan:* {{nama}}
+Layanan internet Kakak (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.
 
 {{qris_qr}}
 
 Portal pelanggan: {{link}}
 
-Terima kasih.`;
+Salam,
+Tim Gobes Net`;
 
 /**
  * Template isolir lama di database bisa dobel/kontradiktif sesudah
@@ -426,7 +539,9 @@ function normalizeIsolirTemplate(template) {
     nominalLabelPlaced = true;
   }
   if (!seenPortal) cleaned = insertBeforeClosing(cleaned, CANONICAL_PORTAL);
-  return cleaned.replace(/\n{3,}/g, '\n\n').trim() || DEFAULT_ISOLIR_TEMPLATE;
+  return ticketGreeting.ensureCustomerTemplate(
+    cleaned.replace(/\n{3,}/g, '\n\n').trim() ||
+      DEFAULT_ISOLIR_TEMPLATE, 'isolir');
 }
 
 /**
@@ -441,27 +556,39 @@ function renderIsolirTemplate(template, values = {}) {
   const qrisText = values.qrisAttached
     ? 'Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.'
     : 'Silakan lakukan pembayaran melalui portal pelanggan di bawah ini.';
+  // Audit38 integrasi: sama seperti broadcast lunas, nilai
+  // fakta ditandai kurungnya + replacer fungsi.
+  const fact = (v) => ticketGreeting.protectFactBraces(v ?? '');
   return normalizeIsolirTemplate(template)
-    .replace(/{{nama}}/gi, values.nama || 'Pelanggan')
-    .replace(/{{paket}}/gi, values.paket || '-')
-    .replace(/{{tagihan}}/gi, values.tagihan || '-')
-    .replace(/{{qris_nominal}}/gi, values.qrisNominal || values.tagihan || '-')
-    .replace(/{{qris_kode}}/gi, values.qrisKode || '000')
-    .replace(/{{qris_qr}}/gi, qrisText)
-    .replace(/{{rincian_detail}}/gi, values.rincianDetail || '')
-    .replace(/{{rincian}}/gi, values.rincian || values.periode || '-')
-    .replace(/{{periode}}/gi, values.periode || values.rincian || '-')
-    .replace(/{{link_portal}}/gi, link)
-    .replace(/{{link}}/gi, link)
-    .replace(/{{company}}/gi, values.company || 'GOBESNET')
+    .replace(/\{\{sapaan\}\}|\{sapaan\}/gi,
+      () => fact(ticketGreeting.sapaanPelanggan(
+        values.greetingName !== undefined ? values.greetingName
+          : (values.nama || ''))))
+    .replace(/\{\{waktu_sapaan\}\}|\{waktu_sapaan\}/gi,
+      () => ticketGreeting.waktuSapaan())
+    .replace(/{{nama}}/gi, () => fact(values.nama || 'Pelanggan'))
+    .replace(/{{paket}}/gi, () => fact(values.paket || '-'))
+    .replace(/{{tagihan}}/gi, () => String(values.tagihan || '-'))
+    .replace(/{{qris_nominal}}/gi, () => String(values.qrisNominal || values.tagihan || '-'))
+    .replace(/{{qris_kode}}/gi, () => String(values.qrisKode || '000'))
+    .replace(/{{qris_qr}}/gi, () => qrisText)
+    .replace(/{{rincian_detail}}/gi, () => fact(values.rincianDetail || ''))
+    .replace(/{{rincian}}/gi, () => fact(values.rincian || values.periode || '-'))
+    .replace(/{{periode}}/gi, () => fact(values.periode || values.rincian || '-'))
+    .replace(/{{link_portal}}/gi, () => link)
+    .replace(/{{link}}/gi, () => link)
+    .replace(/{{company}}/gi, () => fact(values.company || 'GOBESNET'))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
 
 const DEFAULT_REMINDER_TEMPLATE =
-`Yth. Pelanggan {{nama}},
+`{{sapaan}}
 
+Terima kasih atas kepercayaan Kakak menggunakan layanan Gobes Net. Mohon berkenan melakukan pembayaran sebelum jatuh tempo agar layanan Kakak tetap lancar.
+
+👤 *Pelanggan:* {{nama}}
 Ini adalah pengingat sebelum tanggal jatuh tempo/isolir.
 
 📦 *Paket:* {{paket}}
@@ -473,12 +600,15 @@ Mohon segera melakukan pembayaran melalui portal pelanggan: {{link}}
 
 Terima kasih atas kerja samanya.
 Salam,
-Admin {{company}}`;
+Tim Gobes Net`;
 
 const DEFAULT_QRIS_MANUAL_TEMPLATE =
-`Yth. Pelanggan {{nama}},
+`{{sapaan}}
 
-Berikut rincian tagihan manual + Kode Bayar QRIS Anda:
+Terima kasih atas kepercayaan Kakak menggunakan layanan Gobes Net. Mohon berkenan melakukan pembayaran sebelum jatuh tempo agar layanan Kakak tetap lancar.
+
+👤 *Pelanggan:* {{nama}}
+Berikut rincian tagihan manual + Kode Bayar QRIS Kakak:
 
 📦 *Paket:* {{paket}}
 📅 *Periode:* {{periode}}
@@ -489,7 +619,9 @@ Berikut rincian tagihan manual + Kode Bayar QRIS Anda:
 
 Portal pelanggan: {{link}}
 
-Terima kasih.`;
+Terima kasih.
+Salam,
+Tim Gobes Net`;
 
 /**
  * Normalisasi template pengingat tagihan dan QRIS manual satu jalur
@@ -664,8 +796,10 @@ function normalizeBillingTemplate(template, options = {}) {
     seenQris = true;
   }
   if (!seenPortal) cleaned = insertBeforeClosing(cleaned, CANONICAL_PORTAL);
-  return cleaned.replace(/\n{3,}/g, '\n\n').trim() ||
-    (manual ? DEFAULT_QRIS_MANUAL_TEMPLATE : DEFAULT_REMINDER_TEMPLATE);
+  return ticketGreeting.ensureCustomerTemplate(
+    cleaned.replace(/\n{3,}/g, '\n\n').trim() ||
+      (manual ? DEFAULT_QRIS_MANUAL_TEMPLATE : DEFAULT_REMINDER_TEMPLATE),
+    'billing');
 }
 
 function normalizeReminderTemplate(template) {
@@ -696,7 +830,7 @@ function getIndonesianMonthName(monthNumber) {
  * @returns {string} Contoh: "Oktober 2026"
  */
 function formatIndonesianPeriod(month, year) {
-  if (!month && !year) return '-';
+  if (!month && !year) return 'periode belum terbaca';
   let m = String(month || '').trim();
   let y = String(year || '').trim();
 
@@ -715,9 +849,16 @@ function formatIndonesianPeriod(month, year) {
     }
   }
 
+  // Tahun yang hadir wajib sah; periode rusak tidak ditampilkan mentah.
+  if (y && (!/^\d+$/.test(y) || Number(y) < 2000 || Number(y) > 2100)) {
+    return 'periode belum terbaca';
+  }
   // Jika terdapat koma (banyak bulan)
   if (m.includes(',')) {
     const monthItems = m.split(',').map(x => x.trim()).filter(Boolean);
+    if (monthItems.some(x => /^\d+$/.test(x) && (Number(x) < 1 || Number(x) > 12))) {
+      return 'periode belum terbaca';
+    }
     const formattedMonths = monthItems.map(x => getIndonesianMonthName(x));
     if (formattedMonths.length === 2) {
       return `${formattedMonths[0]} & ${formattedMonths[1]}${y ? ' ' + y : ''}`;
@@ -728,6 +869,10 @@ function formatIndonesianPeriod(month, year) {
     return `${formattedMonths.join(', ')}${y ? ' ' + y : ''}`;
   }
 
+  if (/^\d+$/.test(m) && (Number(m) < 1 || Number(m) > 12)) {
+    return 'periode belum terbaca';
+  }
+  if (!m) return 'periode belum terbaca';
   const mName = getIndonesianMonthName(m);
   return y ? `${mName} ${y}` : mName;
 }
@@ -807,7 +952,7 @@ function formatPaymentSuccessMessage({
   packageName = '',
   periodMonth = '',
   periodYear = '',
-  amount = 0,
+  amount = null,
   paymentMethod = '',
   paidAt = null,
   companyName = '',
@@ -841,7 +986,10 @@ function formatPaymentSuccessMessage({
     formattedTime = `${now.toLocaleDateString('id-ID')} ${now.toLocaleTimeString('id-ID')} ${tzSuffix}`;
   }
 
-  const formattedAmount = Number(amount || 0).toLocaleString('id-ID');
+  const formattedAmount = (amount === null || amount === undefined || amount === '' ||
+    !Number.isFinite(Number(amount)))
+    ? 'nominal belum terbaca'
+    : Number(amount).toLocaleString('id-ID');
 
   let remainingList = remainingUnpaidInvoices;
   if (remainingList === null && customerId) {
@@ -859,23 +1007,30 @@ function formatPaymentSuccessMessage({
     tunggakanInfo = `\n⚠️ *Perhatian Tunggakan Lain:*\nMasih ada *${summary.count} tagihan lain* belum lunas:\n${summary.breakdownText}\n💰 *Total Sisa Tunggakan:* *Rp ${summary.totalAmountStr}*\n_Mohon segera diselesaikan agar layanan tetap lancar._\n`;
   }
 
+  // Audit38 #9: nilai fakta dilindungi kurungnya dan
+  // pola $ pada nilai tidak mengembang jadi placeholder.
+  const fact = (v) => ticketGreeting.protectFactBraces(v ?? '');
   let rendered = template
-    .replace(/{{nama}}/gi, customerName || 'Pelanggan')
-    .replace(/{{no_invoice}}/gi, String(invoiceId || '-'))
-    .replace(/{{invoice_id}}/gi, String(invoiceId || '-'))
-    .replace(/{{username}}/gi, customerUsername || '-')
-    .replace(/{{id_pelanggan}}/gi, customerUsername || '-')
-    .replace(/{{paket}}/gi, packageName || '-')
-    .replace(/{{periode}}/gi, periodText)
-    .replace(/{{total}}/gi, formattedAmount)
-    .replace(/{{metode}}/gi, paymentMethod || 'Admin / Kasir')
-    .replace(/{{waktu}}/gi, formattedTime)
-    .replace(/{{tanggal}}/gi, formattedTime)
-    .replace(/{{company}}/gi, companyName || 'GOBESNET')
-    .replace(/{{company_phone}}/gi, companyPhone || '-')
-    .replace(/{{link_portal}}/gi, portalUrl || '-')
-    .replace(/{{link}}/gi, portalUrl || '-')
-    .replace(/{{tunggakan_info}}/gi, tunggakanInfo);
+    .replace(/\{\{sapaan\}\}|\{sapaan\}/gi,
+      () => fact(ticketGreeting.sapaanPelanggan(customerName || '')))
+    .replace(/\{\{waktu_sapaan\}\}|\{waktu_sapaan\}/gi,
+      () => fact(ticketGreeting.waktuSapaan()))
+    .replace(/{{nama}}/gi, () => fact(customerName || 'Pelanggan'))
+    .replace(/{{no_invoice}}/gi, () => fact(String(invoiceId || '-')))
+    .replace(/{{invoice_id}}/gi, () => fact(String(invoiceId || '-')))
+    .replace(/{{username}}/gi, () => fact(customerUsername || '-'))
+    .replace(/{{id_pelanggan}}/gi, () => fact(customerUsername || '-'))
+    .replace(/{{paket}}/gi, () => fact(packageName || '-'))
+    .replace(/{{periode}}/gi, () => fact(periodText))
+    .replace(/{{total}}/gi, () => fact(formattedAmount))
+    .replace(/{{metode}}/gi, () => fact(paymentMethod || 'Admin / Kasir'))
+    .replace(/{{waktu}}/gi, () => fact(formattedTime))
+    .replace(/{{tanggal}}/gi, () => fact(formattedTime))
+    .replace(/{{company}}/gi, () => fact(companyName || 'GOBESNET'))
+    .replace(/{{company_phone}}/gi, () => fact(companyPhone || '-'))
+    .replace(/{{link_portal}}/gi, () => fact(portalUrl || '-'))
+    .replace(/{{link}}/gi, () => fact(portalUrl || '-'))
+    .replace(/{{tunggakan_info}}/gi, () => fact(tunggakanInfo));
 
   // Jika template belum memiliki placeholder {{tunggakan_info}} tapi ada tunggakan lain, sisipkan sebelum link atau footer
   if (tunggakanInfo && !template.includes('{{tunggakan_info}}')) {
@@ -887,13 +1042,183 @@ function formatPaymentSuccessMessage({
     }
   }
 
-  // Process spintax {A|B|C} only if pipe is present
-  rendered = rendered.replace(/\{([^{}|]+(?:\|[^{}|]+)+)\}/g, (match, choices) => {
-    const arr = choices.split('|');
-    return arr[Math.floor(Math.random() * arr.length)].trim();
-  });
+  // Spintax {A|B|C} parser bersama (satu pintu juga di
+  // sendWhatsAppMessage sebelum gateway).
+  rendered = ticketGreeting.parseSpintax(rendered);
 
-  return rendered;
+  return ticketGreeting.ensureCustomerMessage(rendered, {
+    name: customerName || '', context: 'payment_success' });
+}
+
+/* Template kelompok pelanggan lain yang bisa diedit Imam di
+ * WhatsApp -> Templat Pesan. Variabel sapaan/nama + rincian
+ * kelompok; fakta kritis (kode OTP/voucher, nominal) ditambah
+ * kembali bila template editan Imam menghilangkannya. */
+const DEFAULT_CUSTOMER_TEMPLATES = {
+  whatsapp_gangguan_message:
+    '{{sapaan}}\n\nMohon maaf atas ketidaknyamanannya. ' +
+    'Terima kasih atas kesabaran dan pengertian Kakak.\n\n' +
+    '⚠️ *Info Gangguan / Pemeliharaan*\n{{rincian}}\n\n' +
+    'Tim kami sedang menangani dan akan mengabari perkembangannya. ' +
+    'Mohon ditunggu ya, Kak.\n\nSalam,\nTim Gobes Net',
+  whatsapp_broadcast_message:
+    '{{sapaan}}\n\nTerima kasih atas perhatian Kakak.\n\n' +
+    '{{rincian}}\n\nSalam,\nTim Gobes Net',
+  whatsapp_voucher_message:
+    '{{sapaan}}\n\nTerima kasih sudah membeli voucher Gobes Net, Kak.\n\n' +
+    '🎫 *VOUCHER HOTSPOT INTERNET*\n📦 *Paket:* {{paket}}\n' +
+    '⏱️ *Masa Aktif:* {{masa_aktif}}\n👤 *Username:* `{{kode}}`\n' +
+    '🔑 *Password:* `{{password}}`\n💰 *Harga:* {{harga}}\n' +
+    '{{rincian}}\n\nSimpan voucher ini untuk login di halaman WiFi. ' +
+    'Terima kasih.\n\nSalam,\nTim Gobes Net',
+  whatsapp_topup_message:
+    '{{sapaan}}\n\nTerima kasih, Kak.\n\n✅ *TOP-UP SALDO BERHASIL*\n' +
+    '👤 *Nama:* {{nama}}\n💰 *Nominal:* {{nominal}}\n' +
+    '💳 *Total Saldo Sekarang:* {{saldo}}\n{{rincian}}\n\n' +
+    'Saldo tercatat di akun pelanggan Gobes Net.\n\nSalam,\nTim Gobes Net',
+  whatsapp_registration_message:
+    '{{sapaan}}\n\nTerima kasih sudah mendaftar di Gobes Net, Kak. ' +
+    'Pendaftaran Kakak sudah kami terima. ✅\n\n📦 *Paket:* {{paket}}\n' +
+    '📍 *Alamat pemasangan:* {{alamat}}\n{{rincian}}\n\n' +
+    'Tim kami akan menghubungi Kakak melalui WhatsApp untuk jadwal ' +
+    'survei/pemasangan. Bila ada koreksi data, balas pesan ini.\n\n' +
+    'Salam,\nTim Gobes Net',
+  whatsapp_otp_message:
+    '{{sapaan}}\n\n🛡️ *KODE VERIFIKASI (OTP)*\n\n' +
+    'Kode Kakak adalah: *{{kode}}*\n\nJangan bagikan kode ini ' +
+    'kepada siapa pun, termasuk yang mengaku petugas Gobes Net. ' +
+    'Kode berlaku selama {{masa_berlaku}}. Terima kasih.',
+  whatsapp_briefing_message: `{{sapaan}}
+
+Semangat bekerja hari ini, jaga keselamatan dan kesehatan. Terima kasih atas kerja keras Kakak untuk Gobes Net.
+
+{{rincian}}`,
+  whatsapp_briefing_admin_message: `{{sapaan}}
+
+Berikut ringkasan operasional Gobes Net untuk Kakak. Terima kasih atas perhatian dan arahan Kakak.
+
+{{rincian}}`,
+  whatsapp_briefing_teknisi_message: `{{sapaan}}
+
+Semangat bekerja hari ini, jaga keselamatan dan kesehatan. Terima kasih atas kerja keras Kakak untuk Gobes Net.
+
+{{rincian}}`,
+  whatsapp_briefing_seller_message: `{{sapaan}}
+
+Semangat berjualan hari ini, semoga laris dan berkah. Terima kasih sudah menjadi mitra Gobes Net.
+
+{{rincian}}`,
+  whatsapp_birthday_message:
+    '{{sapaan}}\n\n🎂 *Selamat Ulang Tahun, Kak {{nama}}!*\n\n' +
+    'Keluarga besar Gobes Net mengucapkan selamat ulang tahun' +
+    '{{rincian}}. Semoga panjang umur, sehat selalu, rezeki lancar, ' +
+    'dan semua harapan baik terkabul. 🙏\n\nTerima kasih sudah ' +
+    'menjadi pelanggan setia Gobes Net.\n\nSalam,\nTim Gobes Net',
+};
+const CUSTOMER_TEMPLATE_CONTEXTS = {
+  whatsapp_gangguan_message: 'gangguan',
+  whatsapp_broadcast_message: 'broadcast',
+  whatsapp_voucher_message: 'voucher',
+  whatsapp_topup_message: 'topup',
+  whatsapp_registration_message: 'registration',
+  whatsapp_otp_message: 'otp',
+  whatsapp_briefing_message: `{{sapaan}}
+
+Semangat bekerja hari ini, jaga keselamatan dan kesehatan. Terima kasih atas kerja keras Kakak untuk Gobes Net.
+
+{{rincian}}`,
+  whatsapp_briefing_admin_message: `{{sapaan}}
+
+Berikut ringkasan operasional Gobes Net untuk Kakak. Terima kasih atas perhatian dan arahan Kakak.
+
+{{rincian}}`,
+  whatsapp_briefing_teknisi_message: `{{sapaan}}
+
+Semangat bekerja hari ini, jaga keselamatan dan kesehatan. Terima kasih atas kerja keras Kakak untuk Gobes Net.
+
+{{rincian}}`,
+  whatsapp_briefing_seller_message: `{{sapaan}}
+
+Semangat berjualan hari ini, semoga laris dan berkah. Terima kasih sudah menjadi mitra Gobes Net.
+
+{{rincian}}`,
+  whatsapp_birthday_message: 'birthday',
+  whatsapp_briefing_message: 'briefing',
+  whatsapp_briefing_admin_message: 'briefing_admin',
+  whatsapp_briefing_teknisi_message: 'briefing_teknisi',
+  whatsapp_briefing_seller_message: 'briefing_seller',
+};
+function normalizeCustomerTemplate(key, template) {
+  const fallback = DEFAULT_CUSTOMER_TEMPLATES[key] || '';
+  const raw = String(template || '').trim() || fallback;
+  return ticketGreeting.ensureCustomerTemplate(raw,
+    CUSTOMER_TEMPLATE_CONTEXTS[key] || 'general');
+}
+function renderCustomerTemplateMessage(key, values = {}, opts = {}) {
+  // Template briefing lama satu untuk semua = template teknisi;
+  // template per peran kosong memakai bawaan perannya.
+  if (key === 'whatsapp_briefing_teknisi_message') {
+    try {
+      const legacy = db.getAppSetting('whatsapp_briefing_message', '');
+      const own = db.getAppSetting(key, '');
+      if (!own && legacy) key = 'whatsapp_briefing_message';
+    } catch (_) {}
+  }
+  let stored = '';
+  try { stored = db.getAppSetting(key, '') || ''; } catch (_) {}
+  const template = normalizeCustomerTemplate(key, stored);
+  const vars = { rincian: '', ...values };
+  let out = ticketGreeting.renderCustomerTemplate(template, vars,
+    CUSTOMER_TEMPLATE_CONTEXTS[key] || 'general',
+    opts.date || new Date());
+  // Fakta kritis tidak hilang karena editan template.
+  // Audit34 #9: periksa per LABEL/baris, bukan substring
+  // global — username=password membuat baris Password hilang
+  // tak terdeteksi, kode OTP/nominal yang kebetulan muncul
+  // sebagai substring angka lain juga lolos palsu.
+  const hasFactLine = (labelRe, value) => {
+    if (value === undefined || value === null || value === '') return true;
+    const v = String(value);
+    return out.split('\n').some((line) =>
+      labelRe.test(line) && line.includes(v));
+  };
+  const critical = [];
+  if (key === 'whatsapp_otp_message' && values.kode &&
+      !hasFactLine(/kode/i, values.kode)) {
+    critical.push(`Kode Kakak adalah: *${values.kode}*`);
+  }
+  if (key === 'whatsapp_voucher_message') {
+    if (values.kode &&
+        !hasFactLine(/username|kode|user/i, values.kode)) {
+      critical.push(`👤 *Username:* \`${values.kode}\``);
+    }
+    if (values.password &&
+        !hasFactLine(/password|sandi/i, values.password)) {
+      critical.push(`🔑 *Password:* \`${values.password}\``);
+    }
+    if (values.harga &&
+        !hasFactLine(/harga/i, values.harga)) {
+      critical.push(`💰 *Harga:* ${values.harga}`);
+    }
+  }
+  if (key === 'whatsapp_topup_message') {
+    if (values.nominal &&
+        !hasFactLine(/nominal/i, values.nominal)) {
+      critical.push(`💰 *Nominal:* ${values.nominal}`);
+    }
+    if (values.saldo &&
+        !hasFactLine(/saldo/i, values.saldo)) {
+      critical.push(`💳 *Total Saldo Sekarang:* ${values.saldo}`);
+    }
+  }
+  if (critical.length) {
+    out = out.replace(/\n\nSalam,\nTim Gobes Net$/,
+      '\n\n' + critical.join('\n') + '\n\nSalam,\nTim Gobes Net');
+    if (!critical.every((c) => out.includes(c))) {
+      out += '\n\n' + critical.join('\n');
+    }
+  }
+  return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 module.exports = {
@@ -917,5 +1242,10 @@ module.exports = {
   DEFAULT_QRIS_MANUAL_TEMPLATE,
   DEFAULT_ISOLIR_TEMPLATE,
   DEFAULT_PAYMENT_SUCCESS_TEMPLATE,
-  DEFAULT_BROADCAST_PAID_TEMPLATE
+  DEFAULT_BROADCAST_PAID_TEMPLATE,
+  DEFAULT_CUSTOMER_TEMPLATES,
+  CUSTOMER_TEMPLATE_CONTEXTS,
+  normalizeCustomerTemplate,
+  renderCustomerTemplateMessage,
+  parseSpintax: ticketGreeting.parseSpintax
 };

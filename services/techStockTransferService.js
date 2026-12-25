@@ -22,6 +22,11 @@ function asInt(v) {
   const n = Number(v);
   return Number.isInteger(n) ? n : null;
 }
+// Audit43 #9: status transfer legacy dinormalkan.
+const normStatus43 = (v) => String(v || '').trim().toLowerCase()
+  .replace(/[\s-]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+const normStatusSql43 = (col) =>
+  `REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col},''))),'-','_'),' ','_'),'__','_'),'__','_')`;
 function cleanText(v, max) { return String(v || '').trim().slice(0, max); }
 function tableExists(db, name) {
   return Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name));
@@ -34,6 +39,11 @@ function addColumnIfMissing(db, table, column, definition) {
 
 function ensureTechStockTransferSchema(db) {
   addColumnIfMissing(db, 'inventory_stock', 'holder_technician_id', 'INTEGER');
+  // Audit 20: keputusan idempoten per clientOpId+akun (crash sesudah
+  // efek, sync ulang tidak 409 blocked).
+  addColumnIfMissing(db, 'tech_stock_transfers', 'decision_client_op_id', "TEXT DEFAULT ''");
+  addColumnIfMissing(db, 'tech_stock_transfers', 'decided_by_technician_id', 'INTEGER');
+  addColumnIfMissing(db, 'tech_stock_transfers', 'decided_by_admin', 'INTEGER DEFAULT 0');
   addColumnIfMissing(db, 'inventory_logs', 'technician_id', 'INTEGER');
   addColumnIfMissing(db, 'inventory_logs', 'client_ref', "TEXT DEFAULT ''");
   db.exec(`
@@ -82,18 +92,32 @@ function itemRow(db, id) {
 function holdingOf(db, technicianId, itemId) {
   return Number(db.prepare(`
     SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock
-    WHERE item_id = ? AND status = 'with_technician' AND holder_technician_id = ?
+    WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'with_technician' AND holder_technician_id = ?
   `).get(itemId, technicianId)?.s || 0);
 }
-function reservedOf(db, technicianId, itemId, exceptTransferId = null) {
+function nonSerialHoldingOf(db, technicianId, itemId) {
+  // Audit40 #1: bawaan campuran serial+non-serial. Transfer
+  // tanpa stockId hanya boleh mengambil unit non-serial;
+  // unit serial wajib dipilih stockId-nya agar serial yang
+  // berpindah benar, bukan dihitung lalu diam-diam tertinggal.
+  return Number(db.prepare(`
+    SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock
+    WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'with_technician'
+      AND holder_technician_id = ?
+      AND (serial_number IS NULL OR TRIM(serial_number) = '')
+  `).get(itemId, technicianId)?.s || 0);
+}
+function reservedOf(db, technicianId, itemId, exceptTransferId = null, nonSerialOnly = false) {
   if (!tableExists(db, 'tech_stock_transfers')) return 0;
   return Number(db.prepare(`
     SELECT COALESCE(SUM(ti.quantity),0) AS s
     FROM tech_stock_transfers t
     JOIN tech_stock_transfer_items ti ON ti.transfer_id = t.id
-    WHERE t.from_technician_id = ? AND ti.item_id = ? AND t.status = 'pending'
+    WHERE t.from_technician_id = ? AND ti.item_id = ? AND ${normStatusSql43('t.status')} = 'pending'
       AND (? IS NULL OR t.id != ?)
-  `).get(technicianId, itemId, exceptTransferId, exceptTransferId)?.s || 0);
+      AND (? = 0 OR ti.stock_id IS NULL)
+  `).get(technicianId, itemId, exceptTransferId, exceptTransferId,
+    nonSerialOnly ? 1 : 0)?.s || 0);
 }
 function reservedStockOf(db, technicianId, stockId, exceptTransferId = null) {
   if (!stockId || !tableExists(db, 'tech_stock_transfers')) return 0;
@@ -101,13 +125,13 @@ function reservedStockOf(db, technicianId, stockId, exceptTransferId = null) {
     SELECT COALESCE(SUM(ti.quantity),0) AS s
     FROM tech_stock_transfers t
     JOIN tech_stock_transfer_items ti ON ti.transfer_id = t.id
-    WHERE t.from_technician_id = ? AND ti.stock_id = ? AND t.status = 'pending'
+    WHERE t.from_technician_id = ? AND ti.stock_id = ? AND ${normStatusSql43('t.status')} = 'pending'
       AND (? IS NULL OR t.id != ?)
   `).get(technicianId, stockId, exceptTransferId, exceptTransferId)?.s || 0);
 }
 function warehouseAvailable(db, itemId) {
   return Number(db.prepare(
-    "SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock WHERE item_id = ? AND status = 'available'"
+    "SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available'"
   ).get(itemId)?.s || 0);
 }
 function logMovement(db, o) {
@@ -129,7 +153,7 @@ function logMovement(db, o) {
 function moveNonSerial(db, { itemId, qty, fromStatus, fromHolder, toStatus, toHolder, toLocation }) {
   const batches = db.prepare(`
     SELECT * FROM inventory_stock
-    WHERE item_id = ? AND status = ?
+    WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = ?
       AND ((? IS NULL AND holder_technician_id IS NULL) OR holder_technician_id = ?)
       AND (serial_number IS NULL OR TRIM(serial_number) = '')
       AND quantity > 0
@@ -216,7 +240,7 @@ function listBalances(db, technicianId = null) {
     FROM inventory_stock s
     JOIN technicians t ON t.id = s.holder_technician_id
     JOIN inventory_items i ON i.id = s.item_id
-    WHERE s.status = 'with_technician' AND s.quantity > 0
+    WHERE REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'with_technician' AND s.quantity > 0
       AND (? IS NULL OR s.holder_technician_id = ?)
     GROUP BY s.holder_technician_id, s.item_id
     ORDER BY t.name ASC, i.name ASC
@@ -230,7 +254,7 @@ function listBalances(db, technicianId = null) {
 function listTransfers(db, options = {}) {
   ensureTechStockTransferSchema(db);
   const technicianId = asInt(options.technicianId ?? options.technician_id);
-  const status = cleanText(options.status, 30);
+  const status = normStatus43(cleanText(options.status, 30));
   const limit = Math.min(500, Math.max(1, asInt(options.limit) || 100));
   const where = ['1=1']; const params = [];
   if (technicianId) {
@@ -238,7 +262,7 @@ function listTransfers(db, options = {}) {
     params.push(technicianId, technicianId);
   }
   if (['pending', 'accepted', 'rejected', 'cancelled'].includes(status)) {
-    where.push('t.status = ?'); params.push(status);
+    where.push(`${normStatusSql43('t.status')} = ?`); params.push(status);
   }
   const rows = db.prepare(`
     SELECT t.*, f.name AS from_technician_name, tt.name AS to_technician_name
@@ -246,7 +270,7 @@ function listTransfers(db, options = {}) {
     LEFT JOIN technicians f ON f.id = t.from_technician_id
     LEFT JOIN technicians tt ON tt.id = t.to_technician_id
     WHERE ${where.join(' AND ')}
-    ORDER BY CASE t.status WHEN 'pending' THEN 0 ELSE 1 END, t.created_at DESC, t.id DESC
+    ORDER BY CASE ${normStatusSql43('t.status')} WHEN 'pending' THEN 0 ELSE 1 END, t.created_at DESC, t.id DESC
     LIMIT ?
   `).all(...params, limit);
   return rows.map(r => ({ ...r, items: transferItems(db, r.id) }));
@@ -268,8 +292,32 @@ function createTransfer(db, input = {}) {
         'SELECT * FROM tech_stock_transfers WHERE from_technician_id = ? AND client_transfer_id = ?'
       ).get(fromId, clientTransferId);
       if (existing) {
-        if (Number(existing.to_technician_id) !== toId) {
-          fail(409, 'clientTransferId sudah dipakai untuk serah terima lain.');
+        // Audit 32 #8: ID sama isi beda (penerima/catatan/
+        // barang/jumlah) = 409, bukan duplikat sukses.
+        const storedItems = transferItems(db, existing.id)
+          .map((i) => ({ itemId: Number(i.item_id) || null,
+            stockId: Number(i.stock_id) || null,
+            quantity: Number(i.quantity) }))
+          .sort((a, b) => String(a.stockId || a.itemId)
+            .localeCompare(String(b.stockId || b.itemId)));
+        const incomingItems = items
+          .map((i) => ({ itemId: i.itemId || null,
+            stockId: i.stockId || null, quantity: i.quantity }))
+          .sort((a, b) => String(a.stockId || a.itemId)
+            .localeCompare(String(b.stockId || b.itemId)));
+        // Barang kiriman yang hanya menyebut stockId tersimpan
+        // dengan itemId terisi dari stok; samakan sebelum banding.
+        for (const inc of incomingItems) {
+          if (!inc.itemId && inc.stockId) {
+            const hit = storedItems.find((x) => x.stockId === inc.stockId);
+            if (hit) inc.itemId = hit.itemId;
+          }
+        }
+        const { payloadFingerprint } = require('../utils/techAudit32Guard');
+        if (payloadFingerprint({ toId: Number(existing.to_technician_id),
+              note: existing.note || '', items: storedItems }) !==
+            payloadFingerprint({ toId, note, items: incomingItems })) {
+          fail(409, 'clientTransferId sudah dipakai untuk serah terima dengan isi berbeda. Muat ulang data lalu kirim dengan ID baru bila ini serah terima lain.');
         }
         return { ...getTransfer(db, existing.id), duplicate: true };
       }
@@ -281,7 +329,7 @@ function createTransfer(db, input = {}) {
       if (stockId) {
         stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(stockId);
         if (!stock) fail(404, 'Unit stok serah terima tidak ditemukan.');
-        if (stock.status !== 'with_technician' || Number(stock.holder_technician_id || 0) !== fromId) {
+        if (String(stock.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_') !== 'with_technician' || Number(stock.holder_technician_id || 0) !== fromId) {
           fail(409, 'Unit stok itu tidak sedang dibawa pengirim.');
         }
         if (stock.serial_number && quantity !== 1) fail(400, 'Barang berserial diserahkan 1 unit per serial.');
@@ -305,9 +353,23 @@ function createTransfer(db, input = {}) {
       if (r.stockId) byStock.set(r.stockId, (byStock.get(r.stockId) || 0) + r.quantity);
     }
     for (const r of resolved) {
+      // Tanpa stockId, yang bisa berpindah hanya non-serial;
+      // cadangan pending barang yang sama mengurangi bebasnya.
+      // Baris stockId serial dinilai per unit di bawah, tetapi
+      // total barang tetap tidak boleh melebihi bawaan bebas.
       const free = holdingOf(db, fromId, r.itemId) - reservedOf(db, fromId, r.itemId);
       if (free < byItem.get(r.itemId)) {
         fail(409, `Bawaan bebas ${from.name} untuk ${r.itemName} hanya ${Math.max(0, free)} ${r.unit}, total diminta serah ${byItem.get(r.itemId)}. Minta bekal admin dulu atau kurangi jumlah.`);
+      }
+      const nonSerialQty = resolved
+        .filter((x) => x.itemId === r.itemId && !x.stockId)
+        .reduce((sum, x) => sum + x.quantity, 0);
+      if (nonSerialQty > 0) {
+        const nonSerialFree = nonSerialHoldingOf(db, fromId, r.itemId) -
+          reservedOf(db, fromId, r.itemId, null, true);
+        if (nonSerialFree < nonSerialQty) {
+          fail(409, `Bawaan ${r.itemName} ${from.name} campuran: unit tanpa serial bebas hanya ${Math.max(0, nonSerialFree)} ${r.unit}, diminta ${nonSerialQty} tanpa memilih unit. Unit berserial wajib dipilih stockId/serialnya satu per satu; serah terima tidak dibuat.`);
+        }
       }
       if (r.stockId) {
         const stock = db.prepare('SELECT quantity FROM inventory_stock WHERE id = ?').get(r.stockId);
@@ -335,30 +397,47 @@ function createTransfer(db, input = {}) {
 function decideTransfer(db, transferId, input = {}) {
   ensureTechStockTransferSchema(db);
   const id = asInt(transferId);
-  const decision = cleanText(input.decision || input.status, 30).toLowerCase();
+  const decision = normStatus43(cleanText(input.decision || input.status, 30));
   const map = { accept: 'accepted', accepted: 'accepted', terima: 'accepted',
     reject: 'rejected', rejected: 'rejected', tolak: 'rejected',
-    cancel: 'cancelled', cancelled: 'cancelled', batal: 'cancelled' };
+    cancel: 'cancelled', cancelled: 'cancelled', canceled: 'cancelled', batal: 'cancelled' };
   const finalStatus = map[decision];
   if (!finalStatus) fail(400, 'Keputusan serah terima harus accepted, rejected, atau cancelled.');
   const actorTechId = asInt(input.actorTechnicianId ?? input.technicianId);
   const isAdmin = input.isAdmin === true;
   const decisionNote = cleanText(input.note ?? input.decisionNote, 1000);
+  const clientOpId = cleanText(input.clientOpId ?? input.client_op_id, 200);
   if (finalStatus === 'rejected' && decisionNote.length < 3) {
     fail(400, 'Alasan penolakan serah terima wajib diisi agar pengirim tahu koreksinya.');
   }
   return db.transaction(() => {
     const row = db.prepare('SELECT * FROM tech_stock_transfers WHERE id = ?').get(id);
     if (!row) fail(404, 'Serah terima stok tidak ditemukan.');
-    if (row.status !== 'pending') {
-      fail(409, `Serah terima sudah ${row.status} dan tidak bisa diproses ulang.`);
-    }
+    // Wewenang dicek juga untuk hasil duplikat: akun lain tidak
+    // bisa mengklaim keputusan orang lain sebagai suksesnya.
     if (finalStatus === 'cancelled') {
       if (!isAdmin && actorTechId !== Number(row.from_technician_id)) {
         fail(403, 'Hanya pengirim atau admin yang bisa membatalkan serah terima.');
       }
     } else if (actorTechId !== Number(row.to_technician_id)) {
       fail(403, 'Hanya teknisi penerima yang bisa menerima/menolak serah terima ini.');
+    }
+    if (normStatus43(row.status) !== 'pending') {
+      // Idempoten audit 20: keputusan SAMA + clientOpId SAMA +
+      // akun pemutus SAMA = hasil lama dikembalikan (crash sesudah
+      // efek/sync ulang), stok tidak dipindah dua kali. Keputusan
+      // beda/clientOpId beda/akun beda tetap 409.
+      const sameActor = isAdmin
+        ? Number(row.decided_by_admin || 0) === 1
+        : actorTechId !== null &&
+          Number(row.decided_by_technician_id || 0) === actorTechId;
+      if (normStatus43(row.status) === finalStatus && clientOpId &&
+          String(row.decision_client_op_id || '') === clientOpId &&
+          sameActor &&
+          String(row.decision_note || '') === decisionNote) {
+        return { ...getTransfer(db, id), duplicate: true };
+      }
+      fail(409, `Serah terima sudah ${row.status} dan tidak bisa diproses ulang.`);
     }
     const items = transferItems(db, id);
     if (finalStatus === 'accepted') {
@@ -375,11 +454,22 @@ function decideTransfer(db, transferId, input = {}) {
         if (free < needByItem.get(item.item_id)) {
           fail(409, `Bawaan bebas ${from.name} untuk ${item.item_name || 'barang'} tinggal ${Math.max(0, free)}; serah terima tidak bisa diterima.`);
         }
+        if (!item.stock_id) {
+          const needNonSerial = items
+            .filter((x) => x.item_id === item.item_id && !x.stock_id)
+            .reduce((sum, x) => sum + Number(x.quantity), 0);
+          const nonSerialFree = nonSerialHoldingOf(
+            db, row.from_technician_id, item.item_id) -
+            reservedOf(db, row.from_technician_id, item.item_id, id, true);
+          if (nonSerialFree < needNonSerial) {
+            fail(409, `Unit tanpa serial ${item.item_name || 'barang'} bebas tinggal ${Math.max(0, nonSerialFree)}, diminta ${needNonSerial}; unit berserial tidak ikut berpindah tanpa dipilih. Serah terima tetap pending, tidak diterima sebagian.`);
+          }
+        }
         if (item.stock_id) {
           const stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(item.stock_id);
           const stockFree = Number(stock?.quantity || 0) -
             reservedStockOf(db, row.from_technician_id, item.stock_id, id);
-          if (!stock || stock.status !== 'with_technician' ||
+          if (!stock || String(stock.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_') !== 'with_technician' ||
               Number(stock.holder_technician_id || 0) !== Number(row.from_technician_id) ||
               stockFree < needByStock.get(item.stock_id)) {
             fail(409, `Unit ${item.item_name || 'barang'} sudah tidak dibawa bebas oleh ${from.name}; serah terima tidak bisa diterima.`);
@@ -389,6 +479,12 @@ function decideTransfer(db, transferId, input = {}) {
       for (const item of items) {
         if (item.stock_id) {
           const stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(item.stock_id);
+          if (stock.serial_number && String(stock.serial_number).trim() &&
+              Number(stock.quantity) !== 1) {
+            // Baris serial lama berqty >1: memecah 1 unit akan
+            // menduplikasi/menghilangkan serial. Gagal jujur.
+            fail(409, `Baris stok berserial ${item.item_name || 'barang'} jumlahnya ${stock.quantity}, tidak wajar untuk satu serial. Perbaiki data stok dulu; serah terima tetap pending.`);
+          }
           if (Number(item.quantity) === Number(stock.quantity)) {
             db.prepare(`
               UPDATE inventory_stock SET holder_technician_id = ?, location = ?,
@@ -405,10 +501,13 @@ function decideTransfer(db, transferId, input = {}) {
               stock.supplier || '', stock.note || '');
           }
         } else {
-          moveNonSerial(db, { itemId: item.item_id, qty: Number(item.quantity),
+          const movedFrom = moveNonSerial(db, { itemId: item.item_id, qty: Number(item.quantity),
             fromStatus: 'with_technician', fromHolder: row.from_technician_id,
             toStatus: 'with_technician', toHolder: row.to_technician_id,
             toLocation: `Teknisi: ${to.name}` });
+          if (movedFrom < Number(item.quantity)) {
+            fail(409, `Unit tanpa serial ${item.item_name || 'barang'} tidak cukup saat diterima; serah terima tetap pending, tidak ada barang yang diakui berpindah.`);
+          }
         }
         logMovement(db, { itemId: item.item_id, stockId: item.stock_id,
           type: 'tech_transfer', quantity: 0, actor: from.name,
@@ -420,9 +519,12 @@ function decideTransfer(db, transferId, input = {}) {
     }
     db.prepare(`
       UPDATE tech_stock_transfers
-      SET status = ?, decision_note = ?, decided_at = (NOW_LOCAL()), updated_at = (NOW_LOCAL())
-      WHERE id = ? AND status = 'pending'
-    `).run(finalStatus, decisionNote, id);
+      SET status = ?, decision_note = ?, decided_at = (NOW_LOCAL()), updated_at = (NOW_LOCAL()),
+          decision_client_op_id = ?, decided_by_technician_id = ?,
+          decided_by_admin = ?
+      WHERE id = ? AND ${normStatusSql43('status')} = 'pending'
+    `).run(finalStatus, decisionNote, clientOpId,
+      isAdmin ? null : actorTechId, isAdmin ? 1 : 0, id);
     return getTransfer(db, id);
   })();
 }
@@ -430,7 +532,7 @@ function decideTransfer(db, transferId, input = {}) {
 function pendingIncomingCount(db, technicianId) {
   ensureTechStockTransferSchema(db);
   return Number(db.prepare(
-    "SELECT COUNT(*) AS c FROM tech_stock_transfers WHERE to_technician_id = ? AND status = 'pending'"
+    `SELECT COUNT(*) AS c FROM tech_stock_transfers WHERE to_technician_id = ? AND ${normStatusSql43('status')} = 'pending'`
   ).get(technicianId)?.c || 0);
 }
 

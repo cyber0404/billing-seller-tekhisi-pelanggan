@@ -3349,9 +3349,9 @@ async function configureOnuWanInternal(oltId, data) {
    if (!olts || olts.length === 0) {
      return {
        is_all: true,
-       onus_total: 0,
-       onus_online: 0,
-       onus_offline: 0,
+       onus_total: null,
+       onus_online: null,
+       onus_offline: null,
        onus_weak: null,
        weak_rx_threshold_dbm: WEAK_RX_THRESHOLD_DBM,
        onus: [],
@@ -3408,7 +3408,11 @@ async function configureOnuWanInternal(oltId, data) {
        if (s.cached_at && (!oldestCachedAt || s.cached_at < oldestCachedAt)) oldestCachedAt = s.cached_at;
        if (typeof s.cache_age_ms === 'number') maxCacheAgeMs = Math.max(maxCacheAgeMs || 0, s.cache_age_ms);
        if (s.stale) anyStale = true;
-       onus_total += (s.onus_total || 0);
+       // Satu OLT belum terbaca = total gabungan belum terbaca,
+      // bukan jumlah sebagian yang terlihat seperti total utuh.
+      if (typeof s.onus_total !== 'number' || typeof s.onus_online !== 'number' ||
+          typeof s.onus_offline !== 'number') totalsComplete = false;
+      onus_total += (s.onus_total || 0);
        onus_online += (s.onus_online || 0);
        onus_offline += (s.onus_offline || 0);
        if (typeof s.onus_weak === 'number') onus_weak += s.onus_weak;

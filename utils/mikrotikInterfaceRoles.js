@@ -26,7 +26,13 @@ function normalizeRoles(raw) {
     let uplinkSeen = false;
     for (const [iface, roleRaw] of Object.entries(perRouter)) {
       const name = cleanName(iface);
-      let role = String(roleRaw || '').trim().toLowerCase();
+      // Audit46 #10: alias peran Indonesia/Inggris sama baku.
+      let role = ({ internet: 'uplink', wan: 'uplink',
+        jalur_internet: 'uplink', layanan: 'used',
+        jalur_layanan: 'used', kosong: 'unused',
+        port_kosong: 'unused' })[
+        String(roleRaw || '').trim().toLowerCase().replace(/[\s-]+/g, '_')] ||
+        String(roleRaw || '').trim().toLowerCase();
       if (!name || name.startsWith('<') || !ROLES.has(role)) continue;
       // Satu router hanya boleh punya satu Jalur Internet.
       if (role === 'uplink' && uplinkSeen) role = 'used';
@@ -51,7 +57,12 @@ function roleFor(settings, routerId, interfaceName) {
 function setRole(settings, routerId, interfaceName, roleRaw) {
   const rid = cleanName(routerId);
   const name = cleanName(interfaceName);
-  const role = String(roleRaw || '').trim().toLowerCase();
+  const role = ({ internet: 'uplink', wan: 'uplink',
+    jalur_internet: 'uplink', layanan: 'used',
+    jalur_layanan: 'used', kosong: 'unused',
+    port_kosong: 'unused' })[
+    String(roleRaw || '').trim().toLowerCase().replace(/[\s-]+/g, '_')] ||
+    String(roleRaw || '').trim().toLowerCase(); // Audit46 #10
   if (!rid) throw new Error('Router MikroTik tidak dikenal.');
   if (!name || name.startsWith('<')) throw new Error('Interface tidak dikenal.');
   if (!ROLES.has(role)) throw new Error('Pilihan interface tidak dikenal.');
@@ -107,11 +118,25 @@ function isLogicalInterface(iface) {
 function isDynamic(iface) {
   const name = String(iface && iface.name || '');
   const type = String(iface && iface.type || '').toLowerCase();
-  return Boolean(iface && iface.isDynamic) || type === 'pppoe-in' || /^<pppoe[- >]/i.test(name);
+  return truthy(iface && iface.isDynamic) || type === 'pppoe-in' || /^<pppoe[- >]/i.test(name); // Audit46 #10 'false' bukan dinamis
 }
 
 function truthy(v) {
-  return v === true || v === 1 || /^(true|yes|1)$/i.test(String(v || '').trim());
+  // Audit46 #10: enabled/hidup/up sama aktif; disabled/
+  // mati/down tidak pernah truthy.
+  return v === true || v === 1 ||
+    /^(true|yes|ya|on|aktif|enabled|enable|hidup|nyala|up|1)$/i
+      .test(String(v || '').trim());
+}
+// Audit44 #12: add-default-route hanya bukti WAN bila
+// eksplisit yes/true/1/special-classless (DHCP). 'false'/
+// '0'/'tidak'/' no '/kosong bukan bukti uplink.
+function addsDefaultRoute(v) {
+  if (v === true || v === 1) return true;
+  // Audit45 #12: special_classless/spasi sama MikroTik
+  // special-classless; 'no'/'false' tetap bukan bukti.
+  return /^(yes|true|ya|on|aktif|enabled|enable|hidup|1|special[-_\s]classless)$/i
+    .test(String(v ?? '').trim()); // Audit46 #10
 }
 function field(row, names) {
   for (const n of names) if (row && row[n] !== undefined && row[n] !== null && row[n] !== '') return row[n];
@@ -235,21 +260,22 @@ function detectUplinkEvidence(input = {}) {
   const pppoeClients = Array.isArray(input.pppoeClients) ? input.pppoeClients : [];
   for (const c of pppoeClients) {
     const name = String(c.name || '');
-    const addDefault = String(field(c, ['add-default-route', 'addDefaultRoute']) || '').toLowerCase();
-    if (names.has(name) && !truthy(c.disabled) && truthy(c.running) && addDefault !== 'no') {
-      return { name, source: 'pppoe-client', gateway: null,
-        reason: `PPPoE client ${name} aktif dan memasang rute internet`,
+    const addDefault = field(c, ['add-default-route', 'addDefaultRoute', 'add_default_route', 'defaultRoute']); // Audit45 #12
+    if (names.has(name.trim()) && !truthy(c.disabled) && truthy(c.running) && addsDefaultRoute(addDefault)) {
+      return { name: name.trim(), source: 'pppoe-client', gateway: null,
+        reason: `PPPoE client ${name.trim()} aktif dan memasang rute internet`,
         routeReadable: routesReadable, definite: true };
     }
   }
   const dhcpClients = Array.isArray(input.dhcpClients) ? input.dhcpClients : [];
   for (const c of dhcpClients) {
     const name = String(c.interface || '');
-    const addDefault = String(field(c, ['add-default-route', 'addDefaultRoute']) || '').toLowerCase();
-    if (names.has(name) && !truthy(c.disabled) &&
-        String(c.status || '').toLowerCase() === 'bound' && addDefault !== 'no') {
-      return { name, source: 'dhcp-client', gateway: String(c.gateway || '') || null,
-        reason: `DHCP client di ${name} terikat dan memasang rute internet`,
+    const addDefault = field(c, ['add-default-route', 'addDefaultRoute', 'add_default_route', 'defaultRoute']); // Audit45 #12
+    if (names.has(name.trim()) && !truthy(c.disabled) &&
+        ['bound', 'terikat', 'bound.', 'aktif', 'enabled'].includes(
+          String(c.status || '').trim().toLowerCase()) && addsDefaultRoute(addDefault)) { // Audit46 #10
+      return { name: name.trim(), source: 'dhcp-client', gateway: String(c.gateway || '').trim() || null,
+        reason: `DHCP client di ${name.trim()} terikat dan memasang rute internet`,
         routeReadable: routesReadable, definite: true };
     }
   }
@@ -285,7 +311,7 @@ function detectUplinkEvidence(input = {}) {
 function recommendation(iface, evidence) {
   const ev = evidence && typeof evidence === 'object' ? evidence
     : (evidence ? { name: evidence, definite: true, reason: 'dipakai rute internet MikroTik' } : null);
-  if (!iface || isDynamic(iface) || iface.disabled) {
+  if (!iface || isDynamic(iface) || truthy(iface.disabled)) { // Audit46 #10
     return { recommendedRole: null, recommendedUplink: false, candidateUplink: false, score: -1, reason: null };
   }
   const name = String(iface.name || '');
@@ -304,8 +330,8 @@ function recommendation(iface, evidence) {
   }
   if (/^ether1(?:$|[^0-9])/i.test(name) || /^sfp/i.test(name)) score += 8;
   // VLAN tidak diberi bonus: vlan200 bisa uplink, bisa juga distribusi.
-  if (iface.running) score += 10;
-  if (iface.rateKnown && rate > 0) {
+  if (truthy(iface.running)) score += 10;
+  if (truthy(iface.rateKnown) && rate > 0) {
     score += Math.min(20, Math.log10(rate + 1) * 3);
     // Arah dari sisi MikroTik: uplink internet biasanya RX (download
     // masuk router) jauh lebih besar dari TX. Distribusi ke klien
@@ -315,14 +341,14 @@ function recommendation(iface, evidence) {
     else if (tx >= rx * 2 && tx > 1e6) { score -= 25; reasons.push('pola TX jauh lebih besar dari RX, mirip distribusi ke klien'); }
     reasons.push('traffic nyata terbaca');
   } else if (bytes > 0) score += 3;
-  if (iface.bridgePort) { score -= 30; reasons.push('anggota bridge, biasanya distribusi lokal'); }
+  if (truthy(iface.bridgePort) || (typeof iface.bridgePort === 'string' && iface.bridgePort.trim() && !/^(false|0|no|tidak|off)$/i.test(iface.bridgePort.trim()))) { score -= 30; reasons.push('anggota bridge, biasanya distribusi lokal'); }
   if (special) score -= 60;
 
   const isEvidence = Boolean(ev && ev.definite && ev.name === name);
-  const candidateUplink = Boolean(iface.running && score >= 35 && !special);
+  const candidateUplink = Boolean(truthy(iface.running) && score >= 35 && !special);
   let recommendedRole;
   if (isEvidence) recommendedRole = 'uplink';
-  else if (iface.running || bytes > 0 || iface.linkDowns > 0 || special) recommendedRole = 'used';
+  else if (truthy(iface.running) || bytes > 0 || iface.linkDowns > 0 || special) recommendedRole = 'used';
   else recommendedRole = 'unused';
   return {
     recommendedRole,
@@ -358,7 +384,7 @@ function applyRoles(interfaces, settings, routerId, evidence) {
     const rate = Math.max(0, Number(iface.rxSpeedBps) || 0) + Math.max(0, Number(iface.txSpeedBps) || 0);
     const running = truthy(iface.running);
     const disabled = truthy(iface.disabled);
-    const trafficMeasured = Boolean(iface.rateKnown) && rate >= 1000;
+    const trafficMeasured = truthy(iface.rateKnown) && rate >= 1000; // Audit46 #10
     const logical = isLogicalInterface(iface);
     // Interface logis (VLAN 100/200, WireGuard, loopback, bridge, VPN)
     // bukan port fisik: running/traffic-nya memang layanan yang sedang
@@ -378,7 +404,7 @@ function applyRoles(interfaces, settings, routerId, evidence) {
 
     let status = iface.status;
     let statusLabel = iface.statusLabel;
-    let alarm = Boolean(iface.alarm);
+    let alarm = truthy(iface.alarm); // Audit46 #10
     if (logicalUnusedIgnored) {
       status = 'up';
       statusLabel = recommendedUplink
@@ -428,7 +454,7 @@ function applyRoles(interfaces, settings, routerId, evidence) {
     };
   }).sort((a, b) => {
     if (a.isWan !== b.isWan) return a.isWan ? -1 : 1;
-    if (Boolean(a.isDynamic) !== Boolean(b.isDynamic)) return a.isDynamic ? 1 : -1;
+    if (truthy(a.isDynamic) !== truthy(b.isDynamic)) return truthy(a.isDynamic) ? 1 : -1;
     return String(a.name || '').localeCompare(String(b.name || ''));
   });
 }
@@ -565,7 +591,7 @@ module.exports = {
   rolesFromSettings,
   roleFor,
   setRole,
-  detectUplinkEvidence,
+  detectUplinkEvidence, addsDefaultRoute,
   recommendation,
   applyRoles,
   isLogicalInterface,

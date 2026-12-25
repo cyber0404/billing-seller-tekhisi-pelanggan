@@ -154,20 +154,13 @@ async function warmVoucherCache() {
     logger.info(`[VoucherCacheWarmer] Profiles cached: ${profiles.length} profiles`);
 
     // 2. Warm payment channels cache
-    const gateway = settings.default_gateway || 'tripay';
+    const gateway = paymentSvc.resolveConfiguredGateway(settings);
     if (!gateway || gateway === 'qris_static') {
       // QRIS Statis: Hanya gunakan QRIS Nominal Unik, tanpa Virtual Account tambahan
       return;
     }
 
-    const gatewayEnabled = {
-      tripay: settings.tripay_enabled && settings.tripay_api_key,
-      midtrans: settings.midtrans_enabled && settings.midtrans_server_key,
-      xendit: settings.xendit_enabled && settings.xendit_api_key,
-      duitku: settings.duitku_enabled && settings.duitku_api_key
-    };
-
-    if (gatewayEnabled[gateway]) {
+    if (paymentSvc.isGatewayConfigured(settings, gateway)) {
       const PAYMENT_CACHE_KEY = `voucher_payment_channels_cache_${gateway}`;
       let channels = [];
 

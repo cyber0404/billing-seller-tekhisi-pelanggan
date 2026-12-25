@@ -15,15 +15,28 @@
 function normalizeAcsUrl(url) {
   return String(url || '').trim().replace(/\/+$/, '').toLowerCase();
 }
+/**
+ * URL penanda ACS bawaan: "local" dan variannya (LOCAL, local/,
+ * ./local, local/devices). Baris genieacs_servers/genieacs_url
+ * seperti ini BUKAN server eksternal dan tidak pernah boleh
+ * menghidupkan proxy bawaan sendiri (audit putaran 21): yang
+ * menentukan hanya setting use_builtin_acs.
+ */
+function isLocalAcsUrl(url) {
+  const key = normalizeAcsUrl(url).replace(/^\.\//, '');
+  return key === 'local' || key.startsWith('local/');
+}
 function isTruthySetting(v) { return v === true || v === 'true' || v === 1 || v === '1'; }
 
 /**
  * Daftar sumber ACS terkonfigurasi, urutan sama dengan getAllACSServers:
- * 1. ACS bawaan billing (use_builtin_acs ATAU baris aktif ber-URL "local"
- *    di genieacs_servers — baris itu konfigurasi eksplisit admin dan
- *    Dashboard sudah menghitungnya; NOC/Monitoring wajib ikut).
+ * 1. ACS bawaan billing HANYA bila use_builtin_acs aktif. Baris
+ *    genieacs_servers ber-URL "local" tidak menghidupkannya dan
+ *    tidak tampil sebagai sumber saat bawaan mati; saat bawaan
+ *    aktif baris itu terwakili entri builtin (tidak dobel).
  * 2. ACS eksternal genieacs_url (settings, jatuh ke env GENIEACS_URL),
  *    kredensial settings jatuh ke env GENIEACS_USERNAME/PASSWORD.
+ *    Nilai "local" di sini bukan URL eksternal, diabaikan.
  * 3. Server tambahan aktif di genieacs_servers, dedupe URL ternormalisasi.
  * Mengembalikan [{ id, name, url, username, password, source }]
  * source: 'builtin' | 'external' | 'multi'. URL bawaan = 'local'.
@@ -32,14 +45,13 @@ function resolveAcsSources({ settings = {}, env = {}, extraServers = [] } = {}) 
   const sources = [];
   const seen = new Set();
   const extras = Array.isArray(extraServers) ? extraServers : [];
-  const hasLocalRow = extras.some(s => normalizeAcsUrl(s && s.url) === 'local');
-  if (isTruthySetting(settings.use_builtin_acs) || hasLocalRow) {
+  if (isTruthySetting(settings.use_builtin_acs)) {
     sources.push({ id: 'builtin', name: 'ACS Bawaan Billing', url: 'local', username: '', password: '', source: 'builtin' });
     seen.add('local');
   }
   const legacyUrl = String(settings.genieacs_url || '').trim() ||
     String(env.GENIEACS_URL || '').trim();
-  if (legacyUrl && normalizeAcsUrl(legacyUrl) !== 'local') {
+  if (legacyUrl && !isLocalAcsUrl(legacyUrl)) {
     sources.push({
       id: 'legacy', name: 'ACS Eksternal (NBI)', url: legacyUrl.replace(/\/+$/, ''),
       username: String(settings.genieacs_username || env.GENIEACS_USERNAME || ''),
@@ -50,7 +62,7 @@ function resolveAcsSources({ settings = {}, env = {}, extraServers = [] } = {}) 
   }
   for (const srv of extras) {
     const key = normalizeAcsUrl(srv && srv.url);
-    if (!key || seen.has(key)) continue;
+    if (!key || seen.has(key) || isLocalAcsUrl(srv && srv.url)) continue;
     seen.add(key);
     sources.push({
       id: srv.id ?? null, name: srv.name || 'ACS Tambahan',
@@ -221,7 +233,7 @@ function extractRxFromDevice(device) {
 }
 
 module.exports = {
-  normalizeAcsUrl, isTruthySetting, resolveAcsSources,
+  normalizeAcsUrl, isLocalAcsUrl, isTruthySetting, resolveAcsSources,
   RX_PATHS, ACS_DEVICE_PROJECTION, normalizeRxDbm, extractRxFromDevice,
   extractRxInfoFromDevice, isLosRxValue, classifyRx,
   RX_WEAK_DBM, RX_CRITICAL_DBM

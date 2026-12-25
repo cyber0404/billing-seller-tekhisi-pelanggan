@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 /**
  * Service: Pengelolaan Kode Unik Transaksi & QRIS Terpadu
  * 
@@ -18,24 +19,21 @@ const VOUCHER_ORDER_EXPIRY_MS = 2 * 60 * 60 * 1000; // 2 Jam untuk pesanan vouch
 const TOPUP_ORDER_EXPIRY_MS = 2 * 60 * 60 * 1000;   // 2 Jam untuk pesanan topup
 
 /**
- * Format tanggal lokal YYYY-MM-DD HH:mm:ss
- */
-function formatLocalTimestamp(date = new Date()) {
-  const pad = n => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-}
-
-/**
  * Auto-expire pesanan voucher dan topup yang sudah kadaluarsa
  */
 function cleanupExpiredPendingOrders() {
   let expiredVouchers = 0;
   let expiredTopups = 0;
   let expiredDonations = 0;
+  let expiredAgentTopups = 0;
 
+  // payment_expires_at voucher/topup pelanggan format ISO UTC ->
+  // dibandingkan nowIso. created_at format NOW_LOCAL (zona
+  // setting) -> ambang umur WAJIB datetime((NOW_LOCAL()), ...)
+  // juga; datetime('now', ...) UTC membuat ambang 7 jam lebih
+  // tua sehingga pesanan 2 jam baru kedaluwarsa sesudah 9 jam
+  // (audit29).
   const nowIso = new Date().toISOString();
-  const twoHoursAgo = new Date(Date.now() - VOUCHER_ORDER_EXPIRY_MS);
-  const twoHoursAgoLocal = formatLocalTimestamp(twoHoursAgo);
 
   // Pembayaran kedaluwarsa wajib WA admin + Telegram + aplikasi
   // (Imam), pembeli/pelanggan WA pembayaran. Hanya notifikasi
@@ -51,20 +49,38 @@ function cleanupExpiredPendingOrders() {
       } catch (_) {}
     }
   };
+  // Audit34 S16: berbukti submitted = menunggu verifikasi +
+  // pengingat admin, TIDAK kedaluwarsa cleanup.
+  try {
+    const proofRows = db.prepare(`SELECT id, profile_name, price, created_at
+      FROM public_voucher_orders WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending'
+        AND COALESCE(proof_url,'')<>''
+        AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted')
+        AND created_at < datetime((NOW_LOCAL()), '-2 hours')`).all();
+    for (const r of proofRows) {
+      try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+        kind: 'voucher_proof_waiting_verification', entityType: 'voucher_order',
+        entityId: r.id, amount: r.price,
+        reason: 'Bukti bayar voucher submitted menunggu verifikasi admin; order tidak kedaluwarsa.',
+        dedupeKey: 'proof-waiting:voucher:' + r.id }); } catch (_) {}
+    }
+  } catch (_) {}
   try {
     const vRows = db.prepare(`
       SELECT id, profile_name, price, buyer_phone FROM public_voucher_orders
-      WHERE status = 'pending'
+      WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending'
+        AND NOT (COALESCE(proof_url,'')<>'' AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted'))
         AND ((payment_expires_at IS NOT NULL AND payment_expires_at != '' AND payment_expires_at < ?)
-          OR (created_at < datetime('now', '-2 hours')))
+          OR ((payment_expires_at IS NULL OR payment_expires_at = '') AND created_at < datetime((NOW_LOCAL()), '-2 hours')))
     `).all(nowIso);
     const vRes = db.prepare(`
       UPDATE public_voucher_orders
       SET status = 'expired', updated_at = (NOW_LOCAL())
-      WHERE status = 'pending'
+      WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending'
+        AND NOT (COALESCE(proof_url,'')<>'' AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted'))
         AND (
           (payment_expires_at IS NOT NULL AND payment_expires_at != '' AND payment_expires_at < ?)
-          OR (created_at < datetime('now', '-2 hours'))
+          OR ((payment_expires_at IS NULL OR payment_expires_at = '') AND created_at < datetime((NOW_LOCAL()), '-2 hours'))
         )
     `).run(nowIso);
     expiredVouchers = Number(vRes?.changes || 0);
@@ -84,17 +100,19 @@ function cleanupExpiredPendingOrders() {
     const tRows = db.prepare(`
       SELECT t.id, t.amount, t.customer_id, c.name AS customer_name, c.phone AS customer_phone
       FROM customer_topup_requests t LEFT JOIN customers c ON c.id=t.customer_id
-      WHERE t.status = 'pending'
+      WHERE LOWER(TRIM(COALESCE(t.status, ''))) = 'pending'
+        AND NOT (COALESCE(t.proof_url,'')<>'' AND LOWER(TRIM(COALESCE(t.proof_status,''))) IN ('pending','submitted'))
         AND ((t.payment_expires_at IS NOT NULL AND t.payment_expires_at != '' AND t.payment_expires_at < ?)
-          OR (t.created_at < datetime('now', '-2 hours')))
+          OR ((t.payment_expires_at IS NULL OR t.payment_expires_at = '') AND t.created_at < datetime((NOW_LOCAL()), '-2 hours')))
     `).all(nowIso);
     const tRes = db.prepare(`
       UPDATE customer_topup_requests
       SET status = 'expired', updated_at = (NOW_LOCAL())
-      WHERE status = 'pending'
+      WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending'
+        AND NOT (COALESCE(proof_url,'')<>'' AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted'))
         AND (
           (payment_expires_at IS NOT NULL AND payment_expires_at != '' AND payment_expires_at < ?)
-          OR (created_at < datetime('now', '-2 hours'))
+          OR ((payment_expires_at IS NULL OR payment_expires_at = '') AND created_at < datetime((NOW_LOCAL()), '-2 hours'))
         )
     `).run(nowIso);
     expiredTopups = Number(tRes?.changes || 0);
@@ -112,11 +130,11 @@ function cleanupExpiredPendingOrders() {
 
   try {
     const dRows = db.prepare(
-      "SELECT * FROM public_donation_orders WHERE status = 'pending' AND created_at < datetime('now', '-2 hours')").all();
+      "SELECT * FROM public_donation_orders WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending' AND created_at < datetime((NOW_LOCAL()), '-2 hours')").all();
     const dRes = db.prepare(`
       UPDATE public_donation_orders
       SET status = 'expired', updated_at = (NOW_LOCAL())
-      WHERE status = 'pending' AND created_at < datetime('now', '-2 hours')
+      WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending' AND created_at < datetime((NOW_LOCAL()), '-2 hours')
     `).run();
     expiredDonations = Number(dRes?.changes || 0);
     if (expiredDonations) for (const r of dRows) notifyExpired({
@@ -131,19 +149,108 @@ function cleanupExpiredPendingOrders() {
     logger.error(`[uniqueCodeService] Cleanup expired donations error: ${e?.message || e}`);
   }
 
-  if (expiredVouchers > 0 || expiredTopups > 0 || expiredDonations > 0) {
-    logger.info(`[uniqueCodeService] Expired stale orders: ${expiredVouchers} vouchers, ${expiredTopups} topups released.`);
+  // Topup seller pending: batas sama jalur web/API seller
+  // (payment_expires_at lewat atau umur > 7 hari). Tanpa
+  // notifikasi baru dan tanpa kandidat payment-notif: topup
+  // seller manual tetap verifikasi manual admin (audit17).
+  try {
+    // Audit32: payment_expires_at bisa ISO UTC sedangkan
+    // created_at/NOW_LOCAL WIB — parse di JS, jangan banding string
+    // (meleset 7 jam). Hormati expiry gateway: umur hanya bila
+    // tidak ada expiry.
+    const aRows = db.prepare(`SELECT id, payment_expires_at, created_at FROM agent_topup_requests
+      WHERE LOWER(TRIM(COALESCE(status,''))) = 'pending'`).all();
+    const nowMs = Date.now();
+    for (const r of aRows) {
+      let expire = false;
+      const expRaw = String(r.payment_expires_at || '').trim();
+      if (expRaw) {
+        const expMs = /Z$|[+-]\d{2}:?\d{2}$/.test(expRaw) ? Date.parse(expRaw)
+          : Date.parse(expRaw.replace(' ', 'T') + '+07:00');
+        expire = Number.isFinite(expMs) && expMs < nowMs;
+      } else if (r.created_at) {
+        const cMs = Date.parse(String(r.created_at).replace(' ', 'T') + '+07:00');
+        expire = Number.isFinite(cMs) && cMs < nowMs - 7 * 24 * 3600 * 1000;
+      }
+      if (expire) {
+        const u = db.prepare(`UPDATE agent_topup_requests SET status='expired', updated_at=(NOW_LOCAL())
+          WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))='pending'`).run(r.id);
+        expiredAgentTopups += Number(u.changes || 0);
+      }
+    }
+  } catch (_) {}
+
+  if (expiredVouchers > 0 || expiredTopups > 0 || expiredDonations > 0 || expiredAgentTopups > 0) {
+    logger.info(`[uniqueCodeService] Expired stale orders: ${expiredVouchers} vouchers, ${expiredTopups} topups, ${expiredAgentTopups} agent topups released.`);
   }
 
-  return { expiredVouchers, expiredTopups, expiredDonations };
+  return { expiredVouchers, expiredTopups, expiredDonations, expiredAgentTopups };
+}
+
+
+/**
+ * Total pending topup seller yang terpakai (audit17). Nominal
+ * yang dibayar seller tersimpan di payment_payload.total_amount
+ * (gateway: sama nominal transaksi; manual: amount + kode unik
+ * hasil allocator ini). Total itu WAJIB ikut registry agar
+ * alokasi invoice/voucher/topup pelanggan/donasi tidak memberi
+ * nominal sama dan pembayaran manual seller tidak tabrakan
+ * nominal dengan entitas lain. Payload lama/rusak: amount
+ * dasar dianggap terpakai (konservatif, tidak menebak kode).
+ */
+function agentTopupPendingTotals(opts = {}) {
+  const excludeId = Number(opts.excludeAgentTopupId || 0);
+  const totals = [];
+  let rows = [];
+  try {
+    rows = db.prepare(`SELECT id, amount, payment_payload
+      FROM agent_topup_requests
+      WHERE LOWER(TRIM(COALESCE(status,''))) = 'pending' AND id != ?`).all(excludeId);
+  } catch (_) { return totals; }
+  for (const r of rows || []) {
+    let total = null;
+    try {
+      const pObj = r.payment_payload ? JSON.parse(r.payment_payload) : null;
+      const t = Number(pObj && pObj.total_amount);
+      if (Number.isSafeInteger(t) && t > 0) total = t;
+      else {
+        const code = Number(pObj && pObj.unique_code);
+        const base = Number(r.amount);
+        if (Number.isSafeInteger(base) && base > 0 &&
+            Number.isSafeInteger(code) && code >= 0 && code <= 999) {
+          total = base + code;
+        }
+      }
+    } catch (_) {}
+    if (total === null) {
+      const base = Number(r.amount);
+      if (Number.isSafeInteger(base) && base > 0) total = base;
+    }
+    if (total !== null) totals.push(total);
+  }
+  return totals;
 }
 
 /**
  * Cek apakah sebuah nominal unik (amount) bebas dari bentrokan di seluruh tabel
  */
+// Audit44 #7: kode unik + nominal unik wajib integer persis;
+// 1.5/true/'1e2' tidak jadi kode 1/100.
+function strictInt44(v) {
+  if (typeof v === 'number')
+    return Number.isSafeInteger(v) ? v : null;
+  const token = String(v ?? '').trim();
+  if (!/^-?\d+$/.test(token)) return null;
+  const n = Number(token);
+  return Number.isSafeInteger(n) ? n : null;
+}
+function strictUniqueCode44(v) {
+  const n = strictInt44(v);
+  return n !== null && n >= 1 && n <= 999 ? n : null;
+}
 function isQrisAmountAvailable(amount, opts = {}) {
-  const amt = Number(amount || 0);
-  if (!Number.isFinite(amt) || amt <= 0) return false;
+  const amt = strictInt44(amount);
+  if (amt === null || amt <= 0) return false;
 
   const excludeInvoiceId = Number(opts.excludeInvoiceId || 0);
   const excludeVoucherOrderId = Number(opts.excludeVoucherOrderId || 0);
@@ -151,28 +258,31 @@ function isQrisAmountAvailable(amount, opts = {}) {
   const excludeDonationOrderId = Number(opts.excludeDonationOrderId || 0);
 
   // 1. Cek Invoices (unpaid)
-  const inv = db.prepare('SELECT id FROM invoices WHERE status = ? AND qris_amount_unique = ? AND id != ? LIMIT 1')
-    .get('unpaid', amt, excludeInvoiceId);
+  const inv = db.prepare("SELECT id FROM invoices WHERE LOWER(TRIM(COALESCE(status,''))) = 'unpaid' AND qris_amount_unique = ? AND id != ? LIMIT 1")
+    .get(amt, excludeInvoiceId);
   if (inv && inv.id) return false;
 
   // 2. Cek Public Voucher Orders (pending)
-  const ord = db.prepare('SELECT id FROM public_voucher_orders WHERE status = ? AND qris_amount_unique = ? AND id != ? LIMIT 1')
+  const ord = db.prepare("SELECT id FROM public_voucher_orders WHERE LOWER(TRIM(COALESCE(status,''))) = ? AND qris_amount_unique = ? AND id != ? LIMIT 1")
     .get('pending', amt, excludeVoucherOrderId);
   if (ord && ord.id) return false;
 
   // 3. Cek Customer Topup Requests (pending)
   try {
-    const topup = db.prepare('SELECT id FROM customer_topup_requests WHERE status = ? AND qris_amount_unique = ? AND id != ? LIMIT 1')
+    const topup = db.prepare("SELECT id FROM customer_topup_requests WHERE LOWER(TRIM(COALESCE(status,''))) = ? AND qris_amount_unique = ? AND id != ? LIMIT 1")
       .get('pending', amt, excludeTopupId);
     if (topup && topup.id) return false;
   } catch (_) {}
 
   // 4. Cek Public Donation Orders (pending)
   try {
-    const don = db.prepare('SELECT id FROM public_donation_orders WHERE status = ? AND qris_amount_unique = ? AND id != ? LIMIT 1')
+    const don = db.prepare("SELECT id FROM public_donation_orders WHERE LOWER(TRIM(COALESCE(status,''))) = ? AND qris_amount_unique = ? AND id != ? LIMIT 1")
       .get('pending', amt, excludeDonationOrderId);
     if (don && don.id) return false;
   } catch (_) {}
+
+  // 5. Cek total pending topup seller (audit17)
+  if (agentTopupPendingTotals(opts).includes(amt)) return false;
 
   return true;
 }
@@ -181,8 +291,10 @@ function isQrisAmountAvailable(amount, opts = {}) {
  * Alokasi kode unik acak/terpilih untuk baseAmount
  */
 function allocateUniqueCode(baseAmount, opts = {}) {
-  const baseAmt = Math.floor(Number(baseAmount || 0));
-  if (!Number.isFinite(baseAmt) || baseAmt <= 0) {
+  // Audit32: desimal tidak di-floor diam-diam.
+  const baseAmt = (typeof baseAmount === 'number' && Number.isSafeInteger(baseAmount)) ? baseAmount
+    : (/^\d+$/.test(String(baseAmount ?? '').trim()) ? Number(String(baseAmount).trim()) : NaN);
+  if (!Number.isSafeInteger(baseAmt) || baseAmt <= 0 || baseAmt > 100000000) {
     throw new Error('Nominal dasar tidak valid untuk alokasi kode unik.');
   }
 
@@ -202,31 +314,36 @@ function allocateUniqueCode(baseAmount, opts = {}) {
   const occupiedAmounts = new Set();
 
   try {
-    const invRows = db.prepare('SELECT qris_amount_unique FROM invoices WHERE status = ? AND qris_amount_unique BETWEEN ? AND ? AND id != ?')
-      .all('unpaid', minAmt, maxAmt, excludeInvoiceId);
+    const invRows = db.prepare("SELECT qris_amount_unique FROM invoices WHERE LOWER(TRIM(COALESCE(status,''))) = 'unpaid' AND qris_amount_unique BETWEEN ? AND ? AND id != ?")
+      .all(minAmt, maxAmt, excludeInvoiceId);
     for (const r of invRows) if (r.qris_amount_unique) occupiedAmounts.add(Number(r.qris_amount_unique));
   } catch (_) {}
 
   try {
-    const vRows = db.prepare('SELECT qris_amount_unique FROM public_voucher_orders WHERE status = ? AND qris_amount_unique BETWEEN ? AND ? AND id != ?')
+    const vRows = db.prepare("SELECT qris_amount_unique FROM public_voucher_orders WHERE LOWER(TRIM(COALESCE(status,''))) = ? AND qris_amount_unique BETWEEN ? AND ? AND id != ?")
       .all('pending', minAmt, maxAmt, excludeVoucherOrderId);
     for (const r of vRows) if (r.qris_amount_unique) occupiedAmounts.add(Number(r.qris_amount_unique));
   } catch (_) {}
 
   try {
-    const tRows = db.prepare('SELECT qris_amount_unique FROM customer_topup_requests WHERE status = ? AND qris_amount_unique BETWEEN ? AND ? AND id != ?')
+    const tRows = db.prepare("SELECT qris_amount_unique FROM customer_topup_requests WHERE LOWER(TRIM(COALESCE(status,''))) = ? AND qris_amount_unique BETWEEN ? AND ? AND id != ?")
       .all('pending', minAmt, maxAmt, excludeTopupId);
     for (const r of tRows) if (r.qris_amount_unique) occupiedAmounts.add(Number(r.qris_amount_unique));
   } catch (_) {}
 
   try {
-    const dRows = db.prepare('SELECT qris_amount_unique FROM public_donation_orders WHERE status = ? AND qris_amount_unique BETWEEN ? AND ? AND id != ?')
+    const dRows = db.prepare("SELECT qris_amount_unique FROM public_donation_orders WHERE LOWER(TRIM(COALESCE(status,''))) = ? AND qris_amount_unique BETWEEN ? AND ? AND id != ?")
       .all('pending', minAmt, maxAmt, excludeDonationOrderId);
     for (const r of dRows) if (r.qris_amount_unique) occupiedAmounts.add(Number(r.qris_amount_unique));
   } catch (_) {}
 
+  // Total pending topup seller ikut terpakai (audit17).
+  for (const t of agentTopupPendingTotals(opts)) {
+    if (t >= minAmt && t <= maxAmt) occupiedAmounts.add(t);
+  }
+
   // 1. Cek preferredCode terlebih dahulu (jika ada)
-  const prefCode = Number(opts.preferredCode || 0);
+  const prefCode = strictUniqueCode44(opts.preferredCode) || 0;
   if (prefCode >= 1 && prefCode <= 999) {
     const prefAmt = baseAmt + prefCode;
     if (!occupiedAmounts.has(prefAmt) && isQrisAmountAvailable(prefAmt, opts)) {
@@ -249,7 +366,7 @@ function allocateUniqueCode(baseAmount, opts = {}) {
     if (shouldRandomize) {
       const shuffled = [...freeCodesPrimary];
       for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = crypto.randomInt(i + 1); // kode unik uang: acak kuat, bukan Math.random
         [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
       }
       for (const code of shuffled) {
@@ -281,7 +398,7 @@ function allocateUniqueCode(baseAmount, opts = {}) {
     if (shouldRandomize) {
       const shuffled = [...freeCodesFallback];
       for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = crypto.randomInt(i + 1); // kode unik uang: acak kuat, bukan Math.random
         [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
       }
       for (const code of shuffled) {
@@ -303,38 +420,133 @@ function allocateUniqueCode(baseAmount, opts = {}) {
   throw new Error('Gagal membuat nominal unik (slot kode 1-999 untuk nominal ini sedang penuh).');
 }
 
+
+function assertNotExpiredRow(row, label) {
+  const expRaw = String(row?.payment_expires_at || '').trim();
+  if (!expRaw) return;
+  const expMs = /Z$|[+-]\d{2}:?\d{2}$/.test(expRaw) ? Date.parse(expRaw)
+    : Date.parse(expRaw.replace(' ', 'T') + '+07:00');
+  if (Number.isFinite(expMs) && expMs <= Date.now()) {
+    throw new Error(label + ' sudah kedaluwarsa; buat pesanan baru.');
+  }
+}
+function strictBase(v, label) {
+  const n = (typeof v === 'number' && Number.isSafeInteger(v)) ? v
+    : (/^\d+$/.test(String(v ?? '').trim()) ? Number(String(v).trim()) : NaN);
+  if (!Number.isSafeInteger(n) || n <= 0 || n > 100000000) throw new Error(label);
+  return n;
+}
 /**
  * Pastikan pesanan voucher memiliki QRIS amount unik
  */
 function ensureVoucherOrderQrisUnique(order, force = false) {
   const orderId = Number(order?.id || 0);
-  if (!Number.isFinite(orderId) || orderId <= 0) throw new Error('Order ID tidak valid');
-  if (String(order?.status) !== 'pending') throw new Error('Hanya pesanan PENDING yang bisa dibuat kode QRIS.');
-
-  const baseAmount = Number(order?.price || 0);
-  if (!Number.isFinite(baseAmount) || baseAmount <= 0) throw new Error('Harga voucher tidak valid');
-
-  const currentAmount = Number(order?.qris_amount_unique || 0) || 0;
-  const currentCode = Number(order?.qris_unique_code || 0) || 0;
-  if (!force && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)) {
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) throw new Error('Order ID tidak valid');
+  const fresh = (() => { try { return db.prepare('SELECT * FROM public_voucher_orders WHERE id=?').get(orderId) || order; } catch (_) { return order; } })();
+  if (String(fresh?.status || '').trim().toLowerCase() !== 'pending') throw new Error('Hanya pesanan PENDING yang bisa dibuat kode QRIS.');
+  assertNotExpiredRow(fresh, 'Pesanan voucher');
+  const baseAmount = strictBase(fresh?.price, 'Harga voucher tidak valid');
+  const currentAmount = strictInt44(fresh?.qris_amount_unique) || 0;
+  const currentCode = strictUniqueCode44(fresh?.qris_unique_code) || 0; // Audit44 #7 kode pecahan dialokasi ulang
+  if (!force && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)
+      && isQrisAmountAvailable(currentAmount, { excludeVoucherOrderId: orderId })) {
     return { uniqueCode: currentCode, amountUnique: currentAmount };
   }
-
-  const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
-    randomize: true,
-    excludeVoucherOrderId: orderId
-  });
-
-  db.prepare(`
+  const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, { randomize: true, excludeVoucherOrderId: orderId });
+  const upd = db.prepare(`
     UPDATE public_voucher_orders
-    SET qris_unique_code = ?,
-        qris_amount_unique = ?,
-        qris_assigned_at = COALESCE(qris_assigned_at, (NOW_LOCAL())),
-        updated_at = (NOW_LOCAL())
-    WHERE id = ?
+    SET qris_unique_code = ?, qris_amount_unique = ?,
+        qris_assigned_at = COALESCE(qris_assigned_at, (NOW_LOCAL())), updated_at = (NOW_LOCAL())
+    WHERE id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'pending'
   `).run(uniqueCode, amountUnique, orderId);
-
+  if (upd.changes !== 1) throw new Error('Pesanan voucher berubah saat dibuat kode QRIS; muat ulang.');
   return { uniqueCode, amountUnique };
+}
+
+/**
+ * Rencana pelunasan invoice LAIN dari satu pembayaran QRIS gabungan
+ * (audit16). Invoice yang cocok nominal uniknya TIDAK diputuskan di
+ * sini — jalur lunas invoice cocok tidak berubah. Fungsi murni ini
+ * hanya menjawab: invoice lain mana yang TERBUKTI termasuk nominal
+ * yang dibayar?
+ *
+ * Bukti: base = nominal dibayar - kode unik.
+ * - base == total invoice cocok + SEMUA invoice lain yang sudah ada
+ *   saat QR diterbitkan (created_at <= qris_assigned_at; tanpa cap
+ *   waktu terbit, total semua invoice lain saat ini — perilaku lama
+ *   untuk data legacy) -> invoice lain itu lunas semua. Invoice yang
+ *   terbit SESUDAH QR tidak ikut, walau totalnya kebetulan sama
+ *   (komposisi berubah, mis. yang lama dibayar tunai lalu tagihan
+ *   baru nominal sama terbit).
+ * - base == nominal invoice cocok saja -> hanya invoice cocok
+ *   (QR lama satu tagihan; tagihan baru sesudahnya tetap belum
+ *   bayar, bukan ikut lunas).
+ * - selain itu (total berubah/komposisi tidak terbukti/kode tidak
+ *   sah) -> invoice lain DITAHAN, ambiguous=true untuk review admin.
+ *   Tidak menebak subset dari kebetulan jumlah.
+ */
+function planCombinedInvoiceSettlement({ paidAmount, matchedInvoice, otherUnpaidInvoices } = {}) {
+  const paid = strictInt44(paidAmount);
+  const matched = matchedInvoice || {};
+  const matchedAmount = strictInt44(matched.amount);
+  const others = (Array.isArray(otherUnpaidInvoices) ? otherUnpaidInvoices : [])
+    .filter((o) => o && Number(o.id) > 0 && Number(o.id) !== Number(matched.id));
+  const heldAll = others.map((o) => Number(o.id));
+  const result = (settleOtherIds, ambiguous, reason, baseAmount, uniqueCode) => ({
+    baseAmount: Number.isSafeInteger(baseAmount) ? baseAmount : null,
+    uniqueCode: Number.isSafeInteger(uniqueCode) ? uniqueCode : null,
+    settleOtherIds,
+    heldOtherIds: heldAll.filter((id) => !settleOtherIds.includes(id)),
+    ambiguous: Boolean(ambiguous),
+    reason,
+  });
+  if (!others.length) return result([], false, 'single_invoice', null, null);
+  if (paid === null || paid <= 0 ||
+      matchedAmount === null || matchedAmount < 0 ||
+      others.some((o) => { const a = strictInt44(o.amount); return a === null || a < 0; })) {
+    return result([], true, 'amount_not_integer_safe', null, null);
+  }
+  // Kode unik: dari baris invoice cocok. Tanpa kode, nominal hanya
+  // terbukti untuk invoice cocok bila persis nominalnya (legacy
+  // qris_amount_unique kosong yang cocok lewat amount).
+  const rawCode = matched.qris_unique_code;
+  const hasCode = rawCode !== null && rawCode !== undefined && String(rawCode).trim() !== '';
+  const code = hasCode ? (strictUniqueCode44(rawCode) ?? -1) : 0;
+  if (hasCode && code < 1) {
+    return result([], true, 'unique_code_invalid', null, null);
+  }
+  const base = paid - code;
+  if (!Number.isSafeInteger(base) || base <= 0) {
+    return result([], true, 'base_amount_invalid', base, code);
+  }
+  if (!hasCode && base !== matchedAmount) {
+    return result([], true, 'no_unique_code_proof', base, code);
+  }
+  if (base === matchedAmount) {
+    return result([], false, 'matched_only', base, code);
+  }
+  // Invoice lain yang terbukti ada saat QR diterbitkan. Cap waktu
+  // format lokal 'YYYY-MM-DD HH:mm:ss' bisa dibandingkan leksikal;
+  // format lain yang tidak terbaca = tidak ada bukti waktu, pakai
+  // total semua saat ini (legacy), bukan menebak dari cap rusak.
+  const assignedAt = String(matched.qris_assigned_at || '').trim();
+  const tsRe = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?/;
+  let provenOthers = others;
+  if (tsRe.test(assignedAt)) {
+    const assignedKey = assignedAt.replace('T', ' ').slice(0, 19);
+    provenOthers = others.filter((o) => {
+      const created = String(o.created_at || '').trim();
+      return tsRe.test(created) && created.replace('T', ' ').slice(0, 19) <= assignedKey;
+    });
+  }
+  const provenTotal = matchedAmount +
+    provenOthers.reduce((sum, o) => sum + strictInt44(o.amount), 0);
+  if (provenOthers.length && base === provenTotal) {
+    return result(provenOthers.map((o) => Number(o.id)), false,
+      provenOthers.length === others.length ? 'combined_total_match' : 'combined_snapshot_match',
+      base, code);
+  }
+  return result([], true, 'combined_total_changed', base, code);
 }
 
 /**
@@ -342,45 +554,49 @@ function ensureVoucherOrderQrisUnique(order, force = false) {
  */
 function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
   const invId = Number(inv?.id || 0);
-  if (!Number.isFinite(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
-  if (String(inv?.status) !== 'unpaid') throw new Error('Hanya tagihan BELUM BAYAR yang bisa dibuat kode QRIS.');
-
-  const custId = Number(inv?.customer_id || 0);
-  let baseAmount = Number(inv?.amount || 0);
-
+  if (!Number.isSafeInteger(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
+  const fresh = (() => { try { return db.prepare('SELECT * FROM invoices WHERE id=?').get(invId) || inv; } catch (_) { return inv; } })();
+  if (String(fresh?.status || '').trim().toLowerCase() !== 'unpaid') throw new Error('Hanya tagihan BELUM BAYAR yang bisa dibuat kode QRIS.');
+  const custId = Number(fresh?.customer_id || 0);
+  let baseAmount = strictBase(fresh?.amount, 'Nominal tagihan tidak valid');
   if (custId > 0) {
-    const unpaidInvoices = db.prepare("SELECT amount FROM invoices WHERE customer_id = ? AND status = 'unpaid'").all(custId);
-    if (unpaidInvoices && unpaidInvoices.length > 0) {
-      const sumAll = unpaidInvoices.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
-      if (sumAll > 0) baseAmount = sumAll;
+    // Audit32: gabungan hanya tunggakan tertagih (periode <= bulan
+    // berjalan WIB) nominal integer positif; periode depan &
+    // nominal negatif/desimal tidak ikut menggelembungkan QR.
+    const nowJkt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+    const pp = {}; for (const x of nowJkt) pp[x.type] = x.value;
+    const curIdx = Number(pp.year) * 12 + Number(pp.month);
+    const invIdx = Number(fresh.period_year) * 12 + Number(fresh.period_month);
+    if (Number.isFinite(invIdx) && invIdx <= curIdx) {
+      const rows = db.prepare("SELECT amount, period_month, period_year FROM invoices WHERE customer_id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'").all(custId);
+      let sum = 0;
+      for (const r of rows) {
+        const idx = Number(r.period_year) * 12 + Number(r.period_month);
+        const amt = (typeof r.amount === 'number' && Number.isSafeInteger(r.amount)) ? r.amount : NaN;
+        if (Number.isFinite(idx) && idx <= curIdx && Number.isSafeInteger(amt) && amt > 0) sum += amt;
+      }
+      if (sum > 0) baseAmount = sum;
     }
   }
-
-  if (!Number.isFinite(baseAmount) || baseAmount <= 0) throw new Error('Nominal tagihan tidak valid');
-
-  const currentAmount = Number(inv?.qris_amount_unique || 0) || 0;
-  const currentCode = Number(inv?.qris_unique_code || 0) || 0;
+  if (baseAmount > 100000000) throw new Error('Total tunggakan melebihi batas QRIS; hubungi admin.');
+  const currentAmount = strictInt44(fresh?.qris_amount_unique) || 0;
+  const currentCode = strictUniqueCode44(fresh?.qris_unique_code) || 0; // Audit44 #7 kode pecahan dialokasi ulang
   if (!force && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)
       && isQrisAmountAvailable(currentAmount, { excludeInvoiceId: invId })) {
+    try {
+      db.prepare('UPDATE invoices SET qris_assigned_at = (NOW_LOCAL()) WHERE id = ? AND (qris_assigned_at IS NULL OR TRIM(qris_assigned_at) = \'\')').run(invId);
+    } catch (_) {}
     return { uniqueCode: currentCode, amountUnique: currentAmount };
   }
-
   const prefCode = (custId > 0) ? ((custId % 499 === 0) ? 499 : (custId % 499)) : null;
   const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
-    preferredCode: prefCode,
-    randomize: false,
-    excludeInvoiceId: invId,
-    skipCleanup: !!opts.skipCleanup
+    preferredCode: prefCode, randomize: false, excludeInvoiceId: invId, skipCleanup: !!opts.skipCleanup
   });
-
-  db.prepare(`
-    UPDATE invoices
-    SET qris_unique_code = ?,
-        qris_amount_unique = ?,
-        qris_assigned_at = (NOW_LOCAL())
-    WHERE id = ?
+  const upd = db.prepare(`
+    UPDATE invoices SET qris_unique_code = ?, qris_amount_unique = ?, qris_assigned_at = (NOW_LOCAL())
+    WHERE id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'
   `).run(uniqueCode, amountUnique, invId);
-
+  if (upd.changes !== 1) throw new Error('Tagihan berubah saat dibuat kode QRIS; muat ulang.');
   return { uniqueCode, amountUnique };
 }
 
@@ -389,45 +605,41 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
  */
 function ensureTopupQrisUnique(topup, force = false) {
   const topupId = Number(topup?.id || 0);
-  if (!Number.isFinite(topupId) || topupId <= 0) throw new Error('Top-up ID tidak valid');
-  if (String(topup?.status) !== 'pending') throw new Error('Hanya top-up status pending yang bisa dibuat kode QRIS.');
-
-  const custId = Number(topup?.customer_id || 0);
-  const baseAmount = Number(topup?.amount || 0);
-  if (!Number.isFinite(baseAmount) || baseAmount <= 0) throw new Error('Nominal top-up tidak valid');
-
-  const currentAmount = Number(topup?.qris_amount_unique || 0) || 0;
-  const currentCode = Number(topup?.qris_unique_code || 0) || 0;
-  if (!force && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)) {
+  if (!Number.isSafeInteger(topupId) || topupId <= 0) throw new Error('Top-up ID tidak valid');
+  const fresh = (() => { try { return db.prepare('SELECT * FROM customer_topup_requests WHERE id=?').get(topupId) || topup; } catch (_) { return topup; } })();
+  if (String(fresh?.status || '').trim().toLowerCase() !== 'pending') throw new Error('Hanya top-up status pending yang bisa dibuat kode QRIS.');
+  assertNotExpiredRow(fresh, 'Top-up');
+  const custId = Number(fresh?.customer_id || 0);
+  const baseAmount = strictBase(fresh?.amount, 'Nominal top-up tidak valid');
+  const currentAmount = strictInt44(fresh?.qris_amount_unique) || 0;
+  const currentCode = strictUniqueCode44(fresh?.qris_unique_code) || 0; // Audit44 #7 kode pecahan dialokasi ulang
+  if (!force && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)
+      && isQrisAmountAvailable(currentAmount, { excludeTopupId: topupId })) {
     return { uniqueCode: currentCode, amountUnique: currentAmount };
   }
-
   const prefCode = (custId > 0) ? ((custId % 499 === 0) ? 499 : (custId % 499)) : null;
   const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
-    preferredCode: prefCode,
-    randomize: false,
-    excludeTopupId: topupId
+    preferredCode: prefCode, randomize: false, excludeTopupId: topupId
   });
-
-  db.prepare(`
+  const upd = db.prepare(`
     UPDATE customer_topup_requests
-    SET qris_unique_code = ?,
-        qris_amount_unique = ?,
-        qris_assigned_at = (NOW_LOCAL()),
-        updated_at = (NOW_LOCAL())
-    WHERE id = ?
+    SET qris_unique_code = ?, qris_amount_unique = ?, qris_assigned_at = (NOW_LOCAL()), updated_at = (NOW_LOCAL())
+    WHERE id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'pending'
   `).run(uniqueCode, amountUnique, topupId);
-
+  if (upd.changes !== 1) throw new Error('Top-up berubah saat dibuat kode QRIS; muat ulang.');
   return { uniqueCode, amountUnique };
 }
 
 module.exports = {
+  strictUniqueCode44, strictInt44,
   cleanupExpiredPendingOrders,
   isQrisAmountAvailable,
   allocateUniqueCode,
   ensureVoucherOrderQrisUnique,
   ensureInvoiceQrisUnique,
+  planCombinedInvoiceSettlement,
   ensureTopupQrisUnique,
+  agentTopupPendingTotals, assertNotExpiredRow,
   VOUCHER_ORDER_EXPIRY_MS,
   TOPUP_ORDER_EXPIRY_MS
 };

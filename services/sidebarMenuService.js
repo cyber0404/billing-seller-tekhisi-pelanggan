@@ -43,32 +43,33 @@ const MENU_DEFINITIONS = [
   { key: 'vouchers', section: 'utama', href: '/admin/vouchers', icon: 'bi bi-ticket-perforated', labelKey: 'admin.nav.vouchers', labelDefault: 'Voucher Hotspot', roles: ['admin', 'cashier'], activePages: ['vouchers'] },
   { key: 'voucher_orders', section: 'utama', href: '/admin/vouchers/orders', icon: 'bi bi-receipt-cutoff', labelKey: 'admin.nav.voucher_orders', labelDefault: 'Transaksi Voucher Online', roles: ['admin', 'cashier'], activePages: ['voucher_orders'] },
   { key: 'tickets', section: 'utama', href: '/admin/tickets', icon: 'bi bi-headset', labelKey: 'admin.nav.customer_tickets', labelDefault: 'Keluhan Pelanggan', roles: ['admin', 'cashier'], activePages: ['tickets'] },
-  { key: 'whatsapp', section: 'utama', href: '/admin/whatsapp', icon: 'bi bi-whatsapp', labelKey: 'admin.nav.whatsapp', labelDefault: 'WhatsApp', roles: ['admin', 'cashier'], activePages: ['whatsapp'] },
-  { key: 'broadcast', section: 'utama', href: '/admin/whatsapp/broadcast', icon: 'bi bi-megaphone', labelKey: 'admin.broadcast.title', labelDefault: 'Kirim Massal WhatsApp', roles: ['admin', 'cashier'], activePages: ['broadcast'] },
-  { key: 'whatsapp_live_chat', section: 'utama', href: '/admin/whatsapp/live-chat', icon: 'bi bi-chat-dots-fill', labelKey: 'admin.nav.whatsapp_live_chat', labelDefault: 'Chat Langsung WA', roles: ['admin', 'cashier'], activePages: ['whatsapp_live_chat'] },
-  { key: 'voice_assistant', section: 'utama', href: '/admin/voice-assistant', icon: 'bi bi-mic-fill', labelKey: 'admin.nav.voice_assistant', labelDefault: 'Suara AI (Panggilan)', roles: ['admin', 'cashier'], activePages: ['voice_assistant'] },
-  { key: 'reports', section: 'administrasi', href: '/admin/reports', icon: 'bi bi-bar-chart-line', labelKey: 'admin.nav.finance_report', labelDefault: 'Laporan Keuangan', roles: ['admin', 'cashier'], activePages: ['reports'] },
-  { key: 'cash_in', section: 'administrasi', href: '/admin/finance/cash-in', icon: 'bi bi-cash-stack', labelKey: 'admin.nav.cash_in', labelDefault: 'Kas Masuk Lain-lain', roles: ['admin', 'cashier'], activePages: ['cash_in'] },
-  { key: 'expenses', section: 'administrasi', href: '/admin/finance/expenses', icon: 'bi bi-wallet2', labelKey: 'admin.nav.expenses', labelDefault: 'Pengeluaran', roles: ['admin', 'cashier'], activePages: ['expenses'] },
+  { key: 'whatsapp', section: 'utama', href: '/admin/whatsapp', icon: 'bi bi-whatsapp', labelKey: 'admin.nav.whatsapp', labelDefault: 'WhatsApp', roles: ['admin'], activePages: ['whatsapp'] },
+  { key: 'broadcast', section: 'utama', href: '/admin/whatsapp/broadcast', icon: 'bi bi-megaphone', labelKey: 'admin.broadcast.title', labelDefault: 'Kirim Massal WhatsApp', roles: ['admin'], activePages: ['broadcast'] },
+  { key: 'whatsapp_live_chat', section: 'utama', href: '/admin/whatsapp/live-chat', icon: 'bi bi-chat-dots-fill', labelKey: 'admin.nav.whatsapp_live_chat', labelDefault: 'Chat Langsung WA', roles: ['admin'], activePages: ['whatsapp_live_chat'] },
+  { key: 'voice_assistant', section: 'utama', href: '/admin/voice-assistant', icon: 'bi bi-mic-fill', labelKey: 'admin.nav.voice_assistant', labelDefault: 'Suara AI (Panggilan)', roles: ['admin'], activePages: ['voice_assistant'] },
+  { key: 'reports', section: 'administrasi', href: '/admin/reports', icon: 'bi bi-bar-chart-line', labelKey: 'admin.nav.finance_report', labelDefault: 'Laporan Keuangan', roles: ['admin'], activePages: ['reports'] },
+  { key: 'money_review', section: 'administrasi', href: '/admin/money-review', icon: 'bi bi-shield-check', labelKey: 'admin.nav.money_review', labelDefault: 'Review Pembayaran', roles: ['admin'], activePages: ['money_review'] },
+  { key: 'cash_in', section: 'administrasi', href: '/admin/finance/cash-in', icon: 'bi bi-cash-stack', labelKey: 'admin.nav.cash_in', labelDefault: 'Kas Masuk Lain-lain', roles: ['admin'], activePages: ['cash_in'] },
+  { key: 'expenses', section: 'administrasi', href: '/admin/finance/expenses', icon: 'bi bi-wallet2', labelKey: 'admin.nav.expenses', labelDefault: 'Pengeluaran', roles: ['admin'], activePages: ['expenses'] },
   { key: 'expense_categories', section: 'administrasi', href: '/admin/finance/expense-categories', icon: 'bi bi-tags', labelKey: 'admin.nav.expense_categories', labelDefault: 'Kategori Pengeluaran', roles: ['admin'], activePages: ['expense_categories'] },
   { key: 'cashiers_reports', section: 'administrasi', href: '/admin/cashiers/reports', icon: 'bi bi-journal-text', labelKey: 'admin.nav.cashiers_reports', labelDefault: 'Laporan Kasir', roles: ['admin', 'cashier'], activePages: ['cashiers_reports'] },
-  { key: 'agents', section: 'administrasi', href: '/admin/agents', icon: 'bi bi-person-badge', labelKey: 'admin.nav.agents', labelDefault: 'Seller Voucher', roles: ['admin', 'cashier'], activePages: ['agents'] },
+  { key: 'agents', section: 'administrasi', href: '/admin/agents', icon: 'bi bi-person-badge', labelKey: 'admin.nav.agents', labelDefault: 'Seller Voucher', roles: ['admin'], activePages: ['agents'] },
   { key: 'agents_reports', section: 'administrasi', href: '/admin/agents/reports', icon: 'bi bi-graph-up-arrow', labelKey: 'admin.nav.agent_reports', labelDefault: 'Laporan Omzet Voucher', roles: ['admin'], activePages: ['agents_reports'] },
-  { key: 'packages', section: 'administrasi', href: '/admin/packages', icon: 'bi bi-box-seam', labelKey: 'admin.nav.internet_packages', labelDefault: 'Paket Internet', roles: ['admin', 'cashier'], activePages: ['packages'] },
-  { key: 'voucher_packages', section: 'administrasi', href: '/admin/vouchers/packages', icon: 'bi bi-ticket-detailed', labelKey: 'admin.nav.voucher_packages', labelDefault: 'Paket Voucher', roles: ['admin', 'cashier'], activePages: ['voucher_packages'] },
-  { key: 'inventory', section: 'administrasi', href: '/admin/inventory', icon: 'bi bi-boxes', labelKey: 'admin.nav.inventory', labelDefault: 'Inventaris (Stok)', roles: ['admin', 'cashier'], activePages: ['inventory'] },
+  { key: 'packages', section: 'administrasi', href: '/admin/packages', icon: 'bi bi-box-seam', labelKey: 'admin.nav.internet_packages', labelDefault: 'Paket Internet', roles: ['admin'], activePages: ['packages'] },
+  { key: 'voucher_packages', section: 'administrasi', href: '/admin/vouchers/packages', icon: 'bi bi-ticket-detailed', labelKey: 'admin.nav.voucher_packages', labelDefault: 'Paket Voucher', roles: ['admin'], activePages: ['voucher_packages'] },
+  { key: 'inventory', section: 'administrasi', href: '/admin/inventory', icon: 'bi bi-boxes', labelKey: 'admin.nav.inventory', labelDefault: 'Inventaris (Stok)', roles: ['admin'], activePages: ['inventory'] },
   { key: 'technicians', section: 'administrasi', href: '/admin/technicians', icon: 'bi bi-person-gear', labelKey: 'admin.nav.technicians', labelDefault: 'Teknisi', roles: ['admin'], activePages: ['technicians'] },
   { key: 'cashiers', section: 'administrasi', href: '/admin/cashiers', icon: 'bi bi-person-vcard', labelKey: 'admin.nav.cashiers', labelDefault: 'Kasir', roles: ['admin'], activePages: ['cashiers'] },
   { key: 'collectors', section: 'administrasi', href: '/admin/collectors', icon: 'bi bi-person-lines-fill', labelKey: 'admin.nav.collectors', labelDefault: 'Kolektor', roles: ['admin'], activePages: ['collectors'] },
-  { key: 'collector_payments', section: 'administrasi', href: '/admin/collector-payments', icon: 'bi bi-check2-square', labelKey: 'admin.nav.collector_payments', labelDefault: 'Persetujuan Kolektor', roles: ['admin', 'cashier'], activePages: ['collector_payments'] },
-  { key: 'areas', section: 'administrasi', href: '/admin/areas', icon: 'bi bi-geo-alt', labelKey: 'admin.nav.areas', labelDefault: 'Area', roles: ['admin', 'cashier'], activePages: ['areas'] },
-  { key: 'whatsapp_templates', section: 'administrasi', href: '/admin/whatsapp/templates', icon: 'bi bi-file-text', labelKey: 'admin.nav.whatsapp_templates', labelDefault: 'Templat WhatsApp', roles: ['admin', 'cashier'], activePages: ['whatsapp_templates'] },
+  { key: 'collector_payments', section: 'administrasi', href: '/admin/collector-payments', icon: 'bi bi-check2-square', labelKey: 'admin.nav.collector_payments', labelDefault: 'Persetujuan Kolektor', roles: ['admin'], activePages: ['collector_payments'] },
+  { key: 'areas', section: 'administrasi', href: '/admin/areas', icon: 'bi bi-geo-alt', labelKey: 'admin.nav.areas', labelDefault: 'Area', roles: ['admin'], activePages: ['areas'] },
+  { key: 'whatsapp_templates', section: 'administrasi', href: '/admin/whatsapp/templates', icon: 'bi bi-file-text', labelKey: 'admin.nav.whatsapp_templates', labelDefault: 'Templat WhatsApp', roles: ['admin'], activePages: ['whatsapp_templates'] },
   { key: 'ticket_chats', section: 'administrasi', href: '/admin/ticket-chats', icon: 'bi bi-chat-left-dots-fill', labelKey: 'admin.nav.ticket_chats', labelDefault: 'Chat Teknisi–Pelanggan', roles: ['admin'], activePages: ['ticket_chats'] },
   { key: 'attendance', section: 'administrasi', href: '/admin/attendance', icon: 'bi bi-calendar-check', labelKey: 'admin.nav.attendance', labelDefault: 'Absensi Karyawan', roles: ['admin'], activePages: ['attendance'] },
   { key: 'cashier_attendance', section: 'administrasi', href: '/admin/cashiers/attendance', icon: 'bi bi-clock-history', labelKey: 'admin.nav.cashier_attendance', labelDefault: 'Absensi Saya', roles: ['cashier'], activePages: ['cashier_attendance'] },
   { key: 'payroll', section: 'administrasi', href: '/admin/payroll', icon: 'bi bi-cash-coin', labelKey: 'admin.nav.payroll', labelDefault: 'Gaji Karyawan', roles: ['admin'], activePages: ['payroll'] },
   { key: 'onu_stickers', section: 'administrasi', href: '/admin/onu-stickers', icon: 'bi bi-qr-code', labelKey: 'admin.nav.onu_stickers', labelDefault: 'Stiker Modem ONU', roles: ['admin'], activePages: ['onu_stickers'] },
-  { key: 'promo_slides', section: 'administrasi', href: '/admin/promo-slides', icon: 'bi bi-image', labelKey: 'admin.nav.promo_slides', labelDefault: 'Slide Promo', roles: ['admin'], activePages: ['promo_slides'] },
+  { key: 'promo_slides', section: 'administrasi', href: '/admin/promo-slides', icon: 'bi bi-image', labelKey: 'admin.nav.promo_slides', labelDefault: 'Gambar Promo', roles: ['admin'], activePages: ['promo_slides'] },
   { key: 'settings', section: 'administrasi', href: '/admin/settings', icon: 'bi bi-gear', labelKey: 'admin.nav.settings', labelDefault: 'Pengaturan', roles: ['admin'], activePages: ['settings'] },
   { key: 'update', section: 'administrasi', href: '/admin/update', icon: 'bi bi-cloud-arrow-down', labelKey: 'admin.nav.update', labelDefault: 'Perbarui GobesNet', roles: ['admin'], activePages: ['update'] },
   { key: 'ewallet_logs', section: 'administrasi', href: '/admin/ewallet-logs', icon: 'bi bi-journal-check', labelKey: 'admin.settings.ewallet_logs.title', labelDefault: 'Log Notifikasi E-Wallet', roles: ['admin'], activePages: ['ewallet_logs'] },
@@ -111,6 +112,7 @@ const DEFAULT_MENU_STATES = {
   voucher_orders: STATE_VISIBLE,
   billing: STATE_VISIBLE,
   reports: STATE_VISIBLE,
+  money_review: STATE_VISIBLE,
   cashiers_reports: STATE_VISIBLE,
   collector_payments: STATE_VISIBLE,
   tickets: STATE_VISIBLE,
@@ -364,7 +366,7 @@ function getConfigMenus(session) {
   // agar tidak kepencet; tempatnya terakhir di sidebar/drawer.
   rows.push(
     { key: '__sidebar_settings', section: 'control', href: '/admin/sidebar-settings', icon: 'bi bi-layout-sidebar-inset', labelDefault: 'Pengaturan Sidebar', roles: ['admin', 'cashier'], premium: false, state: STATE_VISIBLE, roleLabel: 'Admin & Kasir (baca)', sectionLabel: 'KONTROL', sectionLabelKey: '', control: true },
-    { key: '__logout', section: 'control', href: '/admin/logout', icon: 'bi bi-box-arrow-left', labelDefault: 'Logout', roles: ['admin', 'cashier'], premium: false, state: STATE_VISIBLE, roleLabel: 'Admin & Kasir', sectionLabel: 'KONTROL', sectionLabelKey: '', control: true }
+    { key: '__logout', section: 'control', href: '/admin/logout', icon: 'bi bi-box-arrow-left', labelDefault: 'Keluar', roles: ['admin', 'cashier'], premium: false, state: STATE_VISIBLE, roleLabel: 'Admin & Kasir', sectionLabel: 'KONTROL', sectionLabelKey: '', control: true }
   );
   return rows;
 }
@@ -466,7 +468,7 @@ function getAssetVersion() {
       manifestVersion = String(manifest.version || '').trim();
     } catch (_) {}
     let newest = 0;
-    for (const rel of ['public/css/admin.css', 'public/js/gobes-ui.js', 'public/js/soundbox.js']) {
+    for (const rel of ['public/css/admin.css', 'public/js/gobes-ui.js', 'public/js/gobes-error-text.js', 'public/js/soundbox.js']) {
       try { newest = Math.max(newest, Math.floor(fs.statSync(path.join(root, rel)).mtimeMs)); } catch (_) {}
     }
     const key = manifestVersion + '|' + newest;

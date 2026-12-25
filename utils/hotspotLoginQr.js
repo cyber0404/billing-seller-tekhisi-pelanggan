@@ -30,8 +30,13 @@ function hostFromSettings(settings) {
 
 function loginUrl(host, username, password) {
   const h = normalizeHost(host);
-  if (!h || !username) return '';
-  return `http://${h}/login?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password ?? username)}`;
+  const user = String(username || '').trim();
+  const pass = String(password || '').trim();
+  // Password hilang TIDAK ditebak sama dengan username: URL login
+  // dengan password karangan membuat pembeli gagal login.
+  if (!h || !user || !pass ||
+      user.toLowerCase() === 'null' || pass.toLowerCase() === 'null') return '';
+  return `http://${h}/login?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}`;
 }
 
 async function resolveHotspotHost({ settings, routerId, mikrotikService } = {}) {
@@ -70,9 +75,10 @@ async function resolveHotspotHost({ settings, routerId, mikrotikService } = {}) 
   return { host: '', source: '' };
 }
 
-// Payload QR satu voucher: URL login bila host ketemu, selain itu kode saja.
+// Payload QR satu voucher: hanya URL login lengkap. Kode/password
+// hilang = QR kosong (jujur belum terbaca), bukan QR kode tebakan.
 function qrPayload(host, code, password) {
-  return loginUrl(host, code, password) || String(code || '');
+  return loginUrl(host, code, password);
 }
 
 module.exports = { normalizeHost, hostFromSettings, loginUrl, resolveHotspotHost, qrPayload, sanitizeVoucherPrefix };

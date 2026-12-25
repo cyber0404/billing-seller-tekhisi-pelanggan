@@ -76,6 +76,7 @@ const MAC_PATHS = [
   'VirtualParameters.macAddress', 'VirtualParameters.mac_address',
   'VirtualParameters.WANMAC', 'VirtualParameters.WanMac',
   'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.MACAddress',
+  'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1.MACAddress',
   'InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.MACAddress',
   'Device.Ethernet.Interface.1.MACAddress'
 ];
@@ -89,12 +90,65 @@ function extractOntIdentity(device = {}) {
   const from = (paths) => firstPath(device, paths) || (params ? firstPath(params, paths) : '');
   const tagsRaw = device.tags || device._tags || [];
   const tags = (Array.isArray(tagsRaw) ? tagsRaw : [tagsRaw]).map(x => clean(x)).filter(Boolean);
+  // Audit39 #7: semua MAC utuh berbeda, bukan pertama saja.
+  const macAddresses = [];
+  const seenMac = new Set();
+  const addMac = (raw) => {
+    const v = clean(raw);
+    const k = macKey(v);
+    if (k && !seenMac.has(k)) { seenMac.add(k); macAddresses.push(v); }
+  };
+  for (const raw of [device.mac_address, device.macAddress, device.mac,
+      ...(Array.isArray(device.mac_addresses) ? device.mac_addresses : []),
+      ...(Array.isArray(device.macAddresses) ? device.macAddresses : [])]) addMac(raw);
+  for (const path of MAC_PATHS) {
+    addMac(getPath(device, path));
+    if (params) addMac(getPath(params, path));
+  }
+  // Audit40 #5: SEMUA username/serial terbaca, bukan pertama
+  // saja. Dua username berbeda = bukti konflik (di bawah).
+  const pppoeUsernames = [];
+  const seenUser = new Set();
+  const addUser = (raw) => {
+    const v = clean(raw);
+    if (v && !isGenericUsername(v) && !seenUser.has(key(v))) {
+      seenUser.add(key(v)); pppoeUsernames.push(v);
+    }
+  };
+  for (const raw of [device.pppoeUsername, device.pppoe_username,
+      device.username, device.userName,
+      ...(Array.isArray(device.pppoeUsernames) ? device.pppoeUsernames : [])]) addUser(raw);
+  for (const path of PPPOE_PATHS) {
+    addUser(getPath(device, path));
+    if (params) addUser(getPath(params, path));
+  }
+  const serials = [];
+  const seenSerial = new Set();
+  const addSerial = (raw) => {
+    const v = clean(raw);
+    if (v && !seenSerial.has(key(v))) {
+      seenSerial.add(key(v)); serials.push(v);
+    }
+  };
+  for (const raw of [device.serial, device.serialNumber,
+      device.serial_number,
+      ...(Array.isArray(device.serials) ? device.serials : []),
+      getPath(device, '_deviceId._SerialNumber'),
+      getPath(device, 'DeviceID.SerialNumber'),
+      getPath(device, 'InternetGatewayDevice.DeviceInfo.SerialNumber'),
+      getPath(device, 'Device.DeviceInfo.SerialNumber')]) addSerial(raw);
+  if (params) {
+    addSerial(getPath(params, 'InternetGatewayDevice.DeviceInfo.SerialNumber'));
+    addSerial(getPath(params, 'Device.DeviceInfo.SerialNumber'));
+  }
   return {
+    macAddresses,
+    pppoeUsernames,
+    serials,
     deviceId: clean(device.deviceId || device.id || device._id),
-    serial: clean(device.serial || device.serialNumber || device.serial_number ||
-      getPath(device, '_deviceId._SerialNumber') || getPath(device, 'DeviceID.SerialNumber')),
-    pppoeUsername: firstPath(device, PPPOE_PATHS, isGenericUsername) || (params ? firstPath(params, PPPOE_PATHS, isGenericUsername) : ''),
-    macAddress: from(MAC_PATHS),
+    serial: serials[0] || '',
+    pppoeUsername: pppoeUsernames[0] || '',
+    macAddress: macAddresses[0] || from(MAC_PATHS),
     customerNameHint: from(CUSTOMER_NAME_PATHS),
     tags
   };
@@ -111,6 +165,7 @@ function buildOntIdentityIndex(input = {}) {
   const customersBySecret = new Map();
   const customersByDeviceKey = new Map();
   const customersByMac = new Map();
+  const customersById = new Map();
   for (const c of input.customers || []) {
     const customer = {
       id: c.id ?? null,
@@ -119,6 +174,11 @@ function buildOntIdentityIndex(input = {}) {
       status: clean(c.status)
     };
     customer._owner = 'customer:' + (customer.id ?? customer.secretName ?? customer.name);
+    if (customer.id !== null && customer.id !== undefined &&
+        String(customer.id).trim() !== '') {
+      setUnique(customersById, String(Number(customer.id)),
+        customer, customer._owner);
+    }
     if (customer.secretName && !isGenericUsername(customer.secretName)) {
       setUnique(customersBySecret, key(customer.secretName), customer, customer._owner);
     }
@@ -132,18 +192,24 @@ function buildOntIdentityIndex(input = {}) {
     const secretName = clean(p.secret_name || p.secretName || p.name);
     if (!secretName) continue;
     if (isGenericUsername(secretName)) continue;
+    // Audit40 #5: profil AP IDENTIK ganda (secret+lokasi+
+    // seller sama persis) = satu AP yang sama, tetap cocok.
+    // Secret sama lokasi/seller beda = ambigu.
+    const apOwner = 'ap:' + key(secretName) + ':' +
+      key(p.location_name || p.locationName) + ':' +
+      key(p.seller_name || p.sellerName || p.agent_name);
     setUnique(apBySecret, key(secretName), {
-      secretName, _owner: 'ap:' + key(secretName),
+      secretName, _owner: apOwner,
       locationName: clean(p.location_name || p.locationName),
       sellerName: clean(p.seller_name || p.sellerName || p.agent_name)
-    }, 'ap:' + key(secretName) + ':' + clean(p.location_name || p.locationName));
+    }, apOwner);
   }
   const secretNames = new Map();
   for (const raw of input.secretNames || []) {
     const name = clean(typeof raw === 'string' ? raw : raw && raw.name);
     if (name && !secretNames.has(key(name))) secretNames.set(key(name), name);
   }
-  return { customersBySecret, customersByDeviceKey, customersByMac, apBySecret, secretNames };
+  return { customersBySecret, customersByDeviceKey, customersByMac, customersById, apBySecret, secretNames };
 }
 function resolvedCustomer(customer, secretName, matchedBy) {
   const secret = clean(secretName || customer.secretName);
@@ -181,44 +247,115 @@ function ambiguousResult(id, matchedBy) {
 function resolveOntIdentity(device, index) {
   const id = device && device.identity ? device.identity : extractOntIdentity(device || {});
   const idx = index && index.customersBySecret ? index : buildOntIdentityIndex(index || {});
-  const username = isGenericUsername(id.pppoeUsername) ? '' : clean(id.pppoeUsername);
-  if (username) {
-    const customer = idx.customersBySecret.get(key(username));
-    if (customer && customer.ambiguous) return ambiguousResult(id, 'pppoe_username_duplicate');
-    if (customer) return { ...resolvedCustomer(customer, username, 'pppoe_username'), identity: id };
-    const ap = idx.apBySecret.get(key(username));
-    if (ap && ap.ambiguous) return ambiguousResult(id, 'pppoe_username_duplicate');
-    if (ap) return { ...resolvedAp(ap, username, 'pppoe_username'), identity: id };
+  // Audit40 #5: SEMUA bukti dikumpulkan dulu (username PPPoE
+  // semua jalur, serial/deviceId/tag, MAC). Bukti yang
+  // menunjuk pemilik berbeda = ambigu, tidak ada prioritas
+  // diam-diam username > serial > MAC. Bukti identik/searah
+  // (termasuk profil AP identik ganda) tetap cocok.
+  const evidence = [];
+  let ambiguousEvidence = false;
+  const addEvidence = (owner, result, priority) => {
+    evidence.push({ owner: String(owner), result, priority });
+  };
+  const lookupCustomer = (entry, secretName, matchedBy, priority) => {
+    if (!entry) return false;
+    if (entry.ambiguous) { ambiguousEvidence = true; return true; }
+    addEvidence(entry._owner,
+      resolvedCustomer(entry, secretName, matchedBy), priority);
+    return true;
+  };
+  const lookupAp = (entry, secretName, matchedBy, priority) => {
+    if (!entry) return false;
+    if (entry.ambiguous) { ambiguousEvidence = true; return true; }
+    addEvidence(entry._owner,
+      resolvedAp(entry, secretName, matchedBy), priority);
+    return true;
+  };
+
+  const usernames = (Array.isArray(id.pppoeUsernames) && id.pppoeUsernames.length
+    ? id.pppoeUsernames : [id.pppoeUsername])
+    .map((u) => clean(u)).filter((u) => u && !isGenericUsername(u));
+  for (const username of usernames) {
+    // Audit41 #6: secret yang sama milik pelanggan DAN AP
+    // voucher = ambigu. Dulu pelanggan menang diam-diam
+    // (continue) sehingga ONT AP terbaca pelanggan.
+    const asCustomer = lookupCustomer(
+      idx.customersBySecret.get(key(username)),
+      username, 'pppoe_username', 1);
+    const asAp = lookupAp(idx.apBySecret.get(key(username)),
+      username, 'pppoe_username', 1);
+    if (asCustomer || asAp) continue;
     if (idx.secretNames.has(key(username))) {
       // Secret nyata di MikroTik tetapi tidak diinput Billing = AP voucher.
-      return { ...resolvedAp({ secretName: username }, username, 'secret_not_in_billing'), identity: id };
+      addEvidence('ap-secret:' + key(username),
+        resolvedAp({ secretName: username }, username,
+          'secret_not_in_billing'), 1);
+      continue;
     }
-    return {
-      matched: true, category: 'secret', matchedBy: 'pppoe_username_unverified',
+    // Username terbaca tetapi tidak terbukti di billing/
+    // MikroTik tetap klaim identitas: konflik dengan bukti
+    // pelanggan/AP lain = ambigu, sendirian = secret.
+    addEvidence('secret:' + key(username), {
+      matched: true, category: 'secret',
+      matchedBy: 'pppoe_username_unverified',
       customerId: null, customerName: clean(id.customerNameHint) || null,
       secretName: username, locationName: null, sellerName: null,
       displayLabel: id.customerNameHint ? `${clean(id.customerNameHint)} • ${username}` : username,
-      speechLabel: clean(id.customerNameHint) || username,
-      identity: id
-    };
+      speechLabel: clean(id.customerNameHint) || username
+    }, 1);
   }
-  for (const raw of [id.serial, id.deviceId, ...(id.tags || [])]) {
-    if (!clean(raw) || isGenericUsername(raw)) continue;
-    const customer = idx.customersByDeviceKey.get(key(raw));
-    if (customer && customer.ambiguous) return ambiguousResult(id, 'serial_tag_duplicate');
-    if (customer) return { ...resolvedCustomer(customer, customer.secretName, 'serial_tag'), identity: id };
-    const bySecret = idx.customersBySecret.get(key(raw));
-    if (bySecret && bySecret.ambiguous) return ambiguousResult(id, 'tag_secret_duplicate');
-    if (bySecret) return { ...resolvedCustomer(bySecret, bySecret.secretName, 'tag_secret'), identity: id };
-    const ap = idx.apBySecret.get(key(raw));
-    if (ap && ap.ambiguous) return ambiguousResult(id, 'tag_secret_duplicate');
-    if (ap) return { ...resolvedAp(ap, ap.secretName, 'tag_secret'), identity: id };
+
+  const serialTags = [
+    ...(Array.isArray(id.serials) && id.serials.length ? id.serials : [id.serial]),
+    id.deviceId, ...(id.tags || [])
+  ];
+  const seenSerialTag = new Set();
+  for (const raw of serialTags) {
+    const value = clean(raw);
+    if (!value || isGenericUsername(value) || seenSerialTag.has(key(value))) continue;
+    seenSerialTag.add(key(value));
+    // Audit41 #6: tag customer_<id> (quick-provision ACS)
+    // adalah bukti pemilik. Tag menunjuk pelanggan lain dari
+    // username/serial = ambigu; ID tidak ada = ambigu,
+    // bukan diabaikan lalu cocok ke orang lain.
+    const customerTag = /^customer[_:-](\d+)$/i.exec(value);
+    if (customerTag) {
+      const byId = idx.customersById &&
+        idx.customersById.get(String(Number(customerTag[1])));
+      if (byId) {
+        lookupCustomer(byId, byId.secretName, 'tag_customer_id', 2);
+      } else {
+        ambiguousEvidence = true;
+      }
+      continue;
+    }
+    const byDevice = idx.customersByDeviceKey.get(key(value));
+    if (byDevice) {
+      lookupCustomer(byDevice, byDevice.secretName, 'serial_tag', 2);
+    }
+    const bySecret = idx.customersBySecret.get(key(value));
+    if (bySecret) {
+      lookupCustomer(bySecret, bySecret.secretName, 'tag_secret', 2);
+    }
+    const ap = idx.apBySecret.get(key(value));
+    if (ap) lookupAp(ap, ap.secretName, 'tag_secret', 2);
   }
-  const mk = macKey(id.macAddress);
-  if (mk && idx.customersByMac.has(mk)) {
+
+  const macList = Array.isArray(id.macAddresses) && id.macAddresses.length
+    ? id.macAddresses : [id.macAddress];
+  for (const raw of macList) {
+    const mk = macKey(raw);
+    if (!mk || !idx.customersByMac.has(mk)) continue;
     const customer = idx.customersByMac.get(mk);
-    if (customer.ambiguous) return ambiguousResult(id, 'mac_duplicate');
-    return { ...resolvedCustomer(customer, customer.secretName, 'mac'), identity: id };
+    lookupCustomer(customer, customer.secretName, 'mac', 3);
+  }
+
+  if (ambiguousEvidence) return ambiguousResult(id, 'evidence_duplicate');
+  const owners = new Set(evidence.map((e) => e.owner));
+  if (owners.size > 1) return ambiguousResult(id, 'evidence_conflict');
+  if (evidence.length) {
+    evidence.sort((a, b) => a.priority - b.priority);
+    return { ...evidence[0].result, identity: id };
   }
   return {
     matched: false, category: 'unknown', matchedBy: null,

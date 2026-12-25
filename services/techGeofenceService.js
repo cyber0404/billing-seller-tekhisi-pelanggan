@@ -104,7 +104,8 @@ function createService(db, options = {}) {
              ${customerLat} AS customer_lat, ${customerLng} AS customer_lng
       FROM tickets t
       LEFT JOIN customers c ON c.id = t.customer_id
-      WHERE t.technician_id = ? AND t.status = 'in_progress'
+      WHERE t.technician_id = ?
+        AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status, ''))), '-', '_'), ' ', '_') = 'in_progress'
         AND (${arrived} IS NOT NULL OR ${started} IS NOT NULL)
       ORDER BY t.id ASC
       LIMIT 20
@@ -136,13 +137,19 @@ function createService(db, options = {}) {
   function checkedIn(technicianId) {
     const attCols = columns(db, 'attendance');
     if (!attCols.has('employee_id') || !attCols.has('check_in_time')) return false;
+    // Audit38 #4: sesi aktif lewat tengah malam tetap
+    // checked_in (sama listLive/gerbang absen).
     const row = db.prepare(`
       SELECT status FROM attendance
-      WHERE employee_type = 'technician' AND employee_id = ?
-        AND date(check_in_time) = date(NOW_LOCAL())
+      WHERE LOWER(TRIM(COALESCE(employee_type, ''))) = 'technician'
+        AND employee_id = ?
+        AND LOWER(TRIM(COALESCE(status, ''))) = 'checked_in'
+        AND NULLIF(TRIM(check_out_time), '') IS NULL
+        AND date(check_in_time) >= date(NOW_LOCAL(), '-1 day')
+        AND check_in_time <= datetime(NOW_LOCAL(), '+5 minutes')
       ORDER BY id DESC LIMIT 1
     `).get(technicianId);
-    return Boolean(row && row.status !== 'checked_out');
+    return Boolean(row && String(row.status || '').trim().toLowerCase() === 'checked_in');
   }
 
   function saveState(state) {
@@ -213,7 +220,7 @@ function createService(db, options = {}) {
       return statusOf(tech, null, { nowMs, reason });
     };
 
-    if (Number(tech.is_active) === 0) return clear('technician_inactive');
+    if (!['1', 'true', 'yes', 'ya', 'on', 'aktif', 'enabled', 'enable', 'hidup', 'nyala', 'iya', 'benar', 'y', 't'].includes(String(tech.is_active ?? '1').trim().toLowerCase())) return clear('technician_inactive'); // Audit45 #4
     if (!checkedIn(techId)) return clear('not_checked_in');
 
     const tasks = activeTasks(techId);
@@ -231,8 +238,12 @@ function createService(db, options = {}) {
     }
     const receivedMs = Number(locRow.received_at_ms || 0);
     const recordedMs = Number(locRow.recorded_at_ms || receivedMs);
-    const freshestMs = Math.max(receivedMs, recordedMs);
-    if (!freshestMs || nowMs - freshestMs > cfg.maxGpsAgeMs) {
+    // Kesegaran dari waktu titik DIREKAM, bukan diterima server:
+    // heartbeat titik lama (received baru, recorded lama) tidak
+    // boleh menyamar sebagai posisi segar untuk geofence.
+    const freshestMs = recordedMs;
+    if (!freshestMs || freshestMs > nowMs + 5 * 60 * 1000 ||
+        nowMs - freshestMs > cfg.maxGpsAgeMs) {
       return statusOf(tech, previous, { nowMs, reason: 'gps_stale' });
     }
     const accuracy = num(locRow.accuracy_m);
@@ -410,7 +421,7 @@ function createService(db, options = {}) {
     if (!tableExists(db, 'technicians')) return [];
     const techCols = columns(db, 'technicians');
     const techs = db.prepare(
-      `SELECT id FROM technicians ${techCols.has('is_active') ? 'WHERE is_active = 1' : ''} ORDER BY id ASC`
+      `SELECT id FROM technicians ${techCols.has('is_active') ? "WHERE LOWER(TRIM(COALESCE(is_active,'1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t')" : ''} ORDER BY id ASC` // Audit45 #4
     ).all();
     const out = [];
     for (const t of techs) {

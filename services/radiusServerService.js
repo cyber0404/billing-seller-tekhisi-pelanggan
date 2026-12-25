@@ -196,7 +196,7 @@ function handleAuthMessage(msg, rinfo) {
   const isolirPool = getSetting('radius_isolir_pool', 'isolir');
 
   // Penanganan Status Terisolir / Non-Aktif
-  if (['suspended','isolir','isolated','inactive'].includes(String(user.status || '').toLowerCase())) {
+  if (['suspended','isolir','isolated','inactive'].includes(String(user.status || '').trim().toLowerCase())) {
     if (isolirAction === 'reject') {
       logger.warn(`[RADIUS Auth] Reject '${username}' - Status terisolir`);
       sendAuthResponse(CODES.ACCESS_REJECT, reqPacket, [], secret, rinfo);

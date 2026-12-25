@@ -12,10 +12,229 @@ const db = require('../config/database');
 const telegramAi = require('./telegramAiService');
 const { formatVoucherValidity } = require('../utils/mikhmonParser');
 const { parseBooleanSetting } = require('../utils/backupSchedule');
+const moneyPolicy = require('../utils/moneyRolePolicy');
+const { resolveVoucherCodeOptions, generateVoucherCode, minRandomCore } = require('../utils/voucherBatchCodes');
+const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary');
+const { parseMikhmonOnLogin } = require('../utils/mikhmonParser');
+const { assertVoucherPackageSellable, filterSellableVoucherProfiles } =
+  require('../utils/voucherPackageSync');
+
+// Admin Telegram HANYA orang (fromId) dari telegram_admin_id.
+// chatId grup hanya tujuan notifikasi, tidak pernah otorisasi.
+function telegramAdminPersonIds() {
+  return String(getSetting('telegram_admin_id', '') || '')
+    .split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+}
+function telegramNotificationChatIds() {
+  const raw = [
+    getSetting('telegram_admin_id', ''),
+    getSetting('telegram_admin_chat_id', ''),
+    getSetting('telegram_chat_id', '')
+  ].join(',');
+  return [...new Set(raw.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean))];
+}
+function isTelegramAdminPerson(msg) {
+  const fromId = msg && msg.from && msg.from.id != null ? String(msg.from.id).trim() : '';
+  return Boolean(fromId) && telegramAdminPersonIds().includes(fromId);
+}
+// Voucher Telegram: crypto inti minimum, router voucher terkunci,
+// tabrakan generate ulang, limit-uptime + comment omzet wajib.
+async function createTelegramVoucher({ profile, validity, owner = 'Telegram', manualCode = null }) {
+  const voucherRouter = mikrotikSvc.voucherRouterInfo
+    ? mikrotikSvc.voucherRouterInfo().voucherRouter : null;
+  const routerId = voucherRouter && voucherRouter.id != null ? voucherRouter.id : null;
+  if (routerId == null) {
+    const e = new Error('MikroTik Voucher utama belum teridentifikasi; voucher tidak dibuat agar tidak salah router.');
+    e.definiteNoEffect = true; throw e;
+  }
+  // Guard bersama audit30: paket Nonaktif (atau status tak
+  // terbaca) ditolak sebelum user MikroTik dibuat, sama seperti
+  // Cindy/WA admin/web/API/seller.
+  let pkg;
+  try {
+    pkg = assertVoucherPackageSellable(db, routerId, profile).row;
+  } catch (e) { e.definiteNoEffect = true; throw e; }
+  let limit = String(validity || (pkg && pkg.validity) || '').trim();
+  if (!limit) {
+    const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
+    const prof = (profiles || []).find((x) => String(x.name || '') === String(profile));
+    const meta = prof ? parseMikhmonOnLogin(prof.onLogin || prof['on-login']) : null;
+    if (meta && meta.validity) limit = String(meta.validity);
+  }
+  if (!limit) {
+    const e = new Error(`Durasi paket ${profile} belum terbaca; voucher tidak dibuat tanpa limit-uptime.`);
+    e.definiteNoEffect = true; throw e;
+  }
+  const comment = buildMikhmonVoucherComment({ batchId: 0, owner, validity: limit });
+  if (manualCode) {
+    const code = String(manualCode).trim();
+    if (!/^[A-Za-z0-9]{6,16}$/.test(code)) {
+      const e = new Error('Kode voucher manual wajib 6-16 karakter huruf/angka agar tidak mudah ditebak.');
+      e.definiteNoEffect = true; throw e;
+    }
+    await mikrotikSvc.addHotspotUser({
+      server: 'all', name: code, password: code, profile: String(profile),
+      'limit-uptime': limit, comment
+    }, routerId);
+    return { code, limit, comment, routerId };
+  }
+  const codeOpts = resolveVoucherCodeOptions({}, pkg, { strongCore: true });
+  let lastErr = null;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = codeOpts.prefix + generateVoucherCode(codeOpts.coreLength, codeOpts.charset);
+    try {
+      await mikrotikSvc.addHotspotUser({
+        server: 'all', name: code, password: code, profile: String(profile),
+        'limit-uptime': limit, comment
+      }, routerId);
+      return { code, limit, comment, routerId };
+    } catch (e) {
+      lastErr = e;
+      const msg = String(e?.message || e || '').toLowerCase();
+      if (/already|exist|duplicate/.test(msg)) continue;
+      throw e;
+    }
+  }
+  throw new Error('Gagal membuat voucher (kode duplikat terlalu sering): ' + (lastErr?.message || ''));
+}
+// Helper Mikhmon Parser (module scope: menu voucher + tes audit30)
+const parseMikhmon = (script) => {
+  if (!script) return null;
+  const s = String(script).trim();
+  
+  // Cari pattern :put (",rem, ... , ... , ...
+  // Updated regex untuk support format: :put (",rem,4000,2d,5000,,Disable,");
+  const putMatch = s.match(/:\s*put\s*\(\s*[",]rem[",]?\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)/i);
+  if (putMatch) {
+    const cost = String(putMatch[1] || '').trim();
+    const validity = String(putMatch[2] || '').trim();
+    const priceStr = String(putMatch[3] || '').trim();
+    const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
+    
+    if (validity && price > 0) {
+      return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
+    }
+  }
+  
+  // Fallback: split by comma
+  const parts = s.split(',').map(p => String(p).trim());
+  let remIdx = -1;
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].includes('rem')) {
+      remIdx = i;
+      break;
+    }
+  }
+  
+  if (remIdx >= 0 && remIdx + 3 < parts.length) {
+    const cost = String(parts[remIdx + 1] || '').trim();
+    const validity = String(parts[remIdx + 2] || '').trim();
+    const priceStr = String(parts[remIdx + 3] || '').trim();
+    const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
+    
+    if (validity && price > 0) {
+      return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
+    }
+  }
+  
+  return null;
+};
+
+
+/**
+ * Menu paket voucher Telegram (audit30): hanya profile berharga
+ * Mikhmon yang paketnya tidak Nonaktif di MikroTik Voucher
+ * tujuan. Paket Nonaktif tidak ditawarkan sebagai tombol buat
+ * voucher; status tak terbaca gagal tertutup (error ke menu).
+ */
+function sellableTelegramVoucherProfiles(profiles, routerId) {
+  const priced = (Array.isArray(profiles) ? profiles : [])
+    .filter((p) => p && parseMikhmon(p.onLogin));
+  return filterSellableVoucherProfiles(db, routerId, priced);
+}
+
 function telegramEnabled() { return parseBooleanSetting(getSetting('telegram_enabled', false), false); }
+
+/**
+ * Escape teks bebas (nama member/pengguna Telegram, dikendalikan
+ * pemilik akun) sebelum masuk pesan parse_mode Markdown legacy.
+ * Tanpa ini nama seperti "*Promo* [klik](https://jahat)" tampil
+ * sebagai format/tautan bot sendiri (markdown injection, audit
+ * putaran 28), dan nama berkarakter khusus tak berpasangan membuat
+ * Telegram menolak pesan sambutan. Backslash ikut di-escape agar
+ * tidak bisa menetralkan escape berikutnya.
+ */
+function escapeTelegramMarkdown(value) {
+  return String(value == null ? '' : value)
+    .replace(/([\\_*`[\]])/g, '\\$1');
+}
+
+/**
+ * Teks sambutan member baru: nama member SELALU di-escape, baik
+ * templat bawaan maupun templat kustom admin ({nama}/{bot}).
+ * Pengganti memakai fungsi agar pola $&/$' di nama tidak ikut
+ * ditafsirkan String.replace.
+ */
+function buildTelegramWelcomeText(names, customMsg, botUsername) {
+  const safeNames = (Array.isArray(names) ? names : [names])
+    .map((u) => escapeTelegramMarkdown(u || 'Member')).join(', ');
+  const safeBot = botUsername
+    ? '@' + escapeTelegramMarkdown(botUsername) : '@bot';
+  if (customMsg) {
+    return String(customMsg)
+      .replace(/\{nama\}/gi, () => safeNames)
+      .replace(/\{bot\}/gi, () => (botUsername ? safeBot : 'bot'));
+  }
+  return `👋 Selamat datang *${safeNames}* di grup diskusi *GobesNet Billing Management System*!\n\n` +
+    `💡 Butuh info seputar fitur, billing, MikroTik, GenieACS, atau OLT? Tag ${safeBot} atau ketik \`/tanya <pertanyaan>\`.\n` +
+    `Ketik \`/fitur\` untuk melihat rangkuman modul aplikasi.`;
+}
 
 let bot = null;
 let botMe = null;
+// Audit36 #14: callback vouch_gen profil bertitik-dua utuh;
+// nama profil panjang (>64 byte callback Telegram) memakai
+// token pendek persisten-sesi yang memetakan nama persis.
+const vouchGenProfileTokens = new Map();
+function vouchGenCallbackData(profileName) {
+  const name = String(profileName || '');
+  const direct = 'vouch_gen:' + name;
+  if (Buffer.byteLength(direct, 'utf8') <= 64) return direct;
+  const token = require('crypto').createHash('sha256')
+    .update(name).digest('hex').slice(0, 24);
+  vouchGenProfileTokens.set(token, name);
+  return 'vouch_gen:#' + token;
+}
+function parseVouchGenCallback(data) {
+  const raw = String(data || '');
+  if (!raw.startsWith('vouch_gen:')) return null;
+  const rest = raw.slice('vouch_gen:'.length);
+  if (rest.startsWith('#')) return vouchGenProfileTokens.get(rest.slice(1)) || '';
+  return rest;
+}
+
+// Audit43: perintah uang admin Telegram eksplisit sama WA:
+// ringkasan dulu, balas ya/batal (2 menit), snapshot divalidasi
+// ulang di eksekusi, klaim idempotency pada pesan ya (bukan
+// pesan ringkasan). /buka dan /isolir TIDAK diubah.
+const tgPendingConfirm43 = new Map();
+function tgPendingKey43(msg) {
+  return String(msg?.chat?.id ?? '') + ':' + String(msg?.from?.id ?? '');
+}
+function tgQueueConfirm43(botRef, msg, summary, execute) {
+  tgPendingConfirm43.set(tgPendingKey43(msg), {
+    execute, expires: Date.now() + 120000 });
+  return botRef.sendMessage(msg.chat.id,
+    summary + '\n\nBelum dijalankan. Balas *ya* untuk menjalankan, *batal* untuk batal. (2 menit)',
+    { parse_mode: 'Markdown', reply_to_message_id: msg.message_id });
+}
+function tgTakePending43(msg) {
+  const key = tgPendingKey43(msg);
+  const pending = tgPendingConfirm43.get(key);
+  if (!pending) return null;
+  tgPendingConfirm43.delete(key);
+  return pending.expires < Date.now() ? 'expired' : pending;
+}
 
 function initTelegram() {
   const enabled = telegramEnabled();
@@ -38,8 +257,20 @@ function initTelegram() {
   }
 
   if (bot) {
+    // Audit36 #15: bot ada tetapi polling berhenti (error/
+    // dimatikan lalu dihidupkan dari APK) -> hidupkan lagi.
+    try {
+      if (typeof bot.isPolling === 'function' && !bot.isPolling() &&
+          typeof bot.startPolling === 'function') {
+        bot.startPolling();
+        logger.info('Telegram Bot: Polling dihidupkan kembali.');
+        return;
+      }
+    } catch (e) {
+      logger.warn('Telegram Bot: gagal menghidupkan polling: ' + e.message);
+    }
     logger.info('Telegram Bot: Sudah berjalan, melewati inisialisasi.');
-    return; 
+    return;
   }
 
   bot = new TelegramBot(token, {
@@ -63,57 +294,7 @@ function initTelegram() {
   bot.deleteWebHook().catch(() => {});
 
   // Middleware Admin Check (Fetch latest ID every time, dukung multiple ID dipisah koma)
-  const isAdmin = (msg) => {
-    if (!msg) return false;
-    const rawSetting = String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || '');
-    const adminIds = rawSetting.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
-    const fromId = msg.from && msg.from.id != null ? String(msg.from.id).trim() : '';
-    const chatId = msg.chat && msg.chat.id != null ? String(msg.chat.id).trim() : '';
-    return (fromId && adminIds.includes(fromId)) || (chatId && adminIds.includes(chatId));
-  };
-
-  // Helper Mikhmon Parser
-  const parseMikhmon = (script) => {
-    if (!script) return null;
-    const s = String(script).trim();
-    
-    // Cari pattern :put (",rem, ... , ... , ...
-    // Updated regex untuk support format: :put (",rem,4000,2d,5000,,Disable,");
-    const putMatch = s.match(/:\s*put\s*\(\s*[",]rem[",]?\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)/i);
-    if (putMatch) {
-      const cost = String(putMatch[1] || '').trim();
-      const validity = String(putMatch[2] || '').trim();
-      const priceStr = String(putMatch[3] || '').trim();
-      const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
-      
-      if (validity && price > 0) {
-        return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
-      }
-    }
-    
-    // Fallback: split by comma
-    const parts = s.split(',').map(p => String(p).trim());
-    let remIdx = -1;
-    for (let i = 0; i < parts.length; i++) {
-      if (parts[i].includes('rem')) {
-        remIdx = i;
-        break;
-      }
-    }
-    
-    if (remIdx >= 0 && remIdx + 3 < parts.length) {
-      const cost = String(parts[remIdx + 1] || '').trim();
-      const validity = String(parts[remIdx + 2] || '').trim();
-      const priceStr = String(parts[remIdx + 3] || '').trim();
-      const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
-      
-      if (validity && price > 0) {
-        return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
-      }
-    }
-    
-    return null;
-  };
+  const isAdmin = (msg) => isTelegramAdminPerson(msg);
 
   const isTruthy = (value) => {
     if (value === true || value === 1) return true;
@@ -299,18 +480,18 @@ function initTelegram() {
     
     const isGroup = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
     if (isGroup) {
-      const helpText = `👋 Halo *${msg.from.first_name || 'Rekan'}*! Saya adalah Bot Asisten *GobesNet Billing Management System*.\n\n` +
+      const helpText = `👋 Halo *${escapeTelegramMarkdown(msg.from.first_name || 'Rekan')}*! Saya adalah Bot Asisten *GobesNet Billing Management System*.\n\n` +
         `💡 *Perintah Tersedia di Grup:*\n` +
         `• \`/tanya <pertanyaan>\` : Tanya jawab seputar fitur sistem\n` +
-        `• Mention saya (@${botMe?.username || 'bot'}) untuk bertanya langsung\n` +
+        `• Mention saya (@${escapeTelegramMarkdown(botMe?.username || 'bot')}) untuk bertanya langsung\n` +
         `• \`/fitur\` : Ringkasan modul & fitur aplikasi\n` +
-        `• \`/dns <domain>\` : Cek record DNS publik\n` +
-        `• \`/ping <host>\` : Cek koneksi & latensi host\n` +
+        `• \`/dns <domain>\` : Cek record DNS publik (khusus admin)\n` +
+        `• \`/ping <host>\` : Cek koneksi & latensi host (khusus admin)\n` +
         `• \`/bantuan\` : Petunjuk penggunaan bot`;
       return bot.sendMessage(msg.chat.id, helpText, { parse_mode: 'Markdown' });
     } else {
       return bot.sendMessage(msg.chat.id,
-        `👋 Halo *${msg.from.first_name || ''}*!\n\n` +
+        `👋 Halo *${escapeTelegramMarkdown(msg.from.first_name || '')}*!\n\n` +
         `Saya adalah Bot Asisten *GobesNet Billing Management System*.\n` +
         `Untuk akses menu admin penuh, pastikan ID Telegram Anda sudah terdaftar di Web Admin Settings.\n\n` +
         `🆔 *Chat ID Anda:* \`${msg.from.id}\`\n\n` +
@@ -324,7 +505,7 @@ function initTelegram() {
     const fromId = msg.from ? msg.from.id : null;
     const fromName = msg.from ? (msg.from.first_name || msg.from.username || msg.from.id) : 'unknown';
     const chatType = msg.chat ? msg.chat.type : 'unknown';
-    logger.info(`[TelegramBot] Pesan masuk dari ${fromName} (${fromId}) [chat: ${msg.chat?.id}, type: ${chatType}, isAdmin: ${isAdmin(msg)}]: "${(msg.text || '').slice(0, 60)}"`);
+    logger.info(`[TelegramBot] Pesan masuk [type: ${chatType}, isAdmin: ${isAdmin(msg)}, pengirim: ${moneyPolicy.maskIdForLog(fromId)}]`);
 
     // Helper kirim aman ber-chunking dan fallback jika markdown gagal
     const safeSendMessage = async (chatId, text, options = {}) => {
@@ -345,7 +526,7 @@ function initTelegram() {
           await bot.sendMessage(chatId, chunk, { parse_mode: 'Markdown', ...options });
         } catch (mdErr) {
           await bot.sendMessage(chatId, chunk, { ...options }).catch((err2) => {
-            logger.error(`[TelegramBot] Gagal kirim pesan ke ${chatId}: ${err2.message}`);
+            logger.error(`[TelegramBot] Gagal kirim pesan ke ${moneyPolicy.maskIdForLog(chatId)}: ${err2.message}`);
           });
         }
       }
@@ -354,17 +535,14 @@ function initTelegram() {
 
     // 1. Sambutan Member Baru di Grup
     if (msg.new_chat_members && msg.new_chat_members.length > 0) {
-      const isWelcomeOn = getSetting('telegram_welcome_enabled', true);
+      const isWelcomeOn = parseBooleanSetting(getSetting('telegram_welcome_enabled', true), true); // Audit44 #2
       if (isWelcomeOn) {
         const newcomers = msg.new_chat_members.filter(m => !botMe || m.id !== botMe.id);
         if (newcomers.length > 0) {
-          const names = newcomers.map(u => u.first_name || 'Member').join(', ');
           const customMsg = getSetting('telegram_welcome_msg', '');
-          const welcomeText = customMsg
-            ? customMsg.replace(/\{nama\}/gi, names).replace(/\{bot\}/gi, botMe ? `@${botMe.username}` : 'bot')
-            : `👋 Selamat datang *${names}* di grup diskusi *GobesNet Billing Management System*!\n\n` +
-              `💡 Butuh info seputar fitur, billing, MikroTik, GenieACS, atau OLT? Tag @${botMe?.username || 'bot'} atau ketik \`/tanya <pertanyaan>\`.\n` +
-              `Ketik \`/fitur\` untuk melihat rangkuman modul aplikasi.`;
+          const welcomeText = buildTelegramWelcomeText(
+            newcomers.map(u => u.first_name || 'Member'),
+            customMsg, botMe ? botMe.username : '');
           bot.sendMessage(msg.chat.id, welcomeText, { parse_mode: 'Markdown' }).catch(() => {});
         }
       }
@@ -374,20 +552,64 @@ function initTelegram() {
     const text = msg.text || '';
     if (!text || text === '/start' || text === '/menu') return;
 
+    // Audit43: ya/batal konfirmasi uang (sebelum AI; ya hapus
+    // ID di bawah tidak tertukar karena pola persis ya saja).
+    if (msg.chat.type === 'private' && isAdmin(msg) &&
+        /^(ya|batal)[.!]?$/i.test(text.trim())) {
+      const pending43 = tgTakePending43(msg);
+      if (pending43 === 'expired') {
+        return bot.sendMessage(msg.chat.id,
+          '⌛ Konfirmasi sudah kedaluwarsa; aksi tidak dijalankan. Ulangi perintahnya.',
+          { reply_to_message_id: msg.message_id });
+      }
+      if (pending43) {
+        if (/^batal/i.test(text.trim())) {
+          return bot.sendMessage(msg.chat.id, 'Dibatalkan.',
+            { reply_to_message_id: msg.message_id });
+        }
+        await pending43.execute(msg);
+        return;
+      }
+    }
+
     // Konfirmasi penghapusan pelanggan oleh Admin di Telegram Private Chat
     if (msg.chat.type === 'private' && isAdmin(msg) && /^ya\s+hapus\s+(\d+)[.!]?$/i.test(text.trim())) {
       const match = text.trim().match(/^ya\s+hapus\s+(\d+)[.!]?$/i);
       const custId = parseInt(match[1], 10);
       const cust = customerSvc.getCustomerById(custId);
       if (!cust) {
-        return bot.sendMessage(msg.chat.id, `❌ Pelanggan dengan ID #${custId} tidak ditemukan atau sudah dihapus.`, { reply_to_message_id: msg.message_id });
+        return bot.sendMessage(msg.chat.id, `❌ Pelanggan dengan ID #${custId} tidak ditemukan.`, { reply_to_message_id: msg.message_id });
       }
       try {
-        await customerSvc.deleteCustomer(custId);
-        return bot.sendMessage(msg.chat.id, `🗑️ *PELANGGAN BERHASIL DIHAPUS*\n\nData pelanggan *${cust.name}* (ID: #${custId}, No HP: ${cust.phone || '-'}) telah dihapus dari sistem billing.`, { parse_mode: 'Markdown', reply_to_message_id: msg.message_id });
+        // Audit43 #3 + integrasi: sama web/APK/WA = nonaktifkan,
+        // bukan hapus baris; pagar maintenance + audit trail
+        // atomik sama permukaan lain.
+        require('./moneyAudit34Service')
+          .assertNotMaintenance(db, 'nonaktifkan pelanggan');
+        const apply43tg = () => {
+          const out43tg = customerSvc.deactivateCustomer(custId);
+          const ok43tg = require('./auditTrailService').logAuditTrail({
+            action: 'PERSON_DEACTIVATE', entity_type: 'customer',
+            entity_id: String(custId), actor_type: 'admin',
+            actor_id: String(msg.from?.id || ''),
+            actor_name: msg.from?.first_name || 'Admin Telegram',
+            details: { name: out43tg.row?.name || '',
+              status: out43tg.row?.status || null,
+              alreadyInactive: Boolean(out43tg.alreadyInactive),
+              historyPreserved: true, table: 'customers',
+              via: 'telegram' } });
+          if (ok43tg === false)
+            throw new Error('Audit nonaktifkan pelanggan gagal dicatat; perubahan dibatalkan.');
+        };
+        if (typeof db.transaction === 'function') db.transaction(apply43tg)();
+        else apply43tg();
+        const fresh43 = customerSvc.getCustomerById(custId);
+        if (!fresh43 || String(fresh43.status || '').trim().toLowerCase() !== 'inactive')
+          throw new Error('Status pelanggan belum terbaca nonaktif; periksa ulang sebelum mengulang.');
+        return bot.sendMessage(msg.chat.id, `⏸️ *PELANGGAN DINONAKTIFKAN*\n\nPelanggan *${cust.name}* (ID: #${custId}) kini nonaktif. Saldo, tagihan, dan riwayat tetap utuh dan dapat diaktifkan lagi.`, { parse_mode: 'Markdown', reply_to_message_id: msg.message_id });
       } catch (err) {
-        logger.error(`[TelegramBot] Gagal menghapus pelanggan #${custId}: ${err.message}`);
-        return bot.sendMessage(msg.chat.id, `❌ Gagal menghapus pelanggan #${custId}: ${err.message}`, { reply_to_message_id: msg.message_id });
+        logger.error(`[TelegramBot] Gagal menonaktifkan pelanggan #${custId}: ${err.message}`);
+        return bot.sendMessage(msg.chat.id, `❌ Gagal menonaktifkan pelanggan #${custId}: ${err.message}`, { reply_to_message_id: msg.message_id });
       }
     }
 
@@ -440,7 +662,7 @@ function initTelegram() {
       return;
     } else if (isGroupTrigger) {
       // 2. Jalur Grup / Anggota Umum
-      const isAiEnabled = getSetting('telegram_group_ai_enabled', true);
+      const isAiEnabled = parseBooleanSetting(getSetting('telegram_group_ai_enabled', true), true); // Audit44 #2
       if (!isAiEnabled) {
         if (isAskCommand || isMentioned) {
           bot.sendMessage(msg.chat.id, 'Fitur Asisten AI grup sedang dinonaktifkan di pengaturan.', { reply_to_message_id: msg.message_id }).catch(() => {});
@@ -663,7 +885,7 @@ function initTelegram() {
     }
 
     else if (data === 'cust_suspended') {
-      const customers = customerSvc.getAllCustomers().filter(c => c.status === 'suspended');
+      const customers = customerSvc.getAllCustomers().filter(c => require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(c.status));
       if (customers.length === 0) return bot.sendMessage(chatId, '✅ Tidak ada pelanggan yang terisolir.');
       let txt = `*🚫 PELANGGAN TERISOLIR (${customers.length})*\n\n`;
       customers.slice(0, 15).forEach(c => {
@@ -674,7 +896,7 @@ function initTelegram() {
     }
 
     else if (data === 'bill_unpaid') {
-      const invoices = billingSvc.getAllInvoices().filter(i => i.status === 'unpaid');
+      const invoices = billingSvc.getAllInvoices().filter(i => String(i.status || '').trim().toLowerCase() === 'unpaid');
       if (invoices.length === 0) return bot.sendMessage(chatId, '✅ Semua tagihan sudah lunas!');
       let txt = `*⏳ TAGIHAN BELUM BAYAR (${invoices.length})*\n\n`;
       invoices.slice(0, 15).forEach(i => {
@@ -703,20 +925,28 @@ function initTelegram() {
 
     else if (data === 'vouch_profiles') {
       try {
-        const profiles = await mikrotikSvc.getHotspotUserProfiles();
+        // Menu disaring guard bersama audit30: paket Nonaktif di
+        // MikroTik Voucher tujuan tidak ditawarkan. Router sama
+        // dengan tujuan createTelegramVoucher.
+        const voucherRouter = mikrotikSvc.voucherRouterInfo
+          ? mikrotikSvc.voucherRouterInfo().voucherRouter : null;
+        const routerId = voucherRouter && voucherRouter.id != null ? voucherRouter.id : null;
+        if (routerId == null) {
+          return bot.sendMessage(chatId, '⚠️ MikroTik Voucher utama belum teridentifikasi; daftar paket tidak ditampilkan agar tidak salah router.');
+        }
+        const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
         const buttons = [];
-        
-        // Filter profiles that have Mikhmon Price
-        const filtered = profiles.filter(p => parseMikhmon(p.onLogin));
+
+        const filtered = sellableTelegramVoucherProfiles(profiles, routerId);
 
         if (filtered.length === 0) {
-          return bot.sendMessage(chatId, '⚠️ Tidak ditemukan paket yang memiliki harga jual (Format Mikhmon).');
+          return bot.sendMessage(chatId, '⚠️ Tidak ada paket voucher aktif yang memiliki harga jual (Format Mikhmon). Paket nonaktif tidak ditampilkan.');
         }
 
         filtered.forEach((p, index) => {
           const meta = parseMikhmon(p.onLogin);
           if (index % 2 === 0) buttons.push([]);
-          buttons[buttons.length - 1].push({ text: `🎫 ${p.name} (Rp ${meta.price})`, callback_data: `vouch_gen:${p.name}` });
+          buttons[buttons.length - 1].push({ text: `🎫 ${p.name} (Rp ${meta.price})`, callback_data: vouchGenCallbackData(p.name) });
         });
         buttons.push([{ text: '⬅️ Kembali', callback_data: 'menu_vouch' }]);
         
@@ -730,25 +960,50 @@ function initTelegram() {
     }
     
     else if (data.startsWith('vouch_gen:')) {
-      const profileName = data.split(':')[1];
+      const profileName = parseVouchGenCallback(data);
+      // Audit35 T9: klaim callback ID unik + maintenance SEBELUM MikroTik.
+      let tgClaim35 = null;
       try {
-        const profiles = await mikrotikSvc.getHotspotUserProfiles();
-        const profile = profiles.find(p => p.name === profileName);
-        if (!profile) throw new Error('Profil tidak ditemukan');
-
+        tgClaim35 = require('./moneyAudit35Service').claimTelegramAction(db, {
+          callbackId: query.id, chatId, command: 'vouch_gen' });
+        if (!tgClaim35.claimed) {
+          bot.sendMessage(chatId, '⚠️ ' + (tgClaim35.message || 'Tombol ini sudah diproses.'));
+          bot.answerCallbackQuery(query.id);
+          return;
+        }
+      } catch (e) {
+        bot.sendMessage(chatId, '⚠️ ' + e.message);
+        bot.answerCallbackQuery(query.id);
+        return;
+      }
+      try {
+        if (!profileName) {
+          const e = new Error('Profil voucher tidak terbaca dari tombol; buka menu paket lagi.');
+          e.definiteNoEffect = true; throw e;
+        }
+        // Audit36 #14: profil dibaca dari router Voucher yang
+        // sama dengan menu + tujuan create, bukan router default.
+        const voucherRouter = mikrotikSvc.voucherRouterInfo
+          ? mikrotikSvc.voucherRouterInfo().voucherRouter : null;
+        const routerId = voucherRouter && voucherRouter.id != null ? voucherRouter.id : null;
+        if (routerId == null) {
+          const e = new Error('MikroTik Voucher utama belum teridentifikasi; voucher tidak dibuat agar tidak salah router.');
+          e.definiteNoEffect = true; throw e;
+        }
+        const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
+        const profile = (profiles || []).find(p => p.name === profileName);
+        if (!profile) {
+          const e = new Error('Profil tidak ditemukan');
+          e.definiteNoEffect = true; throw e;
+        }
         const meta = parseMikhmon(profile.onLogin);
-        if (!meta) throw new Error('Data harga/durasi profil tidak ditemukan (Format Mikhmon)');
+        if (!meta) {
+          const e = new Error('Data harga/durasi profil tidak ditemukan (Format Mikhmon)');
+          e.definiteNoEffect = true; throw e;
+        }
 
-        const pin = Math.floor(1000 + Math.random() * 9000).toString();
-        
-        await mikrotikSvc.addHotspotUser({
-          server: 'all',
-          name: pin,
-          password: pin,
-          profile: profileName,
-          'limit-uptime': meta.validity,
-          comment: `vc-${pin}-${profileName}`
-        });
+        const made = await createTelegramVoucher({ profile: profileName, validity: meta.validity });
+        const pin = made.code;
         
         let res = `*🎫 VOUCHER BERHASIL (INSTAN)*\n\n`;
         res += `🎫 KODE VOUCHER: \`${pin}\`\n`;
@@ -757,28 +1012,57 @@ function initTelegram() {
         res += `📦 Paket: ${profileName}\n`;
         res += `\n_Silakan masukkan kode di atas pada halaman login hotspot._`;
         
+        require('./moneyAudit35Service').finishTelegramAction(db, tgClaim35.key, 'done');
         bot.sendMessage(chatId, res, { parse_mode: 'Markdown' });
       } catch (e) {
+        // Profil tidak ditemukan = tanpa efek, lepas; selain itu
+        // ambigu (voucher mungkin tercipta) tetap processing.
+        require('./moneyAudit35Service').finishTelegramAction(db, tgClaim35.key,
+          require('./moneyAudit35Service').telegramErrorOutcome(e));
         bot.sendMessage(chatId, 'Gagal: ' + e.message);
       }
     }
-    
+
     bot.answerCallbackQuery(query.id);
   });
 
+  // Audit34 S26+F3: dedupe update + maintenance semua perintah uang.
+  // Audit35 T9: processing -> done hanya efek terbukti; gagal
+  // tanpa efek dilepas, ambigu tetap processing.
+  const telegramMoneyClaim = (msg, command) => {
+    const claim = require('./moneyAudit35Service').claimTelegramAction(db, {
+      updateId: msg.message_id, chatId: msg.chat.id, command });
+    if (!claim.claimed) throw new Error(claim.message);
+    return claim.key;
+  };
+  const telegramFinish = (key, outcome) => {
+    try { require('./moneyAudit35Service').finishTelegramAction(db, key, outcome); } catch (_) {}
+  };
+  // Audit35 integrasi: error validasi/no_effect melepas klaim;
+  // error ambigu tetap processing (tidak dobel).
+  const telegramFinishError = (key, e) => {
+    if (!key) return;
+    telegramFinish(key,
+      require('./moneyAudit35Service').telegramErrorOutcome(e));
+  };
   // Custom Commands
   bot.onText(/\/vouch (\S+) (\S+) (.+)/, async (msg, match) => {
     if (!isAdmin(msg)) return;
-    const [_, profile, limit, comment] = match;
-    try {
-      const pin = Math.floor(1000 + Math.random() * 9000).toString();
-      await mikrotikSvc.addHotspotUser({
-        server: 'all', name: pin, password: pin, profile, 'limit-uptime': limit, comment
+    const [_, profile, limit] = match;
+    return tgQueueConfirm43(bot, msg,
+      `🎫 *Konfirmasi buat voucher*\nPaket: *${profile}*\nLimit: *${limit}*`,
+      async (yaMsg) => {
+        let tgKey35 = null;
+        try {
+          tgKey35 = telegramMoneyClaim(yaMsg, 'vouch');
+          const made = await createTelegramVoucher({ profile, validity: limit });
+          telegramFinish(tgKey35, 'done');
+          bot.sendMessage(msg.chat.id, `*🎫 VOUCHER BERHASIL*\n\n🎫 KODE VOUCHER: \`${made.code}\`\n📦 Paket: ${profile}\n⏳ Limit: ${limit}`, { parse_mode: 'Markdown' });
+        } catch (e) {
+          telegramFinishError(tgKey35, e);
+          bot.sendMessage(msg.chat.id, 'Gagal: ' + e.message);
+        }
       });
-      bot.sendMessage(msg.chat.id, `*🎫 VOUCHER BERHASIL*\n\n🎫 KODE VOUCHER: \`${pin}\`\n📦 Paket: ${profile}\n⏳ Limit: ${limit}`, { parse_mode: 'Markdown' });
-    } catch (e) {
-      bot.sendMessage(msg.chat.id, 'Gagal: ' + e.message);
-    }
   });
 
   bot.onText(/\/vcr\s+(\S+)\s+(\S+)/i, async (msg, match) => {
@@ -786,22 +1070,20 @@ function initTelegram() {
     const chatId = msg.chat.id;
     const code = match[1];
     const profile = match[2];
-    try {
-      const now = new Date();
-      const dateStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
-      const comment = `vc ${code} ${dateStr}`;
-
-      await mikrotikSvc.addHotspotUser({
-        name: code,
-        password: code,
-        profile: profile,
-        comment: comment
+    return tgQueueConfirm43(bot, msg,
+      `🎫 *Konfirmasi buat voucher*\nKode: *${code}*\nProfile: *${profile}*`,
+      async (yaMsg) => {
+        let tgKey35 = null;
+        try {
+          tgKey35 = telegramMoneyClaim(yaMsg, 'vcr');
+          const made = await createTelegramVoucher({ profile, manualCode: code });
+          telegramFinish(tgKey35, 'done');
+          bot.sendMessage(chatId, `✅ Voucher Hotspot *${made.code}* berhasil dibuat.\n\n👤 User: \`${made.code}\`\n🔑 Pass: \`${made.code}\`\n📦 Profile: *${profile}*\n⏳ Limit: ${made.limit}\n📝 Comment: *${made.comment}*`, { parse_mode: 'Markdown' });
+        } catch (e) {
+          telegramFinishError(tgKey35, e);
+          bot.sendMessage(chatId, '❌ Gagal buat voucher: ' + e.message);
+        }
       });
-
-      bot.sendMessage(chatId, `✅ Voucher Hotspot *${code}* berhasil dibuat.\n\n👤 User: \`${code}\`\n🔑 Pass: \`${code}\`\n📦 Profile: *${profile}*\n📝 Comment: *${comment}*`, { parse_mode: 'Markdown' });
-    } catch (e) {
-      bot.sendMessage(chatId, '❌ Gagal buat voucher: ' + e.message);
-    }
   });
 
   bot.onText(/\/kick (\S+)/, async (msg, match) => {
@@ -849,7 +1131,7 @@ function initTelegram() {
     
     let res = `*🔍 HASIL PENCARIAN (${customers.length})*\n\n`;
     customers.slice(0, 10).forEach(c => {
-      res += `👤 *${c.name}*\n📞 ${c.phone}\n🚦 Status: ${c.status === 'active' ? '✅ Aktif' : '🚫 Terisolir'}\n\n`;
+      res += `👤 *${c.name}*\n📞 ${c.phone}\n🚦 Status: ${String(c.status || '').trim().toLowerCase() === 'active' ? '✅ Aktif' : '🚫 Terisolir'}\n\n`;
     });
     if (customers.length > 10) res += `_...dan ${customers.length - 10} lainnya._`;
     bot.sendMessage(msg.chat.id, res, { parse_mode: 'Markdown' });
@@ -883,16 +1165,29 @@ function initTelegram() {
     try {
       let targetInvId = null;
       let targetInv = null;
+      const invPrefix = keyRaw.match(/^(?:INV|TAGIHAN)[-# ]?(\d+)$/i);
+      const custPrefix = keyRaw.match(/^(?:PEL|PELANGGAN|CUST)[-# ]?(\d+)$/i);
       const isNumeric = /^\d+$/.test(keyRaw);
-      if (isNumeric) {
+      if (invPrefix) {
+        targetInvId = Number(invPrefix[1]);
+        targetInv = billingSvc.getInvoiceById(targetInvId);
+      } else if (isNumeric) {
         targetInvId = Number(keyRaw);
         targetInv = billingSvc.getInvoiceById(targetInvId);
+        const custById = customerSvc.getCustomerById(Number(keyRaw));
+        if (targetInv && custById && Number(targetInv.customer_id) !== Number(custById.id)) {
+          const custUnpaid = billingSvc.getUnpaidInvoicesByCustomerId(custById.id) || [];
+          if (custUnpaid.length) {
+            return bot.sendMessage(chatId, `⚠️ Angka *${keyRaw}* ambigu: bisa Invoice #${targetInv.id} atau Pelanggan ${custById.name} (tagihan #${custUnpaid[0].id}).\nKirim tegas: \`/lunas INV-${targetInv.id}\` atau \`/lunas PEL-${custById.id}\`. Tidak ada yang dilunasi.`, { parse_mode: 'Markdown' });
+          }
+        }
       }
 
       if (!targetInv) {
         let cust =
+          (custPrefix ? customerSvc.getCustomerById(Number(custPrefix[1])) : null) ||
           (isNumeric ? customerSvc.getCustomerById(Number(keyRaw)) : null) ||
-          customerSvc.findCustomerByAny(keyRaw);
+          (invPrefix || custPrefix ? null : customerSvc.findCustomerByAny(keyRaw));
 
         if (!cust) {
           const candidates = customerSvc.getAllCustomers(keyRaw) || [];
@@ -923,11 +1218,32 @@ function initTelegram() {
         const enriched = billingSvc.getInvoiceById(targetInvId);
         if (enriched) targetInv = enriched;
       }
-      if (targetInv && targetInv.status === 'paid') {
-        return bot.sendMessage(chatId, `✅ Invoice *#${targetInv.id}* sudah berstatus LUNAS.`, { parse_mode: 'Markdown' });
+      if (targetInv && moneyPolicy.isPaidInvoiceStatus(targetInv.status)) {
+        return bot.sendMessage(chatId, `✅ Invoice *#${targetInv.id}* sudah berstatus LUNAS sebelumnya. Tidak dibuatkan struk baru.`, { parse_mode: 'Markdown' });
       }
 
-      billingSvc.markAsPaid(targetInvId, 'Telegram Bot Admin', 'Paid via Telegram Command');
+      const snapInv43 = { id: targetInv.id, customerId: targetInv.customer_id,
+        amount: Number(targetInv.amount) };
+      return tgQueueConfirm43(bot, msg,
+        `🧾 *Konfirmasi lunas*\nInvoice: *#${targetInv.id}*\nPelanggan: *${targetInv.customer_name || '-'}* (ID ${targetInv.customer_id})\nPeriode: ${targetInv.period_month}/${targetInv.period_year}\nNominal: *Rp ${Number(targetInv.amount || 0).toLocaleString('id-ID')}*\nStatus: belum lunas`,
+        async (yaMsg) => {
+      try {
+      const freshInv43 = billingSvc.getInvoiceById(snapInv43.id);
+      if (!freshInv43 || Number(freshInv43.customer_id) !== Number(snapInv43.customerId) ||
+          Number(freshInv43.amount) !== snapInv43.amount ||
+          String(freshInv43.status || '').trim().toLowerCase() !== 'unpaid') {
+        return bot.sendMessage(chatId, '❌ Tagihan sudah berubah sejak ringkasan dibuat, jadi tidak dilunasi. Ulangi perintahnya.');
+      }
+      targetInv = freshInv43; targetInvId = freshInv43.id;
+      const tgKey35 = telegramMoneyClaim(yaMsg, 'lunas');
+      const paidRes = billingSvc.markAsPaid(targetInvId, 'Telegram Bot Admin', 'Paid via Telegram Command', { type: 'telegram_admin', name: 'Admin Telegram Bot' });
+      telegramFinish(tgKey35, paidRes && paidRes.changes === 1 ? 'done' : 'no_effect');
+      if (!paidRes || paidRes.changes !== 1) {
+        if (paidRes && paidRes.alreadyPaid) {
+          return bot.sendMessage(chatId, `✅ Invoice *#${targetInvId}* sudah LUNAS sebelumnya. Tidak dibuatkan struk baru.`, { parse_mode: 'Markdown' });
+        }
+        return bot.sendMessage(chatId, `❌ Invoice *#${targetInvId}* tidak dilunaskan: ${paidRes?.error || 'status/nominal tidak sah'}.`, { parse_mode: 'Markdown' });
+      }
 
       const customer = customerSvc.getCustomerById(targetInv.customer_id);
       const formatter = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 });
@@ -958,16 +1274,22 @@ function initTelegram() {
       const waBot = await import('./whatsappBot.mjs').catch(() => null);
       let waNotifStatus = 'tidak dikirim (WA offline)';
 
-      if (customer && customer.status === 'suspended') {
+      if (customer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status)) {
         const freshCustomer = customerSvc.getAllCustomers().find(c => c.id === targetInv.customer_id);
         const unpaidCount = freshCustomer && Number.isFinite(Number(freshCustomer.unpaid_count)) ? Number(freshCustomer.unpaid_count) : 1;
         if (unpaidCount === 0) {
-          await customerSvc.activateCustomer(targetInv.customer_id);
+          const act42 = require('../utils/activateResult')
+            .interpretActivateResult(
+              await customerSvc.activateCustomer(targetInv.customer_id));
           if (waBot && waBot.currentSock) {
-            const ok = await waBot.notifyCustomer(waBot.currentSock, null, notifyTag, waMessage + `\n\n🟢 Layanan internet Anda sudah aktif kembali.`);
+            const ok = await waBot.notifyCustomer(waBot.currentSock, null, notifyTag, waMessage + (act42.ok
+              ? `\n\n🟢 Layanan internet Anda sudah aktif kembali.`
+              : `\n\n⚠️ Pembayaran lunas, aktivasi layanan belum terbukti. Admin akan memeriksa.`));
             waNotifStatus = ok ? 'terkirim' : 'gagal';
           }
-          await bot.sendMessage(chatId, `✅ Invoice *#${targetInvId}* LUNAS. Pelanggan *${customerName}* otomatis diaktifkan kembali.\n📩 Notif WA pelanggan: ${waNotifStatus}`);
+          await bot.sendMessage(chatId, act42.ok
+            ? `✅ Invoice *#${targetInvId}* LUNAS. Pelanggan *${customerName}* otomatis diaktifkan kembali.\n📩 Notif WA pelanggan: ${waNotifStatus}`
+            : `✅ Invoice *#${targetInvId}* LUNAS, tetapi buka isolir *${customerName}* belum terbukti: ${act42.message}\n📩 Notif WA pelanggan: ${waNotifStatus}`);
         } else {
           if (waBot && waBot.currentSock) {
             const ok = await waBot.notifyCustomer(waBot.currentSock, null, notifyTag, waMessage + `\n\n⚠️ Masih ada ${unpaidCount} tagihan lain yang belum dibayar.`);
@@ -982,6 +1304,10 @@ function initTelegram() {
         }
         await bot.sendMessage(chatId, `✅ Invoice *#${targetInvId}* (a.n ${customerName}) berhasil ditandai LUNAS.\n📩 Notif WA pelanggan: ${waNotifStatus}`);
       }
+      } catch (e) {
+        bot.sendMessage(chatId, '❌ Gagal update status: ' + e.message);
+      }
+        });
     } catch (e) {
       bot.sendMessage(chatId, '❌ Gagal update status: ' + e.message);
     }
@@ -992,12 +1318,35 @@ function initTelegram() {
     const chatId = msg.chat.id;
     const month = Number(match[1]);
     const year = Number(match[2]);
-    try {
-      const res = billingSvc.generateMonthlyInvoices(month, year);
-      bot.sendMessage(chatId, `✅ Berhasil generate tagihan untuk periode *${month}/${year}*.\n🧾 Jumlah: ${res.generatedCount} tagihan baru.`, { parse_mode: 'Markdown' });
-    } catch (e) {
-      bot.sendMessage(chatId, '❌ Gagal generate tagihan: ' + e.message);
+    if (!Number.isInteger(month) || month < 1 || month > 12 ||
+        !Number.isInteger(year) || year < 2000 || year > 2100) {
+      return bot.sendMessage(chatId, '❌ Periode generate tidak sah. Contoh: `/generate 1 2027`.');
     }
+    let existing43 = 0;
+    try {
+      existing43 = Number(db.prepare(
+        'SELECT COUNT(*) AS c FROM invoices WHERE period_month=? AND period_year=?')
+        .get(month, year)?.c || 0);
+    } catch (_) {}
+    return tgQueueConfirm43(bot, msg,
+      `🧾 *Konfirmasi generate tagihan*\nPeriode: *${month}/${year}*\nTagihan periode ini sudah ada: ${existing43}\nGenerate hanya membuat tagihan yang belum ada.`,
+      async (yaMsg) => {
+        let tgKey35 = null;
+        try {
+          const nowExisting43 = Number(db.prepare(
+            'SELECT COUNT(*) AS c FROM invoices WHERE period_month=? AND period_year=?')
+            .get(month, year)?.c || 0);
+          if (nowExisting43 !== existing43)
+            throw new Error('Jumlah tagihan periode ini sudah berubah sejak ringkasan; ulangi perintahnya.');
+          tgKey35 = telegramMoneyClaim(yaMsg, 'generate');
+          const res = billingSvc.generateMonthlyInvoices(month, year);
+          telegramFinish(tgKey35, 'done');
+          bot.sendMessage(chatId, `✅ Berhasil generate tagihan untuk periode *${month}/${year}*.\n🧾 Jumlah: ${Number(res) || 0} tagihan baru.`, { parse_mode: 'Markdown' });
+        } catch (e) {
+          telegramFinishError(tgKey35, e);
+          bot.sendMessage(chatId, '❌ Gagal generate tagihan: ' + e.message);
+        }
+      });
   });
 
   bot.onText(/\/isolir(?:\s+(.+))?/i, async (msg, match) => {
@@ -1008,8 +1357,10 @@ function initTelegram() {
     try {
       const cust = customerSvc.findCustomerByAny(targetId);
       if (!cust) return bot.sendMessage(chatId, `❌ Pelanggan *${targetId}* tidak ditemukan.`, { parse_mode: 'Markdown' });
-      await customerSvc.suspendCustomer(cust.id);
-      bot.sendMessage(chatId, `✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil di-isolir.`, { parse_mode: 'Markdown' });
+      const isoRes = await customerSvc.suspendCustomer(cust.id, { manual: true });
+      bot.sendMessage(chatId, isoRes && isoRes.isolated
+        ? `✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil di-isolir.`
+        : `⚠️ Isolir belum penuh: ${(isoRes && isoRes.message) || 'periksa MikroTik manual.'}`, { parse_mode: 'Markdown' });
     } catch (e) {
       bot.sendMessage(chatId, '❌ Gagal isolir: ' + e.message);
     }
@@ -1023,20 +1374,28 @@ function initTelegram() {
     try {
       const cust = customerSvc.findCustomerByAny(targetId);
       if (!cust) return bot.sendMessage(chatId, `❌ Pelanggan *${targetId}* tidak ditemukan.`, { parse_mode: 'Markdown' });
-      await customerSvc.activateCustomer(cust.id);
-      bot.sendMessage(chatId, `✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil diaktifkan kembali.`, { parse_mode: 'Markdown' });
+      // Audit39 #2: aktivasi manual Telegram ditahan maintenance.
+      require('./moneyAudit34Service')
+        .assertNotMaintenance(db, 'aktivasi pelanggan manual');
+      const act42 = require('../utils/activateResult')
+        .interpretActivateResult(
+          await customerSvc.activateCustomer(cust.id));
+      bot.sendMessage(chatId, act42.ok
+        ? `✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil diaktifkan kembali.`
+        : `⚠️ Buka isolir *${cust.name}* (ID: ${cust.id}) belum terbukti: ${act42.message}`,
+        { parse_mode: 'Markdown' });
     } catch (e) {
       bot.sendMessage(chatId, '❌ Gagal mengaktifkan pelanggan: ' + e.message);
     }
   });
 
-  bot.onText(/\/topup\s+(\S+)\s+(\d+)(?:\s+(.+))?/i, async (msg, match) => {
+  bot.onText(/\/topup\s+(\S+)\s+(\S+)(?:\s+(.+))?/i, async (msg, match) => {
     if (!isAdmin(msg)) return;
     const chatId = msg.chat.id;
     const agentKeyRaw = String(match[1] || '').trim();
-    const amount = Number(match[2]) || 0;
+    const amount = require('./moneyAudit34Service').parseStrictRupiahInput(match[2]) || 0;
     const note = String(match[3] || 'Topup via Telegram').trim();
-
+    let tgKey35 = null;
     try {
       if (!agentKeyRaw) throw new Error('Agent username/id tidak valid');
       if (!amount) throw new Error('Nominal tidak valid');
@@ -1052,27 +1411,48 @@ function initTelegram() {
       const agentKeyLc = agentKey.toLowerCase();
       const agentDigits = normalizeDigits(agentKey);
 
-      const agent = agentSvc.getAllAgents().find(a => 
+      const candidates = agentSvc.getAllAgents().filter(a =>
         String(a.id) === agentKey ||
         String(a.username || '').toLowerCase() === agentKeyLc ||
-        (a.phone && normalizeDigits(a.phone) === agentDigits) ||
+        (agentDigits && a.phone && normalizeDigits(a.phone) === agentDigits) ||
         String(a.name || '').toLowerCase() === agentKeyLc
       );
-
+      const uniq = [...new Map(candidates.map(a => [a.id, a])).values()];
+      if (uniq.length > 1) throw new Error('Kunci seller ambigu (cocok ke ' + uniq.length + ' seller); sebut username/ID persis.');
+      const agent = uniq[0] || null;
       if (!agent) throw new Error(`Agent "${agentKeyRaw}" tidak ditemukan`);
-
-      const actorName = msg.from.first_name || 'Telegram Admin';
-      const r = agentSvc.topupAgent(agent.id, amount, note, actorName);
-      
-      bot.sendMessage(chatId, 
-        `💸 *TOPUP AGENT BERHASIL*\n\n` +
-        `👤 Agent: *${agent.name}* (@${agent.username || '-'})\n` +
-        `💰 Nominal: Rp ${Number(amount || 0).toLocaleString('id-ID')}\n` +
-        `📈 Saldo: Rp ${Number(r.before || 0).toLocaleString('id-ID')} ➜ Rp ${Number(r.after || 0).toLocaleString('id-ID')}\n` +
-        `📝 Catatan: ${note}`,
-        { parse_mode: 'Markdown' }
-      );
+      const snapAgent43 = { id: agent.id, username: agent.username || '',
+        balance: Number(agent.balance || 0) };
+      return tgQueueConfirm43(bot, msg,
+        `💸 *Konfirmasi topup seller*\nSeller: *${agent.name}* (@${agent.username || '-'}, ID ${agent.id})\nNominal: *Rp ${amount.toLocaleString('id-ID')}*\nSaldo sekarang: Rp ${snapAgent43.balance.toLocaleString('id-ID')} ➜ perkiraan Rp ${(snapAgent43.balance + amount).toLocaleString('id-ID')}\nCatatan: ${note}`,
+        async (yaMsg) => {
+          let key43 = null;
+          try {
+            const freshAgent43 = (agentSvc.getAllAgents() || [])
+              .find(a => Number(a.id) === Number(snapAgent43.id));
+            if (!freshAgent43 ||
+                String(freshAgent43.username || '') !== snapAgent43.username ||
+                Number(freshAgent43.balance || 0) !== snapAgent43.balance) {
+              return bot.sendMessage(chatId, '❌ Seller/saldo sudah berubah sejak ringkasan dibuat, jadi topup tidak dijalankan. Ulangi perintahnya.');
+            }
+            key43 = telegramMoneyClaim(yaMsg, 'topup');
+            const actorName = yaMsg.from.first_name || 'Telegram Admin';
+            const r = agentSvc.topupAgent(agent.id, amount, note, actorName);
+            telegramFinish(key43, 'done');
+            bot.sendMessage(chatId,
+              `💸 *TOPUP AGENT BERHASIL*\n\n` +
+              `👤 Agent: *${agent.name}* (@${agent.username || '-'})\n` +
+              `💰 Nominal: Rp ${Number(amount || 0).toLocaleString('id-ID')}\n` +
+              `📈 Saldo: Rp ${Number(r.before || 0).toLocaleString('id-ID')} ➜ Rp ${Number(r.after || 0).toLocaleString('id-ID')}\n` +
+              `📝 Catatan: ${note}`,
+              { parse_mode: 'Markdown' });
+          } catch (e) {
+            telegramFinishError(key43, e);
+            bot.sendMessage(chatId, '❌ Gagal topup agent: ' + e.message);
+          }
+        });
     } catch (e) {
+      telegramFinishError(tgKey35, e);
       bot.sendMessage(chatId, '❌ Gagal topup agent: ' + e.message);
     }
   });
@@ -1147,11 +1527,13 @@ function initTelegram() {
       }
 
       await bot.sendMessage(chatId, `⏳ Mencoba me-reboot ONU *${targetTag}*...`, { parse_mode: 'Markdown' });
-      const ok = await customerDevice.rebootDevice(targetTag);
-      if (ok) {
+      // Audit 30: rebootDevice tidak pernah ada (selalu throw =
+      // gagal palsu); requestReboot objek {ok} wajib dicek .ok.
+      const result = await customerDevice.requestReboot(targetTag);
+      if (result && result.ok === true) {
         bot.sendMessage(chatId, `✅ ONU *${targetTag}* berhasil diperintahkan untuk reboot.`, { parse_mode: 'Markdown' });
       } else {
-        bot.sendMessage(chatId, `❌ Gagal reboot ONU *${targetTag}*.`, { parse_mode: 'Markdown' });
+        bot.sendMessage(chatId, `❌ Gagal reboot ONU *${targetTag}*. ${(result && result.message) || ''}`, { parse_mode: 'Markdown' });
       }
     } catch (e) {
       bot.sendMessage(chatId, '❌ Gagal reboot ONU: ' + e.message);
@@ -1162,7 +1544,7 @@ function initTelegram() {
     if (!isAdmin(msg)) return;
     const chatId = msg.chat.id;
     const inputTag = match[1];
-    const newSSID = match[2];
+    const newSSID = customerDevice.normalizeWifiSsid(match[2]);
     try {
       const cust = customerSvc.findCustomerByAny(inputTag);
       const targetTag = cust ? (cust.genieacs_tag || cust.pppoe_username || cust.phone || inputTag) : inputTag;
@@ -1173,11 +1555,13 @@ function initTelegram() {
       }
 
       await bot.sendMessage(chatId, `⏳ Mengubah SSID untuk *${targetTag}* menjadi *${newSSID}*...`, { parse_mode: 'Markdown' });
-      const ok = await customerDevice.updateSSID(targetTag, newSSID);
-      if (ok) {
-        bot.sendMessage(chatId, `✅ SSID untuk *${targetTag}* berhasil diubah menjadi *${newSSID}*.`, { parse_mode: 'Markdown' });
+      const result = await customerDevice.updateSSID(targetTag, newSSID);
+      if (result.ok) {
+        bot.sendMessage(chatId, `✅ SSID untuk *${targetTag}* berhasil diubah menjadi *${newSSID}*${result.ssid5g ? ` (5GHz: *${result.ssid5g}*)` : ''}.`, { parse_mode: 'Markdown' });
+      } else if (result.partial) {
+        bot.sendMessage(chatId, `⚠️ ${result.message}`, { parse_mode: 'Markdown' });
       } else {
-        bot.sendMessage(chatId, `❌ Gagal mengubah SSID untuk *${targetTag}*.`, { parse_mode: 'Markdown' });
+        bot.sendMessage(chatId, `❌ Gagal mengubah SSID untuk *${targetTag}*. ${result.message || ''}`, { parse_mode: 'Markdown' });
       }
     } catch (e) {
       bot.sendMessage(chatId, '❌ Gagal ganti SSID: ' + e.message);
@@ -1188,7 +1572,8 @@ function initTelegram() {
     if (!isAdmin(msg)) return;
     const chatId = msg.chat.id;
     const inputTag = match[1];
-    const newPass = match[2];
+    // Audit 29 #7: kanonis sama modem/laporan.
+    const newPass = customerDevice.normalizeWifiPassword(match[2]);
     try {
       const cust = customerSvc.findCustomerByAny(inputTag);
       const targetTag = cust ? (cust.genieacs_tag || cust.pppoe_username || cust.phone || inputTag) : inputTag;
@@ -1198,23 +1583,29 @@ function initTelegram() {
         return bot.sendMessage(chatId, `❌ Target *${inputTag}* tidak ditemukan di GenieACS.`);
       }
 
-      if (newPass.length < 8) {
-        return bot.sendMessage(chatId, `⚠️ Password WiFi minimal harus 8 karakter.`);
+      if (newPass.length < 8 || newPass.length > 63) {
+        return bot.sendMessage(chatId, `⚠️ Password WiFi wajib 8-63 karakter (spasi di awal/akhir tidak dihitung).`);
       }
 
       await bot.sendMessage(chatId, `⏳ Mengubah sandi WiFi untuk *${targetTag}*...`);
-      const ok = await customerDevice.updatePassword(targetTag, newPass);
-      if (ok) {
+      const result = await customerDevice.updatePassword(targetTag, newPass);
+      if (result.ok) {
         bot.sendMessage(chatId, `✅ Sandi WiFi untuk *${targetTag}* berhasil diubah menjadi: \`${newPass}\``, { parse_mode: 'Markdown' });
+
+      } else if (result.partial) {
+        bot.sendMessage(chatId, `⚠️ ${result.message} Sandi baru berlaku di band ${result.appliedBands.join(', ')}.`, { parse_mode: 'Markdown' });
       } else {
-        bot.sendMessage(chatId, `❌ Gagal mengubah sandi WiFi untuk *${targetTag}*.`);
+        bot.sendMessage(chatId, `❌ Gagal mengubah sandi WiFi untuk *${targetTag}*. ${result.message || ''}`, { parse_mode: 'Markdown' });
       }
     } catch (e) {
       bot.sendMessage(chatId, '❌ Gagal ganti sandi WiFi: ' + e.message);
     }
   });
 
-  // --- Perintah Asisten Grup & Utilitas Jaringan (Dapat diakses oleh Member Grup & Admin) ---
+  // --- Perintah Asisten Grup & Utilitas Jaringan ---
+  // /fitur + /bantuan untuk member grup; /dns + /ping KHUSUS admin
+  // (audit putaran 23): tanpa admin, member grup bisa memakai
+  // server untuk memindai/menghubungi host internal (SSRF).
   
   bot.onText(/\/fitur(?:@\w+)?/i, async (msg) => {
     try {
@@ -1226,6 +1617,7 @@ function initTelegram() {
   });
 
   bot.onText(/\/dns(?:@\w+)?(?:\s+(\S+))?(?:\s+(\S+))?/i, async (msg, match) => {
+    if (!isAdmin(msg)) return;
     const domain = match[1];
     const type = match[2] || 'A';
     if (!domain) {
@@ -1241,6 +1633,7 @@ function initTelegram() {
   });
 
   bot.onText(/\/ping(?:@\w+)?(?:\s+(\S+))?/i, async (msg, match) => {
+    if (!isAdmin(msg)) return;
     const host = match[1];
     if (!host) {
       return bot.sendMessage(msg.chat.id, '💡 Format ping: `/ping <domain/IP>`\nContoh: `/ping google.com` atau `/ping 1.1.1.1`', {
@@ -1258,9 +1651,9 @@ function initTelegram() {
     const helpText = `🤖 *PANDUAN ASISTEN GRUP GOBESNET*\n\n` +
       `*Konsultasi Fitur Aplikasi:*\n` +
       `• Ketik \`/tanya <pertanyaan>\`\n` +
-      `• Mention @${botMe?.username || 'bot'} diikuti pertanyaan Anda\n` +
+      `• Mention @${escapeTelegramMarkdown(botMe?.username || 'bot')} diikuti pertanyaan Anda\n` +
       `• Atau reply salah satu pesan bot\n\n` +
-      `*Perintah Utilitas Jaringan:*\n` +
+      `*Perintah Utilitas Jaringan (khusus admin):*\n` +
       `• \`/dns <domain> [tipe]\` : Cek record DNS (A, MX, TXT, NS)\n` +
       `• \`/ping <host>\` : Cek latensi dan status koneksi host\n` +
       `• \`/fitur\` : Rangkuman modul sistem aplikasi\n\n` +
@@ -1313,8 +1706,7 @@ function generateTtsAudio(text) {
 async function sendAdminVoiceNotification(text, caption = '') {
   try {
     if (!telegramEnabled()) return false;
-    const raw = String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || '');
-    const targets = raw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
+    const targets = telegramNotificationChatIds();
     if (targets.length === 0) return false;
 
     let activeBot = bot;
@@ -1340,7 +1732,7 @@ async function sendAdminVoiceNotification(text, caption = '') {
           filename: 'notif_dana.ogg',
           contentType: 'audio/ogg'
         });
-        logger.info(`[Telegram TTS] Voice note berhasil dikirim ke Admin (${target}): "${text}"`);
+        logger.info(`[Telegram TTS] Voice note berhasil dikirim ke Admin (${moneyPolicy.maskIdForLog(target)})`);
       } catch (voiceErr) {
         logger.warn('[Telegram TTS] sendVoice fallback to sendAudio: ' + voiceErr.message);
         await activeBot.sendAudio(target, audioBuf, {
@@ -1409,9 +1801,7 @@ async function sendAdminMessage(text, options = {}) {
 
 /** Status bot tanpa token: untuk label Pengaturan/WhatsApp. */
 function getTelegramBotStatus() {
-  const raw = String(getSetting('telegram_admin_id', '') ||
-    getSetting('telegram_admin_chat_id', '') ||
-    getSetting('telegram_chat_id', '') || '');
+  const raw = telegramNotificationChatIds().join(',');
   return {
     enabled: telegramEnabled(),
     configured: Boolean(telegramEnabled() &&
@@ -1427,8 +1817,7 @@ async function sendAdminDocument(filePath, caption = '') {
     // Telegram nonaktif = jangan kirim apa pun, walau token/admin ID lama
     // masih tersimpan. Backup lokal tidak bergantung pada kiriman ini.
     if (!telegramEnabled()) return false;
-    const raw = String(getSetting('telegram_admin_id', '') || getSetting('telegram_admin_chat_id', '') || getSetting('telegram_chat_id', '') || '');
-    const targets = raw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
+    const targets = telegramNotificationChatIds();
     if (!targets.length) return false;
     let activeBot = bot;
     if (!activeBot) { const token = getSetting('telegram_bot_token', ''); if (token) activeBot = new TelegramBot(token, { request: { family: 4 } }); }
@@ -1440,7 +1829,15 @@ async function sendAdminDocument(filePath, caption = '') {
 
 // Export for manual re-init from settings & external triggers
 module.exports = {
+  escapeTelegramMarkdown,
+  buildTelegramWelcomeText,
+  createTelegramVoucher,
+  sellableTelegramVoucherProfiles,
+  vouchGenCallbackData, parseVouchGenCallback,
   initTelegram,
+  isTelegramAdminPerson,
+  telegramAdminPersonIds,
+  telegramNotificationChatIds,
   sendAdminVoiceNotification,
   sendAdminMessage,
   sendAdminMessageToChat,

@@ -99,6 +99,13 @@ function updateOdp(id, raw) {
   const nextKind=normalizeKind((raw||{}).node_kind||(raw||{}).kind||existing.node_kind);
   if(nextKind==='odc'&&existing.node_kind!=='odc'&&(existing.customer_count||existing.ap_count)) throw new Error(existing.name+' masih dipakai pelanggan/AP, tidak bisa diubah jadi ODC. Pindahkan dulu.');
   const data = validateOdp({ ...(raw||{}), node_kind: nextKind });
+  // Audit 32 #6: kapasitas tidak boleh diturunkan di bawah
+  // port yang sudah terpakai nyata (pelanggan+AP+ODP anak).
+  if (data.port_capacity < Number(existing.used_count || 0)) {
+    throw new Error(existing.name + ' sudah memakai ' + existing.used_count +
+      ' port; kapasitas tidak bisa diturunkan menjadi ' + data.port_capacity +
+      '. Pindahkan pelanggan/AP dulu atau naikkan kapasitas.');
+  }
   const stmt = db.prepare(`
     UPDATE odps 
     SET name = ?, olt_id = ?, pon_port = ?, port_capacity = ?, lat = ?, lng = ?, description = ?, cable_length_m = ?, node_kind = ?, photo_path = CASE WHEN ? <> '' THEN ? ELSE photo_path END

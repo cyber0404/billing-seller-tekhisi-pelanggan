@@ -54,7 +54,7 @@ function getReceivableSplit(db, now) {
       COALESCE(SUM(amount),0) AS all_amount,
       COUNT(*) AS all_count,
       COUNT(DISTINCT customer_id) AS all_customers
-    FROM invoices WHERE LOWER(status)='unpaid'`)
+    FROM invoices WHERE LOWER(TRIM(COALESCE(status,'')))='unpaid'`)
     .get(idx, idx, idx, idx, idx, idx, idx, idx, idx) || {};
   return {
     periodAmount: Number(row.period_amount || 0),

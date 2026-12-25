@@ -27,6 +27,11 @@ function asInt(value) {
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 }
+// Audit43 #9
+const normStatus43 = (v) => String(v || '').trim().toLowerCase()
+  .replace(/[\s-]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+const normStatusSql43 = (col) =>
+  `REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col},''))),'-','_'),' ','_'),'__','_'),'__','_')`;
 function cleanText(value, max) {
   return String(value || '').trim().slice(0, max);
 }
@@ -67,14 +72,14 @@ function ensureTechStockHoldingSchema(db) {
 
 function gudangStock(db, itemId) {
   return Number(db.prepare(
-    "SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock WHERE item_id = ? AND status = 'available'"
+    "SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available'"
   ).get(itemId).s || 0);
 }
 function holdingStock(db, technicianId, itemId) {
   ensureTechStockHoldingSchema(db);
   return Number(db.prepare(`
     SELECT COALESCE(SUM(quantity),0) AS s FROM inventory_stock
-    WHERE item_id = ? AND status = 'with_technician' AND holder_technician_id = ?
+    WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'with_technician' AND holder_technician_id = ?
   `).get(itemId, technicianId).s || 0);
 }
 
@@ -82,7 +87,7 @@ function holdingStock(db, technicianId, itemId) {
 function listHoldings(db, options = {}) {
   ensureTechStockHoldingSchema(db);
   const technicianId = asInt(options.technicianId ?? options.technician_id);
-  const where = ["s.status = 'with_technician'", 's.quantity > 0'];
+  const where = ["REPLACE(REPLACE(LOWER(TRIM(COALESCE(s.status,''))),'-','_'),' ','_') = 'with_technician'", 's.quantity > 0'];
   const params = [];
   if (technicianId) { where.push('s.holder_technician_id = ?'); params.push(technicianId); }
   const rows = db.prepare(`
@@ -100,7 +105,7 @@ function listHoldings(db, options = {}) {
     GROUP BY s.holder_technician_id, s.item_id
     ORDER BY technician_name ASC, item_name ASC
   `).all(...params);
-  const unitWhere = ["status = 'with_technician'", 'quantity > 0'];
+  const unitWhere = ["REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'with_technician'", 'quantity > 0'];
   const unitParams = [];
   if (technicianId) { unitWhere.push('holder_technician_id = ?'); unitParams.push(technicianId); }
   const units = db.prepare(`
@@ -154,14 +159,14 @@ function reservedQty(db, technicianId, itemId, stockId = null) {
   return Number(db.prepare(`
     SELECT COALESCE(SUM(ti.quantity),0) AS s FROM tech_stock_transfers t
     JOIN tech_stock_transfer_items ti ON ti.transfer_id = t.id
-    WHERE t.from_technician_id = ? AND ${col} = ? AND t.status = 'pending'
+    WHERE t.from_technician_id = ? AND ${col} = ? AND ${normStatusSql43('t.status')} = 'pending'
   `).get(technicianId, stockId || itemId)?.s || 0);
 }
 function technicianRow(db, technicianId) {
   const cols = columnsOf(db, 'technicians');
   const row = db.prepare('SELECT * FROM technicians WHERE id = ?').get(technicianId);
   if (!row) fail(404, 'Teknisi tidak ditemukan.');
-  if (cols.includes('is_active') && Number(row.is_active) === 0) {
+  if (cols.includes('is_active') && !['1', 'true', 'yes', 'ya', 'on', 'aktif', 'enabled', 'enable', 'hidup', 'nyala', 'iya', 'benar', 'y', 't'].includes(String(row.is_active ?? '1').trim().toLowerCase())) { // Audit45 #4
     fail(409, `Teknisi ${row.name || ''} sedang nonaktif, stok tidak bisa diserahkan.`.trim());
   }
   return row;
@@ -208,6 +213,20 @@ function transferHolding(db, input = {}, direction) {
             Math.abs(Number(prior.quantity || 0)) !== qty) {
           fail(409, 'clientRef serah terima stok sudah dipakai untuk transaksi lain.');
         }
+        // Audit 32 #8: ID sama isi beda = 409 (catatan eksplisit
+        // dan serial unit ikut sidik payload).
+        if (note && String(prior.note || '') !== note) {
+          fail(409, 'clientRef serah terima stok sudah dipakai untuk transaksi dengan catatan berbeda.');
+        }
+        if (serial) {
+          const priorStock = prior.stock_id
+            ? db.prepare('SELECT serial_number FROM inventory_stock WHERE id = ?')
+              .get(prior.stock_id) : null;
+          if (!priorStock ||
+              String(priorStock.serial_number || '').trim() !== serial) {
+            fail(409, 'clientRef serah terima stok sudah dipakai untuk unit serial lain.');
+          }
+        }
         const item = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(prior.item_id);
         return {
           duplicate: true, direction, technician_id: technicianId,
@@ -220,6 +239,13 @@ function transferHolding(db, input = {}, direction) {
       }
     }
 
+    // Audit35 integrasi: serah terima stok baru ditolak selama
+    // maintenance restore; duplikat clientRef lama di atas tetap
+    // diakui (tidak memindah stok lagi).
+    try {
+      require('./moneyAudit34Service')
+        .assertNotMaintenance(db, 'serah terima stok teknisi');
+    } catch (maintErr) { fail(503, maintErr.message); }
     let stock = null;
     if (stockIdInput) stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(stockIdInput);
     else if (serial) stock = db.prepare('SELECT * FROM inventory_stock WHERE serial_number = ?').get(serial);
@@ -241,7 +267,7 @@ function transferHolding(db, input = {}, direction) {
       if (isIssue) {
         return db.prepare(`
           SELECT * FROM inventory_stock
-          WHERE item_id = ? AND status = 'with_technician'
+          WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'with_technician'
             AND holder_technician_id = ?
             AND (serial_number IS NULL OR TRIM(serial_number) = '')
             AND COALESCE(condition,'new') = ?
@@ -250,7 +276,7 @@ function transferHolding(db, input = {}, direction) {
       }
       return db.prepare(`
         SELECT * FROM inventory_stock
-        WHERE item_id = ? AND status = 'available'
+        WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'available'
           AND (serial_number IS NULL OR TRIM(serial_number) = '')
           AND COALESCE(condition,'new') = ?
         ORDER BY id ASC LIMIT 1
@@ -303,7 +329,7 @@ function transferHolding(db, input = {}, direction) {
       }
     }
     if (stock) {
-      if (stock.status !== sourceStatus ||
+      if (String(stock.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_') !== sourceStatus ||
           (!isIssue && Number(stock.holder_technician_id || 0) !== technicianId)) {
         fail(409, isIssue
           ? `Unit stok ${item.name} statusnya ${stock.status}, tidak ada di gudang.`
@@ -332,7 +358,7 @@ function transferHolding(db, input = {}, direction) {
     } else {
       const batches = db.prepare(`
         SELECT * FROM inventory_stock
-        WHERE item_id = ? AND status = ?
+        WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = ?
           ${isIssue ? '' : 'AND holder_technician_id = ?'}
           AND (serial_number IS NULL OR TRIM(serial_number) = '')
         ORDER BY created_at ASC, id ASC
@@ -341,7 +367,7 @@ function transferHolding(db, input = {}, direction) {
       if (movable < qty) {
         const serialCount = Number(db.prepare(`
           SELECT COUNT(*) AS c FROM inventory_stock
-          WHERE item_id = ? AND status = ?
+          WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = ?
             ${isIssue ? '' : 'AND holder_technician_id = ?'}
             AND serial_number IS NOT NULL AND TRIM(serial_number) != ''
         `).get(...(isIssue ? [itemId, sourceStatus] : [itemId, sourceStatus, technicianId])).c || 0);

@@ -1,33 +1,55 @@
 const db = require('../config/database');
+const { stableStringify } = require('../utils/techAudit32Guard');
+// Audit38 #8: metadata bukti dibandingkan/didedupe secara
+// kanonis JSON (urutan kunci objek tidak mengubah bukti);
+// metadata berbentuk teks JSON diurai dulu agar retry sync
+// yang sama tidak ditolak/dianggap bukti baru.
+function canonicalMetaKey(item) {
+  let value = item;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch (_) { /* teks biasa */ }
+  }
+  return stableStringify(value);
+}
 
-// Pengaman terakhir: penyelesaian tiket teknisi wajib didahului laporan
-// stok sah (bahan terpakai atau deklarasi tidak pakai bahan berfoto).
+// Pengaman terakhir: penyelesaian tiket teknisi wajib didahului
+// konfirmasi barang/laporan stok sah (bahan terpakai atau deklarasi
+// tidak pakai bahan) + checklist SOP termasuk label ekstra admin.
+// Keputusan Imam: teknisi TANPA take foto tugas; screenshot RX/
+// speedtest dan GPS tugas tidak mengunci penyelesaian (absen
+// selfie tetap wajib di jalur absensi).
 function assertStockReportBeforeComplete(ticketId, nextStatus) {
-  const finalStatus = String(nextStatus || '').trim().toLowerCase();
+  const finalStatus = normalizeTicketStatus46(nextStatus); // Audit46 #4
   if (!['resolved', 'closed'].includes(finalStatus)) return;
   const ticket = db.prepare('SELECT id, status, technician_id, checklist_json FROM tickets WHERE id = ?').get(ticketId);
   if (!ticket) throw new Error('Tiket tidak ditemukan.');
-  if (['resolved', 'closed'].includes(String(ticket.status || '').toLowerCase())) return;
-  const evidenceRows = db.prepare(
-    "SELECT phase FROM tech_ticket_photos WHERE ticket_id = ? AND phase IN ('rx','speedtest') GROUP BY phase"
-  ).all(ticket.id);
-  const evidencePhases = new Set(evidenceRows.map(r => r.phase));
-  const missingEvidence = [];
-  if (!evidencePhases.has('rx')) missingEvidence.push('screenshot RX/redaman');
-  if (!evidencePhases.has('speedtest')) missingEvidence.push('screenshot speed test');
-  if (missingEvidence.length) {
-    throw new Error(`Tiket teknisi belum bisa diselesaikan: ${missingEvidence.join(' dan ')} wajib masuk dulu sesudah pemasangan/perbaikan.`);
-  }
+  if (['resolved', 'closed'].includes(normalizeTicketStatus46(ticket.status))) return; // Audit46 #4
+  if (!ticket.technician_id) return;
   const valid = require('./techStockReportService').validTicketStockReport(ticket.id);
   if (!valid) {
-    throw new Error('Tiket tidak bisa diselesaikan tanpa laporan stok: kirim bahan terpakai atau deklarasi tidak pakai bahan beserta foto bukti.');
+    throw new Error('Tiket tidak bisa diselesaikan tanpa konfirmasi barang/laporan stok: kirim daftar barang diterima atau tidak ada barang (noGoods), beserta bahan terpakai atau deklarasi tidak pakai bahan. Foto tidak wajib.');
   }
-  // Checklist SOP baku wajib lengkap (semua item dicentang teknisi).
-  require('../utils/techSopChecklist').assertSavedSopChecklistComplete(ticket.checklist_json);
+  // Checklist SOP baku + label ekstra admin wajib lengkap.
+  const sop = require('../utils/techSopChecklist');
+  sop.assertSavedSopChecklistComplete(ticket.checklist_json, sop.configuredExtraLabels());
 }
 
+// Audit45 #4: is_active legacy 'aktif'/'on'/'true' aktif;
+// 'off'/'false'/'nonaktif'/'tidak' nonaktif (dulu Number('off')
+// =NaN sehingga teknisi nonaktif bisa ambil tiket, dan
+// 'aktif' gagal login karena is_active=1).
+function techIsActive(v) {
+  if (v === null || v === undefined) return true; // legacy default
+  return v === true || v === 1 ||
+    ['1', 'true', 'yes', 'ya', 'on', 'aktif', 'enabled', 'enable', 'hidup', 'nyala', 'iya', 'benar', 'y', 't']
+      .includes(String(v ?? '').trim().toLowerCase());
+}
+const TECH_ACTIVE_SQL = (col = 'is_active') =>
+  `LOWER(TRIM(COALESCE(${col}, '1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t')`;
 function authenticate(username, password) {
-  const tech = db.prepare('SELECT * FROM technicians WHERE username = ? AND password = ? AND is_active = 1').get(username, password);
+  const tech = db.prepare(
+    `SELECT * FROM technicians WHERE username = ? AND password = ?
+       AND ${TECH_ACTIVE_SQL()}`).get(username, password);
   return tech;
 }
 
@@ -35,10 +57,62 @@ function getTechById(id) {
   return db.prepare('SELECT id, username, name, phone, area FROM technicians WHERE id = ?').get(id);
 }
 
+// Audit41 #8: satu definisi status tiket. Aktif HANYA
+// open/in_progress/pending (legacy kapital/spasi/strip
+// dinormalkan); cancelled/done/kosong/tidak dikenal BUKAN
+// tugas aktif. Audit42 #1: selesai legacy = resolved/closed/
+// done/completed/selesai/ditutup (kapital/spasi dinormalkan).
+// Audit46 #4: status Indonesia/camelCase/bertitik satu
+// definisi JS+SQL (baru/menunggu=open, dikerjakan/dalam
+// proses=in_progress, tertunda=pending, tuntas/selesai
+// dikerjakan=resolved, batal=cancelled). Alias selesai
+// tidak bisa melewati gerbang stok/checklist.
+const TICKET_STATUS_ALIASES46 = {
+  open: 'open', baru: 'open', new: 'open', menunggu: 'open',
+  antre: 'open', antri: 'open', belum_dikerjakan: 'open',
+  in_progress: 'in_progress', inprogress: 'in_progress',
+  on_progress: 'in_progress', progress: 'in_progress',
+  proses: 'in_progress', dalam_proses: 'in_progress',
+  sedang_proses: 'in_progress', dikerjakan: 'in_progress',
+  sedang_dikerjakan: 'in_progress', berjalan: 'in_progress',
+  pending: 'pending', tertunda: 'pending', ditunda: 'pending',
+  on_hold: 'pending', hold: 'pending',
+  menunggu_tindak_lanjut: 'pending',
+  resolved: 'resolved', done: 'resolved', completed: 'resolved',
+  selesai: 'resolved', tuntas: 'resolved', finish: 'resolved',
+  finished: 'resolved', selesai_dikerjakan: 'resolved',
+  closed: 'closed', ditutup: 'closed',
+  cancelled: 'cancelled', canceled: 'cancelled', cancel: 'cancelled',
+  batal: 'cancelled', dibatalkan: 'cancelled'
+};
+function normalizeTicketStatus46(status) {
+  const key = String(status || '').trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+    .replace(/[\s\-.\/]+/g, '_').replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return TICKET_STATUS_ALIASES46[key] || key;
+}
+const ticketStatusSql = (col = 'status') =>
+  `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col}, ''))), '-', '_'), ' ', '_'), '.', '_'), '/', '_'), '__', '_')`;
+const statusInSql46 = (col, canonical) => {
+  const keys = Object.keys(TICKET_STATUS_ALIASES46)
+    .filter((k) => canonical.includes(TICKET_STATUS_ALIASES46[k]));
+  return `${ticketStatusSql(col)} IN (${keys.map((k) => `'${k}'`).join(', ')})`;
+};
+const TICKET_OPEN_SQL = (col = 'status') => statusInSql46(col, ['open']);
+const TICKET_ACTIVE_SQL = (col = 'status') =>
+  statusInSql46(col, ['open', 'in_progress', 'pending']);
+const TICKET_DONE_SQL = (col = 'status') =>
+  statusInSql46(col, ['resolved', 'closed']);
+
 function getTechStats(techId) {
   const total = db.prepare("SELECT COUNT(*) as count FROM tickets WHERE technician_id = ?").get(techId).count;
-  const inProgress = db.prepare("SELECT COUNT(*) as count FROM tickets WHERE technician_id = ? AND status = 'in_progress'").get(techId).count;
-  const resolved = db.prepare("SELECT COUNT(*) as count FROM tickets WHERE technician_id = ? AND status = 'resolved'").get(techId).count;
+  // Tugas aktif saya = ditugaskan belum mulai (open) + proses + pending.
+  // Pending tidak boleh hilang dari angka maupun daftar.
+  const assigned = db.prepare(`SELECT COUNT(*) as count FROM tickets WHERE technician_id = ? AND ${TICKET_ACTIVE_SQL()}`).get(techId).count;
+  const inProgress = db.prepare(`SELECT COUNT(*) as count FROM tickets WHERE technician_id = ? AND ${statusInSql46('status', ['in_progress'])}`).get(techId).count;
+  const pending = db.prepare(`SELECT COUNT(*) as count FROM tickets WHERE technician_id = ? AND ${statusInSql46('status', ['pending'])}`).get(techId).count;
+  const resolved = db.prepare(`SELECT COUNT(*) as count FROM tickets WHERE technician_id = ? AND ${TICKET_DONE_SQL()}`).get(techId).count;
   
   let open = 0;
   if (techId) {
@@ -48,16 +122,16 @@ function getTechStats(techId) {
         SELECT COUNT(*) as count 
         FROM tickets t 
         JOIN customers c ON t.customer_id = c.id 
-        WHERE t.status = 'open' AND ${filter.where}
+        WHERE ${TICKET_OPEN_SQL('t.status')} AND (t.technician_id IS NULL OR t.technician_id = 0) AND ${filter.where}
       `).get(...filter.params).count;
     } else {
-      open = db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'open'").get().count;
+      open = db.prepare(`SELECT COUNT(*) as count FROM tickets WHERE ${TICKET_OPEN_SQL()} AND (technician_id IS NULL OR technician_id = 0)`).get().count;
     }
   } else {
-    open = db.prepare("SELECT COUNT(*) as count FROM tickets WHERE status = 'open'").get().count;
+    open = db.prepare(`SELECT COUNT(*) as count FROM tickets WHERE ${TICKET_OPEN_SQL()} AND (technician_id IS NULL OR technician_id = 0)`).get().count;
   }
 
-  return { total, open, inProgress, resolved };
+  return { total, open, assigned, inProgress, pending, resolved };
 }
 
 /**
@@ -67,19 +141,49 @@ function getTechStats(techId) {
  * Jika teknisi tidak ditentukan wilayahnya (kosong / "semua" / bebas):
  * - Teknisi bisa menangani tiket di semua wilayah.
  */
+// Audit43 #8: wilayah bebas 'Semua Area'/'Semua  Area'/
+// 'semua-area/bebas'/'Semua Area / Bebas' = tanpa batas;
+// nama wilayah spasi ganda/tab sama dengan spasi tunggal
+// di sisi teknisi maupun pelanggan.
+const normalizeAreaName = (v) => String(v || '').trim().toLowerCase()
+  // Audit46 #4: kurung/tanda baca wilayah = spasi
+  // ('Utara (Barat)' sama 'Utara Barat') JS+SQL.
+  .replace(/[\s_\-.\/\\\u2013\u2014()\[\]:;]+/g, ' ').trim();
+const FREE_AREAS = new Set(['', 'semua', 'all', 'bebas', 'semua area',
+  'semua wilayah', 'semua area bebas', 'semua bebas', 'all areas',
+  'seluruh area', 'seluruh wilayah', 'semua wilayah bebas', '*', '-']);
+function techAreasOf(tech) {
+  // Audit46 #4: daftar wilayah dipisah koma/titik koma/
+  // pipa/& sama (bukan satu nama wilayah raksasa).
+  return String(tech?.area || '').split(/[,;|&]+/)
+    .map(normalizeAreaName)
+    .filter(a => a.length > 0 && !FREE_AREAS.has(a));
+}
+// Audit44 #4: SQL sama persis normalizeAreaName JS:
+// hyphen/underscore/tab = spasi, '/' ber-spasi, spasi
+// ganda runtuh. Dulu pelanggan 'Utara-Barat' hilang dari
+// daftar SQL walau canTechAccessCustomer JS mengizinkan.
+// Audit45 #6: titik/slash/dash (termasuk en/em dash)=spasi,
+// sama persis normalizeAreaName JS.
+const areaSql = (col) => {
+  // Audit46 #4: kurung wilayah = spasi, sama JS.
+  let expr = `LOWER(TRIM(COALESCE(${col},'')))`;
+  for (const ch of ['char(9)', "'-'", "'_'", "'/'", "'.'", "'\'",
+                    "'–'", "'—'", "'('", "')'", "'['", "']'"]) {
+    expr = `REPLACE(${expr},${ch},' ')`;
+  }
+  for (let i = 0; i < 4; i++) expr = `REPLACE(${expr},'  ',' ')`;
+  return `TRIM(${expr})`;
+};
 function getTechAreaWhere(technician, tableAlias = 'c') {
   let tech = technician;
   if (typeof technician === 'number' || typeof technician === 'string') {
     tech = db.prepare('SELECT id, area FROM technicians WHERE id = ?').get(Number(technician));
   }
-  const rawArea = String(tech?.area || '').trim();
-  const areas = rawArea.split(',')
-    .map(a => a.trim().toLowerCase())
-    .filter(a => a.length > 0 && a !== 'semua' && a !== 'all');
-
+  const areas = techAreasOf(tech);
   if (areas.length > 0) {
     const placeholders = areas.map(() => '?').join(', ');
-    const where = `LOWER(TRIM(${tableAlias}.area)) IN (${placeholders})`;
+    const where = `${areaSql(tableAlias + '.area')} IN (${placeholders})`;
     return { where, params: areas, isRestricted: true, areas };
   } else {
     return { where: '1=1', params: [], isRestricted: false, areas: [] };
@@ -95,13 +199,9 @@ function canTechAccessCustomer(technician, customer) {
   if (typeof technician === 'number' || typeof technician === 'string') {
     tech = db.prepare('SELECT id, area FROM technicians WHERE id = ?').get(Number(technician));
   }
-  const rawArea = String(tech?.area || '').trim();
-  const areas = rawArea.split(',')
-    .map(a => a.trim().toLowerCase())
-    .filter(a => a.length > 0 && a !== 'semua' && a !== 'all');
-
+  const areas = techAreasOf(tech);
   if (areas.length > 0) {
-    const custArea = String(customer?.area || '').trim().toLowerCase();
+    const custArea = normalizeAreaName(customer?.area);
     if (!custArea) return false;
     return areas.includes(custArea);
   }
@@ -111,10 +211,11 @@ function canTechAccessCustomer(technician, customer) {
 function getAssignedTickets(techId) {
   return db.prepare(`
     SELECT t.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
-    FROM tickets t 
-    JOIN customers c ON t.customer_id = c.id 
-    WHERE t.technician_id = ? AND t.status != 'resolved'
-    ORDER BY t.created_at DESC
+    FROM tickets t
+    LEFT JOIN customers c ON t.customer_id = c.id
+    WHERE t.technician_id = ? AND ${TICKET_ACTIVE_SQL('t.status')}
+    ORDER BY CASE WHEN ${statusInSql46('t.status', ['in_progress'])} THEN 0 WHEN ${statusInSql46('t.status', ['pending'])} THEN 1 WHEN ${TICKET_OPEN_SQL('t.status')} THEN 2 ELSE 3 END,
+      t.created_at DESC
   `).all(techId);
 }
 
@@ -126,7 +227,7 @@ function getOpenTickets(techId = null) {
         SELECT t.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
         FROM tickets t 
         JOIN customers c ON t.customer_id = c.id 
-        WHERE t.status = 'open' AND ${filter.where}
+        WHERE ${TICKET_OPEN_SQL('t.status')} AND (t.technician_id IS NULL OR t.technician_id = 0) AND ${filter.where}
         ORDER BY t.created_at DESC
       `).all(...filter.params);
     }
@@ -134,9 +235,9 @@ function getOpenTickets(techId = null) {
 
   return db.prepare(`
     SELECT t.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
-    FROM tickets t 
-    JOIN customers c ON t.customer_id = c.id 
-    WHERE t.status = 'open'
+    FROM tickets t
+    LEFT JOIN customers c ON t.customer_id = c.id
+    WHERE ${TICKET_OPEN_SQL('t.status')} AND (t.technician_id IS NULL OR t.technician_id = 0)
     ORDER BY t.created_at DESC
   `).all();
 }
@@ -144,10 +245,10 @@ function getOpenTickets(techId = null) {
 function getResolvedTickets(techId) {
   return db.prepare(`
     SELECT t.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
-    FROM tickets t 
-    JOIN customers c ON t.customer_id = c.id 
-    WHERE t.technician_id = ? AND t.status = 'resolved'
-    ORDER BY t.updated_at DESC LIMIT 50
+    FROM tickets t
+    LEFT JOIN customers c ON t.customer_id = c.id
+    WHERE t.technician_id = ? AND ${TICKET_DONE_SQL('t.status')}
+    ORDER BY COALESCE(t.completed_at, t.updated_at) DESC LIMIT 50
   `).all(techId);
 }
 
@@ -158,7 +259,7 @@ function takeTicket(ticketId, techId) {
   const tech = validTechId
     ? db.prepare('SELECT id, area, is_active FROM technicians WHERE id = ?').get(validTechId)
     : null;
-  if (!tech || Number(tech.is_active) === 0) {
+  if (!tech || !techIsActive(tech.is_active)) { // Audit45 #4
     throw new Error('Teknisi tidak ditemukan atau tidak aktif.');
   }
   const ticket = db.prepare(`
@@ -168,38 +269,64 @@ function takeTicket(ticketId, techId) {
     WHERE t.id = ?
   `).get(ticketId);
   if (!ticket) throw new Error('Tiket tidak ditemukan.');
-  if (ticket.status !== 'open' || (ticket.technician_id && Number(ticket.technician_id) !== validTechId)) {
-    throw new Error('Tiket sudah diambil oleh teknisi lain atau sudah selesai.');
-  }
   if (ticket.customer_id && !canTechAccessCustomer(tech, { area: ticket.customer_area })) {
     throw new Error(`Tiket ini berada di wilayah "${ticket.customer_area || 'Tanpa Area'}", di luar wilayah tugas Anda (${tech.area}).`);
+  }
+  const ticketStatus = normalizeTicketStatus46(ticket.status); // Audit46 #4
+  const mine = Boolean(ticket.technician_id) &&
+    Number(ticket.technician_id) === validTechId;
+  // Audit 31: ambil ulang tiket MILIK SENDIRI idempotent.
+  // Klik dobel/retry antrean offline sesudah tiket berjalan
+  // (atau bahkan sudah selesai) bukan kesalahan dan tidak
+  // mengubah apa pun; pemanggil menahan WA dari duplicate.
+  // Dulu ditolak "diambil teknisi lain" padahal pemiliknya
+  // teknisi yang sama, antrean offline macet mengulang.
+  if (mine && ticketStatus !== 'open') {
+    if (['in_progress', 'pending', 'resolved', 'closed'].includes(ticketStatus)) {
+      return { techId: validTechId, duplicate: true, status: ticketStatus };
+    }
+    throw new Error('Status tiket tidak dikenal; tiket tidak diambil ulang.');
+  }
+  if (ticketStatus !== 'open' ||
+      (ticket.technician_id && Number(ticket.technician_id) !== validTechId)) {
+    throw new Error('Tiket sudah diambil oleh teknisi lain atau sudah selesai.');
   }
   // Klaim atomik: hanya dari status open + belum pemilik lain.
   const claimed = db.prepare(`
     UPDATE tickets SET technician_id = ?, status = 'in_progress', updated_at = (NOW_LOCAL())
-    WHERE id = ? AND status = 'open'
+    WHERE id = ? AND ${TICKET_OPEN_SQL()}
       AND (technician_id IS NULL OR technician_id = 0 OR technician_id = ?)
   `).run(validTechId, ticketId, validTechId);
   if (!claimed.changes) {
+    // Kalah balapan dengan klaim sendiri (klik dobel bersamaan):
+    // hasil akhirnya sama, laporkan duplicate, bukan gagal.
+    const now = db.prepare(
+      'SELECT status, technician_id FROM tickets WHERE id = ?').get(ticketId);
+    const nowStatus = normalizeTicketStatus46(now?.status); // Audit46 #4
+    if (now && Number(now.technician_id || 0) === validTechId &&
+        ['in_progress', 'pending', 'resolved', 'closed'].includes(nowStatus)) {
+      return { techId: validTechId, duplicate: true, status: nowStatus };
+    }
     throw new Error('Tiket sudah diambil oleh teknisi lain atau sudah selesai.');
   }
-  return validTechId;
+  return { techId: validTechId, duplicate: false, status: 'in_progress' };
 }
 
 function updateTicketStatus(ticketId, techId, status, extraData = {}) {
-  status = String(status || '').trim().toLowerCase();
+  status = normalizeTicketStatus46(status); // Audit46 #4 alias -> baku
   if (!['open', 'in_progress', 'pending', 'resolved', 'closed'].includes(status)) {
     throw new Error('Status tiket tidak valid.');
   }
   assertStockReportBeforeComplete(ticketId, status);
   const ticketRow = db.prepare(`
-    SELECT t.id, t.technician_id, t.customer_id, c.area AS customer_area
+    SELECT t.id, t.technician_id, t.customer_id, t.status, t.technician_notes,
+      t.photos, t.photo_metadata, c.area AS customer_area
     FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id WHERE t.id = ?
   `).get(ticketId);
   if (!ticketRow) throw new Error('Tiket tidak ditemukan.');
   if (techId) {
     const tech = db.prepare('SELECT id, area, is_active FROM technicians WHERE id = ?').get(Number(techId));
-    if (!tech || Number(tech.is_active) === 0) throw new Error('Teknisi tidak ditemukan atau tidak aktif.');
+    if (!tech || !techIsActive(tech.is_active)) throw new Error('Teknisi tidak ditemukan atau tidak aktif.'); // Audit45 #4
     if (ticketRow.technician_id && Number(ticketRow.technician_id) !== Number(techId)) {
       throw new Error('Tiket milik teknisi lain.');
     }
@@ -207,42 +334,141 @@ function updateTicketStatus(ticketId, techId, status, extraData = {}) {
       throw new Error('Tiket berada di luar wilayah tugas Anda.');
     }
   }
+  // Audit 31: tiket resolved/closed tidak bisa dibuka lagi
+  // oleh teknisi. Dulu resolved -> open mengosongkan
+  // completed_at, lalu penyelesaian berikutnya membuat
+  // completed_at baru sehingga WA selesai terkirim dobel
+  // (kunci dedupe per completed_at). Retry resolved/closed
+  // tetap boleh (idempotent, completed_at stabil); kendala
+  // berulang dibuatkan tiket baru. Penolakan di service
+  // berarti semua pemanggil (web/API/legacy) berhenti
+  // sebelum WA apa pun dikirim.
+  const prevStatus = normalizeTicketStatus46(ticketRow.status); // Audit46 #4
+  const prevDone42 = ['resolved', 'closed'].includes(prevStatus);
+  if (prevDone42 && !['resolved', 'closed'].includes(status)) {
+    const e = new Error(
+      'Tiket sudah selesai dan tidak bisa dibuka lagi. ' +
+      'Buat tiket baru bila kendala berulang.');
+    e.statusCode = 409;
+    throw e;
+  }
   const { notes, photos, photoMetadata } = extraData;
-  
+  // Audit37 #3: retry resolved/closed boleh, tetapi catatan/
+  // foto/metadata BARU sesudah tiket selesai adalah mutasi
+  // bukti dan ditolak. Isi persis sama dengan tersimpan =
+  // idempotent, tidak mengubah apa pun.
+  if (prevDone42) {
+    const parseArr37 = (v) => {
+      if (Array.isArray(v)) return v;
+      try {
+        const parsed = JSON.parse(String(v || '[]'));
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) { return []; }
+    };
+    const storedPhotos = new Set(parseArr37(ticketRow.photos)
+      .map((v) => String(v || '').trim()).filter(Boolean));
+    const storedMeta = new Set(parseArr37(ticketRow.photo_metadata)
+      .map((item) => canonicalMetaKey(item)));
+    const notesChanged = notes !== undefined &&
+      String(notes || '').trim() !== '' &&
+      String(notes).trim() !==
+        String(ticketRow.technician_notes || '').trim();
+    const photosChanged = parseArr37(photos)
+      .map((v) => String(v || '').trim()).filter(Boolean)
+      .some((v) => !storedPhotos.has(v));
+    const metaChanged = parseArr37(photoMetadata)
+      .some((item) => !storedMeta.has(canonicalMetaKey(item)));
+    if (notesChanged || photosChanged || metaChanged) {
+      const e = new Error(
+        'Tiket sudah selesai; catatan/foto bukti tidak bisa ' +
+        'diubah lagi. Buat tiket baru bila kendala berulang.');
+      e.statusCode = 409;
+      throw e;
+    }
+  }
+
   // completed_at wajib stabil saat selesai: kunci dedupe WA laporan
   // selesai + scanner cadangan memakainya. Dulu jalur ini tidak
   // mengisinya sehingga dedupe memakai updated_at yang berubah tiap
   // retry (WA bisa dobel / scanner tidak melihat tiket selesai).
   const updates = ['status = ?', 'updated_at = (NOW_LOCAL())',
     `completed_at = CASE WHEN ? IN ('resolved','closed')
-       THEN COALESCE(completed_at, (NOW_LOCAL())) ELSE NULL END`];
+       THEN COALESCE(NULLIF(TRIM(completed_at), ''), (NOW_LOCAL())) ELSE NULL END`];
   const params = [status, status];
   
   if (techId) {
     updates.push('technician_id = COALESCE(technician_id, ?)');
     params.push(techId);
   }
-  if (notes !== undefined) {
+  // Audit 29 #3: update status web/API tanpa catatan/foto baru
+  // dulu menimpa technician_notes='' dan photos='[]' sehingga
+  // catatan + foto lama hilang. Kosong = tidak mengubah;
+  // foto baru DIGABUNG dengan foto lama (unik, urutan lama
+  // dulu), bukan menggantikan.
+  const parseJsonArray = (v) => {
+    if (Array.isArray(v)) return v;
+    try {
+      const parsed = JSON.parse(String(v || '[]'));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) { return []; }
+  };
+  if (notes !== undefined && String(notes || '').trim() !== '') {
     updates.push('technician_notes = ?');
-    params.push(notes);
+    params.push(String(notes).trim());
   }
   if (photos !== undefined) {
-    updates.push('photos = ?');
-    params.push(photos);
+    const incoming = parseJsonArray(photos)
+      .map(v => String(v || '').trim()).filter(Boolean);
+    if (incoming.length) {
+      const merged = [...new Set([
+        ...parseJsonArray(ticketRow.photos)
+          .map(v => String(v || '').trim()).filter(Boolean),
+        ...incoming])];
+      updates.push('photos = ?');
+      params.push(JSON.stringify(merged));
+    }
   }
   if (photoMetadata !== undefined) {
-    updates.push('photo_metadata = ?');
-    params.push(photoMetadata);
+    const incomingMeta = parseJsonArray(photoMetadata);
+    if (incomingMeta.length) {
+      const seenMeta = new Set();
+      const mergedMeta = [];
+      for (const item of [...parseJsonArray(ticketRow.photo_metadata),
+          ...incomingMeta]) {
+        const key = canonicalMetaKey(item);
+        if (seenMeta.has(key)) continue;
+        seenMeta.add(key);
+        mergedMeta.push(item);
+      }
+      updates.push('photo_metadata = ?');
+      params.push(JSON.stringify(mergedMeta));
+    }
   }
   
   params.push(ticketId);
-  let sql = `UPDATE tickets SET ${updates.join(', ')} WHERE id = ?`;
+  // Penjaga atomik audit 31: balapan selesai-vs-buka-lagi tidak
+  // boleh membuka tiket yang baru saja resolved/closed.
+  let sql = `UPDATE tickets SET ${updates.join(', ')} WHERE id = ?
+    AND (NOT ${TICKET_DONE_SQL()}
+      OR ? IN ('resolved','closed'))`; // Audit46 #4
+  params.push(status);
   if (techId) {
     sql += ' AND (technician_id IS NULL OR technician_id = 0 OR technician_id = ?)';
     params.push(Number(techId));
   }
   const updated = db.prepare(sql).run(...params);
-  if (!updated.changes) throw new Error('Tiket milik teknisi lain.');
+  if (!updated.changes) {
+    const now = db.prepare('SELECT status FROM tickets WHERE id = ?').get(ticketId);
+    if (now && ['resolved', 'closed'].includes(normalizeTicketStatus46(now.status)) &&
+        !['resolved', 'closed'].includes(status)) {
+      const e = new Error(
+        'Tiket sudah selesai dan tidak bisa dibuka lagi. ' +
+        'Buat tiket baru bila kendala berulang.');
+      e.statusCode = 409;
+      throw e;
+    }
+    throw new Error('Tiket milik teknisi lain.');
+  }
 }
 
 // Admin helper
@@ -260,6 +486,12 @@ module.exports = {
   getTechById,
   getTechAreaWhere,
   canTechAccessCustomer,
+  normalizeAreaName,
+  areaSql,
+  techIsActive,
+  TECH_ACTIVE_SQL,
+  techAreasOf,
+  normalizeTicketStatus46,
   getTechStats,
   getAssignedTickets,
   getOpenTickets,

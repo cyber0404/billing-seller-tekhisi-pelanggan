@@ -97,20 +97,45 @@ function queueSoundboxEvent({ type = 'payment', title = 'Pembayaran Masuk', spee
 /**
  * Mengambil event terbaru untuk polling browser
  */
+const CASHIER_SOUNDBOX_FILTER =
+  "AND type IN ('payment','invoice','voucher','donation','topup','payment_failed','payment_proof_admin')";
+function soundboxRoleFilter(role) {
+  // Matriks kasir: hanya pembayaran/tagihan/top-up. Briefing
+  // (omzet), security_alert, dan pemulihan jaringan/gangguan
+  // tidak bocor ke web kasir.
+  return String(role || '').toLowerCase() === 'cashier'
+    ? CASHIER_SOUNDBOX_FILTER : '';
+}
+/**
+ * ID event terbaru yang BOLEH dilihat peran ini, eksplisit untuk
+ * baseline client (audit 14): tabel kosong/filter kasir kosong
+ * tetap 0 terbaca, dan cursor client yang lebih besar dari ID
+ * ini (DB direset/diganti) wajib baseline ulang ke sini, bukan
+ * menunggu selamanya event ber-ID lebih besar dari cursor lama.
+ */
+function getLatestEventId(role = '') {
+  try {
+    const filter = soundboxRoleFilter(role);
+    const row = db.prepare(
+      `SELECT COALESCE(MAX(id), 0) AS latest_id FROM soundbox_events WHERE 1=1 ${filter}`
+    ).get();
+    return Number(row && row.latest_id) || 0;
+  } catch (err) {
+    logger.error('[Soundbox] Latest ID error: ' + err.message);
+    return null;
+  }
+}
 function getLatestEvents(afterId = 0, limit = 10, role = '') {
   try {
-    const after = Number(afterId || 0);
-    const cashierOnly = String(role || '').toLowerCase() === 'cashier';
-    // Matriks kasir: hanya pembayaran/tagihan/top-up. Briefing
-    // (omzet), security_alert, dan pemulihan jaringan/gangguan
-    // tidak bocor ke web kasir.
-    const filter = cashierOnly
-      ? "AND type IN ('payment','invoice','voucher','donation','topup','payment_failed','payment_proof_admin')"
-      : '';
+    const after = Number.isSafeInteger(Number(afterId)) && Number(afterId) > 0
+      ? Number(afterId) : 0;
+    const safeLimit = Number.isSafeInteger(Number(limit)) && Number(limit) > 0
+      ? Math.min(100, Number(limit)) : 10;
+    const filter = soundboxRoleFilter(role);
     if (after > 0) {
-      return db.prepare(`SELECT * FROM soundbox_events WHERE id > ? ${filter} ORDER BY id ASC LIMIT ?`).all(after, limit);
+      return db.prepare(`SELECT * FROM soundbox_events WHERE id > ? ${filter} ORDER BY id ASC LIMIT ?`).all(after, safeLimit);
     } else {
-      return db.prepare(`SELECT * FROM soundbox_events WHERE 1=1 ${filter} ORDER BY id DESC LIMIT ?`).all(limit).reverse();
+      return db.prepare(`SELECT * FROM soundbox_events WHERE 1=1 ${filter} ORDER BY id DESC LIMIT ?`).all(safeLimit).reverse();
     }
   } catch (err) {
     logger.error('[Soundbox] Fetch error: ' + err.message);
@@ -121,6 +146,7 @@ function getLatestEvents(afterId = 0, limit = 10, role = '') {
 module.exports = {
   queueSoundboxEvent,
   getLatestEvents,
+  getLatestEventId,
   formatRupiahSpoken,
   terbilang
 };

@@ -21,6 +21,7 @@
 const db = require('../config/database');
 const { logger } = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
+const moneyStatus = require('../utils/moneyStatus');
 
 const MIN_OFFLINE = 3;
 const MIN_OFFLINE_PERCENT = 60;
@@ -38,8 +39,12 @@ const recoveryCandidates = new Map();
 const lastSeenOnline = new Map(); // customerId -> ts
 
 function settingEnabled(key, fallback = true) {
+  // Audit44 integrasi: 'tidak'/'nonaktif' mati, 'ya'/'aktif'
+  // hidup — satu definisi boolean settings, bukan !=='false'
+  // yang menghidupkan watchdog yang dimatikan admin.
   const value = getSetting(key, fallback);
-  return value !== false && value !== 'false' && value !== 0 && value !== '0';
+  return require('../utils/backupSchedule')
+    .parseBooleanSetting(value, fallback);
 }
 
 function baselineFromPresence() {
@@ -92,9 +97,12 @@ class OutageWatchdogService {
       // boleh disebut offline hanya karena sesi PPPoE tidak terlihat.
       const acsOnline = new Set();
       try {
-        const rows = db.prepare(
+        // Tabel local hanya bukti bila ACS bawaan aktif; saat mati
+        // inform lama tidak menahan deteksi gangguan.
+        const builtinOn = [true, 'true', 1, '1'].includes(getSetting('use_builtin_acs', false));
+        const rows = builtinOn ? (db.prepare(
           'SELECT serial_number, last_inform FROM acs_devices'
-        ).all() || [];
+        ).all() || []) : [];
         for (const row of rows) {
           if (!row.serial_number) continue;
           const lastMs = row.last_inform ? new Date(row.last_inform).getTime() : 0;
@@ -107,15 +115,56 @@ class OutageWatchdogService {
       const baseline = baselineFromPresence();
       const odps = db.prepare('SELECT id, name, description FROM odps').all() || [];
 
+      // Audit 25 #2: laporan Cindy teknisi terbatas dihitung
+      // HANYA dari pelanggan wilayah tugasnya. ODP tanpa
+      // pelanggan wilayah itu tidak dipindai/dihitung sama
+      // sekali (nama, jumlah, dan total ODP wilayah lain
+      // tidak bocor). Scan notifikasi/admin tanpa areaFilter
+      // tetap global persis seperti sebelumnya.
+      const areaFilter = options.areaFilter &&
+        options.areaFilter.isRestricted ? options.areaFilter : null;
+      // Audit44 #4: wilayah hyphen=spasi sama peta/SQL.
+      const normArea44 = (a) => String(a || '').trim().toLowerCase()
+        .replace(/[\s_\-.\/\\\u2013\u2014]+/g, ' ').trim(); // Audit45 #6 titik/slash/dash=spasi
+      const areaSet = new Set(((areaFilter && areaFilter.areas) || [])
+        .map(normArea44).filter(Boolean));
+      const inScope = c => !areaFilter ||
+        areaSet.has(normArea44(c && c.area));
+      // Insiden aktif tersimpan global: untuk laporan wilayah,
+      // nama di luar wilayah dibuang dan angka dihitung ulang
+      // dari pelanggan wilayah ini pada scan sekarang.
+      const scopedActiveIncident = (incident, scopedTotal) => {
+        if (!areaFilter) return { ...incident, verified: true };
+        const offline = (incident.offlineCustomers || []).filter(c => {
+          try {
+            const row = db.prepare('SELECT area FROM customers WHERE id = ?')
+              .get(c.id);
+            return row && inScope(row);
+          } catch (_) { return false; }
+        });
+        if (!offline.length) return null;
+        const totalCount = Math.max(scopedTotal, offline.length);
+        return {
+          ...incident, verified: true,
+          totalCount,
+          offlineCount: offline.length,
+          offlinePercent: totalCount
+            ? Math.round((offline.length / totalCount) * 100) : 0,
+          offlineCustomers: offline
+        };
+      };
+
       for (const odp of odps) {
-        summary.scannedOdps++;
         const odpKey = `odp_${odp.id}`;
-        const customers = db.prepare(`
-          SELECT id, name, phone, address, status, router_id,
+        const allCustomers = db.prepare(`
+          SELECT id, name, phone, address, area, status, router_id,
                  pppoe_username, genieacs_tag
           FROM customers
-          WHERE odp_id = ? AND status = 'active'
+          WHERE odp_id = ? AND ${moneyStatus.customerActiveSql('status')}
         `).all(odp.id) || [];
+        const customers = allCustomers.filter(inScope);
+        if (areaFilter && !customers.length) continue;
+        summary.scannedOdps++;
 
         const onlineCustomers = [];
         const offlineCustomers = [];
@@ -190,7 +239,10 @@ class OutageWatchdogService {
             });
           }
           const active = activeOutages.get(odpKey);
-          if (active) summary.activeIncidents.push({ ...active.incident, verified: true });
+          if (active) {
+            const scoped = scopedActiveIncident(active.incident, totalCount);
+            if (scoped) summary.activeIncidents.push(scoped);
+          }
           continue;
         }
 
@@ -201,7 +253,8 @@ class OutageWatchdogService {
         if (isManual) {
           const active = activeOutages.get(odpKey);
           if (active) {
-            summary.activeIncidents.push({ ...active.incident, verified: true });
+            const scoped = scopedActiveIncident(active.incident, totalCount);
+            if (scoped) summary.activeIncidents.push(scoped);
           } else if (isOutageShape) {
             summary.candidateIncidents.push(incident);
           }
@@ -283,7 +336,8 @@ class OutageWatchdogService {
         candidates.delete(odpKey);
         const active = activeOutages.get(odpKey);
         if (!active) continue;
-        summary.activeIncidents.push({ ...active.incident, verified: true });
+        const scopedActive = scopedActiveIncident(active.incident, totalCount);
+        if (scopedActive) summary.activeIncidents.push(scopedActive);
 
         if (offlinePercent > 25) {
           recoveryCandidates.delete(odpKey);
@@ -352,7 +406,7 @@ class OutageWatchdogService {
           body: `${inc.offlineCount} dari ${inc.totalCount} pelanggan offline (${inc.offlinePercent}%).`,
           speech: `Peringatan. Gangguan massal terverifikasi di area ODP ${inc.odpName}. ${inc.offlineCount} pelanggan terputus.`,
           telegramText: msg,
-          payload: { odpId: inc.odpId, odpName: inc.odpName, offlineCount: inc.offlineCount, totalCount: inc.totalCount }
+          payload: { odpId: inc.odpId, odpName: inc.odpName, offlineCount: inc.offlineCount, totalCount: inc.totalCount, incidentKey: `outage:${inc.odpId}:${inc.confirmedAt || ''}:${worsened ? 'worsened' : 'detected'}` }
         });
       } catch (_) {}
       try {
@@ -422,9 +476,14 @@ class OutageWatchdogService {
     } catch (_) {}
   }
 
-  async getOutageStatusReport() {
-    const scan = await this.scanNetworkOutages({ isManual: true });
+  async getOutageStatusReport(options = {}) {
+    const scan = await this.scanNetworkOutages(
+      { isManual: true, areaFilter: options.areaFilter || null });
     let out = `📡 *STATUS JARINGAN & ANALISIS GANGGUAN JALUR (ODP / KABEL):*\n\n`;
+    if (options.areaFilter && options.areaFilter.isRestricted) {
+      const areas = (options.areaFilter.areas || []).join(', ');
+      out += `• Lingkup: *wilayah tugas Anda${areas ? ' (' + areas + ')' : ''}*\n`;
+    }
     out += `• Total ODP Dipindai: *${scan.scannedOdps} ODP*\n`;
     out += `• ODP Terverifikasi: *${scan.verifiedOdps} ODP*\n`;
     if (scan.activeIncidents.length) {

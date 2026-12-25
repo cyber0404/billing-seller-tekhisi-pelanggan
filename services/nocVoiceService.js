@@ -25,6 +25,21 @@ const PAYMENT_FRESH_MS = 10 * 60 * 1000; // lebih tua = jangan dibunyikan susula
 const SUMMARY_STALE_MS = 3 * 60 * 1000; // snapshot NOC lebih tua = jangan dibunyikan
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 20;
+// Audit33 #12: bukti TV NOC aktif = poll endpoint suara ini
+// segar (di memori proses; restart = belum terbukti, report HP
+// tetap bunyi). Dipakai hourlyReportService agar suara admin
+// HP senyap hanya bila TV terbukti aktif slot yang sama.
+const TV_ACTIVE_WINDOW_MS = 5 * 60 * 1000;
+let lastTvPollAt = 0;
+function markTvPoll(now = Date.now()) {
+  lastTvPollAt = Number(now) || Date.now();
+  return lastTvPollAt;
+}
+function tvActiveRecently(now = Date.now(),
+    windowMs = TV_ACTIVE_WINDOW_MS) {
+  return lastTvPollAt > 0 && now - lastTvPollAt >= 0 &&
+    now - lastTvPollAt <= windowMs;
+}
 
 // ── Waktu Asia/Jakarta ──────────────────────────────────────────
 function jakartaParts(ms) {
@@ -263,7 +278,9 @@ function buildSummary(nocData, paymentsLastHour, now, quiet) {
     ? Math.max(0, now - nocTimestamp) : null;
   const nocStale = nocAgeMs === null || nocAgeMs > SUMMARY_STALE_MS;
 
-  const sentences = ['Ringkasan jaringan Gobes Net.'];
+  const slotParts = jakartaParts(now);
+  const sentences = [
+    `Report jam ${pad2(slotParts.hour)}.00 WIB. Ringkasan jaringan Gobes Net.`];
   sentences.push(pppoe.available
     ? `PPPoE online ${terbilang(pppoe.online)} pelanggan, ` +
       `offline ${terbilang(pppoe.offline)} pelanggan.`
@@ -296,6 +313,9 @@ function buildSummary(nocData, paymentsLastHour, now, quiet) {
     // Satu id per jam dinding Jakarta: APK membunyikan ringkasan
     // paling banyak sekali per id, walau poll berkali-kali.
     id: `noc-summary-${p.year}${pad2(p.month)}${pad2(p.day)}${pad2(p.hour)}`,
+    // Slot sama persis report 1 jam HP (Audit33 #12).
+    slotHour: p.hour,
+    slotDate: `${p.year}-${pad2(p.month)}-${pad2(p.day)}`,
     generatedAt: now,
     snapshotId: noc && noc.snapshot ? (noc.snapshot.id || null) : null,
     nocTimestamp,
@@ -306,8 +326,11 @@ function buildSummary(nocData, paymentsLastHour, now, quiet) {
     traffic,
     tickets,
     paymentsLastHour: payHour,
-    // Jangan bunyikan ringkasan basi/semua-belum-terbaca/jam tenang.
-    speak: !quiet && !nocStale && anyAvailable,
+    // Jangan bunyikan ringkasan basi/semua-belum-terbaca/jam
+    // tenang. Umur slot sama report HP: hanya menit <30 slot
+    // ini; TV yang baru menyala 07.45 tidak membunyikan
+    // ringkasan slot 07.00 susulan (Audit33 #3/#12).
+    speak: !quiet && !nocStale && anyAvailable && p.minute < 30,
     speechText: sentences.join(' ')
   };
 }
@@ -377,7 +400,7 @@ const PAYMENT_SELECT = `
          i.amount AS amount, i.paid_at AS paid_at
   FROM invoices i
   LEFT JOIN customers c ON c.id = i.customer_id
-  WHERE LOWER(COALESCE(i.status, '')) IN ('paid', 'lunas')
+  WHERE LOWER(TRIM(COALESCE(i.status, ''))) IN ('paid', 'lunas')
     AND i.paid_at IS NOT NULL AND i.paid_at <= ?`;
 
 /**
@@ -392,6 +415,12 @@ async function getNocVoiceData(opts = {}) {
     ? Number(opts.now) : Date.now();
   const limit = clampLimit(opts.limit);
   const after = parsePaymentEventId(opts.afterId);
+  // Poll produksi TV (tanpa fixture db/nocData) = bukti TV
+  // aktif. Fixture tes tidak menandai kecuali eksplisit.
+  if (opts.recordTvPoll === true ||
+      (opts.db === undefined && opts.nocData === undefined)) {
+    markTvPoll(now);
+  }
 
   let nocData = opts.nocData !== undefined ? opts.nocData : null;
   if (opts.nocData === undefined) {
@@ -421,7 +450,7 @@ async function getNocVoiceData(opts = {}) {
     const agg = db.prepare(`
       SELECT COUNT(*) AS c, COALESCE(SUM(amount), 0) AS total
       FROM invoices
-      WHERE LOWER(COALESCE(status, '')) IN ('paid', 'lunas')
+      WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid', 'lunas')
         AND paid_at > ? AND paid_at <= ?`).get(wallHourAgo, wallNow);
     paymentsLastHour = {
       count: Number(agg && agg.c) || 0,
@@ -443,11 +472,16 @@ async function getNocVoiceData(opts = {}) {
 module.exports = {
   getNocVoiceData,
   buildNocVoicePayload,
+  markTvPoll,
+  tvActiveRecently,
   // Diekspor untuk uji fixture lokal (fungsi murni).
   _internals: {
     terbilang, spokenRupiah, spokenMbps, sanitizeSpeechName,
     isQuietHours, jakartaWallString, jakartaLabel, parsePaidAtMs,
     paymentEventId, parsePaymentEventId, clampLimit,
-    PAYMENT_FRESH_MS, SUMMARY_STALE_MS, MAX_LIMIT
+    PAYMENT_FRESH_MS, SUMMARY_STALE_MS, MAX_LIMIT,
+    TV_ACTIVE_WINDOW_MS,
+    lastTvPollAt: () => lastTvPollAt,
+    resetTvPoll: () => { lastTvPollAt = 0; }
   }
 };

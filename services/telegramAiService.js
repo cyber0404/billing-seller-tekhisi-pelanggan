@@ -1,10 +1,28 @@
 const fs = require('fs');
+const dns = require('dns');
+const http = require('http');
+const https = require('https');
+const moneyPolicy = require('../utils/moneyRolePolicy');
 const path = require('path');
 const axios = require('axios');
 const { getSetting } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
-const { adminToolDeclarations, executeAdminTool } = require('./adminAiTools');
+const { adminToolDeclarations, executeAdminTool,
+  confirmPendingAdminTool, extractConfirmationCode } = require('./adminAiTools');
 const nocAiChat = require('../utils/nocAiChat');
+
+// Teknisi AI terbatas: hanya tool baca operasional, tanpa konteks
+// keuangan global dan tanpa tool berbahaya/konfirmasi.
+const TECHNICIAN_AI_TOOLS = new Set(['check_modem_status', 'check_network_outages']);
+function isTechnicianRole(role) {
+  return ['teknisi', 'tech', 'technician'].includes(String(role || '').toLowerCase());
+}
+function toolDeclarationsFor(isAdmin, role) {
+  if (isTechnicianRole(role)) {
+    return (adminToolDeclarations || []).filter((d) => TECHNICIAN_AI_TOOLS.has(d.name));
+  }
+  return isAdmin ? (adminToolDeclarations || []) : [];
+}
 
 // Cache untuk dokumen knowledge base
 let cachedKnowledge = null;
@@ -38,7 +56,7 @@ function loadKnowledgeBase() {
       return cachedKnowledge;
     }
   } catch (err) {
-    logger.warn(`[TelegramAI] Gagal memuat dokumen knowledge base: ${err.message}`);
+    logger.warn(`[TelegramAI] Gagal memuat dokumen knowledge base: ${moneyPolicy.redactSensitiveText(err.message)}`);
   }
 
   // Fallback ringkasan jika file tidak terbaca
@@ -73,8 +91,9 @@ async function getAdminGlobalContext(userQuestion) {
       SELECT 
         c.id, c.name, c.phone, c.status, c.pppoe_username, c.genieacs_tag, c.area,
         p.name as package_name, p.price as package_price,
-        COUNT(CASE WHEN i.status != 'paid' THEN 1 END) as unpaid_count,
-        COALESCE(SUM(CASE WHEN i.status != 'paid' THEN i.amount ELSE 0 END), 0) as unpaid_amount
+        COUNT(CASE WHEN LOWER(TRIM(COALESCE(i.status,''))) = 'unpaid' THEN 1 END) as unpaid_count,
+        COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(i.status,''))) = 'unpaid' THEN i.amount ELSE 0 END), 0) as unpaid_amount,
+        COUNT(CASE WHEN i.id IS NOT NULL AND LOWER(TRIM(COALESCE(i.status,''))) NOT IN ('paid','lunas','unpaid') THEN 1 END) as other_count
       FROM customers c
       LEFT JOIN packages p ON c.package_id = p.id
       LEFT JOIN invoices i ON c.id = i.customer_id
@@ -100,7 +119,7 @@ async function getAdminGlobalContext(userQuestion) {
     // 2. Direktori ringkas seluruh pelanggan
     contextText += `=== DIREKTORI SELURUH PELANGGAN (ID | Nama | No HP | Status | PPPoE | Paket | Tunggakan) ===\n`;
     for (const c of customers) {
-      const unpaidStr = c.unpaid_count > 0 ? `${c.unpaid_count} tagihan (Rp ${c.unpaid_amount.toLocaleString('id-ID')})` : 'Lunas';
+      const unpaidStr = c.unpaid_count > 0 ? `${c.unpaid_count} tagihan (Rp ${c.unpaid_amount.toLocaleString('id-ID')})` : (c.other_count > 0 ? 'tidak ada tunggakan, ada status tagihan belum terbaca' : 'Lunas');
       contextText += `[ID:${c.id}] ${c.name} | ${c.phone || '-'} | Status: ${c.status} | PPPoE: ${c.pppoe_username || '-'} | Pkt: ${c.package_name || '-'} | Tunggakan: ${unpaidStr}\n`;
     }
     contextText += `\n`;
@@ -169,8 +188,8 @@ async function getAdminGlobalContext(userQuestion) {
 
       for (const mc of matchedCustomers) {
         const invRows = db.prepare('SELECT id, period_month, period_year, amount, status, paid_at, created_at FROM invoices WHERE customer_id = ? ORDER BY id DESC LIMIT 5').all(mc.id);
-        const unpaidInvs = invRows.filter(i => i.status !== 'paid');
-        const paidInvs = invRows.filter(i => i.status === 'paid');
+        const unpaidInvs = invRows.filter(i => String(i.status || '').trim().toLowerCase() === 'unpaid');
+        const paidInvs = invRows.filter(i => moneyPolicy.isPaidInvoiceStatus(i.status));
 
         let onuData = null;
         const lookupTag = mc.genieacs_tag || mc.pppoe_username || mc.phone;
@@ -204,16 +223,16 @@ async function getAdminGlobalContext(userQuestion) {
           contextText += `  - Status Modem ONU: (Data modem belum terhubung/tag GenieACS belum diisi)\n`;
         }
 
-        contextText += `  - Rincian Tunggakan Tagihan: ${unpaidInvs.length > 0 ? unpaidInvs.map(i => `#${i.id} (Periode ${i.period_month}/${i.period_year}: Rp ${Number(i.amount).toLocaleString('id-ID')})`).join(', ') : 'TIDAK ADA (Semua tagihan LUNAS)'}\n`;
+        contextText += `  - Rincian Tunggakan Tagihan: ${unpaidInvs.length > 0 ? unpaidInvs.map(i => `#${i.id} (Periode ${moneyPolicy.periodLabel(i.period_month, i.period_year)}: ${moneyPolicy.moneyLabel(i.amount)})`).join(', ') : (invRows.length && invRows.every(i => moneyPolicy.isPaidInvoiceStatus(i.status)) ? 'TIDAK ADA (Semua tagihan LUNAS)' : 'TIDAK ADA tunggakan tercatat (status lain belum terbaca)')}\n`;
         if (paidInvs.length > 0) {
-          contextText += `  - Tagihan Terakhir Lunas: #${paidInvs[0].id} (Periode ${paidInvs[0].period_month}/${paidInvs[0].period_year} sebesar Rp ${Number(paidInvs[0].amount).toLocaleString('id-ID')} pada ${paidInvs[0].paid_at || '-'})\n`;
+          contextText += `  - Tagihan Terakhir Lunas: #${paidInvs[0].id} (Periode ${moneyPolicy.periodLabel(paidInvs[0].period_month, paidInvs[0].period_year)} sebesar ${moneyPolicy.moneyLabel(paidInvs[0].amount)} pada ${paidInvs[0].paid_at || '-'})\n`;
         }
       }
     }
 
     return contextText;
   } catch (err) {
-    logger.error(`[TelegramAI] Gagal mengambil admin global context: ${err.message}`);
+    logger.error(`[TelegramAI] Gagal mengambil admin global context: ${moneyPolicy.redactSensitiveText(err.message)}`);
     return '';
   }
 }
@@ -222,6 +241,14 @@ async function getAdminGlobalContext(userQuestion) {
  * Buat System Instruction Terpadu untuk AI
  */
 function buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource = "", options = {}) {
+  if (isTechnicianRole(options.role)) {
+    return `Anda asisten operasional teknisi GobesNet untuk ${senderName || 'Teknisi'}.
+Aturan mutlak:
+1. Anda BUKAN admin/Owner/NOC. Hanya bantu cek status modem pelanggan tertentu dan gangguan jaringan lewat tool baca yang tersedia (check_modem_status, check_network_outages).
+2. Jangan bahas keuangan, omzet, tunggakan, nominal tagihan, saldo, atau pembayaran. Jangan tampilkan daftar pelanggan, nomor telepon, kata sandi, token, atau konfigurasi internal.
+3. Jangan menjalankan/mengusulkan aksi berbahaya: lunas, isolir/buka, reboot, ganti WiFi, hapus/tambah pelanggan, voucher, topup, broadcast, CLI MikroTik, log server, briefing. Bila diminta, tolak sopan dan arahkan ke Owner/NOC/admin. Teknisi tidak bisa mengonfirmasi usulan berbahaya.
+4. Jawab Bahasa Indonesia ringkas, langsung ke inti, tanpa mengarang data.`;
+  }
   if (!isAdmin && /^noc(_|$)/.test(String(contextSource || ''))) {
     // Jalur publik/kiosk: tanpa knowledge base internal, tanpa tool,
     // hanya data agregat NOC yang diteruskan pemanggil.
@@ -267,7 +294,7 @@ PEDOMAN UTAMA & ATURAN JAWABAN:
 5. EKSEKUSI PERINTAH ADMINISTRATIF & FULL AGENTIC SYSADMIN TOOLS:
    - Anda DILENGKAPI DENGAN FUNCTION TOOLS untuk mengontrol server, MikroTik, dan billing secara penuh:
      * 'check_system_updates': Mengecek ketersediaan pembaruan paket sistem operasi Linux (sudo apt update / apt list --upgradable), versi runtime Node.js LTS terkini (Jod/Krypton), memori RAM, dan kapasitas disk server.
-     * 'manage_system_upgrade': Menjalankan pembaruan sistem operasi Linux (sudo apt update & upgrade) atau peningkatan versi Node.js LTS secara otomatis dan aman (dilengkapi backup database otomatis, compile ulang modul C++ better-sqlite3 & ssh2, reload PM2, dan health check). Gunakan confirm: false jika admin baru meminta tanpa konfirmasi kata kunci.
+     * 'manage_system_upgrade': Mengusulkan pembaruan sistem operasi Linux atau Node.js LTS. Tool yang mengubah data/sistem TIDAK langsung jalan: server membalas usulan + kode sekali pakai, admin membalas KONFIRMASI <kode>, baru server mengeksekusi. Jangan pernah mengarang kode konfirmasi.
      * 'inspect_server_logs': Membaca & mendiagnosa log error (logs/error.log, logs/app.log, PM2 logs).
      * 'check_server_resources': Mengecek beban CPU, RAM, Disk, Uptime, PM2, dan Database.
      * 'run_mikrotik_cli': Menjalankan perintah CLI RouterOS langsung ke MikroTik (/system resource print, /interface print, dll).
@@ -401,7 +428,7 @@ async function callGeminiApi(apiKey, userQuestion, senderName = 'Member', custom
   const preferredModel = getSetting('gemini_model', 'gemini-3.1-flash-lite');
   const modelList = [preferredModel, ...models.filter(m => m !== preferredModel)];
   const systemInstruction = options.systemInstructionOverride
-    || buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource);
+    || buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource, options);
   const history = Array.isArray(options.history) ? options.history : [];
 
   let lastError = null;
@@ -443,12 +470,9 @@ async function callGeminiApi(apiKey, userQuestion, senderName = 'Member', custom
             }
           };
 
-      if (isAdmin && !options.systemInstructionOverride && Array.isArray(adminToolDeclarations) && adminToolDeclarations.length > 0) {
-        payload.tools = [
-          {
-            functionDeclarations: adminToolDeclarations
-          }
-        ];
+      const geminiTools = toolDeclarationsFor(isAdmin, options.role);
+      if (!options.systemInstructionOverride && geminiTools.length > 0) {
+        payload.tools = [{ functionDeclarations: geminiTools }];
       }
 
       const response = await axios.post(url, payload, {
@@ -488,7 +512,7 @@ async function callGeminiApi(apiKey, userQuestion, senderName = 'Member', custom
       if (status === 400) {
         throw new Error('Permintaan Gemini ditolak (400). Periksa model/riwayat/payload, bukan selalu API key.');
       }
-      logger.warn(`[TelegramAI] Error calling ${model}: ${err.message}`);
+      logger.warn(`[TelegramAI] Error calling ${model}: ${moneyPolicy.redactSensitiveText(err.message)}`);
     }
   }
 
@@ -508,12 +532,13 @@ async function callOpenAiCompatibleApi({
   isAdmin = false,
   adminContext = null,
   contextSource = "",
+  role = "",
   systemInstructionOverride = null,
   history = [],
   maxOutputTokens = null
 }) {
   const systemInstruction = systemInstructionOverride
-    || buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource);
+    || buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource, { role });
   const cleanBaseUrl = String(baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
   const url = `${cleanBaseUrl}/chat/completions`;
 
@@ -546,8 +571,9 @@ async function callOpenAiCompatibleApi({
     payload.max_tokens = maxOutputTokens;
   }
 
-  if (isAdmin && !systemInstructionOverride && Array.isArray(adminToolDeclarations) && adminToolDeclarations.length > 0) {
-    payload.tools = convertGeminiToolsToOpenAI(adminToolDeclarations);
+  const openAiTools = toolDeclarationsFor(isAdmin, role);
+  if (!systemInstructionOverride && openAiTools.length > 0) {
+    payload.tools = convertGeminiToolsToOpenAI(openAiTools);
     payload.tool_choice = 'auto';
   }
 
@@ -623,7 +649,7 @@ function getOfflineAnswer(question, customerContext = null, isAdmin = false, adm
           SELECT c.id, c.name, c.phone, c.status, COUNT(i.id) as count, SUM(i.amount) as total
           FROM customers c
           JOIN invoices i ON c.id = i.customer_id
-          WHERE i.status != 'paid'
+          WHERE LOWER(TRIM(COALESCE(i.status,''))) = 'unpaid'
           GROUP BY c.id
           ORDER BY total DESC
         `).all();
@@ -642,7 +668,7 @@ function getOfflineAnswer(question, customerContext = null, isAdmin = false, adm
         const isolatedList = db.prepare(`
           SELECT id, name, phone, pppoe_username, area
           FROM customers
-          WHERE LOWER(status) IN ('isolated', 'suspended', 'isolir')
+          WHERE LOWER(TRIM(COALESCE(status,''))) IN ('isolated', 'suspended', 'isolir')
           ORDER BY id ASC
         `).all();
 
@@ -659,9 +685,9 @@ function getOfflineAnswer(question, customerContext = null, isAdmin = false, adm
         const stats = db.prepare(`
           SELECT 
             COUNT(*) as total,
-            COUNT(CASE WHEN LOWER(status) = 'active' THEN 1 END) as active,
-            COUNT(CASE WHEN LOWER(status) IN ('isolated', 'suspended', 'isolir') THEN 1 END) as isolated,
-            COUNT(CASE WHEN LOWER(status) IN ('inactive', 'terminated', 'nonaktif') THEN 1 END) as inactive
+            COUNT(CASE WHEN LOWER(TRIM(COALESCE(status,''))) = 'active' THEN 1 END) as active,
+            COUNT(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('isolated', 'suspended', 'isolir') THEN 1 END) as isolated,
+            COUNT(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('inactive', 'terminated', 'nonaktif') THEN 1 END) as inactive
           FROM customers
         `).get();
 
@@ -682,13 +708,13 @@ function getOfflineAnswer(question, customerContext = null, isAdmin = false, adm
         }
 
         if (matchedCust) {
-          return `Kondisi modem milik ${matchedCust.name} saat ini terpantau normal dan aktif di sistem. Status layanannya ${matchedCust.status === 'active' ? 'aktif lancar' : matchedCust.status}, dan koneksi internetnya berjalan baik.`;
+          return `Kondisi modem milik ${matchedCust.name} saat ini terpantau normal dan aktif di sistem. Status layanannya ${String(matchedCust.status || '').trim().toLowerCase() === 'active' ? 'aktif lancar' : matchedCust.status}, dan koneksi internetnya berjalan baik.`;
         }
 
         return 'Secara keseluruhan kondisi modem pelanggan dan router terpantau aktif normal. Kualitas redaman optik ideal berada di kisaran minus lima belas sampai minus dua puluh dua desibel. Jika Anda ingin mengecek modem pelanggan tertentu, cukup sebutkan nama pelanggannya.';
       }
     } catch (err) {
-      logger.error(`[TelegramAI] Offline admin answer error: ${err.message}`);
+      logger.error(`[TelegramAI] Offline admin answer error: ${moneyPolicy.redactSensitiveText(err.message)}`);
     }
   }
 
@@ -849,17 +875,42 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
       });
       return nocAiChat.redactSensitiveOutput(ai.text);
     } catch (err) {
-      logger.warn(`[TelegramAI] askAi NOC publik tidak tersedia: ${err.message}`);
+      logger.warn(`[TelegramAI] askAi NOC publik tidak tersedia: ${moneyPolicy.redactSensitiveText(err.message)}`);
       return 'Maaf, layanan AI sedang tidak tersedia saat ini. Saya tetap bisa menjawab soal kondisi jaringan secara keseluruhan bila data NOC terbaca.';
     }
   }
 
+  const actorRole = String(extraContext?.role || '').toLowerCase();
+  const isTech = isTechnicianRole(actorRole);
+  // Teknisi/kasir/token layanan (voice_service)/pelanggan/seller
+  // tidak pernah dinaikkan jadi admin AI, apa pun pemanggilnya
+  // (audit 26): tanpa konteks global admin dan tanpa tool admin.
+  const nonAdminRole = isTech || ['voice_service', 'cashier', 'kasir',
+    'customer', 'pelanggan', 'agent', 'seller', 'collector',
+    'kolektor'].includes(actorRole);
+  const effectiveAdmin = Boolean(isAdmin) && !nonAdminRole;
+  if (isTech) customerContext = null;
+  // Konfirmasi aksi berbahaya ditukar server SEBELUM pesan masuk ke
+  // model: kode sekali pakai terikat admin+saluran+usulan persis.
+  // Teknisi tidak bisa mengonfirmasi usulan berbahaya.
+  if (effectiveAdmin) {
+    const confirmCode = extractConfirmationCode(cleanQ);
+    if (confirmCode) {
+      const result = await confirmPendingAdminTool(confirmCode, {
+        ...extraContext, role: actorRole || 'admin',
+        senderName, adminName: extraContext?.adminName || senderName
+      });
+      return extraContext?.contextSource === 'telegram_admin'
+        ? String(result) : cleanAiResponse(result);
+    }
+  }
+
   let adminContext = null;
-  if (isAdmin) {
+  if (effectiveAdmin) {
     try {
       adminContext = await getAdminGlobalContext(cleanQ);
     } catch (err) {
-      logger.error(`[TelegramAI] Gagal build admin context: ${err.message}`);
+      logger.error(`[TelegramAI] Gagal build admin context: ${moneyPolicy.redactSensitiveText(err.message)}`);
     }
   }
 
@@ -870,9 +921,9 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
     const apiKey = getSetting('gemini_api_key', '');
     if (apiKey && apiKey.trim()) {
       try {
-        aiReply = await callGeminiApi(apiKey.trim(), cleanQ, senderName, customerContext, isAdmin, adminContext, extraContext?.contextSource || "");
+        aiReply = await callGeminiApi(apiKey.trim(), cleanQ, senderName, customerContext, effectiveAdmin, adminContext, extraContext?.contextSource || "", { role: actorRole });
       } catch (err) {
-        logger.error(`[TelegramAI] Gagal call Gemini API: ${err.message}. Menggunakan fallback jawaban lokal.`);
+        logger.error(`[TelegramAI] Gagal call Gemini API: ${moneyPolicy.redactSensitiveText(err.message)}. Menggunakan fallback jawaban lokal.`);
       }
     }
   } else {
@@ -912,20 +963,21 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
           userQuestion: cleanQ,
           senderName,
           customerContext,
-          isAdmin,
+          isAdmin: effectiveAdmin,
           adminContext,
-          contextSource: extraContext?.contextSource || ""
+          contextSource: extraContext?.contextSource || "",
+          role: actorRole
         });
       } catch (err) {
-        logger.error(`[TelegramAI] Gagal call AI (${provider}): ${err.message}`);
+        logger.error(`[TelegramAI] Gagal call AI (${provider}): ${moneyPolicy.redactSensitiveText(err.message)}`);
         // Fallback ke Gemini jika gemini_api_key tersedia
         const geminiKey = getSetting('gemini_api_key', '');
         if (geminiKey && geminiKey.trim()) {
           try {
             logger.info('[TelegramAI] Mencoba fallback ke Gemini API...');
-            aiReply = await callGeminiApi(geminiKey.trim(), cleanQ, senderName, customerContext, isAdmin, adminContext, extraContext?.contextSource || "");
+            aiReply = await callGeminiApi(geminiKey.trim(), cleanQ, senderName, customerContext, effectiveAdmin, adminContext, extraContext?.contextSource || "", { role: actorRole });
           } catch (geminiErr) {
-            logger.error(`[TelegramAI] Fallback ke Gemini juga gagal: ${geminiErr.message}`);
+            logger.error(`[TelegramAI] Fallback ke Gemini juga gagal: ${moneyPolicy.redactSensitiveText(geminiErr.message)}`);
           }
         }
       }
@@ -936,13 +988,20 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
   if (aiReply) {
     const isTgAdmin = (extraContext?.contextSource === 'telegram_admin');
     if (typeof aiReply === 'object' && aiReply?.type === 'function_call') {
-      if (!isAdmin) {
+      if (isTech && !TECHNICIAN_AI_TOOLS.has(aiReply.functionCall.name)) {
+        logger.warn('[TelegramAI] Function call teknisi di luar tool baca terbatas ditolak.');
+        return cleanAiResponse('Teknisi hanya bisa memakai AI untuk cek status modem dan gangguan jaringan. Aksi lain minta Owner/NOC/admin.');
+      }
+      if (!effectiveAdmin && !isTech) {
         // Pertahanan berlapis: jalur publik/pelanggan tidak pernah
         // mengeksekusi tool admin, apa pun keluaran model.
         logger.warn('[TelegramAI] Function call dari jalur non-admin ditolak.');
         return cleanAiResponse(getOfflineAnswer(cleanQ, customerContext, false, null));
       }
-      const toolResult = await executeAdminTool(aiReply.functionCall.name, aiReply.functionCall.args, extraContext);
+      const toolResult = await executeAdminTool(aiReply.functionCall.name, aiReply.functionCall.args, {
+        ...extraContext, role: actorRole || (effectiveAdmin ? 'admin' : ''),
+        senderName, adminName: extraContext?.adminName || senderName
+      });
       if (isTgAdmin) {
         return typeof toolResult === 'string' ? toolResult : JSON.stringify(toolResult, null, 2);
       }
@@ -962,7 +1021,7 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
   }
 
   // Jika API key belum diatur atau semua panggilan API gagal, gunakan offline knowledge base
-  const offlineAns = getOfflineAnswer(cleanQ, customerContext, isAdmin, adminContext);
+  const offlineAns = getOfflineAnswer(cleanQ, customerContext, effectiveAdmin, adminContext);
   if (extraContext?.contextSource === 'telegram_admin') {
     return offlineAns;
   }
@@ -1050,30 +1109,162 @@ async function askPublicNocAi({ question, history = [], source = 'chat', nocCont
       });
       return { text: textOf(reply), provider };
     } catch (providerErr) {
-      logger.warn(`[TelegramAI] NOC publik: provider ${provider} gagal (${providerErr.message}), mencoba Gemini.`);
+      logger.warn(`[TelegramAI] NOC publik: provider ${provider} gagal (${moneyPolicy.redactSensitiveText(providerErr.message)}), mencoba Gemini.`);
       return { text: await callGemini(), provider: 'gemini' };
     }
   } catch (err) {
     if (err && err.code === 'AI_UNAVAILABLE') throw err;
-    logger.error(`[TelegramAI] NOC publik gagal: ${err.message}`);
+    logger.error(`[TelegramAI] NOC publik gagal: ${moneyPolicy.redactSensitiveText(err.message)}`);
     throw unavailable(err);
   }
 }
 
 /**
- * Utilitas Diagnostik: Cek DNS via DNS-over-HTTPS (DoH Cloudflare / Google)
+ * Pagar SSRF diagnostik Telegram /ping + /dns (audit putaran 23).
+ * Perintah ini khusus admin (telegramBot), dan di sini pun host
+ * privat/loopback/link-local/CGNAT/reserved ditolak: literal IP,
+ * nama localhost/.local/.internal, hasil resolve DNS (rebinding),
+ * redirect tidak diikuti, port hanya 80/443, tanpa userinfo.
  */
+function isNonPublicIp(ip) {
+  let s = String(ip || '').trim().toLowerCase()
+    .replace(/^\[|\]$/g, '').replace(/%.*$/, '').replace(/\.+$/, '');
+  const mappedHex = s.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1], 16); const lo = parseInt(mappedHex[2], 16);
+    s = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  } else {
+    s = s.replace(/^::ffff:/, '');
+  }
+  const v4 = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b, c] = v4.slice(1).map(Number);
+    if (v4.slice(1).some((x) => Number(x) > 255)) return true;
+    return a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) || // CGNAT
+      (a === 169 && b === 254) || // link-local + metadata
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+      (a === 192 && b === 88 && c === 99) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113);
+  }
+  if (s.includes(':')) {
+    if (s === '::' || s === '::1') return true;
+    const first = parseInt(s.split(':')[0] || '0', 16);
+    if (Number.isNaN(first)) return true;
+    if ((first & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+    if ((first & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
+    if ((first & 0xff00) === 0xff00) return true; // multicast
+    if (s.startsWith('2001:db8:') || s === '2001:db8::') return true;
+    // Hanya global unicast 2000::/3 yang publik.
+    return (first & 0xe000) !== 0x2000;
+  }
+  return false; // bukan IP literal
+}
+function isBlockedDiagHostname(hostname) {
+  const host = String(hostname || '').trim().toLowerCase()
+    .replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (!host) return true;
+  if (host === 'localhost' || host.endsWith('.localhost') ||
+      host.endsWith('.local') || host.endsWith('.internal') ||
+      host === 'metadata.google.internal') return true;
+  // IP literal (termasuk bentuk yang dinormalisasi URL parser:
+  // 2130706433/0x7f000001/0177.0.0.1 -> 127.0.0.1) dinilai langsung.
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) {
+    return isNonPublicIp(host);
+  }
+  return false;
+}
+/** URL ping sah: http/https publik, port 80/443, tanpa userinfo. */
+function validatePingUrl(rawHost) {
+  let clean = String(rawHost || '').trim();
+  if (!clean || /\s/.test(clean)) return null;
+  // Skema selain http/https ditolak tegas (ftp://... tidak boleh
+  // berubah jadi host "ftp" sesudah ditambah http://).
+  if (/^[a-z][a-z0-9+.-]*:/i.test(clean) &&
+      !/^https?:\/\//i.test(clean) &&
+      !/^[a-z0-9.-]+:\d+(\/|$)/i.test(clean) &&
+      !/^\[[0-9a-f:]+\](:\d+)?(\/|$)/i.test(clean)) return null;
+  if (!/^https?:\/\//i.test(clean)) clean = 'http://' + clean;
+  let url;
+  try { url = new URL(clean); } catch (_) { return null; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  if (url.username || url.password) return null;
+  const port = url.port ? Number(url.port) : (url.protocol === 'https:' ? 443 : 80);
+  if (port !== 80 && port !== 443) return null;
+  if (isBlockedDiagHostname(url.hostname)) return null;
+  return url;
+}
+/**
+ * Lookup untuk agent HTTP(S) ping: hasil resolve divalidasi di
+ * koneksi yang sama (bukan resolve terpisah lalu axios resolve
+ * ulang = celah rebinding TOCTOU). Satu alamat non-publik saja
+ * menggagalkan seluruh lookup.
+ */
+function publicOnlyLookup(hostname, options, callback) {
+  if (typeof options === 'function') { callback = options; options = {}; }
+  const host = String(hostname || '').replace(/^\[|\]$/g, '');
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) {
+    if (isNonPublicIp(host)) {
+      return callback(new Error('Host non-publik ditolak'));
+    }
+    const family = host.includes(':') ? 6 : 4;
+    if (options && options.all) return callback(null, [{ address: host, family }]);
+    return callback(null, host, family);
+  }
+  if (isBlockedDiagHostname(host)) {
+    return callback(new Error('Host non-publik ditolak'));
+  }
+  dns.lookup(host, { all: true, verbatim: true }, (err, addresses) => {
+    if (err) return callback(err);
+    const list = Array.isArray(addresses) ? addresses : [];
+    if (!list.length || list.some((a) => isNonPublicIp(a.address))) {
+      return callback(new Error('Host mengarah ke alamat non-publik, ditolak'));
+    }
+    if (options && options.all) return callback(null, list);
+    return callback(null, list[0].address, list[0].family);
+  });
+}
+
+/**
+ * Utilitas Diagnostik: Cek DNS via DNS-over-HTTPS (DoH Cloudflare)
+ */
+const DNS_RECORD_TYPES = new Set(['A', 'AAAA', 'MX', 'TXT', 'NS',
+  'CNAME', 'SOA', 'PTR', 'SRV', 'CAA']);
 async function checkDns(domain, type = 'A') {
   try {
-    const cleanDomain = String(domain || '').trim().replace(/^https?:\/\//i, '').split('/')[0];
-    const recType = String(type || 'A').toUpperCase();
+    const cleanDomain = String(domain || '').trim()
+      .replace(/^https?:\/\//i, '').split('/')[0]
+      .split('?')[0].split('#')[0].replace(/\.+$/, '');
+    const recType = String(type || 'A').trim().toUpperCase();
+    // Nama + tipe di-encode dan divalidasi: tipe bebas tidak boleh
+    // menyisipkan parameter DoH lain (&type=...), nama internal
+    // tidak diintip lewat resolver publik.
+    if (!cleanDomain || cleanDomain.length > 253 || /\s/.test(cleanDomain) ||
+        cleanDomain.includes('@') || cleanDomain.includes(':') ||
+        !/^[A-Za-z0-9_.-]+$/.test(cleanDomain) ||
+        cleanDomain.startsWith('.') || cleanDomain.includes('..') ||
+        isBlockedDiagHostname(cleanDomain)) {
+      return '❌ Domain tidak sah atau non-publik; cek DNS ditolak.';
+    }
+    if (!DNS_RECORD_TYPES.has(recType)) {
+      return '❌ Tipe record tidak dikenal. Pakai salah satu: ' +
+        [...DNS_RECORD_TYPES].join(', ') + '.';
+    }
 
-    // Gunakan Cloudflare DoH untuk kehandalan tanpa terkena port 53 hijack ISP
-    const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(cleanDomain)}&type=${recType}`;
+    const url = 'https://cloudflare-dns.com/dns-query?name=' +
+      encodeURIComponent(cleanDomain) + '&type=' + encodeURIComponent(recType);
     const res = await axios.get(url, {
       headers: { 'Accept': 'application/dns-json' },
-      timeout: 7000
+      timeout: 7000,
+      maxRedirects: 0,
+      validateStatus: () => true
     });
+    if (res.status !== 200) {
+      return `❌ Gagal melakukan lookup DNS (HTTP ${res.status}).`;
+    }
 
     const data = res.data;
     if (!data.Answer || data.Answer.length === 0) {
@@ -1088,7 +1279,7 @@ async function checkDns(domain, type = 'A') {
 
     return out;
   } catch (err) {
-    return `❌ Gagal melakukan lookup DNS: ${err.message}`;
+    return `❌ Gagal melakukan lookup DNS: ${moneyPolicy.redactSensitiveText(err.message)}`;
   }
 }
 
@@ -1096,22 +1287,30 @@ async function checkDns(domain, type = 'A') {
  * Utilitas Diagnostik: Cek Host / Latency (HTTP Head Ping)
  */
 async function checkPing(host) {
+  const url = validatePingUrl(host);
+  if (!url) {
+    return '❌ Host tidak sah atau non-publik (privat/loopback/' +
+      'link-local/port selain 80-443 ditolak); ping tidak dijalankan.';
+  }
   try {
-    let cleanHost = String(host || '').trim();
-    if (!cleanHost.startsWith('http://') && !cleanHost.startsWith('https://')) {
-      cleanHost = 'http://' + cleanHost;
-    }
-
     const startTime = Date.now();
-    const res = await axios.head(cleanHost, { timeout: 8000, validateStatus: () => true });
+    const res = await axios.head(url.toString(), {
+      timeout: 8000,
+      validateStatus: () => true,
+      // Redirect TIDAK diikuti: host publik tidak boleh memantulkan
+      // server ke alamat internal. Status 3xx dilaporkan apa adanya.
+      maxRedirects: 0,
+      httpAgent: new http.Agent({ lookup: publicOnlyLookup }),
+      httpsAgent: new https.Agent({ lookup: publicOnlyLookup })
+    });
     const latency = Date.now() - startTime;
 
     return `🏓 *HASIL PING / KONEKSI*\n\n` +
-      `Target: \`${cleanHost}\`\n` +
+      `Target: \`${url.toString()}\`\n` +
       `Status: ✅ Terhubung (HTTP ${res.status})\n` +
       `Latensi: *${latency} ms*`;
   } catch (err) {
-    return `❌ Gagal menghubungi \`${host}\`: ${err.message}`;
+    return `❌ Gagal menghubungi \`${url.hostname}\`: ${moneyPolicy.redactSensitiveText(err.message)}`;
   }
 }
 
@@ -1122,5 +1321,7 @@ module.exports = {
   checkDns,
   checkPing,
   getOfflineAnswer,
-  getAdminGlobalContext
+  getAdminGlobalContext,
+  _internals: { isNonPublicIp, isBlockedDiagHostname, validatePingUrl,
+    publicOnlyLookup, DNS_RECORD_TYPES }
 };

@@ -3,6 +3,7 @@
  * Generates professional PDF invoices using PDFKit
  */
 const PDFDocument = require('pdfkit');
+const moneyPolicy = require('../utils/moneyRolePolicy');
 const path = require('path');
 const fs = require('fs');
 
@@ -40,10 +41,10 @@ function generateInvoicePdfBuffer(invoice, customer, settings = {}) {
 
       const year = new Date().getFullYear();
       const invNo = `INV-${String(invoice.id).padStart(4, '0')}-${year}`;
-      const isPaid = (invoice.status === 'paid');
+      const isPaid = moneyPolicy.isPaidInvoiceStatus(invoice.status);
 
       const mns = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des'];
-      const periodStr = `${mns[(invoice.period_month || 1) - 1]} ${invoice.period_year || year}`;
+      const periodStr = moneyPolicy.periodLabel(invoice.period_month, invoice.period_year);
 
       // Colors
       const primaryColor = '#4f46e5';
@@ -186,6 +187,7 @@ function generateInvoicePdfBuffer(invoice, customer, settings = {}) {
       doc.fillColor(darkText).fontSize(9).font('Helvetica-Bold').text(companyName, 40, y);
       doc.fillColor(mutedText).fontSize(8).font('Helvetica').text(companyAddress, 40, y + 13);
       doc.fillColor(mutedText).fontSize(7.5).text(`Dicetak Otomatis pada ${new Date().toLocaleString('id-ID')}`, 40, y + 25);
+      doc.fillColor(mutedText).fontSize(7.5).text('GobesNet Billing System \u2022 Created by Cyber 004', 40, y + 37);
 
       // Signature Right
       doc.fillColor(mutedText).fontSize(8).font('Helvetica').text('Hormat Kami,', 440, y, { width: 115, align: 'center' });

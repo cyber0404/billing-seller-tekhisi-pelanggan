@@ -18,6 +18,11 @@ const STALE_MS = 5 * 60 * 1000;
 const HISTORY_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FUTURE_MS = 5 * 60 * 1000;
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// Heartbeat APK: titik terakhir maks 10 menit, umur eksplisit
+// pointAgeMs wajib konsisten dengan recordedAtMs (toleransi
+// selisih jam HP vs server 5 menit, sama MAX_FUTURE_MS).
+const MAX_HEARTBEAT_POINT_AGE_MS = 10 * 60 * 1000;
+const POINT_AGE_SKEW_MS = 5 * 60 * 1000;
 // ETA jujur tanpa API rute berbayar: jarak lurus GPS dikali faktor jalan
 // pedesaan, kecepatan asumsi motor wajar. Selalu diberi rentang + label
 // perkiraan, dan hanya dari GPS segar (<=5 menit) yang sedang tracking.
@@ -33,12 +38,52 @@ function fail(statusCode, message) {
   return e;
 }
 function num(v) {
-  if (v === null || v === undefined || v === '') return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  // Audit44 #12: boolean/array/spasi/'-6.2abc' bukan angka
+  // (Number(true)=1 dulu jadi lat sah).
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  // Audit45 #7: desimal koma Indonesia ('-6,2088',
+  // '12,5') sama desimal titik; bentuk ribuan bertitik
+  // tidak ditebak jadi koordinat.
+  if (typeof v === 'string' &&
+      /^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(v.trim())) {
+    const n = Number(v.trim().replace(',', '.'));
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
 }
 function clamp(v, min, max) {
   return v === null ? null : Math.min(max, Math.max(min, v));
+}
+// Audit42 #11: baterai hanya 0..100. Di luar rentang/tipe
+// salah = belum terbaca (null), BUKAN di-clamp jadi 0/100
+// yang memicu kritis/pulih palsu. Boolean bukan persen.
+function parseBatteryPercent(raw) {
+  if (raw === null || raw === undefined || typeof raw === 'boolean' ||
+      (typeof raw === 'string' && raw.trim() === '')) return null;
+  if (typeof raw !== 'number' && typeof raw !== 'string') return null;
+  // Audit45 #7: baterai desimal koma ('5,5') terbaca.
+  const n = typeof raw === 'number' ? raw
+    : (/^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(raw.trim())
+        ? Number(raw.trim().replace(',', '.')) : NaN);
+  if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+  return Math.round(n);
+}
+function parseBatteryCharging(raw) {
+  if (raw === null || raw === undefined ||
+      (typeof raw === 'string' && raw.trim() === '')) return null;
+  if (raw === true || raw === 1) return 1;
+  if (raw === false || raw === 0) return 0;
+  if (typeof raw === 'string') {
+    const s = raw.trim().toLowerCase();
+    // Audit46 #6: plugged/full/penuh = mengisi/penuh;
+    // discharging/unplugged/tidak mengisi = tidak mengisi.
+    const t = s.replace(/[\s-]+/g, '_');
+    if (['true', '1', 'yes', 'ya', 'on', 'charging', 'mengisi', 'cas', 'dicas',
+         'plugged', 'plugged_in', 'full', 'penuh', 'enabled', 'aktif'].includes(t)) return 1;
+    if (['false', '0', 'no', 'tidak', 'off', 'not_charging', 'tidak_cas',
+         'discharging', 'unplugged', 'tidak_mengisi', 'disabled', 'mati'].includes(t)) return 0;
+  }
+  return null;
 }
 function haversineMeters(lat1, lng1, lat2, lng2) {
   const R = 6371000;
@@ -109,7 +154,9 @@ function createService(db) {
       ['is_mock', 'INTEGER'],
       ['gps_integrity_status', "TEXT DEFAULT 'trusted'"],
       ['gps_integrity_reasons', "TEXT DEFAULT '[]'"],
-      ['elapsed_realtime_ms', 'INTEGER']
+      ['elapsed_realtime_ms', 'INTEGER'],
+      ['heartbeat', 'INTEGER'],
+      ['point_age_ms', 'INTEGER']
     ]) {
       if (!columns(db, 'tech_live_locations').has(col)) {
         db.exec(`ALTER TABLE tech_live_locations ADD COLUMN ${col} ${ddl}`);
@@ -122,14 +169,56 @@ function createService(db) {
   }
 
   function normalize(input = {}, nowMs = Date.now()) {
-    const lat = num(input.lat ?? input.latitude);
-    const lng = num(input.lng ?? input.longitude);
+    // Audit46 #6: alias lon/long + koordinat gabungan
+    // "lat,lng" (titik desimal) sama lat/lng terpisah.
+    let lat = num(input.lat ?? input.latitude);
+    let lng = num(input.lng ?? input.longitude ?? input.lon ?? input.long);
+    if ((lat === null || lng === null) &&
+        typeof (input.coords ?? input.coordinate ?? input.location) === 'string') {
+      const parts = String(input.coords ?? input.coordinate ?? input.location)
+        .split(/[,;]/).map((x) => num(x.trim()));
+      if (parts.length === 2 && parts[0] !== null && parts[1] !== null) {
+        lat = parts[0]; lng = parts[1];
+      }
+    }
     if (lat === null || lng === null || lat < -90 || lat > 90 ||
         lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
       throw fail(400, 'Koordinat GPS teknisi tidak valid.');
     }
     let recordedAtMs = num(input.recordedAtMs ?? input.recorded_at_ms ?? input.timestamp);
+    // Audit46 #6: timestamp ISO teks terbaca sebagai waktu
+    // titiknya, bukan diganti "sekarang" (titik lama tidak
+    // menyamar segar).
+    if (recordedAtMs === null &&
+        typeof (input.recordedAt ?? input.recorded_at ?? input.timestamp) === 'string') {
+      const parsed = Date.parse(String(
+        input.recordedAt ?? input.recorded_at ?? input.timestamp).trim());
+      if (Number.isFinite(parsed)) recordedAtMs = parsed;
+    }
     if (recordedAtMs !== null && recordedAtMs < 100000000000) recordedAtMs *= 1000;
+    // pointAgeMs + heartbeat dari APK (audit 14): diterima dan
+    // DIVALIDASI, bukan diabaikan. Umur titik eksplisit agar
+    // heartbeat titik lama tidak menyamar sebagai titik segar.
+    const pointAgeRaw = input.pointAgeMs ?? input.point_age_ms;
+    let pointAgeMs = pointAgeRaw === undefined || pointAgeRaw === null
+      ? null : num(pointAgeRaw);
+    if (pointAgeRaw !== undefined && pointAgeRaw !== null &&
+        (pointAgeMs === null || pointAgeMs < 0 || pointAgeMs > MAX_AGE_MS)) {
+      throw fail(400, 'Umur titik GPS (pointAgeMs) tidak valid.');
+    }
+    if (pointAgeMs !== null) pointAgeMs = Math.trunc(pointAgeMs);
+    const heartbeatRaw = input.heartbeat;
+    const hbToken = String(heartbeatRaw ?? '').trim().toLowerCase();
+    const heartbeat = heartbeatRaw === true || heartbeatRaw === 1 ||
+      ['1', 'true', 'yes', 'ya', 'on', 'aktif', 'enabled', 'hidup'].includes(hbToken); // Audit46 #6
+    if (heartbeatRaw !== undefined && heartbeatRaw !== null &&
+        !heartbeat && heartbeatRaw !== false && heartbeatRaw !== 0 &&
+        !['0', 'false', 'no', 'tidak', 'off', 'disabled', 'mati'].includes(hbToken)) {
+      throw fail(400, 'Penanda heartbeat GPS tidak valid.');
+    }
+    if (recordedAtMs === null && pointAgeMs !== null) {
+      recordedAtMs = nowMs - pointAgeMs;
+    }
     if (recordedAtMs === null) recordedAtMs = nowMs;
     recordedAtMs = Math.trunc(recordedAtMs);
     if (recordedAtMs > nowMs + MAX_FUTURE_MS) {
@@ -138,16 +227,39 @@ function createService(db) {
     if (recordedAtMs < nowMs - MAX_AGE_MS) {
       throw fail(400, 'Titik GPS terlalu lama (lebih dari 24 jam) dan tidak dipakai sebagai posisi live.');
     }
-    const accuracy = num(input.accuracyM ?? input.accuracy_m ?? input.accuracy);
+    const serverPointAgeMs = Math.max(0, nowMs - recordedAtMs);
+    if (pointAgeMs !== null &&
+        Math.abs(pointAgeMs - serverPointAgeMs) > POINT_AGE_SKEW_MS) {
+      throw fail(400, 'Umur titik GPS tidak cocok dengan waktu titiknya. Periksa jam HP teknisi.');
+    }
+    if (heartbeat) {
+      // Heartbeat hanya titik terakhir yang masih wajar umurnya;
+      // titik lebih tua dari 10 menit bukan bukti posisi sekarang.
+      const effectiveAgeMs = Math.max(serverPointAgeMs, pointAgeMs || 0);
+      if (effectiveAgeMs > MAX_HEARTBEAT_POINT_AGE_MS) {
+        throw fail(400, 'Heartbeat GPS titiknya sudah lebih dari 10 menit. Menunggu titik GPS baru.');
+      }
+    }
+    // Audit46 #6: akurasi "12 m"/"12,5 meter" terbaca.
+    const accuracyRaw46 = input.accuracyM ?? input.accuracy_m ?? input.accuracy;
+    const accuracy = num(typeof accuracyRaw46 === 'string'
+      ? accuracyRaw46.trim().replace(/\s*(m|meter|meters)$/i, '')
+      : accuracyRaw46);
     if (accuracy !== null && (accuracy < 0 || accuracy > 5000)) {
       throw fail(400, 'Akurasi GPS tidak valid.');
     }
-    const battery = num(input.batteryPercent ?? input.battery_percent);
-    const chargingRaw = input.batteryCharging ?? input.battery_charging;
-    const batteryCharging = chargingRaw === null || chargingRaw === undefined ? null
-      : (chargingRaw === true || chargingRaw === 1 || chargingRaw === '1' || chargingRaw === 'true') ? 1 : 0;
-    const isMock = techGpsIntegrity._boolOrNull(
-      input.isMock ?? input.is_mock ?? input.mock ?? input.isFromMockProvider);
+    const battery = parseBatteryPercent(
+      input.batteryPercent ?? input.battery_percent ??
+      input.batteryLevel ?? input.battery_level); // Audit44 #12 alias
+    const batteryCharging = parseBatteryCharging(
+      input.batteryCharging ?? input.battery_charging ??
+      input.charging ?? input.isCharging);
+    // Audit42 #5: alias mock sama absensi; nilai hadir tidak
+    // dikenal ditolak, tidak dipercaya sebagai GPS asli.
+    let isMock;
+    try {
+      isMock = require('../utils/attendanceRules').parseMockFlag(input);
+    } catch (e) { throw fail(400, e.message); }
     const satellites = num(input.satellites ?? input.satelliteCount);
     let elapsedRealtimeMs = num(
       input.elapsedRealtimeMs ?? input.elapsed_realtime_ms ??
@@ -159,13 +271,15 @@ function createService(db) {
       speed_mps: clamp(num(input.speedMps ?? input.speed_mps ?? input.speed), 0, 100),
       heading_deg: clamp(num(input.headingDeg ?? input.heading_deg ?? input.heading), 0, 360),
       provider: String(input.provider || '').trim().slice(0, 40),
-      battery_percent: battery === null ? null : Math.round(clamp(battery, 0, 100)),
+      battery_percent: battery,
       battery_charging: batteryCharging,
       is_mock: isMock,
       satellites: satellites === null ? null : Math.max(0, Math.trunc(satellites)),
       elapsed_realtime_ms: elapsedRealtimeMs,
       recorded_at_ms: recordedAtMs,
-      received_at_ms: nowMs
+      received_at_ms: nowMs,
+      heartbeat: heartbeat ? 1 : 0,
+      point_age_ms: pointAgeMs === null ? serverPointAgeMs : pointAgeMs
     };
   }
 
@@ -175,18 +289,26 @@ function createService(db) {
     const tech = techId ? db.prepare(
       'SELECT id, name, is_active FROM technicians WHERE id = ?'
     ).get(techId) : null;
-    if (!tech || tech.is_active === 0) throw fail(401, 'Akun teknisi tidak ditemukan atau tidak aktif.');
+    if (!tech || !['1', 'true', 'yes', 'ya', 'on', 'aktif', 'enabled', 'enable', 'hidup', 'nyala', 'iya', 'benar', 'y', 't'].includes(
+        String(tech.is_active ?? '1').trim().toLowerCase())) {
+      throw fail(401, 'Akun teknisi tidak ditemukan atau tidak aktif.');
+    } // Audit44 #12 is_active legacy
     const p = normalize(input, nowMs);
     const previous = db.prepare(
       'SELECT * FROM tech_live_locations WHERE technician_id = ?'
     ).get(techId);
-    if (previous && Number(previous.recorded_at_ms) > p.recorded_at_ms) {
+    // Audit41 #3: titik lama masa depan jauh (legacy/jam HP
+    // salah) tidak mengunci titik baru yang sah selamanya.
+    const previousFutureLegacy = previous &&
+      Number(previous.recorded_at_ms) > nowMs + MAX_FUTURE_MS;
+    if (previous && !previousFutureLegacy &&
+        Number(previous.recorded_at_ms) > p.recorded_at_ms) {
       return { accepted: false, stale: true, location: decorate(previous, nowMs) };
     }
     // Deteksi GPS palsu: titik mock/lompatan mustahil dikarantina,
     // tidak menimpa posisi tepercaya terakhir.
     const integrity = techGpsIntegrity._withDb(db)
-      .evaluatePoint(tech, previous, p, nowMs);
+      .evaluatePoint(tech, previousFutureLegacy ? null : previous, p, nowMs);
     if (integrity.quarantined) {
       return {
         accepted: false, stale: false, quarantined: true,
@@ -200,8 +322,9 @@ function createService(db) {
           technician_id, lat, lng, accuracy_m, speed_mps, heading_deg,
           provider, battery_percent, battery_charging, is_mock,
           gps_integrity_status, gps_integrity_reasons, elapsed_realtime_ms,
+          heartbeat, point_age_ms,
           is_tracking, recorded_at_ms, received_at_ms, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, (NOW_LOCAL()))
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, (NOW_LOCAL()))
         ON CONFLICT(technician_id) DO UPDATE SET
           lat=excluded.lat, lng=excluded.lng, accuracy_m=excluded.accuracy_m,
           speed_mps=excluded.speed_mps, heading_deg=excluded.heading_deg,
@@ -211,6 +334,8 @@ function createService(db) {
           gps_integrity_status=excluded.gps_integrity_status,
           gps_integrity_reasons=excluded.gps_integrity_reasons,
           elapsed_realtime_ms=excluded.elapsed_realtime_ms,
+          heartbeat=excluded.heartbeat,
+          point_age_ms=excluded.point_age_ms,
           is_tracking=1, recorded_at_ms=excluded.recorded_at_ms,
           received_at_ms=excluded.received_at_ms, updated_at=(NOW_LOCAL())
       `).run(
@@ -218,7 +343,8 @@ function createService(db) {
         p.provider, p.battery_percent, p.battery_charging,
         p.is_mock === null ? null : p.is_mock ? 1 : 0,
         integrity.status, JSON.stringify(integrity.reasons || []),
-        p.elapsed_realtime_ms, p.recorded_at_ms, p.received_at_ms
+        p.elapsed_realtime_ms, p.heartbeat, p.point_age_ms,
+        p.recorded_at_ms, p.received_at_ms
       );
 
       const lastHistory = db.prepare(`
@@ -273,6 +399,7 @@ function createService(db) {
     const receivedAgeMs = Math.max(0, nowMs - receivedAtMs);
     const tracking = Number(row.is_tracking ?? 1) === 1;
     const status = !tracking ? 'stopped'
+      : recordedAtMs > nowMs + MAX_FUTURE_MS ? 'future'
       : ageMs <= ONLINE_MS ? 'online'
       : ageMs <= STALE_MS ? 'stale'
       : 'offline';
@@ -292,17 +419,23 @@ function createService(db) {
       gps_integrity_reasons: (() => {
         try { return JSON.parse(row.gps_integrity_reasons || '[]'); } catch (_) { return []; }
       })(),
-      battery_percent: row.battery_percent === null || row.battery_percent === undefined
-        ? null : Number(row.battery_percent),
-      battery_charging: row.battery_charging === null || row.battery_charging === undefined
-        ? null : Number(row.battery_charging) === 1,
-      battery_level: row.battery_percent === null || row.battery_percent === undefined
+      // Baris legacy di luar 0..100 = belum terbaca.
+      battery_percent: parseBatteryPercent(row.battery_percent),
+      battery_charging: parseBatteryCharging(row.battery_charging) === null
+        ? null : parseBatteryCharging(row.battery_charging) === 1,
+      // Audit43 #7: persen kosong + charging terbaca =
+      // 'charging' (bukan belum terbaca total/kritis palsu).
+      battery_level: parseBatteryCharging(row.battery_charging) === 1
+        ? 'charging'
+        : parseBatteryPercent(row.battery_percent) === null
         ? null
-        : Number(row.battery_charging || 0) === 1 ? 'charging'
-        : Number(row.battery_percent) <= 10 ? 'critical'
-        : Number(row.battery_percent) <= 20 ? 'low' : 'normal',
+        : parseBatteryPercent(row.battery_percent) <= 10 ? 'critical'
+        : parseBatteryPercent(row.battery_percent) <= 20 ? 'low' : 'normal',
       is_tracking: tracking,
       status,
+      heartbeat: row.heartbeat === null || row.heartbeat === undefined
+        ? null : Number(row.heartbeat) === 1,
+      point_age_ms: ageMs,
       age_seconds: Math.round(ageMs / 1000),
       received_age_seconds: Math.round(receivedAgeMs / 1000),
       recorded_at_ms: Number(row.recorded_at_ms || 0),
@@ -344,7 +477,8 @@ function createService(db) {
       FROM tickets t
       LEFT JOIN customers c ON c.id = t.customer_id
       LEFT JOIN technicians tech ON tech.id = t.technician_id
-      WHERE t.status NOT IN ('resolved','closed') ${whereTech}
+      WHERE REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status, ''))), '-', '_'), ' ', '_')
+              IN ('open', 'in_progress', 'pending') ${whereTech}
       ORDER BY ${emergency} DESC, t.created_at ASC, t.id ASC
       LIMIT 200
     `).all(...params);
@@ -364,8 +498,18 @@ function createService(db) {
   function estimateEta(location, point, nowMs = Date.now()) {
     if (!location || !point) return null;
     if (!location.is_tracking) return null;
-    const ageMs = Math.max(0, nowMs - Number(location.received_at_ms || 0));
-    if (!location.received_at_ms || ageMs > ETA_FRESH_MS) return null;
+    // Audit39 #1: kesegaran ETA dari waktu GPS DIREKAM, bukan
+    // waktu server menerima. Titik lama antrean offline yang
+    // baru terkirim (received segar, recorded basi/offline)
+    // tidak boleh menghasilkan ETA segar.
+    const recordedAtMs = Number(location.recorded_at_ms || 0);
+    const ageMs = Math.max(0, nowMs - recordedAtMs);
+    if (!recordedAtMs || recordedAtMs > nowMs + MAX_FUTURE_MS ||
+        ageMs > ETA_FRESH_MS ||
+        location.status === 'offline' || location.status === 'stopped' ||
+        location.status === 'future') {
+      return null;
+    }
     const straightM = haversineMeters(location.lat, location.lng, point.lat, point.lng);
     const roadM = Math.round(straightM * ETA_ROAD_FACTOR);
     const liveKmh = location.speed_kmh === null || location.speed_kmh === undefined
@@ -565,10 +709,26 @@ function createService(db) {
              loc.gps_integrity_status, loc.gps_integrity_reasons, loc.is_tracking,
              loc.recorded_at_ms, loc.received_at_ms,
              ${attendanceExists ? `(
-               SELECT a.status FROM attendance a
-               WHERE a.employee_type = 'technician' AND a.employee_id = tech.id
-                 AND date(a.check_in_time) = date(NOW_LOCAL())
-               ORDER BY a.id DESC LIMIT 1
+               -- Audit38 #4: sesi aktif lewat tengah malam
+               -- (masuk kemarin, belum pulang) tetap checked_in
+               -- hari ini; baris hari ini hanya cadangan bila
+               -- tidak ada sesi aktif. NOW_LOCAL = zona setting.
+               SELECT CASE
+                   WHEN LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
+                     AND NULLIF(TRIM(a.check_out_time), '') IS NOT NULL
+                   THEN 'checked_out'
+                   ELSE LOWER(TRIM(COALESCE(a.status, ''))) END
+                 FROM attendance a
+               WHERE LOWER(TRIM(COALESCE(a.employee_type, ''))) = 'technician'
+                 AND a.employee_id = tech.id
+                 AND ((LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
+                     AND NULLIF(TRIM(a.check_out_time), '') IS NULL
+                     AND date(a.check_in_time) >= date(NOW_LOCAL(), '-1 day')
+                     AND a.check_in_time <= datetime(NOW_LOCAL(), '+5 minutes'))
+                   OR date(a.check_in_time) = date(NOW_LOCAL()))
+               ORDER BY CASE WHEN LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
+                   AND NULLIF(TRIM(a.check_out_time), '') IS NULL THEN 0 ELSE 1 END,
+                 a.id DESC LIMIT 1
              )` : 'NULL'} AS attendance_status
       FROM technicians tech
       LEFT JOIN tech_live_locations loc ON loc.technician_id = tech.id
@@ -591,9 +751,9 @@ function createService(db) {
         username: row.username,
         phone: row.phone || '',
         area: row.area || '',
-        is_active: Number(row.is_active) === 1,
+        is_active: row.is_active === true || row.is_active === 1 || ['1', 'true', 'yes', 'ya', 'on', 'aktif', 'enabled', 'enable', 'hidup', 'nyala', 'iya', 'benar', 'y', 't'].includes(String(row.is_active ?? '1').trim().toLowerCase()), // Audit45 #4
         attendance_status: row.attendance_status || 'none',
-        checked_in: Boolean(row.attendance_status && row.attendance_status !== 'checked_out'),
+        checked_in: String(row.attendance_status || '').trim().toLowerCase() === 'checked_in',
         location,
         gps_status: location ? location.status : 'never',
         nearest_task: route ? route.nearest_task : null,
@@ -615,7 +775,8 @@ function createService(db) {
       return { ticket_id: Number(task.id), customer_name: task.customer_name || '', has_gps: false, technicians: [] };
     }
     const technicians = listLive(nowMs)
-      .filter(t => t.is_active && t.checked_in && t.location && t.location.status !== 'stopped')
+      .filter(t => t.is_active && t.checked_in && t.location &&
+        !['stopped', 'future'].includes(t.location.status))
       .map(t => {
         const eta = estimateEta(t.location, point, nowMs);
         return {
@@ -657,7 +818,10 @@ function createService(db) {
   return {
     ensureSchema, record, stop, listLive, routeFor,
     nearestTechniciansForTicket, history, etaForTicket, etaForCustomerTickets,
-    _haversineMeters: haversineMeters, _estimateEta: estimateEta
+    _haversineMeters: haversineMeters, _estimateEta: estimateEta,
+    _normalize: normalize, _decorate: decorate,
+    _parseBatteryPercent: parseBatteryPercent,
+    _parseBatteryCharging: parseBatteryCharging
   };
 }
 

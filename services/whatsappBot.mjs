@@ -22,8 +22,36 @@ const telegramAi = require('./telegramAiService.js');
 const techStockReports = require('./techStockReportService.js');
 const sopChecklist = require('../utils/techSopChecklist.js');
 const customerTicketRatings = require('./customerTicketRatingService.js');
+const ticketGreeting = require('../utils/ticketGreeting.js');
 const techLocations = require('./techLocationService.js');
 const waGuard = require('../utils/waGuard.js');
+const moneyPolicy = require('../utils/moneyRolePolicy.js');
+const { resolveVoucherCodeOptions, generateVoucherCode } = require('../utils/voucherBatchCodes.js');
+const { resolveWaAuthFolder, waAuthFolderOrDefault, waLidMapFileOrDefault } = require('../utils/waSessionPath.js');
+const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary.js');
+const { parseMikhmonOnLogin } = require('../utils/mikhmonParser.js');
+const { assertVoucherPackageSellable } = require('../utils/voucherPackageSync.js');
+const maskLogId = (v) => moneyPolicy.maskIdForLog(v);
+// Gateway WA hanya tiga yang dikenal. Nilai lain (typo/asing) =
+// gagal jujur, TIDAK diam-diam jatuh ke Baileys.
+const WA_GATEWAYS = new Set(['baileys', 'fonnte', 'meta']);
+function waGatewayType() {
+  let gw = '';
+  try { gw = String(getSetting('wa_gateway_type', 'baileys') || '').trim().toLowerCase(); } catch (_) { gw = ''; }
+  return gw || 'baileys';
+}
+function waGatewayKnown(gw) { return WA_GATEWAYS.has(gw); }
+// Bukti terkirim Baileys HANYA result.key.id yang valid. Respons
+// kosong/tanpa ID bukan sukses dan tidak membakar dedupe waGuard.
+function baileysMessageId(result) {
+  const id = result && result.key ? String(result.key.id || '').trim() : '';
+  return /^[A-Za-z0-9._-]{6,128}$/.test(id) ? id : '';
+}
+function assertBaileysSent(result) {
+  const id = baileysMessageId(result);
+  if (!id) throw new Error('Baileys tidak mengembalikan ID pesan; kiriman belum terbukti terkirim.');
+  return id;
+}
 function recordWaChat(direction, phone, text, status, metaId, pushName) {
   try {
     if (!phone || !text) return;
@@ -138,7 +166,13 @@ function cacheSentMessage(key, message) {
  */
 export function cleanStaleSessionKeys(authFolder) {
   try {
-    const folder = authFolder || path.resolve(projectRoot, getSetting('whatsapp_auth_folder', 'auth_info_baileys'));
+    // Pagar audit20: folder tidak sah tidak disentuh sama sekali.
+    const folder = resolveWaAuthFolder(projectRoot,
+      authFolder || getSetting('whatsapp_auth_folder', 'auth_info_baileys'));
+    if (!folder) {
+      logger.warn('[WA Session Auto-Repair] Folder sesi tidak sah, pembersihan dibatalkan.');
+      return 0;
+    }
     if (!fs.existsSync(folder)) return 0;
     const files = fs.readdirSync(folder);
     let cleaned = 0;
@@ -228,8 +262,9 @@ let authLidReverse = new Map();
 
 export function loadAuthLidReverseMap(authFolder) {
   try {
-    const folder = authFolder || path.resolve(projectRoot, getSetting('whatsapp_auth_folder', 'auth_info_baileys'));
-    if (!fs.existsSync(folder)) return;
+    const folder = resolveWaAuthFolder(projectRoot,
+      authFolder || getSetting('whatsapp_auth_folder', 'auth_info_baileys'));
+    if (!folder || !fs.existsSync(folder)) return;
     const files = fs.readdirSync(folder);
     const next = new Map();
     for (const f of files) {
@@ -363,6 +398,7 @@ function waAutoWrap(text) {
   const { sep } = waBrand();
   const t = String(text || '').trim();
   if (!t) return t;
+  if (ticketGreeting.startsWithGreeting(t)) return t;
   if (t.includes(sep)) return t;
   return waWrap('', t);
 }
@@ -529,7 +565,7 @@ async function getCustomerBillingSummary(msgKey, currentLidStore, phone) {
     const pppoe = customer ? customer.pppoe_username : '-';
     const status = customer ? customer.status : 'Active';
     
-    const unpaid = (invoices || []).filter(i => i.status !== 'paid');
+    const unpaid = (invoices || []).filter(i => String(i.status || '').trim().toLowerCase() === 'unpaid');
     const totalUnpaid = unpaid.reduce((sum, i) => sum + Number(i.amount || 0), 0);
     
     let invDetails = '';
@@ -549,7 +585,7 @@ async function getCustomerBillingSummary(msgKey, currentLidStore, phone) {
       unpaidCount: unpaid.length,
       totalUnpaidAmount: totalUnpaid,
       unpaidInvoices: invDetails,
-      allPaid: unpaid.length === 0 && (invoices || []).length > 0,
+      allPaid: (invoices || []).length > 0 && (invoices || []).every(i => moneyPolicy.isPaidInvoiceStatus(i.status)),
       noInvoices: !invoices || invoices.length === 0
     };
   } catch (err) {
@@ -615,7 +651,7 @@ function formatCustomerInvoices(invoices, name) {
 
   const formatter = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 });
 
-  const unpaid = invoices.filter(inv => inv.status !== 'paid');
+  const unpaid = invoices.filter(inv => String(inv.status || '').trim().toLowerCase() === 'unpaid');
 
   let summaryHeader = '';
   if (unpaid.length > 0) {
@@ -625,13 +661,15 @@ function formatCustomerInvoices(invoices, name) {
     } else {
       summaryHeader = `⚠️ *TOTAL BELUM BAYAR:* *Rp ${summary.totalAmountStr}*\n📌 *Periode:* ${summary.periodText}\n\n`;
     }
-  } else {
+  } else if (invoices.every(inv => moneyPolicy.isPaidInvoiceStatus(inv.status))) {
     summaryHeader = `🟢 *STATUS:* Semua tagihan sudah *LUNAS* ✅\n\n`;
+  } else {
+    summaryHeader = `ℹ️ *STATUS:* Tidak ada tunggakan tercatat; ada status tagihan yang belum terbaca, hubungi admin bila ragu.\n\n`;
   }
 
   const list = invoices.map(inv => {
-    const isPaid = inv.status === 'paid';
-    const status = isPaid ? '✅ LUNAS' : '❌ BELUM BAYAR';
+    const isPaid = moneyPolicy.isPaidInvoiceStatus(inv.status);
+    const status = isPaid ? '✅ LUNAS' : (String(inv.status || '').trim().toLowerCase() === 'unpaid' ? '❌ BELUM BAYAR' : 'ℹ️ STATUS BELUM TERBACA');
     const periodStr = formatIndonesianPeriod(inv.period_month, inv.period_year);
     return `📅 *Periode:* ${periodStr}\n💰 *Total:* ${formatter.format(Number(inv.amount || 0))}\n📌 *Status:* ${status}\n🆔 *No. Invoice:* #${inv.id}`;
   }).join('\n\n');
@@ -658,8 +696,12 @@ function parseNumbers(input) {
   return [];
 }
 
+// Daftar admin AI/perintah: HANYA Owner/NOC/admin + company_phone.
+// Nomor teknisi TIDAK masuk daftar ini.
 function getWhatsappAdminNumbers() {
   const primary = parseNumbers(getSetting('whatsapp_admin_numbers', []));
+  const owner = parseNumbers(getSetting('whatsapp_owner_numbers', []));
+  const noc = parseNumbers(getSetting('whatsapp_noc_numbers', []));
   const legacy = parseNumbers(getSetting('admins', []));
   const companyPhone = parseNumbers(getSetting('company_phone', ''));
   let dbAdmin = [];
@@ -667,21 +709,23 @@ function getWhatsappAdminNumbers() {
     const raw = db.getAppSetting('whatsapp_admin_numbers', null) || db.getAppSetting('admins', null);
     if (raw) dbAdmin = parseNumbers(raw);
   } catch (e) {}
-
-  let techNumbers = [];
+  return Array.from(new Set([...owner, ...noc, ...primary, ...legacy, ...companyPhone, ...dbAdmin]));
+}
+function getWhatsappTechnicianNumbers() {
   try {
-    const activeTechs = db.prepare('SELECT phone FROM technicians WHERE is_active = 1').all();
-    if (Array.isArray(activeTechs)) {
-      techNumbers = activeTechs.map(t => String(t.phone || '').trim()).filter(Boolean);
-    }
-  } catch (e) {}
-
-  const combined = Array.from(new Set([...primary, ...legacy, ...companyPhone, ...dbAdmin, ...techNumbers]));
-  return combined;
+    const rows = db.prepare('SELECT phone FROM technicians WHERE is_active = 1').all();
+    return Array.from(new Set((rows || [])
+      .map((t) => String(t.phone || '').trim()).filter(Boolean)));
+  } catch (e) { return []; }
+}
+// Daftar notifikasi operasional: admin + teknisi (terpisah dari
+// daftar admin AI di atas).
+function getWhatsappNotificationNumbers() {
+  return Array.from(new Set([
+    ...getWhatsappAdminNumbers(), ...getWhatsappTechnicianNumbers()]));
 }
 
-function loadWhatsappAdminSet(lidStore) {
-  const list = getWhatsappAdminNumbers();
+function loadWhatsappNumberSet(list, lidStore) {
   const set = new Set();
   for (const n of list) {
     const s = String(n).trim();
@@ -709,6 +753,13 @@ function loadWhatsappAdminSet(lidStore) {
     }
   }
   return set;
+}
+
+function loadWhatsappAdminSet(lidStore) {
+  return loadWhatsappNumberSet(getWhatsappAdminNumbers(), lidStore);
+}
+function loadWhatsappTechSet(lidStore) {
+  return loadWhatsappNumberSet(getWhatsappTechnicianNumbers(), lidStore);
 }
 
 /** Admin dikenali dari nomor WA (bukan @lid saja). Pakai senderPn atau remoteJid @s.whatsapp.net / @lid */
@@ -760,7 +811,9 @@ function isWhatsappAdminKey(key, adminSet, sock, lidStore) {
   return false;
 }
 
-export function parseCommand(text, isAdmin) {
+export function parseCommand(text, isAdmin, role = '') {
+  const isTech = !isAdmin && ['teknisi', 'tech', 'technician'].includes(String(role || '').toLowerCase());
+  const isStaff = Boolean(isAdmin) || isTech;
   const t = String(text || '').trim();
   if (!t) return null;
   const parts = t.split(/\s+/);
@@ -771,8 +824,15 @@ export function parseCommand(text, isAdmin) {
 
   // Mode AI WhatsApp: 'admin_only' (default/rekomendasi), true (semua), atau false (nonaktif)
   const aiMode = getSetting('whatsapp_ai_enabled', 'admin_only');
-  const isAiCompletelyOff = (aiMode === false || aiMode === 'false');
-  const isCustomerAiAllowed = !isAiCompletelyOff && (aiMode === true || aiMode === 'true' || aiMode === 'all');
+  // Audit44 integrasi: token boolean legacy sama definisi
+  // settings di SEMUA jalur WA ('tidak' mati, 'ya' hidup),
+  // bukan hanya jalur ai_ask (audit43).
+  const aiBool44 = require('../utils/moneyStatus.js')
+    .parseMoneyBoolean(aiMode);
+  const isAiCompletelyOff = aiBool44 === false;
+  const isCustomerAiAllowed = !isAiCompletelyOff &&
+    (aiBool44 === true ||
+     String(aiMode || '').trim().toLowerCase() === 'all');
   const isAdminAiAllowed = !isAiCompletelyOff;
 
   if (['menu', 'bantuan', 'help'].includes(cmd)) return { cmd: 'menu', rest: '' };
@@ -789,7 +849,10 @@ export function parseCommand(text, isAdmin) {
     if (isAdmin && isAdminAiAllowed) {
       return { cmd: 'ai_ask', prefix: cmd, rest: rest || (parts.length >= 2 ? parts.slice(1).join(' ') : ''), isAdmin: true };
     }
-    if (!isAdmin && isCustomerAiAllowed) {
+    if (isTech && isAdminAiAllowed) {
+      return { cmd: 'ai_ask', prefix: cmd, rest: rest || (parts.length >= 2 ? parts.slice(1).join(' ') : ''), isAdmin: false, role: 'teknisi' };
+    }
+    if (!isStaff && isCustomerAiAllowed) {
       return { cmd: 'ai_ask', prefix: cmd, rest: rest || (parts.length >= 2 ? parts.slice(1).join(' ') : ''), isAdmin: false };
     }
   }
@@ -798,17 +861,17 @@ export function parseCommand(text, isAdmin) {
     return { cmd: 'agent_saldo' };
   }
 
-  if (isAdmin && cmd === 'bayar' && parts.length >= 3 && /^\d[\d.]*$/.test(parts[parts.length-1])) return { cmd: 'bayaradmin', admin: true, rest };
+  if (isAdmin && cmd === 'bayar' && parts.length >= 3 && /^\d[\d.,]*$/.test(parts[parts.length-1])) return { cmd: 'bayaradmin', admin: true, rest };
   if (['bayar', 'bayartagihan', 'pay', 'bayartag', 'lunaskan'].includes(cmd)) {
     return { cmd: 'agent_bayar', target: rest || (parts.length >= 2 ? parts.slice(1).join(' ') : '') };
   }
 
-  if (isAdmin && ['admin', 'adminmenu', 'menuadmin'].includes(cmd)) return { cmd: 'adminmenu', rest: '' };
-  if (isAdmin && ['cekpelanggan','cekmodem','cekolt','cekpon','cekpppoe','cekserver','cekwa','kirimtagihan','kirimqris','aktifkan','omzet','belumbayar','laporan','backup','restartbilling','broadcast','tiket','selesaiket','cekarea','sinyallemah','offline','baru','pasang','stok','jadwal','lokasipelanggan','foto','catatan','darurat','cekups','cekuplink','harian','target'].includes(cmd)) return { cmd, admin: true, rest };
-  if (isAdmin && cmd === 'cekvoucher') return { cmd: 'cekvoucher_admin', admin: true, rest };
+  if (isStaff && ['admin', 'adminmenu', 'menuadmin'].includes(cmd)) return { cmd: 'adminmenu', rest: '' };
+  if (isStaff && ['cekpelanggan','cekmodem','cekolt','cekpon','cekpppoe','cekserver','cekwa','kirimtagihan','kirimqris','aktifkan','omzet','belumbayar','laporan','backup','restartbilling','broadcast','tiket','selesaiket','cekarea','sinyallemah','offline','baru','pasang','stok','jadwal','lokasipelanggan','foto','catatan','darurat','cekups','cekuplink','harian','target'].includes(cmd)) return { cmd, admin: true, rest };
+  if (isStaff && cmd === 'cekvoucher') return { cmd: 'cekvoucher_admin', admin: true, rest };
   if (isAdmin && cmd === 'isolir' && parts.length >= 2) return { cmd: 'isolir', admin: true, targetId: rest };
 
-  if (isAdmin && ['listonu', 'listdevice', 'daftarperangkat'].includes(cmd)) {
+  if (isStaff && ['listonu', 'listdevice', 'daftarperangkat'].includes(cmd)) {
     return { cmd: 'listonu', admin: true };
   }
 
@@ -843,13 +906,13 @@ export function parseCommand(text, isAdmin) {
   if (isAdmin && cmd === 'isolir' && parts.length >= 2) return { cmd: 'isolir', admin: true, targetId: parts[1] };
   if (isAdmin && cmd === 'buka' && parts.length >= 2) return { cmd: 'buka', admin: true, targetId: parts[1] };
 
-  if (isAdmin && ['info', 'cekstatus', 'cekonu', 'statusonu'].includes(cmd) && parts.length >= 2) {
+  if (isStaff && ['info', 'cekstatus', 'cekonu', 'statusonu'].includes(cmd) && parts.length >= 2) {
     return { cmd: 'info', admin: true, targetTag: parts[1], rest: '' };
   }
-  if (isAdmin && cmd === 'cekterhubung' && parts.length >= 2) {
+  if (isStaff && cmd === 'cekterhubung' && parts.length >= 2) {
     return { cmd: 'cekterhubung', admin: true, targetTag: parts[1] };
   }
-  if (isAdmin && (cmd === 'reboot' || cmd === 'restartonu') && parts.length >= 2) {
+  if (isStaff && (cmd === 'reboot' || cmd === 'restartonu') && parts.length >= 2) {
     return { cmd: 'reboot', admin: true, targetTag: parts[1] };
   }
   // Deteksi Perintah Ubah SSID & Password (baik satu kata maupun dua kata terpisah)
@@ -861,7 +924,7 @@ export function parseCommand(text, isAdmin) {
   const isPassSingle = ['gantisandi', 'ubahsandi', 'gantipassword', 'ubahpassword', 'gantipass', 'ubahpass', 'setsandi', 'setpassword'].includes(cmd);
 
   if (isSsidMulti || isSsidSingle) {
-    if (isAdmin) {
+    if (isStaff) {
       if (isSsidMulti) {
         if (parts.length >= 4) {
           return { cmd: 'gantissid', admin: true, targetTag: parts[2], rest: parts.slice(3).join(' ') };
@@ -881,7 +944,7 @@ export function parseCommand(text, isAdmin) {
   }
 
   if (isPassMulti || isPassSingle) {
-    if (isAdmin) {
+    if (isStaff) {
       if (isPassMulti) {
         if (parts.length >= 4) {
           return { cmd: 'gantisandi', admin: true, targetTag: parts[2], rest: parts.slice(3).join(' ') };
@@ -901,10 +964,10 @@ export function parseCommand(text, isAdmin) {
   }
 
 
-  if (!isAdmin && cmd === 'admin') return { cmd: 'admincontact', rest: '' };
+  if (!isStaff && cmd === 'admin') return { cmd: 'admincontact', rest: '' };
   if (cmd === 'cekvoucher') return { cmd: 'cekvoucher_cust', rest };
   if (['cekpaket','lapor','riwayatbayar','gantipaket','cekpromo','jadwalteknisi','kirimulang','pindahalamat','berhenti','cekusage','kecepatan','gangguan','jadwalbayar','referral','survei','nilai','lokasi','jamkerja','cekodp','antrean','garansi','sewa','kabelputus','lampu','restartjadwal','blokirdevice','tamu'].includes(cmd)) return { cmd, rest };
-  if (cmd === 'isolir' && !isAdmin) return { cmd: 'isolirinfo', rest: '' };
+  if (cmd === 'isolir' && !isStaff) return { cmd: 'isolirinfo', rest: '' };
   if (cmd === 'daftar' && !rest) return { cmd: 'daftarinfo', rest: '' };
   // Customer Commands
   if (['cektagihan', 'tagihan', 'cek_tagihan', 'bill', 'billing', 'biling', 'invoicewa'].includes(cmd)) return { cmd: 'cektagihan_qris', rest: '' };
@@ -918,7 +981,10 @@ export function parseCommand(text, isAdmin) {
     if (isAdmin && isAdminAiAllowed) {
       return { cmd: 'ai_ask', prefix: 'question', rest: t, isAdmin: true };
     }
-    if (!isAdmin && isCustomerAiAllowed) {
+    if (isTech && isAdminAiAllowed) {
+      return { cmd: 'ai_ask', prefix: 'question', rest: t, isAdmin: false, role: 'teknisi' };
+    }
+    if (!isStaff && isCustomerAiAllowed) {
       return { cmd: 'ai_ask', prefix: 'question', rest: t, isAdmin: false };
     }
   }
@@ -926,6 +992,9 @@ export function parseCommand(text, isAdmin) {
   // Khusus Nomor Admin WhatsApp: Jika bukan perintah di atas dan AI diizinkan, teruskan chat santai ke AI
   if (isAdmin && isAdminAiAllowed) {
     return { cmd: 'ai_ask', prefix: 'admin_chat', rest: t, isAdmin: true };
+  }
+  if (isTech && isAdminAiAllowed) {
+    return { cmd: 'ai_ask', prefix: 'teknisi_chat', rest: t, isAdmin: false, role: 'teknisi' };
   }
 
   // Selain admin (pelanggan): Chat biasa di luar perintah tidak direspons oleh bot agar tidak mengganggu pelanggan & CS leluasa membalas
@@ -1021,7 +1090,7 @@ ${footerInfo}`;
 
     const li = d._lastInform ? formatDateLocal(d._lastInform) : '-';
     return `${num}. 🏷️ *${tags}*
-   � PPPoE: ${pppoeUsername}
+   👤 PPPoE: ${pppoeUsername}
    ⏱️ Last inform: ${li}`;
   }).join('\n\n');
 
@@ -1046,8 +1115,8 @@ function splitWaChunks(text, maxLen = 3500) {
 }
 
 /** Kirim notifikasi ke pelanggan saat admin mengubah SSID/Password */
-async function notifyCustomer(sock, lidStore, tag, message) {
-  logger.info(`[WA notifyCustomer] Memulai pengiriman untuk tag: "${tag}"`);
+async function notifyCustomer(sock, lidStore, tag, message, options = {}) {
+  logger.info('[WA notifyCustomer] Memulai pengiriman notifikasi pelanggan.');
   try {
     const text = waAutoWrap(message);
     const normalizeDigitsTo62 = (raw) => {
@@ -1064,7 +1133,7 @@ async function notifyCustomer(sock, lidStore, tag, message) {
     if (cust && cust.phone) {
       phoneNumber = normalizeDigitsTo62(cust.phone);
     }
-    logger.info(`[WA notifyCustomer] Resolusi database tag "${tag}" -> Phone: "${phoneNumber}"`);
+    logger.info('[WA notifyCustomer] Resolusi pelanggan selesai.');
     
     // Jika tag itu sendiri adalah nomor HP, gunakan sebagai fallback
     if (!phoneNumber) {
@@ -1075,15 +1144,25 @@ async function notifyCustomer(sock, lidStore, tag, message) {
     }
 
     if (phoneNumber) {
-      const sent = await sendWA(phoneNumber, text);
+      // Audit 26 #1/#3: kategori dari pemanggil (payment untuk
+      // bukti lunas, notification SSID, alert password) — dulu
+      // tanpa kategori sehingga bukti lunas tertahan jam tenang
+      // dan SSID/password tidak kena dedupe tetap.
+      const sent = await sendWA(phoneNumber, text, {
+        category: options.category || 'notification',
+        dedupeKey: options.dedupeKey,
+        recipientRole: options.recipientRole || 'customer',
+        customerName: cust ? (cust.name || '') : '',
+        customerContext: options.customerContext || options.context || ''
+      });
       if (sent) {
-        logger.info(`[WA notifyCustomer] Notifikasi terkirim via gateway universal ke ${phoneNumber}`);
+        logger.info('[WA notifyCustomer] Notifikasi terkirim via gateway universal.');
         return true;
       }
       // Gagal/ditahan penjaga anti-spam: JANGAN coba jalur langsung
       // kedua ke nomor yang sama (risiko dobel/bypass dedupe).
       // Fallback LID di bawah hanya untuk tag tanpa nomor HP.
-      logger.warn(`[WA notifyCustomer] Kiriman ke ${phoneNumber} gagal/ditahan, tidak dicoba jalur kedua.`);
+      logger.warn('[WA notifyCustomer] Kiriman gagal/ditahan, tidak dicoba jalur kedua.');
       return false;
     }
 
@@ -1092,22 +1171,22 @@ async function notifyCustomer(sock, lidStore, tag, message) {
     // 2. Jika ada nomor HP, tanyakan ke WhatsApp server untuk JID yang benar (LID atau PN JID)
     if (phoneNumber.length >= 10) {
       const directJid = `${phoneNumber}@s.whatsapp.net`;
-      logger.info(`[WA notifyCustomer] Mengecek JID terdaftar untuk ${directJid} via onWhatsApp...`);
+      logger.info('[WA notifyCustomer] Mengecek JID terdaftar via onWhatsApp...');
       try {
         const [waCheck] = await sock.onWhatsApp(directJid);
         if (waCheck && waCheck.exists) {
           targetJid = waCheck.jid || directJid || waCheck.lid;
-          logger.info(`[WA notifyCustomer] JID terverifikasi dari WhatsApp server untuk nomor ${phoneNumber}: ${targetJid}`);
+          logger.info('[WA notifyCustomer] JID terverifikasi dari WhatsApp server.');
         } else {
-          logger.info(`[WA notifyCustomer] Nomor ${phoneNumber} tidak terdaftar menurut onWhatsApp`);
+          logger.info('[WA notifyCustomer] Nomor tidak terdaftar menurut onWhatsApp.');
         }
       } catch (err) {
-        logger.error(`[WA notifyCustomer] Gagal onWhatsApp check untuk nomor ${phoneNumber}: ${err.message}`);
+        logger.error(`[WA notifyCustomer] Gagal onWhatsApp check: ${err.message}`);
       }
       
       // Jika onWhatsApp gagal/error, fallback ke directJid asli
       if (!targetJid) {
-        logger.info(`[WA notifyCustomer] Menggunakan fallback JID langsung: ${directJid}`);
+        logger.info('[WA notifyCustomer] Menggunakan fallback JID langsung.');
         targetJid = directJid;
       }
     }
@@ -1116,23 +1195,27 @@ async function notifyCustomer(sock, lidStore, tag, message) {
     if (!targetJid) {
       const customerJid = lidStore ? lidStore.getByTag(tag) : null;
       if (customerJid) {
-        logger.info(`[WA notifyCustomer] Menemukan JID dari lidStore untuk tag "${tag}": ${customerJid}`);
+        logger.info('[WA notifyCustomer] Menemukan JID dari lidStore.');
         targetJid = customerJid;
       }
     }
 
     if (targetJid) {
-      logger.info(`[WA notifyCustomer] Mengirim pesan ke JID target: ${targetJid}`);
-      const res = await waGuard.run({ to: targetJid, text, category: 'notification' }, () => sock.sendMessage(targetJid, { text }));
-      if (!res) return false;
-      if (res && res.key && res.message) {
-        cacheSentMessage(res.key, res.message);
-      }
-      logger.info(`[WA notifyCustomer] Pesan berhasil dikirim ke JID target: ${targetJid}`);
+      logger.info('[WA notifyCustomer] Mengirim pesan ke pelanggan.');
+      const greetedText = customerGreetingText(targetJid, text, {
+        ...options, recipientRole: options.recipientRole || 'customer',
+        customerName: cust ? (cust.name || '') : '' });
+      const res = await waGuard.run({ to: targetJid, text: greetedText, category: options.category || 'notification', dedupeKey: options.dedupeKey, recipientRole: options.recipientRole || 'customer' }, async () => {
+        const sent = await sock.sendMessage(targetJid, { text: greetedText });
+        assertBaileysSent(sent);
+        return true;
+      });
+      if (res !== true) return false;
+      logger.info('[WA notifyCustomer] Pesan berhasil dikirim ke pelanggan.');
       return true;
     }
 
-    logger.warn(`[WA notifyCustomer] Tidak ada tujuan valid untuk mengirim notifikasi pelanggan tag: ${tag}`);
+    logger.warn('[WA notifyCustomer] Tidak ada tujuan valid untuk notifikasi pelanggan.');
     return false;
   } catch (e) {
     logger.error('[WA notifyCustomer] Gagal mengirim notifikasi ke pelanggan: ' + (e.message || e));
@@ -1143,7 +1226,9 @@ async function notifyCustomer(sock, lidStore, tag, message) {
 function getMenuText() {
   const { companyHeader, footerInfo, sep } = waBrand();
   const aiMode = getSetting('whatsapp_ai_enabled', 'admin_only');
-  const isCustomerAiAllowed = (aiMode === true || aiMode === 'true' || aiMode === 'all');
+  const isCustomerAiAllowed =
+    require('../utils/moneyStatus.js').parseMoneyBoolean(aiMode) === true ||
+    String(aiMode || '').trim().toLowerCase() === 'all'; // Audit44 integrasi
   const aiLine = isCustomerAiAllowed ? `🤖 \`tanya\` _pertanyaan_ — Tanya Asisten AI\n` : '';
 
   return `📱 *MENU PELANGGAN*
@@ -1174,7 +1259,7 @@ ${sep}
 ${sep}
 
 👥 *Agent:*
-💸 \`topup\` _nama/username/id/nohp nominal_ — Transfer saldo ke agent
+💸 \`topup\` _nama/username/id/nohp nominal_ — Transfer saldo ke agent (ringkasan dulu, balas *ya*)
 
 📡 *MikroTik:*
 🟢 \`mtactive\` — User active saat ini
@@ -1188,8 +1273,10 @@ ${sep}
 
 💰 *Billing:*
 📊 \`ringkasan\` — Statistik billing
-✅ \`lunas\` _ID_ — Tandai lunas ID tagihan
-🧾 \`generate\` _bln thn_ — Generate tagihan
+✅ \`lunas\` _ID_ — Tandai lunas ID tagihan (ringkasan dulu, balas *ya*)
+💳 \`bayar\` _ID/nama nominal_ — Catat bayar pelanggan (ringkasan dulu, balas *ya*)
+🧾 \`generate\` _bln thn_ — Generate tagihan (ringkasan dulu, balas *ya*)
+ℹ️ Perintah uang tidak langsung jalan: periksa ringkasan target/nominal, balas *ya* untuk menjalankan atau *batal* (2 menit).
 
 👥 *Pelanggan:*
 ⛔ \`isolir\` _ID_ — Suspend pelanggan
@@ -1211,15 +1298,16 @@ export const whatsappStatus = {
   _connection: 'connecting',
   get connection() {
     try {
-      const gw = getSetting('wa_gateway_type', 'baileys');
+      const gw = waGatewayType();
       if (gw === 'fonnte') {
-        const token = getSetting('fonnte_token', '');
+        const token = String(getSetting('fonnte_token', '') || '').trim();
         return token ? 'open' : 'close';
       }
       if (gw === 'meta') {
-        const token = getSetting('meta_access_token', '');
-        return (token && getSetting('meta_phone_number_id', '')) ? 'open' : 'close';
+        const token = String(getSetting('meta_access_token', '') || '').trim();
+        return (token && String(getSetting('meta_phone_number_id', '') || '').trim()) ? 'open' : 'close';
       }
+      if (!waGatewayKnown(gw)) return 'close';
     } catch (_) {}
     return this._connection || 'connecting';
   },
@@ -1229,7 +1317,7 @@ export const whatsappStatus = {
   _user: null,
   get user() {
     try {
-      const gw = getSetting('wa_gateway_type', 'baileys');
+      const gw = waGatewayType();
       if (gw === 'fonnte') {
         return { id: 'fonnte_gateway', name: 'Fonnte Gateway' };
       }
@@ -1245,7 +1333,7 @@ export const whatsappStatus = {
   _phoneNumber: null,
   get phoneNumber() {
     try {
-      const gw = getSetting('wa_gateway_type', 'baileys');
+      const gw = waGatewayType();
       if (gw === 'fonnte') return 'Fonnte Gateway';
       if (gw === 'meta') return getSetting('meta_phone_number_id', 'Meta API');
     } catch (_) {}
@@ -1257,7 +1345,7 @@ export const whatsappStatus = {
   _pushName: null,
   get pushName() {
     try {
-      const gw = getSetting('wa_gateway_type', 'baileys');
+      const gw = waGatewayType();
       if (gw === 'fonnte') return 'Fonnte Gateway';
       if (gw === 'meta') return 'Meta Cloud API';
     } catch (_) {}
@@ -1278,7 +1366,7 @@ export const whatsappStatus = {
 // saat res.json(), dan nomor pengirim terakhir tetap diketahui walau
 // sesi sedang reconnect (UI membedakan status dari nomor terakhir).
 export function getWhatsappStatusSnapshot() {
-  const gateway = (() => { try { return getSetting('wa_gateway_type', 'baileys'); } catch (_) { return 'baileys'; } })();
+  const gateway = waGatewayType();
   const rawPhone = gateway === 'baileys'
     ? String(whatsappStatus._phoneNumber || whatsappStatus._user?.id || '')
     : String(whatsappStatus.phoneNumber || '');
@@ -1286,7 +1374,9 @@ export function getWhatsappStatusSnapshot() {
   return {
     connection: whatsappStatus.connection,
     gateway,
-    enabled: (() => { try { return getSetting('whatsapp_enabled', true) !== false; } catch (_) { return true; } })(),
+    enabled: (() => { try { return require('../utils/backupSchedule.js')
+      .parseBooleanSetting(getSetting('whatsapp_enabled', true), true); }
+      catch (_) { return true; } })(),
     user: whatsappStatus.user ? { id: whatsappStatus.user.id || null, name: whatsappStatus.user.name || null } : null,
     phoneNumber: digits.length >= 8 ? digits : null,
     senderPhone: digits.length >= 8 ? digits : null,
@@ -1371,10 +1461,17 @@ export async function sendMonitoringAlert(message, priority = 'medium') {
 
 export function parseSpintax(text) {
   if (!text) return '';
-  return String(text).replace(/\{([^{}]+)\}/g, (match, choices) => {
-    const arr = choices.split('|');
-    return arr[Math.floor(Math.random() * arr.length)];
-  });
+  // Audit35: hanya pola spintax sah {A|B}; {nama}/kurung lain utuh.
+  return require('./moneyAudit35Service').parseSpintax35(String(text));
+}
+
+// Audit38 integrasi: jalur spintax:false / tanpa kurung tetap
+// memulihkan kurung fakta bertanda renderer (sentinel tidak
+// boleh terkirim sebagai karakter kontrol), sama seperti
+// pintu whatsappService Audit38 #9.
+function restoreFactBracesBot(text) {
+  return require('../utils/ticketGreeting')
+    .restoreFactBraces(String(text ?? ''));
 }
 
 export async function simulateHumanTyping(sock, jid, text = '') {
@@ -1390,213 +1487,442 @@ export async function simulateHumanTyping(sock, jid, text = '') {
   }
 }
 
+function waDigits62(to) {
+  let digits = String(to || '').replace(/\D/g, '');
+  if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+  else if (digits.startsWith('8')) digits = '62' + digits;
+  return digits;
+}
+// Hasil kirim terstruktur: sent terbukti, provenFailed terbukti
+// tidak terkirim (fallback aman), uncertain mungkin sudah sampai
+// (JANGAN fallback/kirim ulang — anti pesan dobel).
+function waSendResult(sent, provenFailed, extra = {}) {
+  const ok = sent === true;
+  const proven = !ok && provenFailed === true;
+  return { sent: ok, success: ok, provenFailed: proven,
+    uncertain: !ok && !proven, unknownShape: !ok && !proven, ...extra };
+}
+function waResultFromError(err) {
+  if (err && (err.code === 'WA_SEND_UNCERTAIN' || err.uncertain === true)) {
+    return waSendResult(false, false);
+  }
+  if (err && err.provenFailed === true) return waSendResult(false, true);
+  // Error jaringan/timeout/respons hilang sesudah kirim berangkat
+  // tidak membuktikan pesan gagal: uncertain.
+  return waSendResult(false, false);
+}
+function mediaPublicUrl(options = {}) {
+  const raw = String(options.url || options.imageUrl || options.documentUrl || options.mediaUrl || '').trim();
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    if (u.username || u.password) return '';
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.toString() : '';
+  } catch (_) { return ''; }
+}
+// Meta Cloud API media sungguhan: upload buffer ke /media lalu
+// kirim type image/document dengan media id. Sukses hanya bila
+// respons memuat messages[0].id. Kegagalan = false jujur supaya
+// pemanggil bisa fallback teks; caption saja TIDAK diklaim media.
+async function sendMetaMedia(to, buffer, kind, caption, filename, mimetype) {
+  const phone = waDigits62(to);
+  if (!/^62\d{8,13}$/.test(phone)) return waSendResult(false, true);
+  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || []);
+  if (!buf.length) return waSendResult(false, true);
+  const phoneNumberId = String(getSetting('meta_phone_number_id', '') || '').trim();
+  const accessToken = String(getSetting('meta_access_token', '') || '').trim();
+  if (!phoneNumberId || !accessToken) {
+    logger.error('[WA Meta media] Meta Cloud API belum dikonfigurasi; media tidak terkirim.');
+    return waSendResult(false, true);
+  }
+  const mime = String(mimetype || (kind === 'image' ? 'image/jpeg' : 'application/pdf')).trim();
+  const name = String(filename || (kind === 'image' ? 'gambar.jpg' : 'dokumen.pdf')).trim();
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', mime);
+  form.append('file', new Blob([buf], { type: mime }), name);
+  let up;
+  try {
+    up = await fetch(`https://graph.facebook.com/v18.0/${encodeURIComponent(phoneNumberId)}/media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form
+    });
+  } catch (e) {
+    // Upload belum menjadi pesan ke penerima: fallback teks aman.
+    logger.error('[WA Meta media] Upload media gagal jaringan: ' +
+      moneyPolicy.redactSensitiveText(String(e && e.message || e)).slice(0, 200));
+    return waSendResult(false, true);
+  }
+  const upData = await up.json().catch(() => null);
+  const mediaId = String(upData?.id || '').trim();
+  if (!up.ok || !mediaId) {
+    logger.error('[WA Meta media] Upload media gagal: ' +
+      moneyPolicy.redactSensitiveText(String(upData?.error?.message || ('HTTP ' + up.status))).slice(0, 200));
+    return waSendResult(false, true);
+  }
+  const mediaObj = kind === 'image'
+    ? { id: mediaId, caption: String(caption || '') }
+    : { id: mediaId, caption: String(caption || ''), filename: name };
+  let res;
+  try {
+    res = await fetch(`https://graph.facebook.com/v18.0/${encodeURIComponent(phoneNumberId)}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp', recipient_type: 'individual',
+        to: phone, type: kind, [kind]: mediaObj
+      })
+    });
+  } catch (e) {
+    logger.error('[WA Meta media] Kirim media uncertain: ' +
+      moneyPolicy.redactSensitiveText(String(e && e.message || e)).slice(0, 200));
+    return waSendResult(false, false);
+  }
+  const data = await res.json().catch(() => null);
+  const msgId = String(data?.messages?.[0]?.id || '').trim();
+  if (!res.ok || !msgId) {
+    logger.error('[WA Meta media] Kirim media gagal: ' +
+      moneyPolicy.redactSensitiveText(String(data?.error?.message || ('HTTP ' + res.status))).slice(0, 200));
+    // HTTP ok tanpa ID pesan = uncertain; penolakan HTTP = proven.
+    return waSendResult(false, !res.ok);
+  }
+  return waSendResult(true, false, { messageId: msgId, gateway: 'meta' });
+}
+
+
+/* Sapaan sopan WA pelanggan di corong Baileys/Fonnte/Meta.
+ * Hanya recipientRole pelanggan/pembeli; seller/admin/teknisi
+ * tidak diubah. Nama eksplisit '' = gabungan -> cukup Kak;
+ * tanpa nama eksplisit dicari satu pelanggan nomor tujuan,
+ * banyak pelanggan satu nomor -> nama tidak ditebak. */
+// Audit43 #6: spintax:false pelanggan (termasuk role legacy)
+// diabaikan sama whatsappService; admin/internal dihormati.
+function spintaxAllowed43(options = {}) {
+  if (options.spintax !== false) return true;
+  const role = String(options.recipientRole || '').trim().toLowerCase()
+    .replace(/[\s-]+/g, '_').replace(/_+/g, '_');
+  return ['customer', 'payment_customer'].includes(role);
+}
+function customerGreetingText(to, text, options = {}) {
+  const role = String(options.recipientRole || '').trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/_+/g, '_'); // Audit43 #6
+  if (!['customer', 'payment_customer'].includes(role) ||
+      /seller|agent/i.test(String(options.eventType || '')) ||
+      options.noCustomerGreeting || !String(text || '').trim()) {
+    return text;
+  }
+  let name = options.customerName !== undefined ? options.customerName
+    : (options.greetingName !== undefined ? options.greetingName : undefined);
+  if (name === undefined) {
+    name = '';
+    try {
+      const suffix = String(to || '').replace(/\D/g, '').slice(-10);
+      if (suffix.length >= 9) {
+        const rows = db.prepare(
+          'SELECT name, phone FROM customers WHERE phone LIKE ?')
+          .all('%' + suffix).filter((r) =>
+            String(r.phone || '').replace(/\D/g, '').slice(-10) === suffix);
+        if (rows.length === 1) name = rows[0].name || '';
+      }
+    } catch (_) {}
+  }
+  return ticketGreeting.ensureCustomerMessage(text, {
+    name: name || '',
+    context: options.customerContext || options.context ||
+      ((() => { const c = String(options.category || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+        return c === 'otp' ? 'otp' : c === 'broadcast' ? 'broadcast'
+          : c === 'isolir' ? 'isolir' : c === 'payment' ? 'payment_success'
+          : c === 'manual' ? 'manual' : ''; })()),
+  });
+}
+
 export async function sendWA(to, text, options = {}) {
   if (!options.__waGuarded) {
     return waGuard.run({ to, text, category: options.category, allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey, eventType: options.eventType, recipientRole: options.recipientRole, onHeld: options.onHeld },
       () => sendWA(to, text, { ...options, __waGuarded: true }));
   }
-  if (options && options.image) {
-    try {
-      const imgRes = await sendWAImage(to, options.image, text, options);
-      if (imgRes) return true;
-      logger.warn('[WA sendWA] Kirim gambar gagal, mencoba fallback kirim teks biasa...');
-    } catch (imgErr) {
-      logger.warn('[WA sendWA] Error kirim gambar:', imgErr.message);
-    }
+  const gatewayType = waGatewayType();
+  if (!waGatewayKnown(gatewayType)) {
+    logger.error('[WA sendWA] Gateway WA tidak dikenal; pesan tidak dikirim.');
+    return false;
   }
-
-  const gatewayType = getSetting('wa_gateway_type', 'baileys');
+  // Audit37 integrasi: caption gambar melewati saringan yang
+  // sama dengan teks (spintax + hint BUKA per gateway/peran);
+  // dulu caption mentah lolos ke teknisi/Fonnte-Meta.
+  const captionText = () => {
+    let t = text;
+    if (spintaxAllowed43(options) && typeof t === 'string' &&
+        t.includes('{') && t.includes('}')) t = parseSpintax(t);
+    else if (typeof t === 'string') t = restoreFactBracesBot(t);
+    try {
+      const brute36 = require('./bruteUnblockService');
+      t = brute36.bruteAlertHintText(t, gatewayType,
+        { isAdmin: brute36.isBukaAdminRole(options.recipientRole) });
+    } catch (_) {}
+    return customerGreetingText(to, t, options);
+  };
+  if (options && options.image) {
+    const imgRes = await sendWAImageDetailed(to, options.image,
+      captionText(), options);
+    if (imgRes.sent) return true;
+    if (!imgRes.provenFailed) {
+      // Uncertain: gambar mungkin sudah sampai; fallback teks
+      // akan menjadi pesan dobel. Audit 26 #2: lempar
+      // WA_SEND_UNCERTAIN (bukan false) agar waGuard mencatat
+      // dedupe uncertain dan antrean tidak retry membabi buta.
+      logger.warn('[WA sendWA] Status kirim gambar belum terbukti (uncertain); fallback teks dibatalkan agar tidak dobel.');
+      throw waGuard.uncertainError(new Error('kirim gambar WhatsApp hasilnya tidak pasti'));
+    }
+    logger.warn('[WA sendWA] Kirim gambar terbukti gagal, mencoba fallback kirim teks biasa...');
+  }
 
   let finalText = text;
-  if (options.spintax !== false && typeof text === 'string' && text.includes('{') && text.includes('}')) {
+  if (spintaxAllowed43(options) && typeof text === 'string' && text.includes('{') && text.includes('}')) {
     finalText = parseSpintax(text);
+  } else if (typeof finalText === 'string') {
+    finalText = restoreFactBracesBot(finalText);
   }
+  // BUKA blokir: petunjuk hanya penerima admin terbukti
+  // (audit36 #9); teknisi/peran tak dikenal tanpa hint dan
+  // hint lama dibuang. Gateway webhook (Fonnte/Meta): arahan jujur panel admin/Baileys, bukan janji BUKA (Audit37 #3).
+  try {
+    const brute36 = require('./bruteUnblockService');
+    finalText = brute36.bruteAlertHintText(finalText, gatewayType,
+      { isAdmin: brute36.isBukaAdminRole(options.recipientRole) });
+  } catch (_) {}
+  finalText = customerGreetingText(to, finalText, options);
 
-  // Routing Gateway FONNTE (Cloud / Self-Hosted)
   if (gatewayType === 'fonnte') {
     try {
       const fonnteWAService = require('./fonnteWhatsappService');
       const res = await fonnteWAService.sendFonnteMessage(to, finalText, options);
-      return !!(res && res.success);
+      const norm = moneyPolicy.normalizeWaSendResult(res);
+      if (!norm.sent && norm.uncertain) {
+        throw waGuard.uncertainError(new Error('kirim Fonnte hasilnya tidak pasti'));
+      }
+      return norm.sent;
     } catch (err) {
-      logger.error('[WA Fonnte sendWA] Gagal kirim pesan:', err.message);
+      logger.error('[WA Fonnte sendWA] Gagal kirim pesan:', moneyPolicy.redactSensitiveText(err.message));
+      // Gagal terbukti sebelum/saat ditolak gateway = false
+      // (boleh retry); uncertain wajib naik sebagai kode.
+      if (err && (err.uncertain === true || err.code === 'WA_SEND_UNCERTAIN')) {
+        throw waGuard.isUncertainError(err) ? err : waGuard.uncertainError(err);
+      }
       return false;
     }
   }
 
-  // Routing Gateway META OFFICIAL CLOUD API
   if (gatewayType === 'meta') {
     try {
       const metaWAService = require('./metaWhatsappService');
-      if (options.templateName) {
-        return await metaWAService.sendMetaTemplateMessage(
-          to,
-          options.templateName,
-          options.langCode || 'id',
-          options.parameters || []
-        );
-      } else {
-        return await metaWAService.sendMetaTextMessage(to, finalText);
+      const metaRes = options.templateName
+        ? await metaWAService.sendMetaTemplateMessage(
+            to, options.templateName, options.langCode || 'id', options.parameters || [])
+        : await metaWAService.sendMetaTextMessage(to, finalText);
+      const norm = moneyPolicy.normalizeWaSendResult(metaRes);
+      if (!norm.sent && norm.uncertain) {
+        throw waGuard.uncertainError(new Error('kirim Meta hasilnya tidak pasti'));
       }
+      return norm.sent;
     } catch (err) {
-      logger.error('[WA Meta sendWA] Gagal kirim pesan:', err.message);
+      logger.error('[WA Meta sendWA] Gagal kirim pesan:', moneyPolicy.redactSensitiveText(err.message));
+      if (err && (err.uncertain === true || err.code === 'WA_SEND_UNCERTAIN')) {
+        throw waGuard.isUncertainError(err) ? err : waGuard.uncertainError(err);
+      }
       return false;
     }
   }
 
-  // Gateway BAILEYS WEB (Default)
   if (!currentSock || whatsappStatus._connection !== 'open') {
     logger.warn('WhatsApp: Gagal kirim pesan, bot belum terhubung.');
     return false;
   }
   try {
-    let digits = String(to || '').replace(/\D/g, '');
+    const digits = waDigits62(to);
     if (!digits) return false;
-    if (digits.startsWith('0')) {
-      digits = '62' + digits.slice(1);
-    } else if (digits.startsWith('8')) {
-      digits = '62' + digits;
-    }
     const jid = digits + '@s.whatsapp.net';
-    logger.info(`[WA sendWA] Mengirim ke JID: ${jid}`);
-
+    logger.info(`[WA sendWA] Mengirim ke ${maskLogId(jid)}`);
     const result = await currentSock.sendMessage(jid, { text: finalText });
-    if (result && result.key && result.message) {
-      cacheSentMessage(result.key, result.message);
-    }
-    logger.info(`[WA sendWA] sendMessage sukses ke ${jid} (ID: ${result?.key?.id || 'ok'})`);
+    assertBaileysSent(result);
+    if (result.message) cacheSentMessage(result.key, result.message);
+    // Peta messageId peringatan -> IP/MAC untuk balas BUKA.
+    try {
+      const m35 = require('./bruteUnblockService');
+      const parsedAlert = m35.parseBruteAlertTargets(finalText);
+      if (parsedAlert.isAlert && result.key && result.key.id &&
+          (parsedAlert.ips.length || parsedAlert.macs.length)) {
+        m35.recordBruteAlertMessage(db, { messageId: result.key.id,
+          ip: parsedAlert.ips[0] || '', mac: parsedAlert.macs[0] || '' });
+      }
+    } catch (_) {}
+    logger.info('[WA sendWA] sendMessage sukses (ID pesan terbukti).');
     return true;
   } catch (e) {
-    logger.error('[WA sendWA] Gagal kirim WA:', e.message);
-    return false;
+    // Audit 26 #2: error SESUDAH sendMessage dipanggil (termasuk
+    // respons tanpa ID pesan) tidak membuktikan pesan gagal —
+    // mungkin sudah terkirim. Lempar WA_SEND_UNCERTAIN agar
+    // waGuard mencatat dedupe uncertain dan antrean
+    // (techWaNotify) menandai uncertain, bukan kirim ulang dobel.
+    // Gagal terbukti SEBELUM kirim (bot putus/nomor kosong di
+    // atas) tetap return false dan boleh dicoba lagi.
+    logger.error('[WA sendWA] Gagal kirim WA (uncertain):', moneyPolicy.redactSensitiveText(e.message));
+    throw waGuard.uncertainError(e);
   }
 }
 
-export async function sendWAImage(to, imageBuffer, caption = '', options = {}) {
+export async function sendWAImageDetailed(to, imageBuffer, caption = '', options = {}) {
   if (!options.__waGuarded) {
-    return waGuard.run({ to, text: caption, category: options.category, allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey, eventType: options.eventType, recipientRole: options.recipientRole, onHeld: options.onHeld },
-      () => sendWAImage(to, imageBuffer, caption, { ...options, __waGuarded: true }));
+    const guarded = await waGuard.run({ to, text: caption, category: options.category, allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey, eventType: options.eventType, recipientRole: options.recipientRole, onHeld: options.onHeld },
+      () => sendWAImageDetailed(to, imageBuffer, caption, { ...options, __waGuarded: true }));
+    // Ditahan waGuard = terbukti tidak berangkat (bukan uncertain).
+    return guarded && typeof guarded === 'object' ? guarded : waSendResult(false, true, { held: true });
   }
-  const gatewayType = getSetting('wa_gateway_type', 'baileys');
-
+  const gatewayType = waGatewayType();
+  if (!waGatewayKnown(gatewayType)) {
+    logger.error('[WA sendWAImage] Gateway WA tidak dikenal; gambar tidak dikirim.');
+    return waSendResult(false, true);
+  }
   let finalCaption = caption;
-  if (options.spintax !== false && typeof caption === 'string' && caption.includes('{') && caption.includes('}')) {
+  if (spintaxAllowed43(options) && typeof caption === 'string' && caption.includes('{') && caption.includes('}')) {
     finalCaption = parseSpintax(caption);
+  } else if (typeof finalCaption === 'string') {
+    finalCaption = restoreFactBracesBot(finalCaption);
   }
+  finalCaption = customerGreetingText(to, finalCaption, options);
 
   if (gatewayType === 'fonnte') {
+    // Fonnte mengirim media lewat URL publik (payload.url). Buffer
+    // lokal tanpa URL tidak bisa dikirim Fonnte: gagal jujur agar
+    // fallback teks jalan, jangan klaim QRIS/gambar terkirim.
+    const url = mediaPublicUrl(options);
+    if (!url) {
+      logger.warn('[WA Fonnte sendWAImage] Gambar buffer tanpa URL publik; Fonnte tidak bisa mengirim media ini.');
+      return waSendResult(false, true);
+    }
     try {
       const fonnteWAService = require('./fonnteWhatsappService');
-      const res = await fonnteWAService.sendFonnteMessage(to, finalCaption, options);
-      return !!(res && res.success);
+      const res = await fonnteWAService.sendFonnteMessage(to, finalCaption,
+        { ...options, url, filename: options.filename || 'gambar.jpg' });
+      return waSendResult(res && res.sent === true, !(res && res.sent === true) && !(res && (res.uncertain === true || res.provenFailed === false)), { messageId: res?.messageId || null, gateway: 'fonnte' });
     } catch (err) {
-      logger.error('[WA Fonnte sendWAImage] Gagal kirim image:', err.message);
-      return false;
+      logger.error('[WA Fonnte sendWAImage] Gagal kirim image:', moneyPolicy.redactSensitiveText(err.message));
+      return waResultFromError(err);
     }
   }
 
   if (gatewayType === 'meta') {
     try {
-      const metaWAService = require('./metaWhatsappService');
-      return await metaWAService.sendMetaTextMessage(to, finalCaption);
+      return await sendMetaMedia(to, imageBuffer, 'image', finalCaption,
+        options.filename || 'gambar.jpg', options.mimetype || 'image/jpeg');
     } catch (err) {
-      logger.error('[WA Meta sendWAImage] Gagal kirim image:', err.message);
-      return false;
+      logger.error('[WA Meta sendWAImage] Gagal kirim image:', moneyPolicy.redactSensitiveText(err.message));
+      return waResultFromError(err);
     }
   }
 
   if (!currentSock || whatsappStatus._connection !== 'open') {
     logger.warn('WhatsApp: Gagal kirim pesan, bot belum terhubung.');
-    return false;
+    return waSendResult(false, true);
   }
   try {
-    let digits = String(to || '').replace(/\D/g, '');
-    if (!digits) return false;
-    if (digits.startsWith('0')) {
-      digits = '62' + digits.slice(1);
-    } else if (digits.startsWith('8')) {
-      digits = '62' + digits;
-    }
+    const digits = waDigits62(to);
+    if (!digits) return waSendResult(false, true);
     const jid = digits + '@s.whatsapp.net';
     const img = Buffer.isBuffer(imageBuffer) ? imageBuffer : Buffer.from(imageBuffer || []);
-    if (!img.length) return false;
-
+    if (!img.length) return waSendResult(false, true);
     const result = await currentSock.sendMessage(jid, { image: img, caption: String(finalCaption || '') });
-    if (result && result.key && result.message) {
-      cacheSentMessage(result.key, result.message);
-    }
-    return true;
+    assertBaileysSent(result);
+    if (result.message) cacheSentMessage(result.key, result.message);
+    return waSendResult(true, false, { gateway: 'baileys' });
   } catch (e) {
-    logger.error('Gagal kirim WA image:', e.message);
-    return false;
+    // Audit 26 #2: sama seperti teks — error sesudah
+    // sendMessage gambar = uncertain, lempar kodenya agar
+    // dedupe uncertain tercatat dan fallback teks/antrean
+    // tidak mengirim dobel. Gagal sebelum kirim (bot putus,
+    // nomor/buffer kosong di atas) tetap provenFailed.
+    logger.error('Gagal kirim WA image (uncertain):', moneyPolicy.redactSensitiveText(e.message));
+    throw waGuard.uncertainError(e);
   }
 }
 
-export async function sendWADocument(to, documentBuffer, filename = 'Invoice.pdf', caption = '', mimetype = 'application/pdf', options = {}) {
+export async function sendWADocumentDetailed(to, documentBuffer, filename = 'Invoice.pdf', caption = '', mimetype = 'application/pdf', options = {}) {
   if (!options.__waGuarded) {
-    return waGuard.run({ to, text: caption || filename, category: options.category, allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey, eventType: options.eventType, recipientRole: options.recipientRole, onHeld: options.onHeld },
-      () => sendWADocument(to, documentBuffer, filename, caption, mimetype, { ...options, __waGuarded: true }));
+    const guarded = await waGuard.run({ to, text: caption || filename, category: options.category, allowDuplicate: options.allowDuplicate, dedupeKey: options.dedupeKey, eventType: options.eventType, recipientRole: options.recipientRole, onHeld: options.onHeld },
+      () => sendWADocumentDetailed(to, documentBuffer, filename, caption, mimetype, { ...options, __waGuarded: true }));
+    return guarded && typeof guarded === 'object' ? guarded : waSendResult(false, true, { held: true });
   }
-  const gatewayType = getSetting('wa_gateway_type', 'baileys');
-
+  const gatewayType = waGatewayType();
+  if (!waGatewayKnown(gatewayType)) {
+    logger.error('[WA sendWADocument] Gateway WA tidak dikenal; dokumen tidak dikirim.');
+    return waSendResult(false, true);
+  }
   let finalCaption = caption;
-  if (options.spintax !== false && typeof caption === 'string' && caption.includes('{') && caption.includes('}')) {
+  if (spintaxAllowed43(options) && typeof caption === 'string' && caption.includes('{') && caption.includes('}')) {
     finalCaption = parseSpintax(caption);
+  } else if (typeof finalCaption === 'string') {
+    finalCaption = restoreFactBracesBot(finalCaption);
   }
+  finalCaption = customerGreetingText(to, finalCaption, options);
 
   if (gatewayType === 'fonnte') {
+    const url = mediaPublicUrl(options);
+    if (!url) {
+      logger.warn('[WA Fonnte sendWADocument] Dokumen buffer tanpa URL publik; Fonnte tidak bisa mengirim PDF ini.');
+      return waSendResult(false, true);
+    }
     try {
       const fonnteWAService = require('./fonnteWhatsappService');
-      const res = await fonnteWAService.sendFonnteMessage(to, finalCaption, { ...options, filename });
-      return !!(res && res.success);
+      const res = await fonnteWAService.sendFonnteMessage(to, finalCaption,
+        { ...options, url, filename: filename || options.filename || 'Invoice.pdf' });
+      return waSendResult(res && res.sent === true, !(res && res.sent === true) && !(res && (res.uncertain === true || res.provenFailed === false)), { messageId: res?.messageId || null, gateway: 'fonnte' });
     } catch (err) {
-      logger.error('[WA Fonnte sendWADocument] Gagal kirim dokumen:', err.message);
-      return false;
+      logger.error('[WA Fonnte sendWADocument] Gagal kirim dokumen:', moneyPolicy.redactSensitiveText(err.message));
+      return waResultFromError(err);
     }
   }
 
   if (gatewayType === 'meta') {
     try {
-      const metaWAService = require('./metaWhatsappService');
-      return await metaWAService.sendMetaTextMessage(to, finalCaption);
+      return await sendMetaMedia(to, documentBuffer, 'document', finalCaption,
+        filename || 'Invoice.pdf', mimetype || 'application/pdf');
     } catch (err) {
-      logger.error('[WA Meta sendWADocument] Gagal kirim dokumen:', err.message);
-      return false;
+      logger.error('[WA Meta sendWADocument] Gagal kirim dokumen:', moneyPolicy.redactSensitiveText(err.message));
+      return waResultFromError(err);
     }
   }
 
   if (!currentSock || whatsappStatus._connection !== 'open') {
     logger.warn('WhatsApp: Gagal kirim dokumen, bot belum terhubung.');
-    return false;
+    return waSendResult(false, true);
   }
   try {
-    let digits = String(to || '').replace(/\D/g, '');
-    if (!digits) return false;
-    if (digits.startsWith('0')) {
-      digits = '62' + digits.slice(1);
-    } else if (digits.startsWith('8')) {
-      digits = '62' + digits;
-    }
+    const digits = waDigits62(to);
+    if (!digits) return waSendResult(false, true);
     const jid = digits + '@s.whatsapp.net';
     const doc = Buffer.isBuffer(documentBuffer) ? documentBuffer : Buffer.from(documentBuffer || []);
-    if (!doc.length) return false;
-
+    if (!doc.length) return waSendResult(false, true);
     const result = await currentSock.sendMessage(jid, {
       document: doc,
       mimetype: mimetype || 'application/pdf',
       fileName: filename || 'Document.pdf',
       caption: String(finalCaption || '')
     });
-    if (result && result.key && result.message) {
-      cacheSentMessage(result.key, result.message);
-    }
-    return true;
+    assertBaileysSent(result);
+    if (result.message) cacheSentMessage(result.key, result.message);
+    return waSendResult(true, false, { gateway: 'baileys' });
   } catch (e) {
-    logger.error('Gagal kirim WA document:', e.message);
-    return false;
+    logger.error('Gagal kirim WA document (uncertain):', moneyPolicy.redactSensitiveText(e.message));
+    throw waGuard.uncertainError(e);
   }
 }
-
+export async function sendWAImage(to, imageBuffer, caption = '', options = {}) {
+  const res = await sendWAImageDetailed(to, imageBuffer, caption, options);
+  return res.sent === true;
+}
+export async function sendWADocument(to, documentBuffer, filename = 'Invoice.pdf', caption = '', mimetype = 'application/pdf', options = {}) {
+  const res = await sendWADocumentDetailed(to, documentBuffer, filename, caption, mimetype, options);
+  return res.sent === true;
+}
 export async function restartWhatsAppBot() {
   logger.info('WhatsApp: Memulai ulang bot...');
   waSocketGeneration++;
@@ -1617,7 +1943,7 @@ let defaultLidStore = null;
 export function getDefaultLidStore() {
   if (!defaultLidStore) {
     try {
-      const lidMapPath = path.resolve(projectRoot, getSetting('whatsapp_lid_map_file', 'data/wa-lid-map.json'));
+      const lidMapPath = waLidMapFileOrDefault(projectRoot, getSetting('whatsapp_lid_map_file', 'data/wa-lid-map.json'));
       defaultLidStore = new WaLidStore(lidMapPath);
     } catch (e) {
       logger.warn('[WA] WaLidStore init warning: ' + e.message);
@@ -1641,12 +1967,17 @@ export function getDefaultLidStore() {
  */
 export function detectAdminNaturalCommand(text) {
   if (!text || typeof text !== 'string') return null;
+  // Pertanyaan ("bisa ...?", "apakah ...?") TIDAK pernah dieksekusi
+  // langsung (audit16): ditandai agar pemanggil wajib ringkasan +
+  // konfirmasi, sama seperti bahasa alami lain.
+  const isQuestion = /\?\s*$/.test(text.trim()) ||
+    /^\s*(?:apakah|bolehkah|bisa)\b/i.test(text);
   let clean = text.trim();
   // Buang tanda baca akhir seperti '?', '!', '.', ','
   clean = clean.replace(/[\?\!\.,]+$/, '').trim();
   if (clean.length < 4) return null;
 
-  const prefix = '^(?:(?:tolong|minta tolong|mohon|bisa tolong|bisa|dong)\\s+)*';
+  const prefix = '^(?:(?:tolong|minta tolong|mohon|apakah bisa|bisa tolong|apakah|bolehkah|boleh|bisa|dong)\\s+)*';
   const target = '(?:pelanggan\\s+|tagihan\\s+|user\\s+|akun\\s+|atas\\s+nama\\s+|si\\s+)*([a-zA-Z0-9_\\-\\.\\s]+?)';
   const suffix = '(?:\\s+(?:karena|sudah|udah|karna|nunggak|belum|yg|yang|via|sebesar|secepatnya|dong|ya|yah)\\b.*|$)';
 
@@ -1655,7 +1986,7 @@ export function detectAdminNaturalCommand(text) {
   if (bukaMatch && bukaMatch[1] && bukaMatch[1].trim()) {
     const t = bukaMatch[1].trim();
     if (!['tagihan', 'pelanggan', 'user', 'menu', 'info'].includes(t.toLowerCase())) {
-      return { action: 'buka', target: t, raw: text };
+      return { action: 'buka', target: t, raw: text, isQuestion };
     }
   }
 
@@ -1664,7 +1995,7 @@ export function detectAdminNaturalCommand(text) {
   if (isolirMatch && isolirMatch[1] && isolirMatch[1].trim()) {
     const t = isolirMatch[1].trim();
     if (!['tagihan', 'pelanggan', 'user', 'menu', 'info'].includes(t.toLowerCase())) {
-      return { action: 'isolir', target: t, raw: text };
+      return { action: 'isolir', target: t, raw: text, isQuestion };
     }
   }
 
@@ -1673,7 +2004,7 @@ export function detectAdminNaturalCommand(text) {
   if (lunasMatch && lunasMatch[1] && lunasMatch[1].trim()) {
     const t = lunasMatch[1].trim();
     if (!['tagihan', 'pelanggan', 'user', 'menu', 'info'].includes(t.toLowerCase())) {
-      return { action: 'lunas', target: t, raw: text };
+      return { action: 'lunas', target: t, raw: text, isQuestion };
     }
   }
 
@@ -1681,10 +2012,55 @@ export function detectAdminNaturalCommand(text) {
 }
 
 /**
+ * Perintah eksplisit format baku tetap langsung (audit16), terutama
+ * `lunas IDTAGIHAN`. Bahasa alami (tolong/bisa/lunasin/buka isolir/
+ * karena .../pertanyaan) wajib ringkasan + konfirmasi dulu.
+ */
+export function isExplicitWaAdminCommand(text) {
+  const t = String(text || '').trim();
+  if (/^\/?lunas\s+\d+[.!]?$/i.test(t)) return true;
+  if (/^\/?lunas\s+[A-Za-z0-9_.\-@]+[.!]?$/i.test(t)) return true;
+  if (/^\/?isolir\s+[A-Za-z0-9_.\-@]+[.!]?$/i.test(t)) return true;
+  if (/^\/?buka\s+(?!isolir\b)[A-Za-z0-9_.\-@]+[.!]?$/i.test(t)) return true;
+  return false;
+}
+
+async function createWaAdminVoucher(code, profile, password) {
+  const cleanCode = String(code || '').trim();
+  if (!/^[A-Za-z0-9]{6,16}$/.test(cleanCode)) {
+    throw new Error('Kode voucher manual wajib 6-16 karakter huruf/angka agar tidak mudah ditebak.');
+  }
+  const voucherRouter = mikrotikSvc.voucherRouterInfo
+    ? mikrotikSvc.voucherRouterInfo().voucherRouter : null;
+  const routerId = voucherRouter && voucherRouter.id != null ? voucherRouter.id : null;
+  if (routerId == null) throw new Error('MikroTik Voucher utama belum teridentifikasi; voucher tidak dibuat agar tidak salah router.');
+  // Guard bersama audit30: paket Nonaktif (atau status tak
+  // terbaca) ditolak sebelum user MikroTik dibuat, sama seperti
+  // Cindy/Telegram/web/API/seller.
+  const pkg = assertVoucherPackageSellable(db, routerId, profile).row;
+  let limit = pkg && pkg.validity ? String(pkg.validity) : '';
+  if (!limit) {
+    const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
+    const prof = (profiles || []).find((x) => String(x.name || '') === String(profile));
+    const meta = prof ? parseMikhmonOnLogin(prof.onLogin || prof['on-login']) : null;
+    if (meta && meta.validity) limit = String(meta.validity);
+  }
+  if (!limit) throw new Error(`Durasi paket ${profile} belum terbaca; voucher tidak dibuat tanpa limit-uptime.`);
+  const cleanPass = password === undefined ? cleanCode : String(password || '').trim();
+  if (cleanPass.length < 6) throw new Error('Password hotspot manual wajib minimal 6 karakter.');
+  const comment = buildMikhmonVoucherComment({ batchId: 0, owner: 'AdminWA', validity: limit });
+  await mikrotikSvc.addHotspotUser({
+    server: 'all', name: cleanCode, password: cleanPass, profile: String(profile),
+    'limit-uptime': limit, comment
+  }, routerId);
+  return { code: cleanCode, limit, comment };
+}
+
+/**
  * Eksekusi Perintah Admin: Melunasi Tagihan
  */
 export async function executeAdminLunas(targetIdRaw, reply, currentSockInstance, currentLidStore) {
-  logger.info(`[WA lunas] Memulai pemrosesan lunas untuk target: "${targetIdRaw}"`);
+  logger.info('[WA lunas] Memulai pemrosesan lunas.');
   try {
     const keyRaw = String(targetIdRaw || '').trim();
     if (!keyRaw) {
@@ -1695,19 +2071,35 @@ export async function executeAdminLunas(targetIdRaw, reply, currentSockInstance,
 
     let targetInvId = null;
     let targetInv = null;
+    const invPrefix = keyRaw.match(/^(?:INV|TAGIHAN)[-# ]?(\d+)$/i);
+    const custPrefix = keyRaw.match(/^(?:PEL|PELANGGAN|CUST)[-# ]?(\d+)$/i);
     const isNumeric = /^\d+$/.test(keyRaw);
-    if (isNumeric) {
+    if (invPrefix) {
+      targetInvId = Number(invPrefix[1]);
+      targetInv = billingSvc.getInvoiceById(targetInvId);
+    } else if (isNumeric) {
       targetInvId = Number(keyRaw);
       targetInv = billingSvc.getInvoiceById(targetInvId);
-      logger.info(`[WA lunas] Pencarian numerik ID Invoice: ${targetInvId} -> Found: ${!!targetInv}`);
+      // Audit32: angka polos ambigu bila ID invoice dan ID
+      // pelanggan sama-sama ada dengan tagihan berbeda.
+      const custById = customerSvc.getCustomerById(Number(keyRaw));
+      if (targetInv && custById && Number(targetInv.customer_id) !== Number(custById.id)) {
+        const custUnpaid = billingSvc.getUnpaidInvoicesByCustomerId(custById.id) || [];
+        if (custUnpaid.length) {
+          await reply(`⚠️ Angka *${keyRaw}* ambigu: bisa Invoice #${targetInv.id} (${targetInv.customer_name || '-'}) atau Pelanggan ${custById.name} (tagihan #${custUnpaid[0].id}).\nKirim tegas: \`lunas INV-${targetInv.id}\` atau \`lunas PEL-${custById.id}\`. Tidak ada yang dilunasi.`);
+          return true;
+        }
+      }
+      logger.info(`[WA lunas] Pencarian invoice selesai: ditemukan=${!!targetInv}`);
     }
 
     // Jika belum ditemukan sebagai ID invoice langsung, cari customer & ambil tagihan tertunggaknya
     if (!targetInv) {
       let cust =
+        (custPrefix ? customerSvc.getCustomerById(Number(custPrefix[1])) : null) ||
         (isNumeric ? customerSvc.getCustomerById(Number(keyRaw)) : null) ||
-        customerSvc.findCustomerByAny(keyRaw);
-      logger.info(`[WA lunas] Pencarian customer untuk key: "${keyRaw}" -> Found: ${cust ? cust.name + " (ID:" + cust.id + ")" : 'null'}`);
+        (invPrefix || custPrefix ? null : customerSvc.findCustomerByAny(keyRaw));
+      logger.info(`[WA lunas] Pencarian pelanggan selesai: ditemukan=${!!cust}`);
 
       if (!cust) {
         const candidates = customerSvc.getAllCustomers(keyRaw) || [];
@@ -1715,7 +2107,7 @@ export async function executeAdminLunas(targetIdRaw, reply, currentSockInstance,
         logger.info(`[WA lunas] Ditemukan ${unique.length} kandidat unik`);
         if (unique.length === 1) {
           cust = customerSvc.getCustomerById(unique[0].id);
-          logger.info(`[WA lunas] Menggunakan kandidat tunggal: ${cust.name}`);
+          logger.info('[WA lunas] Menggunakan kandidat tunggal.');
         } else if (unique.length > 1) {
           const top = unique.slice(0, 5).map(c =>
             `- ID:${c.id} • ${c.name || '-'} • ${c.phone || '-'} • PPPoE:${c.pppoe_username || '-'}`
@@ -1727,7 +2119,7 @@ export async function executeAdminLunas(targetIdRaw, reply, currentSockInstance,
 
       if (cust) {
         const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id);
-        logger.info(`[WA lunas] Tagihan belum dibayar untuk customer ${cust.name}: ${unpaid ? unpaid.length : 0}`);
+        logger.info(`[WA lunas] Tagihan belum dibayar: ${unpaid ? unpaid.length : 0}`);
         if (unpaid && unpaid.length > 0) {
           targetInv = unpaid[0];
           targetInvId = targetInv.id;
@@ -1739,7 +2131,7 @@ export async function executeAdminLunas(targetIdRaw, reply, currentSockInstance,
     }
 
     if (!targetInv) {
-      logger.warn(`[WA lunas] Invoice/Customer tidak ditemukan untuk: "${keyRaw}"`);
+      logger.warn('[WA lunas] Invoice/pelanggan tidak ditemukan.');
       await reply(`❌ Tagihan atau Pelanggan *${keyRaw}* tidak ditemukan.`);
       return true;
     }
@@ -1747,14 +2139,20 @@ export async function executeAdminLunas(targetIdRaw, reply, currentSockInstance,
       const enriched = billingSvc.getInvoiceById(targetInvId);
       if (enriched) targetInv = enriched;
     }
-    if (targetInv && targetInv.status === 'paid') {
-      logger.info(`[WA lunas] Invoice #${targetInv.id} sudah paid`);
-      await reply(`✅ Invoice *#${targetInv.id}* sudah berstatus LUNAS.`);
+    if (targetInv && moneyPolicy.isPaidInvoiceStatus(targetInv.status)) {
+      await reply(`✅ Invoice *#${targetInv.id}* sudah berstatus LUNAS sebelumnya. Tidak dibuatkan struk baru.`);
       return true;
     }
 
-    logger.info(`[WA lunas] Menandai lunas invoice #${targetInvId}...`);
-    billingSvc.markAsPaid(targetInvId, 'WA Bot Admin', 'Paid via WhatsApp Command');
+    const paidRes = billingSvc.markAsPaid(targetInvId, 'WA Bot Admin', 'Paid via WhatsApp Command', { type: 'whatsapp_admin', name: 'Admin WA Bot' });
+    if (!paidRes || paidRes.changes !== 1) {
+      if (paidRes && paidRes.alreadyPaid) {
+        await reply(`✅ Invoice *#${targetInvId}* sudah LUNAS sebelumnya. Tidak dibuatkan struk baru.`);
+      } else {
+        await reply(`❌ Invoice *#${targetInvId}* tidak dilunaskan: ${paidRes?.error || 'status/nominal tidak sah'}.`);
+      }
+      return true;
+    }
 
     const customer = customerSvc.getCustomerById(targetInv.customer_id);
     const formatter = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 });
@@ -1777,16 +2175,22 @@ export async function executeAdminLunas(targetIdRaw, reply, currentSockInstance,
       .filter(inv => Number(inv.id) !== Number(targetInvId));
     const remainingSummary = formatUnpaidInvoicesSummary(remainingUnpaid);
 
-    const isSuspended = customer && customer.status === 'suspended';
+    const isSuspended = customer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status);
     let serviceStatusText = '';
     let adminReplyNote = '';
 
     if (isSuspended) {
       if (remainingSummary.count === 0) {
-        logger.info(`[WA lunas] Mengaktifkan customer ID ${targetInv.customer_id}...`);
-        await customerSvc.activateCustomer(targetInv.customer_id);
-        serviceStatusText = `🟢 *Status Layanan:* AKTIF KEMBALI\n_Layanan internet Anda telah otomatis diaktifkan kembali._\n\n`;
-        adminReplyNote = `Pelanggan *${customerName}* otomatis diaktifkan kembali.`;
+        logger.info('[WA lunas] Mengaktifkan pelanggan...');
+        const act42 = await customerSvc.activateCustomer(targetInv.customer_id);
+        if (act42 && act42.activated && act42.mikrotikOk) {
+          serviceStatusText = `🟢 *Status Layanan:* AKTIF KEMBALI\n_Layanan internet Anda telah otomatis diaktifkan kembali._\n\n`;
+          adminReplyNote = `Pelanggan *${customerName}* otomatis diaktifkan kembali.`;
+        } else {
+          serviceStatusText = `⚠️ *Status Layanan:* pembayaran lunas, aktivasi MikroTik belum terbukti. Admin akan memeriksa.\n\n`;
+          adminReplyNote = `⚠️ Pembayaran lunas, tetapi aktivasi *${customerName}* belum terbukti di MikroTik` +
+            (act42?.maintenance ? ' karena maintenance; buka isolir sesudah maintenance selesai.' : '; periksa MikroTik/Money Review.');
+        }
       } else {
         serviceStatusText = `⚠️ *Status Layanan:* TERISOLIR (Menunggu pelunasan sisa tunggakan)\n\n`;
         adminReplyNote = `(Masih ada ${remainingSummary.count} tunggakan lain, isolir tetap aktif)`;
@@ -1825,12 +2229,14 @@ export async function executeAdminLunas(targetIdRaw, reply, currentSockInstance,
       `Terima kasih.`
     );
 
-    logger.info(`[WA lunas] Mengirim notifikasi lunas ke ${notifyTag}...`);
+    logger.info('[WA lunas] Mengirim notifikasi lunas ke pelanggan...');
     const ok = await notifyCustomer(
       currentSockInstance,
       currentLidStore,
       notifyTag,
-      receiptMsg
+      receiptMsg,
+      { category: 'payment', recipientRole: 'customer',
+        dedupeKey: 'payment:invoice:' + targetInvId }
     );
 
     await reply(
@@ -1870,8 +2276,14 @@ export async function executeAdminIsolir(targetIdRaw, reply) {
       }
     }
     if (!cust) return await reply(`❌ Pelanggan *${keyRaw}* tidak ditemukan.`);
-    await customerSvc.suspendCustomer(cust.id);
-    await reply(`✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil di-isolir.`);
+    const r42 = await customerSvc.suspendCustomer(cust.id, { manual: true });
+    if (r42?.skipped || r42?.maintenance) {
+      await reply(`⚠️ Isolir *${cust.name}* (ID: ${cust.id}) BELUM dijalankan: ${r42.message || 'sedang maintenance'}${r42?.maintenance ? ' Ulangi sesudah maintenance selesai.' : ''}`);
+    } else if (r42?.localOnly || r42?.mikrotikOk === false) {
+      await reply(`⚠️ Status lokal *${cust.name}* (ID: ${cust.id}) sudah terisolir, tetapi MikroTik BELUM terbukti berubah${r42.message ? ': ' + r42.message : ''}. Periksa MikroTik/Money Review, jangan anggap pelanggan sudah terputus.`);
+    } else {
+      await reply(`✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil di-isolir.`);
+    }
   } catch (e) {
     await reply('❌ Gagal isolir: ' + e.message);
   }
@@ -1902,8 +2314,14 @@ export async function executeAdminBuka(targetIdRaw, reply) {
       }
     }
     if (!cust) return await reply(`❌ Pelanggan *${keyRaw}* tidak ditemukan.`);
-    await customerSvc.activateCustomer(cust.id);
-    await reply(`✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil diaktifkan kembali.`);
+    const r42 = await customerSvc.activateCustomer(cust.id);
+    if (r42?.skipped || r42?.maintenance) {
+      await reply(`⚠️ Buka isolir *${cust.name}* (ID: ${cust.id}) BELUM dijalankan: ${r42.message || 'sedang maintenance'}${r42?.maintenance ? ' Ulangi sesudah maintenance selesai.' : ''}`);
+    } else if (r42?.localOnly || r42?.mikrotikOk === false || !r42?.activated) {
+      await reply(`⚠️ Status lokal *${cust.name}* (ID: ${cust.id}) sudah aktif, tetapi MikroTik BELUM terbukti berubah${r42?.message ? ': ' + r42.message : ''}. Periksa MikroTik/Money Review.`);
+    } else {
+      await reply(`✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil diaktifkan kembali.`);
+    }
   } catch (e) {
     await reply('❌ Gagal buka isolir: ' + e.message);
   }
@@ -1916,8 +2334,8 @@ const rpWa = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
 const digitsWa = v => String(v || '').replace(/\D/g, '');
 const suffixWa = v => digitsWa(v).slice(-10);
 function waNumIn(list, phone) { const s = suffixWa(phone); return !!s && (list || []).some(n => suffixWa(n) === s); }
-function waRole(phone, isAdmin) {
-  if (!isAdmin) return 'pelanggan';
+function waRole(phone, isAdmin, isTech = false) {
+  if (!isAdmin) return isTech ? 'teknisi' : 'pelanggan';
   const owner = parseNumbers(getSetting('whatsapp_owner_numbers', []));
   const noc = parseNumbers(getSetting('whatsapp_noc_numbers', []));
   const admin = [...parseNumbers(getSetting('whatsapp_admin_numbers', [])), ...parseNumbers(getSetting('company_phone', ''))];
@@ -1929,12 +2347,34 @@ function waRole(phone, isAdmin) {
   if (waNumIn(admin, phone)) return owner.length ? 'noc' : 'owner';
   return tech ? 'teknisi' : 'noc';
 }
-function waCustomerByPhone(phone) {
-  if (!phone) return null;
+function waCustomersByPhone(phone) {
+  if (!phone) return [];
   try {
     const rows = db.prepare("SELECT c.*, p.name AS package_name, p.price AS package_price, p.speed_down, p.speed_up, p.promo_price, p.promo_cycles FROM customers c LEFT JOIN packages p ON p.id=c.package_id WHERE replace(replace(replace(c.phone,' ',''),'-',''),'+','') LIKE ?").all('%' + suffixWa(phone));
-    return rows.find(c => suffixWa(c.phone) === suffixWa(phone)) || null;
-  } catch (_) { return null; }
+    return rows.filter(c => suffixWa(c.phone) === suffixWa(phone));
+  } catch (_) { return []; }
+}
+function waCustomerByPhone(phone) {
+  // Audit33: nomor bersama >1 pelanggan = ambigu. Nama/data
+  // pribadi tidak ditebak dari pelanggan pertama; hanya tepat
+  // satu pelanggan yang dikenali sebagai pemilik nomor.
+  const rows = waCustomersByPhone(phone);
+  return rows.length === 1 ? rows[0] : null;
+}
+function waInternalByPhone(phone) {
+  // Kasir/kolektor/seller/teknisi internal tidak disapu sapaan
+  // pelanggan walau nomornya juga tercatat di data pelanggan.
+  const suffix = suffixWa(phone);
+  if (!suffix) return null;
+  for (const [table, role] of [['cashiers', 'kasir'], ['collectors', 'kolektor'],
+    ['agents', 'seller'], ['technicians', 'teknisi']]) {
+    try {
+      const rows = db.prepare(`SELECT name, phone FROM ${table} WHERE COALESCE(is_active,1)=1`).all();
+      const hit = rows.find(r => suffixWa(r.phone) === suffix);
+      if (hit) return { role, name: hit.name || '' };
+    } catch (_) {}
+  }
+  return null;
 }
 function waFindCustomer(q) {
   q = String(q || '').trim(); if (!q) return null;
@@ -1943,6 +2383,228 @@ function waFindCustomer(q) {
   if (c) { try { const full = db.prepare('SELECT c.*, p.name AS package_name, p.price AS package_price, p.speed_down, p.speed_up FROM customers c LEFT JOIN packages p ON p.id=c.package_id WHERE c.id=?').get(c.id); if (full) return full; } catch (_) {} return c; }
   try { const list = db.prepare("SELECT c.*, p.name AS package_name FROM customers c LEFT JOIN packages p ON p.id=c.package_id WHERE c.name LIKE ? ORDER BY c.name LIMIT 2").all('%' + q + '%'); if (list.length === 1) return list[0]; if (list.length > 1) return { ambiguous: list }; } catch (_) {}
   return null;
+}
+// Pending konfirmasi WA selalu menyimpan peran+identitas pembuatnya
+// (audit16): saat balas "ya", peran dicek ulang; peran berubah /
+// nomor beda = pending ditolak, perintah harus diulang.
+function waSetPending(phone, action, data, roleInfo = {}) {
+  waPendingConfirm.set(phone, {
+    action, data, expires: Date.now() + 120000,
+    phone: String(phone || ''),
+    role: String(roleInfo.role || ''),
+    isAdmin: Boolean(roleInfo.isAdmin),
+    isTech: Boolean(roleInfo.isTech),
+  });
+}
+
+/* Audit42 #17: perintah uang admin WA eksplisit tidak lagi
+ * langsung eksekusi. Ringkasan target/nominal/periode dulu,
+ * balas ya, snapshot divalidasi ulang saat eksekusi. */
+function waResolveLunas42(targetIdRaw) {
+  const keyRaw = String(targetIdRaw || '').trim();
+  if (!keyRaw) return { error: '❌ Format: `lunas IDTAGIHAN` atau `lunas nama/nohp/pppoe/tag`' };
+  const invPrefix = keyRaw.match(/^(?:INV|TAGIHAN)[-# ]?(\d+)$/i);
+  const custPrefix = keyRaw.match(/^(?:PEL|PELANGGAN|CUST)[-# ]?(\d+)$/i);
+  const isNumeric = /^\d+$/.test(keyRaw);
+  let inv = null;
+  if (invPrefix) inv = billingSvc.getInvoiceById(Number(invPrefix[1]));
+  else if (isNumeric) {
+    inv = billingSvc.getInvoiceById(Number(keyRaw));
+    const custById = customerSvc.getCustomerById(Number(keyRaw));
+    if (inv && custById && Number(inv.customer_id) !== Number(custById.id)) {
+      const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(custById.id) || [];
+      if (unpaid.length) return { error: `⚠️ Angka *${keyRaw}* ambigu: bisa Invoice #${inv.id} atau Pelanggan ${custById.name}. Kirim tegas \`lunas INV-${inv.id}\` atau \`lunas PEL-${custById.id}\`. Tidak ada yang dilunasi.` };
+    }
+  }
+  if (!inv) {
+    let cust = (custPrefix ? customerSvc.getCustomerById(Number(custPrefix[1])) : null) ||
+      (isNumeric ? customerSvc.getCustomerById(Number(keyRaw)) : null) ||
+      (invPrefix || custPrefix ? null : customerSvc.findCustomerByAny(keyRaw));
+    if (!cust) {
+      const unique = Array.from(new Map((customerSvc.getAllCustomers(keyRaw) || [])
+        .map(c => [c.id, c])).values());
+      if (unique.length === 1) cust = customerSvc.getCustomerById(unique[0].id);
+      else if (unique.length > 1) return { error: `⚠️ Nama/ID tidak spesifik (${unique.length} pelanggan). Kirim \`lunas PEL-ID\` atau nomor/PPPoE persis. Tidak ada yang dilunasi.` };
+    }
+    if (cust) {
+      const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id) || [];
+      if (!unpaid.length) return { error: `✅ Pelanggan *${cust.name}* tidak memiliki tagihan menunggak.` };
+      inv = billingSvc.getInvoiceById(unpaid[0].id) || unpaid[0];
+    }
+  }
+  if (!inv) return { error: `❌ Tagihan atau Pelanggan *${keyRaw}* tidak ditemukan.` };
+  if (moneyPolicy.isPaidInvoiceStatus(inv.status))
+    return { error: `✅ Invoice *#${inv.id}* sudah LUNAS sebelumnya. Tidak dibuatkan struk baru.` };
+  if (String(inv.status || '').trim().toLowerCase() !== 'unpaid')
+    return { error: `❌ Invoice *#${inv.id}* berstatus ${inv.status || 'tidak diketahui'}, tidak dilunasi lewat WA.` };
+  return { invoice: inv };
+}
+async function queueAdminLunas42(phone, targetId, reply, roleInfo) {
+  const r = waResolveLunas42(targetId);
+  if (r.error) { await reply(r.error); return true; }
+  const inv = r.invoice;
+  waSetPending(phone, 'admin_lunas', { invoiceId: inv.id,
+    customerId: inv.customer_id, amount: Number(inv.amount) }, roleInfo);
+  await reply(`🧾 *Konfirmasi lunas*\nInvoice: *#${inv.id}*\nPelanggan: *${inv.customer_name || '-'}* (ID ${inv.customer_id})\nPeriode: ${formatIndonesianPeriod(inv.period_month, inv.period_year)}\nNominal: *${rpWa(inv.amount)}*\nStatus: belum lunas\n\nBelum dilunasi. Balas *ya* untuk melunasi, *batal* untuk batal. (2 menit)`);
+  return true;
+}
+async function queueAdminGenerate42(phone, month, year, reply, roleInfo) {
+  const m = Number(month), y = Number(year);
+  if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2000 || y > 2100) {
+    await reply('❌ Periode generate tidak sah. Contoh: `generate 1 2027`.'); return true;
+  }
+  let existing = 0, active = 0;
+  try {
+    existing = Number(db.prepare('SELECT COUNT(*) AS c FROM invoices WHERE period_month=? AND period_year=?').get(m, y)?.c || 0);
+    active = Number(db.prepare("SELECT COUNT(*) AS c FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('active','suspended')").get()?.c || 0);
+  } catch (_) {}
+  waSetPending(phone, 'admin_generate', { month: m, year: y, existing }, roleInfo);
+  await reply(`🧾 *Konfirmasi generate tagihan*\nPeriode: *${formatIndonesianPeriod(m, y)}*\nTagihan periode ini sudah ada: ${existing}\nPelanggan aktif/terisolir tercatat: ${active}\nGenerate hanya membuat tagihan yang belum ada untuk periode itu.\n\nBelum dijalankan. Balas *ya* untuk generate, *batal* untuk batal. (2 menit)`);
+  return true;
+}
+function waResolveAgent42(agentKeyRaw) {
+  const key0 = String(agentKeyRaw || '').trim();
+  const key = key0.startsWith('@') ? key0.slice(1) : key0;
+  if (!key) return { error: 'Agent username/id tidak valid' };
+  const lc = key.toLowerCase();
+  const digits = (v) => { let d = String(v || '').replace(/\D/g, '');
+    if (d.startsWith('0')) d = '62' + d.slice(1); return d; };
+  const kd = digits(key);
+  const agents = agentSvc.getAllAgents() || [];
+  const cand = [];
+  if (/^\d+$/.test(key)) { const a = agents.find(x => Number(x.id) === Number(key)); if (a) cand.push(a); }
+  const byU = agents.find(x => String(x.username || '').toLowerCase() === lc); if (byU) cand.push(byU);
+  if (kd) { const a = agents.find(x => digits(x.phone) === kd); if (a) cand.push(a); }
+  const byN = agents.find(x => String(x.name || '').trim().toLowerCase() === lc); if (byN) cand.push(byN);
+  const uniq = [...new Map(cand.map(a => [a.id, a])).values()];
+  if (uniq.length > 1) return { error: 'Kunci seller ambigu (cocok ke ' + uniq.length + ' seller berbeda); sebut username/ID persis.' };
+  if (uniq.length === 1) return { agent: uniq[0] };
+  const contains = agents.filter(x => String(x.name || '').trim().toLowerCase().includes(lc));
+  if (contains.length === 1) return { agent: contains[0] };
+  if (contains.length > 1) return { error: 'Nama agent lebih dari satu. Gunakan username/ID/nohp.' };
+  return { error: 'Agent tidak ditemukan' };
+}
+async function queueAdminTopup42(phone, parsed, reply, roleInfo) {
+  try {
+    const amount = require('./moneyAudit34Service').parseStrictRupiahInput(parsed.amount) || 0;
+    if (!amount) throw new Error('Nominal tidak valid');
+    const r = waResolveAgent42(parsed.agentKey);
+    if (r.error) throw new Error(r.error);
+    const agent = r.agent;
+    const note = String(parsed.note || '').trim() || 'Transfer saldo via WhatsApp';
+    const before = Number(agent.balance || 0);
+    waSetPending(phone, 'admin_topupagent', { agentId: agent.id,
+      username: agent.username || '', amount, before, note }, roleInfo);
+    await reply(`🧾 *Konfirmasi topup seller*\nSeller: *${agent.name}* (@${agent.username || '-'}, ID ${agent.id})\nNominal: *${rpWa(amount)}*\nSaldo sekarang: ${rpWa(before)} ➜ perkiraan ${rpWa(before + amount)}\nCatatan: ${note}\n\nBelum ditopup. Balas *ya* untuk topup, *batal* untuk batal. (2 menit)`);
+  } catch (e) { await reply('❌ Gagal menyiapkan topup agent: ' + e.message); }
+  return true;
+}
+/* Audit43: voucher/hotspot admin WA eksplisit sama kelas uang
+ * (voucher gratis bernilai jual): ringkasan dulu, balas ya,
+ * guard paket sellable/router tetap jalan saat eksekusi di
+ * createWaAdminVoucher. BUKA/isolir tidak disentuh. */
+async function queueAdminVoucher43(phone, parsed, reply, roleInfo) {
+  const [a, b, c] = parsed.args || [];
+  if (parsed.cmd === 'addhotspot') {
+    waSetPending(phone, 'admin_addhotspot',
+      { user: a, pass: b, profile: c }, roleInfo);
+    await reply(`🎫 *Konfirmasi tambah hotspot*\nUser: *${a}*\nProfile: *${c}*\nPassword: (sesuai perintah, tidak ditampilkan ulang)\n\nBelum dibuat. Balas *ya* untuk membuat, *batal* untuk batal. (2 menit)`);
+  } else {
+    waSetPending(phone, 'admin_vcr', { code: a, profile: b }, roleInfo);
+    await reply(`🎫 *Konfirmasi buat voucher*\nKode: *${a}*\nProfile: *${b}*\n\nBelum dibuat. Balas *ya* untuk membuat, *batal* untuk batal. (2 menit)`);
+  }
+  return true;
+}
+function waResolveNaturalCustomer(target) {
+  const q = String(target || '').trim();
+  if (!q) return {};
+  const finish = (rows) => {
+    const uniq = Array.from(new Map((rows || []).map((r) => [Number(r.id), r])).values());
+    if (uniq.length === 1) return { customer: customerSvc.getCustomerById(uniq[0].id) || uniq[0] };
+    if (uniq.length > 1) return { ambiguous: uniq };
+    return {};
+  };
+  if (/^\d+$/.test(q) && Number.isSafeInteger(Number(q))) {
+    const row = waSafeGet('SELECT * FROM customers WHERE id = ?', Number(q));
+    if (row) return finish([row]);
+  }
+  const exact = [
+    ...(waSafeAll("SELECT * FROM customers WHERE LOWER(TRIM(COALESCE(pppoe_username,''))) = LOWER(?)", q) || []),
+    ...(waSafeAll("SELECT * FROM customers WHERE LOWER(TRIM(COALESCE(genieacs_tag,''))) = LOWER(?)", q) || []),
+    ...(waSafeAll('SELECT * FROM customers WHERE LOWER(TRIM(name)) = LOWER(?)', q) || []),
+  ];
+  if (/^\+?[\d\s.()/-]+$/.test(q) && q.replace(/\D/g, '').length >= 9) {
+    const wanted = digitsWa(q).startsWith('0') ? '62' + digitsWa(q).slice(1) : digitsWa(q);
+    const rows = waSafeAll('SELECT * FROM customers WHERE phone LIKE ?', '%' + wanted.slice(-9)) || [];
+    exact.push(...rows.filter((r) => {
+      const d = digitsWa(r.phone);
+      return (d.startsWith('0') ? '62' + d.slice(1) : d) === wanted;
+    }));
+  }
+  if (exact.length) return finish(exact);
+  const like = '%' + q.replace(/[\\%_]/g, (ch) => '\\' + ch) + '%';
+  const partial = waSafeAll(
+    "SELECT * FROM customers WHERE name LIKE ? ESCAPE '\\' OR pppoe_username LIKE ? ESCAPE '\\' ORDER BY name, id LIMIT 6",
+    like, like) || [];
+  return finish(partial);
+}
+function waNaturalAmbiguous(target, candidates) {
+  return `⚠️ Target "${target}" tidak spesifik, ditemukan ${candidates.length} pelanggan:\n` +
+    candidates.slice(0, 5).map((c) =>
+      `- ID:${c.id} • ${c.name || '-'} • PPPoE:${c.pppoe_username || '-'}`).join('\n') +
+    '\nAksi TIDAK dijalankan. Kirim perintah eksplisit, mis. `lunas IDTAGIHAN` / `isolir IDPELANGGAN`.';
+}
+/**
+ * Ringkasan bahasa alami admin sebelum konfirmasi (audit16):
+ * target hasil resolusi + nominal/periode, pending menyimpan ID.
+ */
+function resolveWaNaturalCommand(cmd) {
+  const target = String(cmd?.target || '').trim();
+  if (cmd.action === 'lunas') {
+    let inv = null;
+    let cust = null;
+    if (/^\d+$/.test(target) && Number.isSafeInteger(Number(target))) {
+      inv = billingSvc.getInvoiceById(Number(target)) || null;
+    }
+    if (!inv) {
+      const r = waResolveNaturalCustomer(target);
+      if (r.ambiguous) return { error: waNaturalAmbiguous(target, r.ambiguous) };
+      if (!r.customer) return { error: `❌ Tagihan/pelanggan "${target}" tidak ditemukan. Tidak ada yang dilunasi.` };
+      cust = r.customer;
+      const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id) || [];
+      if (!unpaid.length) {
+        return { error: `✅ Pelanggan *${cust.name}* (ID ${cust.id}) tidak memiliki tagihan menunggak.` };
+      }
+      inv = billingSvc.getInvoiceById(unpaid[0].id) || unpaid[0];
+    }
+    if (String(inv.status || '').trim().toLowerCase() !== 'unpaid') {
+      return { error: `✅ Invoice #${inv.id} periode ${formatIndonesianPeriod(inv.period_month, inv.period_year)} statusnya ${inv.status || '-'}, bukan belum bayar. Tidak dilunasi ulang.` };
+    }
+    if (!cust) cust = customerSvc.getCustomerById(inv.customer_id);
+    return {
+      data: { invoiceId: Number(inv.id), customerId: Number(inv.customer_id),
+        amount: Number(inv.amount) },
+      summary: `🧾 *Konfirmasi pelunasan*\n` +
+        `Invoice: #${inv.id} • Periode: ${formatIndonesianPeriod(inv.period_month, inv.period_year)}\n` +
+        `Pelanggan: ${cust?.name || '-'} (ID ${inv.customer_id} • PPPoE ${cust?.pppoe_username || '-'})\n` +
+        `Nominal: ${rpWa(inv.amount)}`,
+    };
+  }
+  const r = waResolveNaturalCustomer(target);
+  if (r.ambiguous) return { error: waNaturalAmbiguous(target, r.ambiguous) };
+  if (!r.customer) return { error: `❌ Pelanggan "${target}" tidak ditemukan. Aksi tidak dijalankan.` };
+  const cust = r.customer;
+  const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id) || [];
+  const unpaidText = unpaid.length
+    ? `${unpaid.length} tagihan (${unpaid.map((i) =>
+        `${formatIndonesianPeriod(i.period_month, i.period_year)} ${rpWa(i.amount)}`).join(', ')})`
+    : 'tidak ada tunggakan';
+  return {
+    data: { customerId: Number(cust.id), status: String(cust.status || '') },
+    summary: `${cmd.action === 'isolir' ? '⛔ *Konfirmasi isolir*' : '🟢 *Konfirmasi buka isolir*'}\n` +
+      `Pelanggan: ${cust.name || '-'} (ID ${cust.id} • PPPoE ${cust.pppoe_username || '-'})\n` +
+      `Status sekarang: ${cust.status || '-'} • Tunggakan: ${unpaidText}`,
+  };
 }
 function waSafeAll(sql, ...a) { try { return db.prepare(sql).all(...a); } catch (_) { return null; } }
 function waSafeGet(sql, ...a) { try { return db.prepare(sql).get(...a); } catch (_) { return null; } }
@@ -1971,21 +2633,22 @@ function waTicket(cust, subject, message) {
 async function waSendQris(phone, cust, caption) {
   try {
     const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id) || [];
-    if (!unpaid.length) return false;
+    if (!unpaid.length) return waSendResult(false, true);
     const payload = String(getSetting('qris_static_payload', '') || '').trim();
-    const en = getSetting('qris_static_enabled', true);
-    if (!payload || en === false || en === 'false') return false;
+    const en = require('../utils/backupSchedule.js').parseBooleanSetting(
+      getSetting('qris_static_enabled', true), true); // Audit44 #2
+    if (!payload || !en) return waSendResult(false, true);
     const total = unpaid.reduce((s, i) => s + Number(i.amount || 0), 0);
     let amt = Number(unpaid[0].qris_amount_unique || 0), code = Number(unpaid[0].qris_unique_code || 0);
     if (!amt || amt - code !== total) {
       try { const e = require('./uniqueCodeService').ensureInvoiceQrisUnique(unpaid[0], false); amt = e.amountUnique; } catch (_) { amt = total; }
     }
     const qrisUtil = require('../utils/qrisUtil');
-    if (typeof qrisUtil.buildDynamicQrisJpgBuffer !== 'function') return false;
+    if (typeof qrisUtil.buildDynamicQrisJpgBuffer !== 'function') return waSendResult(false, true);
     const img = await qrisUtil.buildDynamicQrisJpgBuffer(payload, amt, { customerName: cust.name, packageName: cust.package_name || '-' });
-    if (!img) return false;
-    return await sendWAImage(phone, img, caption + `\n\n💳 *QRIS:* scan gambar ini, nominal *${rpWa(amt)}* (sudah termasuk kode unik bila ada).`);
-  } catch (e) { logger.warn('[WA QRIS] ' + e.message); return false; }
+    if (!img) return waSendResult(false, true);
+    return await sendWAImageDetailed(phone, img, caption + `\n\n💳 *QRIS:* scan gambar ini, nominal *${rpWa(amt)}* (sudah termasuk kode unik bila ada).`, { category: 'manual', recipientRole: 'customer', customerName: cust.name || '', customerContext: 'billing' });
+  } catch (e) { logger.warn('[WA QRIS] ' + e.message); return waResultFromError(e); }
 }
 function waCustMenu() {
   return waWrap('📱 *MENU PELANGGAN*', [
@@ -2010,27 +2673,189 @@ function waAdminMenu(role) {
     '`catatan nama isi` `foto nama` `pasang nama` `baru`',
     (role !== 'teknisi' ? '`isolir nama` `aktifkan nama` `kirimtagihan nama` `kirimqris nama` `selesaiket ID` `broadcast pesan` `darurat area pesan`' : ''),
     (role === 'owner' ? '`omzet` `belumbayar` `bayar nama nominal` `laporan` `harian` `target` `backup` `restartbilling`' : ''),
+    // Audit37 #3: BUKA hanya terbukti di Baileys; gateway
+    // webhook diarahkan panel admin, bukan dijanjikan BUKA.
+    (role !== 'teknisi'
+      ? (waGatewayType() === 'baileys'
+        ? '`BUKA` balas peringatan brute-force untuk buka blokir • `BUKA` saja = daftar blokir • `BUKA 1` buka nomor 1'
+        : 'Buka blokir brute-force: dari panel admin (gateway webhook tidak bisa BUKA)')
+      : ''),
     '`admin` menu ini • `menu` menu pelanggan'
   ].filter(Boolean).join('\n'));
 }
-async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, currentLidStore, currentSockInstance }) {
-  const role = waRole(phone, isAdmin);
+async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, isTech = false, msgKey, currentLidStore, currentSockInstance }) {
+  const role = waRole(phone, isAdmin, isTech);
   const cmd = parsed.cmd, rest = String(parsed.rest || '').trim();
-  // Konfirmasi pending (reboot/broadcast/darurat/restartbilling)
+  // Konfirmasi pending (reboot/broadcast/darurat/restartbilling/
+  // bahasa alami lunas/isolir/buka). Peran+identitas pembuat pending
+  // dicek ulang di sini (audit16): peran berubah = tolak, ulangi.
   if (cmd === 'wa_confirm' || cmd === 'wa_cancel') {
     const p = waPendingConfirm.get(phone);
     if (!p || p.expires < Date.now()) { waPendingConfirm.delete(phone); return false; }
     waPendingConfirm.delete(phone);
     if (cmd === 'wa_cancel') { await reply('Dibatalkan.'); return true; }
+    if (!p.role || p.phone !== String(phone || '') || p.role !== role ||
+        Boolean(p.isAdmin) !== Boolean(isAdmin) ||
+        Boolean(p.isTech) !== Boolean(isTech)) {
+      await reply('❌ Peran/identitas nomor ini sudah berubah sejak konfirmasi dibuat, jadi aksi TIDAK dijalankan. Ulangi perintahnya.');
+      return true;
+    }
+    const adminOnlyPending = ['broadcast', 'darurat', 'restartbilling',
+      'natural_lunas', 'natural_isolir', 'natural_buka',
+      'admin_lunas', 'admin_generate', 'admin_topupagent', 'admin_bayar',
+      'admin_vcr', 'admin_addhotspot'];
+    if (adminOnlyPending.includes(p.action) && !isAdmin) {
+      await reply('❌ Konfirmasi ini khusus admin resmi. Aksi tidak dijalankan.');
+      return true;
+    }
+    if (p.action === 'natural_lunas') {
+      const inv = billingSvc.getInvoiceById(p.data.invoiceId);
+      if (!inv || Number(inv.customer_id) !== Number(p.data.customerId) ||
+          Number(inv.amount) !== Number(p.data.amount) ||
+          String(inv.status || '').trim().toLowerCase() !== 'unpaid') {
+        await reply('❌ Tagihan sudah berubah sejak ringkasan dibuat, jadi tidak dilunasi. Ulangi perintahnya.');
+        return true;
+      }
+      return await executeAdminLunas('INV-' + String(p.data.invoiceId), reply, currentSockInstance, currentLidStore);
+    }
+    if (['admin_lunas','admin_generate','admin_topupagent','admin_bayar','admin_vcr','admin_addhotspot'].includes(p.action)) {
+      try { require('./moneyAudit34Service').assertNotMaintenance(db, 'perintah uang WA'); }
+      catch (e) { await reply('⚠️ ' + e.message + ' Aksi tidak dijalankan; ulangi perintah sesudah maintenance selesai.'); return true; }
+    }
+    if (p.action === 'admin_lunas') {
+      const inv = billingSvc.getInvoiceById(p.data.invoiceId);
+      if (!inv || Number(inv.customer_id) !== Number(p.data.customerId) ||
+          Number(inv.amount) !== Number(p.data.amount) ||
+          String(inv.status || '').trim().toLowerCase() !== 'unpaid') {
+        await reply('❌ Tagihan sudah berubah sejak ringkasan dibuat, jadi tidak dilunasi. Ulangi perintahnya.');
+        return true;
+      }
+      return await executeAdminLunas('INV-' + String(p.data.invoiceId), reply, currentSockInstance, currentLidStore);
+    }
+    if (p.action === 'admin_generate') {
+      try {
+        const count = billingSvc.generateMonthlyInvoices(p.data.month, p.data.year);
+        await reply(`✅ Berhasil generate *${count}* tagihan untuk periode ${formatIndonesianPeriod(p.data.month, p.data.year)}.`);
+      } catch (e) { await reply('❌ Gagal generate: ' + e.message); }
+      return true;
+    }
+    if (p.action === 'admin_topupagent') {
+      const agent = (agentSvc.getAllAgents() || []).find(a => Number(a.id) === Number(p.data.agentId));
+      if (!agent || String(agent.username || '') !== String(p.data.username || '') ||
+          Number(agent.balance || 0) !== Number(p.data.before)) {
+        await reply('❌ Seller/saldo sudah berubah sejak ringkasan dibuat, jadi topup tidak dijalankan. Ulangi perintahnya.');
+        return true;
+      }
+      try {
+        const r = agentSvc.topupAgent(agent.id, p.data.amount, p.data.note,
+          phone ? `Admin WA (${phone})` : 'Admin WA');
+        await reply(`✅ *TOPUP AGENT BERHASIL*\n\n👤 Agent: *${agent.name}* (@${agent.username})\n💸 Nominal: ${rpWa(p.data.amount)}\n💳 Saldo: ${rpWa(r.before)} ➜ ${rpWa(r.after)}\n📝 Catatan: ${p.data.note}`);
+      } catch (e) { await reply('❌ Gagal topup agent: ' + e.message); }
+      return true;
+    }
+    if (p.action === 'admin_bayar') {
+      const unpaidNow = billingSvc.getUnpaidInvoicesByCustomerId(p.data.customerId) || [];
+      const snap = (p.data.invoices || []).map(i => i.id + ':' + i.amount).join(',');
+      const nowSnap = unpaidNow.slice(0, (p.data.invoices || []).length)
+        .map(i => i.id + ':' + i.amount).join(',');
+      if (!snap || snap !== nowSnap) {
+        await reply('❌ Tagihan pelanggan sudah berubah sejak ringkasan dibuat, jadi pembayaran tidak dicatat. Ulangi perintahnya.');
+        return true;
+      }
+      try {
+        const settled = billingSvc.withDeferredPaidEffects(() =>
+          require('./moneyAudit35Service').settleWaPayAtomic(db, {
+            customerId: p.data.customerId, invoices: p.data.invoices,
+            nominal: p.data.nominal, excess: 0,
+            markPaid: (inv) => billingSvc.markAsPaid(inv.id, 'WA Bot Admin',
+              'Paid via WhatsApp Command (nominal ' + p.data.nominal + ')',
+              { type: 'whatsapp_admin', name: 'Admin WA Bot',
+                expectedCustomerId: p.data.customerId,
+                expectedAmount: inv.amount }) }));
+        await reply('✅ *' + p.data.customerName + '* lunas ' + settled.changes +
+          ' tagihan (' + p.data.invoices.map(i => '#' + i.id).join(', ') +
+          ') sebesar ' + rpWa(p.data.nominal) + '.' +
+          (p.data.remainingCount ? ' Masih ada ' + p.data.remainingCount +
+            ' tagihan belum lunas ' + rpWa(p.data.remainingTotal) + '.' : ''));
+      } catch (e) { await reply('❌ Pembayaran tidak dicatat: ' + e.message); }
+      return true;
+    }
+    if (p.action === 'admin_vcr' || p.action === 'admin_addhotspot') {
+      try {
+        if (p.action === 'admin_addhotspot') {
+          await createWaAdminVoucher(p.data.user, p.data.profile, p.data.pass);
+          await reply(`✅ Hotspot User *${p.data.user}* berhasil ditambahkan.`);
+        } else {
+          const made = await createWaAdminVoucher(p.data.code, p.data.profile);
+          await reply(`✅ Voucher Hotspot *${made.code}* berhasil dibuat.\n\n👤 User: *${made.code}*\n🔑 Pass: *${made.code}*\n🏷️ Profile: *${p.data.profile}*\n⏳ Limit: ${made.limit}\n📝 Comment: *${made.comment}*`);
+        }
+      } catch (e) { await reply('❌ Gagal membuat voucher/hotspot: ' + e.message); }
+      return true;
+    }
+    if (p.action === 'natural_isolir' || p.action === 'natural_buka') {
+      const cust = customerSvc.getCustomerById(p.data.customerId);
+      if (!cust || String(cust.status || '') !== String(p.data.status || '')) {
+        await reply('❌ Status pelanggan sudah berubah sejak ringkasan dibuat, jadi aksi tidak dijalankan. Ulangi perintahnya.');
+        return true;
+      }
+      return p.action === 'natural_isolir'
+        ? await executeAdminIsolir(String(p.data.customerId), reply)
+        : await executeAdminBuka(String(p.data.customerId), reply);
+    }
     if (p.action === 'reboot') {
+      if (p.data.adminTarget && !(isAdmin || isTech)) {
+        await reply('❌ Konfirmasi reboot ini khusus Owner/NOC/Teknisi. Aksi tidak dijalankan.');
+        return true;
+      }
+      if (!p.data.adminTarget && p.data.customerId) {
+        const custNow = waCustomerByPhone(phone);
+        if (!custNow || Number(custNow.id) !== Number(p.data.customerId)) {
+          await reply('❌ Nomor ini sudah tidak cocok dengan pelanggan yang sama, jadi reboot tidak dijalankan.');
+          return true;
+        }
+      }
       const r = await customerDevice.requestReboot(p.data.tag);
       await reply(`🔄 Reboot *${p.data.label}*\n${r?.message || 'Perintah reboot dikirim.'}`);
     } else if (p.action === 'broadcast' || p.action === 'darurat') {
-      const rawRows = waSafeAll("SELECT DISTINCT phone FROM customers WHERE phone<>'' AND (status='active' OR status IS NULL)" + (p.data.area ? " AND area LIKE ?" : ''), ...(p.data.area ? ['%' + p.data.area + '%'] : [])) || [];
-      const seenBcPhones = new Set();
-      const rows = rawRows.filter(r => { const d = waGuard.normalizePhone(r.phone); if (d.length < 10 || seenBcPhones.has(d)) return false; seenBcPhones.add(d); return true; });
+      // Audit44 integrasi: wilayah broadcast hyphen=spasi sama
+      // teknisi/kolektor; status aktif alias 'aktif' ikut.
+      const bcAreaSvc44 = require('./techService.js');
+      const rawRows = waSafeAll("SELECT id, name, phone FROM customers WHERE phone<>'' AND (LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif') OR status IS NULL)" + (p.data.area ? ` AND ${bcAreaSvc44.areaSql('area')} = ?` : ''), ...(p.data.area ? [bcAreaSvc44.normalizeAreaName(p.data.area)] : [])) || [];
+      const byBcPhone = new Map();
+      for (const r of rawRows) {
+        const d = waGuard.normalizePhone(r.phone);
+        if (d.length < 10) continue;
+        if (!byBcPhone.has(d)) byBcPhone.set(d, { phone: r.phone, names: [], ids: [] });
+        if (r.name) byBcPhone.get(d).names.push(r.name);
+        if (r.id) byBcPhone.get(d).ids.push(r.id);
+      }
+      const rows = [...byBcPhone.values()];
       await reply(`📣 Broadcast ${p.data.area ? 'area ' + p.data.area + ' ' : ''}dimulai ke ${rows.length} nomor.`);
-      (async () => { let ok = 0; for (const r of rows) { try { if (await sendWA(r.phone, p.data.text, { category: 'broadcast' })) ok++; } catch (_) {} await new Promise(x => setTimeout(x, 1200)); } logger.info(`[WA broadcast] terkirim ${ok}/${rows.length}`); })();
+      // Audit35 S17: campaign+claim persisten per pelanggan/nomor;
+      // crash/retry tidak dobel, held/gagal terbukti melepas claim.
+      // Audit36 #10: unik per perintah terkonfirmasi; teks
+      // sama jam sama tidak hilang diam-diam.
+      const campaign35 = require('./moneyAudit35Service').broadcastBotCampaignKey({
+        action: p.action, text: p.data.text, area: p.data.area || '', phone,
+        instanceId: p.data.campaignInstanceId || p.campaignInstanceId ||
+          require('crypto').randomUUID() });
+      (async () => { let ok = 0; for (const r of rows) {
+        const m35 = require('./moneyAudit35Service');
+        const claims = (r.ids.length ? r.ids : ['']).map((cid) =>
+          m35.claimBroadcastCampaignRecipient(db, { campaign: campaign35, customerId: cid, phone: r.phone }));
+        if (!claims.some((c) => c.claimed)) continue;
+        try {
+          const sent = await sendWA(r.phone, p.data.text, { category: 'broadcast', recipientRole: 'customer', customerName: r.names.length === 1 ? r.names[0] : '', customerContext: p.action === 'darurat' ? 'gangguan' : 'broadcast', dedupeKey: campaign35 + ':' + r.phone });
+          if (sent) { ok++; for (const c of claims) if (c.claimed) m35.settleBroadcastCampaignClaim(db, c.key, 'sent'); }
+          else for (const c of claims) if (c.claimed) m35.settleBroadcastCampaignClaim(db, c.key, 'proven_failed');
+        } catch (e) {
+          const held = /WA_GUARD_HELD/.test(String(e.message || ''));
+          const uncertain = !held && /uncertain|timeout/i.test(String(e.message || ''));
+          if (!uncertain) for (const c of claims) if (c.claimed) m35.settleBroadcastCampaignClaim(db, c.key, 'proven_failed');
+          if (held) break;
+        }
+        await new Promise(x => setTimeout(x, 1200));
+      } logger.info(`[WA broadcast] terkirim ${ok}/${rows.length}`); })();
     } else if (p.action === 'restartbilling') {
       await reply('♻️ Billing direstart sekarang.');
       setTimeout(() => process.exit(0), 800); // PM2 menghidupkan lagi
@@ -2041,18 +2866,21 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
   if (role === 'teknisi' && ['lunas','generate','isolir','buka','ringkasan','topupagent','confirm_delete_customer','addpppoe','editpppoe','delpppoe','addhotspot','delhotspot','vcr','kickuser'].includes(cmd)) {
     await reply('❌ Perintah ini khusus Owner/NOC.'); return true;
   }
-  if (cmd === 'menu') { await reply(isAdmin ? waCustMenu() + '\n\n' + waAdminMenu(role) : waCustMenu()); return true; }
+  if (cmd === 'menu') { await reply((isAdmin || isTech) ? waCustMenu() + '\n\n' + waAdminMenu(role) : waCustMenu()); return true; }
   if (cmd === 'adminmenu') { await reply(waAdminMenu(role)); return true; }
   // Reboot selalu konfirmasi (pelanggan: modem sendiri; admin: target)
   if (cmd === 'reboot') {
-    let tag, label;
-    if (parsed.admin && parsed.targetTag) { const c = waFindCustomer(parsed.targetTag); tag = await resolveTargetTagForAdmin(parsed.targetTag); label = c?.name || parsed.targetTag; }
+    let tag, label, rebootCustomerId = null, rebootAdminTarget = false;
+    if (parsed.admin && parsed.targetTag) { const c = waFindCustomer(parsed.targetTag); tag = await resolveTargetTagForAdmin(parsed.targetTag); label = c?.name || parsed.targetTag; rebootCustomerId = c && !c.ambiguous ? c.id : null; rebootAdminTarget = true; }
     else {
       const cust = waCustomerByPhone(phone);
       if (!cust && !isAdmin) { await reply('❌ Nomor WA ini belum cocok dengan data pelanggan. Hubungi admin.'); return true; }
       tag = cust?.genieacs_tag || cust?.pppoe_username || phone; label = cust?.name || 'modem Anda';
+      rebootCustomerId = cust?.id || null;
     }
-    waPendingConfirm.set(phone, { action: 'reboot', data: { tag, label }, expires: Date.now() + 120000 });
+    waSetPending(phone, 'reboot',
+      { tag, label, customerId: rebootCustomerId, adminTarget: rebootAdminTarget },
+      { role, isAdmin, isTech });
     await reply(`🔄 Reboot modem *${label}*? Internet putus ±2-5 menit.\nBalas *ya* untuk lanjut, *batal* untuk batal.`); return true;
   }
   const custCmds = ['cekpaket','lapor','admincontact','riwayatbayar','cekvoucher_cust','gantipaket','cekpromo','jadwalteknisi','isolirinfo','kirimulang','pindahalamat','berhenti','cekusage','kecepatan','gangguan','jadwalbayar','referral','survei','nilai','lokasi','jamkerja','daftarinfo','cekodp','antrean','garansi','sewa','kabelputus','lampu','restartjadwal','blokirdevice','tamu','cektagihan_qris'];
@@ -2063,7 +2891,9 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
     if (cmd === 'cektagihan_qris') {
       const inv = billingSvc.getInvoicesByAny(cust.phone || phone);
       const text = formatCustomerInvoices(inv, cust.name);
-      if (!(await waSendQris(phone, cust, text))) await reply(text + '\n\n💳 QRIS belum tersedia di pengaturan, bayar lewat portal/admin.');
+      const qrisRes = await waSendQris(phone, cust, text);
+      if (!qrisRes.sent && qrisRes.provenFailed) await reply(text + '\n\n💳 QRIS belum tersedia di pengaturan, bayar lewat portal/admin.');
+      else if (!qrisRes.sent) await reply('Status kirim QRIS belum terbukti; periksa chat di atas sebelum meminta kirim ulang agar tidak dobel.');
       return true;
     }
     if (cmd === 'admincontact') { const n = getWhatsappAdminNumbers()[0] || getSetting('company_phone',''); await reply(n ? `📞 Admin: https://wa.me/${digitsWa(n)}` : 'Nomor admin belum diatur di sistem.'); return true; }
@@ -2072,18 +2902,25 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
     if (cmd === 'daftarinfo') { const pkgs = waSafeAll("SELECT name,price,speed_down FROM packages WHERE is_active=1 ORDER BY price LIMIT 10") || []; await reply('📝 *Pasang baru*\n' + (pkgs.length ? pkgs.map(p=>`• ${p.name} ${p.speed_down||''}Mbps ${rpWa(p.price)}/bln`).join('\n') : 'Paket belum tersedia.') + '\nKirim nama + alamat lengkap ke admin untuk dicek area/ODP.'); return true; }
     if (cmd === 'kabelputus') { await reply('🔌 Cek kabel fiber: jangan tekuk/tarik, konektor hijau harus klik, lampu LOS merah = sinyal hilang. Bila LOS menyala ketik `lapor LOS merah`.'); return true; }
     if (cmd === 'lampu') { await reply('💡 LOS merah: sinyal fiber hilang. PON kedip: modem belum terdaftar/terhubung OLT. Internet mati tapi PON normal: cek tagihan/isolir. WLAN mati: WiFi nonaktif.'); return true; }
-    if (cmd === 'gangguan') { const info = getSetting('gangguan_info','') || getSetting('announcement',''); const t = waSafeGet("SELECT COUNT(*) c FROM tickets WHERE status IN ('open','in_progress')"); await reply(info ? `⚠️ ${info}` : `Belum ada info gangguan area yang dicatat di sistem. Tiket aktif saat ini: ${t?.c ?? 'belum terbaca'}. Bila internet Anda bermasalah ketik \`lapor keluhan\`.`); return true; }
+    if (cmd === 'gangguan') { const info = getSetting('gangguan_info','') || getSetting('announcement',''); const t = waSafeGet("SELECT COUNT(*) c FROM tickets WHERE REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') IN ('open','in_progress','pending')"); await reply(info ? `⚠️ ${info}` : `Belum ada info gangguan area yang dicatat di sistem. Tiket aktif saat ini: ${t?.c ?? 'belum terbaca'}. Bila internet Anda bermasalah ketik \`lapor keluhan\`.`); return true; }
     if (cmd === 'cekpromo') { const pkgs = waSafeAll("SELECT name,price,promo_price,promo_cycles FROM packages WHERE is_active=1 AND promo_cycles>0 AND promo_price IS NOT NULL") || []; const slides = waSafeAll("SELECT title FROM promo_slides WHERE is_active=1 ORDER BY sort_order LIMIT 5") || []; await reply(pkgs.length || slides.length ? '🎁 *Promo*\n' + [...pkgs.map(p=>`• ${p.name}: ${rpWa(p.promo_price)} x ${p.promo_cycles} bln (reguler ${rpWa(p.price)})`), ...slides.map(s=>'• '+s.title)].join('\n') : 'Belum ada promo aktif yang tercatat di sistem.'); return true; }
     if (cmd === 'cekodp') { if (!rest) { await reply('Format: `cekodp nama area`'); return true; } const rows = waSafeAll("SELECT o.name,o.pon_port,o.port_capacity,(SELECT COUNT(*) FROM customers c WHERE c.odp_id=o.id) used FROM odps o WHERE o.name LIKE ? OR o.description LIKE ? LIMIT 10", '%'+rest+'%', '%'+rest+'%'); await reply(rows === null ? 'Data ODP belum tersedia.' : rows.length ? rows.map(o=>`• ${o.name} PON ${o.pon_port||'-'}: terpakai ${o.used}/${o.port_capacity}`).join('\n') : `ODP area *${rest}* tidak ditemukan di data.`); return true; }
     if (cmd === 'cekpaket') { await reply(`📦 *${cust.name}*\nPaket: ${cust.package_name||'belum tercatat'}\nHarga: ${cust.package_price!=null?rpWa(cust.package_price):'belum tercatat'}\nKecepatan: ${cust.speed_down||'-'}/${cust.speed_up||'-'} Mbps\nStatus: ${cust.status||'-'}\nMasa aktif: ${cust.expired_at||'mengikuti tagihan bulanan'}`); return true; }
-    if (cmd === 'riwayatbayar' || cmd === 'kirimulang') { const rows = waSafeAll("SELECT * FROM invoices WHERE customer_id=? AND status='paid' ORDER BY paid_at DESC LIMIT 5", cust.id) || []; await reply(rows.length ? (cmd==='kirimulang'?'🧾 *Bukti pembayaran terakhir*\n':'🧾 *Riwayat pembayaran*\n') + rows.map(i=>`• ${formatIndonesianPeriod(i.period_month,i.period_year)} ${rpWa(i.amount)} LUNAS ${i.paid_at||''} (#${i.id})`).join('\n') : 'Belum ada pembayaran lunas tercatat.'); return true; }
+    if (cmd === 'riwayatbayar' || cmd === 'kirimulang') { const rows = waSafeAll("SELECT * FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,''))) IN ('paid','lunas') ORDER BY paid_at DESC LIMIT 5", cust.id) || []; await reply(rows.length ? (cmd==='kirimulang'?'🧾 *Bukti pembayaran terakhir*\n':'🧾 *Riwayat pembayaran*\n') + rows.map(i=>`• ${formatIndonesianPeriod(i.period_month,i.period_year)} ${rpWa(i.amount)} LUNAS ${i.paid_at||''} (#${i.id})`).join('\n') : 'Belum ada pembayaran lunas tercatat.'); return true; }
     if (cmd === 'cekvoucher_cust') { const pkgs = waSafeAll("SELECT profile_name,price,validity FROM voucher_packages WHERE is_active=1 ORDER BY price LIMIT 10") || waSafeAll("SELECT DISTINCT profile_name,price,validity FROM voucher_batches ORDER BY price LIMIT 10") || []; const orders = waSafeAll("SELECT profile_name,status,created_at FROM public_voucher_orders WHERE buyer_phone LIKE ? ORDER BY id DESC LIMIT 3", '%'+suffixWa(phone)) || []; await reply('🎟️ *Voucher hotspot*\n' + (pkgs.length?pkgs.map(p=>`• ${p.profile_name} ${rpWa(p.price)} ${p.validity||''}`).join('\n'):'Paket voucher belum tersedia.') + (orders.length?'\n\nPesanan Anda:\n'+orders.map(o=>`• ${o.profile_name} ${o.status} ${o.created_at}`).join('\n'):'') + '\nBeli lewat portal/admin.'); return true; }
     if (cmd === 'lapor' || cmd === 'gantipaket' || cmd === 'pindahalamat' || cmd === 'berhenti') {
       if (!rest) { await reply(`Format: \`${cmd} isi keterangan\``); return true; }
       const subj = { lapor:'Laporan gangguan WA', gantipaket:'Pengajuan ganti paket', pindahalamat:'Pengajuan pindah alamat', berhenti:'Pengajuan berhenti berlangganan' }[cmd];
-      const id = waTicket(cust, subj, rest); await reply(`✅ Tiket #${id} dibuat: *${subj}*\n${rest}\nAdmin/teknisi akan menindaklanjuti.`); return true;
+      const id = waTicket(cust, subj, rest);
+      const storedTpl = (() => { try { return db.getAppSetting('whatsapp_ticket_new_message', '') || ''; } catch (_) { return ''; } })();
+      await reply(ticketGreeting.ensureApology(ticketGreeting.renderTicketTemplate(
+        String(storedTpl).trim() ? storedTpl
+          : ticketGreeting.DEFAULT_TICKET_TEMPLATES.whatsapp_ticket_new_message,
+        { nama: cust.name || '', tiket: id, subjek: subj,
+          status: ticketGreeting.customerStatusLabel('open'), teknisi: 'menunggu penugasan admin' })));
+      return true;
     }
-    if (cmd === 'jadwalteknisi' || cmd === 'antrean') { const rows = waSafeAll("SELECT t.id,t.subject,t.status,t.created_at,tech.name tech FROM tickets t LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.customer_id=? AND t.status IN ('open','in_progress') ORDER BY t.id", cust.id) || []; let etaByTicket = {}; try { etaByTicket = techLocations.etaForCustomerTickets(cust.id) || {}; } catch (_) {} await reply(rows.length ? rows.map(t=>{ const eta = etaByTicket[Number(t.id)]; const etaText = eta?.eta_text ? `\n  🛵 ${eta.state === 'en_route' ? 'Perkiraan tiba: ' + eta.eta_text + ' (perkiraan dari GPS teknisi, bisa berubah di jalan)' : eta.eta_text}` : ''; return `• Tiket #${t.id} ${t.subject} — ${t.status}${t.tech?', teknisi '+t.tech:''} (${t.created_at})${etaText}`; }).join('\n') : 'Tidak ada tiket/antrean aktif untuk Anda.'); return true; }
+    if (cmd === 'jadwalteknisi' || cmd === 'antrean') { const rows = waSafeAll("SELECT t.id,t.subject,t.status,t.created_at,tech.name tech FROM tickets t LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.customer_id=? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') IN ('open','in_progress','pending') ORDER BY t.id", cust.id) || []; let etaByTicket = {}; try { etaByTicket = techLocations.etaForCustomerTickets(cust.id) || {}; } catch (_) {} await reply(ticketGreeting.sapaanPelanggan(cust.name || '') + '\n\n' + (rows.length ? rows.map(t=>{ const eta = etaByTicket[Number(t.id)]; const etaText = eta?.eta_text ? `\n  🛵 ${eta.state === 'en_route' ? 'Perkiraan tiba: ' + eta.eta_text + ' (perkiraan dari GPS teknisi, bisa berubah di jalan)' : eta.eta_text}` : ''; return `• Tiket #${t.id} ${t.subject} — ${t.status}${t.tech?', teknisi '+t.tech:''} (${t.created_at})${etaText}`; }).join('\n') : 'Tidak ada tiket/antrean aktif untuk Anda.')); return true; }
     if (cmd === 'isolirinfo') { const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id) || []; await reply(`Status layanan: *${cust.status||'-'}*\nTagihan belum bayar: ${unpaid.length} (${rpWa(unpaid.reduce((s,i)=>s+Number(i.amount||0),0))})\n${String(cust.status).toLowerCase().includes('suspend')||String(cust.status).toLowerCase().includes('isolir')?'Layanan terisolir, aktif lagi sesudah tagihan lunas. Ketik `cektagihan`.':'Tidak tercatat terisolir.'}`); return true; }
     if (cmd === 'jadwalbayar') { await reply(`📅 Jatuh tempo/isolir Anda: tanggal *${cust.isolate_day || getSetting('isolir_day','belum diatur')}* tiap bulan. Ketik \`cektagihan\` untuk nominal.`); return true; }
     if (cmd === 'cekusage') { const now = getCurrentDateInTimezone(); const u = waSafeGet('SELECT * FROM customer_usage WHERE customer_id=? AND period_month=? AND period_year=?', cust.id, now.getMonth()+1, now.getFullYear()); const gb = b => (Number(b||0)/1073741824).toFixed(2)+' GB'; await reply(u ? `📊 Pemakaian bulan ini\nDownload: ${gb(u.bytes_in)}\nUpload: ${gb(u.bytes_out)}\nTerakhir: ${u.updated_at||'-'}` : 'Data pemakaian bulan ini belum tersedia di sistem.'); return true; }
@@ -2134,7 +2971,7 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
   }
   const adminCmds = ['cekpelanggan','cekmodem','cekolt','cekpon','cekpppoe','cekvoucher_admin','cekserver','cekwa','kirimtagihan','kirimqris','aktifkan','omzet','belumbayar','bayaradmin','laporan','backup','restartbilling','broadcast','tiket','selesaiket','cekarea','sinyallemah','offline','baru','pasang','stok','jadwal','lokasipelanggan','foto','catatan','darurat','cekups','cekuplink','harian','target'];
   if (!adminCmds.includes(cmd)) return false;
-  if (!isAdmin) { await reply('❌ Perintah ini khusus Owner/NOC/Teknisi terdaftar.'); return true; }
+  if (!isAdmin && !isTech) { await reply('❌ Perintah ini khusus Owner/NOC/Teknisi terdaftar.'); return true; }
   const ownerOnly = ['omzet','belumbayar','bayaradmin','laporan','harian','target'];
   const nocUp = ['kirimtagihan','kirimqris','aktifkan','backup','restartbilling','broadcast','darurat','selesaiket'];
   if (ownerOnly.includes(cmd) && role !== 'owner') { await reply('❌ Khusus Owner.'); return true; }
@@ -2145,15 +2982,16 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
     if (cmd === 'lokasipelanggan') await reply(`📍 *${c.name}*\n${c.address||'Alamat belum tercatat'}\nArea: ${c.area||'-'}${c.lat&&c.lng?`\nhttps://maps.google.com/?q=${c.lat},${c.lng}`:'\nKoordinat belum tercatat.'}`);
     else if (cmd === 'foto') { const t = waSafeAll("SELECT id,subject,photos,customer_photos FROM tickets WHERE customer_id=? AND (photos<>'' OR customer_photos<>'') ORDER BY id DESC LIMIT 3", c.id) || []; await reply(t.length ? t.map(x=>`Tiket #${x.id} ${x.subject}: foto tercatat di panel admin.`).join('\n') : `Belum ada foto pemasangan/tiket untuk *${c.name}* di sistem.`); }
     else if (cmd === 'pasang') await reply(`🔧 *${c.name}*\nTanggal pasang: ${c.install_date||'belum tercatat'}\nPaket: ${c.package_name||'-'} • PPPoE: ${c.pppoe_username||'-'}\nArea/ODP: ${c.area||'-'}/${c.odp_id||'-'} PON ${c.pon_port||'-'}`);
+    else if (role === 'teknisi') { await reply(`👤 *${c.name}* (#${c.id})\nHP: ${c.phone||'-'} • Area: ${c.area||'-'}\nPaket: ${c.package_name||'-'} • Status: ${c.status||'-'}\nPPPoE: ${c.pppoe_username||'-'} • Tag: ${c.genieacs_tag||'-'}`); }
     else { const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(c.id)||[]; await reply(`👤 *${c.name}* (#${c.id})\nHP: ${c.phone||'-'} • Area: ${c.area||'-'}\nPaket: ${c.package_name||'-'} • Status: ${c.status||'-'}\nPPPoE: ${c.pppoe_username||'-'} • Tag: ${c.genieacs_tag||'-'}\nBelum bayar: ${unpaid.length} (${rpWa(unpaid.reduce((s,i)=>s+Number(i.amount||0),0))})`); }
     return true; }
   if (cmd === 'cekmodem') { const c = await needTarget(); if (!c) return true; const tag = await resolveTargetTagForAdmin(c.genieacs_tag||c.pppoe_username||rest); const data = await customerDevice.getCustomerDeviceData(tag); await reply(formatInfo(data)); return true; }
   if (cmd === 'catatan') { const m = rest.match(/^(\S+)\s+([\s\S]+)$/); if (!m) { await reply('Format: `catatan nama/id isi catatan`'); return true; } const c = waFindCustomer(m[1]); if (!c || c.ambiguous) { await reply('Pelanggan tidak ditemukan/tidak spesifik.'); return true; } const id = waTicket(c, 'Catatan '+role, m[2]); await reply(`✅ Catatan tercatat sebagai tiket #${id} untuk *${c.name}*.`); return true; }
-  if (cmd === 'cekarea') { const rows = waSafeAll("SELECT area,COUNT(*) total,SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) aktif FROM customers WHERE area LIKE ? GROUP BY area ORDER BY total DESC LIMIT 15", '%'+rest+'%') || []; await reply(rows.length ? rows.map(r=>`• ${r.area||'(tanpa area)'}: ${r.aktif}/${r.total} aktif`).join('\n') : 'Area tidak ditemukan di data pelanggan.'); return true; }
+  if (cmd === 'cekarea') { const cekAreaSvc44 = require('./techService.js'); const rows = waSafeAll(`SELECT area,COUNT(*) total,SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif') THEN 1 ELSE 0 END) aktif FROM customers WHERE ${cekAreaSvc44.areaSql('area')} LIKE ? GROUP BY area ORDER BY total DESC LIMIT 15`, '%'+cekAreaSvc44.normalizeAreaName(rest)+'%') || []; /* Audit44 integrasi wilayah */ await reply(rows.length ? rows.map(r=>`• ${r.area||'(tanpa area)'}: ${r.aktif}/${r.total} aktif`).join('\n') : 'Area tidak ditemukan di data pelanggan.'); return true; }
   if (cmd === 'baru') { const rows = waSafeAll("SELECT id,name,area,created_at FROM customers ORDER BY id DESC LIMIT 10") || []; await reply('🆕 Pelanggan terbaru\n' + rows.map(c=>`• #${c.id} ${c.name} (${c.area||'-'}) ${c.created_at||''}`).join('\n')); return true; }
   if (cmd === 'stok') { const rows = waSafeAll("SELECT i.name,i.unit,i.min_stock,COALESCE(SUM(s.quantity),0) qty FROM inventory_items i LEFT JOIN inventory_stock s ON s.item_id=i.id AND s.status='available' GROUP BY i.id ORDER BY qty ASC LIMIT 20"); await reply(rows===null||!rows.length ? 'Data stok belum tersedia/kosong di sistem.' : '📦 *Stok*\n'+rows.map(r=>`• ${r.name}: ${r.qty} ${r.unit}${r.qty<=r.min_stock?' ⚠️ menipis':''}`).join('\n')); return true; }
-  if (cmd === 'jadwal' || cmd === 'tiket') { const rows = waSafeAll("SELECT t.id,t.subject,t.status,t.created_at,c.name cust,tech.name tech FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.status IN ('open','in_progress') ORDER BY t.id LIMIT 15") || []; await reply(rows.length ? rows.map(t=>`• #${t.id} ${t.cust||'Umum'} — ${t.subject} (${t.status}${t.tech?', '+t.tech:''})`).join('\n') : 'Tidak ada tiket aktif.'); return true; }
-  if (cmd === 'selesaiket') { const id = parseInt(rest,10); if (!id) { await reply('Format: `selesaiket ID`'); return true; } const r = waSafeGet('SELECT id,status,technician_id,stock_usage_status,checklist_json FROM tickets WHERE id=?', id); if (!r) { await reply('Tiket tidak ditemukan.'); return true; } const hasStockReport = techStockReports.validTicketStockReport(id); if (r.technician_id && !['resolved','closed'].includes(String(r.status||'').toLowerCase()) && !hasStockReport) { await reply(`⚠️ Tiket #${id} belum bisa diselesaikan. Teknisi wajib mengirim laporan stok dulu: ada bahan terpakai atau tidak pakai bahan.`); return true; } const evidencePhases = new Set((waSafeAll("SELECT phase FROM tech_ticket_photos WHERE ticket_id=? AND phase IN ('rx','speedtest') GROUP BY phase", id) || []).map(x => x.phase)); const missingEvidence = []; if (!evidencePhases.has('rx')) missingEvidence.push('screenshot RX/redaman'); if (!evidencePhases.has('speedtest')) missingEvidence.push('screenshot speed test'); if (r.technician_id && !['resolved','closed'].includes(String(r.status||'').toLowerCase()) && missingEvidence.length) { await reply(`⚠️ Tiket #${id} belum bisa diselesaikan. Teknisi wajib mengirim ${missingEvidence.join(' dan ')} dulu sesudah pemasangan/perbaikan.`); return true; } const sopResult = sopChecklist.savedSopChecklist(r.checklist_json); if (r.technician_id && !['resolved','closed'].includes(String(r.status||'').toLowerCase()) && !sopResult.ok) { await reply(`⚠️ Tiket #${id} belum bisa diselesaikan. ` + sopChecklist.sopChecklistError(sopResult.missing)); return true; } const wasDone = ['resolved','closed'].includes(String(r.status||'').toLowerCase()); db.prepare("UPDATE tickets SET status='resolved', completed_at=COALESCE(completed_at,(NOW_LOCAL())), updated_at=(NOW_LOCAL()) WHERE id=?").run(id); try { require('./techWaNotifyService.js').notifyTicketCompleted({ ticket: { id }, techName: 'Admin' }); } catch (e) { logger.warn('[WA Bot] laporan selesai: ' + e.message); } await reply(`✅ Tiket #${id} selesai.`); return true; }
+  if (cmd === 'jadwal' || cmd === 'tiket') { const rows = waSafeAll("SELECT t.id,t.subject,t.status,t.created_at,c.name cust,tech.name tech FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') IN ('open','in_progress','pending') ORDER BY t.id LIMIT 15") || []; await reply(rows.length ? rows.map(t=>`• #${t.id} ${t.cust||'Umum'} — ${t.subject} (${t.status}${t.tech?', '+t.tech:''})`).join('\n') : 'Tidak ada tiket aktif.'); return true; }
+  if (cmd === 'selesaiket') { const id = parseInt(rest,10); if (!id) { await reply('Format: `selesaiket ID`'); return true; } const r = waSafeGet('SELECT id,status,technician_id,stock_usage_status,checklist_json FROM tickets WHERE id=?', id); if (!r) { await reply('Tiket tidak ditemukan.'); return true; } const hasStockReport = techStockReports.validTicketStockReport(id); const st43 = String(r.status||'').trim().toLowerCase().replace(/[\s-]+/g,'_'); const done43 = ['resolved','closed','done','completed','selesai','ditutup'].includes(st43); if (done43) { await reply(`ℹ️ Tiket #${id} sudah selesai; tidak diselesaikan/dinotifikasi ulang.`); return true; } if (['cancelled','canceled','batal','dibatalkan'].includes(st43)) { await reply(`⚠️ Tiket #${id} sudah dibatalkan; tidak diubah jadi selesai.`); return true; } if (!['open','in_progress','pending'].includes(st43)) { await reply(`⚠️ Status tiket #${id} belum terbaca aktif; periksa di panel sebelum menyelesaikan.`); return true; } if (r.technician_id && !hasStockReport) { await reply(`⚠️ Tiket #${id} belum bisa diselesaikan. Teknisi wajib mengirim konfirmasi barang/laporan stok dulu: daftar barang diterima atau tidak ada barang (noGoods), beserta bahan terpakai atau tidak pakai bahan. Foto tidak wajib.`); return true; } /* Keputusan Imam: tanpa take foto tugas; screenshot RX/speedtest tidak mengunci, konfirmasi barang/laporan stok sah + checklist yang wajib. */ const sopResult = sopChecklist.savedSopChecklist(r.checklist_json, sopChecklist.configuredExtraLabels()); if (r.technician_id && !sopResult.ok) { await reply(`⚠️ Tiket #${id} belum bisa diselesaikan. ` + sopChecklist.sopChecklistError(sopResult.missing)); return true; } db.prepare("UPDATE tickets SET status='resolved', completed_at=COALESCE(completed_at,(NOW_LOCAL())), updated_at=(NOW_LOCAL()) WHERE id=?").run(id); try { require('./techWaNotifyService.js').notifyTicketCompleted({ ticket: { id }, techName: 'Admin' }); } catch (e) { logger.warn('[WA Bot] laporan selesai: ' + e.message); } await reply(`✅ Tiket #${id} selesai.`); return true; }
   if (cmd === 'cekserver') { const os = require('os'); await reply(`🖥️ Beban: ${os.loadavg().map(x=>x.toFixed(2)).join(' ')}\nRAM bebas: ${(os.freemem()/1073741824).toFixed(2)}/${(os.totalmem()/1073741824).toFixed(2)} GB\nUptime server: ${(os.uptime()/3600).toFixed(1)} jam`); return true; }
   if (cmd === 'cekwa') { await reply(`💬 WhatsApp bot: ${whatsappStatus.connection}\nNomor: ${whatsappStatus.phoneNumber||'-'}`); return true; }
   if (cmd === 'cekups') { await reply('Data UPS belum tersedia di sistem (belum ada sensor/monitoring UPS).'); return true; }
@@ -2172,16 +3010,46 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, 
       await reply(out.join('\n'));
     } catch (e) { await reply('Data OLT belum terbaca: ' + e.message); }
     return true; }
-  if (cmd === 'kirimtagihan' || cmd === 'kirimqris') { const c = await needTarget(); if (!c) return true; if (!c.phone) { await reply('Nomor HP pelanggan kosong.'); return true; } const inv = billingSvc.getInvoicesByAny(c.phone); const text = formatCustomerInvoices(inv, c.name); let ok = false; if (cmd==='kirimqris') ok = await waSendQris(c.phone, c, text); if (!ok) ok = await sendWA(c.phone, text); await reply(ok ? `✅ Tagihan terkirim ke *${c.name}*.` : '❌ Gagal kirim, cek koneksi WhatsApp.'); return true; }
+  if (cmd === 'kirimtagihan' || cmd === 'kirimqris') { const c = await needTarget(); if (!c) return true; if (!c.phone) { await reply('Nomor HP pelanggan kosong.'); return true; } const inv = billingSvc.getInvoicesByAny(c.phone); const text = formatCustomerInvoices(inv, c.name); let ok = false; let uncertain = false; if (cmd==='kirimqris') { const qr = await waSendQris(c.phone, c, text); ok = qr.sent; uncertain = !qr.sent && !qr.provenFailed; } if (!ok && !uncertain) { try { ok = await sendWA(c.phone, text, { category: 'manual', recipientRole: 'customer', customerName: c.name || '', customerContext: 'billing' }); } catch (e) { uncertain = waGuard.isUncertainError(e); ok = false; } } await reply(ok ? `✅ Tagihan terkirim ke *${c.name}*.` : uncertain ? '⚠️ Status kirim QRIS belum terbukti; jangan kirim ulang dulu agar tidak dobel.' : '❌ Gagal kirim, cek koneksi WhatsApp.'); return true; }
   if (cmd === 'aktifkan') { const c = await needTarget(); if (!c) return true; return await executeAdminBuka(String(c.id), reply); }
   if (cmd === 'omzet' || cmd === 'laporan' || cmd === 'harian') { const s = billingSvc.getDashboardStats(); const today = billingSvc.getTodayRevenue ? billingSvc.getTodayRevenue() : null; await reply(`💰 Hari ini: ${rpWa(today?.total||0)} (${today?.count||0} pembayaran)\nBulan ini: ${rpWa(s.thisMonth)}\nTotal lunas: ${rpWa(s.totalRevenue)}\nPiutang: ${rpWa(s.pendingAmount)} (${s.unpaidCount} tagihan)`); return true; }
   if (cmd === 'belumbayar') { const rows = billingSvc.getTopUnpaid ? billingSvc.getTopUnpaid(15) : []; await reply(rows.length ? '⏳ *Belum bayar terbesar*\n'+rows.map(r=>`• ${r.customer_name||r.name||'-'} ${rpWa(r.total_unpaid||r.amount||0)}`).join('\n') : 'Tidak ada tunggakan tercatat.'); return true; }
   if (cmd === 'target') { const t = Number(getSetting('monthly_revenue_target',0))||0; const s = billingSvc.getDashboardStats(); await reply(t ? `🎯 Target bulan ini ${rpWa(t)}, tercapai ${rpWa(s.thisMonth)} (${Math.round(s.thisMonth/t*100)}%)` : `Target omzet belum diatur di sistem. Omzet bulan ini: ${rpWa(s.thisMonth)}`); return true; }
-  if (cmd === 'bayaradmin') { const m = rest.match(/^([\s\S]+)\s+(\d[\d.]*)$/); if (!m) { await reply('Format: `bayar nama nominal`'); return true; } const c = waFindCustomer(m[1]); if (!c||c.ambiguous) { await reply('Pelanggan tidak ditemukan/tidak spesifik.'); return true; } const nominal = Number(m[2].replace(/\./g,'')); const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(c.id)||[]; if (!unpaid.length) { await reply(`✅ *${c.name}* tidak ada tunggakan.`); return true; } if (nominal < Number(unpaid[0].amount)) { await reply(`Nominal ${rpWa(nominal)} kurang dari tagihan tertua ${rpWa(unpaid[0].amount)}, tidak dicatat.`); return true; } return await executeAdminLunas(String(unpaid[0].id), reply, currentSockInstance, currentLidStore); }
+  if (cmd === 'bayaradmin') {
+    // Audit36 #16: nominal rupiah utuh ketat (desimal ditolak,
+    // pemisah ribuan sah) + rencana multi-tagihan tertua dulu.
+    const m = rest.match(/^([\s\S]+)\s+(\d[\d.,]*)$/);
+    if (!m) { await reply('Format: `bayar nama nominal` (nominal rupiah utuh, contoh 150000 atau 150.000)'); return true; }
+    const c = waFindCustomer(m[1]);
+    if (!c || c.ambiguous) { await reply('Pelanggan tidak ditemukan/tidak spesifik.'); return true; }
+    const nominal = require('./moneyAudit34Service').parseStrictRupiahInput(m[2]);
+    if (nominal === null) { await reply('❌ Nominal tidak sah: tulis rupiah utuh tanpa desimal, contoh `bayar ' + c.name + ' 150000` atau `150.000`. Tidak ada yang dicatat.'); return true; }
+    const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(c.id) || [];
+    if (!unpaid.length) { await reply(`✅ *${c.name}* tidak ada tunggakan.`); return true; }
+    const plan36 = require('./moneyAudit35Service').waBayarAdminPlan(unpaid, nominal);
+    if (!plan36.ok && !plan36.needsConfirm) { await reply(plan36.message); return true; }
+    if (plan36.needsConfirm) {
+      waSetPending(phone, 'bayar_excess', { customerId: c.id, customerName: c.name,
+        invoiceId: plan36.invoices[0].id, invoices: plan36.invoices,
+        nominal, excess: plan36.excess }, { role, isAdmin, isTech });
+      await reply('🧾 *Konfirmasi pembayaran*\nPelanggan: *' + c.name + '* (ID ' + c.id + ')\nNominal dibayar: *' + rpWa(nominal) + '*\n' + plan36.message + '\n\nBalas *SALDO* untuk kelebihan masuk saldo pelanggan, atau *KEMBALIAN* untuk kembalian tunai tercatat. Tagihan belum dilunasi sebelum pilihan ini.');
+      return true;
+    }
+    waSetPending(phone, 'admin_bayar', { customerId: c.id, customerName: c.name,
+      invoices: plan36.invoices, nominal,
+      remainingCount: plan36.remaining.length,
+      remainingTotal: plan36.remainingTotal }, { role, isAdmin, isTech });
+    await reply('🧾 *Konfirmasi pembayaran*\nPelanggan: *' + c.name + '* (ID ' + c.id + ')' +
+      '\nTagihan tertua yang akan lunas: ' + plan36.invoices.map(i => '#' + i.id + ' ' + rpWa(i.amount)).join(', ') +
+      '\nNominal dibayar: *' + rpWa(nominal) + '*' +
+      (plan36.remaining.length ? '\nSisa sesudah ini: ' + plan36.remaining.length + ' tagihan ' + rpWa(plan36.remainingTotal) : '\nSesudah ini tidak ada sisa tunggakan.') +
+      '\n\nBelum dicatat. Balas *ya* untuk mencatat lunas, *batal* untuk batal. (2 menit)');
+    return true;
+  }
   if (cmd === 'backup') { try { const r = await require('./backupService').backupAll(); await reply(r.success ? `✅ Backup selesai: ${r.fileName}` : '❌ Backup gagal: ' + (r.error||'tidak diketahui')); } catch (e) { await reply('❌ Backup gagal: ' + e.message); } return true; }
-  if (cmd === 'restartbilling') { waPendingConfirm.set(phone,{action:'restartbilling',data:{},expires:Date.now()+120000}); await reply('♻️ Restart Billing sekarang? Balas *ya* / *batal*.'); return true; }
-  if (cmd === 'broadcast') { if (!rest) { await reply('Format: `broadcast isi pesan`'); return true; } waPendingConfirm.set(phone,{action:'broadcast',data:{text:rest},expires:Date.now()+120000}); await reply(`📣 Broadcast ke semua pelanggan aktif:\n${rest}\nBalas *ya* / *batal*.`); return true; }
-  if (cmd === 'darurat') { const m = rest.match(/^(\S+)\s+([\s\S]+)$/); if (!m) { await reply('Format: `darurat area isi pesan`'); return true; } waPendingConfirm.set(phone,{action:'darurat',data:{area:m[1],text:'🚨 *INFO DARURAT*\n'+m[2]},expires:Date.now()+120000}); await reply(`🚨 Broadcast darurat area *${m[1]}*:\n${m[2]}\nBalas *ya* / *batal*.`); return true; }
+  if (cmd === 'restartbilling') { waSetPending(phone,'restartbilling',{},{role,isAdmin,isTech}); await reply('♻️ Restart Billing sekarang? Balas *ya* / *batal*.'); return true; }
+  if (cmd === 'broadcast') { if (!rest) { await reply('Format: `broadcast isi pesan`'); return true; } waSetPending(phone,'broadcast',{text:rest,campaignInstanceId:require('crypto').randomUUID()},{role,isAdmin,isTech}); await reply(`📣 Broadcast ke semua pelanggan aktif:\n${rest}\nBalas *ya* / *batal*.`); return true; }
+  if (cmd === 'darurat') { const m = rest.match(/^(\S+)\s+([\s\S]+)$/); if (!m) { await reply('Format: `darurat area isi pesan`'); return true; } waSetPending(phone,'darurat',{area:m[1],text:'🚨 *INFO DARURAT*\n'+m[2],campaignInstanceId:require('crypto').randomUUID()},{role,isAdmin,isTech}); await reply(`🚨 Broadcast darurat area *${m[1]}*:\n${m[2]}\nBalas *ya* / *batal*.`); return true; }
   return false;
 }
 
@@ -2193,7 +3061,8 @@ export async function processIncomingCommand({
   key = null,
   sock = null,
   lidStore = null,
-  isFromWebhook = false
+  isFromWebhook = false,
+  quoted = null
 }) {
   if (!text || typeof text !== 'string') return false;
   const trimmed = text.trim();
@@ -2212,35 +3081,172 @@ export async function processIncomingCommand({
   const currentLidStore = lidStore || getDefaultLidStore();
   const currentSockInstance = sock || currentSock;
 
-  logger.info(`[WA] Pesan masuk dari ${(msgKey.remoteJid || phone)}: "${text}"`);
+  logger.info(`[WA] Pesan masuk dari ${maskLogId(msgKey.remoteJid || phone)}`);
   const adminSet = loadWhatsappAdminSet(currentLidStore);
+  const techSet = loadWhatsappTechSet(currentLidStore);
   // Security Guard: Webhooks can be spoofed by HTTP POST, so webhook requests MUST NEVER be granted admin privileges!
   const isAdmin = !isFromWebhook && ((phone && adminSet.has(phone)) || isWhatsappAdminKey(msgKey, adminSet, currentSockInstance, currentLidStore));
-  logger.info(`[WA] Sender details: JID=${(msgKey.remoteJid || phone)}, isAdmin=${isAdmin}, adminSet=${JSON.stringify([...adminSet])}`);
+  const isTech = !isAdmin && !isFromWebhook &&
+    ((phone && techSet.has(phone)) || isWhatsappAdminKey(msgKey, techSet, currentSockInstance, currentLidStore));
+  const senderRole = waRole(phone, isAdmin, isTech);
+  logger.info(`[WA] Sender: ${maskLogId(msgKey.remoteJid || phone)}, isAdmin=${isAdmin}, isTech=${isTech}`);
+  // Sapaan sopan semua balasan bot ke pelanggan (termasuk
+  // penolakan BUKA/SALDO di bawah, menu, cek
+  // tagihan, lapor, AI/Cindy WA, dll). Admin/teknisi dan seller
+  // terdaftar (internal) tidak diubah. Nama hanya dari data
+  // pelanggan; tidak dikenal cukup "Kak".
+  const rawReply = reply;
+  const isSellerSender = !isAdmin && !isTech && (() => {
+    try { return Boolean(agentSvc.getAgentByPhone(phone)); }
+    catch (_) { return false; }
+  })();
+  const internalSender = (!isAdmin && !isTech) ? waInternalByPhone(phone) : null;
+  if (!isAdmin && !isTech && !isSellerSender && !internalSender) {
+    const botCustomer = waCustomerByPhone(phone); // tepat satu saja
+    const salamInput = /^\s*(assalamu'?alaikum|aslm|samlikum)/i.test(text);
+    reply = async (msg, options = {}) => {
+      const raw = String(msg || '');
+      let out;
+      if (/^\s*(وَعَلَيْكُمُ|wa'?alaikum)/i.test(raw)) {
+        out = raw; // jawaban salam sudah di depan, jangan ditimpa sapaan
+      } else {
+        out = ticketGreeting.ensureCustomerMessage(raw, {
+          name: botCustomer ? (botCustomer.name || '') : '',
+          context: 'bot',
+        });
+        if (salamInput) {
+          // Balasan salam didahulukan Waalaikumsalam.
+          out = out.replace(/^assalamu'?alaikum[^\n]*\n*/i, '');
+          out = 'Wa\'alaikumussalam warahmatullahi wabarakatuh.\n\n' + out.trim();
+        }
+        // Penutup tidak di tiap balasan pendek.
+        if (raw.trim().length < 160 && !/salam,?\s*\n\s*(tim gobes net|admin)/i.test(raw)) {
+          out = out.replace(/\n\nSalam,\nTim Gobes Net\s*$/i, '');
+        }
+      }
+      return rawReply(out, { ...options, raw: true });
+    };
+  }
+  // BUKA blokir brute-force: balas peringatan ketik BUKA (admin
+  // persis saja; teknisi/seller/bukan admin ditolak tanpa eksekusi).
+  try {
+    const m35 = require('./bruteUnblockService');
+    if (m35.parseBukaCommand(text)) {
+      const q = m35.extractQuotedAlert(quoted || {});
+      const watchdog = require('./securityWatchdogService');
+      const out = await m35.handleBukaBlokir(db, {
+        text, phone, isAdmin: Boolean(isAdmin) && !isFromWebhook,
+        fromWebhook: Boolean(isFromWebhook),
+        messageId: String(msgKey?.id || ''),
+        quotedId: q.quotedId, quotedText: q.quotedText,
+        maintenance: m35.bruteMaintenanceActive(db),
+        // Pause darurat guard (DB) sama ditahan seperti
+        // wa_send_paused; satu definisi boolean waGuard
+        // (Audit akhir: 'ya'/'aktif'/'on' juga pause, dulu
+        // BUKA tetap jalan karena hanya 1/'true' yang dibaca).
+        waPaused: Boolean(waGuard.manualPauseReason()),
+        listBlocks: async () => {
+          const st = await watchdog.getDetailedSecurityStatus();
+          const rows = [];
+          for (const b of (st.mikrotikBlockedIps || []))
+            rows.push({ ip: b.address, mac: '', routerId: b.routerId, label: b.router });
+          for (const b of (st.mikrotikBlockedMacs || []))
+            rows.push({ ip: b.address && b.address !== '-' ? b.address : '',
+              mac: b.mac, routerId: b.routerId, label: b.router });
+          for (const b of (st.appBlockedIps || []))
+            rows.push({ ip: b.ip, mac: '', label: 'aplikasi' });
+          // Audit36 #1: daftar sebagian diteruskan apa adanya;
+          // handler menahan daftar/sasaran tak ditemukan.
+          return { items: rows, partial: st.partial === true,
+            failedRouters: st.failedRouters || [] };
+        },
+        unblock: async ({ ip, mac, routerId }) => {
+          const r = await watchdog.unblockMikrotikTarget({
+            target: ip || mac, routerId: routerId || null });
+          return { success: Boolean(r && r.success === true),
+            found: r ? r.found : undefined,
+            partial: Boolean(r && r.partial),
+            message: r?.message || '' };
+        },
+      });
+      if (out.handled) { await reply(out.reply, { raw: true }); return true; }
+    }
+  } catch (e) {
+    logger.warn('[WA BUKA] ' + moneyPolicy.redactSensitiveText(e.message || e));
+    await reply('⚠️ Buka blokir belum dijalankan karena pengaman belum terbaca. Kirim BUKA lagi sesudah beberapa saat.', { raw: true });
+    return true;
+  }
+  // Pilihan kelebihan bayar WA (S12): SALDO / KEMBALIAN.
+  // Audit36 #7/#16: snapshot nominal+tagihan, lunas+kelebihan
+  // satu transaksi; berubah/gagal = semua batal.
+  if (/^(saldo|kembalian)$/i.test(trimmed)) {
+    const p35 = waPendingConfirm.get(phone);
+    if (p35 && p35.action === 'bayar_excess' && p35.expires >= Date.now()) {
+      waPendingConfirm.delete(phone);
+      if (!isAdmin || p35.phone !== String(phone || '') ||
+          Boolean(p35.isAdmin) !== Boolean(isAdmin)) { await reply('❌ Pilihan kelebihan bayar khusus admin yang sama. Tidak dijalankan.', { raw: true }); return true; }
+      try { require('./moneyAudit34Service').assertNotMaintenance(db, 'perintah uang WA'); }
+      catch (e) { await reply('⚠️ ' + e.message + ' Pembayaran tidak dicatat; ulangi perintah sesudah maintenance selesai.', { raw: true }); return true; }
+      const choice = trimmed.toLowerCase();
+      const invoices36 = Array.isArray(p35.data.invoices) && p35.data.invoices.length
+        ? p35.data.invoices
+        : [{ id: p35.data.invoiceId,
+            amount: Number(p35.data.nominal) - Number(p35.data.excess) }];
+      try {
+        const settled36 = billingSvc.withDeferredPaidEffects(() =>
+          require('./moneyAudit35Service').settleWaPayAtomic(db, {
+            customerId: p35.data.customerId, invoices: invoices36,
+            nominal: p35.data.nominal, excess: p35.data.excess, choice,
+            markPaid: (inv) => billingSvc.markAsPaid(inv.id, 'WA Bot Admin',
+              'Paid via WhatsApp Command (nominal ' + p35.data.nominal + ')',
+              { type: 'whatsapp_admin', name: 'Admin WA Bot',
+                expectedCustomerId: p35.data.customerId,
+                expectedAmount: inv.amount }) }));
+        await reply('✅ ' + settled36.changes + ' tagihan *' + p35.data.customerName +
+          '* lunas. Kelebihan ' + rpWa(p35.data.excess) + (choice === 'saldo'
+            ? ' tercatat masuk saldo pelanggan.'
+            : ' kembalian tunai tercatat; berikan ke pembayar.'), { raw: true });
+      } catch (e) {
+        await reply('❌ Pembayaran tidak dicatat: ' + e.message +
+          ' Kelebihan tidak dicatat terpisah. Ulangi perintah bayar.', { raw: true });
+      }
+      return true;
+    }
+  }
 // Deteksi Perintah Administratif Bahasa Alami (misal: "tolong dong lunasin pelanggan sobirin karena sudah bayar?")
   const naturalAdminCmd = detectAdminNaturalCommand(text);
-  if (naturalAdminCmd) {
-    logger.info(`[WA Natural Admin Command] Detected: action=${naturalAdminCmd.action}, target="${naturalAdminCmd.target}", isAdmin=${isAdmin}`);
-    if (!isAdmin || waRole(phone, isAdmin) === 'teknisi') {
-      logger.warn(`[WA Admin Command Rejected] Nomor bukan admin (${phone}) mencoba perintah administratif: "${text}"`);
+  // Perintah eksplisit format baku (terutama `lunas ID`) tetap
+  // langsung lewat parseCommand di bawah. Bahasa alami + pertanyaan
+  // wajib ringkasan target/nominal/periode + konfirmasi "ya" dulu,
+  // tidak pernah eksekusi langsung (audit16).
+  if (naturalAdminCmd && !isExplicitWaAdminCommand(text)) {
+    logger.info(`[WA Natural Admin Command] action=${naturalAdminCmd.action}, isAdmin=${isAdmin}, question=${Boolean(naturalAdminCmd.isQuestion)}`);
+    if (!isAdmin) {
+      logger.warn(`[WA Admin Command Rejected] Nomor bukan admin (${maskLogId(phone)}) mencoba perintah administratif.`);
       await reply('❌ *Akses Ditolak*\n\nMaaf, perintah administratif (melunasi tagihan, isolir, atau buka isolir) hanya dapat dieksekusi oleh nomor Admin resmi yang terdaftar.');
       return true;
     }
-
-    if (naturalAdminCmd.action === 'lunas') {
-      return await executeAdminLunas(naturalAdminCmd.target, reply, currentSockInstance, currentLidStore);
+    const resolvedNatural = resolveWaNaturalCommand(naturalAdminCmd);
+    if (resolvedNatural.error) {
+      await reply(resolvedNatural.error);
+      return true;
     }
-    if (naturalAdminCmd.action === 'isolir') {
-      return await executeAdminIsolir(naturalAdminCmd.target, reply);
-    }
-    if (naturalAdminCmd.action === 'buka') {
-      return await executeAdminBuka(naturalAdminCmd.target, reply);
-    }
+    waSetPending(phone, 'natural_' + naturalAdminCmd.action,
+      resolvedNatural.data, { role: senderRole, isAdmin, isTech });
+    await reply(
+      (naturalAdminCmd.isQuestion
+        ? 'Pertanyaan itu belum saya eksekusi. Bila maksudnya aksi berikut, konfirmasi dulu:\n\n'
+        : '') +
+      resolvedNatural.summary +
+      '\n\nBalas *ya* untuk menjalankan, *batal* untuk batal. (berlaku 2 menit)');
+    return true;
   }
-  const parsed = parseCommand(text, isAdmin);
-        logger.info(`[WA] Parsed command: ${JSON.stringify(parsed)}`);
+  const parsed = parseCommand(text, isAdmin, senderRole);
+        logger.info(`[WA] Parsed command: ${parsed ? parsed.cmd : 'null'}`);
         if (!parsed) return false;
-
+        // Audit34 F2: dedupe perintah uang diklaim SESUDAH rate-limit
+        // lolos (di bawah), agar pesan kena rate-limit tidak terbakar.
+        const waMoneyCmds34 = ['lunas','topupagent','vcr','agent_voucher','bayaradmin','agent_bayar','generate'];
         // Rate Limiting Check
         /* phone already defined */
         if (phone) {
@@ -2248,7 +3254,7 @@ export async function processIncomingCommand({
           const cooldownCheck = checkCommandCooldown(phone);
           if (!cooldownCheck.allowed) {
             if (shouldWarnRateLimit(phone)) await reply(`⏳ Mohon tunggu *${cooldownCheck.waitTime} detik* sebelum mengirim perintah lagi.`);
-            logger.warn(`[WhatsApp Bot] Rate limit cooldown triggered for ${phone}`);
+            logger.warn(`[WhatsApp Bot] Rate limit cooldown untuk ${maskLogId(phone)}`);
             return true;
           }
 
@@ -2256,17 +3262,39 @@ export async function processIncomingCommand({
           const rateLimitCheck = checkRateLimit(phone);
           if (!rateLimitCheck.allowed) {
             if (shouldWarnRateLimit(phone)) await reply(`⚠️ Anda telah mencapai batas perintah. Tunggu *${rateLimitCheck.waitTime} detik* sebelum mencoba lagi.`);
-            logger.warn(`[WhatsApp Bot] Rate limit exceeded for ${phone}`);
+            logger.warn(`[WhatsApp Bot] Rate limit terlampaui untuk ${maskLogId(phone)}`);
             return true;
           }
 
           // Log rate limit info
           if (rateLimitCheck.remaining <= 3) {
-            logger.info(`[WhatsApp Bot] Rate limit warning for ${phone}: ${rateLimitCheck.remaining} commands remaining`);
+            logger.info(`[WhatsApp Bot] Rate limit warning untuk ${maskLogId(phone)}: sisa ${rateLimitCheck.remaining}`);
           }
         }
 
-        if (await handleExtendedWaCommand({ parsed, phone, reply, isAdmin, msgKey, currentLidStore, currentSockInstance })) return true;
+        if (waMoneyCmds34.includes(parsed.cmd)) {
+          try { require('./moneyAudit34Service').assertNotMaintenance(db, 'perintah uang WA'); }
+          catch (maintErr) { await reply('⚠️ ' + maintErr.message); return true; }
+          const messageId = String(msgKey?.id || '').trim();
+          let claim34;
+          try {
+            claim34 = require('./moneyAudit34Service').claimWaMoneyCommand(db, {
+              phone, chatId: phone, messageId, command: parsed.cmd, rateLimitPassed: true });
+          } catch (dedupeErr) {
+            try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+              kind: 'wa_money_dedupe_failed', entityType: parsed.cmd, entityId: phone,
+              reason: 'Dedupe perintah uang WA gagal; perintah ditahan agar tidak dobel.',
+              dedupeKey: 'wa-money-dedupe-failed:' + messageId }); } catch (_) {}
+            await reply('⚠️ Perintah uang ditahan: pengaman anti-dobel belum terbaca. Tidak dijalankan agar tidak dobel; hubungi admin.');
+            return true;
+          }
+          if (!claim34.claimed) {
+            await reply(claim34.message || 'Pesan perintah ini sudah pernah diproses; tidak dijalankan ulang agar tidak dobel.');
+            return true;
+          }
+        }
+
+        if (await handleExtendedWaCommand({ parsed, phone, reply, isAdmin, isTech, msgKey, currentLidStore, currentSockInstance })) return true;
         if (parsed.cmd === 'greeting') {
           const { companyHeader } = waBrand();
           const customerContext = await getCustomerBillingSummary(msgKey, currentLidStore, phone);
@@ -2300,8 +3328,14 @@ export async function processIncomingCommand({
 
         if (parsed.cmd === 'ai_ask') {
           const aiMode = getSetting('whatsapp_ai_enabled', 'admin_only');
-          const isAiCompletelyOff = (aiMode === false || aiMode === 'false');
-          const isCustomerAiAllowed = !isAiCompletelyOff && (aiMode === true || aiMode === 'true' || aiMode === 'all');
+          // Audit43 integrasi: token boolean legacy sama definisi
+          // settings ('tidak' mati, 'ya'/'aktif' hidup untuk semua).
+          const aiBool43 = require('../utils/moneyStatus.js')
+            .parseMoneyBoolean(aiMode);
+          const isAiCompletelyOff = aiBool43 === false;
+          const isCustomerAiAllowed = !isAiCompletelyOff &&
+            (aiBool43 === true ||
+             String(aiMode || '').trim().toLowerCase() === 'all');
 
           if (isAiCompletelyOff) {
             if (isAdmin) {
@@ -2310,8 +3344,8 @@ export async function processIncomingCommand({
             return false;
           }
 
-          if (!isAdmin && !isCustomerAiAllowed) {
-            logger.info(`[WA AI] AI ask diabaikan untuk non-admin (${phone}): "${text}"`);
+          if (!isAdmin && !isTech && !isCustomerAiAllowed) {
+            logger.info('[WA AI] AI ask diabaikan untuk non-admin/non-teknisi.');
             return false;
           }
 
@@ -2322,16 +3356,16 @@ export async function processIncomingCommand({
           }
           try {
             let customerContext = null;
-            if (!isAdmin) {
+            if (!isAdmin && !isTech) {
               customerContext = await getCustomerBillingSummary(msgKey, currentLidStore, phone);
             }
 
             const aiReply = await telegramAi.askAi({
               question: q,
-              senderName: senderName || (isAdmin ? 'Admin' : 'Pelanggan'),
+              senderName: senderName || (isAdmin ? 'Admin' : isTech ? 'Teknisi' : 'Pelanggan'),
               customerContext: customerContext,
               isAdmin: Boolean(isAdmin),
-              extraContext: { reply: (m) => reply(m, { raw: true }), sock: currentSockInstance, lidStore: currentLidStore, phone }
+              extraContext: { reply: (m) => reply(m, { raw: true }), sock: currentSockInstance, lidStore: currentLidStore, phone, role: senderRole, contextSource: isAdmin ? 'whatsapp_admin' : isTech ? 'whatsapp_teknisi' : 'whatsapp_customer' }
             });
             await reply(aiReply, { raw: true });
           } catch (err) {
@@ -2349,22 +3383,48 @@ export async function processIncomingCommand({
           const custId = parsed.customerId;
           const cust = customerSvc.getCustomerById(custId);
           if (!cust) {
-            await reply(`❌ Pelanggan dengan ID #${custId} tidak ditemukan atau sudah dihapus.`);
+            await reply(`❌ Pelanggan dengan ID #${custId} tidak ditemukan.`);
             return true;
           }
           try {
-            await customerSvc.deleteCustomer(custId);
-            await reply(`🗑️ *PELANGGAN BERHASIL DIHAPUS*\n\nData pelanggan *${cust.name}* (ID: #${custId}, No HP: ${cust.phone || '-'}) telah dihapus dari sistem billing.`);
+            // Audit43 #3 + integrasi: sama web/APK/Telegram =
+            // nonaktifkan, bukan hapus baris; pagar maintenance +
+            // audit trail atomik. Hasil dibaca ulang sebelum
+            // dinyatakan.
+            require('./moneyAudit34Service.js')
+              .assertNotMaintenance(db, 'nonaktifkan pelanggan');
+            const apply43wa = () => {
+              const out43wa = customerSvc.deactivateCustomer(custId);
+              const ok43wa = require('./auditTrailService.js')
+                .logAuditTrail({
+                  action: 'PERSON_DEACTIVATE', entity_type: 'customer',
+                  entity_id: String(custId), actor_type: 'admin',
+                  actor_id: maskLogId(phone || ''),
+                  actor_name: senderName || 'Admin WhatsApp',
+                  details: { name: out43wa.row?.name || '',
+                    status: out43wa.row?.status || null,
+                    alreadyInactive: Boolean(out43wa.alreadyInactive),
+                    historyPreserved: true, table: 'customers',
+                    via: 'whatsapp' } });
+              if (ok43wa === false)
+                throw new Error('Audit nonaktifkan pelanggan gagal dicatat; perubahan dibatalkan.');
+            };
+            if (typeof db.transaction === 'function') db.transaction(apply43wa)();
+            else apply43wa();
+            const fresh43 = customerSvc.getCustomerById(custId);
+            if (!fresh43 || String(fresh43.status || '').trim().toLowerCase() !== 'inactive')
+              throw new Error('Status pelanggan belum terbaca nonaktif; periksa ulang sebelum mengulang.');
+            await reply(`⏸️ *PELANGGAN DINONAKTIFKAN*\n\nPelanggan *${cust.name}* (ID: #${custId}) kini nonaktif. Saldo, tagihan, dan riwayat tetap utuh dan dapat diaktifkan lagi.`);
           } catch (err) {
-            logger.error(`[WA Bot] Gagal menghapus pelanggan #${custId}: ${err.message}`);
-            await reply(`❌ Gagal menghapus pelanggan #${custId}: ${err.message}`);
+            logger.error(`[WA Bot] Gagal menonaktifkan pelanggan #${custId}: ${err.message}`);
+            await reply(`❌ Gagal menonaktifkan pelanggan #${custId}: ${err.message}`);
           }
           return true;
         }
 
         if (parsed.cmd === 'menu') {
           let body = getMenuText();
-          if (isAdmin) body += '\n\n_Anda admin — ketik `admin` untuk perintah kelola semua tag._';
+          if (isAdmin || isTech) body += '\n\n_Anda staf — ketik `admin` untuk menu operasional._';
           /* phone already defined */
           const agent = phone ? agentSvc.getAgentByPhone(phone) : null;
           if (agent) {
@@ -2380,7 +3440,7 @@ export async function processIncomingCommand({
         }
 
         if (parsed.cmd === 'adminmenu') {
-          if (!isAdmin) {
+          if (!isAdmin && !isTech) {
             await reply('❌ Perintah ini khusus nomor admin (pengaturan whatsapp_admin_numbers).');
             return true;
           }
@@ -2389,7 +3449,7 @@ export async function processIncomingCommand({
         }
 
         if (parsed.cmd === 'listonu' && parsed.admin) {
-          if (!isAdmin) {
+          if (!isAdmin && !isTech) {
             await reply('❌ Akses ditolak. Perintah ini khusus admin.');
             return true;
           }
@@ -2472,35 +3532,11 @@ export async function processIncomingCommand({
         }
 
         if (parsed.admin && parsed.cmd === 'addhotspot') {
-          try {
-            const [user, pass, profile] = parsed.args;
-            await mikrotikSvc.addHotspotUser({ name: user, password: pass, profile });
-            await reply(`✅ Hotspot User *${user}* berhasil ditambahkan.`);
-          } catch (e) {
-            await reply('❌ Gagal tambah Hotspot: ' + e.message);
-          }
-          return true;
+          return await queueAdminVoucher43(phone, parsed, reply, { role: senderRole, isAdmin, isTech });
         }
 
         if (parsed.admin && parsed.cmd === 'vcr') {
-          try {
-            const [code, profile] = parsed.args;
-            const now = getCurrentDateInTimezone();
-            const dateStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
-            const comment = `vc ${code} ${dateStr}`;
-
-            await mikrotikSvc.addHotspotUser({
-              name: code,
-              password: code,
-              profile: profile,
-              comment: comment
-            });
-
-            await reply(`✅ Voucher Hotspot *${code}* berhasil dibuat.\n\n👤 User: *${code}*\n🔑 Pass: *${code}*\n🏷️ Profile: *${profile}*\n📝 Comment: *${comment}*`);
-          } catch (e) {
-            await reply('❌ Gagal buat voucher: ' + e.message);
-          }
-          return true;
+          return await queueAdminVoucher43(phone, parsed, reply, { role: senderRole, isAdmin, isTech });
         }
 
         if (parsed.admin && parsed.cmd === 'delhotspot') {
@@ -2526,7 +3562,7 @@ export async function processIncomingCommand({
         }
 
         if (parsed.admin && parsed.cmd === 'lunas') {
-          return await executeAdminLunas(parsed.targetId, reply, currentSockInstance, currentLidStore);
+          return await queueAdminLunas42(phone, parsed.targetId, reply, { role: senderRole, isAdmin, isTech });
         }
 
         if (parsed.admin && parsed.cmd === 'isolir') {
@@ -2538,81 +3574,13 @@ export async function processIncomingCommand({
         }
 
         if (parsed.admin && parsed.cmd === 'generate') {
-          try {
-            const count = billingSvc.generateMonthlyInvoices(parseInt(parsed.month), parseInt(parsed.year));
-            await reply(`✅ Berhasil generate *${count}* tagihan untuk periode ${parsed.month}/${parsed.year}.`);
-          } catch (e) {
-            await reply('❌ Gagal generate: ' + e.message);
-          }
-          return true;
+          return await queueAdminGenerate42(phone, parsed.month, parsed.year, reply, { role: senderRole, isAdmin, isTech });
         }
 
 
         if (parsed.admin && parsed.cmd === 'topupagent') {
-          if (!isAdmin) {
-            await reply('❌ Akses ditolak. Perintah ini khusus admin.');
-            return true;
-          }
-          try {
-            const agentKeyRaw = String(parsed.agentKey || '').trim();
-            const amount = Number(String(parsed.amount || '').replace(/[^\d]/g, '')) || 0;
-            if (!agentKeyRaw) throw new Error('Agent username/id tidak valid');
-            if (!amount) throw new Error('Nominal tidak valid');
-
-            const normalizeDigits = (v) => {
-              let d = String(v || '').replace(/\D/g, '');
-              if (!d) return '';
-              if (d.startsWith('0')) d = '62' + d.slice(1);
-              return d;
-            };
-
-            const agentKey = agentKeyRaw.startsWith('@') ? agentKeyRaw.slice(1) : agentKeyRaw;
-            const agentKeyLc = agentKey.toLowerCase();
-            const agentDigits = normalizeDigits(agentKey);
-
-            const agents = agentSvc.getAllAgents();
-            const candidates = [];
-
-            const byId = /^\d+$/.test(agentKey) ? agents.find(a => Number(a?.id) === Number(agentKey)) : null;
-            if (byId) candidates.push(byId);
-
-            const byUsername = agents.find(a => String(a?.username || '').toLowerCase() === agentKeyLc) || null;
-            if (byUsername) candidates.push(byUsername);
-
-            if (agentDigits) {
-              const byPhone = agents.find(a => normalizeDigits(a?.phone || '') === agentDigits) || null;
-              if (byPhone) candidates.push(byPhone);
-            }
-
-            const byNameExact = agents.find(a => String(a?.name || '').trim().toLowerCase() === agentKeyLc) || null;
-            if (byNameExact) candidates.push(byNameExact);
-
-            let agent = candidates.length > 0 ? candidates[0] : null;
-            if (!agent) {
-              const byNameContains = agents.filter(a => String(a?.name || '').trim().toLowerCase().includes(agentKeyLc));
-              if (byNameContains.length === 1) agent = byNameContains[0];
-              if (!agent && byNameContains.length > 1) {
-                const list = byNameContains.slice(0, 8).map(a => `- ${a.name} (@${a.username}) [ID:${a.id}]`).join('\n');
-                throw new Error(`Nama agent lebih dari satu. Gunakan username/ID/nohp.\n\n${list}`);
-              }
-            }
-            if (!agent) throw new Error('Agent tidak ditemukan');
-
-            /* phone already defined */
-            const actorName = phone ? `Admin WA (${phone})` : 'Admin WA';
-            const note = String(parsed.note || '').trim() || 'Transfer saldo via WhatsApp';
-            const r = agentSvc.topupAgent(agent.id, amount, note, actorName);
-            await reply(
-              `✅ *TOPUP AGENT BERHASIL*\n\n` +
-              `👤 Agent: *${agent.name}* (@${agent.username})\n` +
-              `💸 Nominal: Rp ${Number(amount || 0).toLocaleString('id-ID')}\n` +
-              `💳 Saldo: Rp ${Number(r.before || 0).toLocaleString('id-ID')} ➜ Rp ${Number(r.after || 0).toLocaleString('id-ID')}\n` +
-              `📝 Catatan: ${note}`
-            );
-          } catch (e) {
-            await reply('❌ Gagal topup agent: ' + e.message);
-          }
-          return true;
+          if (!isAdmin) { await reply('❌ Akses ditolak. Perintah ini khusus admin.'); return true; }
+          return await queueAdminTopup42(phone, parsed, reply, { role: senderRole, isAdmin, isTech });
         }
 
         if (parsed.cmd === 'agent_saldo') {
@@ -2647,7 +3615,7 @@ export async function processIncomingCommand({
 
         if (parsed.cmd === 'menu') {
           let body = getMenuText();
-          if (isAdmin) body += '\n\n_Anda admin — ketik `admin` untuk perintah kelola semua tag._';
+          if (isAdmin || isTech) body += '\n\n_Anda staf — ketik `admin` untuk menu operasional._';
           /* phone already defined */
           const agent = phone ? agentSvc.getAgentByPhone(phone) : null;
           if (agent) {
@@ -2663,7 +3631,7 @@ export async function processIncomingCommand({
         }
 
         if (parsed.cmd === 'adminmenu') {
-          if (!isAdmin) {
+          if (!isAdmin && !isTech) {
             await reply('❌ Perintah ini khusus nomor admin (pengaturan whatsapp_admin_numbers).');
             return true;
           }
@@ -2672,7 +3640,7 @@ export async function processIncomingCommand({
         }
 
         if (parsed.cmd === 'listonu' && parsed.admin) {
-          if (!isAdmin) {
+          if (!isAdmin && !isTech) {
             await reply('❌ Akses ditolak. Perintah ini khusus admin.');
             return true;
           }
@@ -2755,35 +3723,11 @@ export async function processIncomingCommand({
         }
 
         if (parsed.admin && parsed.cmd === 'addhotspot') {
-          try {
-            const [user, pass, profile] = parsed.args;
-            await mikrotikSvc.addHotspotUser({ name: user, password: pass, profile });
-            await reply(`✅ Hotspot User *${user}* berhasil ditambahkan.`);
-          } catch (e) {
-            await reply('❌ Gagal tambah Hotspot: ' + e.message);
-          }
-          return true;
+          return await queueAdminVoucher43(phone, parsed, reply, { role: senderRole, isAdmin, isTech });
         }
 
         if (parsed.admin && parsed.cmd === 'vcr') {
-          try {
-            const [code, profile] = parsed.args;
-            const now = getCurrentDateInTimezone();
-            const dateStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
-            const comment = `vc ${code} ${dateStr}`;
-
-            await mikrotikSvc.addHotspotUser({
-              name: code,
-              password: code,
-              profile: profile,
-              comment: comment
-            });
-
-            await reply(`✅ Voucher Hotspot *${code}* berhasil dibuat.\n\n👤 User: *${code}*\n🔑 Pass: *${code}*\n🏷️ Profile: *${profile}*\n📝 Comment: *${comment}*`);
-          } catch (e) {
-            await reply('❌ Gagal buat voucher: ' + e.message);
-          }
-          return true;
+          return await queueAdminVoucher43(phone, parsed, reply, { role: senderRole, isAdmin, isTech });
         }
 
         if (parsed.admin && parsed.cmd === 'delhotspot') {
@@ -2809,263 +3753,25 @@ export async function processIncomingCommand({
         }
 
         if (parsed.admin && parsed.cmd === 'lunas') {
-          logger.info(`[WA lunas] Memulai pemrosesan lunas untuk target: "${parsed.targetId}"`);
-          try {
-            const keyRaw = String(parsed.targetId || '').trim();
-            if (!keyRaw) {
-              logger.warn(`[WA lunas] Target kosong!`);
-              return await reply('❌ Format: `lunas IDTAGIHAN` atau `lunas nama/nohp/pppoe/tag`');
-            }
-
-            let targetInvId = null;
-            let targetInv = null;
-            const isNumeric = /^\d+$/.test(keyRaw);
-            if (isNumeric) {
-              targetInvId = Number(keyRaw);
-              targetInv = billingSvc.getInvoiceById(targetInvId);
-              logger.info(`[WA lunas] Pencarian numerik ID Invoice: ${targetInvId} -> Found: ${!!targetInv}`);
-            }
-
-            // If not found by ID, try find customer and their oldest unpaid invoice
-            if (!targetInv) {
-              let cust =
-                (isNumeric ? customerSvc.getCustomerById(Number(keyRaw)) : null) ||
-                customerSvc.findCustomerByAny(keyRaw);
-              logger.info(`[WA lunas] Pencarian customer untuk key: "${keyRaw}" -> Found: ${cust ? cust.name + " (ID:" + cust.id + ")" : 'null'}`);
-
-              if (!cust) {
-                const candidates = customerSvc.getAllCustomers(keyRaw) || [];
-                const unique = Array.from(new Map(candidates.map(c => [c.id, c])).values());
-                logger.info(`[WA lunas] Ditemukan ${unique.length} kandidat unik`);
-                if (unique.length === 1) {
-                  cust = customerSvc.getCustomerById(unique[0].id);
-                  logger.info(`[WA lunas] Menggunakan kandidat tunggal: ${cust.name}`);
-                } else if (unique.length > 1) {
-                  const top = unique.slice(0, 5).map(c =>
-                    `- ID:${c.id} • ${c.name || '-'} • ${c.phone || '-'} • PPPoE:${c.pppoe_username || '-'}`
-                  ).join('\n');
-                  return await reply(`⚠️ Nama/ID tidak spesifik. Ditemukan ${unique.length} pelanggan:\n\n${top}\n\nKirim ulang: \`lunas IDPELANGGAN\` atau \`lunas NOHP/PPPOE/TAG\``);
-                }
-              }
-
-              if (cust) {
-                const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id);
-                logger.info(`[WA lunas] Tagihan belum dibayar untuk customer ${cust.name}: ${unpaid ? unpaid.length : 0}`);
-                if (unpaid && unpaid.length > 0) {
-                  targetInv = unpaid[0];
-                  targetInvId = targetInv.id;
-                } else {
-                  return await reply(`✅ Pelanggan *${cust.name}* tidak memiliki tagihan menunggak.`);
-                }
-              }
-            }
-
-            if (!targetInv) {
-              logger.warn(`[WA lunas] Invoice/Customer tidak ditemukan untuk: "${keyRaw}"`);
-              return await reply(`❌ Tagihan atau Pelanggan *${keyRaw}* tidak ditemukan.`);
-            }
-            if (targetInvId != null) {
-              const enriched = billingSvc.getInvoiceById(targetInvId);
-              if (enriched) targetInv = enriched;
-            }
-            if (targetInv && targetInv.status === 'paid') {
-              logger.info(`[WA lunas] Invoice #${targetInv.id} sudah paid`);
-              return await reply(`✅ Invoice *#${targetInv.id}* sudah berstatus LUNAS.`);
-            }
-
-            logger.info(`[WA lunas] Menandai lunas invoice #${targetInvId}...`);
-            billingSvc.markAsPaid(targetInvId, 'WA Bot Admin', 'Paid via WhatsApp Command');
-
-            const customer = customerSvc.getCustomerById(targetInv.customer_id);
-            const formatter = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 });
-            const customerName = String(targetInv.customer_name || customer?.name || '-');
-            const notifyTag = customer?.genieacs_tag || customer?.pppoe_username || customer?.phone || targetInv.customer_phone || targetInv.genieacs_tag || '';
-            const custIdDisplay = customer?.id || targetInv.customer_id || '-';
-            const packageName = customer?.package_name || targetInv.package_name || '-';
-            const periodStr = formatIndonesianPeriod(targetInv.period_month, targetInv.period_year);
-            const totalBayarStr = formatter.format(Number(targetInv.amount || 0));
-
-            const tz = getSetting('timezone', 'Asia/Jakarta');
-            let tzSuffix = 'WIB';
-            if (/Makassar|Ujung_Pandang|Bali|Pontianak|Banjarmasin|Manado|Mataram|Kupang/i.test(tz)) tzSuffix = 'WITA';
-            else if (/Jayapura|Ambon|Papua|Maluku/i.test(tz)) tzSuffix = 'WIT';
-
-            const nowTimeStr = `${formatDateLocal(new Date())} ${tzSuffix}`;
-
-            // Ambil seluruh sisa invoice yang belum dibayar untuk pelanggan ini
-            const remainingUnpaid = (billingSvc.getUnpaidInvoicesByCustomerId(targetInv.customer_id) || [])
-              .filter(inv => Number(inv.id) !== Number(targetInvId));
-            const remainingSummary = formatUnpaidInvoicesSummary(remainingUnpaid);
-
-            const isSuspended = customer && customer.status === 'suspended';
-            let serviceStatusText = '';
-            let adminReplyNote = '';
-
-            if (isSuspended) {
-              if (remainingSummary.count === 0) {
-                logger.info(`[WA lunas] Mengaktifkan customer ID ${targetInv.customer_id}...`);
-                await customerSvc.activateCustomer(targetInv.customer_id);
-                serviceStatusText = `🟢 *Status Layanan:* AKTIF KEMBALI\n_Layanan internet Anda telah otomatis diaktifkan kembali._\n\n`;
-                adminReplyNote = `Pelanggan *${customerName}* otomatis diaktifkan kembali.`;
-              } else {
-                serviceStatusText = `⚠️ *Status Layanan:* TERISOLIR (Menunggu pelunasan sisa tunggakan)\n\n`;
-                adminReplyNote = `(Masih ada ${remainingSummary.count} tunggakan lain, isolir tetap aktif)`;
-              }
-            } else {
-              if (remainingSummary.count === 0) {
-                serviceStatusText = `🟢 *Status Layanan:* AKTIF\n_Semua tagihan internet Anda telah lunas. Terima kasih atas kerja samanya._\n\n`;
-              } else {
-                serviceStatusText = `🟢 *Status Layanan:* AKTIF\n\n`;
-              }
-            }
-
-            let tunggakanBlock = '';
-            if (remainingSummary.count > 0) {
-              tunggakanBlock = `⚠️ *SISA TUNGGAKAN LAIN:*\n` +
-                `Masih terdapat *${remainingSummary.count} tagihan* yang belum dibayar:\n` +
-                `${remainingSummary.breakdownText}\n` +
-                `💰 *Total Sisa Tunggakan:* *Rp ${remainingSummary.totalAmountStr}*\n` +
-                `_Mohon segera diselesaikan agar layanan tidak terisolir._\n\n`;
-            }
-
-            const receiptMsg = waWrap(
-              '✅ *PEMBAYARAN BERHASIL*',
-              `Terima kasih, pembayaran tagihan Anda telah kami terima:\n\n` +
-              `🧾 *No. Invoice:* #${targetInvId}\n` +
-              `👤 *Nama:* ${customerName}\n` +
-              `🆔 *ID Pelanggan:* #${custIdDisplay}\n` +
-              `📦 *Paket:* ${packageName}\n` +
-              `📅 *Periode:* ${periodStr}\n` +
-              `💰 *Total Bayar:* ${totalBayarStr}\n` +
-              `💳 *Metode:* WhatsApp Admin\n` +
-              `🕒 *Waktu:* ${nowTimeStr}\n` +
-              `📌 *Status:* *LUNAS* ✅\n\n` +
-              tunggakanBlock +
-              serviceStatusText +
-              `Terima kasih.`
-            );
-
-            logger.info(`[WA lunas] Mengirim notifikasi lunas ke ${notifyTag}...`);
-            const ok = await notifyCustomer(
-              currentSockInstance,
-              currentLidStore,
-              notifyTag,
-              receiptMsg
-            );
-
-            await reply(
-              `✅ Invoice *#${targetInvId}* (Periode: *${periodStr}* a.n *${customerName}*) berhasil ditandai LUNAS.\n` +
-              (adminReplyNote ? `${adminReplyNote}\n` : '') +
-              (remainingSummary.count > 0 ? `⚠️ Sisa tunggakan: ${remainingSummary.count} bulan (Rp ${remainingSummary.totalAmountStr})\n` : '') +
-              `📩 Notif pelanggan: ${ok ? 'terkirim' : 'gagal'}`
-            );
-          } catch (e) {
-            logger.error('[WA lunas] Gagal update status: ' + e.message);
-            await reply('❌ Gagal update status: ' + e.message);
-          }
-          return true;
+          return await queueAdminLunas42(phone, parsed.targetId, reply, { role: senderRole, isAdmin, isTech });
         }
 
         if (parsed.admin && parsed.cmd === 'isolir') {
-          try {
-            const cust = customerSvc.findCustomerByAny(parsed.targetId);
-            if (!cust) return await reply(`❌ Pelanggan *${parsed.targetId}* tidak ditemukan.`);
-            await customerSvc.suspendCustomer(cust.id);
-            await reply(`✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil di-isolir.`);
-          } catch (e) {
-            await reply('❌ Gagal isolir: ' + e.message);
-          }
-          return true;
+          return await executeAdminIsolir(parsed.targetId, reply);
         }
 
         if (parsed.admin && parsed.cmd === 'buka') {
-          try {
-            const cust = customerSvc.findCustomerByAny(parsed.targetId);
-            if (!cust) return await reply(`❌ Pelanggan *${parsed.targetId}* tidak ditemukan.`);
-            await customerSvc.activateCustomer(cust.id);
-            await reply(`✅ Pelanggan *${cust.name}* (ID: ${cust.id}) berhasil diaktifkan kembali.`);
-          } catch (e) {
-            await reply('❌ Gagal buka isolir: ' + e.message);
-          }
-          return true;
+          return await executeAdminBuka(parsed.targetId, reply);
         }
 
         if (parsed.admin && parsed.cmd === 'generate') {
-          try {
-            const count = billingSvc.generateMonthlyInvoices(parseInt(parsed.month), parseInt(parsed.year));
-            await reply(`✅ Berhasil generate *${count}* tagihan untuk periode ${parsed.month}/${parsed.year}.`);
-          } catch (e) {
-            await reply('❌ Gagal generate: ' + e.message);
-          }
-          return true;
+          return await queueAdminGenerate42(phone, parsed.month, parsed.year, reply, { role: senderRole, isAdmin, isTech });
         }
 
 
         if (parsed.admin && parsed.cmd === 'topupagent') {
-          if (!isAdmin) {
-            await reply('❌ Akses ditolak. Perintah ini khusus admin.');
-            return true;
-          }
-          try {
-            const agentKeyRaw = String(parsed.agentKey || '').trim();
-            const amount = Number(String(parsed.amount || '').replace(/[^\d]/g, '')) || 0;
-            if (!agentKeyRaw) throw new Error('Agent username/id tidak valid');
-            if (!amount) throw new Error('Nominal tidak valid');
-
-            const normalizeDigits = (v) => {
-              let d = String(v || '').replace(/\D/g, '');
-              if (!d) return '';
-              if (d.startsWith('0')) d = '62' + d.slice(1);
-              return d;
-            };
-
-            const agentKey = agentKeyRaw.startsWith('@') ? agentKeyRaw.slice(1) : agentKeyRaw;
-            const agentKeyLc = agentKey.toLowerCase();
-            const agentDigits = normalizeDigits(agentKey);
-
-            const agents = agentSvc.getAllAgents();
-            const candidates = [];
-
-            const byId = /^\d+$/.test(agentKey) ? agents.find(a => Number(a?.id) === Number(agentKey)) : null;
-            if (byId) candidates.push(byId);
-
-            const byUsername = agents.find(a => String(a?.username || '').toLowerCase() === agentKeyLc) || null;
-            if (byUsername) candidates.push(byUsername);
-
-            if (agentDigits) {
-              const byPhone = agents.find(a => normalizeDigits(a?.phone || '') === agentDigits) || null;
-              if (byPhone) candidates.push(byPhone);
-            }
-
-            const byNameExact = agents.find(a => String(a?.name || '').trim().toLowerCase() === agentKeyLc) || null;
-            if (byNameExact) candidates.push(byNameExact);
-
-            let agent = candidates.length > 0 ? candidates[0] : null;
-            if (!agent) {
-              const byNameContains = agents.filter(a => String(a?.name || '').trim().toLowerCase().includes(agentKeyLc));
-              if (byNameContains.length === 1) agent = byNameContains[0];
-              if (!agent && byNameContains.length > 1) {
-                const list = byNameContains.slice(0, 8).map(a => `- ${a.name} (@${a.username}) [ID:${a.id}]`).join('\n');
-                throw new Error(`Nama agent lebih dari satu. Gunakan username/ID/nohp.\n\n${list}`);
-              }
-            }
-            if (!agent) throw new Error('Agent tidak ditemukan');
-
-            /* phone already defined */
-            const actorName = phone ? `Admin WA (${phone})` : 'Admin WA';
-            const note = String(parsed.note || '').trim() || 'Transfer saldo via WhatsApp';
-            const r = agentSvc.topupAgent(agent.id, amount, note, actorName);
-            await reply(
-              `✅ *TOPUP AGENT BERHASIL*\n\n` +
-              `👤 Agent: *${agent.name}* (@${agent.username})\n` +
-              `💸 Nominal: Rp ${Number(amount || 0).toLocaleString('id-ID')}\n` +
-              `💳 Saldo: Rp ${Number(r.before || 0).toLocaleString('id-ID')} ➜ Rp ${Number(r.after || 0).toLocaleString('id-ID')}\n` +
-              `📝 Catatan: ${note}`
-            );
-          } catch (e) {
-            await reply('❌ Gagal topup agent: ' + e.message);
-          }
-          return true;
+          if (!isAdmin) { await reply('❌ Akses ditolak. Perintah ini khusus admin.'); return true; }
+          return await queueAdminTopup42(phone, parsed, reply, { role: senderRole, isAdmin, isTech });
         }
 
         if (parsed.cmd === 'agent_saldo') {
@@ -3125,9 +3831,13 @@ export async function processIncomingCommand({
 
             const isNumeric = /^\d+$/.test(keyRaw);
             let targetInv = null;
-
-            // 1. Cek apakah input adalah ID Invoice
-            if (isNumeric) {
+            // Audit34 T6: angka ambigu invoice vs pelanggan ditolak.
+            if (isNumeric || /^(inv|invoice|pelanggan|customer|cust)[-\s#]?\d+$/i.test(keyRaw)) {
+              const resolved34 = require('./moneyAudit34Service').resolveSellerPayTarget(db, keyRaw);
+              if (!resolved34.ok) { await reply('⚠️ ' + resolved34.message); return true; }
+              if (resolved34.kind === 'invoice') targetInv = billingSvc.getInvoiceById(resolved34.invoice.id);
+            }
+            if (isNumeric && !targetInv) {
               targetInv = billingSvc.getInvoiceById(Number(keyRaw));
             }
 
@@ -3167,8 +3877,8 @@ export async function processIncomingCommand({
               return true;
             }
 
-            if (targetInv.status === 'paid') {
-              await reply(`✅ Invoice *#${targetInv.id}* sudah berstatus LUNAS.`);
+            if (moneyPolicy.isPaidInvoiceStatus(targetInv.status)) {
+              await reply(`✅ Invoice *#${targetInv.id}* sudah berstatus LUNAS sebelumnya.`);
               return true;
             }
 
@@ -3258,7 +3968,9 @@ export async function processIncomingCommand({
                   tunggakanBlock +
                   `🟢 Layanan internet Anda aktif.\n\n` +
                   `Terima kasih.`
-                )
+                ),
+                { category: 'payment', recipientRole: 'customer',
+                  dedupeKey: 'payment:invoice:' + targetInv.id }
               ).catch(() => {});
             }
           } catch (e) {
@@ -3434,15 +4146,18 @@ export async function processIncomingCommand({
             await reply('❌ Format salah. Gunakan:\n\n\`gantissid NamaWiFiBaru\` atau \`ganti ssid NamaWiFiBaru\`');
             return true;
           }
+          const newSsid = customerDevice.normalizeWifiSsid(parsed.rest);
           const candidates = ctx.deviceCandidates || [ctx.deviceKey];
-          let ok = false;
+          let result = null;
           let usedToken = ctx.deviceKey;
           for (const cand of candidates) {
-            ok = await customerDevice.updateSSID(cand, parsed.rest);
-            if (ok) { usedToken = cand; break; }
+            result = await customerDevice.updateSSID(cand, newSsid);
+            if (result && (result.ok || result.partial)) { usedToken = cand; break; }
           }
-          if (ok) {
-            await reply(`✅ SSID berhasil diubah menjadi:\n\n📶 *${parsed.rest}*`);
+          if (result && (result.ok || result.partial)) {
+            await reply(result.ok
+              ? `✅ SSID berhasil diubah menjadi:\n\n📶 *${newSsid}*${result.ssid5g ? `\n📶 5GHz: *${result.ssid5g}*` : ''}`
+              : `⚠️ ${result.message}\n\n📶 *${newSsid}*`);
             // Kirim notifikasi konfirmasi ke pelanggan via WA
             try {
               const cust = customerSvc.findCustomerByAny(ctx.billingKey || usedToken);
@@ -3453,32 +4168,35 @@ export async function processIncomingCommand({
                   `👤 *Pelanggan:* ${cust.name}\n` +
                   `🕒 *Waktu:* ${now}\n\n` +
                   `SSID WiFi Anda sudah diperbarui menjadi:\n` +
-                  `📡 *${parsed.rest}*\n\n` +
+                  `📡 *${newSsid}*\n\n` +
                   `Silakan pilih SSID baru di perangkat Anda untuk terhubung.\n` +
-                  `⚠️ Jangan bagikan info ini ke orang lain.`;
-                await notifyCustomer(currentSockInstance, currentLidStore, usedToken, notifMsg);
+                  (result.ssid5g ? `Nama WiFi 5GHz: *${result.ssid5g}*\n` : '') +
+                  `⚠️ Jangan bagikan info ini ke orang lain.` +
+                  customerDevice.wifiPartialNote(result);
+                await notifyCustomer(currentSockInstance, currentLidStore, usedToken, notifMsg, { category: 'notification', recipientRole: 'customer', dedupeKey: customerDevice.wifiChangeDedupeKey('ssid', cust.id, newSsid, result.partial ? 'partial:' + result.failedBands.join(',') : 'full') });
               }
             } catch (e) { /* ignore notification errors */ }
           } else {
-            await reply('❌ Gagal mengubah SSID. Pastikan modem aktif atau hubungi admin.');
+            await reply(`❌ Gagal mengubah SSID. ${(result && result.message) || 'Pastikan modem aktif atau hubungi admin.'}`);
           }
           return true;
         }
 
         if (parsed.cmd === 'gantisandi') {
-          if (!parsed.rest || parsed.rest.length < 8) {
+          const newPass = customerDevice.normalizeWifiPassword(parsed.rest);
+          if (!newPass || newPass.length < 8 || newPass.length > 63) {
             await reply('❌ Format salah. Gunakan:\n\n\`gantisandi sandibarumin8huruf\` atau \`ganti password sandibarumin8huruf\`\n\nSandi minimal 8 karakter.');
             return true;
           }
           const candidates = ctx.deviceCandidates || [ctx.deviceKey];
-          let ok = false;
+          let result = null;
           let usedToken = ctx.deviceKey;
           for (const cand of candidates) {
-            ok = await customerDevice.updatePassword(cand, parsed.rest);
-            if (ok) { usedToken = cand; break; }
+            result = await customerDevice.updatePassword(cand, newPass);
+            if (result && (result.ok || result.partial)) { usedToken = cand; break; }
           }
-          if (ok) {
-            await reply('✅ Password WiFi berhasil diubah.');
+          if (result && (result.ok || result.partial)) {
+            await reply(result.ok ? '✅ Password WiFi berhasil diubah.' : `⚠️ ${result.message}`);
             // Kirim notifikasi konfirmasi ke pelanggan via WA
             try {
               const cust = customerSvc.findCustomerByAny(ctx.billingKey || usedToken);
@@ -3489,14 +4207,15 @@ export async function processIncomingCommand({
                   `👤 *Pelanggan:* ${cust.name}\n` +
                   `🕒 *Waktu:* ${now}\n\n` +
                   `Password WiFi Anda sudah diperbarui menjadi:\n` +
-                  `🔐 *${parsed.rest}*\n\n` +
+                  `🔐 *${newPass}*\n\n` +
                   `Silakan gunakan password baru untuk terhubung.\n` +
-                  `⚠️ Jangan bagikan password ini ke orang lain.`;
-                await notifyCustomer(currentSockInstance, currentLidStore, usedToken, notifMsg);
+                  `⚠️ Jangan bagikan password ini ke orang lain.` +
+                  customerDevice.wifiPartialNote(result);
+                await notifyCustomer(currentSockInstance, currentLidStore, usedToken, notifMsg, { category: 'alert', recipientRole: 'customer', dedupeKey: customerDevice.wifiChangeDedupeKey('password', cust.id, newPass, result.partial ? 'partial:' + result.failedBands.join(',') : 'full') });
               }
             } catch (e) { /* ignore notification errors */ }
           } else {
-            await reply('❌ Gagal mengubah password. Pastikan modem aktif atau hubungi admin.');
+            await reply(`❌ Gagal mengubah password. ${(result && result.message) || 'Pastikan modem aktif atau hubungi admin.'}`);
           }
           return true;
         }
@@ -3589,8 +4308,15 @@ export async function startWhatsAppBot() {
       currentSock = null;
     }
 
-    const authFolder = path.resolve(projectRoot, getSetting('whatsapp_auth_folder', 'auth_info_baileys'));
-    const lidMapPath = path.resolve(projectRoot, getSetting('whatsapp_lid_map_file', 'data/wa-lid-map.json'));
+    // Folder sesi tidak sah (mis. hasil restore 'database'):
+    // jangan tulis/hapus di sana, kembali ke bawaan agar bot
+    // tetap jalan dan data aplikasi tidak tersentuh.
+    const rawAuthFolder = getSetting('whatsapp_auth_folder', 'auth_info_baileys');
+    const authFolder = waAuthFolderOrDefault(projectRoot, rawAuthFolder);
+    if (!resolveWaAuthFolder(projectRoot, rawAuthFolder)) {
+      logger.warn('[WA] whatsapp_auth_folder tidak sah; memakai folder bawaan auth_info_baileys.');
+    }
+    const lidMapPath = waLidMapFileOrDefault(projectRoot, getSetting('whatsapp_lid_map_file', 'data/wa-lid-map.json'));
     const lidStore = getDefaultLidStore();
 
     const { state, saveCreds } = await useMultiFileAuthState(authFolder);
@@ -3693,7 +4419,7 @@ export async function startWhatsAppBot() {
         whatsappStatus.connection = 'qr';
         qrShownSinceStart = true;
         notifiedAdminForQr = false;
-        logger.info(`[WA] QR Code Baru Dihasilkan: ${qr.slice(0, 20)}...`);
+        logger.info('[WA] QR Code baru dihasilkan.');
         qrcode.generate(qr, { small: true });
         QRCodeNode.toDataURL(qr, { margin: 2, scale: 6 })
           .then((url) => {
@@ -3745,10 +4471,13 @@ export async function startWhatsAppBot() {
           }
           logger.warn(`[WA] Sesi ter-logout (kode ${code}). Membersihkan auth lama agar QR Code baru muncul...`);
           try {
-            if (fs.existsSync(authFolder)) {
-              fs.rmSync(authFolder, { recursive: true, force: true });
+            // Validasi ulang persis sebelum hapus rekursif.
+            const safeAuthFolder = resolveWaAuthFolder(projectRoot, authFolder);
+            if (!safeAuthFolder) throw new Error('folder sesi tidak sah');
+            if (fs.existsSync(safeAuthFolder)) {
+              fs.rmSync(safeAuthFolder, { recursive: true, force: true });
             }
-            fs.mkdirSync(authFolder, { recursive: true });
+            fs.mkdirSync(safeAuthFolder, { recursive: true });
           } catch (cleanErr) {
             logger.warn(`[WA] Gagal membersihkan folder auth: ${cleanErr.message}`);
           }
@@ -3785,7 +4514,7 @@ export async function startWhatsAppBot() {
         whatsappStatus.nextReconnectAt = null;
         waReconnectAttempt = 0;
         whatsappStatus.reconnectAttempt = 0;
-        logger.info('WhatsApp bot terhubung. Akun Bot JID: ' + (sock.user?.id || 'unknown') + ', Name: ' + (sock.user?.name || 'unknown'));
+        logger.info('WhatsApp bot terhubung.');
         // Reconnect/scan QR: antrean otomatis lama + sisa pending
         // offline/pulih/basi dibuang DULU, sebelum kiriman apa pun,
         // agar kabar lama tidak meledak beruntun ke admin.
@@ -3795,7 +4524,7 @@ export async function startWhatsAppBot() {
         // Pre-resolve admin LIDs
         (async () => {
           try {
-            const adminList = getWhatsappAdminNumbers();
+            const adminList = getWhatsappNotificationNumbers();
             for (const n of adminList) {
               const digits = String(n).replace(/\D/g, '');
               if (digits.length >= 8) {
@@ -3809,7 +4538,7 @@ export async function startWhatsAppBot() {
                   lidStore.set(lidUser, formatted);
                   authLidReverse.set(lidJid, formatted);
                   authLidReverse.set(lidUser, formatted);
-                  logger.info(`[WA Admin Pre-resolve] Nomor admin ${formatted} terpetakan ke LID: ${lidJid}`);
+                  logger.info('[WA Admin Pre-resolve] Nomor staf terpetakan ke LID.');
                 }
               }
             }
@@ -3883,19 +4612,26 @@ export async function startWhatsAppBot() {
 
           // Pengiriman balasan langsung tanpa quote untuk mencegah isu "Menunggu pesan ini"
           const reply = async (msg, options = {}) => {
-            logger.info(`[WA reply] Menyiapkan balasan ke ${targetJid} (dari ${remote}): "${String(msg).substring(0, 60)}..."`);
+            logger.info(`[WA reply] Menyiapkan balasan ke ${maskLogId(targetJid)}`);
             try {
               const isRaw = Boolean(options && (options.raw || options.noWrap));
               const textToSend = isRaw ? String(msg).trim() : waAutoWrap(msg);
+              let sentId = '';
               const result = await waGuard.run({ to: phone || targetJid, text: textToSend, category: 'reply' },
-                () => sock.sendMessage(targetJid, { text: textToSend }));
-              if (result && result.key && result.message) {
-                cacheSentMessage(result.key, result.message);
+                async () => {
+                  const sent = await sock.sendMessage(targetJid, { text: textToSend });
+                  sentId = assertBaileysSent(sent);
+                  if (sent.message) cacheSentMessage(sent.key, sent.message);
+                  return true;
+                });
+              if (result !== true || !sentId) {
+                logger.warn('[WA reply] Balasan ditahan/gagal, tidak dicatat terkirim.');
+                return;
               }
-              recordWaChat('outbound', phone, textToSend, 'sent', result?.key?.id, m.pushName);
-              logger.info(`[WA reply] Balasan berhasil dikirim ke JID: ${targetJid}`);
+              recordWaChat('outbound', phone, textToSend, 'sent', sentId, m.pushName);
+              logger.info('[WA reply] Balasan berhasil dikirim (ID pesan terbukti).');
             } catch (sendErr) {
-              logger.error('[WA reply] Gagal mengirim balasan: ' + sendErr.message);
+              logger.error('[WA reply] Gagal mengirim balasan: ' + moneyPolicy.redactSensitiveText(sendErr.message));
             }
           };
 
@@ -3909,7 +4645,8 @@ export async function startWhatsAppBot() {
             senderName: m.pushName || '',
             key: m.key,
             sock: sock,
-            lidStore: lidStore
+            lidStore: lidStore,
+            quoted: m.message
           });
         } catch (e) {
           logger.error('WhatsApp message handler:', e.message || e);

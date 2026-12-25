@@ -111,12 +111,13 @@ class SelfHealingService {
       // Cari pelanggan yang statusnya isolated/suspended tetapi TIDAK punya invoice unpaid
       const query = `
         SELECT c.id, c.name, c.status, c.pppoe_username, c.router_id,
-               COUNT(CASE WHEN i.status != 'paid' THEN 1 END) as unpaid_count
+               COUNT(CASE WHEN LOWER(TRIM(COALESCE(i.status,''))) = 'unpaid' THEN 1 END) as unpaid_count,
+               COUNT(CASE WHEN i.id IS NOT NULL AND LOWER(TRIM(COALESCE(i.status,''))) NOT IN ('paid','lunas','unpaid') THEN 1 END) as other_count
         FROM customers c
         LEFT JOIN invoices i ON c.id = i.customer_id
-        WHERE LOWER(c.status) IN ('isolated', 'suspended', 'isolir')
+        WHERE LOWER(TRIM(COALESCE(c.status,''))) IN ('isolated', 'suspended', 'isolir')
         GROUP BY c.id
-        HAVING unpaid_count = 0
+        HAVING unpaid_count = 0 AND other_count = 0
       `;
       const falseIsolated = db.prepare(query).all() || [];
 
@@ -195,7 +196,7 @@ class SelfHealingService {
 
           const sec = secretMap.get(userLower);
           const isActiveCustomer = String(cust.status || '').toLowerCase() === 'active';
-          const isIsolatedCustomer = ['isolated', 'suspended', 'isolir'].includes(String(cust.status || '').toLowerCase());
+          const isIsolatedCustomer = ['isolated', 'suspended', 'isolir'].includes(String(cust.status || '').trim().toLowerCase());
           const targetProfile = cust.package_name || 'default';
 
           // KASUS A: Pelanggan Aktif, tetapi Secret Belum Dibuat di MikroTik
@@ -307,6 +308,12 @@ class SelfHealingService {
    * 4. Sinkronisasi Perangkat ACS TR-069
    */
   async _healAcsDevices(result, autoRepair) {
+    // ACS bawaan mati: tabel local lama bukan anomali dan tidak
+    // diperbaiki/dianggap ACS aktif.
+    try {
+      const { getSetting } = require('../config/settingsManager');
+      if (![true, 'true', 1, '1'].includes(getSetting('use_builtin_acs', false))) return;
+    } catch (_) { return; }
     try {
       const count = db.prepare("SELECT COUNT(*) as c FROM acs_devices WHERE ip_address IS NULL OR ip_address = ''").get();
       if (count && count.c > 0) {

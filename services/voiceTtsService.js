@@ -2,8 +2,26 @@ const https = require('https');
 const { logger } = require('../config/logger');
 const { terbilang } = require('./soundboxService');
 
-// Cache audio sederhana dalam memori (maks 50 entri)
+// Batas audit 15: teks/chunk/audio/cache semua terbatas byte.
+const TTS_LIMITS = { maxText: 2000, maxChunks: 12, maxChunkBytes: 512 * 1024,
+  maxTotalBytes: 4 * 1024 * 1024, maxCacheBytes: 16 * 1024 * 1024, maxCacheItems: 50 };
+const TTS_LANGS = new Set(['id', 'en']);
 const ttsCache = new Map();
+let ttsCacheBytes = 0;
+function cachePut(key, buf) {
+  if (buf.length > TTS_LIMITS.maxCacheBytes) return;
+  const old = ttsCache.get(key);
+  if (old) { ttsCacheBytes -= old.length; ttsCache.delete(key); }
+  while (ttsCache.size >= TTS_LIMITS.maxCacheItems ||
+         ttsCacheBytes + buf.length > TTS_LIMITS.maxCacheBytes) {
+    const first = ttsCache.keys().next().value;
+    if (first === undefined) break;
+    ttsCacheBytes -= ttsCache.get(first).length;
+    ttsCache.delete(first);
+  }
+  ttsCache.set(key, buf);
+  ttsCacheBytes += buf.length;
+}
 
 /**
  * Membersihkan dan menerjemahkan format teks (markdown, emoji, simbol, istilah teknis)
@@ -107,12 +125,22 @@ function splitTextIntoChunks(text, maxLen = 180) {
     if (trimmed.length > maxLen) {
       // Jika satu kalimat saja sudah lebih dari maxLen, pecah berdasarkan kata
       const words = trimmed.split(/\s+/);
-      for (const word of words) {
+      for (const rawWord of words) {
+        // Kata tunggal lebih panjang dari batas: potong per code point.
+        const pieces = [];
+        let piece = '';
+        for (const ch of rawWord) {
+          if ((piece + ch).length > maxLen) { pieces.push(piece); piece = ch; }
+          else piece += ch;
+        }
+        if (piece) pieces.push(piece);
+        for (const word of pieces) {
         if ((currentChunk + ' ' + word).trim().length > maxLen) {
           if (currentChunk.trim()) chunks.push(currentChunk.trim());
           currentChunk = word;
         } else {
           currentChunk = (currentChunk + ' ' + word).trim();
+        }
         }
       }
     } else if ((currentChunk + ' ' + trimmed).trim().length > maxLen) {
@@ -135,26 +163,41 @@ function splitTextIntoChunks(text, maxLen = 180) {
  */
 function fetchTtsChunk(chunkText, lang = 'id') {
   return new Promise((resolve, reject) => {
-    const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunkText)}&tl=${lang}&client=tw-ob`;
-    const req = https.get(url, {
+    const safeLang = TTS_LANGS.has(String(lang).toLowerCase()) ? String(lang).toLowerCase() : 'id';
+    // Teks TIDAK di URL (audit 15): POST body form, URL hanya parameter tetap.
+    const body = new URLSearchParams({ ie: 'UTF-8', q: chunkText, tl: safeLang, client: 'tw-ob' }).toString();
+    let settled = false;
+    const done = (fn, arg) => { if (!settled) { settled = true; fn(arg); } };
+    const req = https.request({
+      hostname: 'translate.google.com', path: '/translate_tts', method: 'POST',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(body)
       },
       timeout: 10000
     }, (res) => {
       if (res.statusCode !== 200) {
-        return reject(new Error(`TTS gagal dengan status HTTP ${res.statusCode}`));
+        res.resume(); // drain agar socket tidak menggantung
+        return done(reject, new Error(`TTS gagal dengan status HTTP ${res.statusCode}`));
       }
       const data = [];
-      res.on('data', d => data.push(d));
-      res.on('end', () => resolve(Buffer.concat(data)));
+      let bytes = 0;
+      res.on('data', d => {
+        bytes += d.length;
+        if (bytes > TTS_LIMITS.maxChunkBytes) {
+          req.destroy();
+          done(reject, new Error('Audio TTS melebihi batas per potongan'));
+          return;
+        }
+        data.push(d);
+      });
+      res.on('end', () => done(resolve, Buffer.concat(data)));
+      res.on('error', e => done(reject, e));
     });
-
-    req.on('error', reject);
-    req.on('timeout', () => {
-      req.destroy();
-      reject(new Error('TTS timeout setelah 10 detik'));
-    });
+    req.on('error', e => done(reject, e));
+    req.on('timeout', () => { req.destroy(); done(reject, new Error('TTS timeout setelah 10 detik')); });
+    req.end(body);
   });
 }
 
@@ -162,33 +205,34 @@ function fetchTtsChunk(chunkText, lang = 'id') {
  * Generate audio MP3 utuh dari teks bahasa Indonesia
  */
 async function generateIndonesianSpeech(text) {
-  const clean = cleanTextForSpeech(text);
+  const clean = cleanTextForSpeech(String(text || '').slice(0, TTS_LIMITS.maxText * 2))
+    .slice(0, TTS_LIMITS.maxText);
   if (!clean) return null;
 
   // Cek cache
   const cacheKey = clean.toLowerCase();
   if (ttsCache.has(cacheKey)) {
-    return ttsCache.get(cacheKey);
+    const hit = ttsCache.get(cacheKey);
+    ttsCache.delete(cacheKey); ttsCache.set(cacheKey, hit); // LRU
+    return hit;
   }
 
-  const chunks = splitTextIntoChunks(clean, 175);
+  const chunks = splitTextIntoChunks(clean, 175).slice(0, TTS_LIMITS.maxChunks);
   if (chunks.length === 0) return null;
 
   try {
     const bufferList = [];
+    let totalBytes = 0;
     for (const chunk of chunks) {
       const buf = await fetchTtsChunk(chunk, 'id');
+      totalBytes += buf.length;
+      if (totalBytes > TTS_LIMITS.maxTotalBytes) throw new Error('Audio TTS melebihi batas total');
       bufferList.push(buf);
     }
 
     const combinedBuffer = Buffer.concat(bufferList);
 
-    // Simpan di cache (maksimal 50 item)
-    if (ttsCache.size > 50) {
-      const firstKey = ttsCache.keys().next().value;
-      ttsCache.delete(firstKey);
-    }
-    ttsCache.set(cacheKey, combinedBuffer);
+    cachePut(cacheKey, combinedBuffer);
 
     return combinedBuffer;
   } catch (err) {
@@ -198,7 +242,7 @@ async function generateIndonesianSpeech(text) {
 }
 
 module.exports = {
-  cleanTextForSpeech,
+  TTS_LIMITS, cleanTextForSpeech,
   splitTextIntoChunks,
   generateIndonesianSpeech
 };

@@ -6,6 +6,110 @@ const axios = require('axios');
 const crypto = require('crypto');
 const { getSettingsWithCache } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
+const moneyPolicy = require('../utils/moneyRolePolicy');
+
+/**
+ * Secret/kode gateway SATU bentuk: spasi pinggir hasil salin-tempel
+ * di pengaturan dibuang di SEMUA jalur (buat transaksi, channel,
+ * verifikasi webhook, cek terkonfigurasi). Dulu verify memakai
+ * kunci ter-trim dari pemanggil sedangkan buat transaksi memakai
+ * kunci mentah, sehingga signature/auth gateway tidak cocok.
+ */
+function gatewaySecret(v) { return String(v ?? '').trim(); }
+function gatewayMode(v) { return String(v ?? '').trim().toLowerCase(); }
+function strictGatewayAmount(v) {
+  const n = (typeof v === 'number' && Number.isSafeInteger(v)) ? v
+    : (/^\d+$/.test(String(v ?? '').trim()) ? Number(String(v).trim()) : NaN);
+  return Number.isSafeInteger(n) && n > 0 && n <= 100000000 ? n : null;
+}
+function newGatewayOrderId(prefix, id) {
+  // Audit32: suffix acak, bukan hanya Date.now() (bentrok ms sama).
+  return `${String(prefix || 'INV').toUpperCase()}-${id}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+}
+
+/**
+ * SATU format + SATU resolver secret token publik untuk semua alur
+ * (halaman /isolated, quick-qris, cek tagihan publik, bukti bayar
+ * invoice/voucher, polling status). Dulu /isolated memakai format
+ * utils/tokenUtil sedangkan bukti bayar memakai format lokal
+ * customerPortal dengan runtime-secret masing-masing, sehingga
+ * token dari halaman isolir ditolak jalur bukti bayar (dan
+ * sebaliknya) terutama bila session_secret masih bawaan.
+ * Format: base64url(JSON payload) + '.' + base64url(HMAC-SHA256).
+ * Lookup (nomor/username) tidak pernah masuk payload terbaca.
+ */
+let runtimePublicTokenSecret = null;
+function resolvePublicTokenSecret(settings) {
+  const raw = settings && typeof settings === 'object'
+    ? settings.session_secret : settings;
+  const secret = String(raw || '').trim();
+  const insecure = new Set(['', 'default-secret',
+    'change-this-to-random-secret-key',
+    'rahasia-portal-pelanggan-default-ganti-ini',
+    'rahasia-api-pelanggan-gobesnet-default', 'your-session-secret',
+    'secret', 'session-secret']);
+  if (!insecure.has(secret)) return secret;
+  if (!runtimePublicTokenSecret) {
+    runtimePublicTokenSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return runtimePublicTokenSecret;
+}
+function b64urlEncode(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), 'utf8');
+  return buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+function signPublicToken(payload, settingsOrSecret) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return '';
+  const clean = { ...payload };
+  delete clean.lookup;
+  if (!Number.isSafeInteger(clean.exp) || clean.exp <= Date.now() ||
+      clean.exp > Date.now() + 7 * 24 * 60 * 60 * 1000) return '';
+  const body = b64urlEncode(JSON.stringify(clean));
+  const sig = b64urlEncode(crypto.createHmac('sha256',
+    resolvePublicTokenSecret(settingsOrSecret)).update(body).digest());
+  return body + '.' + sig;
+}
+function verifyPublicToken(token, settingsOrSecret) {
+  const raw = String(token || '').trim();
+  if (!raw || raw.length > 2048) return null;
+  const parts = raw.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const expected = b64urlEncode(crypto.createHmac('sha256',
+    resolvePublicTokenSecret(settingsOrSecret)).update(parts[0]).digest());
+  if (expected.length !== parts[1].length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(parts[1]))) return null;
+  try {
+    const b64 = parts[0].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(Buffer.from(
+      b64 + '='.repeat((4 - (b64.length % 4)) % 4), 'base64').toString('utf8'));
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+    if (!Number.isSafeInteger(payload.exp) || Date.now() > payload.exp ||
+        payload.exp > Date.now() + 7 * 24 * 60 * 60 * 1000) return null;
+    delete payload.lookup;
+    return payload;
+  } catch (_) { return null; }
+}
+
+/**
+ * Bukti gagal TANPA transaksi gateway (audit25): penolakan
+ * sebelum request terkirim (gateway nonaktif/kredensial/nominal),
+ * jawaban penolakan eksplisit gateway (HTTP 4xx / success:false),
+ * atau request terbukti tidak sampai (DNS/koneksi ditolak).
+ * Hanya kegagalan seperti ini yang boleh meng-expire pending
+ * topup + melepas idempotency agar retry bisa. Timeout/reset/
+ * HTTP 5xx/link tidak terbaca = belum pasti (transaksi mungkin
+ * sudah dibuat dan callback bisa datang), tidak ditandai.
+ */
+function gatewayNoTransactionError(message) {
+  const e = new Error(message);
+  e.definiteNoEffect = true;
+  e.gatewayNoTransaction = true;
+  return e;
+}
+function isGatewayNoTransactionError(e) {
+  return Boolean(e && (e.gatewayNoTransaction === true ||
+    e.definiteNoEffect === true));
+}
 
 /**
  * Helper: Format pesan error dari response API Gateway agar tampil manusiawi & cantik
@@ -37,7 +141,18 @@ function formatGatewayError(gatewayName, error) {
   }
 
   logger.error(`[${gatewayName}] Error: ${cleanMsg}`);
-  return new Error(`${gatewayName}: ${cleanMsg}`);
+  const status = Number(error.response && error.response.status || 0);
+  // Audit32: 408/409/429 (dan 425) ambigu — transaksi mungkin
+  // sudah dibuat; bukan bukti tidak ada transaksi.
+  const provenNoTransaction = isGatewayNoTransactionError(error) ||
+    (status >= 400 && status < 500 && ![408, 409, 425, 429].includes(status)) ||
+    ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(String(error.code || ''));
+  const formatted = new Error(`${gatewayName}: ${cleanMsg}`);
+  if (provenNoTransaction) {
+    formatted.definiteNoEffect = true;
+    formatted.gatewayNoTransaction = true;
+  }
+  return formatted;
 }
 
 /**
@@ -67,13 +182,16 @@ function normalizePhone(phone) {
  */
 async function createTripayTransaction(invoice, customer, method = 'QRIS', appUrl = '', opts = {}) {
   const settings = getSettingsWithCache();
-  const apiKey = settings.tripay_api_key;
-  const privateKey = settings.tripay_private_key;
-  const merchantCode = settings.tripay_merchant_code;
-  const isLive = settings.tripay_mode === 'live' || settings.tripay_mode === 'production';
+  const apiKey = gatewaySecret(settings.tripay_api_key);
+  const privateKey = gatewaySecret(settings.tripay_private_key);
+  const merchantCode = gatewaySecret(settings.tripay_merchant_code);
+  const isLive = ['live', 'production'].includes(gatewayMode(settings.tripay_mode));
   
-  if (!apiKey || !privateKey || !merchantCode) {
-    throw new Error('Tripay Error: Pengaturan API Key, Private Key, atau Merchant Code belum diisi.');
+  // Kredensial saja tidak cukup: gateway yang dimatikan admin
+  // (enabled=false) tidak boleh membuat order yang callback-nya
+  // nanti ditolak/dimatikan sehingga uang pelanggan nyangkut.
+  if (!isGatewayConfigured(settings, 'tripay')) {
+    throw gatewayNoTransactionError('Tripay Error: Tripay belum aktif atau pengaturan API Key, Private Key, atau Merchant Code belum lengkap.');
   }
 
   const baseUrl = isLive 
@@ -81,10 +199,10 @@ async function createTripayTransaction(invoice, customer, method = 'QRIS', appUr
     : 'https://tripay.co.id/api-sandbox/transaction/create';
 
   const prefix = String(opts.orderPrefix || 'INV').toUpperCase();
-  const merchantRef = `${prefix}-${invoice.id}-${Date.now()}`;
-  const amount = Number(invoice.amount || 0);
-  if (!Number.isFinite(amount) || amount <= 0) {
-    throw new Error('Tripay Error: Nominal tagihan tidak valid');
+  const merchantRef = newGatewayOrderId(prefix, invoice.id);
+  const amount = strictGatewayAmount(invoice.amount);
+  if (amount === null) {
+    throw gatewayNoTransactionError('Tripay Error: Nominal tagihan wajib integer rupiah.');
   }
 
   const signature = crypto.createHmac('sha256', privateKey)
@@ -125,10 +243,13 @@ async function createTripayTransaction(invoice, customer, method = 'QRIS', appUr
 
   try {
     const res = await axios.post(baseUrl, payload, {
-      headers: { Authorization: `Bearer ${apiKey}` }
+      headers: { Authorization: `Bearer ${apiKey}` }, timeout: 15000
     });
     
     if (res.data && res.data.success) {
+      if (!res.data.data || !res.data.data.checkout_url) {
+        throw new Error('Tripay menerima permintaan tetapi link pembayaran tidak terbaca; status transaksi belum pasti.');
+      }
       return {
         success: true,
         link: res.data.data.checkout_url,
@@ -137,7 +258,7 @@ async function createTripayTransaction(invoice, customer, method = 'QRIS', appUr
         payload: res.data.data
       };
     }
-    throw new Error(res.data.message || 'Gagal membuat transaksi di Tripay');
+    throw gatewayNoTransactionError(res.data.message || 'Gagal membuat transaksi di Tripay');
   } catch (error) {
     throw formatGatewayError('Tripay', error);
   }
@@ -148,11 +269,14 @@ async function createTripayTransaction(invoice, customer, method = 'QRIS', appUr
  */
 async function createMidtransTransaction(invoice, customer, method = 'snap', appUrl = '', opts = {}) {
   const settings = getSettingsWithCache();
-  const serverKey = settings.midtrans_server_key;
-  const isLive = settings.midtrans_mode === 'live' || settings.midtrans_mode === 'production';
+  const serverKey = gatewaySecret(settings.midtrans_server_key);
+  const isLive = ['live', 'production'].includes(gatewayMode(settings.midtrans_mode));
   
-  if (!serverKey) {
-    throw new Error('Midtrans Error: Server Key belum diatur di pengaturan.');
+  if (!isGatewayConfigured(settings, 'midtrans')) {
+    throw gatewayNoTransactionError('Midtrans Error: Midtrans belum aktif atau Server Key belum diatur di pengaturan.');
+  }
+  if (strictGatewayAmount(invoice.amount) === null || strictGatewayAmount(invoice.amount) < 10000) {
+    throw gatewayNoTransactionError('Midtrans Error: Nominal di bawah minimum Midtrans Rp 10.000.');
   }
 
   const baseUrl = isLive
@@ -160,7 +284,7 @@ async function createMidtransTransaction(invoice, customer, method = 'snap', app
     : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
 
   const prefix = String(opts.orderPrefix || 'INV').toUpperCase();
-  const orderId = `${prefix}-${invoice.id}-${Date.now()}`;
+  const orderId = newGatewayOrderId(prefix, invoice.id);
   const finalAppUrl = appUrl || settings.app_url || '';
   const phone = normalizePhone(customer.phone || '0');
   const email = customer.email || getFallbackEmail(phone);
@@ -175,7 +299,7 @@ async function createMidtransTransaction(invoice, customer, method = 'snap', app
   const payload = {
     transaction_details: {
       order_id: orderId,
-      gross_amount: invoice.amount
+      gross_amount: strictGatewayAmount(invoice.amount)
     },
     customer_details: {
       first_name: customer.name,
@@ -184,7 +308,7 @@ async function createMidtransTransaction(invoice, customer, method = 'snap', app
     },
     item_details: [{
       id: sku,
-      price: invoice.amount,
+      price: strictGatewayAmount(invoice.amount),
       quantity: 1,
       name: itemName
     }]
@@ -221,9 +345,12 @@ async function createMidtransTransaction(invoice, customer, method = 'snap', app
         'Accept': 'application/json',
         'Content-Type': 'application/json',
         'Authorization': `Basic ${auth}`
-      }
+      }, timeout: 15000
     });
 
+    if (!res.data || !res.data.redirect_url) {
+      throw new Error('Midtrans menerima permintaan tetapi link pembayaran tidak terbaca; status transaksi belum pasti.');
+    }
     return {
       success: true,
       link: res.data.redirect_url,
@@ -241,14 +368,17 @@ async function createMidtransTransaction(invoice, customer, method = 'snap', app
  */
 async function createXenditTransaction(invoice, customer, method = 'xendit', appUrl = '', opts = {}) {
   const settings = getSettingsWithCache();
-  const apiKey = settings.xendit_api_key;
+  const apiKey = gatewaySecret(settings.xendit_api_key);
   
-  if (!apiKey) {
-    throw new Error('Xendit Error: API Key belum diatur di pengaturan.');
+  if (!isGatewayConfigured(settings, 'xendit')) {
+    throw gatewayNoTransactionError('Xendit Error: Xendit belum aktif atau API Key belum diatur di pengaturan.');
+  }
+  if (strictGatewayAmount(invoice.amount) === null || strictGatewayAmount(invoice.amount) < 1000) {
+    throw gatewayNoTransactionError('Xendit Error: Nominal di bawah minimum Xendit Rp 1.000.');
   }
 
   const prefix = String(opts.orderPrefix || 'INV').toUpperCase();
-  const orderId = `${prefix}-${invoice.id}-${Date.now()}`;
+  const orderId = newGatewayOrderId(prefix, invoice.id);
   const finalAppUrl = appUrl || settings.app_url || '';
   const phone = normalizePhone(customer.phone || '0');
   const email = customer.email || getFallbackEmail(phone);
@@ -266,7 +396,7 @@ async function createXenditTransaction(invoice, customer, method = 'xendit', app
 
   const payload = {
     external_id: orderId,
-    amount: invoice.amount,
+    amount: strictGatewayAmount(invoice.amount),
     description: description,
     invoice_duration: 86400, // 24 jam
     customer: {
@@ -280,7 +410,7 @@ async function createXenditTransaction(invoice, customer, method = 'xendit', app
     items: [{
       name: itemName,
       quantity: 1,
-      price: invoice.amount
+      price: strictGatewayAmount(invoice.amount)
     }]
   };
 
@@ -306,9 +436,12 @@ async function createXenditTransaction(invoice, customer, method = 'xendit', app
       headers: {
         'Authorization': `Basic ${auth}`,
         'Content-Type': 'application/json'
-      }
+      }, timeout: 15000
     });
 
+    if (!res.data || !res.data.invoice_url) {
+      throw new Error('Xendit menerima permintaan tetapi link pembayaran tidak terbaca; status transaksi belum pasti.');
+    }
     return {
       success: true,
       link: res.data.invoice_url,
@@ -326,12 +459,15 @@ async function createXenditTransaction(invoice, customer, method = 'xendit', app
  */
 async function createDuitkuTransaction(invoice, customer, method = 'duitku', appUrl = '', opts = {}) {
   const settings = getSettingsWithCache();
-  const merchantCode = settings.duitku_merchant_code;
-  const apiKey = settings.duitku_api_key;
-  const isLive = settings.duitku_mode === 'live' || settings.duitku_mode === 'production';
+  const merchantCode = gatewaySecret(settings.duitku_merchant_code);
+  const apiKey = gatewaySecret(settings.duitku_api_key);
+  const isLive = ['live', 'production'].includes(gatewayMode(settings.duitku_mode));
   
-  if (!merchantCode || !apiKey) {
-    throw new Error('Duitku Error: Merchant Code atau API Key belum diatur.');
+  if (!isGatewayConfigured(settings, 'duitku')) {
+    throw gatewayNoTransactionError('Duitku Error: Duitku belum aktif atau Merchant Code/API Key belum diatur.');
+  }
+  if (strictGatewayAmount(invoice.amount) === null || strictGatewayAmount(invoice.amount) < 1000) {
+    throw gatewayNoTransactionError('Duitku Error: Nominal di bawah minimum Duitku Rp 1.000.');
   }
 
   const baseUrl = isLive 
@@ -339,8 +475,8 @@ async function createDuitkuTransaction(invoice, customer, method = 'duitku', app
     : 'https://passport-sandbox.duitku.com/webapi/api/merchant/v2/inquiry';
 
   const prefix = String(opts.orderPrefix || 'INV').toUpperCase();
-  const orderId = `${prefix}-${invoice.id}-${Date.now()}`;
-  const amount = Number(invoice.amount || 0);
+  const orderId = newGatewayOrderId(prefix, invoice.id);
+  const amount = strictGatewayAmount(invoice.amount);
   const finalAppUrl = appUrl || settings.app_url || '';
   const productDetails =
     String(opts.itemName || invoice.item_name || '').trim() ||
@@ -381,7 +517,7 @@ async function createDuitkuTransaction(invoice, customer, method = 'duitku', app
   payload.paymentMethod = methodMap[methodKey] || 'DQ';
 
   try {
-    const res = await axios.post(baseUrl, payload);
+    const res = await axios.post(baseUrl, payload, { timeout: 15000 });
     if (res.data && res.data.paymentUrl) {
       return {
         success: true,
@@ -391,7 +527,7 @@ async function createDuitkuTransaction(invoice, customer, method = 'duitku', app
         payload: res.data
       };
     }
-    throw new Error(res.data.statusMessage || 'Gagal mendapatkan payment URL dari Duitku');
+    throw gatewayNoTransactionError(res.data.statusMessage || 'Gagal mendapatkan payment URL dari Duitku');
   } catch (error) {
     throw formatGatewayError('Duitku', error);
   }
@@ -401,32 +537,42 @@ async function createDuitkuTransaction(invoice, customer, method = 'duitku', app
  * Verifikasi Webhook Signature (Tripay)
  */
 function verifyTripayWebhook(jsonBody, signature, privateKey) {
-  const callbackSignature = crypto.createHmac('sha256', privateKey)
-    .update(jsonBody)
+  // Kunci kosong TIDAK pernah sah: signature dengan kunci kosong
+  // bisa dihitung siapa pun. Perbandingan timing-safe.
+  if (!String(privateKey || '').trim() || !String(signature || '').trim()) return false;
+  const callbackSignature = crypto.createHmac('sha256', gatewaySecret(privateKey))
+    .update(String(jsonBody ?? ''))
     .digest('hex');
-  return callbackSignature === signature;
+  return moneyPolicy.timingSafeStringEqual(callbackSignature, String(signature).trim().toLowerCase());
 }
 
 /**
  * Verifikasi Webhook Signature (Midtrans)
  */
 function verifyMidtransWebhook(body, serverKey) {
-  const { order_id, status_code, gross_amount, signature_key } = body;
+  if (!String(serverKey || '').trim()) return false;
+  const { order_id, status_code, gross_amount, signature_key } = body || {};
+  if (!order_id || !status_code || gross_amount === undefined || !signature_key) return false;
   const hash = crypto.createHash('sha512')
-    .update(order_id + status_code + gross_amount + serverKey)
+    .update(String(order_id) + String(status_code) + String(gross_amount) + gatewaySecret(serverKey))
     .digest('hex');
-  return hash === signature_key;
+  return moneyPolicy.timingSafeStringEqual(hash, String(signature_key).trim().toLowerCase());
 }
 
 /**
  * Verifikasi Webhook Signature (Duitku)
  */
-function verifyDuitkuWebhook(body, apiKey) {
-  const { merchantCode, amount, merchantOrderId, signature } = body;
+function verifyDuitkuWebhook(body, apiKey, expectedMerchantCode) {
+  if (!String(apiKey || '').trim()) return false;
+  const { merchantCode, amount, merchantOrderId, signature } = body || {};
+  if (!merchantCode || amount === undefined || !merchantOrderId || !signature) return false;
+  // Audit32: merchantCode body wajib sama konfigurasi bila diberikan.
+  if (expectedMerchantCode !== undefined &&
+      String(merchantCode).trim() !== gatewaySecret(expectedMerchantCode)) return false;
   const hash = crypto.createHash('md5')
-    .update(merchantCode + amount + merchantOrderId + apiKey)
+    .update(String(merchantCode).trim() + String(amount) + String(merchantOrderId) + gatewaySecret(apiKey))
     .digest('hex');
-  return hash === signature;
+  return moneyPolicy.timingSafeStringEqual(hash, String(signature).trim().toLowerCase());
 }
 
 /**
@@ -434,10 +580,10 @@ function verifyDuitkuWebhook(body, apiKey) {
  */
 async function getTripayChannels() {
   const settings = getSettingsWithCache();
-  const apiKey = settings.tripay_api_key;
-  const isLive = settings.tripay_mode === 'live' || settings.tripay_mode === 'production';
+  const apiKey = gatewaySecret(settings.tripay_api_key);
+  const isLive = ['live', 'production'].includes(gatewayMode(settings.tripay_mode));
   
-  if (!apiKey) return [];
+  if (!isGatewayConfigured(settings, 'tripay')) return [];
 
   const baseUrl = isLive
     ? 'https://tripay.co.id/api/merchant/payment-channel'
@@ -466,44 +612,46 @@ async function getTripayChannels() {
 }
 
 function isEnabledFlag(val) {
-  return val === true || val === 'true' || val === 1 || val === '1' || val === 'yes';
+  // Audit44 #2: satu definisi boolean legacy (ya/aktif/on/1).
+  return require('../utils/backupSchedule').parseBooleanSetting(val, false);
 }
 
 function isGatewayConfigured(settings, gateway) {
-  const g = String(gateway || '').toLowerCase();
+  const g = String(gateway || '').trim().toLowerCase();
   if (g === 'qris_static') {
     return (
-      isEnabledFlag(settings?.qris_static_enabled) &&
-      Boolean(String(settings?.qris_static_payload || settings?.qris_static_qr_url || '').trim())
+      require('../utils/backupSchedule').parseBooleanSetting(settings?.qris_static_enabled, true) &&
+      Boolean(String(settings?.qris_static_payload || settings?.qris_string || settings?.qris_payload || settings?.qris_static_qr_url || '').trim())
     );
   }
   if (g === 'tripay') {
     return (
-      isEnabledFlag(settings.tripay_enabled) &&
-      String(settings.tripay_api_key || '').trim() &&
-      String(settings.tripay_private_key || '').trim() &&
-      String(settings.tripay_merchant_code || '').trim()
+      isEnabledFlag(settings?.tripay_enabled) &&
+      gatewaySecret(settings?.tripay_api_key) &&
+      gatewaySecret(settings?.tripay_private_key) &&
+      gatewaySecret(settings?.tripay_merchant_code)
     );
   }
   if (g === 'midtrans') {
-    return isEnabledFlag(settings.midtrans_enabled) && String(settings.midtrans_server_key || '').trim();
+    return isEnabledFlag(settings?.midtrans_enabled) && gatewaySecret(settings?.midtrans_server_key);
   }
   if (g === 'xendit') {
-    return isEnabledFlag(settings.xendit_enabled) && String(settings.xendit_api_key || '').trim();
+    return isEnabledFlag(settings?.xendit_enabled) && gatewaySecret(settings?.xendit_api_key);
   }
   if (g === 'duitku') {
     return (
-      isEnabledFlag(settings.duitku_enabled) &&
-      String(settings.duitku_merchant_code || '').trim() &&
-      String(settings.duitku_api_key || '').trim()
+      isEnabledFlag(settings?.duitku_enabled) &&
+      gatewaySecret(settings?.duitku_merchant_code) &&
+      gatewaySecret(settings?.duitku_api_key)
     );
   }
   return false;
 }
 
 function resolveConfiguredGateway(settings) {
-  const def = String(settings?.default_gateway || 'tripay').toLowerCase();
+  const def = String(settings?.default_gateway || 'tripay').trim().toLowerCase();
   const order = ['qris_static', 'tripay', 'midtrans', 'xendit', 'duitku'];
+  if (!order.includes(def)) return null; // Audit32: default tak dikenal, jangan fallback diam-diam
   if (isGatewayConfigured(settings, def)) return def;
   for (const g of order) {
     if (isGatewayConfigured(settings, g)) return g;
@@ -521,7 +669,8 @@ function resolveConfiguredGatewayForAmount(settings, amount) {
     duitku: 1000
   };
 
-  const def = String(settings?.default_gateway || 'tripay').toLowerCase();
+  const def = String(settings?.default_gateway || 'tripay').trim().toLowerCase();
+  if (!['qris_static', 'tripay', 'midtrans', 'xendit', 'duitku'].includes(def)) return null;
   const fallbackOrder = ['qris_static', 'tripay', 'xendit', 'duitku', 'midtrans'];
 
   const ok = (g) => {
@@ -546,11 +695,86 @@ function resolveConfiguredGatewayForAmount(settings, amount) {
   return null;
 }
 
+/**
+ * Audit33 S4: SATU resolver expiry pembayaran semua jalur
+ * (web/API invoice/topup seller/pelanggan/voucher). Expiry dari
+ * payload gateway didahulukan; bawaan mengikuti parameter buat
+ * transaksi tiap gateway (Xendit invoice_duration 86400 dtk,
+ * Duitku expiryPeriod 1440 mnt, Tripay/Midtrans tanpa expiry
+ * eksplisit di request = null, bukan paksa 24 jam karangan).
+ * Manual/QRIS statis: 24 jam jendela verifikasi manual.
+ */
+function resolvePaymentExpiresAt(gateway, result) {
+  const g = String(gateway || '').trim().toLowerCase();
+  const p = result && result.payload ? result.payload : null;
+  const tryDate = (v) => {
+    if (v === null || v === undefined || v === '') return null;
+    const t = new Date(v); const ms = t.getTime();
+    return Number.isFinite(ms) && ms > 0 ? t.toISOString() : null;
+  };
+  const tryUnix = (v) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    const d = new Date(n > 1e12 ? n : n * 1000);
+    return Number.isFinite(d.getTime()) && d.getTime() > 0 ? d.toISOString() : null;
+  };
+  if (p) {
+    const found =
+      tryUnix(p.expired_time ?? p.expiredTime) ||
+      tryDate(p.expired_at ?? p.expiredAt) ||
+      tryDate(p.expiry_date ?? p.expiryDate) ||
+      tryDate(p.expiration_date ?? p.expirationDate) ||
+      tryDate(p.expiry_time ?? p.expiryTime);
+    if (found) return found;
+  }
+  return gatewayDefaultExpiresAtIso(g);
+}
+function gatewayDefaultExpiresAtIso(gateway, nowMs = Date.now()) {
+  const g = String(gateway || '').trim().toLowerCase();
+  const base = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+  if (g === 'xendit') return new Date(base + 86400 * 1000).toISOString();
+  if (g === 'duitku') return new Date(base + 1440 * 60 * 1000).toISOString();
+  if (g === 'manual' || g === 'qris_static' || g === 'qris') return new Date(base + 24 * 60 * 60 * 1000).toISOString();
+  return null; // tripay/midtrans: expiry gateway tidak dikarang
+}
+
+// Audit34 S18+F3: satu klaim link aktif per tagihan lintas
+// metode/gateway + tolak saat maintenance restore.
+function withPaymentLinkClaim(gateway, fn) {
+  return async function (invoice, customer, method, appUrl, opts = {}) {
+    const db = require('../config/database');
+    const m34 = require('./moneyAudit34Service');
+    m34.assertNotMaintenance(db);
+    const entityType = String(opts.orderPrefix || 'invoice').toLowerCase();
+    const entityId = invoice && invoice.id;
+    const claim = require('./moneyAudit33Service').claimPaymentLinkCreation(db, {
+      entityType, entityId, gateway, method });
+    if (!claim.claimed) {
+      const e = new Error(claim.reason || 'Link pembayaran sedang dibuat; tunggu sebentar.');
+      e.code = 'PAYMENT_LINK_CLAIM_HELD'; throw e;
+    }
+    try {
+      const result = await fn(invoice, customer, method, appUrl, opts);
+      require('./moneyAudit33Service').completePaymentLinkClaim(db, claim.key);
+      return result;
+    } catch (e) {
+      // Gagal terbukti tanpa transaksi gateway: lepas klaim.
+      if (isGatewayNoTransactionError && isGatewayNoTransactionError(e)) {
+        require('./moneyAudit33Service').releasePaymentLinkClaim(db, claim.key, true);
+      }
+      throw e;
+    }
+  };
+}
+
 module.exports = {
-  createTripayTransaction,
-  createMidtransTransaction,
-  createXenditTransaction,
-  createDuitkuTransaction,
+  resolvePaymentExpiresAt, gatewayDefaultExpiresAtIso,
+  createTripayTransaction: withPaymentLinkClaim('tripay', createTripayTransaction),
+  createMidtransTransaction: withPaymentLinkClaim('midtrans', createMidtransTransaction),
+  createXenditTransaction: withPaymentLinkClaim('xendit', createXenditTransaction),
+  createDuitkuTransaction: withPaymentLinkClaim('duitku', createDuitkuTransaction),
+  gatewayNoTransactionError,
+  isGatewayNoTransactionError,
   getTripayChannels,
   verifyTripayWebhook,
   verifyMidtransWebhook,
@@ -558,6 +782,11 @@ module.exports = {
   getFallbackEmail,
   isGatewayConfigured,
   resolveConfiguredGateway,
-  resolveConfiguredGatewayForAmount
+  resolveConfiguredGatewayForAmount,
+  _gatewaySecret: gatewaySecret,
+  resolvePublicTokenSecret,
+  signPublicToken,
+  verifyPublicToken,
+  isEnabledFlag, formatGatewayError, strictGatewayAmount, newGatewayOrderId
 };
 

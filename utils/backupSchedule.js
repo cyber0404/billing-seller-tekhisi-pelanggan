@@ -7,13 +7,13 @@
 const DEFAULT_AUTO_BACKUP_SCHEDULE = '0 2 * * *';
 
 function parseBooleanSetting(value, defaultValue = false) {
+  // Audit43 #6: satu definisi token boolean (moneyStatus).
+  // Jalur BACA nilai tersimpan lama: kosong/asing = default
+  // pemanggil; jalur TULIS menolak asing lewat
+  // normalizeBooleanSetting, bukan lewat fungsi ini.
   if (value === undefined || value === null || value === '') return defaultValue;
-  if (value === true || value === 1) return true;
-  if (value === false || value === 0) return false;
-  const v = String(value).trim().toLowerCase();
-  if (['true', '1', 'yes', 'on', 'aktif'].includes(v)) return true;
-  if (['false', '0', 'no', 'off', 'nonaktif'].includes(v)) return false;
-  return defaultValue;
+  const parsed = require('./moneyStatus').parseMoneyBoolean(value);
+  return parsed === null ? defaultValue : parsed;
 }
 function validTimezone(tz) {
   try { Intl.DateTimeFormat('id-ID', { timeZone: tz }); return true; } catch (_) { return false; }

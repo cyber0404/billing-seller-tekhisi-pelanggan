@@ -77,8 +77,9 @@ function reportTimeSetting() {
   return m ? `${m[1]}:${m[2]}` : DEFAULT_TIME;
 }
 function reportEnabled() {
-  const raw = getSetting('tech_daily_admin_report_enabled', true);
-  return raw !== false && String(raw) !== 'false' && String(raw) !== '0';
+  // Audit44 #2: token legacy tidak/nonaktif/off ikut mati.
+  return require('../utils/backupSchedule').parseBooleanSetting(
+    getSetting('tech_daily_admin_report_enabled', true), true);
 }
 
 /** Kumpulkan rekap satu tanggal dari data nyata. */
@@ -87,19 +88,43 @@ function collectDailyAdminReport(dateInput) {
   const technicians = tableExists('technicians')
     ? safeAll(
       `SELECT id, name, area FROM technicians
-       WHERE COALESCE(is_active, 1) = 1 ORDER BY name COLLATE NOCASE ASC, id ASC`)
+       WHERE LOWER(TRIM(COALESCE(is_active, '1')))
+         IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t')
+       ORDER BY name COLLATE NOCASE ASC, id ASC`)
     : [];
 
   const attendanceByTech = new Map();
   if (tableExists('attendance')) {
-    for (const row of safeAll(
-      `SELECT employee_id, employee_name, check_in_time, check_out_time,
-              work_duration_minutes, status
+    // Audit39 #4: sesi lewat tengah malam (masuk kemarin,
+    // aktif/pulang tanggal laporan) ikut; sesi ganda
+    // diagregat satu orang (masuk pertama, durasi jumlah,
+    // pulang terakhir hanya bila tidak ada sesi aktif).
+    const rows = safeAll(
+      `SELECT id, employee_id, employee_name, check_in_time,
+              check_out_time, work_duration_minutes, status
        FROM attendance
-       WHERE employee_type = 'technician' AND date(check_in_time) = ?
-       ORDER BY id ASC`, [date])) {
-      // Baris terakhir hari itu yang dipakai (absen ulang tidak dobel).
-      attendanceByTech.set(Number(row.employee_id), row);
+       WHERE REPLACE(REPLACE(LOWER(TRIM(COALESCE(employee_type, ''))),'-','_'),' ','_') IN ('technician','teknisi','tech')
+         AND (date(check_in_time) = ?
+           OR (date(check_in_time) = date(?, '-1 day')
+             AND (NULLIF(TRIM(check_out_time), '') IS NULL
+               OR date(check_out_time) >= ?)))
+       ORDER BY employee_id ASC, check_in_time ASC, id ASC`,
+      [date, date, date]);
+    try {
+      const agg = require('./attendanceService')
+        .aggregateAttendanceRows(rows);
+      for (const [id, a] of agg) {
+        attendanceByTech.set(id, {
+          employee_id: id, employee_name: a.employee_name,
+          check_in_time: a.checkIn, check_out_time: a.checkOut || null,
+          work_duration_minutes: a.durationMinutes,
+          status: a.status, sessions: a.sessions
+        });
+      }
+    } catch (_) {
+      for (const row of rows) {
+        attendanceByTech.set(Number(row.employee_id), row);
+      }
     }
   }
 
@@ -120,28 +145,64 @@ function collectDailyAdminReport(dateInput) {
   const activeByTech = new Map();
   let unassignedOpen = 0;
   let unassignedOverdue = 0;
+  // Audit40 #6: total report = total briefing. Tiket selesai/
+  // aktif tanpa teknisi atau teknisi nonaktif tetap masuk
+  // total (rincian per teknisi aktif saja), pending = terbuka,
+  // status kapital/spasi + completed_at '' dibaca sama.
+  let totalCompletedAll = 0;
+  let totalInProgressAll = 0;
+  let totalOpenAll = 0;
+  let totalOverdueAll = 0;
+  const activeTechIds = new Set(technicians.map((t) => Number(t.id)));
   if (tableExists('tickets')) {
     if (ticketCols.has('completed_at')) {
       for (const row of safeAll(
         `SELECT technician_id, COUNT(*) AS c FROM tickets
-         WHERE technician_id IS NOT NULL AND status IN ('resolved','closed')
-           AND date(COALESCE(completed_at, updated_at)) = ?
+         WHERE LOWER(TRIM(COALESCE(status, '')))
+             IN ('resolved','closed','done','completed','selesai','ditutup')
+           AND date(COALESCE(NULLIF(TRIM(completed_at), ''),
+             NULLIF(TRIM(updated_at), ''))) = ?
          GROUP BY technician_id`, [date])) {
-        completedByTech.set(Number(row.technician_id), Number(row.c) || 0);
+        totalCompletedAll += Number(row.c) || 0;
+        if (row.technician_id !== null &&
+            row.technician_id !== undefined) {
+          completedByTech.set(Number(row.technician_id), Number(row.c) || 0);
+        }
       }
     }
     const dueExpr = ticketCols.has('due_at') ? 'due_at' : 'NULL';
+    // Audit41 #8/#9: status legacy dinormalkan; overdue
+    // hanya due_at terbaca yang SUDAH lewat (hari laporan
+    // lampau = akhir hari itu, hari ini/masa depan = sekarang).
+    // due_at ''/rusak dan jatuh tempo nanti malam bukan
+    // terlambat.
+    const statusExpr =
+      "REPLACE(REPLACE(LOWER(TRIM(COALESCE(status, ''))), '-', '_'), ' ', '_')";
     for (const row of safeAll(
       `SELECT technician_id,
-              SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress,
-              SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count,
-              SUM(CASE WHEN ${dueExpr} IS NOT NULL
-                        AND ${dueExpr} < datetime(?, '+1 day')
-                        AND status NOT IN ('resolved','closed') THEN 1 ELSE 0 END) AS overdue
+              SUM(CASE WHEN ${statusExpr} = 'in_progress'
+                    THEN 1 ELSE 0 END) AS in_progress,
+              SUM(CASE WHEN ${statusExpr}
+                    IN ('open','pending') THEN 1 ELSE 0 END) AS open_count,
+              SUM(CASE WHEN NULLIF(TRIM(${dueExpr}), '') IS NOT NULL
+                        AND datetime(${dueExpr}) IS NOT NULL
+                        AND datetime(${dueExpr}) <
+                          CASE WHEN date(?) < date(NOW_LOCAL())
+                            THEN datetime(?, '+1 day')
+                            ELSE datetime(NOW_LOCAL()) END
+                        AND ${statusExpr}
+                          IN ('open','in_progress','pending')
+                    THEN 1 ELSE 0 END) AS overdue
        FROM tickets
-       WHERE status NOT IN ('resolved','closed')
-       GROUP BY technician_id`, [date])) {
-      if (row.technician_id === null || row.technician_id === undefined || Number(row.technician_id) === 0) {
+       WHERE ${statusExpr}
+         IN ('open','in_progress','pending')
+       GROUP BY technician_id`, [date, date])) {
+      totalInProgressAll += Number(row.in_progress) || 0;
+      totalOpenAll += Number(row.open_count) || 0;
+      totalOverdueAll += Number(row.overdue) || 0;
+      if (row.technician_id === null || row.technician_id === undefined ||
+          Number(row.technician_id) === 0 ||
+          !activeTechIds.has(Number(row.technician_id))) {
         unassignedOpen += (Number(row.in_progress) || 0) + (Number(row.open_count) || 0);
         unassignedOverdue += Number(row.overdue) || 0;
       } else {
@@ -159,9 +220,9 @@ function collectDailyAdminReport(dateInput) {
   if (tableExists('tech_stock_reports')) {
     for (const row of safeAll(
       `SELECT technician_id, COUNT(*) AS reports,
-              SUM(CASE WHEN usage_status = 'used' THEN 1 ELSE 0 END) AS used_reports,
-              SUM(CASE WHEN usage_status = 'none' THEN 1 ELSE 0 END) AS none_reports,
-              SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_reports
+              SUM(CASE WHEN LOWER(TRIM(COALESCE(usage_status, ''))) = 'used' AND LOWER(TRIM(COALESCE(status, ''))) <> 'rejected' THEN 1 ELSE 0 END) AS used_reports,
+              SUM(CASE WHEN LOWER(TRIM(COALESCE(usage_status, ''))) = 'none' AND LOWER(TRIM(COALESCE(status, ''))) <> 'rejected' THEN 1 ELSE 0 END) AS none_reports,
+              SUM(CASE WHEN LOWER(TRIM(COALESCE(status, ''))) IN ('pending', '') THEN 1 ELSE 0 END) AS pending_reports
        FROM tech_stock_reports
        WHERE date(created_at) = ?
        GROUP BY technician_id`, [date])) {
@@ -174,7 +235,7 @@ function collectDailyAdminReport(dateInput) {
       });
     }
     const pendingRow = safeGet(
-      "SELECT COUNT(*) AS c FROM tech_stock_reports WHERE status = 'pending'");
+      "SELECT COUNT(*) AS c FROM tech_stock_reports WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('pending', '')");
     pendingStockTotal = Number(pendingRow?.c) || 0;
 
     if (tableExists('tech_stock_report_items')) {
@@ -184,12 +245,14 @@ function collectDailyAdminReport(dateInput) {
       const joinItems = hasItems ? 'LEFT JOIN inventory_items i ON i.id = si.item_id' : '';
       for (const row of safeAll(
         `SELECT r.technician_id, ${itemName} AS item_name, ${itemUnit} AS unit_name,
-                SUM(si.quantity) AS quantity
+                SUM(CASE WHEN typeof(si.quantity) IN ('integer','real')
+                          AND si.quantity > 0 THEN si.quantity ELSE 0 END) AS quantity
          FROM tech_stock_reports r
          JOIN tech_stock_report_items si ON si.report_id = r.id
          ${joinItems}
-         WHERE date(r.created_at) = ? AND r.usage_status = 'used'
-           AND COALESCE(r.status, 'pending') <> 'rejected'
+         WHERE date(r.created_at) = ?
+           AND LOWER(TRIM(COALESCE(r.usage_status, ''))) = 'used'
+           AND LOWER(TRIM(COALESCE(r.status, ''))) <> 'rejected'
          GROUP BY r.technician_id, si.item_id, item_name, unit_name
          ORDER BY quantity DESC, item_name COLLATE NOCASE ASC`, [date])) {
         const techId = Number(row.technician_id);
@@ -210,12 +273,18 @@ function collectDailyAdminReport(dateInput) {
   const ratingByTech = new Map();
   if (tableExists('tech_ticket_ratings')) {
     for (const row of safeAll(
-      `SELECT technician_id, COUNT(*) AS c, AVG(stars) AS avg_stars
+      // Audit44 #8: bintang null/teks rusak tidak dihitung
+      // (COUNT lama memasukkan null, AVG mengabaikannya).
+      `SELECT technician_id,
+              SUM(CASE WHEN typeof(stars) IN ('integer','real')
+                        AND stars BETWEEN 1 AND 5 THEN 1 ELSE 0 END) AS c,
+              AVG(CASE WHEN typeof(stars) IN ('integer','real')
+                        AND stars BETWEEN 1 AND 5 THEN stars END) AS avg_stars
        FROM tech_ticket_ratings WHERE date(created_at) = ?
        GROUP BY technician_id`, [date])) {
       ratingByTech.set(Number(row.technician_id), {
         count: Number(row.c) || 0,
-        average: row.avg_stars === null ? null : Math.round(Number(row.avg_stars) * 10) / 10
+        average: row.avg_stars === null || row.avg_stars === undefined ? null : Math.round(Number(row.avg_stars) * 10) / 10
       });
     }
   }
@@ -243,6 +312,7 @@ function collectDailyAdminReport(dateInput) {
         checkIn: attendance.check_in_time || '',
         checkOut: attendance.check_out_time || '',
         durationMinutes: Number(attendance.work_duration_minutes) || 0,
+        sessions: Number(attendance.sessions) || 1,
         status: attendance.status || ''
       } : null,
       manualReport: manual ? {
@@ -265,10 +335,10 @@ function collectDailyAdminReport(dateInput) {
     attended: rows.filter(r => r.attendance).length,
     checkedOut: rows.filter(r => r.attendance?.checkOut).length,
     manualReports: rows.filter(r => r.manualReport).length,
-    ticketsCompleted: rows.reduce((sum, r) => sum + r.ticketsCompleted, 0),
-    ticketsInProgress: rows.reduce((sum, r) => sum + r.ticketsInProgress, 0),
-    ticketsOpen: rows.reduce((sum, r) => sum + r.ticketsOpen, 0),
-    ticketsOverdue: rows.reduce((sum, r) => sum + r.ticketsOverdue, 0),
+    ticketsCompleted: totalCompletedAll,
+    ticketsInProgress: totalInProgressAll,
+    ticketsOpen: totalOpenAll,
+    ticketsOverdue: totalOverdueAll,
     unassignedOpen,
     unassignedOverdue,
     stockReports: rows.reduce((sum, r) => sum + r.stock.reports, 0),
@@ -293,16 +363,47 @@ function collectDailyAdminReport(dateInput) {
   };
 }
 
-function formatDailyAdminReport(report) {
-  const t = report.totals;
+// Audit44 #8: formatter tidak pernah mencetak null/NaN/
+// boolean sebagai angka; belum terbaca ditulis jujur.
+function strictNum44(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  // Audit45 #9: ribuan Indonesia ('1.500.000'/'1.500' =
+  // 1500, bukan 1.5) + desimal koma ('1,5'); '12abc'/'1e3'
+  // tetap belum terbaca.
+  if (typeof v === 'string') {
+    const s = v.trim().replace(/^rp\.?\s*/i, '');
+    if (/^[+-]?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
+      const n = Number(s.replace(/\./g, '').replace(',', '.'));
+      return Number.isFinite(n) ? n : null;
+    }
+    if (/^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(s)) {
+      const n = Number(s.replace(',', '.'));
+      return Number.isFinite(n) ? n : null;
+    }
+  }
+  return null;
+}
+function fmtNum44(v) {
+  const n = strictNum44(v);
+  return n === null ? 'belum terbaca'
+    : Math.round(n).toLocaleString('id-ID'); // Audit45 #9
+}
+function formatDailyAdminReport(reportIn) {
+  const report = reportIn && typeof reportIn === 'object' ? reportIn : {};
+  const t = report.totals && typeof report.totals === 'object'
+    ? report.totals : {};
+  if (!Array.isArray(report.technicians)) report.technicians = [];
+  if (!Array.isArray(report.missingAttendance)) report.missingAttendance = [];
+  if (!Array.isArray(report.missingManualReport)) report.missingManualReport = [];
+  if (!Array.isArray(report.notCheckedOut)) report.notCheckedOut = [];
   const lines = [
     '📋 *LAPORAN HARIAN TEKNISI OTOMATIS*',
     `🗓️ ${report.date} • dibuat ${timeOnly(report.generatedAt) || '-'} WIB`,
-    `👷 Teknisi aktif: ${t.technicians} • absen: ${t.attended} • pulang: ${t.checkedOut} • lapor: ${t.manualReports}`,
-    `✅ Tiket selesai: ${t.ticketsCompleted} • 🔄 proses: ${t.ticketsInProgress} • 📌 terbuka: ${t.ticketsOpen} • ⏰ terlambat: ${t.ticketsOverdue}`,
-    `🧰 Laporan stok hari ini: ${t.stockReports} • menunggu verifikasi: ${t.stockPendingTotal}`,
-    t.unassignedOpen ? `⚠️ Tiket belum diambil teknisi: ${t.unassignedOpen}${t.unassignedOverdue ? ` (${t.unassignedOverdue} terlambat)` : ''}` : null,
-    t.emergencyGroups ? `🚨 Darurat gangguan massal hari ini: ${t.emergencyGroups} laporan` : null
+    `👷 Teknisi aktif: ${fmtNum44(t.technicians)} • absen: ${fmtNum44(t.attended)} • pulang: ${fmtNum44(t.checkedOut)} • lapor: ${fmtNum44(t.manualReports)}`,
+    `✅ Tiket selesai: ${fmtNum44(t.ticketsCompleted)} • 🔄 proses: ${fmtNum44(t.ticketsInProgress)} • 📌 terbuka: ${fmtNum44(t.ticketsOpen)} • ⏰ terlambat: ${fmtNum44(t.ticketsOverdue)}`,
+    `🧰 Laporan stok hari ini: ${fmtNum44(t.stockReports)} • menunggu verifikasi: ${fmtNum44(t.stockPendingTotal)}`,
+    (strictNum44(t.unassignedOpen) > 0) ? `⚠️ Tiket belum diambil teknisi: ${fmtNum44(t.unassignedOpen)}${strictNum44(t.unassignedOverdue) > 0 ? ` (${fmtNum44(t.unassignedOverdue)} terlambat)` : ''}` : null,
+    (strictNum44(t.emergencyGroups) > 0) ? `🚨 Darurat gangguan massal hari ini: ${fmtNum44(t.emergencyGroups)} laporan` : null
   ].filter(Boolean);
 
   if (!report.technicians.length) {
@@ -314,8 +415,9 @@ function formatDailyAdminReport(report) {
     for (const tech of report.technicians) {
       lines.push('', `👤 *${tech.name}*${tech.area ? ` (${tech.area})` : ''}`);
       if (tech.attendance) {
-        const duration = tech.attendance.durationMinutes
-          ? ` • ${Math.floor(tech.attendance.durationMinutes / 60)}j ${tech.attendance.durationMinutes % 60}m`
+        const durMin = strictNum44(tech.attendance.durationMinutes);
+        const duration = durMin !== null && durMin > 0
+          ? ` • ${Math.floor(Math.min(durMin, 1440) / 60)}j ${Math.floor(Math.min(durMin, 1440) % 60)}m`
           : '';
         lines.push(
           `⏰ Masuk ${timeOnly(tech.attendance.checkIn) || '-'} • ` +
@@ -324,19 +426,24 @@ function formatDailyAdminReport(report) {
         lines.push('⏰ Belum absen masuk');
       }
       lines.push(
-        `🎫 Selesai ${tech.ticketsCompleted} • proses ${tech.ticketsInProgress} • ` +
-        `terbuka ${tech.ticketsOpen} • terlambat ${tech.ticketsOverdue}` +
-        (tech.rating.count ? ` • ⭐ ${tech.rating.average}/5 (${tech.rating.count})` : ''));
-      if (tech.stock.reports || tech.stock.items.length) {
+        `🎫 Selesai ${fmtNum44(tech.ticketsCompleted)} • proses ${fmtNum44(tech.ticketsInProgress)} • ` +
+        `terbuka ${fmtNum44(tech.ticketsOpen)} • terlambat ${fmtNum44(tech.ticketsOverdue)}` +
+        (strictNum44(tech.rating && tech.rating.count) > 0 &&
+          strictNum44(tech.rating.average) !== null
+          ? ` • ⭐ ${strictNum44(tech.rating.average)}/5 (${fmtNum44(tech.rating.count)})` : ''));
+      tech.stock = tech.stock && typeof tech.stock === 'object'
+        ? tech.stock : { reports: null, items: [] };
+      if (!Array.isArray(tech.stock.items)) tech.stock.items = [];
+      if (strictNum44(tech.stock.reports) > 0 || tech.stock.items.length) {
         const items = tech.stock.items.slice(0, 4)
-          .map(item => `${item.name} x${item.quantity}${item.unit ? ' ' + item.unit : ''}`)
+          .map(item => `${item.name} x${fmtNum44(item.quantity)}${item.unit ? ' ' + item.unit : ''}`)
           .join(', ');
         const more = tech.stock.items.length > 4 ? `, +${tech.stock.items.length - 4} barang lain` : '';
         lines.push(
-          `🧰 Stok: ${tech.stock.reports} laporan` +
-          `${tech.stock.pendingReports ? ` (${tech.stock.pendingReports} menunggu verifikasi)` : ''}` +
+          `🧰 Stok: ${fmtNum44(tech.stock.reports)} laporan` +
+          `${strictNum44(tech.stock.pendingReports) > 0 ? ` (${fmtNum44(tech.stock.pendingReports)} menunggu verifikasi)` : ''}` +
           `${items ? ` • ${items}${more}` : ''}` +
-          `${tech.stock.noneReports ? ` • ${tech.stock.noneReports}x tidak pakai bahan` : ''}`);
+          `${strictNum44(tech.stock.noneReports) > 0 ? ` • ${fmtNum44(tech.stock.noneReports)}x tidak pakai bahan` : ''}`);
       } else {
         lines.push('🧰 Stok: belum ada laporan hari ini');
       }
@@ -487,5 +594,6 @@ module.exports = {
   sendDailyAdminReport,
   maybeSendDailyAdminReport,
   reportEnabled,
-  reportTimeSetting
+  reportTimeSetting,
+  _internals: { strictNum44, fmtNum44 }
 };

@@ -162,8 +162,9 @@ function serializeBroadcastProgress(sentIds, done) {
 function broadcastTargets(customers) {
   return (Array.isArray(customers) ? customers : []).filter((c) => {
     if (!c) return false;
-    const status = String(c.status || 'active').toLowerCase();
-    if (status !== 'active') return false;
+    // Audit45 #3: alias 'aktif' = aktif; status kosong/asing
+    // TIDAK dianggap aktif (dulu kosong jatuh ke 'active').
+    if (!require('./moneyStatus').isCustomerActiveStatus(c.status)) return false;
     if (!String(c.pppoe_username || '').trim()) return false;
     const phone = String(c.phone || '').trim();
     if (phone.length < 9 || !broadcastPhoneKey(phone)) return false;

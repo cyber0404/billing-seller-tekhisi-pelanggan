@@ -15,8 +15,10 @@
  *   WA untuk tiket/pendaftaran milik mereka.
  * - Pembayaran apa pun (lunas/gagal/bukti QRIS admin) -> WA admin +
  *   Telegram + aplikasi; WA pelanggan pembayaran tetap.
- * - WhatsApp lain hanya brute-force, briefing pagi, BC tgl 28,
- *   isolir, OTP/balasan bot/manual eksplisit.
+ * - WhatsApp lain hanya brute-force, briefing pagi+sore per
+ *   peran (WA+popup aplikasi, admin juga Telegram), BC tgl 28,
+ *   isolir, OTP/balasan bot/manual eksplisit. Report 1 jam
+ *   admin/teknisi popup aplikasi saja.
  *
  * Anti-spam Telegram:
  * - Antrean serial persisten (DB), jeda >=1,1 detik per chat
@@ -47,7 +49,9 @@ function setting(key, fallback) {
     return v === undefined || v === null ? fallback : v;
   } catch (_) { return fallback; }
 }
-function truthy(v) { return v === true || v === 1 || v === '1' || v === 'true'; }
+// Audit44 #2: telegram_enabled legacy ya/aktif/on ikut aktif,
+// tidak/nonaktif/off ikut mati (satu definisi moneyStatus).
+function truthy(v) { return require('./backupSchedule').parseBooleanSetting(v, false); }
 function db() { return require('../config/database'); }
 const isFixtureProcess = /[\\/]scripts[\\/]test-[^\\/]+\.js$/.test(String(process.argv[1] || ''));
 
@@ -100,13 +104,17 @@ function config() {
 function configured(cfg = config()) {
   return Boolean(cfg.enabled && cfg.hasToken && cfg.chats.length);
 }
+// Audit43 #1: status antrean Telegram legacy (' Pending ')
+// sama pending di hitungan status/purge/proses.
+const normStatusSql = (col = 'status') =>
+  `REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col},''))),'-','_'),' ','_'),'__','_'),'__','_')`;
 function status() {
   const cfg = config();
   let pending = 0;
   try {
     ensureTable();
     pending = db().prepare(
-      "SELECT COUNT(*) c FROM telegram_notifications WHERE status='pending'").get().c;
+      `SELECT COUNT(*) c FROM telegram_notifications WHERE ${normStatusSql()}='pending'`).get().c;
   } catch (_) {}
   let polling = null;
   try {
@@ -134,7 +142,7 @@ function status() {
 }
 
 // ── Klasifikasi routing (matriks) ───────────────────────────────────
-const WA_INTERNAL_ALLOWED = new Set(['brute_force', 'login_failed', 'briefing_pagi', 'payment', 'payment_failed', 'payment_proof_admin', 'ticket_completed_admin',
+const WA_INTERNAL_ALLOWED = new Set(['brute_force', 'login_failed', 'briefing_pagi', 'briefing_sore', 'briefing_admin_pagi', 'briefing_admin_sore', 'briefing_tech_pagi', 'briefing_tech_sore', 'briefing_teknisi_pagi', 'briefing_teknisi_sore', 'briefing_seller_pagi', 'briefing_seller_sore', 'payment', 'payment_failed', 'payment_proof_admin', 'ticket_completed_admin',
   // Imam 23 Des: absen, tiket selain selesai, laporan harian, pendaftaran.
   'attendance_checkin', 'attendance_checkout', 'attendance_in', 'attendance_out',
   'ticket_new', 'ticket_new_admin', 'ticket_status', 'ticket_status_admin',
@@ -152,29 +160,43 @@ const CUSTOMER_WA = new Set([
   'ticket_assigned_customer', 'registration_customer'
 ]);
 const TELEGRAM_INTERNAL = /^(ap_voucher|ont|user_offline|user_online|mass_|router_|pon_|monitoring|network_|attendance|ticket_|emergency|daily_report|tech_daily|tech_|stock_|wa_down|wa_up|backup_failed|customer_new|isolated|unisolated|chat_profanity|briefing_sore|outage|gps|battery|geofence|payment_proof)/i;
+function normalizeType42(type) {
+  try {
+    return require('./notificationMatrix').normalizeNotificationType(type);
+  } catch (_) {
+    return String(type || '').trim().toLowerCase()
+      .replace(/[\s-]+/g, '_').replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '');
+  }
+}
 function routeFor(type) {
-  const t = String(type || '').toLowerCase();
+  const t = normalizeType42(type);
+  // Report 1 jam admin/teknisi: popup aplikasi saja (Imam),
+  // bukan WA/Telegram.
+  if (/^hourly_report/.test(t)) return 'aplikasi';
   if (WA_INTERNAL_ALLOWED.has(t)) return 'wa+telegram+aplikasi';
   if (CUSTOMER_WA.has(t)) return 'wa-pelanggan';
   if (TELEGRAM_INTERNAL.test(t)) return 'telegram+aplikasi';
   return 'telegram+aplikasi';
 }
 function waInternalAllowed(type) {
-  const t = String(type || '').toLowerCase();
+  const t = normalizeType42(type);
   return WA_INTERNAL_ALLOWED.has(t);
 }
 const CRITICAL_TYPES = /^(emergency|mass_offline|router_down|wa_down|backup_failed|brute_force|login_failed|outage)/i;
 function isCritical(type, severity) {
   return String(severity || '').toLowerCase() === 'critical' ||
-    CRITICAL_TYPES.test(String(type || ''));
+    CRITICAL_TYPES.test(normalizeType42(type));
 }
 const RECOVERY_TYPES = /(online|pulih|recovery|recovered|router_up|wa_up|unisolated)/i;
 const MASSABLE_TYPES = /^(ap_voucher|ont|user_offline|user_online|mass_|monitoring|ticket_new|stock_|tech_gps|tech_battery|tech_out|tech_back)/i;
 
+// Jam tenang dikunci Asia/Jakarta (audit putaran 23): setting
+// timezone yang berubah/restore tidak boleh menggeser jam tenang.
 function jakartaHour(now = new Date()) {
   try {
     return Number(new Intl.DateTimeFormat('en-GB', {
-      timeZone: setting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta',
+      timeZone: 'Asia/Jakarta',
       hour: '2-digit', hour12: false
     }).format(now)) % 24;
   } catch (_) { return now.getHours(); }
@@ -220,14 +242,14 @@ function purgeStale(now = nowMs()) { return 0; }
 function purgePreRestartRecovery(startedAt = state.startedAt || Date.now()) {
   ensureTable();
   const rows = db().prepare(
-    "SELECT id, type FROM telegram_notifications WHERE status='pending' AND created_ts < ?")
+    `SELECT id, type FROM telegram_notifications WHERE ${normStatusSql()}='pending' AND created_ts < ?`)
     .all(startedAt);
   const drop = db().prepare(
     `UPDATE telegram_notifications SET status='failed',
      last_error='Baseline restart: kabar pulih lama tidak diumumkan massal'
-     WHERE id=? AND status='pending'`);
+     WHERE id=? AND ${normStatusSql()}='pending'`);
   let n = 0;
-  for (const row of rows) if (RECOVERY_TYPES.test(row.type)) n += drop.run(row.id).changes;
+  for (const row of rows) if (RECOVERY_TYPES.test(normalizeType42(row.type))) n += drop.run(row.id).changes;
   if (n) logger.warn(`[TelegramGuard] Baseline restart: ${n} kabar pulih lama dibuang.`);
   return n;
 }
@@ -270,7 +292,14 @@ function flushBatch(groupKey) {
   if (items.length > MASS_THRESHOLD) {
     const first = items[0];
     const lines = items.slice(0, 5).map(i => '• ' + String(i.title || i.text).split('\n')[0]);
-    const text = `📋 *${items.length} kejadian ${first.typeLabel || first.type}*\n` +
+    // Audit43 #11: label grup manusiawi; tipe absen legacy
+    // tidak tampil mentah 'attendance_in'/'Attendance In'.
+    const groupLabel = String(first.typeLabel || '').trim() ||
+      ({ attendance_in: 'absen masuk', attendance_checkin: 'absen masuk',
+         attendance_out: 'absen pulang', attendance_checkout: 'absen pulang',
+         ticket_new: 'tiket baru', ticket_new_admin: 'tiket baru' }
+        [normalizeType42(first.type)] || normalizeType42(first.type).replace(/_/g, ' '));
+    const text = `📋 *${items.length} kejadian ${groupLabel}*\n` +
       lines.join('\n') +
       (items.length > 5 ? `\n• …dan ${items.length - 5} lainnya` : '') +
       `\nDiringkas satu pesan anti-spam; rincian di notifikasi aplikasi.`;
@@ -299,12 +328,12 @@ function flushAllBatches() {
  * sejenis menjadi satu ringkasan, bukan belasan pesan.
  */
 function enqueue(item = {}) {
-  const type = String(item.type || 'internal');
+  const type = normalizeType42(item.type) || 'internal';
   const massable = item.groupKey || MASSABLE_TYPES.test(type);
   if (!massable || item.immediate || isCritical(type, item.severity) && type.startsWith('emergency')) {
     return enqueueNow(item);
   }
-  const groupKey = String(item.groupKey || type);
+  const groupKey = normalizeType42(item.groupKey || type) || type;
   let batch = batches.get(groupKey);
   if (!batch) {
     batch = { items: [], timer: null };
@@ -350,7 +379,7 @@ async function processQueue(limit = 50) {
   try {
     const rows = db().prepare(
       `SELECT * FROM telegram_notifications
-       WHERE status='pending' AND next_retry_ts <= ?
+       WHERE ${normStatusSql()}='pending' AND next_retry_ts <= ?
        ORDER BY id ASC LIMIT ?`).all(nowMs(), Math.min(100, Math.max(1, limit)));
     for (const row of rows) {
       const cfg = config();
@@ -429,6 +458,7 @@ function start() {
     purgePreRestartRecovery(state.startedAt);
   } catch (_) {}
   const t = setInterval(() => { kick(); }, 60 * 1000);
+  if (t.unref) t.unref(); // Audit43: jangan kunci proses tes
   if (t.unref) t.unref();
   const t0 = setTimeout(() => kick(), 20 * 1000);
   if (t0.unref) t0.unref();

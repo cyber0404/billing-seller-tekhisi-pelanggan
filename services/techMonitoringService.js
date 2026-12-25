@@ -35,6 +35,27 @@ let tablesReady = false;
 // brute-force + briefing pagi 07.30).
 let presenceBaselineDone = false;
 let routerBaselineDone = false;
+// Baseline PERSISTEN (audit 14): restart server bukan baseline baru.
+// Baseline hanya scan pertama yang pernah ada (belum ada penanda di
+// DB dan tabel presence/router masih kosong); insiden yang menyeberang
+// restart tetap diumumkan, bukan ditandai ternotifikasi diam-diam.
+function baselineAlreadyDone(key, table) {
+  ensureTables();
+  try {
+    const row = db.prepare('SELECT value FROM tech_monitor_state WHERE key = ?').get(key);
+    // Hanya penanda 'done' yang sah (audit 15). Tabel tidak kosong
+    // TANPA penanda = baseline sebelumnya belum selesai (crash di
+    // tengah), bukan bukti baseline beres: scan ini baseline ulang
+    // diam-diam, penanda ditulis atomik bersama state.
+    return Boolean(row && row.value === 'done');
+  } catch (_) { return false; }
+}
+function markBaselineDone(key) {
+  try {
+    db.prepare(`INSERT OR IGNORE INTO tech_monitor_state (key, value, updated_ts)
+      VALUES (?, 'done', ?)`).run(key, Date.now());
+  } catch (_) {}
+}
 function ensureTables() {
   if (tablesReady) return;
   db.exec(`
@@ -78,6 +99,11 @@ function ensureTables() {
       since_ts INTEGER NOT NULL DEFAULT 0,
       last_seen_ts INTEGER NOT NULL DEFAULT 0,
       notified_ts INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS tech_monitor_state (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL DEFAULT '',
+      updated_ts INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS tech_traffic_samples (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -462,40 +488,48 @@ async function fetchRouter(router, now) {
 }
 
 // ─── Event + presence ────────────────────────────────────────────────────────
-function insertEvent(ev) {
+function notifyUserEvent(ev) {
+  try {
+    require('./adminNotifyService').notify({
+      dedupeKey: 'monitor-user:' + ev.dedupeKey,
+      telegramDedupeKey: 'tech-monitor:' + ev.dedupeKey,
+      type: ev.type, severity: ev.severity || 'info',
+      title: ev.title || '', body: ev.body || '',
+      speech: ev.type === 'user_offline'
+        ? 'Pelanggan PPPoE offline lebih dari lima menit.'
+        : 'Pelanggan PPPoE pulih online kembali.',
+      payload: { ...(ev.payload || {}), monitorDedupeKey: ev.dedupeKey },
+      telegramText: [ev.title, ev.body].filter(Boolean).join('\n')
+    });
+  } catch (e) {
+    logger.warn('[TechMonitor] antre Telegram+aplikasi gagal (tanpa fallback WA): ' + e.message);
+  }
+}
+function insertEvent(ev, opts = {}) {
   ensureTables();
+  if (!ev || !String(ev.dedupeKey || '').trim() || !String(ev.type || '').trim()) return false;
+  let payloadJson = '{}';
+  try { payloadJson = JSON.stringify(ev.payload || {}).slice(0, 20000); } catch (_) {}
   const info = db.prepare(`
     INSERT OR IGNORE INTO tech_monitor_events
       (dedupe_key, type, customer_id, router_key, title, body, severity, is_mass, payload_json, created_ts)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(ev.dedupeKey, ev.type, ev.customerId || null, ev.routerKey || '', ev.title, ev.body,
-    ev.severity || 'info', ev.isMass ? 1 : 0, JSON.stringify(ev.payload || {}), ev.ts);
+  `).run(String(ev.dedupeKey).slice(0, 300), String(ev.type).slice(0, 80),
+    Number.isSafeInteger(ev.customerId) && ev.customerId > 0 ? ev.customerId : null,
+    String(ev.routerKey || '').slice(0, 120), String(ev.title || '').slice(0, 500),
+    String(ev.body || '').slice(0, 4000), String(ev.severity || 'info').slice(0, 30),
+    ev.isMass ? 1 : 0, payloadJson,
+    Number.isSafeInteger(ev.ts) && ev.ts > 0 ? ev.ts : Date.now());
   const created = info.changes > 0;
-  // PPPoE per-user offline/pulih: Telegram + aplikasi langsung
-  // (scanner monitor hanya massal/router/PON/darurat).
-  if (created && (ev.type === 'user_offline' || ev.type === 'user_online')) {
-    try {
-      require('./adminNotifyService').notify({
-        dedupeKey: 'monitor-user:' + ev.dedupeKey,
-        telegramDedupeKey: 'tech-monitor:' + ev.dedupeKey,
-        type: ev.type, severity: ev.severity || 'info',
-        title: ev.title || '', body: ev.body || '',
-        speech: ev.type === 'user_offline'
-          ? 'Pelanggan PPPoE offline lebih dari lima menit.'
-          : 'Pelanggan PPPoE pulih online kembali.',
-        payload: ev.payload || {},
-        telegramText: [ev.title, ev.body].filter(Boolean).join('\n')
-      });
-    } catch (e) {
-      logger.warn('[TechMonitor] antre Telegram+aplikasi gagal (tanpa fallback WA): ' + e.message);
-    }
+  if (opts.notify !== false && (ev.type === 'user_offline' || ev.type === 'user_online')) {
+    notifyUserEvent(ev);
   }
   return created;
 }
 
 const ISOLATED = new Set(['suspended', 'isolated', 'isolir', 'ditangguhkan', 'deferred']);
 function customerState(customer, onlineUsernames) {
-  const status = String(customer.status || 'active').toLowerCase();
+  const status = String(customer.status || 'active').trim().toLowerCase();
   if (ISOLATED.has(status)) return 'isolated';
   if (status !== 'active') return 'unknown';
   const uname = String(customer.pppoe_username || '').trim().toLowerCase();
@@ -522,8 +556,17 @@ function processPresence(customers, onlineUsernames, opts = {}) {
     ? Boolean(opts.allRoutersVerified) : verifiedRouterIds === null;
   const created = [];
   if (!anyRouterUp) return created;
-  const isBaselineScan = !presenceBaselineDone;
-  presenceBaselineDone = true;
+  const isBaselineScan = !presenceBaselineDone &&
+    !baselineAlreadyDone('presence_baseline', 'tech_monitor_presence');
+  // Username PPPoE duplikat = ambigu: satu sesi tidak membuktikan
+  // pelanggan yang mana yang online. Keadaan tidak ditebak.
+  const usernameCounts = new Map();
+  for (const c of customers) {
+    const u = String(c.pppoe_username || '').trim().toLowerCase();
+    if (u) usernameCounts.set(u, (usernameCounts.get(u) || 0) + 1);
+  }
+  const ambiguousUsernames = new Set(
+    [...usernameCounts.entries()].filter(([, n]) => n > 1).map(([u]) => u));
   const customerVerified = (customer, onlineUsernames) => {
     const uname = String(customer.pppoe_username || '').trim().toLowerCase();
     if (uname && onlineUsernames.has(uname)) return true;
@@ -560,8 +603,14 @@ function processPresence(customers, onlineUsernames, opts = {}) {
         // menjadi offline dan tidak memicu notifikasi palsu.
         continue;
       }
-      const state = customerState(c, onlineUsernames);
       const uname = String(c.pppoe_username || '').trim();
+      if (ambiguousUsernames.has(uname.toLowerCase()) &&
+          !ISOLATED.has(String(c.status || 'active').toLowerCase())) {
+        // Ambigu: presence lama dipertahankan apa adanya (timer
+        // offline/notified tidak direset), tidak ada event tebakan.
+        continue;
+      }
+      const state = customerState(c, onlineUsernames);
       if (!prev) {
         // Baseline pertama: catat tanpa event (bukan perubahan nyata).
         upsert.run(c.id, uname, state, now, state === 'online' ? now : 0,
@@ -588,8 +637,9 @@ function processPresence(customers, onlineUsernames, opts = {}) {
       upsert.run(c.id, uname, state, changed ? now : (prev.since_ts || now), lastSeen,
         offlineSince, notified, '', now);
     }
-  });
-  tx();
+  // Event + notified + penanda baseline SATU transaksi dengan
+  // presence (audit 15): crash di tengah tidak menghilangkan
+  // event pulih/offline dan tidak menandai baseline setengah jadi.
 
   // Massal: banyak offline baru bersamaan => satu notifikasi.
   const recentMass = db.prepare(
@@ -597,14 +647,22 @@ function processPresence(customers, onlineUsernames, opts = {}) {
   ).get(now - MASS_WINDOW_MS).c;
   if (newlyOffline.length >= MASS_THRESHOLD) {
     const names = newlyOffline.slice(0, 10).map(x => x.customer.name).join(', ');
+    // Dedupe per DAFTAR insiden (audit 14): insiden massal kedua
+    // dalam jendela yang sama dengan daftar berbeda bukan duplikat.
+    const incidentKey = require('crypto').createHash('sha256')
+      .update(newlyOffline.map(x => `${x.customer.id}:${x.offlineSince}`).sort().join('|'))
+      .digest('hex').slice(0, 16);
     const ev = {
-      dedupeKey: `mass_offline:${Math.floor(now / MASS_WINDOW_MS)}`,
+      dedupeKey: `mass_offline:${incidentKey}`,
       type: 'mass_offline', isMass: true, severity: 'critical', ts: now,
       title: `🚨 Gangguan massal: ${newlyOffline.length} user offline`,
       body: `${newlyOffline.length} pelanggan offline lebih dari 5 menit bersamaan: ${names}${newlyOffline.length > 10 ? ', …' : ''}`,
       payload: { count: newlyOffline.length, customerIds: newlyOffline.map(x => x.customer.id) }
     };
-    if (insertEvent(ev)) created.push(ev);
+    const inserted = insertEvent(ev, { notify: false });
+    if (inserted) created.push(ev);
+    // notified HANYA sesudah event massal terbukti tercatat (baru
+    // dibuat atau duplikat daftar yang sama persis).
     const mark = db.prepare('UPDATE tech_monitor_presence SET notified_offline_ts = ? WHERE customer_id = ?');
     for (const x of newlyOffline) mark.run(now, x.customer.id);
   } else if (!recentMass) {
@@ -617,24 +675,28 @@ function processPresence(customers, onlineUsernames, opts = {}) {
         body: `Pelanggan ${x.customer.name} (${x.customer.pppoe_username || '-'}) offline ${dur || ''}. Area: ${x.customer.area || '-'}.`,
         payload: { customerId: x.customer.id, name: x.customer.name, area: x.customer.area || null, offlineSince: x.offlineSince }
       };
-      if (insertEvent(ev)) created.push(ev);
+      if (insertEvent(ev, { notify: false })) created.push(ev);
       db.prepare('UPDATE tech_monitor_presence SET notified_offline_ts = ? WHERE customer_id = ?').run(now, x.customer.id);
     }
   } else {
-    // Dalam jendela massal: tandai ternotifikasi lewat event massal, jangan dobel.
-    const mark = db.prepare('UPDATE tech_monitor_presence SET notified_offline_ts = ? WHERE customer_id = ?');
-    for (const x of newlyOffline) mark.run(now, x.customer.id);
+    // Dalam jendela massal tetapi BUKAN bagian daftar event massal
+    // itu: jangan ditandai ternotifikasi (insidennya belum
+    // diumumkan). Scan berikutnya membentuk eventnya sendiri
+    // (massal bila cukup banyak, per-user sesudah jendela lewat).
   }
 
   if (recovered.length >= MASS_THRESHOLD) {
+    const incidentKey = require('crypto').createHash('sha256')
+      .update(recovered.map(x => `${x.customer.id}:${x.offlineSince}`).sort().join('|'))
+      .digest('hex').slice(0, 16);
     const ev = {
-      dedupeKey: `mass_online:${Math.floor(now / MASS_WINDOW_MS)}`,
+      dedupeKey: `mass_online:${incidentKey}`,
       type: 'mass_online', isMass: true, severity: 'info', ts: now,
       title: `🟢 ${recovered.length} user pulih online`,
       body: `${recovered.length} pelanggan yang sempat offline kini online kembali.`,
       payload: { count: recovered.length, customerIds: recovered.map(x => x.customer.id) }
     };
-    if (insertEvent(ev)) created.push(ev);
+    if (insertEvent(ev, { notify: false })) created.push(ev);
   } else {
     for (const x of recovered) {
       const dur = x.offlineSince ? fmtDuration(now - x.offlineSince) : null;
@@ -645,27 +707,60 @@ function processPresence(customers, onlineUsernames, opts = {}) {
         body: `Pelanggan ${x.customer.name} pulih online${dur ? ` sesudah offline ${dur}` : ''}.`,
         payload: { customerId: x.customer.id, name: x.customer.name, offlineSince: x.offlineSince }
       };
-      if (insertEvent(ev)) created.push(ev);
+      if (insertEvent(ev, { notify: false })) created.push(ev);
     }
+  }
+  markBaselineDone('presence_baseline');
+  });
+  tx();
+  presenceBaselineDone = true;
+  // Notify sesudah commit; scanner adminNotify (wm_monitor) adalah
+  // pemulihan bila proses mati sebelum baris ini (dedupe sama).
+  for (const ev of created) {
+    if (ev.type === 'user_offline' || ev.type === 'user_online') notifyUserEvent(ev);
   }
   return created;
 }
 
-const routerTransitionCandidates = new Map();
+// Kandidat transisi router PERSISTEN (audit 15): restart tidak
+// menghilangkan scan pertama down/up dan firstAt tetap sama
+// sehingga dedupe event tidak dobel.
+function loadRouterCandidate(key) {
+  try {
+    const row = db.prepare('SELECT value FROM tech_monitor_state WHERE key = ?')
+      .get('router_candidate:' + key);
+    if (!row) return null;
+    const c = JSON.parse(row.value);
+    if (!c || (c.state !== 'up' && c.state !== 'down') ||
+        !Number.isSafeInteger(c.firstAt) || !Number.isSafeInteger(c.lastAt) ||
+        !Number.isSafeInteger(c.scans)) return null;
+    return c;
+  } catch (_) { return null; }
+}
+function saveRouterCandidate(key, candidate) {
+  db.prepare(`INSERT INTO tech_monitor_state (key, value, updated_ts) VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_ts=excluded.updated_ts`)
+    .run('router_candidate:' + key, JSON.stringify(candidate), Date.now());
+}
+function deleteRouterCandidate(key) {
+  db.prepare('DELETE FROM tech_monitor_state WHERE key = ?').run('router_candidate:' + key);
+}
 function processRouterStates(routers, now) {
   ensureTables();
   const created = [];
-  const isBaselineScan = !routerBaselineDone;
-  routerBaselineDone = true;
+  const isBaselineScan = !routerBaselineDone &&
+    !baselineAlreadyDone('router_baseline', 'tech_monitor_router_state');
   const rows = db.prepare('SELECT * FROM tech_monitor_router_state').all();
   const prevByKey = new Map(rows.map(r => [r.router_key, r]));
+  // State + kandidat + event + penanda baseline satu transaksi.
+  const tx = db.transaction(() => {
   for (const r of routers) {
     const observed = r.connected ? 'up' : 'down';
     const prev = prevByKey.get(r.key);
     if (isBaselineScan) {
       // Scan pertama sesudah restart: catat keadaan apa adanya
       // (up maupun down) tanpa event mati/pulih dari kabar lama.
-      routerTransitionCandidates.delete(r.key);
+      deleteRouterCandidate(r.key);
       if (prev) {
         db.prepare(`UPDATE tech_monitor_router_state SET name=?, state=?, since_ts=?, last_seen_ts=?, notified_ts=?
           WHERE router_key=?`).run(r.name, observed,
@@ -683,12 +778,12 @@ function processRouterStates(routers, now) {
         VALUES (?, ?, ?, ?, ?, 0)`).run(
         r.key, r.name, observed === 'up' ? 'up' : 'unknown', now, r.connected ? now : 0);
       if (observed === 'down') {
-        routerTransitionCandidates.set(r.key, { state: 'down', firstAt: now, scans: 1 });
+        saveRouterCandidate(r.key, { state: 'down', firstAt: now, lastAt: now, scans: 1 });
       }
       continue;
     }
     if (prev.state === observed) {
-      routerTransitionCandidates.delete(r.key);
+      deleteRouterCandidate(r.key);
       if (r.connected) {
         db.prepare('UPDATE tech_monitor_router_state SET name=?, last_seen_ts=? WHERE router_key=?')
           .run(r.name, now, r.key);
@@ -697,16 +792,18 @@ function processRouterStates(routers, now) {
     }
     // Satu scan gagal/pulih belum cukup: wajib 2 scan berjarak >=60 detik
     // agar flapping sesaat tidak menjadi notifikasi spam.
-    let candidate = routerTransitionCandidates.get(r.key);
+    let candidate = loadRouterCandidate(r.key);
     if (!candidate || candidate.state !== observed || now - candidate.lastAt > 10 * 60 * 1000) {
       candidate = { state: observed, firstAt: now, lastAt: now, scans: 1 };
     } else {
       candidate.scans += 1;
       candidate.lastAt = now;
     }
-    routerTransitionCandidates.set(r.key, candidate);
+    saveRouterCandidate(r.key, candidate);
     if (candidate.scans < 2 || now - candidate.firstAt < 60 * 1000) continue;
-    routerTransitionCandidates.delete(r.key);
+    // Kandidat dihapus SESUDAH event+state di bawah, masih dalam
+    // transaksi yang sama: crash tidak membuat kandidat baru
+    // ber-firstAt beda yang mengulang event.
 
     if (observed === 'down') {
       const ev = {
@@ -716,7 +813,7 @@ function processRouterStates(routers, now) {
         body: `Router ${r.name} tidak merespons pada scan berulang.`,
         payload: { routerKey: r.key, name: r.name, verified: true }
       };
-      if (insertEvent(ev)) created.push(ev);
+      if (insertEvent(ev, { notify: false })) created.push(ev);
     } else if (prev.state === 'down') {
       const dur = prev.since_ts ? fmtDuration(now - prev.since_ts) : null;
       const ev = {
@@ -726,12 +823,17 @@ function processRouterStates(routers, now) {
         body: `Router ${r.name} kembali terhubung pada scan berulang${dur ? ` sesudah mati ${dur}` : ''}.`,
         payload: { routerKey: r.key, name: r.name, verified: true }
       };
-      if (insertEvent(ev)) created.push(ev);
+      if (insertEvent(ev, { notify: false })) created.push(ev);
     }
     db.prepare(`UPDATE tech_monitor_router_state SET name=?, state=?, since_ts=?, last_seen_ts=?, notified_ts=?
       WHERE router_key=?`).run(
       r.name, observed, candidate.firstAt, r.connected ? now : (prev.last_seen_ts || 0), now, r.key);
+    deleteRouterCandidate(r.key);
   }
+  markBaselineDone('router_baseline');
+  });
+  tx();
+  routerBaselineDone = true;
   return created;
 }
 
@@ -768,7 +870,12 @@ let oltInFlight = null;
 async function fetchOltCached(now) {
   // Segar <60 detik: pakai cache. Basi: kembalikan cache lama dan
   // segarkan di latar (snapshot trafik/sesi tidak menunggu SNMP).
-  if (oltCache.data && now - oltCache.ts < 60000) return oltCache.data;
+  // Umur cache SELALU disebut (fetchedAt/ageMs/stale), tidak pernah
+  // tampil seolah data sekarang (audit 14).
+  if (oltCache.data && now - oltCache.ts < 60000) {
+    return { ...oltCache.data, fetchedAt: oltCache.ts,
+      ageMs: Math.max(0, now - oltCache.ts), stale: false };
+  }
   if (!oltInFlight) {
     oltInFlight = fetchOlt(Date.now()).then(d => {
       if (d && d.available !== false) oltCache = { ts: Date.now(), data: d };
@@ -776,8 +883,11 @@ async function fetchOltCached(now) {
       return oltCache.data;
     }).catch(() => oltCache.data).finally(() => { oltInFlight = null; });
   }
-  if (oltCache.data) return { ...oltCache.data, stale: true, ageMs: now - oltCache.ts };
-  return oltInFlight;
+  if (oltCache.data) return { ...oltCache.data, stale: true,
+    fetchedAt: oltCache.ts, ageMs: Math.max(0, now - oltCache.ts) };
+  const fresh = await oltInFlight;
+  return fresh ? { ...fresh, fetchedAt: oltCache.ts,
+    ageMs: Math.max(0, Date.now() - oltCache.ts), stale: false } : fresh;
 }
 async function fetchOlt(now) {
   let oltService;
@@ -870,7 +980,9 @@ async function fetchOlt(now) {
   }).sort((a, b) => String(a.oltName || '').localeCompare(String(b.oltName || '')) || (Number(a.ponPort) || 999) - (Number(b.ponPort) || 999));
 
   // Event PON penuh/hampir penuh (sekali per hari per PON).
-  const day = new Date(now).toISOString().slice(0, 10);
+  const day = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date(now)); // tanggal WIB
   for (const p of pons) {
     if (p.full || p.nearFull) {
       insertEvent({
@@ -1026,12 +1138,24 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
 
   const presenceRows = db.prepare('SELECT * FROM tech_monitor_presence').all();
   const presenceById = new Map(presenceRows.map(r => [r.customer_id, r]));
+  const dupUsernames = new Set();
+  {
+    const seenU = new Map();
+    for (const c of customers) {
+      const u = String(c.pppoe_username || '').trim().toLowerCase();
+      if (u) seenU.set(u, (seenU.get(u) || 0) + 1);
+    }
+    for (const [u, n] of seenU) if (n > 1) dupUsernames.add(u);
+  }
   const users = customers.map(c => {
     const uname = String(c.pppoe_username || '').trim().toLowerCase();
     const verified = Boolean(uname && onlineUsernames.has(uname)) ||
       (c.router_id !== null && c.router_id !== undefined && c.router_id !== ''
         ? verifiedRouterIds.has(String(c.router_id)) : allRoutersVerified);
-    const state = verified ? customerState(c, onlineUsernames)
+    const ambiguous = dupUsernames.has(uname) &&
+      !ISOLATED.has(String(c.status || 'active').toLowerCase());
+    const state = ambiguous ? 'unknown'
+      : verified ? customerState(c, onlineUsernames)
       : (presenceById.get(c.id) ? presenceById.get(c.id).state : 'unknown');
     const p = presenceById.get(c.id);
     const sess = sessionByUser.get(String(c.pppoe_username || '').trim().toLowerCase());
@@ -1099,7 +1223,7 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     }));
   }
   counts.billingCustomers = {
-    total: counts.total, active: customers.filter(c => c.status === 'active').length,
+    total: counts.total, active: customers.filter(c => String(c.status || '').trim().toLowerCase() === 'active').length,
     isolated: counts.isolated, online: counts.online, offline: counts.offline
   };
   counts.apVoucher = apVoucherService.publicSummary(apVoucher);
@@ -1219,7 +1343,13 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
   try { db.prepare('DELETE FROM tech_monitor_transitions WHERE ts < ?').run(now - 7 * 86400000); } catch (_) {}
   const trafficHistory = readTrafficHistory(now);
 
-  const olt = opts.skipOlt ? (oltCache.data || { available: false, reason: 'OLT dilewati pada sampel latar.' }) : await fetchOltCached(now);
+  const olt = opts.skipOlt
+    ? (oltCache.data
+      ? { ...oltCache.data, stale: true, skipped: true,
+          fetchedAt: oltCache.ts, ageMs: Math.max(0, now - oltCache.ts) }
+      : { available: false, skipped: true, fetchedAt: null, ageMs: null,
+          reason: 'OLT dilewati pada sampel latar dan belum ada cache.' })
+    : await fetchOltCached(now);
 
   const data = {
     serverTime: now,
@@ -1244,7 +1374,13 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
 
 async function getSnapshot(opts = {}) {
   const now = Date.now();
-  if (!opts.force && snapshotCache.data && now - snapshotCache.ts < 15000) return snapshotCache.data;
+  if (!opts.force && snapshotCache.data && now - snapshotCache.ts < 15000) {
+    const ageMs = Math.max(0, now - snapshotCache.ts);
+    return { ...snapshotCache.data, snapshotAgeMs: ageMs,
+      counts: { ...snapshotCache.data.counts, ageMs },
+      apVoucher: snapshotCache.data.apVoucher
+        ? { ...snapshotCache.data.apVoucher, ageMs } : snapshotCache.data.apVoucher };
+  }
   if (snapshotInFlight) return snapshotInFlight;
   snapshotInFlight = collectSnapshot(now, opts).finally(() => { snapshotInFlight = null; });
   return snapshotInFlight;
@@ -1282,25 +1418,49 @@ function notifyEmergencyMass({ groupId, title, message, area, cause, created, ta
   });
 }
 
-function listEvents(afterId = 0, limit = 100) {
+function listEvents(afterId = 0, limit = 100, opts = {}) {
   ensureTables();
   const lim = Math.min(200, Math.max(1, Number(limit) || 100));
+  // Baseline APK (audit putaran 12): cek kritis TERBARU, bukan
+  // event tertua. order='latest' mengambil ekor terbaru lalu
+  // mengembalikan urutan naik; pagination normal tidak berubah.
+  if (opts && (opts.order === 'latest' || opts.latest === true)) {
+    const rows = db.prepare(
+      'SELECT * FROM tech_monitor_events ORDER BY id DESC LIMIT ?'
+    ).all(lim).reverse();
+    return rows.map(r => ({
+      id: r.id, type: r.type, dedupeKey: r.dedupe_key,
+      customerId: r.customer_id, routerKey: r.router_key,
+      title: r.title, body: r.body, severity: r.severity, isMass: Boolean(r.is_mass),
+      payload: (() => { try { return JSON.parse(r.payload_json || '{}'); } catch (_) { return {}; } })(),
+      createdTs: r.created_ts
+    }));
+  }
   const rows = db.prepare(
     'SELECT * FROM tech_monitor_events WHERE id > ? ORDER BY id ASC LIMIT ?'
   ).all(Number(afterId) || 0, lim);
   return rows.map(r => ({
-    id: r.id, type: r.type, customerId: r.customer_id, routerKey: r.router_key,
+    id: r.id, type: r.type, dedupeKey: r.dedupe_key,
+    customerId: r.customer_id, routerKey: r.router_key,
     title: r.title, body: r.body, severity: r.severity, isMass: Boolean(r.is_mass),
     payload: (() => { try { return JSON.parse(r.payload_json || '{}'); } catch (_) { return {}; } })(),
     createdTs: r.created_ts
   }));
 }
-function listEventHistory(limit = 100) {
+function listEventHistory(limit = 100, beforeId = 0) {
   ensureTables();
   const lim = Math.min(200, Math.max(1, Number(limit) || 100));
-  const rows = db.prepare('SELECT * FROM tech_monitor_events ORDER BY id DESC LIMIT ?').all(lim);
+  // Audit 19 #6: paginasi riwayat mundur (beforeId) agar
+  // baseline kritis APK memindai sampai umur segar habis,
+  // bukan berhenti di 200 baris terbaru.
+  const before = Number.isSafeInteger(Number(beforeId)) && Number(beforeId) > 0
+    ? Number(beforeId) : 0;
+  const rows = before > 0
+    ? db.prepare('SELECT * FROM tech_monitor_events WHERE id < ? ORDER BY id DESC LIMIT ?').all(before, lim)
+    : db.prepare('SELECT * FROM tech_monitor_events ORDER BY id DESC LIMIT ?').all(lim);
   return rows.map(r => ({
-    id: r.id, type: r.type, customerId: r.customer_id, routerKey: r.router_key,
+    id: r.id, type: r.type, dedupeKey: r.dedupe_key,
+    customerId: r.customer_id, routerKey: r.router_key,
     title: r.title, body: r.body, severity: r.severity, isMass: Boolean(r.is_mass),
     payload: (() => { try { return JSON.parse(r.payload_json || '{}'); } catch (_) { return {}; } })(),
     createdTs: r.created_ts
@@ -1406,13 +1566,18 @@ async function getTrafficSnapshot() {
 
 module.exports = {
   getSnapshot, getTrafficSnapshot, mergeNocCacheFallback, listEvents, listEventHistory, latestEventId, start, notifyEmergencyMass,
+  listLatestEvents: (limit = 1) => listEvents(0, limit, { order: 'latest' }),
   _internals: {
     ensureTables, processPresence, processRouterStates, insertEvent,
     customerState, parseHealth, parseUps, rateBps, sumRates, fmtDuration,
     summarizeVoucherHotspot, cleanText, classifyModem, listRouters, fetchRouter,
     readTrafficHistory, storeTrafficSamples,
-    routerTransitionCandidates, mergeNocCacheFallback,
-    resetBaselines: () => { presenceBaselineDone = false; routerBaselineDone = false; },
+    loadRouterCandidate, saveRouterCandidate, deleteRouterCandidate, mergeNocCacheFallback,
+    resetBaselines: () => { presenceBaselineDone = false; routerBaselineDone = false;
+      try { ensureTables();
+        db.prepare("DELETE FROM tech_monitor_state WHERE key IN ('presence_baseline','router_baseline') OR key LIKE 'router_candidate:%'").run();
+      } catch (_) {} },
+    baselineAlreadyDone,
     OFFLINE_NOTIFY_MS, MASS_THRESHOLD
   }
 };
