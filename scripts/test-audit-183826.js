@@ -5,7 +5,7 @@ ok(ejs.includes('longestOffOnt'),'ONT offline terlama render');
 ok(ejs.includes('renderCombinedPeak') && ejs.includes('speedoPeakMbps.combined'),'Peak KPI dari gabungan');
 ok(ejs.includes('Puncak gabungan sesi:'),'label Peak gabungan sesi jelas');
 ok(ejs.includes('Puncak Hari Ini (Gabungan)'),'Peak harian gabungan beda dari sesi');
-ok(ejs.includes('PPPoE (Kiri) — Download') && ejs.includes('Voucher (Kanan) — Download'),'speedometer PPPoE kiri Voucher kanan');
+ok(ejs.includes('> PPPoE</span>') && ejs.includes('> Voucher</span>') && !ejs.includes('PPPoE (Kiri)'),'speedometer PPPoE lalu Voucher bersih');
 ok(!ejs.includes('combinedRx.val'),'ticker tidak memakai variabel gabungan terhapus');
 ok(ejs.includes('acsPending') && ejs.includes('setIfPlaceholder'),'panel kanan tidak stuck MEMUAT');
 const mt2=fs.readFileSync('services/mikrotikService.js','utf8');

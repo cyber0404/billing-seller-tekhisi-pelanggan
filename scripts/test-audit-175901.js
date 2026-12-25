@@ -93,10 +93,11 @@ ok(nocSvc.includes('wanVoucher') && nocSvc.includes('historyVoucher'),
 // tiap speedometer tampil Download (jarum/angka besar) + Upload.
 ok(noc.includes('speedo-pppoe-needle') && noc.includes('speedo-voucher-needle'),
   'jarum speedometer PPPoE/Voucher');
-ok(noc.includes('PPPoE (Kiri) — Download') &&
-  noc.includes('Voucher (Kanan) — Download'), 'label speedometer per router');
-ok(noc.indexOf('PPPoE (Kiri)') < noc.indexOf('Voucher (Kanan)'),
-  'urutan speedometer PPPoE kiri Voucher kanan');
+ok(noc.includes('> PPPoE</span>') && noc.includes('> Voucher</span>') &&
+  !noc.includes('PPPoE (Kiri)') && !noc.includes('Voucher (Kanan)'),
+  'label speedometer PPPoE/Voucher bersih tanpa Kiri/Kanan');
+ok(noc.indexOf('> PPPoE</span>') < noc.indexOf('> Voucher</span>'),
+  'urutan speedometer PPPoE lalu Voucher');
 ok(!noc.includes('Download Gabungan 2 MikroTik') &&
   !noc.includes('Upload Gabungan 2 MikroTik'), 'speedometer bukan Download/Upload gabungan');
 ok(noc.includes('id="pppoe-upload"') && noc.includes('id="voucher-upload"') &&

@@ -3906,6 +3906,350 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
  .combined-stat.speedometer{column-gap:6px}
 }
 </style>
+
+<style>/* ══ ROMBAK NOC PROFESIONAL SATU LAYAR (Imam 2026-12-25) ══
+   >=1024px (TV/laptop/fullscreen): SELURUH panel muat tepat
+   100dvh, tanpa scroll vertikal/horizontal sama sekali (bukan
+   scroll internal panel). Grid viewport minmax(0,1fr), font &
+   padding skala clamp() berbasis vh. Panel kiri/KPI/kanan
+   sejajar atas. Speedometer: judul PPPoE/Voucher saja, Unduh
+   besar kiri + Unggah kecil kanan sejajar, keduanya angka
+   skala lengkap (0..maks), gradien warna beda, tidak ada
+   tulisan menumpuk/terpotong. Ticker baris footer sendiri,
+   Chat AI di kanan baris yang sama, tidak menimpa.
+   <1024px (HP/tablet): bertumpuk, boleh scroll halaman. */
+.combined-stat.speedometer{display:grid;
+ grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);
+ grid-template-areas:"label label" "down up" "downval upval" "peak peak" "detail detail";
+ column-gap:clamp(6px,1vw,16px);row-gap:2px;align-items:center;overflow:hidden;min-width:0}
+.combined-stat.speedometer>.combined-label{grid-area:label;display:flex;
+ justify-content:space-between;align-items:center;gap:8px;white-space:nowrap}
+.speedo-legend{display:inline-flex;gap:10px;font-size:.92em;font-weight:800;letter-spacing:.2px}
+.speedo-legend .lg-down{color:#22d3ee}.speedo-legend .lg-up{color:#34d399}
+.combined-stat.speedometer>svg{grid-area:down;width:100%;height:100%;min-height:0;overflow:visible}
+.combined-stat.speedometer>div:not(.speedo-upload-gauge){grid-area:downval;text-align:center;min-width:0}
+.combined-stat.speedometer>.speedo-upload-gauge{grid-area:up;margin:0;min-width:0;height:100%;overflow:visible}
+.combined-stat.speedometer .speedo-upload-gauge svg{width:100%;height:100%;min-height:0;overflow:visible}
+.combined-stat.speedometer>.speedo-upload{grid-area:upval;text-align:center;align-self:start;
+ white-space:nowrap;color:#34d399;font-weight:800}
+.combined-stat.speedometer>span:nth-of-type(3){grid-area:peak;text-align:center}
+.combined-stat.speedometer>span:nth-of-type(4){grid-area:detail;text-align:center}
+/* Skala sudah terbaca dari angka tick; teks maks berulang dibuang */
+.speedo-upload-scale,#speedo-pppoe-scale,#speedo-voucher-scale{display:none!important}
+.speedo-tick{font-size:12px!important;font-weight:700;fill:#cbd5e1}
+.speedo-upload-tick{font-size:10px;font-weight:800;fill:#a7f3d0}
+html[data-app-theme="light"] .speedo-tick{fill:#475569}
+html[data-app-theme="light"] .speedo-upload-tick{fill:#047857}
+html[data-app-theme="light"] .speedo-legend .lg-down{color:#0369a1}
+html[data-app-theme="light"] .speedo-legend .lg-up,
+html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#047857}
+
+@media screen and (min-width:1024px){
+ html,body{height:100dvh!important;max-height:100dvh!important;overflow:hidden!important}
+ .noc-container{--fs:clamp(10px,1.45vh,12.5px);--fs-sm:clamp(9.5px,1.3vh,11.5px);
+  --gap:clamp(5px,.85vh,10px);--pad:clamp(7px,1vh,12px);
+  display:grid!important;width:100%;height:100dvh;max-height:100dvh;overflow:hidden;
+  grid-template-columns:clamp(242px,18vw,352px) minmax(0,1fr) clamp(262px,20vw,404px);
+  grid-template-rows:auto auto minmax(0,1fr) auto;align-items:stretch;
+  padding:clamp(6px,1.1vh,12px) clamp(8px,.85vw,16px);gap:var(--gap)}
+ .noc-header{grid-column:1/-1;grid-row:1;height:clamp(38px,5.4vh,54px);min-height:0;
+  padding:3px 12px;flex-wrap:nowrap;overflow:hidden}
+ .brand-name{font-size:clamp(15px,2.1vh,21px);white-space:nowrap}
+ .digital-clock{font-size:clamp(15px,2.3vh,22px);white-space:nowrap}
+ .digital-date,.brand-sub{font-size:var(--fs-sm)!important;white-space:nowrap}
+ .controls-section{flex-wrap:nowrap;gap:5px;min-width:0}
+ .ctrl-select,.btn-noc{font-size:var(--fs)!important;padding:4px 7px;min-height:0;white-space:nowrap}
+ .kpi-grid{grid-column:2;grid-row:2;min-width:0;height:clamp(68px,10.8vh,102px);
+  grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--gap)}
+ .kpi-card{height:100%;min-height:0;padding:clamp(5px,.8vh,9px) 10px;overflow:hidden;justify-content:center}
+ .kpi-head{font-size:var(--fs-sm)!important;line-height:1.15;letter-spacing:.3px}
+ .kpi-value{font-size:clamp(19px,3vh,30px);line-height:1.05}
+ .kpi-value-row{flex-wrap:nowrap;align-items:baseline;gap:5px;min-width:0}
+ .kpi-unit{font-size:var(--fs-sm)!important;white-space:nowrap}
+ .kpi-sub{font-size:var(--fs-sm)!important;line-height:1.2;flex-wrap:wrap;gap:2px 6px}
+ .noc-main{display:contents}
+ .noc-main>.col-card:first-child{grid-column:1;grid-row:2/4}
+ .noc-main>.center-section{grid-column:2;grid-row:3}
+ .noc-main>.col-card:last-child{grid-column:3;grid-row:2/4}
+ .col-card{height:100%;min-height:0;min-width:0;overflow:hidden!important;
+  display:flex;flex-direction:column;padding:var(--pad);gap:var(--gap)}
+ .card-title-bar{font-size:var(--fs)!important;padding-bottom:5px;flex:none;flex-wrap:nowrap;min-width:0}
+ .card-title-bar>div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .badge-pill{font-size:var(--fs-sm)!important;padding:1px 6px;white-space:nowrap;flex:none}
+ /* Kiri: dua panel MikroTik berbagi tinggi sama */
+ .hardware-stack{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:var(--gap)}
+ .hardware-panel{flex:1 1 0;min-height:0;overflow:hidden!important;
+  padding:clamp(5px,.9vh,10px) 9px;gap:clamp(2px,.5vh,6px)}
+ .hardware-role,.hardware-name{font-size:var(--fs)!important;line-height:1.2}
+ .hardware-gauge-wrap{width:clamp(38px,6.8vh,74px);height:clamp(38px,6.8vh,74px)}
+ .gauge-title,.gauge-detail{font-size:var(--fs-sm)!important;line-height:1.2}
+ .hardware-vital,.hardware-vital strong,.hardware-vital span{font-size:var(--fs-sm)!important;line-height:1.2}
+ .hardware-storage .stat-bar-header>span,.ratio-labels{font-size:var(--fs-sm)!important}
+ .hardware-host{font-size:var(--fs-sm)!important;padding:5px 8px;flex:none;flex-wrap:wrap}
+ /* Tengah: grafik / speedometer / ringkasan berbagi sisa tinggi */
+ .center-section{display:grid;min-height:0;min-width:0;overflow:hidden;
+  grid-template-rows:minmax(0,.92fr) minmax(0,1.3fr) minmax(0,1fr);gap:var(--gap)}
+ .chart-box,.combined-traffic-box,.interfaces-box{height:100%;min-height:0;min-width:0;
+  overflow:hidden!important;display:flex;flex-direction:column;padding:var(--pad)}
+ .wan-chart-grid{flex:1 1 auto;min-height:0;margin-top:4px;gap:var(--gap)}
+ .wan-chart-panel{min-height:0;min-width:0;display:flex;flex-direction:column}
+ .wan-chart-head{font-size:var(--fs-sm)!important;flex-wrap:nowrap;white-space:nowrap;overflow:hidden;gap:6px}
+ .wan-chart-head>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+ .chart-canvas-wrap{flex:1 1 auto;min-height:0}
+ .chart-canvas-wrap canvas{max-height:100%}
+ .chart-foot{font-size:var(--fs-sm)!important;margin-top:3px!important;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ /* Speedometer: PPPoE & Voucher lebar, Puncak/Total bertumpuk kanan */
+ .combined-grid{flex:1 1 auto;min-height:0;display:grid;gap:var(--gap);margin-top:4px;
+  grid-template-columns:minmax(0,1.55fr) minmax(0,1.55fr) minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+ .combined-stat{min-height:0;min-width:0;height:100%;overflow:hidden;
+  padding:clamp(6px,1vh,12px) clamp(8px,.8vw,14px)}
+ .combined-grid>.speedometer:nth-child(1){grid-column:1;grid-row:1/3}
+ .combined-grid>.speedometer:nth-child(2){grid-column:2;grid-row:1/3}
+ .combined-grid>.combined-stat:nth-child(3){grid-column:3;grid-row:1}
+ .combined-grid>.combined-stat:nth-child(4){grid-column:3;grid-row:2}
+ .combined-label{font-size:clamp(12px,1.8vh,16px)!important;font-weight:800;letter-spacing:.4px}
+ .combined-stat.speedometer{grid-template-rows:auto minmax(0,1fr) auto auto}
+ .combined-stat.speedometer>span:nth-of-type(4){display:none}
+ .speedo-value{font-size:clamp(21px,3.5vh,37px);line-height:1.05;white-space:nowrap}
+ .combined-stat.speedometer>.speedo-upload{font-size:clamp(13px,2.1vh,20px)!important;line-height:1.1}
+ .combined-sub{font-size:var(--fs-sm)!important;line-height:1.2;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+ .combined-stat:not(.speedometer){display:flex;flex-direction:column;justify-content:center;gap:3px}
+ .combined-stat:not(.speedometer) .combined-label{font-size:var(--fs-sm)!important;white-space:normal;line-height:1.2}
+ .combined-value{font-size:clamp(17px,2.7vh,27px);line-height:1.1;white-space:nowrap}
+ .combined-stat:not(.speedometer) .combined-sub{white-space:normal}
+ .capacity-track{flex:none;height:4px;margin-top:6px}
+ .capacity-line{flex:none;font-size:var(--fs-sm)!important;margin-top:4px;
+  flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+ .capacity-line>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+ /* Ringkasan: 5 baris berbagi tinggi panel, satu baris per nama */
+ .top-panels-grid{flex:1 1 auto;min-height:0;margin-top:4px;gap:var(--gap);overflow:hidden}
+ .top-panel{min-height:0;min-width:0;overflow:hidden;display:flex;flex-direction:column;padding:6px 9px}
+ .top-panel-title{font-size:var(--fs)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+ .top-panel>div[id]{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:space-evenly}
+ .top-panel-row{font-size:var(--fs)!important;line-height:1.25;padding:1px 0;flex-wrap:nowrap;min-width:0}
+ .top-panel-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .top-panel-secret{font-size:var(--fs-sm)!important}
+ .top-panel-value{flex:none;white-space:nowrap}
+ .ringkasan-foot{font-size:var(--fs-sm)!important;flex:none;margin-top:3px!important;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ /* Kanan: ACS/PON + kotak status berbagi sisa tinggi */
+ .stat-bar-box,.pon-health-box{flex:none;padding:7px 9px;overflow:hidden}
+ .stat-bar-header,.ont-alert-title{font-size:var(--fs)!important;flex-wrap:nowrap;min-width:0}
+ .ont-data-status,.ont-ratio-labels{font-size:var(--fs-sm)!important;line-height:1.25}
+ .pon-health-box .ont-alert-list{overflow:hidden}
+ .pon-row{font-size:var(--fs)!important;padding:2px 0}
+ .ont-alert-label,.ont-alert-value{font-size:var(--fs)!important}
+ .ont-alert-meta{font-size:var(--fs-sm)!important}
+ .vitals-list{flex:1 1 auto;min-height:0;display:grid;overflow:hidden;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:minmax(0,1fr);gap:5px;padding:0}
+ .vital-item{min-height:0;overflow:hidden;padding:4px 8px;justify-content:center}
+ .vital-key{font-size:var(--fs-sm)!important;line-height:1.2;letter-spacing:.2px}
+ .vital-val{font-size:var(--fs)!important;line-height:1.2}
+ .noc-main>.col-card:last-child>div:last-child{display:none}
+ /* Footer ticker + Chat AI satu baris, tidak saling menimpa */
+ .noc-ticker-bar{grid-column:1/-1;grid-row:4;height:clamp(26px,3.8vh,36px);min-height:0!important;
+  margin-right:118px;padding:3px 10px;font-size:var(--fs-sm)!important;
+  flex-wrap:nowrap;overflow:hidden;align-items:center}
+ .ticker-badge,.ticker-credit,.ticker-time{font-size:var(--fs-sm)!important;white-space:nowrap;flex:none}
+ .ticker-track{min-width:0;overflow:hidden;white-space:nowrap}
+ .noc-chat-fab{position:fixed;right:clamp(8px,.85vw,16px);bottom:clamp(6px,1.1vh,12px);
+  height:clamp(26px,3.8vh,36px);min-height:0;padding:0 16px;z-index:60;
+  font-size:clamp(11px,1.5vh,13px)!important}
+}
+@media screen and (min-width:1024px) and (max-width:1499px){
+ #board-model-badge{display:none}
+ .digital-date{display:none}
+}
+@media screen and (max-width:1023px){
+ html,body{height:auto!important;max-height:none!important;overflow:auto!important}
+ .noc-container{display:flex!important;flex-direction:column;height:auto;max-height:none;
+  overflow:visible;width:100%;padding:8px;gap:8px}
+ .noc-header{height:auto;min-height:52px;flex-wrap:wrap}
+ .kpi-grid{height:auto}
+ .noc-main{display:flex;flex-direction:column;gap:8px;min-height:0}
+ .noc-main>*{height:auto;min-height:0;width:100%}
+ .center-section{display:flex;flex-direction:column;gap:8px}
+ .chart-box{min-height:250px}
+ .combined-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+ .combined-grid>.speedometer{grid-column:1/-1;min-height:210px}
+ .speedo-value{font-size:clamp(22px,7vw,34px);white-space:nowrap}
+ .combined-stat.speedometer>.speedo-upload{font-size:clamp(14px,4vw,19px)!important}
+ .noc-ticker-bar{margin-right:0;height:auto;min-height:32px}
+ .noc-chat-fab{right:12px;bottom:12px}
+}
+</style>
+
+<style>/* Rombak NOC putaran 2: KPI tidak terpotong, header muat,
+   PON sebaris, unit nilai speedometer kecil. */
+.speedo-value small,.speedo-upload small{font-size:.52em;font-weight:700;opacity:.85}
+@media screen and (min-width:1024px){
+ .kpi-grid{height:clamp(86px,12.2vh,124px)}
+ .kpi-card{justify-content:flex-start;gap:2px}
+ .kpi-head{min-height:2.3em}
+ .kpi-sparkline{display:none}
+ .kpi-value{font-size:clamp(19px,2.9vh,30px)}
+ #kpi-temp-val,#kpi-volt-val{font-size:clamp(15px,2.3vh,23px)!important}
+ .kpi-sub{flex-wrap:nowrap;min-width:0}
+ .kpi-sub>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .kpi-sub .badge-pill{flex:none}
+ .center-section{grid-template-rows:minmax(0,.85fr) minmax(0,1.38fr) minmax(0,.95fr)}
+ .hardware-gauge-wrap svg{width:100%;height:100%}
+ .wan-chart-head{flex-wrap:wrap;row-gap:2px;white-space:normal}
+ .wan-chart-head>span:first-child{flex:1 1 52%}
+ .pon-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;white-space:nowrap}
+ .pon-row .ont-alert-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .ctrl-select{max-width:138px;text-overflow:ellipsis}
+}
+@media screen and (min-width:1024px) and (max-width:1499px){
+ .controls-section .btn-noc span{display:none}
+ .controls-section #btn-fullscreen span{display:inline}
+ .ctrl-select{max-width:122px}
+}
+@media screen and (min-width:1024px) and (max-width:1280px){
+ .noc-container{grid-template-columns:204px minmax(0,1fr) 224px}
+ .combined-grid{grid-template-columns:minmax(0,1.4fr) minmax(0,1.4fr) minmax(0,.85fr)}
+ .speedo-legend{display:none}
+}
+@media screen and (min-width:1024px) and (max-height:620px){
+ .noc-header{height:34px}
+ .kpi-grid{height:72px}
+ .kpi-head{min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .kpi-head>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .kpi-value{font-size:18px}
+ .center-section{grid-template-rows:minmax(0,.78fr) minmax(0,1.5fr) minmax(0,.88fr)}
+ .chart-foot{display:none}
+ .combined-label{font-size:11px!important}
+ .speedo-value{font-size:19px}
+ .combined-stat.speedometer>.speedo-upload{font-size:12.5px!important}
+ .combined-stat.speedometer>span:nth-of-type(3){display:none}
+ .noc-ticker-bar{height:24px}
+ .noc-chat-fab{height:24px}
+}
+</style>
+
+<style>/* Rombak NOC putaran 3: pill gauge & nilai unggah muat persis */
+@media screen and (min-width:1024px){
+ .gauge-status-pill{font-size:8.5px!important;padding:0 3px;white-space:nowrap}
+ .hardware-gauge-num{font-size:clamp(11px,1.7vh,16px)!important}
+ .combined-stat.speedometer>.speedo-upload{font-size:clamp(12px,1.95vh,19px)!important}
+ .kpi-sub{gap:2px 4px}
+ .kpi-sub .badge-pill{padding:1px 4px}
+}
+@media screen and (min-width:1024px) and (max-width:1280px){
+ .combined-stat.speedometer{grid-template-columns:minmax(0,1.45fr) minmax(0,1.05fr)}
+ .speedo-value{font-size:20px}
+ .combined-stat.speedometer>.speedo-upload{font-size:12.5px!important}
+}
+@media screen and (min-width:1024px) and (max-height:620px){
+ .vital-key{font-size:8.5px!important;white-space:normal;overflow-wrap:break-word}
+ .vital-val{font-size:9.5px!important}
+ .vital-item{padding:2px 6px}
+}
+</style>
+
+<style>/* Rombak NOC putaran 4: sub-KPI utuh, suhu sebaris, PON sebaris */
+@media screen and (min-width:1024px){
+ .kpi-sub{flex-wrap:wrap;row-gap:3px}
+ .kpi-sub>span:first-child{flex:1 1 100%}
+ .kpi-card:last-child .kpi-value-row{flex-direction:row;flex-wrap:nowrap;align-items:baseline;gap:4px;white-space:nowrap}
+ .kpi-card:last-child .kpi-value-row>span:nth-child(3){display:inline}
+ #kpi-temp-val,#kpi-volt-val{font-size:clamp(15px,2.2vh,22px)!important;white-space:nowrap}
+ #pon-health-list{display:flex;flex-direction:column;gap:3px}
+ .pon-row{padding:3px 7px}
+ .vital-item{display:flex;flex-direction:column;justify-content:center;gap:1px}
+ .vital-key{line-height:1.15}
+ .vital-val{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .wan-chart-head{flex:none;flex-wrap:nowrap}
+ .noc-ticker-bar{height:clamp(24px,3.4vh,34px)!important;align-self:end}
+ .noc-chat-fab{height:clamp(24px,3.4vh,34px)}
+}
+@media screen and (min-width:1024px) and (max-width:1499px){
+ .wan-legend{display:none}
+ .col-card .card-title-bar{font-size:10.5px!important}
+ .col-card .card-title-bar .badge-pill{font-size:9.5px!important}
+}
+</style>
+
+<style>/* Rombak NOC putaran 5: sempit/pendek/HP tetap muat */
+.gauge-status-pill{font-size:8.5px!important;padding:0 3px;white-space:nowrap}
+@media screen and (min-width:1024px) and (max-width:1280px){
+ .speedo-value{font-size:18px}
+ .combined-stat.speedometer>.speedo-upload{font-size:11.5px!important}
+}
+@media screen and (min-width:1024px) and (max-height:620px){
+ .gauge-status-pill{font-size:7.5px!important}
+ .vital-key{overflow-wrap:anywhere}
+}
+</style>
+
+<style>@media screen and (min-width:1024px) and (max-width:1280px){
+ .combined-stat.speedometer{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+ .speedo-value{font-size:17px}
+}
+@media screen and (min-width:1024px) and (max-height:620px){
+ .gauge-status-pill{display:none}
+}</style>
+
+<style>/* Rombak NOC putaran 6: baris PON ringkas sebaris, judul panel 1 baris */
+@media screen and (min-width:1024px){
+ .card-title-bar>div{white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
+ .pon-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+ .pon-row .ont-alert-main{min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}
+ .pon-row .ont-alert-label{white-space:nowrap}
+ .pon-row .ont-alert-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .pon-row .pon-bar{flex:1 1 100%;margin-top:3px}
+ .pon-row .ont-alert-value{white-space:nowrap}
+}
+</style>
+
+<style>/* Rombak NOC putaran 7: kolom kanan laptop padat tidak bertumpuk */
+@media screen and (min-width:1024px){
+ .pon-row .ont-alert-main{grid-column:1;grid-row:1}
+ .pon-row .ont-alert-value{grid-column:2;grid-row:1;align-self:center}
+}
+@media screen and (min-width:1024px) and (max-width:1499px){
+ .pon-row .pon-bar{display:none}
+ .pon-row{padding:4px 7px}
+ .stat-bar-box,.pon-health-box{padding:6px 8px}
+ .vital-item{padding:3px 7px}
+ .vital-key{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+</style>
+
+<style>@media screen and (min-width:1024px){
+ .card-title-bar .badge-pill{white-space:nowrap!important;flex:none}
+ .card-title-bar>div{flex:1 1 auto;min-width:0}
+}
+@media screen and (min-width:1024px) and (max-width:1499px){
+ .vital-key{white-space:normal;font-size:9.5px!important;line-height:1.1}
+ .vital-item{padding:2px 7px}
+}
+@media screen and (min-width:1024px) and (max-width:1280px){
+ .speedo-value{font-size:15.5px}
+ .combined-stat.speedometer>.speedo-upload{font-size:10.5px!important}
+}</style>
+
+<style>@media screen and (min-width:1024px) and (max-width:1499px){
+ .col-card .card-title-bar{font-size:10px!important}
+ .col-card .card-title-bar .badge-pill{font-size:9px!important}
+}
+@media screen and (min-width:1024px) and (max-width:1280px){
+ .combined-stat.speedometer .speedo-value{font-size:15.5px}
+ .combined-stat.speedometer>.speedo-upload{font-size:10.5px!important}
+}</style>
+
+<style>@media screen and (min-width:1024px){
+ .card-title-bar{overflow:hidden}
+ .card-title-bar>div{overflow:hidden!important}
+ .card-title-bar .badge-pill{padding:1px 5px}
+}</style>
+
+<style>@media screen and (min-width:1024px){
+ .card-title-bar .badge-pill{flex:0 0 auto!important;letter-spacing:0}
+ .card-title-bar>div{flex:1 1 auto}
+}</style>
 </head>
 <body>
 
@@ -4234,7 +4578,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
           <div class="wan-chart-grid">
             <div class="wan-chart-panel">
               <div class="wan-chart-head">
-                <span id="chart-pppoe-title"><i class="bi bi-router"></i> WAN PPPoE (kiri)</span>
+                <span id="chart-pppoe-title"><i class="bi bi-router"></i> WAN PPPoE</span>
                 <span class="wan-legend"><i style="background:#00f2fe"></i>Unduh <i style="background:#10b981"></i>Unggah • WIB</span>
                 <span class="badge-pill" id="chart-max-rate" style="color:var(--cyan)">Tertinggi di grafik: --</span>
               </div>
@@ -4244,7 +4588,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
             </div>
             <div class="wan-chart-panel">
               <div class="wan-chart-head">
-                <span id="chart-voucher-title"><i class="bi bi-ticket-perforated"></i> WAN Voucher (kanan)</span>
+                <span id="chart-voucher-title"><i class="bi bi-ticket-perforated"></i> WAN Voucher</span>
                 <span class="wan-legend"><i style="background:#a855f7"></i>Unduh <i style="background:#f59e0b"></i>Unggah • WIB</span>
                 <span class="badge-pill" id="chart-voucher-max" style="color:var(--purple)">Tertinggi di grafik: --</span>
               </div>
@@ -4259,15 +4603,15 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
         </div>
 
         <!-- RX/TX gabungan + puncak + total bulan + kapasitas -->
-        <section class="combined-traffic-box tech-frame" id="combined-traffic-box" aria-label="Speedometer PPPoE kiri Voucher kanan dan total gabungan dua MikroTik">
+        <section class="combined-traffic-box tech-frame" id="combined-traffic-box" aria-label="Speedometer PPPoE dan Voucher">
           <div class="card-title-bar" style="padding-bottom:0;border-bottom:0">
-            <div><i class="bi bi-speedometer2"></i> Speedometer MikroTik — PPPoE Kiri • Voucher Kanan</div>
+            <div><i class="bi bi-speedometer2"></i> Speedometer</div>
             <span class="badge-pill" id="live-speed-age">Langsung: memuat…</span>
             <span class="badge-pill" id="combined-source-badge">Memuat status gabungan…</span>
           </div>
           <div class="combined-grid">
             <div class="combined-stat speedometer">
-              <span class="combined-label"><i class="bi bi-router"></i> PPPoE (Kiri) — Unduh</span>
+              <span class="combined-label"><span><i class="bi bi-router"></i> PPPoE</span><span class="speedo-legend"><span class="lg-down">&#8595; Unduh</span><span class="lg-up">&#8593; Unggah</span></span></span>
               <svg viewBox="0 0 200 118" role="img" aria-label="Speedometer Unduh PPPoE Mbps">
                 <defs>
                   <linearGradient id="speedo-grad-pppoe" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -4278,28 +4622,27 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
                 </defs>
                 <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="16" stroke-linecap="round"></path>
                 <path id="speedo-pppoe-arc" class="speedo-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#speedo-grad-pppoe)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"></path>
-                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-0" class="speedo-tick" x="44.0" y="103.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
+                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-0" class="speedo-tick" x="30.0" y="114.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-pppoe-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
                 <g id="speedo-pppoe-needle" class="speedo-needle" style="transform: rotate(-90deg)">
                   <line class="speedo-needle-line" x1="100" y1="104" x2="100" y2="34" stroke="#ffffff" stroke-width="5" stroke-linecap="round"></line>
                   <line x1="100" y1="104" x2="100" y2="34" stroke="#00e5ff" stroke-width="2" stroke-linecap="round"></line>
                 </g>
                 <circle cx="100" cy="100" r="9" fill="#0f172a" stroke="#ffffff" stroke-width="3"></circle>
-                <text x="14" y="116" fill="#94a3b8" font-size="9" font-weight="700">Mbps</text>
+                
                 <text id="speedo-pppoe-scale" x="186" y="116" fill="#e2e8f0" font-size="10" font-weight="800" text-anchor="end">-- Mbps</text>
               </svg>
               <div><span class="speedo-value" id="pppoe-download">--</span></div>
               <span class="speedo-upload" id="pppoe-upload">Unggah --</span>
               <div class="speedo-upload-gauge" aria-label="Speedometer kecil Unggah PPPoE Mbps">
-                <svg viewBox="0 0 120 72" role="img" aria-label="Gauge Unggah PPPoE">
+                <svg viewBox="0 0 120 72" role="img" aria-label="Gauge Unggah PPPoE"><defs><linearGradient id="speedo-grad-pppoe-upload" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#059669"></stop><stop offset="55%" stop-color="#34d399"></stop><stop offset="100%" stop-color="#fbbf24"></stop></linearGradient></defs>
                   <path d="M 12 56 A 48 48 0 0 1 108 56" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="10" stroke-linecap="round"></path>
-                  <path id="speedo-pppoe-upload-arc" class="speedo-upload-arc" d="M 12 56 A 48 48 0 0 1 108 56" fill="none" stroke="#10b981" stroke-width="10" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"></path>
+                  <path id="speedo-pppoe-upload-arc" class="speedo-upload-arc" d="M 12 56 A 48 48 0 0 1 108 56" fill="none" stroke="url(#speedo-grad-pppoe-upload)" stroke-width="10" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"></path>
                   <g id="speedo-pppoe-upload-needle" class="speedo-upload-needle" style="transform: rotate(-90deg)">
                     <line x1="60" y1="58" x2="60" y2="16" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"></line>
                     <line x1="60" y1="58" x2="60" y2="16" stroke="#10b981" stroke-width="1.6" stroke-linecap="round"></line>
                   </g>
                   <circle cx="60" cy="56" r="5.5" fill="#0f172a" stroke="#ffffff" stroke-width="2"></circle>
-                  <text x="8" y="70" fill="#94a3b8" font-size="8" font-weight="700">0</text>
-                  <text id="speedo-pppoe-upload-max" x="112" y="70" fill="#e2e8f0" font-size="8" font-weight="800" text-anchor="end">--</text>
+                  <line x1="18" y1="56" x2="12" y2="56" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-pppoe-upload-tick-0" class="speedo-upload-tick" x="20" y="71" text-anchor="middle">--</text><line x1="30" y1="26" x2="26" y2="22" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-pppoe-upload-tick-1" class="speedo-upload-tick" x="35" y="33" text-anchor="middle">--</text><line x1="60" y1="14" x2="60" y2="8" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-pppoe-upload-tick-2" class="speedo-upload-tick" x="60" y="24" text-anchor="middle">--</text><line x1="90" y1="26" x2="94" y2="22" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-pppoe-upload-tick-3" class="speedo-upload-tick" x="85" y="33" text-anchor="middle">--</text><line x1="102" y1="56" x2="108" y2="56" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-pppoe-upload-tick-4" class="speedo-upload-tick" x="100" y="71" text-anchor="middle">--</text><text id="speedo-pppoe-upload-max" style="display:none">--</text>
                 </svg>
                 <span class="speedo-upload-scale" id="speedo-pppoe-upload-scale">Unggah • maks -- Mbps</span>
               </div>
@@ -4307,7 +4650,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
               <span class="combined-sub" id="pppoe-detail">Memuat MikroTik PPPoE…</span>
             </div>
             <div class="combined-stat speedometer">
-              <span class="combined-label"><i class="bi bi-ticket-perforated"></i> Voucher (Kanan) — Unduh</span>
+              <span class="combined-label"><span><i class="bi bi-ticket-perforated"></i> Voucher</span><span class="speedo-legend"><span class="lg-down">&#8595; Unduh</span><span class="lg-up">&#8593; Unggah</span></span></span>
               <svg viewBox="0 0 200 118" role="img" aria-label="Speedometer Unduh Voucher Mbps">
                 <defs>
                   <linearGradient id="speedo-grad-voucher" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -4318,28 +4661,27 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
                 </defs>
                 <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="16" stroke-linecap="round"></path>
                 <path id="speedo-voucher-arc" class="speedo-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#speedo-grad-voucher)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"></path>
-                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-0" class="speedo-tick" x="44.0" y="103.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
+                <line x1="32.0" y1="100.0" x2="24.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-0" class="speedo-tick" x="30.0" y="114.0" text-anchor="middle">--</text><line x1="51.9" y1="51.9" x2="46.3" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-1" class="speedo-tick" x="60.4" y="63.4" text-anchor="middle">--</text><line x1="100.0" y1="32.0" x2="100.0" y2="24.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-2" class="speedo-tick" x="100.0" y="47.0" text-anchor="middle">--</text><line x1="148.1" y1="51.9" x2="153.7" y2="46.3" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-3" class="speedo-tick" x="139.6" y="63.4" text-anchor="middle">--</text><line x1="168.0" y1="100.0" x2="176.0" y2="100.0" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"></line><text id="speedo-voucher-tick-4" class="speedo-tick" x="156.0" y="103.0" text-anchor="middle">--</text>
                 <g id="speedo-voucher-needle" class="speedo-needle" style="transform: rotate(-90deg)">
                   <line class="speedo-needle-line" x1="100" y1="104" x2="100" y2="34" stroke="#ffffff" stroke-width="5" stroke-linecap="round"></line>
                   <line x1="100" y1="104" x2="100" y2="34" stroke="#00e5ff" stroke-width="2" stroke-linecap="round"></line>
                 </g>
                 <circle cx="100" cy="100" r="9" fill="#0f172a" stroke="#ffffff" stroke-width="3"></circle>
-                <text x="14" y="116" fill="#94a3b8" font-size="9" font-weight="700">Mbps</text>
+                
                 <text id="speedo-voucher-scale" x="186" y="116" fill="#e2e8f0" font-size="10" font-weight="800" text-anchor="end">-- Mbps</text>
               </svg>
               <div><span class="speedo-value" id="voucher-download">--</span></div>
               <span class="speedo-upload" id="voucher-upload">Unggah --</span>
               <div class="speedo-upload-gauge" aria-label="Speedometer kecil Unggah Voucher Mbps">
-                <svg viewBox="0 0 120 72" role="img" aria-label="Gauge Unggah Voucher">
+                <svg viewBox="0 0 120 72" role="img" aria-label="Gauge Unggah Voucher"><defs><linearGradient id="speedo-grad-voucher-upload" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#059669"></stop><stop offset="55%" stop-color="#34d399"></stop><stop offset="100%" stop-color="#fbbf24"></stop></linearGradient></defs>
                   <path d="M 12 56 A 48 48 0 0 1 108 56" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="10" stroke-linecap="round"></path>
-                  <path id="speedo-voucher-upload-arc" class="speedo-upload-arc" d="M 12 56 A 48 48 0 0 1 108 56" fill="none" stroke="#10b981" stroke-width="10" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"></path>
+                  <path id="speedo-voucher-upload-arc" class="speedo-upload-arc" d="M 12 56 A 48 48 0 0 1 108 56" fill="none" stroke="url(#speedo-grad-voucher-upload)" stroke-width="10" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"></path>
                   <g id="speedo-voucher-upload-needle" class="speedo-upload-needle" style="transform: rotate(-90deg)">
                     <line x1="60" y1="58" x2="60" y2="16" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"></line>
                     <line x1="60" y1="58" x2="60" y2="16" stroke="#10b981" stroke-width="1.6" stroke-linecap="round"></line>
                   </g>
                   <circle cx="60" cy="56" r="5.5" fill="#0f172a" stroke="#ffffff" stroke-width="2"></circle>
-                  <text x="8" y="70" fill="#94a3b8" font-size="8" font-weight="700">0</text>
-                  <text id="speedo-voucher-upload-max" x="112" y="70" fill="#e2e8f0" font-size="8" font-weight="800" text-anchor="end">--</text>
+                  <line x1="18" y1="56" x2="12" y2="56" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-voucher-upload-tick-0" class="speedo-upload-tick" x="20" y="71" text-anchor="middle">--</text><line x1="30" y1="26" x2="26" y2="22" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-voucher-upload-tick-1" class="speedo-upload-tick" x="35" y="33" text-anchor="middle">--</text><line x1="60" y1="14" x2="60" y2="8" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-voucher-upload-tick-2" class="speedo-upload-tick" x="60" y="24" text-anchor="middle">--</text><line x1="90" y1="26" x2="94" y2="22" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-voucher-upload-tick-3" class="speedo-upload-tick" x="85" y="33" text-anchor="middle">--</text><line x1="102" y1="56" x2="108" y2="56" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"></line><text id="speedo-voucher-upload-tick-4" class="speedo-upload-tick" x="100" y="71" text-anchor="middle">--</text><text id="speedo-voucher-upload-max" style="display:none">--</text>
                 </svg>
                 <span class="speedo-upload-scale" id="speedo-voucher-upload-scale">Unggah • maks -- Mbps</span>
               </div>
@@ -4393,7 +4735,7 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
            Network & Clients lama yang dobel diganti fokus peringatan. -->
       <div class="col-card tech-frame">
         <div class="card-title-bar">
-          <div><i class="bi bi-diagram-3-fill" style="color:var(--emerald)"></i> Modem (ACS) &amp; ONU PON (OLT)</div>
+          <div><i class="bi bi-diagram-3-fill" style="color:var(--emerald)"></i> Modem ACS &amp; ONU PON</div>
           <span class="badge-pill" style="color:var(--rose)" id="right-ont-badge">Memuat modem</span>
         </div>
 
@@ -6420,10 +6762,26 @@ html.tv-mode .noc-container{width:100%;height:100dvh;max-height:100dvh;
           String(150.8 * (1 - upFrac));
         setText(`speedo-${role}-upload-max`,
           upScale.toLocaleString('id-ID'));
+        for (let i = 0; i < 5; i++) {
+          const upTick = upScale * i / 4;
+          setText(`speedo-${role}-upload-tick-${i}`,
+            upTick.toLocaleString('id-ID', { maximumFractionDigits: 1 }));
+        }
         setText(`speedo-${role}-upload-scale`,
           `Unggah • maks ${upScale.toLocaleString('id-ID')} Mbps`);
-        setText(`${role}-download`, speedText(downloadBps));
-        setText(`${role}-upload`, `Unggah ${speedText(uploadBps)}`);
+        const speedoVal = (bps, prefix) => {
+          if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return '--';
+          const mbps = Number(bps) / 1e6;
+          const num = mbps >= 1000
+            ? (mbps / 1000).toFixed(2).replace('.', ',')
+            : mbps.toFixed(1).replace('.', ',');
+          const unit = mbps >= 1000 ? 'Gbps' : 'Mbps';
+          return `${prefix}${num} <small>${unit}</small>`;
+        };
+        const downEl = document.getElementById(`${role}-download`);
+        if (downEl) downEl.innerHTML = speedoVal(downloadBps, '');
+        const upEl = document.getElementById(`${role}-upload`);
+        if (upEl) upEl.innerHTML = speedoVal(uploadBps, '\u2191 ');
         setText(`speedo-${role}-peak`, peak.download > 0 || peak.upload > 0
           ? `Puncak ↓${peak.download.toFixed(1).replace('.', ',')} ↑${peak.upload.toFixed(1).replace('.', ',')} • maks ${scale.toLocaleString('id-ID')} Mbps`
           : 'Puncak sesi: --');

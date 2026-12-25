@@ -16,7 +16,7 @@ ok(view.includes('@media (min-height: 621px) and (max-height: 899px) and (min-wi
 ok(view.includes("['fullscreenchange','webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {") &&
    view.includes('syncFullscreenButton();'), 'fullscreen sinkron Esc');
 ok(view.includes("text.textContent = active ? 'Keluar Layar Penuh' : 'Layar Penuh'"), 'label layar penuh konsisten');
-for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','User Voucher Online','Stok Voucher','RX Terlemah','ONT Offline Terlama','Tiket Terbuka','Backup Terakhir','Akun PPPoE (pelanggan+AP)','Brute Force Block','Kesehatan PON / OLT','5 Bandwidth PPPoE Terbanyak Hari Ini','5 PPPoE Sering Terputus Hari Ini','Speedometer MikroTik','Chat AI']) {
+for (const label of ['Pelanggan Tagihan Aktif','Terisolir','AP Voucher','User Voucher Online','Stok Voucher','RX Terlemah','ONT Offline Terlama','Tiket Terbuka','Backup Terakhir','Akun PPPoE (pelanggan+AP)','Brute Force Block','Kesehatan PON / OLT','5 Bandwidth PPPoE Terbanyak Hari Ini','5 PPPoE Sering Terputus Hari Ini','Speedometer','Chat AI']) {
   ok(view.includes(label), 'isi tetap: ' + label);
 }
 // ─── Audit 20261223 lanjutan: ticker sinkron + teks MikroTik utuh ──
