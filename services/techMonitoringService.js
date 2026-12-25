@@ -18,6 +18,8 @@ const mikrotikService = require('./mikrotikService');
 const apVoucherService = require('./apVoucherService');
 const interfaceRoles = require('../utils/mikrotikInterfaceRoles');
 const { mergeNocCacheFallback } = require('../utils/nocCacheFallback');
+const { customerStatusGroup, customerPresenceState } =
+  require('../utils/moneyStatus');
 
 const OFFLINE_NOTIFY_MS = 5 * 60 * 1000;      // offline >5 menit baru notifikasi
 const MASS_THRESHOLD = 5;                      // >=5 user offline bersamaan = massal
@@ -527,14 +529,25 @@ function insertEvent(ev, opts = {}) {
   return created;
 }
 
-const ISOLATED = new Set(['suspended', 'isolated', 'isolir', 'ditangguhkan', 'deferred']);
+// Presence + kelompok status satu definisi dashboard
+// (utils/moneyStatus): aktif=online/offline, terisolir alias
+// lengkap, ditangguhkan/paused presence 'isolated' (tanpa alert
+// offline) tetapi hitungan terpisah dari suspended, status
+// kosong/asing/nonaktif=unknown (dulu kosong ditebak aktif,
+// aktif/terisolir/paused jatuh unknown, dan counts.isolated
+// mencampur ditangguhkan sehingga != custStats.suspended web/APK
+// dan != fallback NOC yang memakai billing.suspended).
 function customerState(customer, onlineUsernames) {
-  const status = String(customer.status || 'active').trim().toLowerCase();
-  if (ISOLATED.has(status)) return 'isolated';
-  if (status !== 'active') return 'unknown';
-  const uname = String(customer.pppoe_username || '').trim().toLowerCase();
-  if (!uname) return 'unknown';
-  return onlineUsernames.has(uname) ? 'online' : 'offline';
+  return customerPresenceState(customer, onlineUsernames);
+}
+function isPresenceIsolatedStatus(status) {
+  const g = customerStatusGroup(status);
+  return g === 'suspended' || g === 'deferred';
+}
+function statusGroupCounts(list) {
+  const out = { active: 0, suspended: 0, deferred: 0, inactive: 0, other: 0 };
+  for (const u of list || []) out[customerStatusGroup(u && u.status)]++;
+  return out;
 }
 
 /**
@@ -605,7 +618,7 @@ function processPresence(customers, onlineUsernames, opts = {}) {
       }
       const uname = String(c.pppoe_username || '').trim();
       if (ambiguousUsernames.has(uname.toLowerCase()) &&
-          !ISOLATED.has(String(c.status || 'active').toLowerCase())) {
+          !isPresenceIsolatedStatus(c.status)) {
         // Ambigu: presence lama dipertahankan apa adanya (timer
         // offline/notified tidak direset), tidak ada event tebakan.
         continue;
@@ -1153,7 +1166,7 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
       (c.router_id !== null && c.router_id !== undefined && c.router_id !== ''
         ? verifiedRouterIds.has(String(c.router_id)) : allRoutersVerified);
     const ambiguous = dupUsernames.has(uname) &&
-      !ISOLATED.has(String(c.status || 'active').toLowerCase());
+      !isPresenceIsolatedStatus(c.status);
     const state = ambiguous ? 'unknown'
       : verified ? customerState(c, onlineUsernames)
       : (presenceById.get(c.id) ? presenceById.get(c.id).state : 'unknown');
@@ -1165,6 +1178,7 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
       routerId: c.router_id || null, oltId: c.olt_id || null, odpId: c.odp_id || null,
       odpName: c.odp_name || null, ponPort: c.pon_port || null,
       lat: num(c.lat), lng: num(c.lng), odpLat: num(c.odp_lat), odpLng: num(c.odp_lng),
+      statusGroup: customerStatusGroup(c.status),
       state,
       sinceTs: p ? p.since_ts : null,
       offlineSinceTs: state === 'offline' && p ? (p.offline_since_ts || null) : null,
@@ -1189,7 +1203,10 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     total: users.length,
     online: pppoeVerified ? users.filter(u => u.state === 'online').length : null,
     offline: pppoeVerified ? users.filter(u => u.state === 'offline').length : null,
-    isolated: users.filter(u => u.state === 'isolated').length,
+    // isolated = kelompok suspended dashboard (sama custStats),
+    // deferred terpisah; state presence keduanya 'isolated'.
+    isolated: users.filter(u => u.statusGroup === 'suspended').length,
+    deferred: users.filter(u => u.statusGroup === 'deferred').length,
     unknown: users.filter(u => u.state === 'unknown').length,
     pppoeActive: pppoeVerified
       ? routers.filter(r => r.pppoeQueryOk).reduce((a, r) => a + (r.pppoeActive || 0), 0) : null,
@@ -1223,7 +1240,7 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     }));
   }
   counts.billingCustomers = {
-    total: counts.total, active: customers.filter(c => String(c.status || '').trim().toLowerCase() === 'active').length,
+    total: counts.total, ...statusGroupCounts(customers),
     isolated: counts.isolated, online: counts.online, offline: counts.offline
   };
   counts.apVoucher = apVoucherService.publicSummary(apVoucher);
@@ -1256,15 +1273,21 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
   const areaMap = new Map(), odpMap = new Map();
   for (const u of users) {
     const ak = u.area || 'Tanpa Area';
-    if (!areaMap.has(ak)) areaMap.set(ak, { area: ak, total: 0, online: 0, offline: 0, isolated: 0, lat: null, lng: null });
+    if (!areaMap.has(ak)) areaMap.set(ak, { area: ak, total: 0, online: 0, offline: 0, isolated: 0, deferred: 0, lat: null, lng: null });
     const a = areaMap.get(ak);
-    a.total++; if (a[u.state] !== undefined) a[u.state]++;
+    a.total++;
+    if (u.state === 'online' || u.state === 'offline') a[u.state]++;
+    if (u.statusGroup === 'suspended') a.isolated++;
+    if (u.statusGroup === 'deferred') a.deferred++;
     if (a.lat === null && u.lat !== null && u.lng !== null) { a.lat = u.lat; a.lng = u.lng; }
     if (u.odpId) {
       if (!odpMap.has(u.odpId)) odpMap.set(u.odpId, { odpId: u.odpId, name: u.odpName || `ODP ${u.odpId}`,
-        total: 0, online: 0, offline: 0, isolated: 0, lat: u.odpLat, lng: u.odpLng });
+        total: 0, online: 0, offline: 0, isolated: 0, deferred: 0, lat: u.odpLat, lng: u.odpLng });
       const o = odpMap.get(u.odpId);
-      o.total++; if (o[u.state] !== undefined) o[u.state]++;
+      o.total++;
+      if (u.state === 'online' || u.state === 'offline') o[u.state]++;
+      if (u.statusGroup === 'suspended') o.isolated++;
+      if (u.statusGroup === 'deferred') o.deferred++;
     }
   }
   const outageMap = {
@@ -1285,7 +1308,8 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
       total: mine.length,
       online: r.pppoeQueryOk ? mine.filter(u => u.state === 'online').length : null,
       offline: r.pppoeQueryOk ? mine.filter(u => u.state === 'offline').length : null,
-      isolated: mine.filter(u => u.state === 'isolated').length,
+      isolated: mine.filter(u => u.statusGroup === 'suspended').length,
+      deferred: mine.filter(u => u.statusGroup === 'deferred').length,
       unknown: mine.filter(u => u.state === 'unknown').length
     };
     r.sessions = {
@@ -1316,7 +1340,8 @@ async function collectSnapshot(now = Date.now(), opts = {}) {
     total: unassigned.length,
     online: unassigned.filter(u => u.state === 'online').length,
     offline: unassigned.filter(u => u.state === 'offline').length,
-    isolated: unassigned.filter(u => u.state === 'isolated').length
+    isolated: unassigned.filter(u => u.statusGroup === 'suspended').length,
+    deferred: unassigned.filter(u => u.statusGroup === 'deferred').length
   };
 
   // Traffic total + simpan sampel grafik.
