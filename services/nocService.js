@@ -2727,6 +2727,11 @@ function bundleInterfaces(bundle, now, settingsOverride) {
   const wanChoice = interfaceRoles.chooseUplinkWithSource(
     formatted, settings, bundle.routerId, detectedWanName);
   const wanName = wanChoice.name;
+  if (!wanName) {
+    // Identitas WAN lama tidak boleh hidup terus di sampler live
+    // sesudah bundle terbaru tidak menemukan WAN/LAN1 lagi.
+    liveWanIdentity.delete(String(bundle.routerId));
+  }
   if (wanName) {
     liveWanIdentity.set(String(bundle.routerId),
       { name: wanName, source: wanChoice.source, at: Date.now() });

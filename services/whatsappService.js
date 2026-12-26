@@ -284,16 +284,65 @@ function normalizePaymentSuccessTemplate(template) {
 const DEFAULT_BROADCAST_PAID_TEMPLATE =
 `{{sapaan}}
 
-Terima kasih sudah membayar tepat waktu, Kak.
+Terima kasih atas kepercayaan dan pembayaran tepat waktu Kakak. Dengan senang hati kami kabarkan tagihan Kakak saat ini *sudah lunas / tidak ada tunggakan*, layanan dapat Kakak nikmati dengan nyaman.
 
 👤 *Pelanggan:* {{nama}}
-Broadcast tagihan {{company}} tanggal 28: tagihan Kakak saat ini *sudah lunas / tidak ada tunggakan*.
-
 📦 *Paket:* {{paket}}
 Portal pelanggan: {{link}}
 
-Salam,
+Salam hormat,
 Tim Gobes Net`;
+
+/** Baris invoice PDF + login OTP, satu ejaan di semua pesan tagihan. */
+const PDF_OTP_LINE =
+  '🧾 *Invoice PDF:* tersedia di www.gobes.my.id — silakan masuk ' +
+  'portal pelanggan dengan kode OTP WhatsApp, lalu unduh PDF ' +
+  'tagihan Kakak di sana.';
+
+/**
+ * Pastikan fakta wajib BC28 tampil sopan+elegan walau template
+ * tersimpan lama belum memuatnya: paket asli, periode, masa
+ * layanan isolir-ke-isolir, total, nominal QRIS, dan baris PDF
+ * OTP www.gobes.my.id. Fakta yang sudah tampil tidak didobel.
+ * Pelanggan lunas (paid=true) tidak diberi total/QRIS/Rp0.
+ * Murni teks; nominal tidak dihitung ulang di sini.
+ */
+function ensureBroadcast28Facts(message, facts = {}) {
+  let text = String(message || '').trim();
+  const rp = (v) => 'Rp ' + Number(v).toLocaleString('id-ID');
+  const lines = [];
+  const paket = String(facts.paket || '').trim();
+  if (paket && paket !== '-' && !text.includes(paket)) {
+    lines.push(`📦 *Paket:* ${paket}`);
+  }
+  const periode = String(facts.periode || '').trim();
+  if (periode && periode !== '-' && !text.includes(periode)) {
+    lines.push(`📅 *Periode:* ${periode}`);
+  }
+  const masa = String(facts.masaLayanan || '').trim();
+  if (masa && !text.includes(masa)) {
+    lines.push(`🗓️ *Masa layanan:* ${masa}`);
+  }
+  if (!facts.paid && Number(facts.total) > 0 &&
+      !text.includes(Number(facts.total).toLocaleString('id-ID'))) {
+    lines.push(`💰 *Total Tagihan:* ${rp(facts.total)}`);
+  }
+  if (!facts.paid && Number(facts.qrisNominal) > 0 &&
+      !/nominal qris/i.test(text)) {
+    lines.push(`💰 *Nominal QRIS (termasuk kode unik):* ${rp(facts.qrisNominal)}`);
+  }
+  if (!(/www\.gobes\.my\.id/i.test(text) && /pdf/i.test(text) &&
+      /otp/i.test(text))) {
+    lines.push(PDF_OTP_LINE);
+  }
+  if (!lines.length) return text;
+  const block = lines.join('\n');
+  const closing = text.search(/\n\s*Salam(?: hormat)?\s*,/i);
+  if (closing >= 0) {
+    return text.slice(0, closing) + '\n\n' + block + text.slice(closing);
+  }
+  return text + '\n\n' + block;
+}
 
 /**
  * Kabar lunas broadcast tanggal 28 template terpisah dari pengingat
@@ -342,16 +391,16 @@ function renderBroadcastPaidTemplate(template, values = {}) {
 const DEFAULT_ISOLIR_TEMPLATE =
 `{{sapaan}}
 
-Mohon maaf atas ketidaknyamanannya, layanan Kakak saat ini terisolir sementara. Terima kasih atas pengertian Kakak.
+Mohon maaf yang sebesar-besarnya atas ketidaknyamanannya, Kak. Layanan Kakak saat ini terisolir sementara, dan kami sangat berterima kasih atas pengertian Kakak.
 
 👤 *Pelanggan:* {{nama}}
-Layanan internet Kakak (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*.
+Layanan internet Kakak (Paket {{paket}}) saat ini ditangguhkan (Terisolir) karena belum melunasi tagihan sebesar *Rp {{tagihan}}*. Begitu pembayaran kami terima, layanan Kakak kami buka kembali secepatnya.
 
 {{qris_qr}}
 
 Portal pelanggan: {{link}}
 
-Salam,
+Salam hormat,
 Tim Gobes Net`;
 
 /**
@@ -559,7 +608,7 @@ function renderIsolirTemplate(template, values = {}) {
   // Audit38 integrasi: sama seperti broadcast lunas, nilai
   // fakta ditandai kurungnya + replacer fungsi.
   const fact = (v) => ticketGreeting.protectFactBraces(v ?? '');
-  return normalizeIsolirTemplate(template)
+  const renderedIsolir = normalizeIsolirTemplate(template)
     .replace(/\{\{sapaan\}\}|\{sapaan\}/gi,
       () => fact(ticketGreeting.sapaanPelanggan(
         values.greetingName !== undefined ? values.greetingName
@@ -580,6 +629,9 @@ function renderIsolirTemplate(template, values = {}) {
     .replace(/{{company}}/gi, () => fact(values.company || 'GOBESNET'))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  // Baris PDF OTP sama seperti BC28, tidak dobel bila template
+  // tersimpan sudah memuatnya.
+  return ensureBroadcast28Facts(renderedIsolir, { paid: true });
 }
 
 
@@ -1234,6 +1286,8 @@ module.exports = {
   normalizePaymentSuccessTemplate,
   normalizeBroadcastPaidTemplate,
   renderBroadcastPaidTemplate,
+  ensureBroadcast28Facts,
+  PDF_OTP_LINE,
   normalizeIsolirTemplate,
   renderIsolirTemplate,
   normalizeReminderTemplate,

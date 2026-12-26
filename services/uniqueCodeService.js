@@ -203,10 +203,16 @@ function agentTopupPendingTotals(opts = {}) {
   const totals = [];
   let rows = [];
   try {
-    rows = db.prepare(`SELECT id, amount, payment_payload
+    rows = db.prepare(`SELECT id, amount, payment_payload, qris_amount_unique
       FROM agent_topup_requests
       WHERE LOWER(TRIM(COALESCE(status,''))) = 'pending' AND id != ?`).all(excludeId);
-  } catch (_) { return totals; }
+  } catch (_) {
+    try {
+      rows = db.prepare(`SELECT id, amount, payment_payload
+        FROM agent_topup_requests
+        WHERE LOWER(TRIM(COALESCE(status,''))) = 'pending' AND id != ?`).all(excludeId);
+    } catch (_) { return totals; }
+  }
   for (const r of rows || []) {
     let total = null;
     try {
@@ -227,6 +233,13 @@ function agentTopupPendingTotals(opts = {}) {
       if (Number.isSafeInteger(base) && base > 0) total = base;
     }
     if (total !== null) totals.push(total);
+    // Kolom qris_amount_unique topup seller juga kandidat auto
+    // payment: walau payload rusak/beda, nominal kolom itu tetap
+    // terpakai dan tidak boleh diberikan ke voucher/topup/invoice.
+    const colAmt = Number(r.qris_amount_unique);
+    if (Number.isSafeInteger(colAmt) && colAmt > 0 && colAmt !== total) {
+      totals.push(colAmt);
+    }
   }
   return totals;
 }
@@ -421,12 +434,16 @@ function allocateUniqueCode(baseAmount, opts = {}) {
 }
 
 
-function assertNotExpiredRow(row, label) {
+/** Baris pending sudah lewat payment_expires_at? (ISO/WIB lokal) */
+function isExpiredRow(row, nowMs = Date.now()) {
   const expRaw = String(row?.payment_expires_at || '').trim();
-  if (!expRaw) return;
+  if (!expRaw) return false;
   const expMs = /Z$|[+-]\d{2}:?\d{2}$/.test(expRaw) ? Date.parse(expRaw)
     : Date.parse(expRaw.replace(' ', 'T') + '+07:00');
-  if (Number.isFinite(expMs) && expMs <= Date.now()) {
+  return Number.isFinite(expMs) && expMs <= nowMs;
+}
+function assertNotExpiredRow(row, label) {
+  if (isExpiredRow(row)) {
     throw new Error(label + ' sudah kedaluwarsa; buat pesanan baru.');
   }
 }
@@ -500,7 +517,24 @@ function planCombinedInvoiceSettlement({ paidAmount, matchedInvoice, otherUnpaid
     ambiguous: Boolean(ambiguous),
     reason,
   });
-  if (!others.length) return result([], false, 'single_invoice', null, null);
+  // Snapshot komposisi saat QR diterbitkan (qris_snapshot_ids/
+  // total): bukti terkuat. QR lama yang nominal/komposisinya
+  // sudah berubah (sebagian dibayar tunai, tagihan diganti)
+  // TIDAK ditebak subsetnya: invoice lain ditahan + review.
+  let snapshotIds = null;
+  try {
+    const parsed = typeof matched.qris_snapshot_ids === 'string'
+      ? JSON.parse(matched.qris_snapshot_ids || 'null')
+      : matched.qris_snapshot_ids;
+    if (Array.isArray(parsed) && parsed.length &&
+        parsed.every((x) => Number.isSafeInteger(Number(x)) && Number(x) > 0)) {
+      snapshotIds = [...new Set(parsed.map(Number))];
+    }
+  } catch (_) { snapshotIds = null; }
+  const snapshotTotal = strictInt44(matched.qris_snapshot_total);
+  if (!others.length && !(snapshotIds && snapshotIds.length > 1)) {
+    return result([], false, 'single_invoice', null, null);
+  }
   if (paid === null || paid <= 0 ||
       matchedAmount === null || matchedAmount < 0 ||
       others.some((o) => { const a = strictInt44(o.amount); return a === null || a < 0; })) {
@@ -521,6 +555,24 @@ function planCombinedInvoiceSettlement({ paidAmount, matchedInvoice, otherUnpaid
   }
   if (!hasCode && base !== matchedAmount) {
     return result([], true, 'no_unique_code_proof', base, code);
+  }
+  if (snapshotIds) {
+    if (snapshotTotal === null || snapshotTotal !== base) {
+      return result([], true, 'qr_snapshot_total_changed', base, code);
+    }
+    const snapOthers = snapshotIds.filter((id) => id !== Number(matched.id));
+    const otherIdSet = new Set(others.map((o) => Number(o.id)));
+    if (!snapshotIds.includes(Number(matched.id)) ||
+        snapOthers.some((id) => !otherIdSet.has(id))) {
+      return result([], true, 'qr_snapshot_composition_changed', base, code);
+    }
+    const snapSum = matchedAmount + others
+      .filter((o) => snapOthers.includes(Number(o.id)))
+      .reduce((s, o) => s + strictInt44(o.amount), 0);
+    if (snapSum !== base) {
+      return result([], true, 'qr_snapshot_amount_changed', base, code);
+    }
+    return result(snapOthers, false, 'qr_snapshot_match', base, code);
   }
   if (base === matchedAmount) {
     return result([], false, 'matched_only', base, code);
@@ -559,25 +611,61 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
   if (String(fresh?.status || '').trim().toLowerCase() !== 'unpaid') throw new Error('Hanya tagihan BELUM BAYAR yang bisa dibuat kode QRIS.');
   const custId = Number(fresh?.customer_id || 0);
   let baseAmount = strictBase(fresh?.amount, 'Nominal tagihan tidak valid');
+  let snapshotIds = [invId];
   if (custId > 0) {
     // Audit32: gabungan hanya tunggakan tertagih (periode <= bulan
     // berjalan WIB) nominal integer positif; periode depan &
     // nominal negatif/desimal tidak ikut menggelembungkan QR.
+    // Pengecualian BC28 (opts.campaign): basis = tunggakan s.d.
+    // campaign + tagihan bulan depan campaign, persis ringkasan
+    // broadcast; dua bulan depan tidak ikut. Nominal invoice
+    // (termasuk Januari yang sudah digenerate) tidak diubah.
     const nowJkt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
     const pp = {}; for (const x of nowJkt) pp[x.type] = x.value;
     const curIdx = Number(pp.year) * 12 + Number(pp.month);
     const invIdx = Number(fresh.period_year) * 12 + Number(fresh.period_month);
-    if (Number.isFinite(invIdx) && invIdx <= curIdx) {
-      const rows = db.prepare("SELECT amount, period_month, period_year FROM invoices WHERE customer_id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'").all(custId);
+    const camp = opts.campaign || null;
+    const campIdx = camp && Number.isSafeInteger(Number(camp.year)) &&
+      Number(camp.month) >= 1 && Number(camp.month) <= 12
+      ? Number(camp.year) * 12 + Number(camp.month) + 1 : null;
+    const maxIdx = campIdx !== null ? campIdx : curIdx;
+    if (Number.isFinite(invIdx) && invIdx <= maxIdx) {
+      const rows = db.prepare("SELECT id, amount, period_month, period_year FROM invoices WHERE customer_id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid' ORDER BY period_year, period_month, id").all(custId);
       let sum = 0;
+      const ids = [];
       for (const r of rows) {
         const idx = Number(r.period_year) * 12 + Number(r.period_month);
         const amt = (typeof r.amount === 'number' && Number.isSafeInteger(r.amount)) ? r.amount : NaN;
-        if (Number.isFinite(idx) && idx <= curIdx && Number.isSafeInteger(amt) && amt > 0) sum += amt;
+        if (Number.isFinite(idx) && idx <= maxIdx && Number.isSafeInteger(amt) && amt > 0) {
+          sum += amt; ids.push(Number(r.id));
+        }
       }
-      if (sum > 0) baseAmount = sum;
+      if (sum > 0 && ids.includes(invId)) {
+        baseAmount = sum;
+        snapshotIds = ids;
+      }
     }
   }
+  // Snapshot komposisi QR dicatat agar pembayaran QR lama bisa
+  // dibuktikan persis invoice mana saja; komposisi berubah =
+  // review, bukan tebakan (planCombinedInvoiceSettlement).
+  const writeSnapshot = () => {
+    try {
+      db.prepare('UPDATE invoices SET qris_snapshot_ids = ?, qris_snapshot_total = ? WHERE id = ?')
+        .run(JSON.stringify(snapshotIds), baseAmount, invId);
+    } catch (_) {
+      try {
+        db.exec('ALTER TABLE invoices ADD COLUMN qris_snapshot_ids TEXT');
+      } catch (_) {}
+      try {
+        db.exec('ALTER TABLE invoices ADD COLUMN qris_snapshot_total INTEGER');
+      } catch (_) {}
+      try {
+        db.prepare('UPDATE invoices SET qris_snapshot_ids = ?, qris_snapshot_total = ? WHERE id = ?')
+          .run(JSON.stringify(snapshotIds), baseAmount, invId);
+      } catch (_) {}
+    }
+  };
   if (baseAmount > 100000000) throw new Error('Total tunggakan melebihi batas QRIS; hubungi admin.');
   const currentAmount = strictInt44(fresh?.qris_amount_unique) || 0;
   const currentCode = strictUniqueCode44(fresh?.qris_unique_code) || 0; // Audit44 #7 kode pecahan dialokasi ulang
@@ -586,7 +674,9 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
     try {
       db.prepare('UPDATE invoices SET qris_assigned_at = (NOW_LOCAL()) WHERE id = ? AND (qris_assigned_at IS NULL OR TRIM(qris_assigned_at) = \'\')').run(invId);
     } catch (_) {}
-    return { uniqueCode: currentCode, amountUnique: currentAmount };
+    writeSnapshot();
+    return { uniqueCode: currentCode, amountUnique: currentAmount,
+      baseAmount, snapshotIds };
   }
   const prefCode = (custId > 0) ? ((custId % 499 === 0) ? 499 : (custId % 499)) : null;
   const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
@@ -597,7 +687,8 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
     WHERE id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'
   `).run(uniqueCode, amountUnique, invId);
   if (upd.changes !== 1) throw new Error('Tagihan berubah saat dibuat kode QRIS; muat ulang.');
-  return { uniqueCode, amountUnique };
+  writeSnapshot();
+  return { uniqueCode, amountUnique, baseAmount, snapshotIds };
 }
 
 /**
@@ -639,7 +730,7 @@ module.exports = {
   ensureInvoiceQrisUnique,
   planCombinedInvoiceSettlement,
   ensureTopupQrisUnique,
-  agentTopupPendingTotals, assertNotExpiredRow,
+  agentTopupPendingTotals, assertNotExpiredRow, isExpiredRow,
   VOUCHER_ORDER_EXPIRY_MS,
   TOPUP_ORDER_EXPIRY_MS
 };

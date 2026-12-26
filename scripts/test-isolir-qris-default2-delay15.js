@@ -18,7 +18,7 @@ const cron = read('services/cronService.js');
 // Jalur isolir memakai alokasi + builder gambar yang sama seperti BC.
 ok(custSvc.includes("require('./uniqueCodeService').ensureInvoiceQrisUnique(inv, false)"),
   'isolir: nominal unik invoice sama jalur BC');
-ok(cron.includes('ensureInvoiceQrisUnique(inv, false)') &&
+ok(cron.includes('ensureInvoiceQrisUnique(inv0, false, { campaign: bcCampaign })') &&
    custSvc.includes('buildDynamicQrisJpgBuffer(qrisPayload, amt'),
   'isolir: gambar QRIS dinamis builder sama BC');
 ok(custSvc.includes('if (qrisImageBuffer) sendOptions.image = qrisImageBuffer') &&

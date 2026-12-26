@@ -65,10 +65,50 @@ function dueSummaryForCustomer(customer, invoices, now = new Date()) {
   };
 }
 
-/** Kelompokkan penerima broadcast per nomor ternormalisasi. */
+/**
+ * Ringkasan BC28: tagihan BULAN DEPAN campaign + tunggakan
+ * sebelumnya, bukan hanya periode <= bulan berjalan. Campaign
+ * Des 2026 memuat tunggakan s.d. Des + tagihan Januari 2027;
+ * Februari 2027 (dua bulan depan) TIDAK ikut. Campaign dikejar
+ * Januari (server mati lewat 1 Jan) tetap basis yang sama.
+ * Nominal invoice tidak diubah, hanya dipilih.
+ */
+function broadcastSummaryForCustomer(customer, invoices, campaign = {}) {
+  const cy = Number(campaign.year);
+  const cm = Number(campaign.month);
+  if (!Number.isSafeInteger(cy) || !Number.isSafeInteger(cm) ||
+      cm < 1 || cm > 12) {
+    return { customerId: Number(customer && customer.id), name: (customer && customer.name) || '',
+      invoices: [], total: 0, periodText: '', breakdownText: '' };
+  }
+  const maxIdx = cy * 12 + cm + 1; // bulan depan campaign
+  const due = (invoices || []).filter((inv) => {
+    const idx = Number(inv.period_year) * 12 + Number(inv.period_month);
+    return Number(inv.customer_id) === Number(customer.id) &&
+      Number.isFinite(idx) && idx <= maxIdx &&
+      String(inv.status || 'unpaid').trim().toLowerCase() === 'unpaid' &&
+      Number.isSafeInteger(Number(inv.amount)) && Number(inv.amount) > 0;
+  }).sort((a, b) => (a.period_year * 12 + a.period_month) -
+    (b.period_year * 12 + b.period_month));
+  const total = due.reduce((s, i) => s + Number(i.amount), 0);
+  return {
+    customerId: Number(customer.id), name: customer.name || '',
+    invoices: due, total,
+    periodText: due.map((i) => periodLabel(i.period_month, i.period_year)).join(', '),
+    breakdownText: due.map((i) =>
+      `• ${periodLabel(i.period_month, i.period_year)}: Rp ${Number(i.amount).toLocaleString('id-ID')}`).join('\n'),
+  };
+}
+
+/**
+ * Kelompokkan penerima broadcast per nomor ternormalisasi.
+ * Semua ejaan nomor sama jadi satu: 0812… = +62 812… = 62812…
+ * = 812… = +62 0812… -> 62812… (dedupe BC tidak bocor ejaan).
+ */
 function normalizePhone(v) {
   let d = String(v || '').replace(/\D/g, '');
-  if (d.startsWith('0')) d = '62' + d.slice(1);
+  if (d.startsWith('620')) d = '62' + d.slice(3);
+  else if (d.startsWith('0')) d = '62' + d.slice(1);
   else if (d.startsWith('8')) d = '62' + d;
   return d;
 }
@@ -576,7 +616,8 @@ function refundDecision({ row, gatewayOrderId, gateway, amount, baseAmount, part
 
 module.exports = {
   refundDecision,
-  GATEWAY_NAMES, classifyTopupLane, dueInvoices, dueSummaryForCustomer, periodLabel,
+  GATEWAY_NAMES, classifyTopupLane, dueInvoices, dueSummaryForCustomer,
+  broadcastSummaryForCustomer, periodLabel,
   normalizePhone, groupRecipientsByPhone, renderVoucherBuyerMessage,
   claimPaymentLinkCreation, releasePaymentLinkClaim, completePaymentLinkClaim,
   EWALLET_CREDIT_WINDOW_MS, ewalletFingerprintState, markEwalletCredited,

@@ -11,7 +11,7 @@ const usageSvc = require('./usageService');
 const { getSetting, getCurrentDateInTimezone, getWibDateString, getBroadcastDelaySeconds } = require('../config/settingsManager');
 const db = require('../config/database');
 const qrisUtil = require('../utils/qrisUtil');
-const { formatUnpaidInvoicesSummary, normalizeBroadcastPaidTemplate, renderBroadcastPaidTemplate, normalizeReminderTemplate, normalizeQrisManualTemplate } = require('./whatsappService');
+const { formatUnpaidInvoicesSummary, normalizeBroadcastPaidTemplate, renderBroadcastPaidTemplate, normalizeReminderTemplate, normalizeQrisManualTemplate, ensureBroadcast28Facts } = require('./whatsappService');
 const isolirSchedule = require('../utils/isolirSchedule');
 const moneyPolicy = require('../utils/moneyRolePolicy');
 const moneyStatus42 = require('../utils/moneyStatus');
@@ -187,6 +187,25 @@ function startCronJobs() {
   const runAutoIsolate = async (mode) => {
     try { require('./moneyAudit34Service').assertNotMaintenance(db, 'isolir otomatis'); }
     catch (e) { logger.warn('[CRON] Isolir ditahan maintenance: ' + e.message); return; }
+    // Retry MikroTik gagal (isolir/buka): hanya pelanggan
+    // berpenanda persisten, tanpa WA/status dobel. Jalan tiap
+    // jam + startup + sebelum isolir terjadwal, jadi MikroTik
+    // yang pulih tidak menunggu besok jam 12.00.
+    if (mode === 'retry' || mode === 'postpaid' || mode === 'prepaid') {
+      for (const rid of customerSvc.listMikrotikRetryIds('isolir')) {
+        try {
+          const r = await customerSvc.retrySuspendMikrotik(rid);
+          if (r && r.isolated) logger.info(`[CRON] Retry isolir MikroTik pelanggan ${rid} berhasil.`);
+        } catch (e) { logger.error(`[CRON] Retry isolir pelanggan ${rid}: ${e.message}`); }
+      }
+      for (const rid of customerSvc.listMikrotikRetryIds('aktivasi')) {
+        try {
+          const r = await customerSvc.retryActivateMikrotik(rid);
+          if (r && r.activated) logger.info(`[CRON] Retry buka isolir MikroTik pelanggan ${rid} berhasil.`);
+        } catch (e) { logger.error(`[CRON] Retry buka isolir pelanggan ${rid}: ${e.message}`); }
+      }
+      if (mode === 'retry') return;
+    }
     const now = getCurrentDateInTimezone();
     const today = now.getDate();
     logger.info(`[CRON] Menjalankan pengecekan isolir otomatis harian (Tanggal ${today})`);
@@ -253,14 +272,20 @@ function startCronJobs() {
     logger.info(`[CRON] Selesai pengecekan isolir. Total ${isolatedCount} pelanggan baru di-isolir.`);
   };
   scheduleJob('0 2 * * *', () => runAutoIsolate('prepaid'));
+  // Pascabayar: jam 12.00 tepat pada tanggal isolir input tiap
+  // pelanggan (status active/aktif), sebelum tanggalnya tidak.
   scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));
+  scheduleJob('15 * * * *', () => runAutoIsolate('retry'));
+  setTimeout(() => runAutoIsolate('retry'), 90000);
 
   scheduleJob('0 9 * * *', async () => {
     try { require('./moneyAudit34Service').assertNotMaintenance(db, 'broadcast tagihan'); }
     catch (e) { logger.warn('[CRON] Broadcast ditahan maintenance: ' + e.message); return; }
     // Broadcast KESELURUHAN tanggal 28 pukul 09.00 untuk semua
-    // pelanggan (bukan mengikuti tanggal isolir per pelanggan).
-    // Server mati tgl 28 dikejar 29-akhir bulan / tgl 1 berikutnya.
+    // pelanggan (bukan mengikuti tanggal isolir per pelanggan),
+    // isinya tagihan bulan depan. Server mati tgl 28 dikejar
+    // 29-akhir bulan dan setiap hari bulan berikutnya, lewat
+    // 1 Januari pun tetap dikejar (broadcastDue).
     const _nowBc = getCurrentDateInTimezone();
     const _bcKeys = [isolirSchedule.broadcastKey(_nowBc.getFullYear(), _nowBc.getMonth() + 1)];
     const _prevBc = _nowBc.getMonth() === 0
@@ -356,6 +381,18 @@ function startCronJobs() {
     const today = _nowBc;
     const day = today.getDate();
 
+    const _bcCampaign = isolirSchedule.parseBroadcastKey(_bcKey);
+    if (_bcCampaign) {
+      const _nextBc = _bcCampaign.month === 12
+        ? { m: 1, y: _bcCampaign.year + 1 }
+        : { m: _bcCampaign.month + 1, y: _bcCampaign.year };
+      try {
+        const madeBc = billingSvc.generateMonthlyInvoices(_nextBc.m, _nextBc.y);
+        if (madeBc > 0) logger.info(`[CRON] BC28: ${madeBc} tagihan bulan depan ${_nextBc.m}/${_nextBc.y} diterbitkan sebelum broadcast.`);
+      } catch (e) {
+        logger.error(`[CRON] BC28: generate tagihan bulan depan gagal: ${e.message}`);
+      }
+    }
     const customers = customerSvc.getAllCustomers();
     let targetCount = 0;
     let sent = 0;
@@ -363,17 +400,19 @@ function startCronJobs() {
     let batchCount = 0;
 
     const defaultTemplate =
-      `{{sapaan}}\n\n👤 *Pelanggan:* {{nama}}\n\n` +
-      `Ini adalah pengingat sebelum tanggal jatuh tempo/isolir.\n\n` +
+      `{{sapaan}}\n\n` +
+      `Terima kasih atas kepercayaan Kakak menggunakan layanan Gobes Net. Dengan hormat kami sampaikan rincian tagihan bulan depan Kakak, mohon berkenan melakukan pembayaran sebelum tanggal isolir agar layanan Kakak tetap lancar.\n\n` +
+      `👤 *Pelanggan:* {{nama}}\n` +
       `📦 *Paket:* {{paket}}\n` +
+      `📅 *Periode:* {{periode}}\n` +
+      `🗓️ *Masa layanan:* {{masa_layanan}}\n` +
       `💰 *Total Tagihan:* Rp {{tagihan}}\n` +
-      `💰 *Nominal QRIS:* Rp {{qris_nominal}}\n` +
-      `📅 *Periode:* {{rincian}}\n\n` +
-      `Mohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\n` +
-      `Terima kasih atas kerja samanya.\n` +
-      `Salam,\nAdmin ${getSetting('company_header', 'ISP')}`;
+      `💰 *Nominal QRIS:* Rp {{qris_nominal}}\n\n` +
+      `Portal pelanggan: {{link}}\n\n` +
+      `Terima kasih atas perhatian dan kerja sama Kakak.\n` +
+      `Salam hormat,\nTim Gobes Net`;
     const template = normalizeReminderTemplate(String(db.getAppSetting('whatsapp_auto_billing_message', defaultTemplate) || defaultTemplate));
-    const defaultQrisTemplate = `{Halo|Selamat Pagi|Yth.} Pelanggan {{nama}},\n\n{Berikut|Ini adalah} rincian tagihan + QRIS Pembayaran Anda:\n\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih.`;
+    const defaultQrisTemplate = `{{sapaan}}\n\nTerima kasih atas kepercayaan Kakak menggunakan layanan Gobes Net. Dengan hormat kami sampaikan rincian tagihan bulan depan Kakak:\n\n👤 *Pelanggan:* {{nama}}\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n🗓️ *Masa layanan:* {{masa_layanan}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih atas perhatian dan kerja sama Kakak.\nSalam hormat,\nTim Gobes Net`;
     const templateQris = normalizeQrisManualTemplate(String(db.getAppSetting('whatsapp_billing_qris_message', defaultQrisTemplate) || defaultQrisTemplate));
     const templateBroadcastPaid = normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', ''));
 
@@ -438,14 +477,17 @@ function startCronJobs() {
           await new Promise(r => setTimeout(r, randomDelay));
 
           const groupCustomers = c._groupCustomers && c._groupCustomers.length ? c._groupCustomers : [c];
-          // Audit33 F6: SATU basis tertagih saja (periode <= bulan
-          // berjalan) untuk teks total DAN QRIS; periode depan
-          // tidak ikut. Grup multi: rincian+QR per pelanggan.
+          // SATU basis BC28 untuk teks total DAN QRIS: tunggakan
+          // s.d. campaign + tagihan bulan depan campaign; dua
+          // bulan depan tidak ikut. Grup multi: rincian+QR per
+          // pelanggan.
           const money33 = require('./moneyAudit33Service');
-          const bcNow = getCurrentDateInTimezone();
+          const bcCampaign = isolirSchedule.parseBroadcastKey(_bcKey) ||
+            { year: _nowBc.getFullYear(), month: _nowBc.getMonth() + 1 };
           const dueByCustomer = groupCustomers.map((gc) =>
-            money33.dueSummaryForCustomer(gc,
-              billingSvc.getUnpaidInvoicesByCustomerId(gc.id) || [], bcNow));
+            money33.broadcastSummaryForCustomer(gc,
+              billingSvc.getUnpaidInvoicesByCustomerId(gc.id) || [],
+              bcCampaign));
           const unpaidInvoices = dueByCustomer.flatMap((d) =>
             d.invoices.map((inv) => ({ ...inv, _customerName: d.name })));
           const summary = formatUnpaidInvoicesSummary(unpaidInvoices);
@@ -471,7 +513,7 @@ function startCronJobs() {
                 let amt0 = Number(inv0.qris_amount_unique || 0) || 0;
                 if ((!code0 || !amt0 || (amt0 - code0 !== d.total)) && Number(inv0.id) > 0) {
                   try {
-                    const ensured = uniqueCodeService.ensureInvoiceQrisUnique(inv0, false);
+                    const ensured = uniqueCodeService.ensureInvoiceQrisUnique(inv0, false, { campaign: bcCampaign });
                     code0 = ensured.uniqueCode; amt0 = ensured.amountUnique;
                   } catch (e) {
                     logger.error(`[CRON] Gagal alokasi kode QRIS: ${e?.message || e}`);
@@ -559,12 +601,33 @@ function startCronJobs() {
             .map((gc) => gc.name).filter(Boolean))];
           const greetingName = groupNames.length === 1
             ? groupNames[0] : '';
+          // Masa layanan bulan depan isolir-ke-isolir per
+          // pelanggan (tanggal inputnya sendiri).
+          const bcCampaign2 = isolirSchedule.parseBroadcastKey(_bcKey) ||
+            { year: _nowBc.getFullYear(), month: _nowBc.getMonth() + 1 };
+          const bcWindows = groupCustomers.map((gc) => ({
+            customer: gc,
+            window: isolirSchedule.broadcastServiceWindow({
+              isolateDay: gc.isolate_day,
+              fallbackDay: getSetting('isolir_day', 2),
+              campaignYear: bcCampaign2.year,
+              campaignMonth: bcCampaign2.month })
+          }));
+          const bcMasaLabels = [...new Set(bcWindows
+            .map((x) => x.window && x.window.label).filter(Boolean))];
+          const bcMasa = bcMasaLabels.length === 1 ? bcMasaLabels[0] : '';
+          const bcPeriodeDepan = bcWindows[0] && bcWindows[0].window
+            ? bcWindows[0].window.periodLabel : '';
+          const bcPaketAsli = [...new Set(groupCustomers
+            .map((gc) => String(gc.package_name || '').trim())
+            .filter(Boolean))].join(', ');
           const greeting = require('../utils/ticketGreeting');
           let formattedMsg = !hasUnpaid
             ? renderBroadcastPaidTemplate(activeTemplate, {
                 nama: groupNames.join(', ') || c.name || 'Pelanggan',
-                greetingName, paket: c.package_name || '-',
-                periode: displayPeriode || '-', rincian: displayPeriode || '-',
+                greetingName, paket: bcPaketAsli || c.package_name || '-',
+                periode: bcPeriodeDepan || displayPeriode || '-',
+                rincian: bcPeriodeDepan || displayPeriode || '-',
                 company: getSetting('company_header', 'ISP'), link: loginLink
               })
             : (() => {
@@ -589,7 +652,8 @@ function startCronJobs() {
             .replace(/{{rincian_detail}}/gi, () => fact(summary.isMultiple ? `📋 *Rincian Tunggakan:*\n${summary.breakdownText}` : ''))
             .replace(/{{rincian}}/gi, () => fact(displayPeriode || '-'))
             .replace(/{{periode}}/gi, () => fact(displayPeriode || '-'))
-            .replace(/{{paket}}/gi, () => fact(c.package_name || '-'))
+            .replace(/{{masa_layanan}}/gi, () => fact(bcMasa || '-'))
+            .replace(/{{paket}}/gi, () => fact(bcPaketAsli || c.package_name || '-'))
             .replace(/{{link_portal}}/gi, () => loginLink)
             .replace(/{{link}}/gi, () => loginLink);
             })();
@@ -597,9 +661,12 @@ function startCronJobs() {
           if (hasUnpaid && groupCustomers.length > 1) {
             // Satu nomor banyak pelanggan: sapaan Kak (tanpa nama
             // pertama), rincian nama+periode+total+QR per pelanggan.
-            const lines = qrisPerCustomer.map((q) =>
-              `• *${q.name}* — ${q.periodText}: Rp ${q.total.toLocaleString('id-ID')}` +
-              (q.amountUnique > 0 ? ` (bayar QRIS persis Rp ${q.amountUnique.toLocaleString('id-ID')}${q.imageBuffer ? ', gambar QR atas nama ini dikirim terpisah' : ''})` : ''));
+            const lines = qrisPerCustomer.map((q) => {
+              const win = (bcWindows.find((x) =>
+                Number(x.customer.id) === Number(q.customerId)) || {}).window;
+              return `• *${q.name}* — ${q.periodText}: Rp ${q.total.toLocaleString('id-ID')}` +
+              (win ? ` (masa layanan ${win.label})` : '') +
+              (q.amountUnique > 0 ? ` (bayar QRIS persis Rp ${q.amountUnique.toLocaleString('id-ID')}${q.imageBuffer ? ', gambar QR atas nama ini dikirim terpisah' : ''})` : ''); });
             formattedMsg += `\n\n📋 *Rincian per pelanggan (bayar terpisah per nama, jangan digabung):*\n${lines.join('\n')}` +
               (qrisPerCustomer.some((q) => q.imageBuffer)
                 ? '\nScan hanya gambar QR yang caption-nya atas nama pelanggan yang dibayar.'
@@ -607,6 +674,18 @@ function startCronJobs() {
           }
           const { parseSpintax } = await import('./whatsappBot.mjs');
           formattedMsg = parseSpintax(formattedMsg);
+          // Fakta wajib BC28 (paket asli/periode/masa/total/QRIS/
+          // PDF OTP www.gobes.my.id) walau template tersimpan lama.
+          formattedMsg = ensureBroadcast28Facts(formattedMsg, {
+            paid: !hasUnpaid,
+            paket: bcPaketAsli,
+            periode: hasUnpaid ? (displayPeriode || bcPeriodeDepan)
+              : bcPeriodeDepan,
+            masaLayanan: bcMasa,
+            total: totalTagihan,
+            qrisNominal: groupCustomers.length === 1 &&
+              qrisPerCustomer[0] ? qrisPerCustomer[0].amountUnique : 0
+          });
 
           // Add subtle variation untuk menghindari spam detection
           formattedMsg = addMessageVariation(formattedMsg, i);
@@ -626,7 +705,7 @@ function startCronJobs() {
           }
           const bcPeriod = _bcKey;
           const bcDedupeKey = 'broadcast28:' + bcPeriod + ':' +
-            String(c.phone || '').replace(/\D/g, '');
+            isolirSchedule.broadcastPhoneKey(c.phone);
           const sendOptions = { category: 'broadcast', dedupeKey: bcDedupeKey,
             recipientRole: 'customer', customerName: greetingName,
             customerContext: hasUnpaid ? 'billing' : 'broadcast_paid' };
@@ -773,7 +852,7 @@ function startCronJobs() {
             c._bcClaims35 = null;
           }
           try { db.prepare("UPDATE broadcast_send_log SET status='failed_proven', updated_at=(NOW_LOCAL()) WHERE dedupe_key=?")
-            .run('broadcast28:' + _bcKey + ':' + String(c.phone || '').replace(/\D/g, '')); } catch (_) {}
+            .run('broadcast28:' + _bcKey + ':' + isolirSchedule.broadcastPhoneKey(c.phone)); } catch (_) {}
           if (/WA_GUARD_HELD/.test(errorMsg)) {
             // Ditahan anti-spam (pause/jam tenang/batas/pemutus arus):
             // berhenti total, pelanggan ini + sisa tidak ditandai

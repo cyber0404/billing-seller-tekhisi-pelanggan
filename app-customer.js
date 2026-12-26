@@ -474,9 +474,15 @@ const updateWebhookPaymentNotifMatchVoucher = db.prepare(`
   WHERE id = ?
 `);
 
+try { db.exec("ALTER TABLE invoices ADD COLUMN qris_snapshot_ids TEXT"); } catch (e) {}
+try { db.exec("ALTER TABLE invoices ADD COLUMN qris_snapshot_total INTEGER"); } catch (e) {}
+try { db.exec("ALTER TABLE public_voucher_orders ADD COLUMN payment_expires_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE public_donation_orders ADD COLUMN payment_expires_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE agent_topup_requests ADD COLUMN payment_expires_at DATETIME"); } catch (e) {}
 const selectInvoiceByUniqueAmount = db.prepare(`
   SELECT i.id, i.customer_id, i.status, i.amount, i.qris_amount_unique, i.qris_unique_code, i.notes,
-         i.qris_assigned_at, i.created_at, i.period_month, i.period_year,
+         i.qris_assigned_at, i.qris_snapshot_ids, i.qris_snapshot_total,
+         i.created_at, i.period_month, i.period_year,
          c.status as customer_status
   FROM invoices i
   JOIN customers c ON c.id = i.customer_id
@@ -486,7 +492,7 @@ const selectInvoiceByUniqueAmount = db.prepare(`
 `);
 
 const selectVoucherOrderByUniqueAmount = db.prepare(`
-  SELECT id, status, profile_name, validity, buyer_phone
+  SELECT id, status, profile_name, validity, buyer_phone, payment_expires_at
   FROM public_voucher_orders
   WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending' AND qris_amount_unique = ?
   ORDER BY id DESC
@@ -525,7 +531,7 @@ const markVoucherWaSentErr = db.prepare(`
 `);
 
 const selectDonationOrderByUniqueAmount = db.prepare(`
-  SELECT id, status, donor_name, donor_phone, amount, qris_amount_unique, qris_unique_code, notes, activation_code
+  SELECT id, status, donor_name, donor_phone, amount, qris_amount_unique, qris_unique_code, notes, activation_code, payment_expires_at
   FROM public_donation_orders
   WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending' AND qris_amount_unique = ?
   ORDER BY id DESC
@@ -597,7 +603,7 @@ let updateWebhookPaymentNotifMatchTopup = null;
 
 try {
   selectTopupOrderByUniqueAmount = db.prepare(`
-    SELECT id, customer_id, amount, qris_amount_unique, qris_unique_code, status
+    SELECT id, customer_id, amount, qris_amount_unique, qris_unique_code, status, payment_expires_at
     FROM customer_topup_requests
     WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending' AND qris_amount_unique = ?
     ORDER BY id DESC
@@ -1487,12 +1493,14 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
     if (amount != null) {
       try {
         const invCandidates = selectInvoiceByUniqueAmount.all(amount);
-        const vCandidates = selectVoucherOrderByUniqueAmount.all(amount);
-        const dCandidates = selectDonationOrderByUniqueAmount.all(amount);
-        const tCandidates = selectTopupOrderByUniqueAmount ? selectTopupOrderByUniqueAmount.all(amount) : [];
+        const notExpiredCand = (rows) => (rows || []).filter((r) =>
+          !uniqueCodeService.isExpiredRow(r));
+        const vCandidates = notExpiredCand(selectVoucherOrderByUniqueAmount.all(amount));
+        const dCandidates = notExpiredCand(selectDonationOrderByUniqueAmount.all(amount));
+        const tCandidates = notExpiredCand(selectTopupOrderByUniqueAmount ? selectTopupOrderByUniqueAmount.all(amount) : []);
         let aCandidates = [];
-        try { aCandidates = db.prepare(`SELECT id, agent_id, amount, qris_amount_unique, status, payment_payload
-          FROM agent_topup_requests WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending' AND qris_amount_unique=? ORDER BY id DESC LIMIT 2`).all(amount); } catch (_) {}
+        try { aCandidates = notExpiredCand(db.prepare(`SELECT id, agent_id, amount, qris_amount_unique, status, payment_payload, payment_expires_at
+          FROM agent_topup_requests WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending' AND qris_amount_unique=? ORDER BY id DESC LIMIT 2`).all(amount)); } catch (_) {}
         const totalCandidates = (Array.isArray(invCandidates) ? invCandidates.length : 0) + 
                                 (Array.isArray(vCandidates) ? vCandidates.length : 0) +
                                 (Array.isArray(dCandidates) ? dCandidates.length : 0) +
@@ -1568,7 +1576,8 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
             }
             if (custId > 0) {
 
-              if (String(inv.customer_status || '') === 'suspended') {
+              if (['suspended', 'isolated', 'isolir'].includes(
+                  String(inv.customer_status || '').trim().toLowerCase())) {
                 const cnt = countUnpaidInvoicesForCustomer.get(custId);
                 const unpaid = Number(cnt?.c || 0);
                 if (unpaid === 0) {

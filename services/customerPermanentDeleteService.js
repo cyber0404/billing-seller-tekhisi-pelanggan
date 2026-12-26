@@ -140,10 +140,26 @@ function assertNoBlockers(db, customer) {
       "customer_id = ? AND LOWER(COALESCE(status,'')) IN ('pending','submitted','waiting','menunggu')", [id]);
     if (n > 0) throw new PermanentDeleteError(`Masih ada ${n} top-up menunggu verifikasi. Selesaikan dulu sebelum hapus permanen.`);
   }
-  if (tableExists(db, 'invoices') && tableColumns(db, 'invoices').includes('payment_proof_status')) {
+  // Kolom asli bukti bayar invoice = proof_status + proof_url
+  // (moneyAudit32Service/customerPortal/adminPortal), BUKAN
+  // payment_proof_status: nama salah itu membuat pagar ini tidak
+  // pernah jalan di skema asli. Definisi pending sama antrean
+  // verifikasi admin (proof_url terisi + pending/submitted);
+  // pagar hapus lebih ketat: status pending saja sudah menahan
+  // walau proof_url hilang, agar uang menunggu tidak terhapus.
+  if (tableExists(db, 'invoices') && tableColumns(db, 'invoices').includes('proof_status')) {
     const n = countWhere(db, 'invoices',
-      "customer_id = ? AND LOWER(COALESCE(payment_proof_status,'')) IN ('pending','submitted','waiting','menunggu')", [id]);
+      "customer_id = ? AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted','waiting','menunggu')", [id]);
     if (n > 0) throw new PermanentDeleteError(`Masih ada ${n} bukti pembayaran menunggu verifikasi. Selesaikan dulu sebelum hapus permanen.`);
+  }
+  // Bukti bayar top-up pending sama: status topup pending sudah
+  // memblokir di atas, tetapi proof_status pending dengan status
+  // topup berubah tetap uang menunggu verifikasi.
+  if (tableExists(db, 'customer_topup_requests') &&
+      tableColumns(db, 'customer_topup_requests').includes('proof_status')) {
+    const n = countWhere(db, 'customer_topup_requests',
+      "customer_id = ? AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted','waiting','menunggu')", [id]);
+    if (n > 0) throw new PermanentDeleteError(`Masih ada ${n} bukti top-up menunggu verifikasi. Selesaikan dulu sebelum hapus permanen.`);
   }
   if (tableExists(db, 'public_ppob_orders')) {
     const n = countWhere(db, 'public_ppob_orders',

@@ -211,6 +211,48 @@ function slotDateTime(dateWib, slotName) {
   const hhmm = normalizeBriefingSlot44(slotName) === 'sore' ? '17:00:00' : '07:30:00';
   return new Date(`${date}T${hhmm}+07:00`);
 }
+/** Batas akhir jendela retry briefing.
+ * Sore (admin/teknisi 17.00, seller khusus 20.00): WAJIB melewati
+ * jam tenang 21.00-06.00 WIB. Jendela lama slot 17.00+9 jam =
+ * 02.00 dini hari membuat briefing seller 20.00 yang tertahan
+ * antrean/pause sampai masuk jam tenang kedaluwarsa SEBELUM jam
+ * tenang berakhir (hilang, bukan tertunda). Sore kini berakhir
+ * 07.15 WIB hari berikutnya (sebelum briefing pagi 07.30).
+ * Pagi tetap slot+6 jam. */
+function briefingExpiresAt(dateWib, slotName, role) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateWib || ''))
+    ? dateWib : jakartaDateString();
+  if (normalizeBriefingSlot44(slotName) === 'sore') {
+    return new Date(
+      `${addDaysDateString(date, 1)}T07:15:00+07:00`).getTime();
+  }
+  return slotDateTime(date, slotName).getTime() +
+    BRIEFING_WINDOW_MS;
+}
+/** Akhir jam tenang berikutnya (06.01 WIB bawaan) sesudah nowMs,
+ * untuk menjadwalkan retry briefing yang ditahan jam tenang tepat
+ * sesudah jam tenang selesai, bukan backoff acak yang bisa jatuh
+ * sesudah jendela slot berakhir. Setting jam tenang kustom
+ * dihormati lewat definisi waGuard yang sama. */
+function briefingQuietEndAt(nowMs) {
+  let endMinutes = 6 * 60;
+  try {
+    const waGuard = require('../utils/waGuard');
+    endMinutes = waGuard.parseQuietMinutes(
+      getSetting('wa_guard_quiet_end', 6), 6);
+  } catch (_) {}
+  // Dinding Jakarta = UTC+7 tetap (tanpa DST).
+  const jakarta = new Date(nowMs + 7 * 3600 * 1000);
+  const y = jakarta.getUTCFullYear();
+  const m = jakarta.getUTCMonth();
+  const d = jakarta.getUTCDate();
+  const curMinutes = jakarta.getUTCHours() * 60 +
+    jakarta.getUTCMinutes();
+  const dayOffset = curMinutes < endMinutes ? 0 : 1;
+  return Date.UTC(y, m, d + dayOffset,
+    Math.floor(endMinutes / 60), (endMinutes % 60) + 1, 0) -
+    7 * 3600 * 1000;
+}
 
 /* ── Claim WA briefing persisten (Audit34 #7) ──────────────
  * Status per dedupeKey: pending (sedang dikirim, lease),
@@ -378,9 +420,23 @@ function settleBriefing(dbx, dedupeKey, statusIn, reason,
       reason: reason ? String(reason).slice(0, 200) : undefined,
       updatedAt: nowMs,
       nextRetryAt: retryable
-        ? briefingNextRetryAt(status,
-            status === 'held' ? heldCount : attempts,
-            nowMs, Number(cur.expiresAt) || 0)
+        ? (() => {
+            const backoffAt = briefingNextRetryAt(status,
+              status === 'held' ? heldCount : attempts,
+              nowMs, Number(cur.expiresAt) || 0);
+            // Ditahan jam tenang: kesempatan berikut tepat sesudah
+            // jam tenang berakhir (06.01 WIB), bukan backoff yang
+            // berulang menabrak jam tenang lalu kedaluwarsa.
+            if (status === 'held' &&
+                /jam tenang/i.test(String(reason || ''))) {
+              const quietEnd = briefingQuietEndAt(nowMs);
+              const expires = Number(cur.expiresAt) || 0;
+              return expires && expires > nowMs
+                ? Math.min(Math.max(backoffAt, quietEnd), expires)
+                : Math.max(backoffAt, quietEnd);
+            }
+            return backoffAt;
+          })()
         : undefined,
       // Teks hanya disimpan selama masih bisa di-retry.
       text: retryable ? cur.text : undefined,
@@ -1076,8 +1132,10 @@ class MorningBriefingService {
       // WA pagi + sore semua peran, claim persisten
       // pending/sent/uncertain/held (Audit34 #7).
       const waGuard = require('../utils/waGuard');
-      const expiresAt = slotDateTime(dateWib, slotName).getTime() +
-        BRIEFING_WINDOW_MS + (slotName === 'sore' ? 3 * 3600 * 1000 : 0);
+      // Jendela retry per peran: sore melewati jam tenang sampai
+      // 07.15 WIB besok (seller 20.00 tidak hilang kena jam tenang).
+      const expiresAtFor = (role) =>
+        briefingExpiresAt(dateWib, slotName, role);
       for (const rec of byPhone.values()) {
         if (!roleWanted(rec.role)) continue;
         const dedupeKey =
@@ -1085,7 +1143,7 @@ class MorningBriefingService {
         const text = textFor(rec);
         const claim = claimBriefing(dbx, dedupeKey, {
           phone: rec.phone, text, role: rec.role,
-          slotName, dateWib, expiresAt }, nowMs);
+          slotName, dateWib, expiresAt: expiresAtFor(rec.role) }, nowMs);
         if (claim.action !== 'send') {
           if (claim.action === 'skip-backoff') {
             // Masih antre held/failed, belum waktunya retry:
@@ -1262,10 +1320,18 @@ class MorningBriefingService {
           continue;
         }
         if (!entry.phone || !entry.text) continue;
+        // Entry lama (sebelum perbaikan) bisa memegang expiresAt
+        // 02.00 yang memotong jam tenang: jendela sore dihitung
+        // ulang dan yang lebih panjang menang, briefing seller
+        // 20.00 yang masih antre tidak ikut kedaluwarsa.
+        const rescuedExpiresAt = Math.max(
+          Number(entry.expiresAt) || 0,
+          briefingExpiresAt(entry.dateWib, entry.slotName,
+            entry.role));
         const claim = claimBriefing(dbx, dedupeKey, {
           phone: entry.phone, text: entry.text, role: entry.role,
           slotName: entry.slotName, dateWib: entry.dateWib,
-          expiresAt: entry.expiresAt }, nowMs);
+          expiresAt: rescuedExpiresAt }, nowMs);
         if (claim.action === 'skip-backoff') { backoff++; continue; }
         if (claim.action !== 'send') continue;
         retried++;
@@ -1316,7 +1382,8 @@ module.exports._internals = { normalizeWaNumber, briefingSlot,
   briefingChannel, jakartaDateString, addDaysDateString,
   wibDayBounds, wibMonthBounds, querySellerBriefingData, mergeSellerBriefingData,
   countClosedYesterday, queryAttendanceToday,
-  slotDateTime, claimBriefing, settleBriefing, briefingStore,
+  slotDateTime, briefingExpiresAt, briefingQuietEndAt,
+  claimBriefing, settleBriefing, briefingStore,
   normalizeBriefingSlot44, normalizeBriefingStatus44,
   saveBriefingStore, briefingNextRetryAt,
   BRIEFING_STORE_KEY, BRIEFING_MAX_ATTEMPTS, BRIEFING_WINDOW_MS };

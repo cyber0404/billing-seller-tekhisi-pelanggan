@@ -478,11 +478,27 @@ function applyRoles(interfaces, settings, routerId, evidence) {
  * jadi Imam cukup memilih Jalur Internet sekali di Pengaturan bila
  * perkiraannya salah.
  */
-/** Port fisik LAN1 (ether1/sfp1, boleh bersufiks nama mis. ether1-HIMNET). */
+/** Port fisik LAN1 (ether1/sfp1, boleh bersufiks nama mis.
+ * ether1-HIMNET). Disabled/link-down TETAP LAN1: kunci ether1
+ * tidak boleh lepas hanya karena port sedang mati/nonaktif lalu
+ * traffic diam-diam pindah ke interface distribusi lain (rate 0
+ * jujur lebih benar daripada angka port lain). Interface logis
+ * (VLAN/bridge/VPN) yang kebetulan bernama ether1 bukan port. */
 function isLan1Interface(iface) {
-  if (!iface || isDynamic(iface) || truthy(iface.disabled)) return false;
-  return /^ether1(?:$|[^0-9])/i.test(String(iface.name || '')) ||
-    /^sfp(?:-?sfp)?1(?:$|[^0-9])/i.test(String(iface.name || ''));
+  if (!iface || isDynamic(iface) || isLogicalInterface(iface)) return false;
+  const name = String(iface.name || '').trim();
+  return /^ether1(?:$|[^0-9])/i.test(name) ||
+    /^sfp(?:-?sfp)?1(?:$|[^0-9])/i.test(name) ||
+    /^lan1(?:$|[^0-9])/i.test(name);
+}
+/** Urutan kunci LAN1: ether1 persis/bersufiks menang atas sfp1
+ * dan nama LAN1, apa pun urutan daftar dari MikroTik. */
+function lan1Rank(iface) {
+  const name = String(iface && iface.name || '').trim();
+  if (/^ether1(?:$|[^0-9])/i.test(name)) return 0;
+  if (/^sfp(?:-?sfp)?1(?:$|[^0-9])/i.test(name)) return 1;
+  if (/^lan1(?:$|[^0-9])/i.test(name)) return 2;
+  return 9;
 }
 
 function chooseUplinkWithSource(interfaces, settings, routerId, detectedWanName) {
@@ -494,7 +510,8 @@ function chooseUplinkWithSource(interfaces, settings, routerId, detectedWanName)
   // tidak boleh menggelembungkan speedometer dengan traffic lokal
   // yang sama berulang. LAN1 link-down tetap LAN1 (rate 0 jujur),
   // bukan pindah diam-diam ke port lain.
-  const lan1 = list.find(isLan1Interface);
+  const lan1 = list.filter(isLan1Interface)
+    .sort((a, b) => lan1Rank(a) - lan1Rank(b))[0] || null;
   if (lan1) {
     const manualLan1 = roleFor(settings, routerId, lan1.name) === 'uplink';
     return { name: lan1.name,

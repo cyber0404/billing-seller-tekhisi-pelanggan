@@ -280,6 +280,9 @@ function isSuspendedPortalExemptPath(reqPath) {
   ) return true;
   if (p.startsWith('/public/')) return true;
   if (p.startsWith('/payment/')) return true;
+  // Bukti tagihan PDF tetap bisa diunduh pelanggan terisolir
+  // (sesi OTP pemilik / token tagihan diverifikasi di route-nya).
+  if (/^\/invoice\/\d+\/pdf$/.test(p)) return true;
   const staticPages = ['/tos', '/privacy', '/refund-policy', '/about', '/contact', '/check-billing', '/voucher'];
   if (staticPages.includes(p)) return true;
   return false;
@@ -1031,6 +1034,7 @@ const {
   updatePassword,
   requestReboot,
   normalizeWifiSsid,
+  normalizeWifiPassword,
   wifiChangeDedupeKey,
   wifiPartialNote,
   updateCustomerTag
@@ -2738,10 +2742,12 @@ router.post('/change-password', async (req, res) => {
   const profile = sessionProfile(req);
   if (!profile) return res.redirect('/customer/login');
   const loginId = String(profile.phone || '').trim();
-  const passwordRaw = req.body ? req.body.password : '';
-  const password = String(passwordRaw ?? '').replace(/[\r\n\t]+/g, '').trim();
-  if (password.length < 8) {
-    req.session._msg = { type: 'danger', text: 'Gagal mengubah password. Pastikan minimal 8 karakter.' };
+  const password = normalizeWifiPassword(req.body ? req.body.password : '');
+  // Validasi 8-63 di depan (sama customerDeviceService/customerAPI):
+  // dulu >63 lolos ke semua kandidat ACS lalu gagal dengan pesan
+  // menyesatkan "perangkat offline", padahal sandinya yang kepanjangan.
+  if (password.length < 8 || password.length > 63) {
+    req.session._msg = { type: 'danger', text: 'Gagal mengubah password WiFi. Password wajib 8-63 karakter (spasi di awal/akhir tidak dihitung).' };
     return res.redirect('/customer/dashboard');
   }
 
@@ -3007,7 +3013,9 @@ router.get('/invoice/:id/pdf', async (req, res) => {
     const filename = `Invoice_INV-${String(inv.id).padStart(4, '0')}_${safeName}.pdf`;
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${filename}"`,
+      // Unduh bukti tagihan: attachment agar HP menyimpan berkas,
+      // bukan hanya membuka pratinjau inline yang sulit disimpan.
+      'Content-Disposition': `attachment; filename="${filename}"`,
       'Content-Length': pdfBuffer.length
     });
     return res.send(pdfBuffer);

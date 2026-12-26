@@ -1207,7 +1207,7 @@
                             <% } else if (Number(itemAmt) > 0) { %>
                             <span class="d-inline-block ms-1" style="font-size:11px;color:#fde68a;white-space:normal;max-width:190px;vertical-align:middle">Saldo kurang (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %>). <a href="/customer/topup" style="color:#7dd3fc;font-weight:700">Isi saldo</a> dulu untuk bayar pakai saldo.</span>
                             <% } %>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#38bdf8;"></i> <span style="color:#ffffff;">PDF</span>
                             </a>
                           <% } else if (['paid','lunas'].includes(invSt)) { %>
@@ -1217,7 +1217,7 @@
                             <a href="/customer/invoice/<%= inv.id %>/print" class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: linear-gradient(135deg, #4338ca, #4f46e5); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Cetak Faktur A4 Standar">
                               <i class="bi bi-printer-fill" style="font-size:15px; color:#ffffff;"></i> <span>Faktur A4</span>
                             </a>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh PDF">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh PDF">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#ffffff;"></i> <span>PDF</span>
                             </a>
                           <% } %>
@@ -1283,7 +1283,7 @@
                             <% } else if (Number(itemAmt) > 0) { %>
                             <div style="font-size:12px;color:#fde68a">Saldo kurang (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %> dari Rp <%= Number(itemAmt).toLocaleString('id-ID') %>). <a href="/customer/topup" style="color:#7dd3fc;font-weight:700">Isi saldo</a> dulu untuk bayar pakai saldo.</div>
                             <% } %>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn text-white fw-bold w-100 shadow" style="background: rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.25); border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn text-white fw-bold w-100 shadow" style="background: rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.25); border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:16px; color:#38bdf8;"></i> <span style="color:#ffffff;">Unduh Tagihan PDF</span>
                             </a>
                           </div>
@@ -1295,7 +1295,7 @@
                             <a href="/customer/invoice/<%= inv.id %>/print" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #4338ca, #4f46e5); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
                               <i class="bi bi-printer-fill" style="font-size:15px; color:#ffffff;"></i> <span>Faktur A4</span>
                             </a>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#ffffff;"></i> <span>PDF</span>
                             </a>
                           </div>
@@ -1515,9 +1515,9 @@
         <form action="/customer/change-password" method="POST">
           <div class="modal-body p-4">
             <div class="mb-3">
-              <label class="form-label fw-bold" style="color:#f8fafc; font-size:13px;">Kata Sandi WiFi Baru (Minimal 8 Karakter)</label>
-              <input autocomplete="new-password" type="password" name="password" id="modalPassInput" class="form-control text-white p-3" minlength="8" style="background:rgba(30,41,59,0.95); border:1px solid rgba(16,185,129,0.4); border-radius:14px; font-weight:600; color:#ffffff;" placeholder="Contoh: Rahasia12345" required>
-              <div class="form-text small" style="color:#e2e8f0; font-weight:600;">Gunakan minimal 8 kombinasi huruf dan angka. Simpan password baru ini baik-baik.</div>
+              <label class="form-label fw-bold" style="color:#f8fafc; font-size:13px;">Kata Sandi WiFi Baru (8-63 Karakter)</label>
+              <input autocomplete="new-password" type="password" name="password" id="modalPassInput" class="form-control text-white p-3" minlength="8" maxlength="63" style="background:rgba(30,41,59,0.95); border:1px solid rgba(16,185,129,0.4); border-radius:14px; font-weight:600; color:#ffffff;" placeholder="Contoh: Rahasia12345" required>
+              <div class="form-text small" style="color:#e2e8f0; font-weight:600;">Gunakan 8-63 kombinasi huruf dan angka. Simpan password baru ini baik-baik.</div>
             </div>
           </div>
           <div class="modal-footer border-0 pt-0 pb-4 px-4 d-flex gap-2">

@@ -195,6 +195,8 @@ function ensureMoneyAudit32Schema(dbIn, opts = {}) {
   const addCol = (table, col, ddl) => {
     if (tableExists(db, table) && !hasCol(db, table, col)) execSafe(`ALTER TABLE ${table} ADD COLUMN ${ddl}`, `${table}.${col}`);
   };
+  addCol('invoices', 'qris_snapshot_ids', 'qris_snapshot_ids TEXT');
+  addCol('invoices', 'qris_snapshot_total', 'qris_snapshot_total INTEGER');
   addCol('invoices', 'payment_method', "payment_method TEXT DEFAULT ''");
   addCol('invoices', 'proof_url', "proof_url TEXT DEFAULT ''");
   addCol('invoices', 'proof_status', "proof_status TEXT DEFAULT ''");
@@ -315,6 +317,39 @@ function ensureMoneyAudit32Schema(dbIn, opts = {}) {
       WHEN EXISTS (SELECT 1 FROM agent_transactions WHERE agent_id=OLD.id)
         OR COALESCE(OLD.balance,0) <> 0
       BEGIN SELECT RAISE(ABORT, 'seller berriwayat/saldo tidak boleh dihapus'); END`, 'agent-del');
+  }
+  // Tabrakan nominal unik LINTAS tabel (invoice/voucher/topup
+  // pelanggan/donasi/topup seller): allocator aplikasi sudah
+  // memeriksa, trigger ini pagar terakhir race alokasi->insert
+  // dan jalur tulis lain. Nominal aktif yang sama di entitas
+  // lain = ABORT, bukan dua kandidat auto payment ambigu.
+  // Baris lama yang sudah dobel tidak disentuh; hanya tulis
+  // baru/berubah status-nominal yang dijaga.
+  {
+    const qrisTables = [
+      ['invoices', 'unpaid'],
+      ['public_voucher_orders', 'pending'],
+      ['customer_topup_requests', 'pending'],
+      ['public_donation_orders', 'pending'],
+      ['agent_topup_requests', 'pending'],
+    ].filter(([t]) => tableExists(db, t) &&
+      hasCol(db, t, 'qris_amount_unique') && hasCol(db, t, 'status'));
+    for (const [table, activeStatus] of qrisTables) {
+      const clash = qrisTables.map(([other, otherStatus]) =>
+        `EXISTS (SELECT 1 FROM ${other} WHERE ` +
+        `LOWER(TRIM(COALESCE(status,'')))='${otherStatus}' AND ` +
+        `qris_amount_unique = NEW.qris_amount_unique` +
+        (other === table ? ' AND id <> NEW.id' : '') + ')'
+      ).join(' OR ');
+      const when = `NEW.qris_amount_unique IS NOT NULL AND ` +
+        `NEW.qris_amount_unique > 0 AND ` +
+        `LOWER(TRIM(COALESCE(NEW.status,'')))='${activeStatus}' AND (${clash})`;
+      const msg = 'nominal QRIS unik tabrakan dengan data aktif lain';
+      execSafe(`DROP TRIGGER IF EXISTS trg_qris_clash_${table}_ins`, 'qris-clash');
+      execSafe(`DROP TRIGGER IF EXISTS trg_qris_clash_${table}_upd`, 'qris-clash');
+      execSafe(`CREATE TRIGGER trg_qris_clash_${table}_ins BEFORE INSERT ON ${table} WHEN ${when} BEGIN SELECT RAISE(ABORT, '${msg}'); END`, 'qris-clash-ins');
+      execSafe(`CREATE TRIGGER trg_qris_clash_${table}_upd BEFORE UPDATE OF qris_amount_unique, status ON ${table} WHEN ${when} BEGIN SELECT RAISE(ABORT, '${msg}'); END`, 'qris-clash-upd');
+    }
   }
   for (const w of warnings) {
     try { db.prepare('INSERT INTO money_schema_warnings (label, detail) VALUES (?,?)').run(w.label, w.error); } catch (_) {}

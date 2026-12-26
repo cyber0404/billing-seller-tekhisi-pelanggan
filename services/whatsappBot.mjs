@@ -3186,11 +3186,16 @@ export async function processIncomingCommand({
             message: r?.message || '' };
         },
       });
-      if (out.handled) { await reply(out.reply, { raw: true }); return true; }
+      // Balasan BUKA adalah jawaban perintah admin yang baru saja
+      // diketik (daftar blokir/sukses/gagal bisa identik dengan
+      // balasan <30 detik sebelumnya): dedupe balasan bot 30 detik
+      // tidak boleh menahannya, Imam mengira BUKA tidak merespons.
+      // Batas 20 balasan/menit/nomor waGuard tetap berlaku.
+      if (out.handled) { await reply(out.reply, { raw: true, allowDuplicate: true }); return true; }
     }
   } catch (e) {
     logger.warn('[WA BUKA] ' + moneyPolicy.redactSensitiveText(e.message || e));
-    await reply('⚠️ Buka blokir belum dijalankan karena pengaman belum terbaca. Kirim BUKA lagi sesudah beberapa saat.', { raw: true });
+    await reply('⚠️ Buka blokir belum dijalankan karena pengaman belum terbaca. Kirim BUKA lagi sesudah beberapa saat.', { raw: true, allowDuplicate: true });
     return true;
   }
   // Pilihan kelebihan bayar WA (S12): SALDO / KEMBALIAN.
@@ -4679,7 +4684,7 @@ export async function startWhatsAppBot() {
               const isRaw = Boolean(options && (options.raw || options.noWrap));
               const textToSend = isRaw ? String(msg).trim() : waAutoWrap(msg);
               let sentId = '';
-              const result = await waGuard.run({ to: phone || targetJid, text: textToSend, category: 'reply' },
+              const result = await waGuard.run({ to: phone || targetJid, text: textToSend, category: 'reply', allowDuplicate: Boolean(options && options.allowDuplicate) },
                 async () => {
                   const sent = await sock.sendMessage(targetJid, { text: textToSend });
                   sentId = assertBaileysSent(sent);

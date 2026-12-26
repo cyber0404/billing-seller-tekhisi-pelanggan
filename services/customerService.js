@@ -494,8 +494,8 @@ function createCustomer(data) {
   }
 
   return db.prepare(`
-    INSERT INTO customers (nik, name, phone, email, birth_date, address, area, package_id, router_id, olt_id, odp_id, pon_port, lat, lng, genieacs_tag, pppoe_username, pppoe_password, pppoe_remote_address, isolir_profile, status, install_date, expired_at, notes, auto_isolate, isolate_day, connection_type, static_ip, mac_address, hotspot_username, hotspot_password, hotspot_profile, collector_id, is_radius)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO customers (nik, name, phone, email, birth_date, address, area, package_id, router_id, olt_id, odp_id, pon_port, lat, lng, genieacs_tag, pppoe_username, pppoe_password, pppoe_remote_address, isolir_profile, status, install_date, expired_at, notes, auto_isolate, isolate_day, connection_type, static_ip, mac_address, hotspot_username, hotspot_password, hotspot_profile, collector_id, is_radius, no_broadcast_tagihan)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     data.nik ? String(data.nik).trim() : '',
     data.name, data.phone || '', data.email || '', validateBirthDate(data.birth_date), data.address || '',
@@ -524,7 +524,11 @@ function createCustomer(data) {
     data.hotspot_password || '',
     data.hotspot_profile || '',
     strictOptionalId(data.collector_id, 'collector_id'),
-    data.is_radius !== undefined && data.is_radius !== null && data.is_radius !== '' ? strictFlag(data.is_radius, 'is_radius') : 1
+    data.is_radius !== undefined && data.is_radius !== null && data.is_radius !== '' ? strictFlag(data.is_radius, 'is_radius') : 1,
+    // Centang "Jangan kirim Broadcast Tagihan (tgl 28)": tidak
+    // dikirim = 0 (tetap menerima, perilaku lama); nilai asing
+    // ditolak strictFlag, tidak ditebak.
+    data.no_broadcast_tagihan !== undefined && data.no_broadcast_tagihan !== null && data.no_broadcast_tagihan !== '' ? strictFlag(data.no_broadcast_tagihan, 'no_broadcast_tagihan') : 0
   );
 }
 
@@ -692,6 +696,17 @@ function updateCustomer(id, data) {
   const nextAutoIsolate41 = hasAutoInput46
       ? strictFlag(data.auto_isolate, 'auto_isolate')
       : prevAutoIsolate46;
+  // Centang "Jangan kirim Broadcast Tagihan (tgl 28)": field
+  // tidak dikirim (edit teknisi/import/API lama) = nilai lama
+  // tetap, tidak diam-diam ter-reset; dikirim eksplisit 0/1
+  // (form web/APK admin) = itu yang disimpan, asing ditolak.
+  const prevNoBroadcastTagihan = prev &&
+      moneyStatus42.parseMoneyBoolean(prev.no_broadcast_tagihan) === true ? 1 : 0;
+  const nextNoBroadcastTagihan =
+    data.no_broadcast_tagihan !== undefined &&
+    data.no_broadcast_tagihan !== null && data.no_broadcast_tagihan !== ''
+      ? strictFlag(data.no_broadcast_tagihan, 'no_broadcast_tagihan')
+      : prevNoBroadcastTagihan;
   const sensitiveChanges41 = {};
   const prevStatus41 = String(prev.status || '').trim().toLowerCase();
   // Audit41 integrasi: ejaan legacy setara (isolir/isolated ->
@@ -713,6 +728,9 @@ function updateCustomer(id, data) {
     sensitiveChanges41.isolate_day = { from: prev.isolate_day ?? null, to: nextIsolateDay41 };
   if (prevAutoIsolate46 !== Number(nextAutoIsolate41))
     sensitiveChanges41.auto_isolate = { from: prevAutoIsolate46, to: nextAutoIsolate41 };
+  if (prevNoBroadcastTagihan !== nextNoBroadcastTagihan)
+    sensitiveChanges41.no_broadcast_tagihan = {
+      from: prevNoBroadcastTagihan, to: nextNoBroadcastTagihan };
   if (expiredChanged42)
     sensitiveChanges41.expired_at = { from: prevExpired42, to: expiredAt,
       reason: expiredAutoFilled42 ? 'otomatis paket prabayar'
@@ -732,8 +750,12 @@ function updateCustomer(id, data) {
         sensitiveChanges41[field44] = { from: prevRef44, to: nextRef44 };
     }
   }
+  // no_broadcast_tagihan tercatat audit lama->baru di bawah,
+  // tetapi bukan perubahan uang: tidak memaksa konfirmasi
+  // pengaturan pembayaran (sama router_id/collector_id).
   const confirmKeys44 = Object.keys(sensitiveChanges41)
-    .filter((k) => k !== 'router_id' && k !== 'collector_id');
+    .filter((k) => k !== 'router_id' && k !== 'collector_id' &&
+      k !== 'no_broadcast_tagihan');
   if (confirmKeys44.length && data._requireMoneyConfirm) {
     require('./moneyAudit34Service')
       .assertNotMaintenance(db, 'perubahan status/paket/tanggal isolir/reset promo/masa aktif pelanggan');
@@ -751,7 +773,7 @@ function updateCustomer(id, data) {
   let result;
   const applyCustomerUpdate42 = () => {
     const result = db.prepare(`
-      UPDATE customers SET nik=?, name=?, phone=?, email=?, birth_date=?, address=?, area=?, package_id=?, router_id=?, olt_id=?, odp_id=?, pon_port=?, lat=?, lng=?, genieacs_tag=?, pppoe_username=?, pppoe_password=?, pppoe_remote_address=?, isolir_profile=?, status=?, install_date=?, expired_at=?, notes=?, auto_isolate=?, isolate_day=?, cable_path=?, connection_type=?, static_ip=?, mac_address=?, hotspot_username=?, hotspot_password=?, hotspot_profile=?, collector_id=?, is_radius=?
+      UPDATE customers SET nik=?, name=?, phone=?, email=?, birth_date=?, address=?, area=?, package_id=?, router_id=?, olt_id=?, odp_id=?, pon_port=?, lat=?, lng=?, genieacs_tag=?, pppoe_username=?, pppoe_password=?, pppoe_remote_address=?, isolir_profile=?, status=?, install_date=?, expired_at=?, notes=?, auto_isolate=?, isolate_day=?, cable_path=?, connection_type=?, static_ip=?, mac_address=?, hotspot_username=?, hotspot_password=?, hotspot_profile=?, collector_id=?, is_radius=?, no_broadcast_tagihan=?
       WHERE id=?
     `).run(
       data.nik !== undefined ? (data.nik ? String(data.nik).trim() : '') : (prev.nik || ''),
@@ -785,6 +807,7 @@ function updateCustomer(id, data) {
       keep('hotspot_profile', ''),
       data.collector_id !== undefined ? strictOptionalId(data.collector_id, 'collector_id') : (prev.collector_id || null),
       data.is_radius !== undefined && data.is_radius !== null && data.is_radius !== '' ? strictFlag(data.is_radius, 'is_radius') : (prev.is_radius !== undefined && prev.is_radius !== null ? prev.is_radius : 1),
+      nextNoBroadcastTagihan,
       id
     );
     if (result.changes !== 1) {
@@ -1486,7 +1509,203 @@ function findCustomerByAny(val, options) {
   return null;
 }
 
+/**
+ * Penanda persisten MikroTik gagal (isolir/buka isolir): status
+ * lokal sudah berubah tetapi jaringan belum terbukti berubah.
+ * Cron mengulang HANYA pelanggan berpenanda ini sampai MikroTik
+ * berhasil; tanpa penanda tidak ada pengulangan/WA dobel.
+ * Penanda di app_settings agar selamat restart server.
+ */
+function mikrotikRetryKey(kind, id) {
+  return (kind === 'aktivasi' ? 'aktivasi_mikrotik_retry:' :
+    'isolir_mikrotik_retry:') + Number(id);
+}
+function markMikrotikRetry(kind, id, error) {
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY, value TEXT, updated_at DATETIME)`);
+    db.prepare('INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, (NOW_LOCAL()))')
+      .run(mikrotikRetryKey(kind, id), JSON.stringify({
+        at: new Date().toISOString(),
+        error: String(error || '').slice(0, 300) }));
+  } catch (_) {}
+}
+function clearMikrotikRetry(kind, id) {
+  try {
+    db.prepare('DELETE FROM app_settings WHERE key = ?')
+      .run(mikrotikRetryKey(kind, id));
+  } catch (_) {}
+}
+function hasMikrotikRetry(kind, id) {
+  try {
+    return Boolean(db.prepare('SELECT key FROM app_settings WHERE key = ?')
+      .get(mikrotikRetryKey(kind, id)));
+  } catch (_) { return false; }
+}
+function listMikrotikRetryIds(kind) {
+  try {
+    const prefix = kind === 'aktivasi' ? 'aktivasi_mikrotik_retry:' :
+      'isolir_mikrotik_retry:';
+    return db.prepare('SELECT key FROM app_settings WHERE key LIKE ?')
+      .all(prefix + '%')
+      .map((r) => Number(String(r.key).slice(prefix.length)))
+      .filter((x) => Number.isSafeInteger(x) && x > 0);
+  } catch (_) { return []; }
+}
+
+/**
+ * Kunci jaringan per pelanggan: isolir/buka isolir pelanggan
+ * yang sama tidak berjalan paralel (bayar + BUKA WA + admin
+ * bersamaan). Antrian kedua membaca status terbaru sesudah
+ * yang pertama selesai, lalu berhenti sebagai sudah-aktif/
+ * sudah-terisolir tanpa menyentuh MikroTik lagi (tidak dobel).
+ */
+const _customerNetworkLocks = new Map();
+function withCustomerNetworkLock(id, fn) {
+  const key = String(Number(id) || id || '');
+  const prev = _customerNetworkLocks.get(key) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  _customerNetworkLocks.set(key, run);
+  run.catch(() => {}).finally(() => {
+    if (_customerNetworkLocks.get(key) === run) {
+      _customerNetworkLocks.delete(key);
+    }
+  });
+  return run;
+}
+
+/** Terapkan isolir ke MikroTik saja (tanpa status/WA). Throw = gagal. */
+async function applyMikrotikIsolir(customer) {
+  const connType = normalizeConnectionType44(customer.connection_type || 'pppoe');
+  const effectiveRouterId = getEffectiveRouterId(customer.router_id);
+  const hasConn = connType === 'pppoe' && customer.pppoe_username ||
+    connType === 'static' && customer.static_ip ||
+    connType === 'hotspot' && customer.hotspot_username;
+  if (hasConn && !effectiveRouterId) {
+    throw new Error('router MikroTik tidak ditemukan');
+  }
+  const mikrotikSvc = require('./mikrotikService');
+  if (connType === 'static' && customer.static_ip) {
+    const pkg = getPackageById(customer.package_id);
+    let limit = '5M/5M';
+    if (pkg) {
+      const up = Number(pkg.speed_up || 0) || 0;
+      const down = Number(pkg.speed_down || 0) || 0;
+      const upMbps = up > 0 ? Math.max(1, Math.round(up / 1000)) : 5;
+      const downMbps = down > 0 ? Math.max(1, Math.round(down / 1000)) : 5;
+      limit = `${upMbps}M/${downMbps}M`;
+    }
+    await mikrotikSvc.manageStaticIp({
+      ip: customer.static_ip, name: customer.name, limit,
+      isolate: true
+    }, effectiveRouterId);
+  } else if (connType === 'pppoe' && customer.pppoe_username) {
+    const isolirProfile = customer.isolir_profile || 'isolir';
+    await mikrotikSvc.setPppoeProfile(
+      customer.pppoe_username, isolirProfile, effectiveRouterId);
+    if (effectiveRouterId) {
+      try {
+        await mikrotikSvc.ensurePppProfileIsolirAddressListHook(
+          isolirProfile, effectiveRouterId);
+      } catch (e) {
+        logger.warn(`[applyMikrotikIsolir] Hook profil isolir "${isolirProfile}" di router ${effectiveRouterId}: ${e.message}`);
+      }
+    }
+  } else if (connType === 'hotspot' && customer.hotspot_username) {
+    await mikrotikSvc.setHotspotUserDisabled(
+      customer.hotspot_username, true, effectiveRouterId);
+  }
+  return { mikrotikOk: true, effectiveRouterId };
+}
+
+/**
+ * Retry isolir MikroTik yang kemarin gagal. Hanya pelanggan
+ * terisolir lokal + berpenanda + masih ada tunggakan tertagih
+ * (atau prabayar berakhir); sudah bayar = penanda dibersihkan,
+ * jaringan TIDAK diisolir. Berhasil = penanda hilang, tanpa WA
+ * isolir kedua.
+ */
+async function retrySuspendMikrotik(id) {
+  return withCustomerNetworkLock(id, () => retrySuspendMikrotikInner(id));
+}
+async function retrySuspendMikrotikInner(id) {
+  const customer = getCustomerById(id);
+  if (!customer) return { isolated: false, skipped: true, message: 'Pelanggan tidak ditemukan.' };
+  if (!['suspended', 'isolated'].includes(
+      normalizeCustomerStatus44(customer.status))) {
+    clearMikrotikRetry('isolir', id);
+    return { isolated: false, skipped: true, reason: 'bukan-terisolir',
+      message: 'Status pelanggan bukan terisolir; retry isolir dibatalkan.' };
+  }
+  if (!hasMikrotikRetry('isolir', id)) {
+    return { isolated: true, alreadyIsolated: true, mikrotikOk: true,
+      message: 'Tidak ada kegagalan MikroTik tercatat; isolir tidak diulang.' };
+  }
+  try {
+    require('./moneyAudit34Service').assertNotMaintenance(db, 'retry isolir');
+  } catch (e) {
+    return { isolated: false, skipped: true, maintenance: true, message: e.message };
+  }
+  // Masih berhak diisolir? Tunggakan tertagih / prabayar berakhir.
+  const pkg = customer.package_id ? getPackageById(customer.package_id) : null;
+  const isPrepaid = moneyStatus42.isPrepaidBillingType(pkg && pkg.billing_type);
+  let stillDue = false;
+  if (isPrepaid) {
+    const exp = customer.expired_at
+      ? new Date(String(customer.expired_at).replace(' ', 'T')) : null;
+    stillDue = Boolean(exp && !isNaN(exp.getTime()) &&
+      exp.getTime() <= Date.now());
+  } else {
+    const nowWib = new Date(new Date().toLocaleString('en-US',
+      { timeZone: 'Asia/Jakarta' }));
+    const curIdx = nowWib.getFullYear() * 12 + (nowWib.getMonth() + 1);
+    const row = db.prepare(`SELECT COUNT(*) c FROM invoices
+      WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'
+        AND amount>0 AND (period_year*12+period_month) <= ?`)
+      .get(id, curIdx);
+    stillDue = Number(row && row.c || 0) > 0;
+  }
+  if (!stillDue) {
+    clearMikrotikRetry('isolir', id);
+    return { isolated: false, skipped: true, reason: 'sudah-tidak-menunggak',
+      message: 'Tagihan sudah tidak menunggak; retry isolir dibatalkan.' };
+  }
+  try {
+    await applyMikrotikIsolir(customer);
+  } catch (e) {
+    markMikrotikRetry('isolir', id, e.message);
+    logger.error(`[retrySuspendMikrotik] Masih gagal pelanggan ${id}: ${e.message}`);
+    return { isolated: false, localOnly: true, mikrotikOk: false,
+      retryPending: true,
+      message: 'MikroTik masih gagal diisolir: ' + e.message };
+  }
+  clearMikrotikRetry('isolir', id);
+  clearMikrotikRetry('aktivasi', id);
+  logger.info(`[retrySuspendMikrotik] Isolir MikroTik pelanggan ${id} akhirnya berhasil.`);
+  return { isolated: true, mikrotikOk: true, retried: true,
+    message: 'Pelanggan terisolir (retry MikroTik berhasil).' };
+}
+
 async function suspendCustomer(id, opts = {}) {
+  return withCustomerNetworkLock(id, () => suspendCustomerInner(id, opts));
+}
+
+async function suspendCustomerInner(id, opts = {}) {
+  // Sudah terisolir lokal tetapi MikroTik kemarin gagal: ini
+  // retry jaringan saja, bukan isolir baru (tanpa WA dobel).
+  {
+    const existing = getCustomerById(id);
+    if (existing && ['suspended', 'isolated'].includes(
+        normalizeCustomerStatus44(existing.status)) &&
+        hasMikrotikRetry('isolir', id)) {
+      return retrySuspendMikrotikInner(id);
+    }
+    if (existing && ['suspended', 'isolated'].includes(
+        normalizeCustomerStatus44(existing.status)) && !opts.manual) {
+      return { isolated: true, alreadyIsolated: true, mikrotikOk: true,
+        message: 'Pelanggan sudah terisolir; isolir tidak diulang.' };
+    }
+  }
   // Audit34 F4: cek ulang tepat sebelum isolir (baru bayar tidak
   // ikut terisolir), kecuali manual eksplisit opts.manual=true.
   const m34 = require('./moneyAudit34Service');
@@ -1523,8 +1742,9 @@ async function suspendCustomer(id, opts = {}) {
   if (hasMikrotikConnection && !effectiveRouterId) {
     logger.warn(`[suspendCustomer] Pelanggan "${customer.name}" (ID: ${id}) memiliki koneksi ${customer.connection_type} tapi router_id NULL dan tidak ada default router. Isolir lokal hanya, MikroTik tidak diupdate.`);
     mikrotikOk = false; mikrotikError = 'router MikroTik tidak ditemukan';
-    const updLocal = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))='active'").run(id);
+    const updLocal = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif')").run(id);
     if (!updLocal.changes) return { isolated: false, skipped: true, reason: 'status-berubah', message: 'Status pelanggan berubah; isolir dibatalkan.' };
+    markMikrotikRetry('isolir', id, mikrotikError);
     try { require('./moneyAudit32Service').queueReviewAndAlert(db, { kind: 'isolir_mikrotik_gagal',
       entityType: 'customer', entityId: id,
       reason: 'Isolir lokal tercatat tetapi MikroTik TIDAK terisolir (router tidak ditemukan); periksa manual.',
@@ -1535,35 +1755,7 @@ async function suspendCustomer(id, opts = {}) {
 
   // UPDATE MIKROTIK DULU sebelum update database status (priority: network change)
   try {
-    if (connType44 === 'static' && customer.static_ip) {
-      const pkg = getPackageById(customer.package_id);
-      let limit = '5M/5M';
-      if (pkg) {
-        const up = Number(pkg.speed_up || 0) || 0;
-        const down = Number(pkg.speed_down || 0) || 0;
-        const upMbps = up > 0 ? Math.max(1, Math.round(up / 1000)) : 5;
-        const downMbps = down > 0 ? Math.max(1, Math.round(down / 1000)) : 5;
-        limit = `${upMbps}M/${downMbps}M`;
-      }
-      await mikrotikSvc.manageStaticIp({
-        ip: customer.static_ip,
-        name: customer.name,
-        limit: limit,
-        isolate: true
-      }, effectiveRouterId);
-    } else if (connType44 === 'pppoe' && customer.pppoe_username) {
-      const isolirProfile = customer.isolir_profile || 'isolir';
-      await mikrotikSvc.setPppoeProfile(customer.pppoe_username, isolirProfile, effectiveRouterId);
-      if (effectiveRouterId) {
-        try {
-          await mikrotikSvc.ensurePppProfileIsolirAddressListHook(isolirProfile, effectiveRouterId);
-        } catch (e) {
-          logger.warn(`[suspendCustomer] Hook profil isolir "${isolirProfile}" di router ${effectiveRouterId}: ${e.message}`);
-        }
-      }
-    } else if (connType44 === 'hotspot' && customer.hotspot_username) {
-      await mikrotikSvc.setHotspotUserDisabled(customer.hotspot_username, true, effectiveRouterId);
-    }
+    await applyMikrotikIsolir(customer);
   } catch (mikrotikErr) {
     mikrotikOk = false; mikrotikError = mikrotikErr.message;
     logger.error(`[suspendCustomer] GAGAL ubah profil di MikroTik: ${mikrotikErr.message}. Status lokal ditandai, TIDAK dinyatakan terisolir penuh.`);
@@ -1571,16 +1763,22 @@ async function suspendCustomer(id, opts = {}) {
 
   // Audit34 F4: update status bersyarat (bukan data lama penuh);
   // status berubah (baru bayar/aktif lagi) = batal.
-  const statusUpd = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))='active'").run(id);
+  const statusUpd = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif')").run(id);
   if (!statusUpd.changes) {
     return { isolated: false, skipped: true, reason: 'status-berubah',
       message: 'Status pelanggan berubah saat isolir; dibatalkan.' };
   }
   if (!mikrotikOk) {
+    // Penanda retry persisten: cron mengulang MikroTik sampai
+    // berhasil, bukan berhenti di review manual saja.
+    markMikrotikRetry('isolir', id, mikrotikError);
     try { require('./moneyAudit32Service').queueReviewAndAlert(db, { kind: 'isolir_mikrotik_gagal',
       entityType: 'customer', entityId: id,
-      reason: 'Isolir MikroTik GAGAL (' + mikrotikError + '); pelanggan belum tentu terputus, periksa manual.',
+      reason: 'Isolir MikroTik GAGAL (' + mikrotikError + '); pelanggan belum tentu terputus, retry otomatis dijadwalkan.',
       dedupeKey: 'isolir-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+  } else {
+    clearMikrotikRetry('isolir', id);
+    clearMikrotikRetry('aktivasi', id);
   }
 
   // Audit43 integrasi: WA isolir memakai snapshot segar
@@ -1732,7 +1930,97 @@ function _handleUnsuspendInvoice(id, customer, wasSuspended, targetStatus) {
   }
 }
 
+/** Terapkan buka isolir ke MikroTik saja. Throw = gagal. */
+async function applyMikrotikActivate(customer) {
+  const connType = normalizeConnectionType44(customer.connection_type || 'pppoe');
+  const effectiveRouterId = getEffectiveRouterId(customer.router_id);
+  const hasConn = connType === 'pppoe' && customer.pppoe_username ||
+    connType === 'static' && customer.static_ip ||
+    connType === 'hotspot' && customer.hotspot_username;
+  if (hasConn && !effectiveRouterId) {
+    throw new Error('router MikroTik tidak ditemukan');
+  }
+  const mikrotikSvc = require('./mikrotikService');
+  if (connType === 'static' && customer.static_ip) {
+    const pkg = getPackageById(customer.package_id);
+    let limit = '5M/5M';
+    if (pkg) {
+      const up = Number(pkg.speed_up || 0) || 0;
+      const down = Number(pkg.speed_down || 0) || 0;
+      const upMbps = up > 0 ? Math.max(1, Math.round(up / 1000)) : 5;
+      const downMbps = down > 0 ? Math.max(1, Math.round(down / 1000)) : 5;
+      limit = `${upMbps}M/${downMbps}M`;
+    }
+    await mikrotikSvc.manageStaticIp({
+      ip: customer.static_ip, name: customer.name, limit,
+      isolate: false
+    }, effectiveRouterId);
+  } else if (connType === 'pppoe' && customer.pppoe_username) {
+    const pkg = getPackageById(customer.package_id);
+    const targetProfile = pkg ? pkg.name : 'default';
+    await mikrotikSvc.setPppoeProfile(
+      customer.pppoe_username, targetProfile, effectiveRouterId);
+  } else if (connType === 'hotspot' && customer.hotspot_username) {
+    const pkg = getPackageById(customer.package_id);
+    const targetProfile = String(customer.hotspot_profile || '').trim() ||
+      (pkg ? pkg.name : '');
+    await mikrotikSvc.upsertHotspotUser({
+      username: String(customer.hotspot_username || '').trim(),
+      password: String(customer.hotspot_password || customer.hotspot_username || ''),
+      profile: targetProfile,
+      macAddress: String(customer.mac_address || '').trim(),
+      disabled: false
+    }, effectiveRouterId);
+  }
+  return { mikrotikOk: true, effectiveRouterId };
+}
+
+/**
+ * Retry buka isolir MikroTik yang kemarin gagal: status lokal
+ * sudah aktif + berpenanda. Berhasil = penanda hilang; tidak
+ * ada invoice/WA buka kedua.
+ */
+async function retryActivateMikrotik(id) {
+  return withCustomerNetworkLock(id, () => retryActivateMikrotikInner(id));
+}
+async function retryActivateMikrotikInner(id) {
+  const customer = getCustomerById(id);
+  if (!customer) return { activated: false, skipped: true, message: 'Pelanggan tidak ditemukan.' };
+  if (!hasMikrotikRetry('aktivasi', id)) {
+    return { activated: true, alreadyActive: true, mikrotikOk: true,
+      message: 'Tidak ada kegagalan MikroTik tercatat; buka isolir tidak diulang.' };
+  }
+  if (!['active', 'ditangguhkan'].includes(
+      normalizeCustomerStatus44(customer.status))) {
+    clearMikrotikRetry('aktivasi', id);
+    return { activated: false, skipped: true, reason: 'bukan-aktif',
+      message: 'Status pelanggan bukan aktif; retry buka isolir dibatalkan.' };
+  }
+  try {
+    require('./moneyAudit34Service').assertNotMaintenance(db, 'retry aktivasi');
+  } catch (e) {
+    return { activated: false, skipped: true, maintenance: true, message: e.message };
+  }
+  try {
+    await applyMikrotikActivate(customer);
+  } catch (e) {
+    markMikrotikRetry('aktivasi', id, e.message);
+    return { activated: false, localOnly: true, mikrotikOk: false,
+      retryPending: true,
+      message: 'MikroTik masih gagal diaktifkan: ' + e.message };
+  }
+  clearMikrotikRetry('aktivasi', id);
+  clearMikrotikRetry('isolir', id);
+  return { activated: true, mikrotikOk: true, retried: true,
+    message: 'Pelanggan diaktifkan (retry MikroTik berhasil).' };
+}
+
 async function activateCustomer(id, targetStatus = 'active') {
+  return withCustomerNetworkLock(id,
+    () => activateCustomerInner(id, targetStatus));
+}
+
+async function activateCustomerInner(id, targetStatus = 'active') {
   // Audit43 #2: target hanya status buka yang sah; status asing
   // (suspended/inactive/teks bebas) tidak pernah ditulis lewat
   // jalur aktivasi, dan ID wajib bulat positif.
@@ -1766,6 +2054,13 @@ async function activateCustomer(id, targetStatus = 'active') {
     e.statusCode = 400; e.definiteNoEffect = true; throw e;
   }
   const connType44 = normalizeConnectionType44(customer.connection_type || 'pppoe');
+  if (normalizeCustomerStatus44(customer.status) === targetStatus) {
+    if (hasMikrotikRetry('aktivasi', id)) {
+      return retryActivateMikrotikInner(id);
+    }
+    return { activated: true, alreadyActive: true, mikrotikOk: true,
+      message: 'Pelanggan sudah aktif; buka isolir tidak diulang.' };
+  }
   // Tulis HANYA kolom status dari snapshot segar bersyarat status
   // awal: edit paket/saldo/tanggal isolir yang masuk selama
   // await MikroTik tidak ditimpa snapshot lama, dan perubahan
@@ -1798,63 +2093,28 @@ async function activateCustomer(id, targetStatus = 'active') {
         message: 'Status pelanggan berubah sejak aktivasi dimulai; aktivasi dibatalkan, periksa status terbaru.' };
     }
     _handleUnsuspendInvoice(id, written43.fresh, wasSuspended, targetStatus);
+    markMikrotikRetry('aktivasi', id, 'router MikroTik tidak ditemukan');
+    clearMikrotikRetry('isolir', id);
     try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
       kind: 'aktivasi_mikrotik_gagal', entityType: 'customer', entityId: id,
-      reason: 'Aktivasi lokal tercatat tetapi router MikroTik tidak ditemukan; periksa manual.',
+      reason: 'Aktivasi lokal tercatat tetapi router MikroTik tidak ditemukan; retry otomatis dijadwalkan.',
       dedupeKey: 'aktivasi-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
     return { activated: false, localOnly: true, mikrotikOk: false,
       message: 'Status lokal berubah, tetapi MikroTik belum diaktifkan (router tidak ditemukan).' };
   }
 
-  const mikrotikSvc = require('./mikrotikService');
   let mikrotikOk42 = true; let mikrotikError42 = '';
 
   // UPDATE MIKROTIK DULU sebelum update database status (priority: network change)
   try {
-    if (connType44 === 'static' && customer.static_ip) {
-      const pkg = getPackageById(customer.package_id);
-      let limit = '5M/5M';
-      if (pkg) {
-        const up = Number(pkg.speed_up || 0) || 0;
-        const down = Number(pkg.speed_down || 0) || 0;
-        const upMbps = up > 0 ? Math.max(1, Math.round(up / 1000)) : 5;
-        const downMbps = down > 0 ? Math.max(1, Math.round(down / 1000)) : 5;
-        limit = `${upMbps}M/${downMbps}M`;
-      }
-      await mikrotikSvc.manageStaticIp({
-        ip: customer.static_ip,
-        name: customer.name,
-        limit: limit,
-        isolate: false
-      }, effectiveRouterId);
-    } else if (connType44 === 'pppoe' && customer.pppoe_username) {
-      const pkg = getPackageById(customer.package_id);
-      const targetProfile = pkg ? pkg.name : 'default';
-      
-      // Validasi profile tidak kosong
-      if (!targetProfile || String(targetProfile).trim() === '') {
-        logger.warn(`[activateCustomer] Profile kosong untuk PPPoE user "${customer.pppoe_username}". Gunakan profile 'default'.`);
-      }
-      
-      await mikrotikSvc.setPppoeProfile(customer.pppoe_username, targetProfile, effectiveRouterId);
-    } else if (connType44 === 'hotspot' && customer.hotspot_username) {
-      const pkg = getPackageById(customer.package_id);
-      const targetProfile = String(customer.hotspot_profile || '').trim() || (pkg ? pkg.name : '');
-      await mikrotikSvc.upsertHotspotUser({
-        username: String(customer.hotspot_username || '').trim(),
-        password: String(customer.hotspot_password || '').trim(),
-        profile: targetProfile,
-        macAddress: String(customer.mac_address || '').trim(),
-        disabled: false
-      }, effectiveRouterId);
-    }
+    await applyMikrotikActivate(customer);
   } catch (mikrotikErr) {
     mikrotikOk42 = false; mikrotikError42 = mikrotikErr.message;
     logger.error(`[activateCustomer] GAGAL ubah profil di MikroTik: ${mikrotikErr.message}. Tetap update status ke database.`);
     try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
       kind: 'aktivasi_mikrotik_gagal', entityType: 'customer', entityId: id,
       reason: 'Aktivasi lokal tercatat tetapi MikroTik GAGAL diaktifkan (' +
-        mikrotikError42 + '); periksa manual.',
+        mikrotikError42 + '); retry otomatis dijadwalkan.',
       dedupeKey: 'aktivasi-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
   }
 
@@ -1872,6 +2132,13 @@ async function activateCustomer(id, targetStatus = 'active') {
       message: 'Status pelanggan berubah sejak aktivasi dimulai; status terbaru dipertahankan, aktivasi tidak dinyatakan berhasil.' };
   }
   _handleUnsuspendInvoice(id, written43.fresh, wasSuspended, targetStatus);
+  if (mikrotikOk42) {
+    clearMikrotikRetry('aktivasi', id);
+    clearMikrotikRetry('isolir', id);
+  } else {
+    markMikrotikRetry('aktivasi', id, mikrotikError42);
+    clearMikrotikRetry('isolir', id);
+  }
   return { activated: mikrotikOk42, localOnly: !mikrotikOk42,
     mikrotikOk: mikrotikOk42,
     message: mikrotikOk42 ? 'Pelanggan diaktifkan.'
@@ -2099,7 +2366,9 @@ function canCollectorAccessCustomer(collector, customer) {
 module.exports = {
   getAllCustomers, getAllCustomerAreas, getCustomerById, createCustomer, updateCustomer, deleteCustomer, bulkDeleteCustomers, deactivateCustomer, bulkDeactivateCustomers, getCustomerStats,
   getAllPackages, getPackageById, createPackage, updatePackage, deletePackage,
-  suspendCustomer, activateCustomer, findCustomerByAny, updateCustomerCablePath,
+  suspendCustomer, activateCustomer, retrySuspendMikrotik,
+  retryActivateMikrotik, listMikrotikRetryIds, hasMikrotikRetry,
+  findCustomerByAny, updateCustomerCablePath,
   resetPromoCyclesUsed, getEffectiveRouterId, topupCustomerBalance, parsePackageIdInput, assertPppoeUsernameUnique,
   strictPositiveId, strictOptionalId, strictIsolateDay, strictBalance,
   getCollectorCustomerWhere, canCollectorAccessCustomer,

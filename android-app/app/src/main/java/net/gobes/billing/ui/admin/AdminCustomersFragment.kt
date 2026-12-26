@@ -386,7 +386,10 @@ class AdminCustomersFragment : Fragment() {
                     (pkgPrice?.let { " (" + fmt.format(it) + ")" } ?: " (harga belum terbaca)") +
                     "\n💰 Saldo: " + (balance?.let { fmt.format(it) } ?: "belum terbaca") +
                     "\n📍 " + address.ifBlank { "alamat belum terbaca" } +
-                    "\n📅 Tgl Jatuh Tempo: " + (isolDay?.let { "Tgl $it" } ?: "belum terbaca")
+                    "\n📅 Tgl Jatuh Tempo: " + (isolDay?.let { "Tgl $it" } ?: "belum terbaca") +
+                    (if (net.gobes.billing.util.JsonRows
+                            .strictCountInt(c, "no_broadcast_tagihan") == 1)
+                        "\n📣 Broadcast Tagihan tgl 28: TIDAK DIKIRIM" else "")
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
                 textSize = 11.5f
                 setPaddingDp(0, 8, 0, 12)
@@ -631,6 +634,13 @@ class AdminCustomersFragment : Fragment() {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setText("2")
         }
+        val cbNoBroadcast = CheckBox(ctx).apply {
+            text = "Jangan kirim Broadcast Tagihan (tgl 28)\n" +
+                "Pelanggan ini dilewati broadcast tagihan tanggal 28 saja. " +
+                "Tagihan, isolir, dan notifikasi pembayaran tetap jalan. " +
+                "Pelanggan lain yang nomor WA-nya sama tetap menerima."
+            setPaddingDp(0, 12, 0, 4)
+        }
 
         val spinnerPkg = Spinner(ctx)
         val pkgNames = availablePackages.map {
@@ -647,6 +657,7 @@ class AdminCustomersFragment : Fragment() {
         layout.addView(etPppoe)
         layout.addView(etPass)
         layout.addView(etIsolDay)
+        layout.addView(cbNoBroadcast)
 
         // Kunci idempotency STABIL per dialog tambah pelanggan:
         // retry/timeout dialog yang sama tidak membuat pelanggan
@@ -685,9 +696,10 @@ class AdminCustomersFragment : Fragment() {
                     Toast.makeText(ctx, error, Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
+                val noBroadcast = if (cbNoBroadcast.isChecked) 1 else 0
                 val idempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
                     pendingScope,
-                    "$name:$phone:$addr:$pkgId:$pppoe:$pass:${isolDay ?: 2}",
+                    "$name:$phone:$addr:$pkgId:$pppoe:$pass:${isolDay ?: 2}:$noBroadcast",
                     "apk-customer-create-")
                 if (idempotencyKey == null) {
                     Toast.makeText(ctx, net.gobes.billing.util.PendingSubmit.BLOCKED_HINT,
@@ -700,7 +712,7 @@ class AdminCustomersFragment : Fragment() {
                 dialog.setCanceledOnTouchOutside(false)
                 DialogInputs.lock(layout)
                 // Kosong = tanggal isolir bawaan tgl 2, tidak crash.
-                processCreateCustomer(name, phone, addr, pkgId, pppoe, pass, isolDay ?: 2, idempotencyKey) { outcome ->
+                processCreateCustomer(name, phone, addr, pkgId, pppoe, pass, isolDay ?: 2, noBroadcast, idempotencyKey) { outcome ->
                     net.gobes.billing.util.PendingSubmit.clear(pendingScope, outcome)
                     if (outcome == SubmitOutcome.SUCCESS) { if (dialog.isShowing) dialog.dismiss() }
                     else {
@@ -718,7 +730,7 @@ class AdminCustomersFragment : Fragment() {
         dialog.show()
     }
 
-    private fun processCreateCustomer(name: String, phone: String, address: String, packageId: Int, pppoe: String, pass: String, isolateDay: Int, idempotencyKey: String, onResult: (SubmitOutcome) -> Unit = {}) {
+    private fun processCreateCustomer(name: String, phone: String, address: String, packageId: Int, pppoe: String, pass: String, isolateDay: Int, noBroadcastTagihan: Int, idempotencyKey: String, onResult: (SubmitOutcome) -> Unit = {}) {
         val ctx = context ?: run { onResult(SubmitOutcome.REJECTED); return }
         lifecycleScope.launch {
             Toast.makeText(ctx, "Mendaftarkan pelanggan...", Toast.LENGTH_SHORT).show()
@@ -732,6 +744,7 @@ class AdminCustomersFragment : Fragment() {
                 put("pppoe_username", pppoe)
                 put("pppoe_password", pass)
                 put("isolate_day", isolateDay)
+                put("no_broadcast_tagihan", noBroadcastTagihan)
                 put("idempotency_key", idempotencyKey)
             }.toString()
 
@@ -748,10 +761,22 @@ class AdminCustomersFragment : Fragment() {
                         ?: net.gobes.billing.util.JsonRows.strictId(json.optJSONObject("data"), "id")
                     val classified = SubmitOutcomeClassifier.classify(resp.code,
                         net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
-                    Pair(if (classified == SubmitOutcome.SUCCESS && newId == null)
+                    // Centang BC28 wajib terbaca cocok dari server;
+                    // server lama yang mengabaikannya tidak boleh
+                    // dilaporkan berhasil dicentang.
+                    val savedNoBroadcast =
+                        net.gobes.billing.util.JsonRows.strictCountInt(json, "no_broadcast_tagihan")
+                            ?: net.gobes.billing.util.JsonRows.strictCountInt(
+                                json.optJSONObject("data"), "no_broadcast_tagihan")
+                    val noBroadcastUnproven = classified == SubmitOutcome.SUCCESS &&
+                        noBroadcastTagihan == 1 && savedNoBroadcast != 1
+                    Pair(if (classified == SubmitOutcome.SUCCESS &&
+                            (newId == null || noBroadcastUnproven))
                         SubmitOutcome.UNKNOWN else classified,
                         if (classified == SubmitOutcome.SUCCESS && newId == null)
                             "Pelanggan dilaporkan berhasil tetapi ID-nya belum terbaca; jangan daftar lagi, periksa daftar dulu."
+                        else if (noBroadcastUnproven)
+                            "Pelanggan terdaftar tetapi centang Jangan kirim Broadcast Tagihan (tgl 28) belum terbaca tersimpan; jangan daftar lagi, periksa lewat Ubah Pelanggan."
                         else net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank { "" })
                 } catch (_: Exception) { Pair(SubmitOutcome.UNKNOWN, "") }
             }
@@ -798,6 +823,21 @@ class AdminCustomersFragment : Fragment() {
             // jangan diganti 2 diam-diam.
             setText(if (curIsol in 1..31) curIsol.toString() else "")
             hint = "Tgl Isolir Bulanan (1-31), kosong = tetap"
+        }
+        // Centang BC28: nilai server belum terbaca (APK baru vs
+        // server lama) = checkbox mati + field tidak dikirim,
+        // nilai lama tidak diam-diam dilepas.
+        val curNoBroadcast = net.gobes.billing.util.JsonRows
+            .strictCountInt(c, "no_broadcast_tagihan")?.takeIf { it == 0 || it == 1 }
+        val cbNoBroadcast = CheckBox(ctx).apply {
+            text = "Jangan kirim Broadcast Tagihan (tgl 28)" +
+                (if (curNoBroadcast == null) " (belum terbaca dari server — tidak diubah)" else "") +
+                "\nPelanggan ini dilewati broadcast tagihan tanggal 28 saja. " +
+                "Tagihan, isolir, dan notifikasi pembayaran tetap jalan. " +
+                "Pelanggan lain yang nomor WA-nya sama tetap menerima."
+            isChecked = curNoBroadcast == 1
+            isEnabled = curNoBroadcast != null
+            setPaddingDp(0, 12, 0, 4)
         }
 
         val spinnerPkg = Spinner(ctx)
@@ -852,6 +892,7 @@ class AdminCustomersFragment : Fragment() {
         layout.addView(spinnerPkg)
         layout.addView(TextView(ctx).apply { text = "Tgl Isolir Bulanan:" })
         layout.addView(etIsolDay)
+        layout.addView(cbNoBroadcast)
 
         val dialog = AlertDialog.Builder(ctx)
             .setTitle("✏️ Ubah Pelanggan")
@@ -894,7 +935,8 @@ class AdminCustomersFragment : Fragment() {
                     saveBtn.text = "Menyimpan…"
                     dialog.setCancelable(false)
                     dialog.setCanceledOnTouchOutside(false)
-                    processUpdateCustomer(cId, name, phone, addr, pppoe, pass, pkgId, isolDay) { ok ->
+                    processUpdateCustomer(cId, name, phone, addr, pppoe, pass, pkgId, isolDay,
+                        if (curNoBroadcast == null) null else if (cbNoBroadcast.isChecked) 1 else 0) { ok ->
                         if (ok) { if (dialog.isShowing) dialog.dismiss() }
                         else {
                             dialog.setCancelable(true)
@@ -929,7 +971,7 @@ class AdminCustomersFragment : Fragment() {
         dialog.show()
     }
 
-    private fun processUpdateCustomer(id: Int, name: String, phone: String, address: String, pppoe: String, pass: String, packageId: Int?, isolateDay: Int?, onResult: (Boolean) -> Unit = {}) {
+    private fun processUpdateCustomer(id: Int, name: String, phone: String, address: String, pppoe: String, pass: String, packageId: Int?, isolateDay: Int?, noBroadcastTagihan: Int?, onResult: (Boolean) -> Unit = {}) {
         val ctx = context ?: run { onResult(false); return }
         lifecycleScope.launch {
             Toast.makeText(ctx, "Memperbarui data...", Toast.LENGTH_SHORT).show()
@@ -948,6 +990,10 @@ class AdminCustomersFragment : Fragment() {
                 // tidak dikirim, paket lama dipertahankan server.
                 if (packageId != null) put("package_id", packageId)
                 if (isolateDay != null) put("isolate_day", isolateDay)
+                // null = centang BC28 belum terbaca & dibiarkan:
+                // field tidak dikirim, nilai lama dipertahankan.
+                if (noBroadcastTagihan != null)
+                    put("no_broadcast_tagihan", noBroadcastTagihan)
                 // Audit41: klik Perbarui dialog = konfirmasi paket/
                 // tanggal isolir berubah.
                 put("confirm_money_settings", 1)
@@ -970,6 +1016,8 @@ class AdminCustomersFragment : Fragment() {
                             savedPkg == packageId) &&
                         (isolateDay == null ||
                             net.gobes.billing.util.JsonRows.strictCountInt(data, "isolate_day") == isolateDay) &&
+                        (noBroadcastTagihan == null ||
+                            net.gobes.billing.util.JsonRows.strictCountInt(data, "no_broadcast_tagihan") == noBroadcastTagihan) &&
                         net.gobes.billing.util.JsonRows.strictBalance(data, "balance") != null
                     Pair(resp.isSuccessful &&
                         net.gobes.billing.util.JsonRows.successTrue(json) && savedMatches,

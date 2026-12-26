@@ -1557,7 +1557,11 @@ async function fetchRouterTraffic(router, now) {
     const wanChoice = interfaceRoles.chooseUplinkWithSource(
       [...byName.values()], settings, router.id,
       cachedWan && Date.now() - cachedWan.ts < 10 * 60 * 1000 ? cachedWan.name : null);
-    const wanName = wanChoice.name || (cachedWan ? cachedWan.name : null);
+    // Cache WAN lama hanya boleh hidup bila ia sendiri LAN1/ether1;
+    // cache interface distribusi tidak mengalahkan kunci ether1.
+    const wanName = wanChoice.name ||
+      (cachedWan && interfaceRoles.isLan1Interface({ name: cachedWan.name })
+        ? cachedWan.name : null);
     out.traffic.wanInterface = wanName;
     out.traffic.wanSource = wanChoice.source;
     if (wanName && byName.has(wanName.toLowerCase())) {

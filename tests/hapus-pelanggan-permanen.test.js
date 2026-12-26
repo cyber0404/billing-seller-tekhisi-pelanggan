@@ -24,7 +24,7 @@ function fixture() {
     CREATE TABLE invoices (id INTEGER PRIMARY KEY, customer_id INTEGER
       REFERENCES customers(id) ON DELETE CASCADE, period_month INT,
       period_year INT, amount REAL, status TEXT, paid_at TEXT,
-      created_at TEXT, payment_proof_status TEXT);
+      created_at TEXT, proof_url TEXT, proof_status TEXT);
     CREATE TABLE collector_payment_requests (id INTEGER PRIMARY KEY,
       customer_id INTEGER REFERENCES customers(id) ON DELETE CASCADE,
       invoice_id INTEGER REFERENCES invoices(id) ON DELETE CASCADE,
@@ -32,7 +32,7 @@ function fixture() {
     CREATE TABLE tickets (id INTEGER PRIMARY KEY, customer_id INTEGER
       REFERENCES customers(id) ON DELETE CASCADE, status TEXT);
     CREATE TABLE customer_topup_requests (id INTEGER PRIMARY KEY,
-      customer_id INTEGER, amount REAL, status TEXT);
+      customer_id INTEGER, amount REAL, status TEXT, proof_url TEXT, proof_status TEXT);
     CREATE TABLE customer_usage (id INTEGER PRIMARY KEY, customer_id INTEGER);
     CREATE TABLE agent_transactions (id INTEGER PRIMARY KEY,
       customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
@@ -60,9 +60,11 @@ test('nama salah / saldo / pending / stok / duplikat / AP memblokir sebelum Mikr
   const cases = [
     ['nama salah', (db) => {}, 'Budi Lain'],
     ['saldo bukan nol', (db) => db.prepare('UPDATE customers SET balance=5000').run(), 'Budi Santoso'],
-    ['topup pending', (db) => db.prepare("INSERT INTO customer_topup_requests VALUES (1,1,50000,'pending')").run(), 'Budi Santoso'],
+    ['topup pending', (db) => db.prepare("INSERT INTO customer_topup_requests (id,customer_id,amount,status) VALUES (1,1,50000,'pending')").run(), 'Budi Santoso'],
     ['collector pending', (db) => db.prepare("INSERT INTO collector_payment_requests VALUES (1,1,NULL,'pending')").run(), 'Budi Santoso'],
-    ['bukti bayar pending', (db) => db.prepare("INSERT INTO invoices (id,customer_id,amount,status,payment_proof_status) VALUES (1,1,100000,'unpaid','pending')").run(), 'Budi Santoso'],
+    ['bukti bayar pending', (db) => db.prepare("INSERT INTO invoices (id,customer_id,amount,status,proof_url,proof_status) VALUES (1,1,100000,'unpaid','/uploads/payment_proofs/uji.jpg','pending')").run(), 'Budi Santoso'],
+    ['bukti bayar pending spasi/kapital', (db) => db.prepare("INSERT INTO invoices (id,customer_id,amount,status,proof_url,proof_status) VALUES (1,1,100000,'unpaid','/uploads/payment_proofs/uji.jpg',' Submitted ')").run(), 'Budi Santoso'],
+    ['bukti topup pending status berubah', (db) => db.prepare("INSERT INTO customer_topup_requests VALUES (1,1,50000,'cancelled','/uploads/payment_proofs/uji.jpg','pending')").run(), 'Budi Santoso'],
     ['stok terpasang', (db) => db.prepare('INSERT INTO inventory_stock VALUES (1,1)').run(), 'Budi Santoso'],
     ['username duplikat', (db) => addCustomer(db, { id: 2, name: 'Budi Dua' }), 'Budi Santoso'],
     ['secret AP voucher', (db) => db.prepare("INSERT INTO voucher_ap_profiles VALUES (1,'BUDI-PPPOE')").run(), 'Budi Santoso'],
@@ -86,7 +88,7 @@ test('sukses: secret dihapus, riwayat ikut terhapus, arsip snapshot tanpa rahasi
   db.prepare("INSERT INTO invoices (id,customer_id,period_month,period_year,amount,status) VALUES (1,1,12,2026,150000,'paid'),(2,1,1,2027,150000,'unpaid')").run();
   db.prepare("INSERT INTO collector_payment_requests VALUES (1,1,1,'approved')").run();
   db.prepare("INSERT INTO tickets VALUES (1,1,'closed')").run();
-  db.prepare("INSERT INTO customer_topup_requests VALUES (1,1,50000,'paid')").run();
+  db.prepare("INSERT INTO customer_topup_requests (id,customer_id,amount,status) VALUES (1,1,50000,'paid')").run();
   db.prepare('INSERT INTO customer_usage VALUES (1,1)').run();
   db.prepare('INSERT INTO agent_transactions VALUES (1,1,1)').run();
   let mtArgs = null; let auditInfo = null;

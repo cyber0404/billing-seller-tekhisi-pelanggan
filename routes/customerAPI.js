@@ -1306,7 +1306,7 @@ router.get('/app/admin/customers', requireAdminApiAuth, (req, res) => {
     const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit, 10) || 150));
     const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
     let q = `
-      SELECT c.id, c.name, c.phone, c.address, c.status, c.pppoe_username, c.isolate_day, c.package_id, c.area,
+      SELECT c.id, c.name, c.phone, c.address, c.status, c.pppoe_username, c.isolate_day, c.package_id, c.area, c.no_broadcast_tagihan,
              c.balance as balance,
              p.name as package_name, p.price as package_price,
              (SELECT count(*) FROM invoices WHERE customer_id = c.id AND (LOWER(TRIM(COALESCE(status,''))) = 'unpaid')) as unpaid_count,
@@ -1350,7 +1350,7 @@ router.post('/app/admin/customers/create', requireAdminApiAuth, requireAdminOnly
   const idemScope = idemKey ? 'api-customer-create:' + (req.admin?.id || '') + ':' + idemKey : '';
   let idemEffectDone = false;
   try {
-    const { name, phone, address, package_id, pppoe_username, pppoe_password, isolate_day } = req.body || {};
+    const { name, phone, address, package_id, pppoe_username, pppoe_password, isolate_day, no_broadcast_tagihan } = req.body || {};
     if (!name || !phone) return res.status(400).json({ success: false, message: 'Nama dan nomor WhatsApp wajib diisi' });
     const parsedPkgCreate = customerSvc.parsePackageIdInput(package_id);
     if (!parsedPkgCreate.ok || parsedPkgCreate.value === null ||
@@ -1380,7 +1380,11 @@ router.post('/app/admin/customers/create', requireAdminApiAuth, requireAdminOnly
       pppoe_password: pppoePasswordAdmin,
       connection_type: 'pppoe',
       isolate_day: Number(isolate_day) >= 1 && Number(isolate_day) <= 31 ? Number(isolate_day) : 2,
-      status: 'active'
+      status: 'active',
+      // Centang "Jangan kirim Broadcast Tagihan (tgl 28)" dari
+      // APK admin; tidak dikirim APK lama = 0 di service,
+      // nilai asing ditolak ketat service.
+      ...(no_broadcast_tagihan !== undefined ? { no_broadcast_tagihan } : {})
     };
 
     require('../services/moneyAudit34Service')
@@ -1391,6 +1395,7 @@ router.post('/app/admin/customers/create', requireAdminApiAuth, requireAdminOnly
     if (idemScope) {
       const fp = [custData.name, custData.phone, custData.address,
         custData.package_id, custData.pppoe_username, custData.isolate_day,
+        custData.no_broadcast_tagihan ?? 0,
         crypto.createHash('sha256').update(String(custData.pppoe_password || '')).digest('hex').slice(0, 16)
       ].join(':');
       const claim = moneyIdemStore.claim(idemScope, fp);
@@ -1412,8 +1417,10 @@ router.post('/app/admin/customers/create', requireAdminApiAuth, requireAdminOnly
     }
     idemEffectDone = true;
     const newId = Number(inserted.lastInsertRowid || inserted);
+    const savedNoBroadcast = require('../utils/moneyStatus')
+      .parseMoneyBoolean(customerSvc.getCustomerById(newId)?.no_broadcast_tagihan) === true ? 1 : 0;
     if (idemScope) moneyIdemStore.complete(idemScope,
-      { success: true, message: 'Pelanggan berhasil didaftarkan.', customerId: newId });
+      { success: true, message: 'Pelanggan berhasil didaftarkan.', customerId: newId, no_broadcast_tagihan: savedNoBroadcast });
 
     // Kirim notifikasi WA selamat datang jika aktif
     try {
@@ -1434,7 +1441,7 @@ router.post('/app/admin/customers/create', requireAdminApiAuth, requireAdminOnly
       }
     } catch (_) {}
 
-    const payload = { success: true, message: `Pelanggan "${custData.name}" berhasil didaftarkan!`, customerId: newId };
+    const payload = { success: true, message: `Pelanggan "${custData.name}" berhasil didaftarkan!`, customerId: newId, no_broadcast_tagihan: savedNoBroadcast };
     if (idemScope) moneyIdemStore.complete(idemScope, payload);
     res.json(payload);
   } catch (e) {
@@ -1453,7 +1460,7 @@ router.post('/app/admin/customers/create', requireAdminApiAuth, requireAdminOnly
 // Admin: Update Data Pelanggan (Native)
 router.post('/app/admin/customers/update', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
-    const { id, name, phone, address, package_id, pppoe_username, pppoe_password, isolate_day } = req.body || {};
+    const { id, name, phone, address, package_id, pppoe_username, pppoe_password, isolate_day, no_broadcast_tagihan } = req.body || {};
     const cId = customerSvc.strictPositiveId(id);
     if (cId === null) return res.status(400).json({ success: false, message: 'ID Pelanggan wajib angka bulat positif' });
 
@@ -1505,6 +1512,12 @@ router.post('/app/admin/customers/update', requireAdminApiAuth, requireAdminOnly
       ...(req.body?.expired_at !== undefined
         ? { expired_at: req.body.expired_at,
             expired_at_reason: req.body.expired_at_reason } : {}),
+      // Centang "Jangan kirim Broadcast Tagihan (tgl 28)":
+      // eksplisit 0/1 dari APK admin disimpan (0 = lepas
+      // centang); tidak dikirim APK lama = nilai lama dari
+      // ...existing tetap; asing ditolak ketat service.
+      ...(no_broadcast_tagihan !== undefined
+        ? { no_broadcast_tagihan } : {}),
       _actor_type: 'admin',
       _actor_name: req.admin?.name || req.admin?.username || 'Admin'
     };
@@ -1512,9 +1525,16 @@ router.post('/app/admin/customers/update', requireAdminApiAuth, requireAdminOnly
     customerSvc.updateCustomer(cId, updated);
     const saved = customerSvc.getCustomerById(cId);
     const savedBalance = saved ? customerSvc.strictBalance(saved.balance) : null;
+    const savedNoBroadcast = saved && require('../utils/moneyStatus')
+      .parseMoneyBoolean(saved.no_broadcast_tagihan) === true ? 1 : 0;
+    const expectedNoBroadcast = no_broadcast_tagihan !== undefined
+      ? (require('../utils/moneyStatus')
+          .parseMoneyBoolean(no_broadcast_tagihan) === true ? 1 : 0)
+      : savedNoBroadcast;
     if (!saved || customerSvc.strictPositiveId(saved.id) !== cId ||
         (saved.package_id || null) !== parsedPkgUpdate.value ||
         customerSvc.strictIsolateDay(saved.isolate_day) !== parsedIsolate ||
+        savedNoBroadcast !== expectedNoBroadcast ||
         savedBalance === null) {
       return res.status(500).json({ success: false,
         message: 'Hasil edit pelanggan belum terbaca cocok dari server; muat ulang daftar sebelum mencoba lagi.' });
@@ -1522,7 +1542,8 @@ router.post('/app/admin/customers/update', requireAdminApiAuth, requireAdminOnly
     res.json({ success: true,
       message: `Data pelanggan "${updated.name}" berhasil diperbarui!`,
       data: { customerId: cId, package_id: saved.package_id || null,
-        isolate_day: parsedIsolate, balance: savedBalance } });
+        isolate_day: parsedIsolate, balance: savedBalance,
+        no_broadcast_tagihan: savedNoBroadcast } });
   } catch (e) {
     res.status(e.statusCode || 500).json({ success: false, message: e.statusCode ? e.message : 'Gagal memperbarui pelanggan: ' + e.message });
   }

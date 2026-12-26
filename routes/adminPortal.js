@@ -3352,7 +3352,8 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
   try {
     if (custIdemScope) {
       const fp = [req.body.name, req.body.phone, req.body.pppoe_username,
-        req.body.package_id, req.body.connection_type]
+        req.body.package_id, req.body.connection_type,
+        req.body.no_broadcast_tagihan || '0']
         .map(v => String(v || '').trim().toLowerCase()).join('|');
       const claim = moneyIdemStore.claim(custIdemScope, fp);
       if (claim.state === 'done') {
@@ -3376,6 +3377,16 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
     }
     const connectionType = String(req.body.connection_type || 'pppoe').trim().toLowerCase() || 'pppoe';
     req.body.connection_type = connectionType;
+    // Centang "Jangan kirim Broadcast Tagihan (tgl 28)": form web
+    // mengirim penanda *_present; checkbox tidak dicentang tidak
+    // ikut terkirim, jadi diterjemahkan eksplisit 0 di sini agar
+    // melepas centang benar-benar tersimpan. Nilai tercentang
+    // diteruskan apa adanya untuk divalidasi ketat service.
+    if (req.body.no_broadcast_tagihan_present !== undefined) {
+      if (req.body.no_broadcast_tagihan === undefined)
+        req.body.no_broadcast_tagihan = '0';
+      delete req.body.no_broadcast_tagihan_present;
+    }
 
     if (connectionType !== 'pppoe') req.body.pppoe_username = '';
     if (connectionType !== 'static') req.body.static_ip = '';
@@ -3602,6 +3613,16 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
     const customerId = Number(req.params.id);
     const connectionType = String(req.body.connection_type || 'pppoe').trim().toLowerCase() || 'pppoe';
     req.body.connection_type = connectionType;
+    // Centang "Jangan kirim Broadcast Tagihan (tgl 28)": form web
+    // mengirim penanda *_present; checkbox tidak dicentang tidak
+    // ikut terkirim, jadi diterjemahkan eksplisit 0 di sini agar
+    // melepas centang benar-benar tersimpan. Nilai tercentang
+    // diteruskan apa adanya untuk divalidasi ketat service.
+    if (req.body.no_broadcast_tagihan_present !== undefined) {
+      if (req.body.no_broadcast_tagihan === undefined)
+        req.body.no_broadcast_tagihan = '0';
+      delete req.body.no_broadcast_tagihan_present;
+    }
 
     if (connectionType !== 'pppoe') req.body.pppoe_username = '';
     if (connectionType !== 'static') req.body.static_ip = '';

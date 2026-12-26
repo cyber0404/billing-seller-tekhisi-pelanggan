@@ -54,28 +54,78 @@ function broadcastKey(year, month1to12) {
 
 /**
  * Broadcast keseluruhan tanggal 28 pukul 09.00 (cron harian 09.00
- * yang memanggil). Server mati tanggal 28: dikejar 29-akhir bulan,
- * dan bila masih belum terkirim juga dikejar tanggal 1 bulan
- * berikutnya pukul 09.00 (sebelum isolir tanggal 2 mayoritas).
- * Kunci per bulan mencegah kirim dobel; bulan yang kuncinya sudah
- * ada tidak dikirim lagi.
+ * yang memanggil), isinya tagihan BULAN DEPAN. Server mati
+ * tanggal 28: dikejar 29-akhir bulan, dan bila masih belum
+ * terkirim juga dikejar SETIAP hari bulan berikutnya pukul 09.00
+ * — lewat tanggal 1 Januari pun tetap dikejar, tidak hangus
+ * hanya karena server mati melewati tanggal 1. Bulan lama yang
+ * belum selesai didahulukan dari campaign bulan berjalan
+ * (mis. server hidup lagi 28 Jan: campaign Des dikejar dulu,
+ * campaign Jan menyusul hari berikutnya), supaya tidak ada
+ * campaign yang hilang. Kunci+progres per bulan mencegah kirim
+ * dobel; bulan yang sudah done tidak dikirim lagi.
  * Mengembalikan { due, key, catchUp } — key = bulan broadcastnya.
  */
 function broadcastDue(now, doneKeys) {
   const done = doneKeys instanceof Set ? doneKeys : new Set(doneKeys || []);
   const y = now.getFullYear();
   const m = now.getMonth() + 1;
+  const prev = m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 };
+  const prevKey = broadcastKey(prev.y, prev.m);
   if (now.getDate() >= 28) {
+    if (!done.has(prevKey)) return { due: true, key: prevKey, catchUp: true };
     const key = broadcastKey(y, m);
     return { due: !done.has(key), key, catchUp: now.getDate() > 28 };
   }
-  if (now.getDate() === 1) {
-    const prev = m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 };
-    const key = broadcastKey(prev.y, prev.m);
-    // Hanya kejar bila broadcast bulan lalu memang belum tercatat.
-    return { due: !done.has(key), key, catchUp: true };
-  }
-  return { due: false, key: broadcastKey(y, m), catchUp: false };
+  // Tanggal 1-27: hanya kejar campaign bulan lalu yang belum
+  // tercatat selesai (server mati / gagal sebagian / WA putus).
+  return { due: !done.has(prevKey), key: prevKey, catchUp: true };
+}
+
+/** Bulan campaign dari kunci broadcast; null bila kunci asing. */
+function parseBroadcastKey(key) {
+  const hit = /^gobesnet_broadcast_(\d{4})-(\d{2})$/.exec(String(key || ''));
+  if (!hit) return null;
+  const year = Number(hit[1]);
+  const month = Number(hit[2]);
+  if (month < 1 || month > 12) return null;
+  return { year, month };
+}
+
+const MONTHS_ID = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei',
+  'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+/**
+ * Masa layanan tagihan bulan depan campaign BC28, dari tanggal
+ * isolir pelanggan ke tanggal isolir berikutnya. Contoh campaign
+ * Des 2026, isolir tgl 2: tagihan Januari 2027 masa
+ * 2 Januari 2027 – 2 Februari 2027 (isolir berikutnya 2 Feb 12.00, sesuai kata Imam).
+ * Tanggal 29/30/31 di bulan pendek memakai hari terakhir bulan
+ * itu, sama effectiveIsolateDay. Murni, tanpa mengubah nominal.
+ */
+function broadcastServiceWindow({ isolateDay, fallbackDay,
+  campaignYear, campaignMonth } = {}) {
+  const cy = Number(campaignYear);
+  const cm = Number(campaignMonth);
+  if (!Number.isSafeInteger(cy) || !Number.isSafeInteger(cm) ||
+      cm < 1 || cm > 12) return null;
+  const start = cm === 12 ? { y: cy + 1, m: 1 } : { y: cy, m: cm + 1 };
+  const next = start.m === 12 ? { y: start.y + 1, m: 1 }
+    : { y: start.y, m: start.m + 1 };
+  const startDay = effectiveIsolateDay(isolateDay, fallbackDay, start.y, start.m);
+  const nextDay = effectiveIsolateDay(isolateDay, fallbackDay, next.y, next.m);
+  const end = new Date(next.y, next.m - 1, nextDay);
+  // Imam: masa ditulis sampai tanggal isolir berikutnya (2 Jan–2 Feb).
+  const fmt = (d, m, y) => `${d} ${MONTHS_ID[m]} ${y}`;
+  return {
+    invoiceYear: start.y, invoiceMonth: start.m,
+    periodLabel: `${MONTHS_ID[start.m]} ${start.y}`,
+    startLabel: fmt(startDay, start.m, start.y),
+    endLabel: fmt(end.getDate(), end.getMonth() + 1, end.getFullYear()),
+    nextIsolateLabel: fmt(nextDay, next.m, next.y),
+    label: `${fmt(startDay, start.m, start.y)} – ` +
+      `${fmt(end.getDate(), end.getMonth() + 1, end.getFullYear())}`
+  };
 }
 
 /**
@@ -106,10 +156,18 @@ function parseBroadcastProgress(raw) {
   return { sentIds: new Set(), done: true }; // kunci lama = selesai
 }
 
-/** Nomor WA ternormalisasi untuk dedupe broadcast (0… -> 62…). */
+/**
+ * Nomor WA ternormalisasi untuk dedupe broadcast: semua ejaan
+ * nomor yang sama jadi satu kunci — 0812…, +62 812…, 62812…,
+ * 812… (tanpa 0/62), dan +62 0812… semuanya 62812…. Dulu
+ * ejaan 812… lolos sebagai kunci berbeda sehingga nomor yang
+ * sama bisa menerima broadcast dobel.
+ */
 function broadcastPhoneKey(phone) {
   let digits = String(phone || '').replace(/\D/g, '');
-  if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+  if (digits.startsWith('620')) digits = '62' + digits.slice(3);
+  else if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+  else if (digits.startsWith('8')) digits = '62' + digits;
   return digits;
 }
 
@@ -158,10 +216,16 @@ function serializeBroadcastProgress(sentIds, done) {
  * prabayar. Bukan hanya penunggak. Pelanggan nonaktif/terisolir,
  * tanpa secret PPPoE (mis. hotspot/voucher saja), atau tanpa nomor
  * tidak dikirimi. Dedupe nomor bersama di groupBroadcastRecipients.
+ * Centang admin no_broadcast_tagihan=1 ("Jangan kirim Broadcast
+ * Tagihan (tgl 28)") mengeluarkan pelanggan ITU saja di sini,
+ * SEBELUM pengelompokan nomor: pelanggan lain yang berbagi nomor
+ * WA yang sama tetap jadi target dan rincian tagihannya tetap
+ * terkirim (rincian pelanggan yang dicentang tidak ikut).
  */
 function broadcastTargets(customers) {
   return (Array.isArray(customers) ? customers : []).filter((c) => {
     if (!c) return false;
+    if (require('./moneyStatus').parseMoneyBoolean(c.no_broadcast_tagihan) === true) return false;
     // Audit45 #3: alias 'aktif' = aktif; status kosong/asing
     // TIDAK dianggap aktif (dulu kosong jatuh ke 'active').
     if (!require('./moneyStatus').isCustomerActiveStatus(c.status)) return false;
@@ -180,6 +244,8 @@ module.exports = {
   prepaidIsolationDue,
   broadcastKey,
   broadcastDue,
+  parseBroadcastKey,
+  broadcastServiceWindow,
   parseBroadcastProgress,
   serializeBroadcastProgress,
   broadcastPhoneKey,

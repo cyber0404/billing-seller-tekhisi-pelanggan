@@ -948,7 +948,8 @@ function digiflazzTerminalDecision({ currentStatus, nextStatus, refunded } = {})
 /* ---------- S17 broadcast bot campaign claim per pelanggan ---------- */
 function claimBroadcastCampaignRecipient(dbIn, { campaign, customerId, phone } = {}) {
   const db = core.getDb(dbIn); ensureSchema35(db);
-  const normPhone = String(phone || '').replace(/\D/g, '');
+  // Dedupe nomor semua ejaan sama: 812… = 0812… = 62812….
+  const normPhone = require('./moneyAudit33Service').normalizePhone(phone);
   const key = 'bcbot35:' + core.fingerprint([String(campaign || ''),
     String(customerId ?? ''), normPhone]);
   let out = null;

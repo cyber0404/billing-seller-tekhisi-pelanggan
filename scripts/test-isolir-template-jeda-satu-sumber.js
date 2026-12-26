@@ -17,7 +17,7 @@ const count = (s, re) => (String(s).match(re) || []).length;
 
 // Ekstrak fungsi murni whatsappService tanpa memuat dependensi.
 const wa = read('services/whatsappService.js');
-const start = wa.indexOf('const DEFAULT_ISOLIR_TEMPLATE');
+const start = wa.indexOf('const PDF_OTP_LINE');
 const end = wa.indexOf('const INDONESIAN_MONTH_NAMES');
 const ctx = { ticketGreeting: require('../utils/ticketGreeting') };
 vm.createContext(ctx);

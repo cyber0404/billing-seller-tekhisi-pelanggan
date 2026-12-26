@@ -293,6 +293,9 @@
                     <%= _autoIso46 === 0 ? t('admin.customers.auto_isolate.off', 'NONAKTIF') : (_autoIso46 === 1 ? t('admin.customers.auto_isolate.date_prefix', 'Tgl ') + (c.isolate_day >= 1 && c.isolate_day <= 31 ? c.isolate_day : 'belum terbaca') : 'belum terbaca') %>
                   </span>
                 </div>
+                <% if (c.no_broadcast_tagihan===true||c.no_broadcast_tagihan===1||['1','true','on','yes','ya','aktif'].includes(String(c.no_broadcast_tagihan??'').trim().toLowerCase())) { %>
+                <div style="font-size:10px;margin-top:4px" class="text-warning"><i class="bi bi-megaphone"></i> Broadcast Tagihan tgl 28: <strong>TIDAK DIKIRIM</strong></div>
+                <% } %>
               </td>
               <td class="text-center">
                 <% if (c.unpaid_count > 0) { %>
@@ -566,6 +569,7 @@
               <input class="fc" type="number" name="isolate_day" value="2" min="1" max="31">
             </div>
           </div>
+          <div class="form-row"><div class="fg" style="grid-column:1/-1"><input type="hidden" name="no_broadcast_tagihan_present" value="1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="no_broadcast_tagihan" id="add_no_broadcast_tagihan" value="1" style="width:20px;height:20px;flex:none"><span><strong>Jangan kirim Broadcast Tagihan (tgl 28)</strong><br><small class="text-muted">Pelanggan ini dilewati broadcast tagihan tanggal 28 saja. Tagihan, isolir, dan notifikasi pembayaran tetap jalan. Pelanggan lain yang nomor WA-nya sama tetap menerima.</small></span></label></div></div>
           <div class="form-row">
             <div class="fg">
               <label class="fl"><i class="bi bi-person-badge"></i> Kolektor Penagihan</label>
@@ -857,6 +861,7 @@
               <input class="fc" type="number" name="isolate_day" id="e_isolate_day" min="1" max="31" placeholder="Kosong = tetap">
             </div>
           </div>
+          <div class="form-row"><div class="fg" style="grid-column:1/-1"><input type="hidden" name="no_broadcast_tagihan_present" value="1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="no_broadcast_tagihan" id="e_no_broadcast_tagihan" value="1" style="width:20px;height:20px;flex:none"><span><strong>Jangan kirim Broadcast Tagihan (tgl 28)</strong><br><small class="text-muted">Pelanggan ini dilewati broadcast tagihan tanggal 28 saja. Tagihan, isolir, dan notifikasi pembayaran tetap jalan. Pelanggan lain yang nomor WA-nya sama tetap menerima.</small></span></label></div></div>
           <div class="form-row"><div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none"><span>Konfirmasi perubahan status/paket/tanggal isolir/saklar isolir otomatis/reset promo/masa aktif (wajib dicentang hanya bila salah satu diubah)</span></label></div></div>
           <div class="form-row"><div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="reset_promo_cycles" value="1" style="width:20px;height:20px;flex:none"><span>Reset siklus promo pelanggan ini (tagihan berikutnya memakai harga promo lagi; wajib konfirmasi di atas)</span></label></div></div>
           <div class="form-row">
@@ -1869,6 +1874,7 @@ function editCust(idx) {
   }
   document.getElementById('e_notes').value=c.notes||'';
   document.getElementById('e_auto_isolate').value=String(autoIsolateValue46(c.auto_isolate) ?? ''); // belum terbaca tidak dianggap Aktif
+  if (document.getElementById('e_no_broadcast_tagihan')) document.getElementById('e_no_broadcast_tagihan').checked = autoIsolateValue46(c.no_broadcast_tagihan) === 1;
   document.getElementById('e_isolate_day').value=(c.isolate_day >= 1 && c.isolate_day <= 31 ? c.isolate_day : ''); // kosong = tanggal lama tetap
   toggleConnectionFields('edit');
   openModal('editModal');

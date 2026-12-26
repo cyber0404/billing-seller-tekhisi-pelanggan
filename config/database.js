@@ -136,6 +136,7 @@ db.exec(`
     install_date DATE,
     expired_at DATETIME DEFAULT NULL,
     notes TEXT DEFAULT '',
+    no_broadcast_tagihan INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME DEFAULT (NOW_LOCAL())
   );
 
@@ -763,6 +764,13 @@ try {
 try {
   db.exec("ALTER TABLE customers ADD COLUMN isolate_day INTEGER DEFAULT 2");
 } catch (e) { /* ignore if already exists */ }
+// Centang per pelanggan "Jangan kirim Broadcast Tagihan (tgl 28)":
+// 1 = pelanggan ini dilewati BC28 saja (isolir/pembayaran/manual
+// tidak berubah). Migrasi aditif aman: baris lama terisi 0 =
+// perilaku lama tetap menerima BC28.
+try {
+  db.exec("ALTER TABLE customers ADD COLUMN no_broadcast_tagihan INTEGER NOT NULL DEFAULT 0");
+} catch (e) { /* ignore if already exists */ }
 try {
   db.exec("ALTER TABLE customers ADD COLUMN email TEXT DEFAULT ''");
 } catch (e) { /* ignore if already exists */ }
@@ -860,6 +868,8 @@ try { db.exec("ALTER TABLE invoices ADD COLUMN payment_expires_at DATETIME"); } 
 try { db.exec("ALTER TABLE invoices ADD COLUMN qris_unique_code INTEGER"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN qris_amount_unique INTEGER"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN qris_assigned_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE invoices ADD COLUMN qris_snapshot_ids TEXT"); } catch (e) {}
+try { db.exec("ALTER TABLE invoices ADD COLUMN qris_snapshot_total INTEGER"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN qris_paid_notif_id INTEGER"); } catch (e) {}
 
 // Kolom untuk QRIS statis pada voucher publik

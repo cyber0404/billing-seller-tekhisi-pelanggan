@@ -50,6 +50,25 @@ const projectRoot = path.join(__dirname, '..');
 const backupDir = path.join(projectRoot, 'backups');
 const dbPath = path.join(projectRoot, 'database', 'billing.db');
 const settingsPath = path.join(projectRoot, 'settings.json');
+// Arsip tar/part yang SEDANG dikirim ke Telegram. Rotasi/sapuan
+// disk yang jalan bersamaan (admin membuka halaman backup,
+// checkBackupCapacity, backup manual) tidak boleh menghapusnya
+// di tengah upload: dulu rotateLocalBackups menghapus semua tar
+// kecuali yang dilindungi pemanggil, dan tidak ada pemanggil yang
+// tahu tar mana yang sedang terbang, jadi kiriman bisa gagal
+// karena file-nya hilang saat dikirim.
+const telegramArchivesInFlight = new Set();
+function markTelegramArchiveInFlight(fileName) {
+  const base = path.basename(String(fileName || ''));
+  if (base) telegramArchivesInFlight.add(base);
+  return base;
+}
+function unmarkTelegramArchiveInFlight(fileName) {
+  telegramArchivesInFlight.delete(path.basename(String(fileName || '')));
+}
+function telegramArchiveInFlight(fileName) {
+  return telegramArchivesInFlight.has(path.basename(String(fileName || '')));
+}
 
 // Pastikan direktori backup ada
 if (!fs.existsSync(backupDir)) {
@@ -943,6 +962,9 @@ function rotateLocalBackups(options = {}) {
     parseInt(options.keepPairs, 10) || LOCAL_BACKUP_KEEP_PAIRS));
   const maxBytes = Math.max(1, Number(options.maxMB) || LOCAL_BACKUP_MAX_MB) * 1024 * 1024;
   const protect = new Set((options.protect || []).filter(Boolean).map(x => path.basename(String(x))));
+  // Tar/part yang sedang dikirim Telegram selalu dilindungi,
+  // pemanggil rotasi tidak perlu (dan tidak bisa) tahu namanya.
+  for (const f of telegramArchivesInFlight) protect.add(f);
   const result = listBackups();
   if (!result.success) return result;
   const restorable = (result.backups || []).filter(b => b.type === 'database' || b.type === 'settings');
@@ -1251,6 +1273,9 @@ async function runScheduledBackupInner(options = {}) {
 
   const tarName = `gobesnet-backup-${getBackupTimestamp()}-${process.pid}.tar.gz`;
   const tarPath = path.join(backupDir, tarName);
+  // Tandai SEBELUM tar dibuat: rotasi bersamaan tidak menghapus
+  // tar/part selama pembuatan + pengiriman Telegram berjalan.
+  markTelegramArchiveInFlight(tarName);
   try {
     const { execFileSync } = require('child_process');
     // Folder sesi WA hanya yang sah di dalam aplikasi; nilai
@@ -1270,6 +1295,7 @@ async function runScheduledBackupInner(options = {}) {
     } else {
       execFileSync('split', ['-b', '45M', '-d', '-a', '3', tarPath, tarPath + '.part-']);
       const parts = fs.readdirSync(backupDir).filter(f => f.startsWith(tarName + '.part-')).sort();
+      for (const part of parts) markTelegramArchiveInFlight(part);
       for (let i = 0; i < parts.length; i++) {
         const sent = await sendAdminDocument(path.join(backupDir, parts[i]), `💾 Backup Gobes Net bagian ${i + 1}/${parts.length}: ${parts[i]}`);
         if (!sent) throw new Error('Telegram tidak terkirim bagian ' + (i + 1));
@@ -1286,13 +1312,20 @@ async function runScheduledBackupInner(options = {}) {
     return { ...result, telegramState: 'failed', telegramError: e.message };
   } finally {
     // Arsip tar hanya kendaraan kirim; salinan lokal database+pengaturan
-    // tetap ada. Jangan biarkan tar/part menumpuk atau menutupi umur backup.
+    // tetap ada. Dihapus hanya SESUDAH pengiriman selesai/gagal
+    // terbukti (finally ini), bukan saat masih dikirim. Tanda
+    // in-flight dilepas sesudah file bersih agar rotasi berikutnya
+    // tetap bisa menyapu sisa bila penghapusan di sini gagal.
     try { fs.unlinkSync(tarPath); } catch (_) {}
     try {
       for (const f of fs.readdirSync(backupDir)) {
         if (f.startsWith(tarName + '.part-')) { try { fs.unlinkSync(path.join(backupDir, f)); } catch (_) {} }
       }
     } catch (_) {}
+    unmarkTelegramArchiveInFlight(tarName);
+    for (const f of [...telegramArchivesInFlight]) {
+      if (f.startsWith(tarName + '.part-')) unmarkTelegramArchiveInFlight(f);
+    }
   }
 }
 
@@ -1468,6 +1501,9 @@ module.exports = {
   describeCronSchedule,
   nextCronRun,
   telegramBackupState,
+  markTelegramArchiveInFlight,
+  unmarkTelegramArchiveInFlight,
+  telegramArchiveInFlight,
   latestLocalBackupAge,
   backupHealthStatus,
   DEFAULT_AUTO_BACKUP_SCHEDULE

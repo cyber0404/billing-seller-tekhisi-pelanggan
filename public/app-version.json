@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 51,
-    "versionName": "1.6.9",
+    "versionCode": 52,
+    "versionName": "1.7.0",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v169.apk",
-    "sha256": "c4076b1f3bb5c71df6629f8a99733d28eff1d9341c64d7494e4ef1c442316a1a",
+    "apkFileName": "GobesNet-Billing-v170.apk",
+    "sha256": "25c17ad2092b358a9ff869a95f70a342bd59737c08edf0cb19b5d72b67d4b37a",
     "forceUpdate": false,
-    "releaseNotes": "Admin bisa hapus pelanggan permanen dengan konfirmasi ketik nama, secret PPPoE MikroTik ikut dihapus. Nonaktifkan tetap ada. Created by Cyber 004."
+    "releaseNotes": "Centang jangan kirim Broadcast Tagihan per pelanggan, briefing dan pesan tagihan lebih sopan. Created by Cyber 004."
   },
-  "releaseNotes": "Admin bisa hapus pelanggan permanen dengan konfirmasi ketik nama, secret PPPoE MikroTik ikut dihapus. Nonaktifkan tetap ada. Created by Cyber 004."
+  "releaseNotes": "Centang jangan kirim Broadcast Tagihan per pelanggan, briefing dan pesan tagihan lebih sopan. Created by Cyber 004."
 }

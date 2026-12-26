@@ -233,10 +233,13 @@ async function processFonnteWebhook(data = {}) {
 
   // Fungsi reply otomatis via Fonnte API Gateway — lewat antrean
   // anti-spam yang sama (dulu bypass: tanpa jeda/dedupe/batas).
-  const reply = async (replyMsg) => {
+  const reply = async (replyMsg, options = {}) => {
     logger.info('[Fonnte Bot Reply] Mengirim balasan bot.');
     const res = await waGuard.run(
-      { to: phone, text: replyMsg, category: 'reply' },
+      // allowDuplicate hanya balasan BUKA (perintah admin baru
+      // diketik): dedupe balasan 30 detik tidak menahannya.
+      { to: phone, text: replyMsg, category: 'reply',
+        allowDuplicate: Boolean(options && options.allowDuplicate) },
       () => sendFonnteMessage(phone, replyMsg, { inboxid }));
     return res && res.sent === true ? res : false;
   };

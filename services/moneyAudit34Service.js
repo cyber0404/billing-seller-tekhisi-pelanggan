@@ -477,6 +477,15 @@ function prepaidRollbackDays({ amount, durationDays, renewedDays } = {}) {
 
 /* ---------- T9 klaim e-wallet atomik ---------- */
 const EWALLET_CLAIM_TTL_MS = 5 * 60 * 1000;
+/**
+ * Sidik jari isi (tanpa event ID) yang sudah terkredit TIDAK
+ * permanen: hanya jendela anti-redelivery 24 jam. Pembayaran
+ * sah berikutnya berteks/nominal sama (mis. voucher sama besok
+ * atau bulan depan) boleh diproses lagi dan hanya terkredit
+ * bila ada kandidat pending baru yang cocok. Event ID asli
+ * tetap identitas permanen: credited tidak pernah dibuka lagi.
+ */
+const EWALLET_FINGERPRINT_CREDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
 function claimEwalletEvent(dbIn, { eventId = '', fingerprintValue = '', nowMs = Date.now() } = {}) {
   const db = core.getDb(dbIn); ensureSchema34(db);
   const key = eventId ? 'event:' + String(eventId) : 'fp:' + String(fingerprintValue || '');
@@ -484,7 +493,16 @@ function claimEwalletEvent(dbIn, { eventId = '', fingerprintValue = '', nowMs = 
   let out = null;
   tx(db, () => {
     const row = db.prepare('SELECT * FROM ewallet_event_claims WHERE claim_key=?').get(key);
-    if (row && row.status === 'credited') { out = { claimed: false, duplicate: true, status: 'credited', key }; return; }
+    if (row && row.status === 'credited') {
+      const creditedAtMs = Number(row.finished_at_ms || row.claimed_at_ms || 0);
+      const fpWindowExpired = !eventId && creditedAtMs > 0 &&
+        nowMs - creditedAtMs >= EWALLET_FINGERPRINT_CREDIT_WINDOW_MS;
+      if (!fpWindowExpired) {
+        out = { claimed: false, duplicate: true, status: 'credited', key };
+        return;
+      }
+      // Jendela sidik jari lewat: jatuh ke klaim ulang di bawah.
+    }
     if (row && row.status === 'processing' && nowMs - Number(row.claimed_at_ms || 0) < EWALLET_CLAIM_TTL_MS) {
       out = { claimed: false, duplicate: true, status: 'processing', key }; return;
     }
@@ -1022,7 +1040,9 @@ function isolationGuard(dbIn, customerId, { now = new Date(), allowManual = fals
   const cust = db.prepare(`SELECT c.*, p.billing_type AS package_billing_type
     FROM customers c LEFT JOIN packages p ON p.id=c.package_id WHERE c.id=?`).get(customerId);
   if (!cust) return { ok: false, reason: 'tidak-ditemukan', message: 'Pelanggan tidak ditemukan.' };
-  if (String(cust.status || '').trim().toLowerCase() !== 'active')
+  // Status 'aktif' sama aktifnya dengan 'active' (satu definisi
+  // pusat); dulu pelanggan 'aktif' selalu lolos auto isolir.
+  if (!moneyStatus42.isCustomerActiveStatus(cust.status))
     return { ok: false, reason: 'bukan-aktif', customer: cust,
       message: `Status pelanggan ${cust.status || '-'}; isolir otomatis dilewati.` };
   if (allowManual) return { ok: true, customer: cust, manual: true };
@@ -1066,6 +1086,7 @@ module.exports = {
   creditBalanceWithDebtOffset, invoiceGenerationGuard,
   bumpPaidEventNo, invoicePaidDedupeKey, prepaidRollbackDays,
   claimEwalletEvent, finishEwalletEvent, EWALLET_CLAIM_TTL_MS,
+  EWALLET_FINGERPRINT_CREDIT_WINDOW_MS,
   netOmzet, rankSellers, NET_OMZET_SQL_NOTE,
   recordCashLedger, cashLedgerSummary, refundAmountDecision,
   claimProofHashAfterStored, releaseProofHash, releaseProofHashForEntity,
