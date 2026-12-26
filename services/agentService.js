@@ -821,9 +821,9 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   // Uang integer-safe (audit16): ID/harga/saldo pecahan atau di luar
   // safe-integer ditolak SEBELUM user MikroTik dibuat / saldo dipotong.
   agentId = moneyStatus42.strictPositiveId44(agentId);
-  if (agentId === null) throw new Error('Akun agent tidak aktif');
+  if (agentId === null) throw moneyPolicy.noEffectError('Akun agent tidak aktif');
   const agent = getAgentById(agentId);
-  if (!agent || !moneyStatus42.isMoneyBooleanTrue(agent.is_active)) throw new Error('Akun agent tidak aktif');
+  if (!agent || !moneyStatus42.isMoneyBooleanTrue(agent.is_active)) throw moneyPolicy.noEffectError('Akun agent tidak aktif');
 
   let price = null;
   let pkgMeta = null;
@@ -837,18 +837,18 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   let source = nsMatch ? (nsMatch[1].toLowerCase() === 'custom' ? 'custom' : 'pkg') : null;
   let numericPriceId = moneyStatus42.strictPositiveId44(nsMatch ? nsMatch[2] : rawPriceId) ?? 0; // '1e2' bukan harga 100
   if (!Number.isSafeInteger(numericPriceId) || numericPriceId <= 0) {
-    throw new Error('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
+    throw moneyPolicy.noEffectError('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
   }
   if (!source && numericPriceId > 0) {
     const listed = getAgentPrices(agentId).filter(r =>
       Number(String(r.price_key || r.id).split(':').pop()) === numericPriceId);
     const sources = [...new Set(listed.map(r => String(r.price_key || '').split(':')[0]))];
     if (sources.length > 1) {
-      throw new Error('Daftar harga berubah/ambigu, muat ulang daftar harga voucher lalu pilih lagi.');
+      throw moneyPolicy.noEffectError('Daftar harga berubah/ambigu, muat ulang daftar harga voucher lalu pilih lagi.');
     }
     if (sources.length === 1) source = sources[0];
   }
-  if (!numericPriceId || !source) throw new Error('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
+  if (!numericPriceId || !source) throw moneyPolicy.noEffectError('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
 
   if (source === 'custom') {
     price = db.prepare(`
@@ -874,7 +874,7 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
         WHERE p.agent_id = ? AND p.router_id IS ? AND LOWER(TRIM(p.profile_name)) = LOWER(TRIM(?))
       `).get(agentId, vp.router_id ?? null, vp.profile_name);
       if (custom && !moneyStatus42.isMoneyBooleanTrue(custom.is_active)) {
-        throw new Error('Paket voucher ini dinonaktifkan untuk seller ini.');
+        throw moneyPolicy.noEffectError('Paket voucher ini dinonaktifkan untuk seller ini.');
       }
       pkgMeta = vp;
       const sellPrice = custom ? Math.max(0, Number(custom.sell_price || 0)) : Math.max(0, Number(vp.price || 0));
@@ -906,27 +906,27 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
 
   if (price && !pkgMeta) {
     const master = db.prepare('SELECT is_active FROM voucher_packages WHERE router_id IS ? AND profile_name=? LIMIT 1').get(price.router_id ?? null, price.profile_name);
-    if (master && !moneyStatus42.isMoneyBooleanTrue(master.is_active)) throw new Error('Paket voucher ini nonaktif dan tidak bisa dijual.');
+    if (master && !moneyStatus42.isMoneyBooleanTrue(master.is_active)) throw moneyPolicy.noEffectError('Paket voucher ini nonaktif dan tidak bisa dijual.');
   }
-  if (!price) throw new Error('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
+  if (!price) throw moneyPolicy.noEffectError('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
   // Router seller terkunci: harga router lain tidak boleh dipakai,
   // harga global (router kosong) mengikuti router seller.
   if (agent.router_id && price.router_id &&
       Number(price.router_id) !== Number(agent.router_id)) {
-    throw new Error('Paket voucher ini untuk router lain, bukan router seller ini.');
+    throw moneyPolicy.noEffectError('Paket voucher ini untuk router lain, bukan router seller ini.');
   }
 
   const buyPrice = Number(price.buy_price);
   const sellPrice = Number(price.sell_price);
   if (!Number.isSafeInteger(buyPrice) || buyPrice <= 0) {
-    throw new Error('Harga beli belum valid (wajib rupiah bulat). Periksa paket voucher.');
+    throw moneyPolicy.noEffectError('Harga beli belum valid (wajib rupiah bulat). Periksa paket voucher.');
   }
   if (!Number.isSafeInteger(sellPrice) || sellPrice <= 0) {
-    throw new Error('Harga jual voucher belum valid (wajib rupiah bulat di atas Rp0). Periksa paket voucher.');
+    throw moneyPolicy.noEffectError('Harga jual voucher belum valid (wajib rupiah bulat di atas Rp0). Periksa paket voucher.');
   }
-  if (buyPrice > sellPrice) throw new Error('Harga beli seller lebih besar dari harga jual; penjualan ditolak, periksa harga paket.');
+  if (buyPrice > sellPrice) throw moneyPolicy.noEffectError('Harga beli seller lebih besar dari harga jual; penjualan ditolak, periksa harga paket.');
   if (!String(price.validity || '').trim() || !(parseVoucherValiditySeconds(price.validity) > 0))
-    throw new Error('Masa aktif paket voucher tidak valid; penjualan ditolak sebelum saldo dipotong.');
+    throw moneyPolicy.noEffectError('Masa aktif paket voucher tidak valid; penjualan ditolak sebelum saldo dipotong.');
 
   // Seller generate diarahkan ke MikroTik Voucher paketnya; paket
   // yang terlanjur menunjuk PPPoE ditolak sebelum saldo terpotong.
@@ -935,26 +935,29 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   // Cek saldo SEBELUM membuat user MikroTik: saldo kurang tidak boleh
   // meninggalkan voucher yatim yang belum terbayar.
   const agentBalance = Number(agent.balance);
-  if (!Number.isSafeInteger(agentBalance)) throw new Error('Saldo seller belum terbaca utuh (wajib rupiah bulat); voucher tidak dibuat dan saldo tidak dipotong.');
-  if (agentBalance < buyPrice) throw new Error('Saldo agent tidak cukup');
+  if (!Number.isSafeInteger(agentBalance)) throw moneyPolicy.noEffectError('Saldo seller belum terbaca utuh (wajib rupiah bulat); voucher tidak dibuat dan saldo tidak dipotong.');
+  if (agentBalance < buyPrice) throw moneyPolicy.noEffectError('Saldo agent tidak cukup');
   const profileName = String(price.profile_name || '').trim();
 
   // Audit32: validity dari paket tujuan saja (on-login MikroTik
   // tidak mengalahkan paket); profile wajib terbukti ada.
   const validity = String(price.validity || '').trim();
-  const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
+  let profiles;
+  try { profiles = await mikrotikSvc.getHotspotUserProfiles(routerId); }
+  catch (e) { e.definiteNoEffect = true; throw e; }
   const prof = (profiles || []).find(p => p && p.name === profileName);
-  if (!prof) throw new Error('Profile hotspot paket tidak ditemukan di router tujuan; voucher tidak dibuat.');
+  if (!prof) throw moneyPolicy.noEffectError('Profile hotspot paket tidak ditemukan di router tujuan; voucher tidak dibuat.');
 
   // Inti kode seller wajib kuat (sama kasir/fulfillment): paket
   // berprefix panjang/kode pendek ditolak SEBELUM MikroTik/saldo,
   // bukan dibuatkan voucher mudah ditebak.
-  const codeOpts = resolveVoucherCodeOptions(
+  let codeOpts;
+  try { codeOpts = resolveVoucherCodeOptions(
     { charset: opts.charset, prefix: opts.prefix, code_length: opts.code_length },
     { charset: price.charset || pkgMeta?.charset,
       prefix: price.prefix || pkgMeta?.prefix,
       code_length: price.code_length || pkgMeta?.code_length },
-    { strongCore: true });
+    { strongCore: true }); } catch (e) { e.definiteNoEffect = true; throw e; }
   const charset = codeOpts.charset;
   const prefix = codeOpts.prefix;
   const length = codeOpts.codeLength;

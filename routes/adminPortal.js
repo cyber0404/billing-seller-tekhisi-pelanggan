@@ -3383,7 +3383,12 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
       delete req.body.no_broadcast_tagihan_present;
     }
 
-    if (connectionType !== 'pppoe') req.body.pppoe_username = '';
+    if (connectionType !== 'pppoe') {
+      // Buat pelanggan non-PPPoE: jangan simpan kredensial PPPoE
+      // setengah-jadi (username kosong, password terisi).
+      req.body.pppoe_username = '';
+      req.body.pppoe_password = '';
+    }
     if (connectionType !== 'static') req.body.static_ip = '';
     if (connectionType !== 'hotspot') {
       req.body.hotspot_username = '';
@@ -3619,7 +3624,13 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
       delete req.body.no_broadcast_tagihan_present;
     }
 
-    if (connectionType !== 'pppoe') req.body.pppoe_username = '';
+    if (connectionType !== 'pppoe') {
+      // Ganti tipe koneksi tidak menghapus kredensial PPPoE
+      // tersimpan: field tidak dikirim = nilai lama utuh, jadi
+      // kembali ke PPPoE username+password tetap terbaca.
+      delete req.body.pppoe_username;
+      delete req.body.pppoe_password;
+    }
     if (connectionType !== 'static') req.body.static_ip = '';
     if (connectionType !== 'hotspot') {
       req.body.hotspot_username = '';

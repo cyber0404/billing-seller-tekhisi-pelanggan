@@ -592,6 +592,18 @@ function createCustomer(data) {
     e.statusCode = 400; throw e;
   }
   data = { ...data, status: createStatus44, connection_type: createConn44 };
+  // Jangan simpan kredensial PPPoE setengah-jadi: password terisi
+  // tanpa username membuat form edit kosong dan isolir berisiko
+  // tertukar. Pendaftaran online kosong keduanya tetap boleh.
+  if (createConn44 === 'pppoe' &&
+      String(data.pppoe_password || '').trim() &&
+      !String(data.pppoe_username || '').trim()) {
+    const e = new Error('Nama pengguna PPPoE wajib diisi bila kata sandi PPPoE terisi; pelanggan tidak dibuat setengah-jadi.');
+    e.statusCode = 400; throw e;
+  }
+  if (createConn44 !== 'pppoe') {
+    data = { ...data, pppoe_username: '', pppoe_password: '' };
+  }
   let expiredAt = data.expired_at || null;
   if (!expiredAt && data.package_id) {
     const pkg = db.prepare('SELECT billing_type, duration_days FROM packages WHERE id=?').get(data.package_id);

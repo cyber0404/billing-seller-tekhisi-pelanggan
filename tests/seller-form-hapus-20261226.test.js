@@ -166,3 +166,25 @@ test('form edit PPPoE: nama tersimpan tampil, kosong tidak menghapus', () => {
   assert.match(route, /prevCust\.pppoe_username/);
   assert.match(route, /tidak boleh menghapus\/menukar secret/);
 });
+
+test('penolakan seller sebelum efek = definiteNoEffect, bukan uncertain', () => {
+  const svc = read('services/agentService.js');
+  const seg = svc.slice(svc.indexOf('async function sellVoucherAsAgent'),
+    svc.indexOf('  let created = null;'));
+  assert.doesNotMatch(seg, /throw new Error\(/);
+  assert.match(seg, /noEffectError\('Saldo agent tidak cukup'\)/);
+  assert.match(seg, /noEffectError\('Akun agent tidak aktif'\)/);
+  const api = read('routes/customerAPI.js');
+  assert.match(api, /definiteNoEffectError\(svcErr\)/);
+});
+
+test('ganti tipe koneksi tidak menghapus username PPPoE tersimpan', () => {
+  const route = read('routes/adminPortal.js');
+  assert.match(route, /delete req\.body\.pppoe_username;\s+delete req\.body\.pppoe_password;/);
+  assert.doesNotMatch(route, /if \(connectionType !== 'pppoe'\) req\.body\.pppoe_username = '';/);
+  const imp = read('utils/customerImport.js');
+  assert.match(imp, /Username PPPoE/);
+  assert.match(imp, /tidak tersimpan setengah-jadi/);
+  const svc = read('services/customerService.js');
+  assert.match(svc, /tidak dibuat setengah-jadi/);
+});

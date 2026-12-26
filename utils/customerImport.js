@@ -93,8 +93,8 @@ function normalizeImportRow(row, refs = {}) {
     lat: norm(pick(row, ['Latitude', 'latitude', 'Lat'])),
     lng: norm(pick(row, ['Longitude', 'longitude', 'Lng'])),
     genieacs_tag: norm(pick(row, ['Tag ONU', 'genieacs_tag'])),
-    pppoe_username: (!connRaw || connRaw === 'pppoe') ? norm(pick(row, ['PPPoE Username', 'pppoe_username'])) : '',
-    pppoe_password: norm(pick(row, ['PPPoE Password', 'pppoe_password'])),
+    pppoe_username: (!connRaw || connRaw === 'pppoe') ? norm(pick(row, ['PPPoE Username', 'pppoe_username', 'Username PPPoE', 'Nama Pengguna PPPoE', 'PPPoE User', 'User PPPoE'])) : '',
+    pppoe_password: (!connRaw || connRaw === 'pppoe') ? norm(pick(row, ['PPPoE Password', 'pppoe_password', 'Password PPPoE', 'Kata Sandi PPPoE'])) : '',
     hotspot_username: (!connRaw || connRaw === 'hotspot') ? norm(pick(row, ['Hotspot Username', 'hotspot_username'])) : '',
     hotspot_password: norm(pick(row, ['Hotspot Password', 'hotspot_password'])),
     static_ip: (!connRaw || connRaw === 'static') ? norm(pick(row, ['Static IP', 'static_ip'])) : '',
@@ -106,6 +106,9 @@ function normalizeImportRow(row, refs = {}) {
     isolate_day: isolateDay,
     notes: norm(pick(row, ['Catatan', 'notes'])),
   };
+  if ((!connRaw || connRaw === 'pppoe') && data.pppoe_password && !data.pppoe_username) {
+    return { ok: false, reason: 'Password PPPoE terisi tetapi Nama Pengguna PPPoE kosong; baris dilewati agar tidak tersimpan setengah-jadi' };
+  }
   const idRaw = pick(row, ['ID', 'id']);
   let id = null;
   if (idRaw !== '') {
