@@ -1029,12 +1029,46 @@ function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
       status: prevStatus || 'processing',
       message: 'Event ID sama tetapi isi pembayaran berbeda; masuk Money Review.' };
   }
+  // Rombak AliJaya: satu dedupe, satu jendela. Sidik jari isi
+  // yang sama sudah terkredit lewat kunci lain (APK baru
+  // event_id per waktu notifikasi) dalam 24 jam = bisa
+  // pembayaran sah kedua: masuk Money Review + log, TIDAK
+  // dikredit otomatis ke kandidat lain dan TIDAK hilang diam.
+  if (fingerprintValue && prevStatus !== 'credited') {
+    try {
+      const twin = db.prepare(`SELECT * FROM ewallet_event_claims
+        WHERE fingerprint = ? AND claim_key != ?
+          AND status = 'credited'
+          AND COALESCE(finished_at_ms, claimed_at_ms, 0) > ?
+        ORDER BY COALESCE(finished_at_ms, claimed_at_ms, 0) DESC
+        LIMIT 1`).get(String(fingerprintValue), key,
+          nowMs - EWALLET_EVENT_RETRY_WINDOW_MS);
+      if (twin) {
+        try { core.queueReviewAndAlert(db, {
+          kind: 'ewallet_duplicate_possible_second_payment',
+          entityType: String(twin.entity_type || 'ewallet_event'),
+          entityId: String(twin.entity_id || ''),
+          amount: amt,
+          reason: `Notifikasi e-wallet ${String(service || '').slice(0, 80) || 'tanpa nama layanan'} Rp ${amt === null ? '-' : amt.toLocaleString('id-ID')} identik persis dengan pembayaran yang sudah terkredit dalam 24 jam. Ini bisa pembayaran sah kedua; TIDAK dikredit otomatis dan tidak dibuang diam-diam. Periksa mutasi: bila uang masuk lagi, kredit/refund manual pembayaran kedua.`,
+          payload: { service: String(service || '') },
+          dedupeKey: 'ewallet-dup-review:fp:' +
+            core.fingerprint([fingerprintValue, jakartaDayKey35(nowMs)]) }); } catch (_) {}
+        return { claimed: false, duplicate: false, review: true, key,
+          logDuplicate: true, status: 'credited',
+          message: 'Notifikasi identik dengan pembayaran terkredit dalam 24 jam; masuk Money Review.' };
+      }
+    } catch (_) {}
+  }
   const claim = m34.claimEwalletEvent(db, { eventId, fingerprintValue, nowMs });
   if (!claim.claimed && eventId && claim.status === 'credited') {
     const creditedAt = prev ? Number(prev.finished_at_ms ||
       prev.claimed_at_ms || 0) : 0;
+    // Satu jendela retry pendek: kirim ulang wajar <15 menit
+    // duplicate biasa; sesudah itu event identik bisa
+    // pembayaran sah kedua (APK lama event_id hash isi) ->
+    // Money Review, tidak hilang diam-diam sampai 24 jam.
     const withinRetry = creditedAt > 0 &&
-      nowMs - creditedAt < EWALLET_EVENT_RETRY_WINDOW_MS;
+      nowMs - creditedAt < 15 * 60 * 1000;
     if (withinRetry) return claim; // retry wajar: duplicate, tanpa review/log baru
     // Terkredit lama (atau cap waktu tidak diketahui): bisa
     // pembayaran sah kedua berteks/nominal identik. Review
@@ -1046,12 +1080,12 @@ function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
       entityType: prev ? String(prev.entity_type || 'ewallet_event') : 'ewallet_event',
       entityId: prev ? String(prev.entity_id || '') : String(eventId),
       amount: amt,
-      reason: `Notifikasi e-wallet ${String(service || '').slice(0, 80) || 'tanpa nama layanan'} Rp ${amt === null ? '-' : amt.toLocaleString('id-ID')} identik persis (event sama) dengan pembayaran yang sudah terkredit lebih dari 24 jam lalu. Ini bisa pembayaran sah kedua; TIDAK dikredit otomatis dan tidak dibuang diam-diam. Periksa mutasi: bila uang masuk lagi, kredit/refund manual pembayaran kedua.`,
+      reason: `Notifikasi e-wallet ${String(service || '').slice(0, 80) || 'tanpa nama layanan'} Rp ${amt === null ? '-' : amt.toLocaleString('id-ID')} identik persis (event sama) dengan pembayaran yang sudah terkredit lebih dari 15 menit lalu. Ini bisa pembayaran sah kedua; TIDAK dikredit otomatis dan tidak dibuang diam-diam. Periksa mutasi: bila uang masuk lagi, kredit/refund manual pembayaran kedua.`,
       payload: { service: String(service || ''), eventId: String(eventId) },
       dedupeKey: 'ewallet-dup-review:event:' +
         core.fingerprint([eventId, jakartaDayKey35(nowMs)]) }); } catch (_) {}
     return { ...claim, duplicate: false, review: true, logDuplicate: true,
-      message: 'Notifikasi identik dengan pembayaran terkredit lebih dari 24 jam lalu; masuk Money Review untuk memastikan ini bukan pembayaran sah kedua.' };
+      message: 'Notifikasi identik dengan pembayaran terkredit lebih dari 15 menit lalu; masuk Money Review untuk memastikan ini bukan pembayaran sah kedua.' };
   }
   if (!claim.claimed && !eventId && claim.status === 'credited') {
     // Dedupe sidik jari 24 jam: teks/nominal identik bisa

@@ -2083,8 +2083,7 @@ router.post('/app/admin/pay-invoice', requireAdminApiAuth, async (req, res) => {
   let idemEffectDone = false;
   try {
     const { invoiceId, note } = req.body || {};
-    const invId = Number.isSafeInteger(Number(invoiceId)) &&
-      String(invoiceId).trim() !== '' ? Number(invoiceId) : 0;
+    const invId = moneyStatus42.strictPositiveId44(invoiceId) ?? 0;
     if (invId <= 0) return res.status(400).json({ success: false, message: 'ID Tagihan tidak valid' });
     if (idemScope) {
       const claim = moneyIdemStore.claim(idemScope, String(invId));
@@ -6440,9 +6439,7 @@ router.get('/app/admin/collector-payments', requireAdminApiAuth, requireAdminOnl
 router.post('/app/admin/collector-payments/approve', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
   try {
     const payIdRaw = req.body.paymentId || req.body.id;
-    const payId = Number.isSafeInteger(Number(payIdRaw)) &&
-      String(payIdRaw ?? '').trim() !== '' && Number(payIdRaw) > 0
-      ? Number(payIdRaw) : 0;
+    const payId = moneyStatus42.strictPositiveId44(payIdRaw) ?? 0;
     if (!payId) return res.status(400).json({ success: false, message: 'ID pembayaran tidak valid' });
     const adminName = req.admin?.name || req.admin?.username || 'Admin';
     // Satu service atomik sama web: klaim+validasi+markAsPaid.

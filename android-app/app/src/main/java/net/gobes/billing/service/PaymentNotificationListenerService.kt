@@ -181,10 +181,14 @@ class PaymentNotificationListenerService : NotificationListenerService() {
 
         val containsFinancialKeywords = containsPaymentKeyword(fullContent)
 
-        // Keyword pembayaran masuk wajib untuk semua jalur.
-        // Pilihan package kosong + monitor-all mati = tidak memonitor.
-        if (!containsFinancialKeywords) return
+        // Metode AliJaya: aplikasi pembayaran whitelist (DANA,
+        // GoPay, OVO, bank) diteruskan TANPA cek kata kunci —
+        // frasa baru seperti "Saldo DANA bertambah" tidak boleh
+        // hilang di HP. Klasifikasi promo/chat/uang masuk satu
+        // pintu di server. Kata kunci hanya untuk monitor-all
+        // aplikasi di luar whitelist.
         if (!isWhitelisted && !monitorAll) return
+        if (!isWhitelisted && !containsFinancialKeywords) return
         if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         // Hindari duplikasi spam: jika notifikasi hanya berupa update progres atau terlalu pendek
@@ -200,7 +204,15 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             .find(fullContent)?.groupValues?.get(1)?.replace(".", "")?.toLongOrNull() ?: 0L
         val normalizedContent = fullContent.lowercase(Locale.ROOT)
             .replace(Regex("\\s+"), " ").trim()
-        val dedupeKey = sha256(pkgName + "|" + normalizedContent + "|" + amountValue)
+        // Identitas kejadian = isi + nominal + waktu notifikasi:
+        // kirim ulang notifikasi yang sama dedupe, pembayaran
+        // sah kedua berteks/nominal identik tetap berangkat ke
+        // server (server yang memutuskan review, bukan hilang
+        // diam-diam di HP).
+        val nowMs0 = System.currentTimeMillis()
+        val postTime0 = if (sbn.postTime in (nowMs0 - 7 * 24 * 3600 * 1000L)..(nowMs0 + 5 * 60 * 1000L))
+            sbn.postTime else nowMs0
+        val dedupeKey = sha256(pkgName + "|" + normalizedContent + "|" + amountValue + "|" + postTime0)
         val amountHint = Regex("(?i)rp\\s*[\\d.]+").find(fullContent)?.value ?: ""
         val event = CapturedEvent(
             time = timeStr,

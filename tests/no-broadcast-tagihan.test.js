@@ -200,6 +200,6 @@ test('kontrak web admin + API + APK + cron tidak diutak-atik', () => {
     'logika BC cronService tidak diubah; filter hanya di broadcastTargets');
 
   const gradle = read('android-app/app/build.gradle.kts');
-  assert.ok(gradle.includes('versionCode = 52') && gradle.includes('versionName = "1.7.0"'),
-    'versi APK naik 52 / 1.7.0');
+  assert.ok(gradle.includes('versionCode = 54') && gradle.includes('versionName = "1.7.2"'),
+    'versi APK naik 54 / 1.7.2');
 });

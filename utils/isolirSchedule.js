@@ -40,6 +40,29 @@ function postpaidIsolationDue({ now, isolateDay, fallbackDay, unpaidCount }) {
   return now.getDate() >= day;
 }
 
+/**
+ * Tagihan yang menahan buka isolir: hanya yang sudah jatuh
+ * tempo menurut tanggal isolir pelanggan. Periode sebelum
+ * bulan berjalan selalu menahan; periode bulan berjalan hanya
+ * menahan bila hari ini sudah mencapai tanggal isolirnya
+ * (isolir tgl 20, hari ini 5 Jan, Des lunas Jan belum ->
+ * buka isolir TIDAK ditahan, cron baru mengisolir 20 Jan);
+ * periode bulan depan tidak pernah menahan (bayar dulu).
+ */
+function blockingUnpaidInvoices({ now, isolateDay, fallbackDay,
+  invoices } = {}) {
+  const curIdx = now.getFullYear() * 12 + (now.getMonth() + 1);
+  const day = effectiveIsolateDay(isolateDay, fallbackDay,
+    now.getFullYear(), now.getMonth() + 1);
+  return (Array.isArray(invoices) ? invoices : []).filter((inv) => {
+    const idx = Number(inv?.period_year) * 12 + Number(inv?.period_month);
+    if (!Number.isFinite(idx)) return true; // periode rusak: tahan, jangan tebak
+    if (idx < curIdx) return true;
+    if (idx === curIdx) return now.getDate() >= day;
+    return false;
+  });
+}
+
 /** Prabayar: isolir tepat saat masa aktif berakhir, tidak sebelum. */
 function prepaidIsolationDue({ now, expiredAt }) {
   if (!expiredAt) return false;
@@ -617,6 +640,7 @@ module.exports = {
   lastDayOfMonth,
   effectiveIsolateDay,
   postpaidIsolationDue,
+  blockingUnpaidInvoices,
   prepaidIsolationDue,
   broadcastKey,
   broadcastDue,

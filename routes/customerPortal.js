@@ -4074,9 +4074,10 @@ router.post('/payment/callback', express.json({
           gatewayReview = { txStatus, fraudStatus: fraudStatus || '(kosong)',
             statusCode: String(status_code ?? '').trim() || '(kosong)' };
         }
-      } else if (['refund', 'partial_refund', 'chargeback'].includes(txStatus)) {
+      } else if (['refund', 'partial_refund', 'chargeback',
+          'partial_chargeback'].includes(txStatus)) {
         status = 'refund';
-        refundPartial = txStatus === 'partial_refund';
+        refundPartial = txStatus.startsWith('partial_');
       } else {
         status = transaction_status;
       }
@@ -4106,7 +4107,7 @@ router.post('/payment/callback', express.json({
       gatewayOrderId = String(external_id || '') || null;
       orderPrefix = (parts[0] || '').toUpperCase();
       targetIdCandidate = parts[1] || null;
-      status = String(xStatus||'').trim().toUpperCase() === 'PAID' ? 'paid' : (['REFUNDED','REFUND','CHARGEBACK'].includes(String(xStatus||'').trim().toUpperCase()) ? 'refund' : xStatus);
+      status = ['PAID','SETTLED'].includes(String(xStatus||'').trim().toUpperCase()) ? 'paid' : (['REFUNDED','REFUND','CHARGEBACK'].includes(String(xStatus||'').trim().toUpperCase()) ? 'refund' : xStatus);
       gateway = 'Xendit';
     } else {
       logger.error('[Webhook] Callback Token Xendit tidak valid');
@@ -4863,6 +4864,23 @@ router.post('/payment/callback', express.json({
   // pembayaran tidak diubah di sini (hanya notifikasi kejadian).
   const terminalFail = ['failed','failure','expired','expire','cancel','cancelled','canceled','deny','denied','refunded','refund'];
   const statusNorm = String(status || '').trim().toLowerCase();
+  // Status gateway tidak dikenal tidak boleh sukses diam:
+  // uang bisa masuk/chargeback tanpa kredit/reversal.
+  // Masuk Money Review + alert, tidak dikredit otomatis.
+  const knownGatewayStatus = ['paid', 'refund', 'pending_review',
+    'pending', 'unpaid', 'authorize', 'capture', 'settlement',
+    ...terminalFail];
+  if (gatewayOrderId && statusNorm &&
+      !knownGatewayStatus.includes(statusNorm)) {
+    try {
+      require('../services/moneyAudit32Service').queueReviewAndAlert(db, {
+        kind: 'gateway_unknown_status', entityType: 'gateway',
+        entityId: 0, orderId: gatewayOrderId,
+        amount: callbackGuard.parseGatewayCallbackAmount(gateway, req.body) || 0,
+        reason: `Callback ${gateway || 'gateway'} order ${gatewayOrderId} berstatus tidak dikenal "${String(status).slice(0, 60)}"; tidak dikredit/direversal otomatis. Periksa dashboard gateway: bila uang masuk, kredit manual; bila chargeback, reversal manual.`,
+        dedupeKey: `gateway-unknown-status:${gatewayOrderId}:${statusNorm}` });
+    } catch (_) {}
+  }
   if (gatewayOrderId && statusNorm && statusNorm !== 'paid' && terminalFail.includes(statusNorm)) {
     const statusLabel = { failed: 'gagal', failure: 'gagal', expired: 'kedaluwarsa', expire: 'kedaluwarsa',
       cancel: 'dibatalkan', cancelled: 'dibatalkan', canceled: 'dibatalkan', deny: 'ditolak',

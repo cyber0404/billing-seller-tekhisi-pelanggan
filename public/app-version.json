@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 53,
-    "versionName": "1.7.1",
+    "versionCode": 54,
+    "versionName": "1.7.2",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v171.apk",
-    "sha256": "233870d8270c214d19a3f99818d056adcb0c08e21fad1466fe91206c27ff7062",
+    "apkFileName": "GobesNet-Billing-v172.apk",
+    "sha256": "45ecbeb36b38010e524d3abc14b0f6f398868d2c00401d7785377fae087f6ec4",
     "forceUpdate": false,
-    "releaseNotes": "Perbaikan BC tagihan tidak terkirim dini, pembayaran QR DANA lebih andal. Created by Cyber 004."
+    "releaseNotes": "Rombak pembayaran metode AliJaya simpel: QR lama tetap bisa lunas, notifikasi DANA tidak hilang, BC 28 tepat waktu. Created by Cyber 004."
   },
-  "releaseNotes": "Perbaikan BC tagihan tidak terkirim dini, pembayaran QR DANA lebih andal. Created by Cyber 004."
+  "releaseNotes": "Rombak pembayaran metode AliJaya simpel: QR lama tetap bisa lunas, notifikasi DANA tidak hilang, BC 28 tepat waktu. Created by Cyber 004."
 }

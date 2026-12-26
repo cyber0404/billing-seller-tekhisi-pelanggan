@@ -1552,7 +1552,7 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
     let matchedTopupRequestId = null;
     if (amount != null) {
       try {
-        const invCandidates = selectInvoiceByUniqueAmount.all(amount);
+        let invCandidates = selectInvoiceByUniqueAmount.all(amount);
         const notExpiredCand = (rows) => (rows || []).filter((r) =>
           !uniqueCodeService.isExpiredRow(r));
         const vCandidates = notExpiredCand(selectVoucherOrderByUniqueAmount.all(amount));
@@ -1561,11 +1561,44 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
         let aCandidates = [];
         try { aCandidates = notExpiredCand(db.prepare(`SELECT id, agent_id, amount, qris_amount_unique, status, payment_payload, payment_expires_at
           FROM agent_topup_requests WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending' AND qris_amount_unique=? ORDER BY id DESC LIMIT 2`).all(amount)); } catch (_) {}
-        const totalCandidates = (Array.isArray(invCandidates) ? invCandidates.length : 0) + 
+        let totalCandidates = (Array.isArray(invCandidates) ? invCandidates.length : 0) +
                                 (Array.isArray(vCandidates) ? vCandidates.length : 0) +
                                 (Array.isArray(dCandidates) ? dCandidates.length : 0) +
                                 (Array.isArray(tCandidates) ? tCandidates.length : 0) +
                                 (Array.isArray(aCandidates) ? aCandidates.length : 0);
+
+        // Rombak AliJaya: QR lama yang sudah tersebar tidak mati.
+        // Nominal tidak cocok kandidat aktif mana pun -> cek
+        // riwayat QR; tepat satu riwayat snapshot utuh = kandidat
+        // invoice itu (snapshot riwayat yang dipakai, bukan
+        // snapshot terbaru di baris invoice). Lebih dari satu
+        // riwayat utuh = ambigu, tidak ditebak.
+        if (totalCandidates === 0 &&
+            typeof uniqueCodeService.findQrisHistoryCandidates === 'function') {
+          const hist = uniqueCodeService.findQrisHistoryCandidates(amount);
+          if (hist.length === 1) {
+            const h = hist[0];
+            const row = db.prepare(`SELECT i.id, i.customer_id, i.status,
+                i.amount, i.qris_amount_unique, i.qris_unique_code,
+                i.notes, i.qris_assigned_at, i.created_at,
+                i.period_month, i.period_year,
+                c.status as customer_status
+              FROM invoices i JOIN customers c ON c.id = i.customer_id
+              WHERE i.id = ? AND
+                LOWER(TRIM(COALESCE(i.status,''))) = 'unpaid'`)
+              .get(h.invoiceId);
+            if (row) {
+              row.qris_unique_code = h.uniqueCode;
+              row.qris_snapshot_ids = JSON.stringify(h.snapshotIds);
+              row.qris_snapshot_total = h.snapshotTotal;
+              invCandidates = [row];
+              totalCandidates = 1;
+              logger.info(`[WEBHOOK][payment-notif] QR lama riwayat cocok invoice=${h.invoiceId} amount=${amount}`);
+            }
+          } else if (hist.length > 1) {
+            totalCandidates = hist.length;
+          }
+        }
 
         if (totalCandidates === 1) {
           if (Array.isArray(invCandidates) && invCandidates.length === 1) {
@@ -1638,8 +1671,14 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
 
               if (['suspended', 'isolated', 'isolir'].includes(
                   String(inv.customer_status || '').trim().toLowerCase())) {
-                const cnt = countUnpaidInvoicesForCustomer.get(custId);
-                const unpaid = Number(cnt?.c || 0);
+                const custIso = db.prepare(
+                  'SELECT isolate_day FROM customers WHERE id=?').get(custId);
+                const unpaidRows = db.prepare(
+                  "SELECT period_month, period_year FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'").all(custId);
+                const unpaid = require('./utils/isolirSchedule')
+                  .blockingUnpaidInvoices({ now: new Date(),
+                    isolateDay: custIso?.isolate_day, fallbackDay: 2,
+                    invoices: unpaidRows }).length;
                 if (unpaid === 0) {
                   try {
                     const act42 = require('./utils/activateResult')

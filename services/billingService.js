@@ -963,7 +963,15 @@ function runPaidEffects(existing, paidByName, actor, paidEventNo) {
 
     // Auto-unisolate pascabayar jika semua tagihan sudah lunas
     try {
-      const unpaidRemaining = db.prepare("SELECT count(*) as c FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND (period_year < CAST(strftime('%Y','now','localtime') AS INTEGER) OR (period_year = CAST(strftime('%Y','now','localtime') AS INTEGER) AND period_month <= CAST(strftime('%m','now','localtime') AS INTEGER)))").get(existing.customer_id)?.c || 0;
+      // Buka isolir hanya tertahan tagihan jatuh tempo menurut
+      // tanggal isolir pelanggan (bukan bulan berjalan sebelum
+      // tanggalnya, bukan bulan depan).
+      const custIso = db.prepare('SELECT isolate_day FROM customers WHERE id=?').get(existing.customer_id);
+      const unpaidRows = db.prepare("SELECT period_month, period_year FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'").all(existing.customer_id);
+      const unpaidRemaining = require('../utils/isolirSchedule')
+        .blockingUnpaidInvoices({ now: new Date(),
+          isolateDay: custIso?.isolate_day, fallbackDay: 2,
+          invoices: unpaidRows }).length;
       if (unpaidRemaining === 0) {
         const cust = db.prepare('SELECT id, status FROM customers WHERE id=?').get(existing.customer_id);
         if (cust && moneyStatus.isCustomerIsolatedLegacyStatus(cust.status)) { // Audit46 #1 alias isolir/terisolir

@@ -2,7 +2,7 @@ const fs=require('fs'),assert=require('assert');
 const read=p=>fs.readFileSync(p,'utf8');
 // buka isolir due only
 assert(read('services/customerService.js').includes('due_unpaid_count'));
-assert(read('services/billingService.js').includes("period_month <= CAST(strftime('%m'"));
+assert(read('services/billingService.js').includes('blockingUnpaidInvoices'));
 assert(!read('routes/adminPortal.js').includes('freshCustomer.unpaid_count === 0'));
 // notif dobel soundbox dedupe key sama direct
 assert(read('services/soundboxService.js').includes('dedupe_key'));
