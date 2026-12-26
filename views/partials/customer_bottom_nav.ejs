@@ -6,7 +6,7 @@
     bottom: 0;
     left: 0;
     right: 0;
-    height: 70px;
+    height: calc(64px + env(safe-area-inset-bottom));
     background: var(--role-panel, #111a2e);
     backdrop-filter: blur(16px) saturate(180%);
     border-top: 1px solid var(--role-border, rgba(148,197,255,.16));
@@ -14,7 +14,7 @@
     justify-content: space-around;
     align-items: center;
     z-index: 1050;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     box-shadow: 0 -12px 35px rgba(0, 0, 0, 0.5);
   }
 
@@ -25,17 +25,22 @@
     justify-content: center;
     color: var(--role-muted, #a7b8cc);
     text-decoration: none;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
     transition: all 0.25s ease;
     flex: 1;
     height: 100%;
+    margin: 4px 2px;
+    border-radius: 12px;
+    gap: 2px;
+    background: transparent;
+    border: 0;
+    font: inherit;
     cursor: pointer;
     position: relative;
   }
 
-  .nav-item span { max-width: 100%; text-align: center; line-height: 1.15;
-    overflow-wrap: break-word; word-break: normal; }
+  .nav-item span { max-width: 100%; text-align: center; line-height: 1.15; white-space: nowrap; }
   .nav-item i {
     font-size: 20px;
     margin-bottom: 2px;
@@ -58,7 +63,7 @@
   .nav-item.active::after {
     content: '';
     position: absolute;
-    bottom: 6px;
+    bottom: 2px;
     width: 5px;
     height: 5px;
     background: var(--role-accent, #7dd3fc);
@@ -86,22 +91,22 @@
     <i class="bi bi-house-door-fill"></i>
     <span>Beranda</span>
   </a>
-  <div class="nav-item" onclick="triggerEditSsidNav()" title="Ubah Nama WiFi">
+  <button type="button" class="nav-item" onclick="triggerEditSsidNav()" title="Ubah Nama WiFi">
     <i class="bi bi-wifi text-info"></i>
     <span>Nama WiFi</span>
-  </div>
-  <div class="nav-item" onclick="triggerEditPasswordNav()" title="Ubah Sandi WiFi">
+  </button>
+  <button type="button" class="nav-item" onclick="triggerEditPasswordNav()" title="Ubah Sandi WiFi">
     <i class="bi bi-key-fill text-success"></i>
     <span>Sandi WiFi</span>
-  </div>
+  </button>
   <a href="/customer/dashboard#billing-section" class="nav-item <%= activeNav === 'billing' ? 'active' : '' %>"<% if (activeNav === 'billing') { %> aria-current="page"<% } %>>
     <i class="bi bi-receipt-cutoff text-warning"></i>
     <span>Tagihan</span>
   </a>
-  <div class="nav-item" onclick="triggerTicketNav()" title="Bantuan Keluhan">
+  <button type="button" class="nav-item" onclick="triggerTicketNav()" title="Bantuan Keluhan">
     <i class="bi bi-headset" style="color:var(--role-violet,#c4b5fd);"></i>
     <span>Bantuan</span>
-  </div>
+  </button>
 </nav>
 
 <script>

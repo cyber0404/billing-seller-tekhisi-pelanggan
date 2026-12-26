@@ -2424,24 +2424,15 @@ router.get('/dashboard', async (req, res) => {
   const profile = sessionProfile(req);
   if (!profile) return res.redirect('/customer/login');
 
-  const uniqueCandidates = Array.from(new Set([
-    profile?.pppoe_username,
-    profile?.genieacs_tag,
-    profile?.mac_address,
-    req.session.pppoe_username,
-    ...(buildCustomerDeviceTokens(loginId, profile))
-  ].map(v => String(v || '').trim()).filter(Boolean)));
-
-  // Kandidat dicoba PARALEL dengan satu batas waktu bersama (dulu berurutan
-  // 5 detik per kandidat sehingga dashboard bisa menggantung puluhan detik).
-  const deviceResults = await Promise.all(uniqueCandidates.map((token) =>
-    Promise.race([
-      Promise.resolve().then(() => getCustomerDeviceData(token,
-        { expectedCustomerId: profile.id })).catch(() => null),
-      new Promise(resolve => setTimeout(() => resolve(null), 5000))
-    ])
-  ));
-  const deviceData = deviceResults.find(Boolean) || null;
+  // Satu resolusi modem dari daftar ACS ringan + guard
+  // kepemilikan persis (sama sumber admin/NOC). Dulu 5 query
+  // penuh paralel dibuang race 5 detik: ACS lambat tampil
+  // seolah modem tidak ditemukan.
+  const deviceResult = await customerDevice
+    .getCustomerDeviceDataForProfile(profile)
+    .catch(() => ({ deviceData: null, reason: 'acs_unavailable' }));
+  const deviceData = deviceResult.deviceData || null;
+  const deviceReason = deviceResult.reason || 'not_found';
   
   // Invoice pelanggan login diambil persis per customer_id, bukan pencarian
   // LIKE token yang berpotensi mengenai pelanggan lain.
@@ -2525,7 +2516,13 @@ router.get('/dashboard', async (req, res) => {
     customerBalance,
     isLoggedIn: true,
     showPPOB,
-    notif: msgNotif || (deviceData ? null : dashboardNotif('Data perangkat tidak ditemukan di sistem ONU.', 'warning'))
+    notif: msgNotif || (deviceData ? null : dashboardNotif(
+      deviceReason === 'acs_unavailable' || deviceReason === 'acs_unconfigured'
+        ? 'Data modem belum terbaca. Sistem ONU sedang lambat/tidak terjangkau, coba Poll ONU beberapa saat lagi.'
+        : deviceReason === 'ambiguous' || deviceReason === 'mismatch' || deviceReason === 'unproven'
+          ? 'Identitas modem belum cocok dengan akun ini. Hubungi admin agar data modem diperiksa, internet dan tagihan tetap bisa dipakai.'
+          : 'Modem belum terhubung ke akun ini. Hubungi admin bila modem sudah terpasang, internet dan tagihan tetap bisa dipakai.',
+      'warning'))
   });
 });
 

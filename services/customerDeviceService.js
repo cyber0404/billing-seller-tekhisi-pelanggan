@@ -11,53 +11,51 @@ const { logger } = require('../config/logger');
 const genieacsApi = require('../config/genieacs');
 const mikrotikService = require('./mikrotikService');
 
-// Helper: Search device across all servers (always get full data)
-async function searchDeviceAcrossServers(query, fullData = true) {
-  try {
-    const servers = genieacsApi.getAllACSServers();
-    
-    for (const server of servers) {
-      try {
-        const instance = genieacsApi.createAxiosInstance(server);
-        const params = {
-          query: JSON.stringify(query)
-        };
-        
-        // Only add projection if explicitly requesting minimal data
-        if (!fullData) {
-          params.projection = '_id,_tags';
-        }
-
-        let response;
+// Semua hasil query dari semua server ACS. Dulu hanya data[0]
+// server pertama: tag/PPPoE bersama (mis. @NOC) bisa menunjuk
+// record modem lain lebih dulu, modem pemilik sebenarnya di
+// hasil berikutnya tidak pernah dinilai kepemilikannya.
+async function searchDevicesAcrossServers(query, fullData = true) {
+  const found = [];
+  let servers = [];
+  try { servers = genieacsApi.getAllACSServers(); } catch (_) {}
+  for (const server of servers) {
+    try {
+      const instance = genieacsApi.createAxiosInstance(server);
+      const params = { query: JSON.stringify(query) };
+      if (!fullData) params.projection = '_id,_tags';
+      let rows = null;
+      for (const endpoint of ['/devices', '/api/devices']) {
         try {
-          response = await instance.get('/devices', {
-            params,
-            timeout: 5000
-          });
-        } catch (e) {
-          response = await instance.get('/api/devices', {
-            params,
-            timeout: 5000
-          });
-        }
-        
-        if (response.data && response.data.length > 0) {
-          const device = response.data[0];
-          device._acs_server_id = server.id;
-          device._acs_server_name = server.name;
-          logger.debug(`[CustomerDevice] Device found on ${server.name}`);
-          return device;
-        }
-      } catch (error) {
-        logger.debug(`[CustomerDevice] Device not found on ${server.name}: ${error.message}`);
+          const response = await instance.get(endpoint, { params, timeout: 8000 });
+          if (Array.isArray(response.data)) { rows = response.data; break; }
+        } catch (_) { /* coba endpoint berikutnya */ }
       }
+      for (const device of rows || []) {
+        if (!device || typeof device !== 'object') continue;
+        device._acs_server_id = server.id;
+        device._acs_server_name = server.name;
+        found.push(device);
+      }
+    } catch (error) {
+      logger.debug(`[CustomerDevice] ACS ${server.name} tidak menjawab: ${error.message}`);
     }
-    
-    return null;
-  } catch (error) {
-    logger.error(`[CustomerDevice] Error searching device: ${error.message}`);
-    return null;
   }
+  // Dedupe serial/_id, inform terbaru menang.
+  const byKey = new Map(); const noKey = [];
+  for (const d of found) {
+    const serial = d._deviceId && d._deviceId._SerialNumber;
+    const key = String(serial || d._id || '').trim().toLowerCase();
+    if (!key) { noKey.push(d); continue; }
+    const prev = byKey.get(key);
+    if (!prev || (Date.parse(d._lastInform || '') || 0) >=
+        (Date.parse(prev._lastInform || '') || 0)) byKey.set(key, d);
+  }
+  return [...byKey.values(), ...noKey];
+}
+async function searchDeviceAcrossServers(query, fullData = true) {
+  const rows = await searchDevicesAcrossServers(query, fullData);
+  return rows[0] || null;
 }
 
 
@@ -322,6 +320,13 @@ async function resolveDeviceToken(input, options = {}) {
     if (!firstFound) firstFound = device;
     return null;
   };
+  const acceptAny = (devices) => {
+    for (const d of Array.isArray(devices) ? devices : [devices]) {
+      const ok = acceptFound(d);
+      if (ok) return ok;
+    }
+    return null;
+  };
 
   // 1. FAST SINGLE COMBINED QUERY: Cek _id, _tags, serial number, dan seluruh parameter PPPoE sekaligus dalam 1 query GenieACS
   const combinedKeys = [
@@ -337,8 +342,8 @@ async function resolveDeviceToken(input, options = {}) {
   ];
   try {
     const query = { $or: combinedKeys.map(k => ({ [k]: token })) };
-    const direct = await searchDeviceAcrossServers(query, true);
-    const accepted = acceptFound(direct);
+    const direct = await searchDevicesAcrossServers(query, true);
+    const accepted = acceptAny(direct);
     if (accepted) return accepted;
   } catch (e) {
     logger.debug(`[resolveDeviceToken] Fast combined query error: ${e.message}`);
@@ -381,9 +386,9 @@ async function resolveDeviceToken(input, options = {}) {
         });
       for (const cand of candidates) {
         try {
-          const direct = await searchDeviceAcrossServers(
+          const direct = await searchDevicesAcrossServers(
             { $or: combinedKeys.map(k => ({ [k]: cand })) }, true);
-          const accepted = acceptFound(direct);
+          const accepted = acceptAny(direct);
           if (accepted) return accepted;
         } catch (_) {}
         const f = await findDeviceWithTagVariants(cand);
@@ -1901,6 +1906,77 @@ async function updateCustomerTag(oldTag, newTag, options = {}) {
   }
 }
 
+// Portal pelanggan: satu daftar ACS ringan (projection sama
+// admin/NOC, cache 30 detik) lalu nilai kepemilikan persis,
+// bukan 5 query penuh paralel yang saling menembak ACS dan
+// dibuang race 5 detik. Guard tidak dilonggarkan: hanya modem
+// proofOwn tanpa proofOther yang ditampilkan.
+let _acsListCache = { at: 0, promise: null };
+function listAllDevicesCached() {
+  if (_acsListCache.promise && Date.now() - _acsListCache.at < 30000) {
+    return _acsListCache.promise;
+  }
+  const promise = listAllDevices(999999).catch((e) => ({
+    ok: false, devices: [], configured: true,
+    message: e && e.message || 'ACS tidak terjangkau'
+  }));
+  _acsListCache = { at: Date.now(), promise };
+  return promise;
+}
+async function getCustomerDeviceDataForProfile(profile) {
+  const expectedId = Number(profile && profile.id) || null;
+  if (!expectedId) return { deviceData: null, reason: 'not_found' };
+  const listed = await listAllDevicesCached();
+  if (!listed || !listed.ok) {
+    return { deviceData: null,
+      reason: listed && listed.configured === false
+        ? 'acs_unconfigured' : 'acs_unavailable' };
+  }
+  let rows;
+  try { rows = loadCustomerIdentityRows(); }
+  catch (_) { return { deviceData: null, reason: 'acs_unavailable' }; }
+  let sawAmbiguous = false; let sawMismatch = false; let sawAny = false;
+  const owned = [];
+  for (const device of listed.devices || []) {
+    const verdict = assessDeviceOwnership(device, expectedId, rows);
+    if (verdict.ok) { owned.push(device); continue; }
+    // Hanya catat alasan bila identitas perangkat menyentuh
+    // pelanggan ini; modem orang lain bukan alasan portal ini.
+    const touches = deviceIdentityTokens(device).some((t) =>
+      tokenOwnerIds(t, rows).has(expectedId));
+    if (!touches) continue;
+    sawAny = true;
+    if (verdict.ambiguous) sawAmbiguous = true;
+    if (verdict.mismatch) sawMismatch = true;
+  }
+  if (!owned.length) {
+    return { deviceData: null, reason: sawAmbiguous ? 'ambiguous'
+      : sawMismatch ? 'mismatch' : sawAny ? 'unproven' : 'not_found' };
+  }
+  owned.sort((a, b) =>
+    (Date.parse(b._lastInform || '') || 0) -
+    (Date.parse(a._lastInform || '') || 0));
+  const base = owned[0];
+  const full = await fetchFullDevice(base._id).catch(() => null);
+  const device = (full && assessDeviceOwnership(full, expectedId, rows).ok)
+    ? full : base;
+  let isPppoeActive = false;
+  try {
+    const pppoeUser = extractPppoeUser(device);
+    if (pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-') {
+      const map = await Promise.race([
+        mikrotikService.getActivePppoeSessionsMap(),
+        new Promise(r => setTimeout(() => r(new Map()), 500))
+      ]).catch(() => new Map());
+      isPppoeActive = map.has(pppoeUser.toLowerCase());
+    }
+  } catch (_) {}
+  return { deviceData: mapDeviceData(device,
+    profile.pppoe_username || profile.genieacs_tag || profile.phone || '',
+    isPppoeActive), reason: 'ok' };
+}
+
+
 module.exports = {
   findDeviceByTag,
   findDeviceByPppoe,
@@ -1909,6 +1985,8 @@ module.exports = {
   mapDeviceData,
   extractPppoeUser,
   getCustomerDeviceData,
+  getCustomerDeviceDataForProfile,
+  searchDevicesAcrossServers,
   fallbackCustomer,
   requestRefresh,
   updateSSID,

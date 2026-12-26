@@ -130,6 +130,7 @@ const genieacsStub = {
   dedupeAcsDevices: (list) => list,
   createAxiosInstance: () => ({
     get: async (url, opts) => {
+      if (!opts.params.query) return { data: devices.slice() };
       const query = JSON.parse(opts.params.query);
       return { data: devices.filter((d) => deviceMatchesQuery(d, query)) };
     },
@@ -310,6 +311,29 @@ const postsTo = (deviceId) =>
   eq(tagC.ok, true, 'ganti tag modem sendiri jalan');
   ok(acsPuts.length === 1 && acsPuts[0].url.includes('SN-C'),
     'ganti tag hanya menulis SN-C');
+
+  // Portal: satu daftar ACS, modem sendiri walau hasil pertama
+  // modem orang lain bertag sama; alasan gagal dibedakan.
+  const profA = await customerDevice.getCustomerDeviceDataForProfile(
+    { id: 1, pppoe_username: 'user-a', phone: '081200000001' });
+  eq(profA.reason, 'ok', 'portal profil A alasan ok');
+  eq(profA.deviceData && profA.deviceData.pppoeUsername, 'user-a',
+    'portal profil A menampilkan modem A, bukan hasil pertama B');
+  const profG = await customerDevice.getCustomerDeviceDataForProfile(
+    { id: 7, phone: '081200000007' });
+  eq(profG.deviceData, null, 'portal profil ambigu tidak menampilkan modem');
+  eq(profG.reason, 'ambiguous', 'portal profil ambigu alasan jujur');
+  const profNone = await customerDevice.getCustomerDeviceDataForProfile(
+    { id: 4, phone: '81200000004' });
+  eq(profNone.reason, 'not_found', 'portal tanpa modem alasan not_found');
+  const dash = read('views/dashboard.ejs');
+  ok(dash.includes('viewport-fit=cover') &&
+     dash.includes('grid-template-columns:repeat(6,1fr)') &&
+     dash.includes("valEl.innerText = '0'"),
+    'portal HP: viewport cover, grid aksi penuh, gauge 0 Mbps');
+  ok(read('routes/customerPortal.js')
+      .includes('getCustomerDeviceDataForProfile(profile)'),
+    'dashboard portal satu resolusi profil, bukan query paralel');
 
   // Wiring rute pelanggan: actor persis + pesan kepemilikan.
   const portal = read('routes/customerPortal.js');
