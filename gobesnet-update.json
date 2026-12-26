@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.27.000544",
-  "notes": "portal pelanggan ringan refresh tidak menunggu ACS logo kecil polling sopan pembayaran tidak disentuh",
+  "version": "2026.12.27.000725",
+  "notes": "portal pelanggan ringan refresh tidak menunggu ACS indeks identitas cache MikroTik logo kecil pembayaran tidak disentuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -499,8 +499,8 @@
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "770d1295d7380406e3886f12c4d5226a0cb313dfcdb9464dd08ddc8f397702f1",
-      "size": 289514
+      "sha256": "289cf230310a628fce383f13e55fd37efe64f0949ae16910eacd20f831923f47",
+      "size": 290538
     },
     {
       "path": "routes/financePortal.js",
@@ -1939,8 +1939,8 @@
     },
     {
       "path": "services/customerDeviceService.js",
-      "sha256": "6bd40350f75a52f0fee622ef3bfc5403808a5fbc773b8459bda5e8ba683ced24",
-      "size": 99604
+      "sha256": "8e305f4dd53089f57b31a8c0f12b37fe48c83a971c811a22b7af4b7b2a9076dc",
+      "size": 100988
     },
     {
       "path": "services/customerPermanentDeleteService.js",
