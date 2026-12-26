@@ -145,11 +145,11 @@ m34.endMaintenance(db);
 ok(Array.isArray(m34.paymentsAfterBackup(db, '2026-12-24 00:00:00')), 'F3 daftar rekonsiliasi sesudah backup');
 
 // F4 isolir guard baru bayar / prepaid / tunggakan
-eq(m34.isolationGuard(db, 3, { now: new Date(2026, 11, 24) }).ok, false, 'F4 tanpa tunggakan tidak isolir');
+eq(m34.isolationGuard(db, 3, { now: new Date(2026, 11, 24, 12) }).ok, false, 'F4 tanpa tunggakan tidak isolir');
 db.prepare("INSERT INTO invoices (id,customer_id,period_month,period_year,amount) VALUES (10,3,12,2026,50000)").run();
-eq(m34.isolationGuard(db, 3, { now: new Date(2026, 11, 24) }).ok, true, 'F4 tunggakan tertagih boleh isolir');
+eq(m34.isolationGuard(db, 3, { now: new Date(2026, 11, 24, 12) }).ok, true, 'F4 tunggakan tertagih boleh isolir');
 db.prepare("UPDATE invoices SET status='paid' WHERE id=10").run();
-eq(m34.isolationGuard(db, 3, { now: new Date(2026, 11, 24) }).ok, false, 'F4 baru bayar dilewati');
+eq(m34.isolationGuard(db, 3, { now: new Date(2026, 11, 24, 12) }).ok, false, 'F4 baru bayar dilewati');
 
 // T5 topup pusat offset hutang tertua + ledger sisa
 core.ensureMoneyAudit32Schema(db);

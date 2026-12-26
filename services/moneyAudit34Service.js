@@ -1046,6 +1046,15 @@ function isolationGuard(dbIn, customerId, { now = new Date(), allowManual = fals
     return { ok: false, reason: 'bukan-aktif', customer: cust,
       message: `Status pelanggan ${cust.status || '-'}; isolir otomatis dilewati.` };
   if (allowManual) return { ok: true, customer: cust, manual: true };
+  try {
+    const { getSetting, getWibNow } = require('../config/settingsManager');
+    const parseBool = require('../utils/backupSchedule').parseBooleanSetting;
+    if (!parseBool(getSetting('auto_isolate_enabled', true), true))
+      return { ok:false, reason:'auto-isolate-disabled', customer:cust, message:'Isolir otomatis dimatikan di Pengaturan.' };
+    if (moneyStatus42.moneyBooleanInt(cust.auto_isolate, 1) === 0)
+      return { ok:false, reason:'customer-auto-isolate-disabled', customer:cust, message:'Isolir otomatis pelanggan ini dimatikan.' };
+    now = getWibNow(now);
+  } catch (_) {}
   const isPrepaid = moneyStatus42.isPrepaidBillingType(cust.package_billing_type);
   if (isPrepaid) {
     const exp = cust.expired_at ? new Date(String(cust.expired_at).replace(' ', 'T')) : null;
@@ -1054,6 +1063,12 @@ function isolationGuard(dbIn, customerId, { now = new Date(), allowManual = fals
         message: 'Masa aktif prabayar belum berakhir; tidak diisolir.' };
     return { ok: true, customer: cust, prepaid: true };
   }
+  const sched = require('../utils/isolirSchedule');
+  let fallbackDay = 2;
+  try { fallbackDay = require('../config/settingsManager').getSetting('isolir_day', 2); } catch (_) {}
+  if (!sched.postpaidIsolationDue({ now, isolateDay: cust.isolate_day, fallbackDay, unpaidCount: 1 }))
+    return { ok:false, reason:'belum-tanggal-jam-isolir', customer:cust,
+      message:'Belum tanggal isolir pelanggan pukul 12.00 WIB; tidak diisolir.' };
   const curIdx = now.getFullYear() * 12 + (now.getMonth() + 1);
   const due = db.prepare(`SELECT COUNT(*) c, COALESCE(SUM(amount),0) total FROM invoices
     WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND amount>0

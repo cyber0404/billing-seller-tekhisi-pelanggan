@@ -899,7 +899,7 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
     // (termasuk Januari yang sudah digenerate) tidak diubah.
     const nowJkt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
     const pp = {}; for (const x of nowJkt) pp[x.type] = x.value;
-    const curIdx = Number(pp.year) * 12 + Number(pp.month);
+    const curIdx = Number(pp.year) * 12 + Number(pp.month) + 1; // bayar dulu: s.d. bulan depan, sama semua pintu
     const invIdx = Number(fresh.period_year) * 12 + Number(fresh.period_month);
     const camp = opts.campaign || null;
     const campIdx = camp && Number.isSafeInteger(Number(camp.year)) &&

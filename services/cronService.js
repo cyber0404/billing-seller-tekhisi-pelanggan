@@ -8,7 +8,7 @@ const { logger } = require('../config/logger');
 const customerSvc = require('./customerService');
 const mikrotikService = require('./mikrotikService');
 const usageSvc = require('./usageService');
-const { getSetting, getCurrentDateInTimezone, getWibDateString, getBroadcastDelaySeconds } = require('../config/settingsManager');
+const { getSetting, getCurrentDateInTimezone, getWibDateString, getWibNow, getBroadcastDelaySeconds } = require('../config/settingsManager');
 const db = require('../config/database');
 const qrisUtil = require('../utils/qrisUtil');
 const { formatUnpaidInvoicesSummary, normalizeBroadcastPaidTemplate, renderBroadcastPaidTemplate, normalizeReminderTemplate, normalizeQrisManualTemplate, ensureBroadcast28Facts } = require('./whatsappService');
@@ -139,11 +139,11 @@ function ensureBroadcastBaseline(nowArg) {
 function startCronJobs() {
   // Seed baseline BC28 paling awal: sisa campaign pra-baseline
   // (Nov 2026) ditutup sebelum jadwal apa pun bisa mengejarnya.
-  try { ensureBroadcastBaseline(getCurrentDateInTimezone()); }
+  try { ensureBroadcastBaseline(getWibNow()); }
   catch (e) { logger.warn('[CRON] Seed baseline broadcast gagal: ' + e.message); }
   const automationEnabled = boolSetting44(getSetting('automation_enabled', true), true);
   if (!automationEnabled) { logger.info('[CRON] automation_enabled=false: cron tagihan/isolir/WA/usage/FUP TIDAK dijalankan. Aktifkan sadar di settings.json setelah data & integrasi terverifikasi.'); return; }
-  const tz = getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta';
+  const tz = 'Asia/Jakarta'; // BC/isolir Imam selalu WIB, setting tidak menggeser
   const cronOptions = { scheduled: true, timezone: tz };
   logger.info(`[CRON] Memulai penjadwalan tugas otomatis dengan zona waktu: ${tz}`);
 
@@ -282,7 +282,10 @@ function startCronJobs() {
       }
       if (mode === 'retry') return;
     }
-    const now = getCurrentDateInTimezone();
+    if (!boolSetting44(getSetting('auto_isolate_enabled', true), true)) {
+      logger.info('[CRON] auto_isolate_enabled=false: isolir otomatis tidak dijalankan.'); return;
+    }
+    const now = getWibNow();
     const today = now.getDate();
     logger.info(`[CRON] Menjalankan pengecekan isolir otomatis harian (Tanggal ${today})`);
 
@@ -353,6 +356,9 @@ function startCronJobs() {
   scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));
   scheduleJob('15 * * * *', () => runAutoIsolate('retry'));
   setTimeout(() => runAutoIsolate('retry'), 90000);
+  // Tick susulan startup: gerbang tanggal+jam di handler mencegah
+  // isolir sebelum waktunya; server mati lewat jadwal dikejar.
+  setTimeout(() => { runAutoIsolate('prepaid'); runAutoIsolate('postpaid'); }, 100000);
 
   // Guard anti tumpang tindih: sesi BC bisa berjam-jam (jeda
   // anti-spam); pemanggilan 09.00 berikutnya tidak boleh jalan
@@ -368,7 +374,7 @@ function startCronJobs() {
     // (28 Des-11 Jan); lewat itu ditutup expired/skipped, tidak
     // dikirim basi dan tidak memblokir campaign bulan berjalan.
     // Campaign sebelum baseline tidak pernah dikejar.
-    const _nowBc = getCurrentDateInTimezone();
+    const _nowBc = getWibNow();
     const _bcSeed = ensureBroadcastBaseline(_nowBc);
     const _bcKeys = [isolirSchedule.broadcastKey(_nowBc.getFullYear(), _nowBc.getMonth() + 1)];
     const _prevBc = _nowBc.getMonth() === 0
@@ -519,6 +525,10 @@ function startCronJobs() {
         if (madeBc > 0) logger.info(`[CRON] BC28: ${madeBc} tagihan bulan depan ${_nextBc.m}/${_nextBc.y} diterbitkan sebelum broadcast.`);
       } catch (e) {
         logger.error(`[CRON] BC28: generate tagihan bulan depan gagal: ${e.message}`);
+        _bcBlocked('generate-next-month-failed');
+        _bcNotify('skipped-generate', '⚠️ Broadcast tagihan tanggal 28 ditahan',
+          'Tagihan bulan depan gagal diterbitkan, jadi BC tidak dikirim agar tidak ada pesan lunas palsu. Sisa dikejar jadwal berikutnya sesudah diperbaiki.', 'warning');
+        return;
       }
     }
     const customers = customerSvc.getAllCustomers();
@@ -548,7 +558,7 @@ function startCronJobs() {
     // bukan hanya penunggak. Dedupe per nomor bersama sesudah ini:
     // satu nomor ditandai terkirim untuk semua id-nya, jeda
     // anti-spam broadcast waGuard tetap berlaku per kiriman.
-    const eligibleCustomers = isolirSchedule.broadcastTargets(customers);
+    const eligibleCustomers = isolirSchedule.broadcastTargets(customers, { includeSuspended: _bc.catchUp });
     const _bcGrouped = isolirSchedule.groupBroadcastRecipients(
       eligibleCustomers, _bcProgress.sentIds);
     for (const id of _bcGrouped.alreadyNotifiedIds) _bcProgress.sentIds.add(id);
@@ -582,6 +592,24 @@ function startCronJobs() {
     const filteredTargets = targetCustomers.filter((t) => t._groupCustomers.length > 0);
     targetCustomers.length = 0; targetCustomers.push(...filteredTargets);
 
+    // Preflight QRIS: BC bertunggakan tanpa gambar QR tidak boleh
+    // ditandai terkirim/selesai. Tahan sesi sebelum claim apa pun.
+    {
+      const campPre = isolirSchedule.parseBroadcastKey(_bcKey);
+      const maxPre = campPre ? campPre.year * 12 + campPre.month + 1 : 0;
+      const hasUnpaidTarget = targetCustomers.some((t) =>
+        (t._groupCustomers || [t]).some((gc) =>
+          (billingSvc.getUnpaidInvoicesByCustomerId(gc.id) || []).some((inv) =>
+            Number(inv.period_year) * 12 + Number(inv.period_month) <= maxPre && Number(inv.amount) > 0)));
+      const qrisPayloadPre = String(getSetting('qris_static_payload', '') || '').trim();
+      const qrisEnabledPre = boolSetting44(getSetting('qris_static_enabled', true), true);
+      if (hasUnpaidTarget && (!qrisEnabledPre || !qrisPayloadPre || gatewayType !== 'baileys')) {
+        _bcBlocked('qris-image-unavailable');
+        _bcNotify('skipped-qris', '⚠️ Broadcast tagihan tanggal 28 ditahan',
+          'QRIS/gateway gambar belum siap, jadi BC bertunggakan tidak dikirim tanpa QR. Sisa dikejar jadwal berikutnya sesudah QRIS diperbaiki.', 'warning');
+        return;
+      }
+    }
     if (targetCustomers.length === 0) {
       logger.info('[CRON] Tidak ada pelanggan PPPoE aktif bernomor WA untuk broadcast hari ini.');
       _bcProgress.lastBlockedReason = null;
@@ -651,30 +679,16 @@ function startCronJobs() {
               for (const d of dueByCustomer) {
                 if (!d.invoices.length || !(d.total > 0)) continue;
                 const inv0 = d.invoices[0];
-                let code0 = Number(inv0.qris_unique_code || 0) || 0;
-                let amt0 = Number(inv0.qris_amount_unique || 0) || 0;
-                // Nominal lama yang totalnya sama TIDAK boleh
-                // langsung dipakai: cek dulu ketersediaannya
-                // (tabrakan voucher/topup/invoice lain/karantina).
-                // Tabrak = alokasi ulang aman lewat ensure (nominal
-                // tagihan tidak berubah, hanya kode uniknya).
-                let amtAvailable = false;
-                if (code0 > 0 && amt0 > 0 && (amt0 - code0 === d.total)) {
-                  try {
-                    amtAvailable = uniqueCodeService.isQrisAmountAvailable(
-                      amt0, { excludeInvoiceId: Number(inv0.id) || 0 });
-                  } catch (_) { amtAvailable = false; }
-                }
-                if (!amtAvailable && Number(inv0.id) > 0) {
-                  try {
-                    const ensured = uniqueCodeService.ensureInvoiceQrisUnique(inv0, false, { campaign: bcCampaign });
-                    code0 = ensured.uniqueCode; amt0 = ensured.amountUnique;
-                  } catch (e) {
-                    // Alokasi gagal: nominal lama yang belum
-                    // terbukti bebas TIDAK dikirim sebagai QR.
-                    code0 = 0; amt0 = 0;
-                    logger.error(`[CRON] Gagal alokasi kode QRIS: ${e?.message || e}`);
-                  }
+                let code0 = 0;
+                let amt0 = 0;
+                // Selalu ensure: snapshot+riwayat QR ditulis ulang
+                // untuk komposisi BC ini, nominal lama sama total
+                // tidak boleh memakai snapshot basi.
+                try {
+                  const ensured = uniqueCodeService.ensureInvoiceQrisUnique(inv0, false, { campaign: bcCampaign });
+                  code0 = ensured.uniqueCode; amt0 = ensured.amountUnique;
+                } catch (e) {
+                  logger.error(`[CRON] Gagal alokasi kode QRIS: ${e?.message || e}`);
                 }
                 // Audit34 T13: alokasi gagal -> QR nominal lama
                 // TIDAK dikirim; teks jujur + daftar gagal admin.
@@ -717,6 +731,8 @@ function startCronJobs() {
                   });
                 }
               }
+              if (groupCustomers.length === 1 && amt > 0 && !qrisImageBuffer)
+                throw new Error('Gambar QRIS BC gagal dibuat; penerima tidak ditandai terkirim');
               // Grup satu nomor banyak pelanggan: TIDAK ada gambar
               // QR gabungan. Gambar QR dibuat PER pelanggan dengan
               // nominal uniknya sendiri, dikirim terpisah per nama
@@ -738,7 +754,7 @@ function startCronJobs() {
                           packageName: q.packageName || '-'
                         });
                     } catch (e) {
-                      logger.warn(`[CRON] Gagal generate QRIS per pelanggan ${q.name}: ${e.message}`);
+                      throw new Error('Gambar QRIS BC per pelanggan gagal dibuat: ' + e.message);
                     }
                   }
                 }
@@ -847,6 +863,29 @@ function startCronJobs() {
           // Add subtle variation untuk menghindari spam detection
           formattedMsg = addMessageVariation(formattedMsg, i);
 
+          // Cek ulang segar tepat sebelum claim/kirim: centang
+          // Jangan-di-BC/status/nomor/setting berubah tengah sesi
+          // tidak boleh tetap terkirim ke data lama.
+          {
+            const freshMap = new Map(customerSvc.getAllCustomers().map((x) => [Number(x.id), x]));
+            const still = groupCustomers.filter((gc) => {
+              const f = freshMap.get(Number(gc.id));
+              return f && isolirSchedule.broadcastTargets([f], { includeSuspended: _bc.catchUp }).length === 1;
+            });
+            if (!still.length) {
+              for (const gc of groupCustomers) _bcProgress.sentIds.add(Number(gc.id));
+              _bcSaveProgress(false);
+              break;
+            }
+            const freshPhone = (freshMap.get(Number(still[0].id)) || {}).phone;
+            if (freshPhone) c.phone = freshPhone;
+            if (!bool43(getSetting('whatsapp_auto_billing_enabled', false), false) ||
+                !bool43(getSetting('whatsapp_enabled', false), false) ||
+                !bool43(getSetting('whatsapp_billing_to_customer_enabled', true), true)) {
+              stopSession = true;
+              break;
+            }
+          }
           // Audit35 F2: claim per penerima TEPAT sebelum kirim.
           if (!c._bcClaims35) {
             c._bcClaims35 = groupCustomers.map((gc) =>
@@ -1113,7 +1152,7 @@ function startCronJobs() {
       ` Jeda antar pesan minimal 15 detik.`,
       bcDone && !_bcProgress.terminalFailedIds.size ? 'info' : 'warning');
   };
-  scheduleJob('0 9 * * *', async () => {
+  const runBroadcastOnce = async () => {
     if (bcRunning) {
       logger.warn('[CRON] Broadcast tagihan sesi sebelumnya masih berjalan; pemanggilan ini dilewati agar tidak tumpang tindih.');
       return;
@@ -1122,7 +1161,11 @@ function startCronJobs() {
     try { await runBroadcast28(); }
     catch (e) { logger.error(`[CRON] Broadcast tagihan gagal: ${e?.message || e}`); }
     finally { bcRunning = false; }
-  });
+  };
+  scheduleJob('0 9 * * *', runBroadcastOnce);
+  // Tick susulan startup dalam jendela BC; gerbang 09.00 WIB +
+  // tanggal/baseline mencegah BC sebelum waktunya.
+  setTimeout(runBroadcastOnce, 120000);
 
   // 4. Jam Kalong (Night Speed) Start - Jam 00:00
   scheduleJob('0 0 * * *', async () => {

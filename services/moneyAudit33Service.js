@@ -38,9 +38,9 @@ function classifyTopupLane(row) {
     reason: 'Jalur pembayaran belum terbaca; approve ditahan review admin.' };
 }
 
-/** Invoice tertagih saja (periode <= berjalan) + ringkasan per pelanggan. */
+/** Basis bayar-dulu satu pintu: tunggakan s.d. bulan depan. */
 function dueInvoices(invoices, now = new Date()) {
-  const curIdx = now.getFullYear() * 12 + (now.getMonth() + 1);
+  const curIdx = now.getFullYear() * 12 + (now.getMonth() + 1) + 1;
   return (invoices || []).filter((inv) => {
     const idx = Number(inv.period_year) * 12 + Number(inv.period_month);
     return Number.isFinite(idx) && idx <= curIdx &&

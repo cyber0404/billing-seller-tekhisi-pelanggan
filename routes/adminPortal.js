@@ -5845,7 +5845,9 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
       throw new Error('Bot WhatsApp belum terhubung. Silakan cek status WhatsApp di menu Admin.');
     }
 
-    const unpaidInvoices = billingSvc.getUnpaidInvoicesByCustomerId(customer.id);
+    const unpaidAll = billingSvc.getUnpaidInvoicesByCustomerId(customer.id) || [];
+    const unpaidInvoices = require('../services/moneyAudit33Service')
+      .dueInvoices(unpaidAll, new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })));
     const summary = whatsappService.formatUnpaidInvoicesSummary(
       (unpaidInvoices && unpaidInvoices.length > 0) ? unpaidInvoices : [inv]
     );
@@ -5863,12 +5865,12 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
 
     const baseAmount = totalTagihan > 0 ? totalTagihan : Number(inv.amount || 0);
 
-    if (hasStaticQris && String(inv.status || '').trim().toLowerCase() === 'unpaid' && (!qrisAmountUnique || !qrisCode || (qrisAmountUnique - qrisCode !== baseAmount))) {
-      try {
-        const ensured = uniqueCodeService.ensureInvoiceQrisUnique(inv, false);
-        qrisAmountUnique = ensured.amountUnique;
-        qrisCode = ensured.uniqueCode;
-      } catch (_) {}
+    if (hasStaticQris && String(inv.status || '').trim().toLowerCase() === 'unpaid') {
+      const ensured = uniqueCodeService.ensureInvoiceQrisUnique(inv, false);
+      qrisAmountUnique = ensured.amountUnique;
+      qrisCode = ensured.uniqueCode;
+      if (qrisAmountUnique - qrisCode !== baseAmount)
+        throw new Error('Nominal QRIS tidak sama total tagihan; WA tidak dikirim');
     }
 
     const normalizeQrisPayload = (raw) => {

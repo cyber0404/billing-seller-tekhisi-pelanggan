@@ -1044,6 +1044,10 @@ function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
         LIMIT 1`).get(String(fingerprintValue), key,
           nowMs - EWALLET_EVENT_RETRY_WINDOW_MS);
       if (twin) {
+        const twinAt = Number(twin.finished_at_ms || twin.claimed_at_ms || 0);
+        if (twinAt > 0 && nowMs - twinAt < 15 * 60 * 1000)
+          return { claimed:false, duplicate:true, review:false, key, status:'credited',
+            message:'Kirim ulang notifikasi yang sama dalam 15 menit; duplicate biasa.' };
         try { core.queueReviewAndAlert(db, {
           kind: 'ewallet_duplicate_possible_second_payment',
           entityType: String(twin.entity_type || 'ewallet_event'),

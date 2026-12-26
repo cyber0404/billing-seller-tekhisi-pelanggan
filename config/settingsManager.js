@@ -209,6 +209,13 @@ function getWibDateString(instant = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta',
     year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
+function getWibNow(instant = new Date()) {
+  const d = instant instanceof Date ? instant : new Date(instant);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta',
+    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23' })
+    .formatToParts(d).reduce((a,x)=>(a[x.type]=x.value,a),{});
+  return new Date(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`);
+}
 function getCurrentDateInTimezone() {
   const tz = getSetting('timezone', 'Asia/Jakarta');
   const now = new Date();
@@ -469,6 +476,7 @@ module.exports = {
   formatTimeLocal,
   getCurrentDateInTimezone,
   getWibDateString,
+  getWibNow,
   getCurrentTimeInfo,
   getNowLocalISO,
   parseDateInTimezone,

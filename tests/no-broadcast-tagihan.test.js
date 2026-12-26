@@ -194,7 +194,7 @@ test('kontrak web admin + API + APK + cron tidak diutak-atik', () => {
     'APK edit memverifikasi centang tersimpan cocok');
 
   const cron = read('services/cronService.js');
-  assert.ok(cron.includes('isolirSchedule.broadcastTargets(customers)'),
+  assert.ok(cron.includes('isolirSchedule.broadcastTargets(customers, { includeSuspended: _bc.catchUp })'),
     'BC28 cron tetap memakai saringan target yang sama');
   assert.ok(!cron.includes('no_broadcast_tagihan'),
     'logika BC cronService tidak diubah; filter hanya di broadcastTargets');

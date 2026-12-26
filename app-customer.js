@@ -1970,13 +1970,13 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
           try { require('./services/moneyAudit32Service').queueReviewAndAlert(db, {
             kind: 'ewallet_ambiguous', amount,
             reason: `Notifikasi e-wallet Rp ${amount} cocok ${totalCandidates} data pending (invoice ${invIds || '-'}; voucher ${vIds || '-'}; donasi ${dIds || '-'}; topup pelanggan ${tIds || '-'}; topup seller ${aCandidates.map(x=>x.id).join(',') || '-'}); tidak dikredit otomatis.`,
-            dedupeKey: 'ewallet-ambiguous:' + (notifId || eventId || amount) }); } catch (_) {}
+            dedupeKey: 'ewallet-ambiguous:' + (ewalletFp || amount) + ':' + new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta'}).format(new Date()) }); } catch (_) {}
         } else if (totalCandidates === 0) {
           ewalletOutcome = 'no_candidate';
           try { require('./services/moneyAudit32Service').queueReviewAndAlert(db, {
             kind: 'ewallet_no_candidate', amount,
             reason: `Notifikasi e-wallet Rp ${amount} tidak cocok data pending berkode unik; tidak dikredit otomatis, periksa pembayaran manual/legacy.`,
-            dedupeKey: 'ewallet-no-candidate:' + (notifId || eventId || amount) }); } catch (_) {}
+            dedupeKey: 'ewallet-no-candidate:' + (ewalletFp || amount) + ':' + new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta'}).format(new Date()) }); } catch (_) {}
         }
       } catch (e) {
         logger.error(`[WEBHOOK][payment-notif] MATCH error: ${e && e.message ? e.message : String(e)}`);

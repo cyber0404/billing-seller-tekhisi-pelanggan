@@ -343,10 +343,8 @@ for (const [label, now] of [['12 Jan', d(2027, 1, 12)], ['15 Jan', d(2027, 1, 15
   ok(cron.includes('classifyBroadcastFailure') &&
      cron.includes('recordBroadcastFailure'),
     'cron: klasifikasi + pencatatan gagal satu sumber util');
-  ok(cron.includes('isQrisAmountAvailable(\n                      amt0, { excludeInvoiceId:'),
-    'cron: nominal lama dicek ketersediaannya walau total sama');
-  ok(cron.includes('if (!amtAvailable && Number(inv0.id) > 0)'),
-    'cron: tabrak nominal -> ensure alokasi ulang');
+  ok(cron.includes('ensureInvoiceQrisUnique(inv0, false, { campaign: bcCampaign })'),
+    'cron: selalu ensure snapshot+riwayat QR BC');
   ok(!cron.includes('broadcastDue(_nowBc'),
     'cron: handler tidak lagi memakai broadcastDue lama');
 }

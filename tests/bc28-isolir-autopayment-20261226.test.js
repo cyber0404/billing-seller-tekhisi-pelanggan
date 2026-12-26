@@ -116,6 +116,7 @@ const settingsStub = {
   getSettingsWithCache: () => ({}),
   getCurrentDateInTimezone: () => new Date(2026, 11, 26, 12, 0, 0),
   getWibDateString: () => '2026-12-26',
+  getWibNow: () => new Date(2026, 11, 26, 12, 0, 0),
   getBroadcastDelaySeconds: () => 15,
 };
 const origLoad = Module._load;
@@ -163,31 +164,55 @@ for (const ejaan of ['81200000001', '081200000001', '6281200000001',
   eq(grup.targets[0].ids.join(','), '1,2,3', 'grup BC: semua id satu nomor ditandai');
 }
 
-/* ---------- Kejar BC server mati lewat 1 Jan ---------- */
+/* ---------- Kejar BC terbatas 14 hari + baseline ---------- */
 const keyDes = isolir.broadcastKey(2026, 12);
 const keyJan = isolir.broadcastKey(2027, 1);
-eq(isolir.broadcastDue(new Date(2026, 11, 28, 9), new Set([isolir.broadcastKey(2026, 11)])).key,
-  keyDes, 'BC28 Des jalan tanggal 28');
-eq(isolir.broadcastDue(new Date(2026, 11, 29, 9),
-  new Set([isolir.broadcastKey(2026, 11)])).key,
-  keyDes, 'BC Des dikejar 29 Des');
+const keyNov = isolir.broadcastKey(2026, 11);
+// Tanpa baseline/progres (wrapper kompatibel): Nov basi tidak
+// dikejar 26/27 Des; 28 Des campaign Des yang jalan.
+eq(isolir.broadcastDue(new Date(2026, 11, 26, 9), new Set()).due,
+  false, '26 Des: sisa Nov tidak dikejar');
+eq(isolir.broadcastDue(new Date(2026, 11, 27, 9), new Set()).due,
+  false, '27 Des: sisa Nov tidak dikejar');
+eq(isolir.broadcastDue(new Date(2026, 11, 28, 9), new Set()).key,
+  keyDes, 'BC28 Des jalan tanggal 28 (kunci Des)');
+eq(isolir.broadcastDue(new Date(2026, 11, 28, 9),
+  new Set([keyNov])).key,
+  keyDes, 'Nov selesai pun kunci 28 Des tetap Des');
 eq(isolir.broadcastDue(new Date(2026, 11, 29, 9), new Set()).key,
-  isolir.broadcastKey(2026, 11),
-  'campaign lama belum selesai didahulukan, tidak hilang');
+  keyDes, 'BC Des dikejar 29 Des, bukan Nov');
 eq(isolir.broadcastDue(new Date(2027, 0, 1, 9), new Set()).key,
   keyDes, 'BC Des dikejar 1 Jan');
 eq(isolir.broadcastDue(new Date(2027, 0, 5, 9), new Set()).key,
   keyDes, 'BC Des tetap dikejar lewat 1 Jan (5 Jan)');
-eq(isolir.broadcastDue(new Date(2027, 0, 27, 9), new Set()).key,
-  keyDes, 'BC Des tetap dikejar 27 Jan');
+eq(isolir.broadcastDue(new Date(2027, 0, 11, 9), new Set()).due,
+  true, 'hari ke-14 sejak 28 Des masih dikejar');
+eq(isolir.broadcastDue(new Date(2027, 0, 12, 9), new Set()).due,
+  false, 'hari ke-15: Des kedaluwarsa, tidak dikirim basi');
+eq(isolir.broadcastDue(new Date(2027, 0, 12, 9), new Set()).closeKeys.join(','),
+  keyDes, '12 Jan: campaign Des masuk closeKeys expired');
+eq(isolir.broadcastDue(new Date(2027, 0, 27, 9), new Set()).due,
+  false, '27 Jan: Des basi tidak dikejar lagi');
 eq(isolir.broadcastDue(new Date(2027, 0, 28, 9), new Set()).key,
-  keyDes, 'server hidup 28 Jan: campaign Des dikejar dulu');
+  keyJan, 'server hidup 28 Jan: campaign Jan jalan, Des tidak memblokir');
 eq(isolir.broadcastDue(new Date(2027, 0, 29, 9), new Set([keyDes])).key,
-  keyJan, 'campaign Jan menyusul sesudah Des selesai');
+  keyJan, 'campaign Jan dikejar 29 Jan');
 eq(isolir.broadcastDue(new Date(2027, 0, 29, 9), new Set([keyDes, keyJan])).due,
   false, 'campaign selesai tidak dikirim dobel');
 eq(isolir.broadcastDue(new Date(2027, 1, 10, 9), new Set([keyDes])).key,
-  keyJan, 'BC Jan dikejar 10 Feb bila belum selesai');
+  keyJan, 'BC Jan dikejar 10 Feb bila belum selesai (dalam 14 hari)');
+// Dengan baseline Des 2026: Nov sebagian tidak pernah due.
+{
+  const progNovSebagian = { [keyNov]: JSON.stringify({ sentIds: [1, 2], done: false }) };
+  const dec27 = isolir.broadcastDecision(new Date(2026, 11, 27, 9),
+    { baseline: '2026-12', progressByKey: progNovSebagian });
+  eq(dec27.due, false, 'baseline Des: 27 Des Nov sebagian tidak due');
+  eq(dec27.closeKeys.join(','), keyNov, 'Nov pra-baseline masuk closeKeys');
+  const dec28 = isolir.broadcastDecision(new Date(2026, 11, 28, 9),
+    { baseline: '2026-12', progressByKey: progNovSebagian });
+  eq(dec28.due, true, 'baseline Des: 28 Des due walau Nov sebagian');
+  eq(dec28.key, keyDes, 'baseline Des: kunci 28 Des = Des');
+}
 
 /* ---------- Masa isolir-ke-isolir bulan depan ---------- */
 {
@@ -367,7 +392,7 @@ INSERT INTO agent_topup_requests (id, agent_id, amount, status, qris_unique_code
   INSERT INTO invoices (id, customer_id, period_month, period_year, amount, status)
     VALUES (111, 11, 12, 2026, 150000, 'unpaid');
   `);
-  const guard = m34.isolationGuard(db, 11, { now: new Date(2026, 11, 26) });
+  const guard = m34.isolationGuard(db, 11, { now: new Date(2026, 11, 26, 12) });
   eq(guard.ok, true, "isolationGuard menerima status 'aktif'");
 
   mikrotikStub.fail = true;

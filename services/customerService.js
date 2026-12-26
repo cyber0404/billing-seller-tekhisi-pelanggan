@@ -1778,8 +1778,9 @@ async function retrySuspendMikrotikInner(id) {
   if (!stillDue) {
     clearMikrotikRetry('isolir', id);
     clearIsolirWaRetry(id);
+    const act = await activateCustomerInner(id, 'active');
     return { isolated: false, skipped: true, reason: 'sudah-tidak-menunggak',
-      message: 'Tagihan sudah tidak menunggak; retry isolir/WA dibatalkan.' };
+      activated: act, message: 'Tagihan sudah tidak menunggak; isolir dibuka kembali.' };
   }
   let mikrotikOk = true;
   if (hasMtRetry) {
@@ -1882,13 +1883,10 @@ async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
     if (unpaidInvoices.length > 0 && totalTagihan > 0) {
       try {
         const inv = unpaidInvoices[0];
-        let code = Number(inv.qris_unique_code || 0) || 0;
-        let amt = Number(inv.qris_amount_unique || 0) || 0;
-        if ((!code || !amt || (amt - code !== totalTagihan)) && Number(inv.id) > 0) {
-          const ensured = require('./uniqueCodeService').ensureInvoiceQrisUnique(inv, false);
-          code = ensured.uniqueCode;
-          amt = ensured.amountUnique;
-        }
+        const ensured = require('./uniqueCodeService').ensureInvoiceQrisUnique(inv, false);
+        let code = ensured.uniqueCode;
+        let amt = ensured.amountUnique;
+        if (amt - code !== totalTagihan) throw new Error('Nominal QRIS isolir tidak sama total tagihan');
         const qrisPayload = String(getSetting('qris_static_payload', '') || '').trim();
         const qrisEnabled = require('../utils/backupSchedule')
           .parseBooleanSetting(getSetting('qris_static_enabled', true), true);
@@ -2082,6 +2080,8 @@ async function suspendCustomerInner(id, opts = {}) {
   if (hasMikrotikConnection && !effectiveRouterId) {
     logger.warn(`[suspendCustomer] Pelanggan "${customer.name}" (ID: ${id}) memiliki koneksi ${customer.connection_type} tapi router_id NULL dan tidak ada default router. Isolir lokal hanya, MikroTik tidak diupdate.`);
     mikrotikOk = false; mikrotikError = 'router MikroTik tidak ditemukan';
+    if (!opts.manual && !m34.isolationGuard(db, id, {}).ok)
+      return { isolated:false, skipped:true, reason:'baru-bayar', message:'Pelanggan baru bayar; isolir dibatalkan.' };
     const updLocal = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif')").run(id);
     if (!updLocal.changes) return { isolated: false, skipped: true, reason: 'status-berubah', message: 'Status pelanggan berubah; isolir dibatalkan.' };
     markMikrotikRetry('isolir', id, mikrotikError);
@@ -2101,6 +2101,14 @@ async function suspendCustomerInner(id, opts = {}) {
     logger.error(`[suspendCustomer] GAGAL ubah profil di MikroTik: ${mikrotikErr.message}. Status lokal ditandai, TIDAK dinyatakan terisolir penuh.`);
   }
 
+  // Balapan bayar-vs-isolir: cek ulang sesudah await MikroTik.
+  // Sudah lunas -> kembalikan profil, jangan suspended/WA isolir.
+  if (!opts.manual && !m34.isolationGuard(db, id, {}).ok) {
+    try { await applyMikrotikActivate(customer); } catch (_) { markMikrotikRetry('aktivasi', id, 'rollback isolir baru bayar'); }
+    clearMikrotikRetry('isolir', id); clearIsolirWaRetry(id);
+    return { isolated:false, skipped:true, reason:'baru-bayar',
+      message:'Pelanggan baru bayar saat isolir berjalan; isolir dibatalkan dan profil dikembalikan.' };
+  }
   // Audit34 F4: update status bersyarat (bukan data lama penuh);
   // status berubah (baru bayar/aktif lagi) = batal.
   const statusUpd = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif')").run(id);

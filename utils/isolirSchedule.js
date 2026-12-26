@@ -37,7 +37,7 @@ function postpaidIsolationDue({ now, isolateDay, fallbackDay, unpaidCount }) {
   if (!(Number(unpaidCount) > 0)) return false;
   const day = effectiveIsolateDay(
     isolateDay, fallbackDay, now.getFullYear(), now.getMonth() + 1);
-  return now.getDate() >= day;
+  return now.getDate() >= day && now.getHours() >= 12;
 }
 
 /**
@@ -157,6 +157,10 @@ function broadcastDecision(now, opts = {}) {
     }
   };
   maybeClose(prevKey, prev.y, prev.m);
+  if (now.getHours() < 9) {
+    const key = now.getDate() >= 28 ? curKey : prevKey;
+    return { due: false, key, catchUp: false, reason: 'before-09-wib', closeKeys };
+  }
 
   if (now.getDate() >= 28) {
     maybeClose(curKey, y, m);
@@ -224,6 +228,11 @@ function planBroadcastBaseline(now, opts = {}) {
   const existing = parseBroadcastBaseline(opts.existingBaseline);
   const progressByKey = opts.progressByKey || {};
   let baseline = existing ? existing.label : null;
+  let corrected = false;
+  if (existing && existing.index > broadcastMonthIndex(now.getFullYear(), now.getMonth() + 1)) {
+    baseline = broadcastBaselineLabel(now.getFullYear(), now.getMonth() + 1);
+    corrected = true; // baseline masa depan tidak menutup campaign berjalan
+  }
   if (!baseline) {
     const hasMarker = progressFromMap(progressByKey, broadcastKey(2026, 11)).exists ||
       progressFromMap(progressByKey, broadcastKey(2026, 12)).exists;
@@ -251,7 +260,7 @@ function planBroadcastBaseline(now, opts = {}) {
     if (prog.done === true || prog.skipped === true) continue;
     if (!closeKeys.includes(c.key)) closeKeys.push(c.key);
   }
-  return { baseline, seeded: !existing, closeKeys };
+  return { baseline, seeded: !existing || corrected, corrected, closeKeys };
 }
 
 /** Bulan campaign dari kunci broadcast; null bila kunci asing. */
@@ -621,13 +630,16 @@ function recordBroadcastFailure(progress, ids, kind, opts = {}) {
  * WA yang sama tetap jadi target dan rincian tagihannya tetap
  * terkirim (rincian pelanggan yang dicentang tidak ikut).
  */
-function broadcastTargets(customers) {
+function broadcastTargets(customers, opts = {}) {
   return (Array.isArray(customers) ? customers : []).filter((c) => {
     if (!c) return false;
     if (require('./moneyStatus').parseMoneyBoolean(c.no_broadcast_tagihan) === true) return false;
     // Audit45 #3: alias 'aktif' = aktif; status kosong/asing
     // TIDAK dianggap aktif (dulu kosong jatuh ke 'active').
-    if (!require('./moneyStatus').isCustomerActiveStatus(c.status)) return false;
+    const st = String(c.status || '').trim().toLowerCase();
+    const suspended = st === 'suspended' || st === 'isolated' || st === 'terisolir';
+    if (!require('./moneyStatus').isCustomerActiveStatus(c.status) &&
+        !(opts.includeSuspended && suspended)) return false;
     if (!String(c.pppoe_username || '').trim()) return false;
     const phone = String(c.phone || '').trim();
     if (phone.length < 9 || !broadcastPhoneKey(phone)) return false;
