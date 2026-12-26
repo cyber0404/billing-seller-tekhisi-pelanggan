@@ -636,8 +636,7 @@ function broadcastTargets(customers, opts = {}) {
     if (require('./moneyStatus').parseMoneyBoolean(c.no_broadcast_tagihan) === true) return false;
     // Audit45 #3: alias 'aktif' = aktif; status kosong/asing
     // TIDAK dianggap aktif (dulu kosong jatuh ke 'active').
-    const st = String(c.status || '').trim().toLowerCase();
-    const suspended = st === 'suspended' || st === 'isolated' || st === 'terisolir';
+    const suspended = require('./moneyStatus').isCustomerIsolatedLegacyStatus(c.status);
     if (!require('./moneyStatus').isCustomerActiveStatus(c.status) &&
         !(opts.includeSuspended && suspended)) return false;
     if (!String(c.pppoe_username || '').trim()) return false;

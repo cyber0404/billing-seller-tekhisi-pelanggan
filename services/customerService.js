@@ -1745,6 +1745,15 @@ async function retrySuspendMikrotikInner(id) {
     return { isolated: false, skipped: true, reason: 'bukan-terisolir',
       message: 'Status pelanggan bukan terisolir; retry isolir dibatalkan.' };
   }
+  {
+    const { getSetting: gsRetry } = require('../config/settingsManager');
+    const parseBoolRetry = require('../utils/backupSchedule').parseBooleanSetting;
+    if (!parseBoolRetry(gsRetry('auto_isolate_enabled', true), true) ||
+        moneyStatus42.moneyBooleanInt(customer.auto_isolate, 1) === 0) {
+      return { isolated: false, skipped: true, reason: 'saklar-isolir-mati',
+        message: 'Saklar isolir otomatis mati; retry ditahan, penanda tidak dihapus.' };
+    }
+  }
   const hasMtRetry = hasMikrotikRetry('isolir', id);
   const waMarker = readIsolirWaRetry(id);
   if (!hasMtRetry && !waMarker) {
@@ -1797,6 +1806,20 @@ async function retrySuspendMikrotikInner(id) {
       return { isolated: false, localOnly: true, mikrotikOk: false,
         retryPending: true, waRetry: waRetryFail,
         message: 'MikroTik masih gagal diisolir: ' + e.message };
+    }
+    // Bayar di tengah retry: buka lagi, jangan WA isolir susulan.
+    {
+      const nowWib2 = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }));
+      const curIdx2 = nowWib2.getFullYear() * 12 + (nowWib2.getMonth() + 1);
+      const row2 = isPrepaid ? null : db.prepare(`SELECT COUNT(*) c FROM invoices
+        WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'
+          AND amount>0 AND (period_year*12+period_month) <= ?`).get(id, curIdx2);
+      if (!isPrepaid && Number(row2 && row2.c || 0) === 0) {
+        clearMikrotikRetry('isolir', id); clearIsolirWaRetry(id);
+        const act2 = await activateCustomerInner(id, 'active');
+        return { isolated:false, skipped:true, reason:'sudah-tidak-menunggak', activated:act2,
+          message:'Tagihan sudah lunas saat retry; isolir dibuka kembali.' };
+      }
     }
     clearMikrotikRetry('isolir', id);
     clearMikrotikRetry('aktivasi', id);
@@ -2103,7 +2126,8 @@ async function suspendCustomerInner(id, opts = {}) {
 
   // Balapan bayar-vs-isolir: cek ulang sesudah await MikroTik.
   // Sudah lunas -> kembalikan profil, jangan suspended/WA isolir.
-  if (!opts.manual && !m34.isolationGuard(db, id, {}).ok) {
+  const _recheck = opts.manual ? { ok: true } : m34.isolationGuard(db, id, {});
+  if (!_recheck.ok && ['tidak-ada-tunggakan-tertagih','prepaid-belum-berakhir'].includes(_recheck.reason)) {
     try { await applyMikrotikActivate(customer); } catch (_) { markMikrotikRetry('aktivasi', id, 'rollback isolir baru bayar'); }
     clearMikrotikRetry('isolir', id); clearIsolirWaRetry(id);
     return { isolated:false, skipped:true, reason:'baru-bayar',

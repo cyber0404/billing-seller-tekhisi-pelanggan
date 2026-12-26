@@ -917,6 +917,8 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
           sum += amt; ids.push(Number(r.id));
         }
       }
+      if (ids.length && !ids.includes(invId))
+        throw new Error('Bayar tunggakan s.d. bulan depan dulu; tagihan ini belum masuk basis QR.');
       if (sum > 0 && ids.includes(invId)) {
         baseAmount = sum;
         snapshotIds = ids;
@@ -929,7 +931,7 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
   const writeSnapshot = () => {
     try {
       db.prepare('UPDATE invoices SET qris_snapshot_ids = ?, qris_snapshot_total = ? WHERE id = ?')
-        .run(JSON.stringify(snapshotIds), baseAmount, invId);
+        .run(JSON.stringify(snapshotIds), baseAmount, anchorId);
     } catch (_) {
       try {
         db.exec('ALTER TABLE invoices ADD COLUMN qris_snapshot_ids TEXT');
@@ -939,45 +941,69 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
       } catch (_) {}
       try {
         db.prepare('UPDATE invoices SET qris_snapshot_ids = ?, qris_snapshot_total = ? WHERE id = ?')
-          .run(JSON.stringify(snapshotIds), baseAmount, invId);
+          .run(JSON.stringify(snapshotIds), baseAmount, anchorId);
       } catch (_) {}
     }
   };
   if (baseAmount > 100000000) throw new Error('Total tunggakan melebihi batas QRIS; hubungi admin.');
-  const currentAmount = strictInt44(fresh?.qris_amount_unique) || 0;
-  const currentCode = strictUniqueCode44(fresh?.qris_unique_code) || 0; // Audit44 #7 kode pecahan dialokasi ulang
+  const anchorId = snapshotIds[0] || invId;
+  const anchor = anchorId === invId ? fresh :
+    (db.prepare('SELECT * FROM invoices WHERE id=?').get(anchorId) || fresh);
+  const clearSiblingQr = (keepAmount) => {
+    for (const sid of snapshotIds.slice(1)) {
+      const r = db.prepare('SELECT qris_unique_code, qris_amount_unique FROM invoices WHERE id=?').get(sid);
+      const amt = strictInt44(r?.qris_amount_unique) || 0;
+      const code = strictUniqueCode44(r?.qris_unique_code) || 0;
+      if (!amt || amt === keepAmount) continue;
+      if (code > 0 && amt > code) recordQrisAmountHistory({ amount: amt, invoiceId: sid,
+        customerId: custId, uniqueCode: code, snapshotIds, snapshotTotal: amt - code });
+      quarantineUniqueAmount(amt, 'invoice-anchor:' + sid);
+      db.prepare(`UPDATE invoices SET qris_unique_code=NULL, qris_amount_unique=NULL,
+        qris_snapshot_ids=NULL, qris_snapshot_total=NULL WHERE id=?`).run(sid);
+    }
+  };
+  const currentAmount = strictInt44(anchor?.qris_amount_unique) || 0;
+  const currentCode = strictUniqueCode44(anchor?.qris_unique_code) || 0;
   if (!force && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)
-      && isQrisAmountAvailable(currentAmount, { excludeInvoiceId: invId })) {
+      && isQrisAmountAvailable(currentAmount, { excludeInvoiceId: anchorId })) {
     try {
-      db.prepare('UPDATE invoices SET qris_assigned_at = (NOW_LOCAL()) WHERE id = ? AND (qris_assigned_at IS NULL OR TRIM(qris_assigned_at) = \'\')').run(invId);
+      db.prepare('UPDATE invoices SET qris_assigned_at = (NOW_LOCAL()) WHERE id = ? AND (qris_assigned_at IS NULL OR TRIM(qris_assigned_at) = \'\')').run(anchorId);
     } catch (_) {}
     writeSnapshot();
-    recordQrisAmountHistory({ amount: currentAmount, invoiceId: invId,
+    const chk = db.prepare('SELECT qris_snapshot_ids, qris_snapshot_total FROM invoices WHERE id=?').get(anchorId);
+    if (!chk || chk.qris_snapshot_total !== baseAmount || chk.qris_snapshot_ids !== JSON.stringify(snapshotIds))
+      throw new Error('Snapshot QR gagal ditulis; QR tidak diterbitkan.');
+    recordQrisAmountHistory({ amount: currentAmount, invoiceId: anchorId,
       customerId: custId, uniqueCode: currentCode,
       snapshotIds, snapshotTotal: baseAmount });
+    clearSiblingQr(currentAmount);
     return { uniqueCode: currentCode, amountUnique: currentAmount,
-      baseAmount, snapshotIds };
+      baseAmount, snapshotIds, anchorInvoiceId: anchorId };
   }
   const prefCode = (custId > 0) ? ((custId % 499 === 0) ? 499 : (custId % 499)) : null;
   const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
-    preferredCode: prefCode, randomize: false, excludeInvoiceId: invId,
+    preferredCode: prefCode, randomize: false, excludeInvoiceId: anchorId,
     skipCleanup: !!opts.skipCleanup,
     allowQuarantinedAmount: currentAmount || undefined
   });
   // Anomali 26 Des #3: nominal lama yang ditimpa alokasi ulang
   // dikarantina 3 hari SEBELUM dibebaskan (QR lama).
   if (currentAmount > 0 && currentAmount !== amountUnique)
-    quarantineUniqueAmount(currentAmount, 'invoice-realloc:' + invId);
+    quarantineUniqueAmount(currentAmount, 'invoice-realloc:' + anchorId);
   const upd = db.prepare(`
     UPDATE invoices SET qris_unique_code = ?, qris_amount_unique = ?, qris_assigned_at = (NOW_LOCAL())
     WHERE id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'
-  `).run(uniqueCode, amountUnique, invId);
+  `).run(uniqueCode, amountUnique, anchorId);
   if (upd.changes !== 1) throw new Error('Tagihan berubah saat dibuat kode QRIS; muat ulang.');
   writeSnapshot();
-  recordQrisAmountHistory({ amount: amountUnique, invoiceId: invId,
+  const chk2 = db.prepare('SELECT qris_snapshot_ids, qris_snapshot_total FROM invoices WHERE id=?').get(anchorId);
+  if (!chk2 || chk2.qris_snapshot_total !== baseAmount || chk2.qris_snapshot_ids !== JSON.stringify(snapshotIds))
+    throw new Error('Snapshot QR gagal ditulis; QR tidak diterbitkan.');
+  recordQrisAmountHistory({ amount: amountUnique, invoiceId: anchorId,
     customerId: custId, uniqueCode, snapshotIds,
     snapshotTotal: baseAmount });
-  return { uniqueCode, amountUnique, baseAmount, snapshotIds };
+  clearSiblingQr(amountUnique);
+  return { uniqueCode, amountUnique, baseAmount, snapshotIds, anchorInvoiceId: anchorId };
 }
 
 /**

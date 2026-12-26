@@ -5782,11 +5782,6 @@ router.post('/billing/:id/qris-assign', requireAdminSession, (req, res) => {
     if (!inv) throw new Error('Tagihan tidak ditemukan');
     if (String(inv.status || '').trim().toLowerCase() !== 'unpaid') throw new Error('Hanya tagihan BELUM BAYAR yang bisa dibuat kode QRIS.');
 
-    if (!force && inv.qris_amount_unique) {
-      req.session._msg = { type: 'success', text: 'Kode QRIS sudah ada untuk tagihan ini.' };
-      return res.redirect(safeBackRedirect(req, '/admin'));
-    }
-
     const { uniqueCode, amountUnique } = uniqueCodeService.ensureInvoiceQrisUnique(inv, force);
     req.session._msg = { type: 'success', text: `Kode QRIS dibuat: Rp ${Number(amountUnique).toLocaleString('id-ID')} (kode ${uniqueCode}).` };
   } catch (e) {

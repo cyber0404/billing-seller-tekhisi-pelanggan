@@ -529,7 +529,7 @@ function claimDedupe(dbIn, key, kind = '', entityType = '', entityId = '') {
 }
 function queueReview(dbIn, { kind, entityType, entityId, orderId, amount, reason, payload, dedupeKey } = {}) {
   const db = getDb(dbIn); ensureMoneyAudit32Schema(db);
-  const dk = dedupeKey || fingerprint([kind, entityType, entityId, orderId, amount, reason]);
+  const dk = dedupeKey || fingerprint([kind, entityType, entityId, orderId, amount]);
   try {
     const r = db.prepare(`INSERT INTO money_review_queue (kind, entity_type, entity_id, order_id, amount, reason, payload_json, dedupe_key)
       VALUES (?,?,?,?,?,?,?,?)`).run(String(kind || ''), String(entityType || ''), String(entityId ?? ''),
@@ -537,15 +537,23 @@ function queueReview(dbIn, { kind, entityType, entityId, orderId, amount, reason
       JSON.stringify(payload || {}).slice(0, 4000), dk);
     return { queued: r.changes === 1, id: r.lastInsertRowid, dedupeKey: dk };
   } catch (e) {
-    if (/unique|constraint/i.test(String(e.message))) return { queued: false, duplicate: true, dedupeKey: dk };
-    throw e;
+    if (!/unique|constraint/i.test(String(e.message))) throw e;
+    const ex = db.prepare('SELECT * FROM money_review_queue WHERE dedupe_key=?').get(dk);
+    if (!ex || String(ex.status || '').trim().toLowerCase() === 'pending')
+      return { queued: false, duplicate: true, dedupeKey: dk };
+    db.prepare(`UPDATE money_review_queue SET status='pending', amount=?, reason=?,
+      payload_json=?, created_at=(NOW_LOCAL()), resolved_at=NULL, resolved_by='', resolution=''
+      WHERE id=?`).run(strictMoney(amount, { min: 0 }), String(reason || ''),
+      JSON.stringify(payload || {}).slice(0, 4000), ex.id);
+    return { queued: true, revived: true, id: ex.id, dedupeKey: dk,
+      alertKey: 'money-review:' + dk + ':revived:' + ex.id + ':' + (ex.resolved_at || '') };
   }
 }
 function alertAdminReview(db, info) {
   // Alert best-effort; antrean review persisten adalah bukti utama.
   try {
     require('./paymentNotifyService').notifyPaymentAdmin({
-      dedupeKey: 'money-review:' + (info.dedupeKey || fingerprint([info.kind, info.entityId, info.orderId, info.reason])),
+      dedupeKey: info.alertKey || 'money-review:' + (info.dedupeKey || fingerprint([info.kind, info.entityId, info.orderId, info.reason])),
       type: 'payment_failed', severity: 'warning',
       title: '⚠️ Pembayaran perlu review admin',
       body: String(info.reason || 'Perlu review pembayaran.').slice(0, 500),
@@ -557,7 +565,7 @@ function alertAdminReview(db, info) {
 }
 function queueReviewAndAlert(db, info) {
   const q = queueReview(db, info);
-  if (q.queued) alertAdminReview(db, { ...info, dedupeKey: q.dedupeKey });
+  if (q.queued) alertAdminReview(db, { ...info, dedupeKey: q.dedupeKey, alertKey: q.alertKey });
   return q;
 }
 

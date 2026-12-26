@@ -280,7 +280,6 @@ function assignMissingInvoiceUnique(invoiceId) {
     'SELECT id, customer_id, amount, status, qris_unique_code, qris_amount_unique FROM invoices WHERE id=?'
   ).get(invoiceId);
   if (!inv || String(inv.status || '').trim().toLowerCase() !== 'unpaid' || !(Number(inv.amount) > 0)) return null;
-  if (Number(inv.qris_amount_unique) > 0 && Number(inv.qris_unique_code) > 0) return null;
   return assignGeneratedInvoiceUnique(invoiceId);
 }
 

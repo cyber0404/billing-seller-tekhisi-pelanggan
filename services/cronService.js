@@ -260,7 +260,7 @@ function startCronJobs() {
   setTimeout(() => runMonthlyInvoiceCheck('Startup Catch-up'), 10000);
 
   // 2. Isolir Otomatis setiap hari jam 02:00
-  const runAutoIsolate = async (mode) => {
+  const runAutoIsolateInner = async (mode) => {
     try { require('./moneyAudit34Service').assertNotMaintenance(db, 'isolir otomatis'); }
     catch (e) { logger.warn('[CRON] Isolir ditahan maintenance: ' + e.message); return; }
     // Retry MikroTik gagal (isolir/buka): hanya pelanggan
@@ -350,12 +350,23 @@ function startCronJobs() {
 
     logger.info(`[CRON] Selesai pengecekan isolir. Total ${isolatedCount} pelanggan baru di-isolir.`);
   };
+  let isolirRunning = false;
+  const runAutoIsolate = async (mode) => {
+    if (isolirRunning) return;
+    isolirRunning = true;
+    try {
+      if (mode === 'catchup') {
+        await runAutoIsolateInner('retry');
+        if (getWibNow().getHours() >= 12) await runAutoIsolateInner('postpaid');
+      } else await runAutoIsolateInner(mode);
+    } finally { isolirRunning = false; }
+  };
   scheduleJob('0 2 * * *', () => runAutoIsolate('prepaid'));
   // Pascabayar: jam 12.00 tepat pada tanggal isolir input tiap
   // pelanggan (status active/aktif), sebelum tanggalnya tidak.
   scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));
-  scheduleJob('15 * * * *', () => runAutoIsolate('retry'));
-  setTimeout(() => runAutoIsolate('retry'), 90000);
+  scheduleJob('15 * * * *', () => runAutoIsolate('catchup'));
+  setTimeout(() => runAutoIsolate('catchup'), 90000);
   // Tick susulan startup: gerbang tanggal+jam di handler mencegah
   // isolir sebelum waktunya; server mati lewat jadwal dikejar.
   setTimeout(() => { runAutoIsolate('prepaid'); runAutoIsolate('postpaid'); }, 100000);
@@ -558,7 +569,12 @@ function startCronJobs() {
     // bukan hanya penunggak. Dedupe per nomor bersama sesudah ini:
     // satu nomor ditandai terkirim untuk semua id-nya, jeda
     // anti-spam broadcast waGuard tetap berlaku per kiriman.
-    const eligibleCustomers = isolirSchedule.broadcastTargets(customers, { includeSuspended: _bc.catchUp });
+    const _campT = isolirSchedule.parseBroadcastKey(_bcKey);
+    const _maxT = _campT ? _campT.year * 12 + _campT.month + 1 : 0;
+    const eligibleCustomers = isolirSchedule.broadcastTargets(customers, { includeSuspended: _bc.catchUp })
+      .filter((c) => moneyStatus42.isCustomerActiveStatus(c.status) ||
+        (billingSvc.getUnpaidInvoicesByCustomerId(c.id) || []).some((inv) =>
+          Number(inv.period_year) * 12 + Number(inv.period_month) <= _maxT && Number(inv.amount) > 0));
     const _bcGrouped = isolirSchedule.groupBroadcastRecipients(
       eligibleCustomers, _bcProgress.sentIds);
     for (const id of _bcGrouped.alreadyNotifiedIds) _bcProgress.sentIds.add(id);
@@ -764,6 +780,17 @@ function startCronJobs() {
             }
           }
 
+          if (unpaidInvoices.length > 0) {
+            if (groupCustomers.length === 1 && qrisPerCustomer[0])
+              qrisPerCustomer[0].imageBuffer = qrisImageBuffer;
+            const dueCount = dueByCustomer.filter((d) => d.invoices.length && d.total > 0).length;
+            const qrisReady = qrisPerCustomer.length === dueCount &&
+              qrisPerCustomer.every((q) => q.amountUnique > 0 && q.imageBuffer);
+            if (!qrisReady) {
+              const e = new Error('QRIS BC belum siap (payload/generate/alokasi); penerima ditahan');
+              e.code = 'BC_QRIS_NOT_READY'; throw e;
+            }
+          }
           // Format pesan dengan Spintax & variation untuk anti-spam.
           // Semua PPPoE aktif dikirimi: yang sudah lunas menerima
           // pemberitahuan periode berjalan tanpa tagihan Rp0/QRIS.
@@ -863,28 +890,42 @@ function startCronJobs() {
           // Add subtle variation untuk menghindari spam detection
           formattedMsg = addMessageVariation(formattedMsg, i);
 
-          // Cek ulang segar tepat sebelum claim/kirim: centang
-          // Jangan-di-BC/status/nomor/setting berubah tengah sesi
-          // tidak boleh tetap terkirim ke data lama.
+          // Cek ulang segar tepat sebelum claim/kirim.
           {
             const freshMap = new Map(customerSvc.getAllCustomers().map((x) => [Number(x.id), x]));
+            const includeSuspended = _bc.catchUp || _bcProgress.started;
             const still = groupCustomers.filter((gc) => {
               const f = freshMap.get(Number(gc.id));
-              return f && isolirSchedule.broadcastTargets([f], { includeSuspended: _bc.catchUp }).length === 1;
+              return f && isolirSchedule.broadcastTargets([f], { includeSuspended }).length === 1;
             });
+            const settingsOff = !bool43(getSetting('whatsapp_auto_billing_enabled', false), false) ||
+              !bool43(getSetting('whatsapp_enabled', false), false) ||
+              !bool43(getSetting('whatsapp_billing_to_customer_enabled', true), true);
+            if (settingsOff) { retryableFailed++; stopSession = true; break; }
             if (!still.length) {
-              for (const gc of groupCustomers) _bcProgress.sentIds.add(Number(gc.id));
-              _bcSaveProgress(false);
+              const permanentOut = groupCustomers.every((gc) => {
+                const f = freshMap.get(Number(gc.id));
+                return !f || require('../utils/moneyStatus').parseMoneyBoolean(f.no_broadcast_tagihan) === true ||
+                  ['inactive','nonaktif'].includes(String(f.status || '').trim().toLowerCase());
+              });
+              if (permanentOut) {
+                for (const gc of groupCustomers) _bcProgress.sentIds.add(Number(gc.id));
+                _bcSaveProgress(false);
+              } else retryableFailed++;
               break;
             }
             const freshPhone = (freshMap.get(Number(still[0].id)) || {}).phone;
-            if (freshPhone) c.phone = freshPhone;
-            if (!bool43(getSetting('whatsapp_auto_billing_enabled', false), false) ||
-                !bool43(getSetting('whatsapp_enabled', false), false) ||
-                !bool43(getSetting('whatsapp_billing_to_customer_enabled', true), true)) {
-              stopSession = true;
-              break;
+            if (still.length !== groupCustomers.length ||
+                isolirSchedule.broadcastPhoneKey(freshPhone) !== isolirSchedule.broadcastPhoneKey(c.phone)) {
+              retryableFailed++; break;
             }
+            const money33r = require('./moneyAudit33Service');
+            const sig = (list) => list.map((d) => d.customerId + ':' + d.total + ':' +
+              d.invoices.map((i) => i.id).join(',')).join('|');
+            const freshDue = groupCustomers.map((gc) => money33r.broadcastSummaryForCustomer(
+              freshMap.get(Number(gc.id)) || gc,
+              billingSvc.getUnpaidInvoicesByCustomerId(gc.id) || [], bcCampaign));
+            if (sig(freshDue) !== sig(dueByCustomer)) { retryableFailed++; break; }
           }
           // Audit35 F2: claim per penerima TEPAT sebelum kirim.
           if (!c._bcClaims35) {
@@ -1027,6 +1068,13 @@ function startCronJobs() {
           attemptCount++;
           const errorMsg = e.message || e.toString();
 
+          if (e && e.code === 'BC_QRIS_NOT_READY') {
+            retryableFailed++; failed++;
+            _bcProgress.lastBlockedReason = 'qris-not-ready';
+            _bcSaveProgress(false);
+            logger.error('[CRON] BC ditahan QRIS belum siap: ' + e.message);
+            break;
+          }
           const failureKind = isolirSchedule.classifyBroadcastFailure(errorMsg);
           const failureIds = (c._groupCustomers && c._groupCustomers.length
             ? c._groupCustomers : [c]).map((gc) => Number(gc.id));
@@ -1166,6 +1214,10 @@ function startCronJobs() {
   // Tick susulan startup dalam jendela BC; gerbang 09.00 WIB +
   // tanggal/baseline mencegah BC sebelum waktunya.
   setTimeout(runBroadcastOnce, 120000);
+  scheduleJob('5 * * * *', () => {
+    const h = getWibNow().getHours();
+    if (h >= 9 && h < 21) runBroadcastOnce();
+  });
 
   // 4. Jam Kalong (Night Speed) Start - Jam 00:00
   scheduleJob('0 0 * * *', async () => {

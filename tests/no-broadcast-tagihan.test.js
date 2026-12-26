@@ -196,8 +196,8 @@ test('kontrak web admin + API + APK + cron tidak diutak-atik', () => {
   const cron = read('services/cronService.js');
   assert.ok(cron.includes('isolirSchedule.broadcastTargets(customers, { includeSuspended: _bc.catchUp })'),
     'BC28 cron tetap memakai saringan target yang sama');
-  assert.ok(!cron.includes('no_broadcast_tagihan'),
-    'logika BC cronService tidak diubah; filter hanya di broadcastTargets');
+  assert.ok(cron.includes('parseMoneyBoolean(f.no_broadcast_tagihan)'),
+    'cek ulang centang Jangan-di-BC sebelum kirim');
 
   const gradle = read('android-app/app/build.gradle.kts');
   assert.ok(gradle.includes('versionCode = 54') && gradle.includes('versionName = "1.7.2"'),

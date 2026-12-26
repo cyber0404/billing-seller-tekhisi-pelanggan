@@ -446,7 +446,7 @@ INSERT INTO agent_topup_requests (id, agent_id, amount, status, qris_unique_code
   const cron = read('services/cronService.js');
   ok(cron.includes("scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'))"),
     'cron auto isolir pascabayar jam 12.00');
-  ok(cron.includes("scheduleJob('15 * * * *', () => runAutoIsolate('retry'))"),
+  ok(cron.includes("scheduleJob('15 * * * *', () => runAutoIsolate('catchup'))"),
     'cron retry MikroTik tiap jam');
   ok(cron.includes('broadcastSummaryForCustomer') &&
      cron.includes('generateMonthlyInvoices(_nextBc.m, _nextBc.y)'),
