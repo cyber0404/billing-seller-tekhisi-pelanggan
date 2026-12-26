@@ -284,10 +284,11 @@ object AppUpdateHelper {
                         return@launch
                     }
                 }
-                if (!verifyArchive(activity, apkFile, expectedVersionCode, expectedVersionName)) {
+                val mismatch = verifyArchive(activity, apkFile, expectedVersionCode, expectedVersionName)
+                if (mismatch != null) {
                     try { apkFile.delete() } catch (_: Exception) {}
                     Toast.makeText(activity,
-                        "Paket update tidak cocok (nama paket/versi/penandatangan), dibatalkan.",
+                        "Paket update tidak cocok ($mismatch), dibatalkan.",
                         Toast.LENGTH_LONG).show()
                     return@launch
                 }
@@ -302,11 +303,15 @@ object AppUpdateHelper {
     }
 
     private fun signerHashes(info: android.content.pm.PackageInfo): Set<String> {
-        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners?.toList() ?: emptyList()
-        } else {
-            @Suppress("DEPRECATION") info.signatures?.toList() ?: emptyList()
+        // Gabungan dua sumber: signingInfo (API 28+) dan signatures
+        // lama. Untuk berkas arsip, signingInfo bisa kosong/null di
+        // sebagian Android (28/29 dan 13 OEM) walau APK sah, jadi
+        // satu sumber saja menolak update yang benar (kejadian v177).
+        val sigs = mutableListOf<android.content.pm.Signature>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.let { sigs.addAll(it) }
         }
+        @Suppress("DEPRECATION") info.signatures?.let { sigs.addAll(it) }
         return sigs.map { sig ->
             java.security.MessageDigest.getInstance("SHA-256")
                 .digest(sig.toByteArray())
@@ -314,29 +319,40 @@ object AppUpdateHelper {
         }.toSet()
     }
 
+    // Null = cocok; selain itu sebab persisnya untuk pesan ke pemakai.
     private fun verifyArchive(activity: Activity, apkFile: File,
                               expectedVersionCode: Long,
-                              expectedVersionName: String): Boolean {
+                              expectedVersionName: String): String? {
         return try {
+            // WAJIB dua flag sekaligus: getPackageArchiveInfo hanya
+            // mengisi signingInfo bila GET_SIGNATURES ikut diminta di
+            // sebagian Android (bug platform API 28/29 & 13). Flag
+            // modern sendirian -> penandatangan arsip kosong -> update
+            // sah ditolak "tidak cocok" (kejadian v177, sha256 lulus).
+            @Suppress("DEPRECATION")
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
-            else @Suppress("DEPRECATION")
-                android.content.pm.PackageManager.GET_SIGNATURES
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES or
+                    android.content.pm.PackageManager.GET_SIGNATURES
+            else android.content.pm.PackageManager.GET_SIGNATURES
             val archive = activity.packageManager
-                .getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+                .getPackageArchiveInfo(apkFile.absolutePath, flags)
+                ?: return "berkas APK belum terbaca"
             val installed = activity.packageManager
                 .getPackageInfo(activity.packageName, flags)
             val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
                 archive.longVersionCode else archive.versionCode.toLong()
             val installedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
                 installed.longVersionCode else installed.versionCode.toLong()
-            archive.packageName == activity.packageName &&
-                archiveCode == expectedVersionCode &&
-                archive.versionName == expectedVersionName &&
-                archiveCode > installedCode &&
-                signerHashes(archive).isNotEmpty() &&
-                signerHashes(archive) == signerHashes(installed)
-        } catch (_: Exception) { false }
+            when {
+                archive.packageName != activity.packageName -> "nama paket beda"
+                archiveCode != expectedVersionCode ||
+                    archive.versionName != expectedVersionName -> "versi beda dari server"
+                archiveCode <= installedCode -> "versi tidak lebih baru"
+                signerHashes(archive).isEmpty() -> "penandatangan belum terbaca"
+                signerHashes(archive) != signerHashes(installed) -> "penandatangan beda"
+                else -> null
+            }
+        } catch (_: Exception) { "berkas APK belum terbaca" }
     }
 
     fun installApk(context: Context, apkFile: File) {

@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 59,
-    "versionName": "1.7.7",
+    "versionCode": 60,
+    "versionName": "1.7.8",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v177.apk",
-    "sha256": "283ce9fc26ad46f6437152d541dac3952a96eaa4efbe6ef960c0ceb6196096a2",
+    "apkFileName": "GobesNet-Billing-v178.apk",
+    "sha256": "585ee79d210d606741723d2d6128ea660d25d880463674f7f2b7df748458a5cb",
     "forceUpdate": false,
-    "releaseNotes": "Absensi kasir/teknisi/kolektor jujur: sesi berakhir 401 login ulang, alamat lokal gagal dicoba www.gobes.my.id, tombol Coba Muat Lagi. Selfie wajah + GPS tetap wajib. Created by Cyber 004."
+    "releaseNotes": "Update online diperbaiki: paket sah tidak lagi ditolak tidak cocok, sebab ditolak disebut persis. Absensi selfie wajah + GPS tetap wajib. Created by Cyber 004."
   },
-  "releaseNotes": "Absensi kasir/teknisi/kolektor jujur: sesi berakhir 401 login ulang, alamat lokal gagal dicoba www.gobes.my.id, tombol Coba Muat Lagi. Selfie wajah + GPS tetap wajib. Created by Cyber 004."
+  "releaseNotes": "Update online diperbaiki: paket sah tidak lagi ditolak tidak cocok, sebab ditolak disebut persis. Absensi selfie wajah + GPS tetap wajib. Created by Cyber 004."
 }
