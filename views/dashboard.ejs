@@ -786,6 +786,147 @@
       .traffic-gauge-center{width:120px}
       .traffic-gauge-value{white-space:nowrap}
     }
+
+    /* ── Portal HP rapi (26 Des 2026, screenshot Imam) ──
+       Hanya tampilan layar <=767px: navbar dua baris seimbang
+       (tidak kosong sebelah), alert tidak ditimpa tombol tutup,
+       kartu/jarak seragam, grid aksi sama lebar, tombol tagihan
+       tidak terpotong. ACS/payment/fungsi tidak disentuh. */
+    @media (max-width:767px){
+      body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+      .container{padding-left:12px;padding-right:12px}
+      div.container[data-gobes-main]{margin-top:12px!important}
+
+      /* Navbar: baris 1 logo+judul | tema, baris 2 lonceng |
+         Sambung Ulang melebar | keluar. */
+      .navbar{padding:8px 0}
+      .navbar .container{
+        display:grid!important;grid-template-columns:minmax(0,1fr) auto;
+        align-items:center;column-gap:8px;row-gap:8px;
+        padding-left:12px;padding-right:12px}
+      .navbar-brand{
+        grid-column:1;grid-row:1;
+        font-size:15px;gap:8px;min-width:0;white-space:nowrap}
+      .navbar-brand img{height:32px;width:32px;object-fit:contain;border-radius:9px}
+      .navbar .gobes-role-theme-btn{
+        grid-column:2;grid-row:1;justify-self:end;
+        order:initial;margin-left:0;width:44px;height:44px;min-height:44px;
+        padding:0;border-radius:12px;justify-content:center}
+      .navbar .gobes-role-theme-label{display:none}
+      .navbar-actions{
+        grid-column:1/-1;grid-row:2;order:initial;flex:none;width:100%;
+        display:flex;align-items:center;gap:8px!important;justify-content:stretch}
+      .navbar-actions .notif-bell-btn{width:44px;height:44px;flex:0 0 44px;border-radius:12px}
+      .navbar-actions form{display:flex;margin:0}
+      .navbar-actions form[action="/customer/reconnect"]{flex:1 1 auto;min-width:0}
+      .navbar-actions form[action="/customer/reconnect"] .btn{
+        width:100%;min-height:44px;justify-content:center;border-radius:12px;font-size:13px}
+      .navbar-actions form[action="/customer/logout"]{flex:0 0 auto}
+      .navbar-actions form[action="/customer/logout"] .btn{
+        width:44px;height:44px;min-height:44px;padding:0;border-radius:12px;
+        display:inline-flex;align-items:center;justify-content:center}
+      .navbar-actions>a.btn{min-height:44px;border-radius:12px}
+
+      /* Alert: ruang kanan khusus tombol tutup, teks tidak tertimpa X. */
+      #notif-alert,#portalAnnouncement{
+        padding:12px 14px;margin-bottom:12px;border-radius:14px;
+        font-size:13.5px;line-height:1.5}
+      #notif-alert{padding-right:52px}
+      #notif-alert .btn-close{
+        position:absolute;top:50%;right:4px;transform:translateY(-50%);
+        width:44px;height:44px;min-width:44px;min-height:44px;padding:0;
+        background-size:12px;opacity:.85}
+      #portalAnnouncement{display:flex;gap:8px;align-items:flex-start}
+      #portalAnnouncement .gobes-alert-close{flex:none}
+
+      /* Banner promo rapat, gambar utuh selebar kartu. */
+      #promoCarousel{margin-bottom:12px!important;border-radius:16px!important}
+      #promoCarousel img{display:block;width:100%;aspect-ratio:16/6;object-fit:cover}
+      #promoCarousel .carousel-item>div{
+        min-height:84px!important;padding:14px 16px;text-align:center;
+        font-size:15px!important;line-height:1.4}
+
+      /* Sapaan + Poll ONU selebar kartu. */
+      .hero-banner{padding:16px;border-radius:18px;margin-bottom:12px!important}
+      .hero-meta{gap:6px!important;margin-bottom:8px!important}
+      .hero-meta .badge,.hero-meta .status-pill{
+        font-size:11px;padding:5px 10px;border-radius:999px;white-space:nowrap}
+      .hero-name{font-size:22px;line-height:1.25;margin-bottom:4px!important}
+      .hero-sub{font-size:13px;line-height:1.5;gap:6px!important}
+      #deviceSyncPanel{width:100%}
+      #btnDeviceRefresh{width:100%;min-height:48px;border-radius:12px;font-size:14px}
+      #deviceSyncNotice{text-align:left}
+
+      /* Kartu status tagihan: ikon + teks sejajar rapi. */
+      .bill-hero-card{padding:16px;border-radius:18px;margin-bottom:12px;gap:12px}
+      .bill-hero-card>div:first-child{gap:12px!important;align-items:flex-start!important}
+      .bill-hero-card>div:first-child>div:first-child{
+        width:46px!important;height:46px!important;flex:0 0 46px;
+        border-radius:14px!important;font-size:21px!important}
+      .bill-hero-card>div:first-child>div:last-child{min-width:0}
+      .bill-hero-card .badge{
+        white-space:normal;text-align:left;line-height:1.35;overflow-wrap:anywhere}
+      .bill-hero-card h5{font-size:18px;line-height:1.3}
+      .bill-hero-card .small{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+      .btn-pay-hero{min-height:50px;border-radius:12px;justify-content:center}
+
+      /* Grid aksi: 3 atas + 2 bawah di tengah, semua kartu sama lebar. */
+      .action-grid{grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:12px}
+      .action-item{grid-column:span 2;min-height:86px;padding:12px 4px;border-radius:14px;gap:7px}
+      .action-item:nth-child(4){grid-column:2/span 2}
+      .action-item:nth-child(5){grid-column:4/span 2}
+      .action-icon{width:40px;height:40px;border-radius:11px;font-size:18px}
+      .action-label{font-size:12px;line-height:1.25}
+
+      /* Kartu router/trafik/tagihan seragam. */
+      .row.g-3{--bs-gutter-y:12px}
+      .glass-card{border-radius:18px;margin-bottom:12px}
+      .glass-header{padding:12px 14px;gap:8px;flex-wrap:nowrap}
+      .glass-header h5{font-size:14px;min-width:0}
+      .glass-header .badge{font-size:11px;padding:5px 9px;white-space:nowrap;flex:none}
+      .glass-card>.p-3{padding:14px!important}
+      .stats-grid{gap:8px;margin-bottom:12px!important}
+      .stat-card{padding:12px 4px;border-radius:12px}
+      .stat-icon{width:34px;height:34px;font-size:15px;margin-bottom:6px}
+      .stat-label{font-size:11px;letter-spacing:.3px;margin-bottom:3px}
+      .stat-value{font-size:12.5px;line-height:1.35}
+      .wifi-box{padding:14px!important;border-radius:14px!important;margin-bottom:12px!important}
+      .wifi-box .btn-link{min-height:44px;padding:0 4px!important;display:inline-flex;align-items:center}
+      .wifi-ssid-value{font-size:16px;margin-bottom:10px!important;overflow-wrap:anywhere}
+      .wifi-box .small{line-height:1.5}
+      .traffic-gauge{max-width:150px}
+      .traffic-gauge-center{width:130px}
+      .glass-card .alert-info{
+        display:flex;align-items:center;gap:8px;text-align:left!important;
+        padding:10px 12px;margin-top:12px!important;border-radius:12px;
+        font-size:12.5px;line-height:1.5}
+      .glass-card .alert-info .gobes-alert-close{
+        flex:none;width:44px;height:44px;min-width:44px;min-height:44px;
+        border-radius:10px;margin-left:auto}
+
+      /* Akordeon + kartu tagihan HP. */
+      .customer-accordion{margin-bottom:12px!important}
+      .accordion-item.glass-card{margin-bottom:12px}
+      .accordion-button{padding:14px 16px;font-size:15px;min-height:52px;line-height:1.35}
+      .accordion-body{padding:12px!important}
+      .mobile-invoice-card{padding:14px;border-radius:14px}
+      .mobile-invoice-card .badge{font-size:11px!important;padding:5px 10px!important}
+      .mobile-invoice-card .d-flex.gap-2.flex-wrap{
+        display:grid!important;grid-template-columns:repeat(3,1fr);gap:8px!important}
+      .mobile-invoice-card .d-flex.gap-2.flex-wrap>a{
+        flex-direction:column;gap:4px!important;min-height:54px;min-width:0;
+        padding:8px 4px!important;font-size:11.5px!important;line-height:1.25;text-align:center}
+      .mobile-invoice-card .btn{min-height:48px;border-radius:11px}
+
+      /* Modal pas layar HP, tombol footer sama lebar. */
+      .modal-dialog{margin:12px}
+      .modal-content{border-radius:20px!important}
+      .modal-header{padding:16px 16px 8px!important}
+      .modal-body{padding:16px!important}
+      .modal-footer{padding:0 16px 16px!important;gap:8px}
+      .modal-footer .btn{min-height:48px;flex:1 1 0;border-radius:12px}
+      .credit{padding:14px 12px 4px}
+    }
   </style>
 <%- include('partials/theme_bootstrap') %>
 </head>

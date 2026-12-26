@@ -6,44 +6,61 @@
     bottom: 0;
     left: 0;
     right: 0;
-    height: calc(64px + env(safe-area-inset-bottom));
+    height: calc(62px + env(safe-area-inset-bottom));
     background: var(--role-panel, #111a2e);
     backdrop-filter: blur(16px) saturate(180%);
     border-top: 1px solid var(--role-border, rgba(148,197,255,.16));
     display: flex;
     justify-content: space-around;
-    align-items: center;
+    align-items: stretch;
     z-index: 1050;
-    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
     box-shadow: 0 -12px 35px rgba(0, 0, 0, 0.5);
+    box-sizing: border-box;
   }
 
-  .nav-item {
+  .customer-bottom-nav .nav-item {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     color: var(--role-muted, #a7b8cc);
     text-decoration: none;
+    font-family: inherit;
     font-size: 11px;
     font-weight: 700;
+    line-height: 1.15;
     transition: all 0.25s ease;
-    flex: 1;
-    height: 100%;
-    margin: 4px 2px;
+    /* Lima item sama lebar persis: basis 0 + min-width 0 agar label
+       "Nama WiFi"/"Sandi WiFi" tidak merebut lebar item lain dan
+       "Bantuan" tidak keluar tepi kanan HP 360px. */
+    flex: 1 1 0;
+    min-width: 0;
+    height: auto;
+    margin: 0 2px;
+    padding: 4px 0;
     border-radius: 12px;
-    gap: 2px;
+    gap: 3px;
     background: transparent;
     border: 0;
-    font: inherit;
     cursor: pointer;
     position: relative;
+    box-sizing: border-box;
   }
 
-  .nav-item span { max-width: 100%; text-align: center; line-height: 1.15; white-space: nowrap; }
-  .nav-item i {
-    font-size: 20px;
-    margin-bottom: 2px;
+  .customer-bottom-nav .nav-item span {
+    max-width: 100%;
+    text-align: center;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+  }
+  .customer-bottom-nav .nav-item i {
+    font-size: 19px;
+    line-height: 1;
+    margin-bottom: 0;
     transition: transform 0.2s ease, color 0.2s ease;
   }
 
@@ -60,16 +77,9 @@
     color: var(--role-accent, #7dd3fc);
   }
 
-  .nav-item.active::after {
-    content: '';
-    position: absolute;
-    bottom: 2px;
-    width: 5px;
-    height: 5px;
-    background: var(--role-accent, #7dd3fc);
-    border-radius: 50%;
-    box-shadow: 0 0 8px var(--role-accent, #7dd3fc);
-  }
+  /* Titik aktif dihilangkan: latar pill aktif sudah jelas, titik
+     lama menimpa label "Beranda" di HP. */
+  .customer-bottom-nav .nav-item.active::after { display: none; }
 
   /* Hide on desktop, show only on mobile */
   /* Audit26 tampilan: cetak Ctrl+P — nav bawah pelanggan fixed
