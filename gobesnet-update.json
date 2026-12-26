@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.234635",
-  "notes": "audit portal pelanggan HP desktop ACS tombol pembayaran tidak disentuh",
+  "version": "2026.12.27.000544",
+  "notes": "portal pelanggan ringan refresh tidak menunggu ACS logo kecil polling sopan pembayaran tidak disentuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -459,8 +459,8 @@
     },
     {
       "path": "public/sw.js",
-      "sha256": "abfd5601d671df17c6a71144553a48d260aec5fd1faf93e97c8908a78e0b469b",
-      "size": 2187
+      "sha256": "867617c6f588191e6844b5aae092f9e3edfba7e6670d8ddaea54d4657533b3b3",
+      "size": 2129
     },
     {
       "path": "public/terms-of-service.html",
@@ -499,8 +499,8 @@
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "4915cc0c66f2d8b3c9c3548faf934cadf1c8f40cd5ec6642b1db83826411408e",
-      "size": 287925
+      "sha256": "770d1295d7380406e3886f12c4d5226a0cb313dfcdb9464dd08ddc8f397702f1",
+      "size": 289514
     },
     {
       "path": "routes/financePortal.js",
@@ -1939,8 +1939,8 @@
     },
     {
       "path": "services/customerDeviceService.js",
-      "sha256": "9a4e8e83087d8d2dad90913ba7711ddd7e29c95e6862b628247e10fdbcc75337",
-      "size": 97209
+      "sha256": "6bd40350f75a52f0fee622ef3bfc5403808a5fbc773b8459bda5e8ba683ced24",
+      "size": 99604
     },
     {
       "path": "services/customerPermanentDeleteService.js",
@@ -2969,8 +2969,8 @@
     },
     {
       "path": "views/dashboard.ejs",
-      "sha256": "b461ac937a8235a564581513281fbd313c2bafb38c934f09e14c243a667b78cd",
-      "size": 115732
+      "sha256": "07d65cd476fafa0f24c3e5a5d8e766e227cf233c16ccc201c442f41e6fb0ac78",
+      "size": 116903
     },
     {
       "path": "views/donate.ejs",
