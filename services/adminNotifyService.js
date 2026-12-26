@@ -542,7 +542,7 @@ async function scanOnce(now = Date.now()) {
           // cadangan tidak dobel Telegram/aplikasi/WA admin.
           const titleId = String(r.title || '').match(/#(\d+)/)?.[1];
           const sbType45 = sbNorm46;
-          const payKey = ['invoice', 'tagihan_lunas', 'invoice_paid'].includes(sbType45) && titleId ? `payment:invoice:${titleId}`
+          const payKey = r.dedupe_key ? String(r.dedupe_key) : ['invoice', 'tagihan_lunas', 'invoice_paid'].includes(sbType45) && titleId ? `payment:invoice:${titleId}:1`
             : ['voucher', 'voucher_sold', 'voucher_terjual'].includes(sbType45) && titleId ? `payment:voucher:${titleId}`
             : `payment:soundbox:${r.id}`;
           const createdPay = notify({ ts: now,

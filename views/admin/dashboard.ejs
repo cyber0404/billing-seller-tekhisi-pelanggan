@@ -238,7 +238,7 @@
       </div></div>
       <% } %>
       <% } %>
-      <% if (typeof billing !== 'undefined' && billing) { const _pct = Number(billing.collectionPercent || 0); const _pctTxt = (Math.round(_pct * 10) / 10).toString().replace('.', ','); const _pctCount = Number(billing.collectionCountPercent ?? (Number(billing.periodCount || 0) > 0 ? Math.round(Number(billing.periodPaidCount || 0) / Number(billing.periodCount) * 1000) / 10 : 0)); const _pctCountTxt = (Math.round(_pctCount * 10) / 10).toString().replace('.', ','); const _pm2 = Number(billing.periodMonth || (new Date().getMonth() + 1)); const _py2 = Number(billing.periodYear || new Date().getFullYear()); %>
+      <% if (!_isCashierOnly && typeof billing !== 'undefined' && billing) { const _pct = Number(billing.collectionPercent || 0); const _pctTxt = (Math.round(_pct * 10) / 10).toString().replace('.', ','); const _pctCount = Number(billing.collectionCountPercent ?? (Number(billing.periodCount || 0) > 0 ? Math.round(Number(billing.periodPaidCount || 0) / Number(billing.periodCount) * 1000) / 10 : 0)); const _pctCountTxt = (Math.round(_pctCount * 10) / 10).toString().replace('.', ','); const _pm2 = Number(billing.periodMonth || (new Date().getMonth() + 1)); const _py2 = Number(billing.periodYear || new Date().getFullYear()); %>
       <div class="card"><div class="card-hd"><h6><i class="bi bi-bullseye"></i> Target Penagihan Periode Ini</h6><a class="btn btn-g btn-sm" href="/admin/billing?status=unpaid&month=<%= _pm2 %>&year=<%= _py2 %>">Lihat belum bayar periode ini</a></div>
       <div class="card-bd gobes-target">
         <div class="gobes-gauge" id="snap-gauge" style="--pct:<%= Math.max(0, Math.min(100, _pct)) %>" role="img" aria-label="Terkumpul <%= _pctTxt %> persen nominal"><div><b id="snap-gauge-pct"><%= _pctTxt %>%</b><small>nominal terkumpul</small></div></div>
@@ -251,7 +251,7 @@
         </div>
       </div></div>
       <% } %>
-      <% if (typeof billing !== 'undefined' && billing) { %></div></details><% } %>
+      <% if (!_isCashierOnly && typeof billing !== 'undefined' && billing) { %></div></details><% } %>
 
       <details class="dash-fold" id="dash-fold-jaringan"><summary><i class="bi bi-broadcast"></i> Rincian jaringan, aksi cepat &amp; ONU offline</summary><div class="dash-fold-body">
       <% if (!(typeof session !== 'undefined' && session && session.isCashier)) { %>

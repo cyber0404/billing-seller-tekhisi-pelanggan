@@ -649,7 +649,7 @@ const markInvoicePaidAppendNote = db.prepare(`
   WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'
 `);
 
-const countUnpaidInvoicesForCustomer = db.prepare(`SELECT COUNT(1) as c FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'`);
+const countUnpaidInvoicesForCustomer = db.prepare(`SELECT COUNT(1) as c FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND (period_year < CAST(strftime('%Y','now','localtime') AS INTEGER) OR (period_year = CAST(strftime('%Y','now','localtime') AS INTEGER) AND period_month <= CAST(strftime('%m','now','localtime') AS INTEGER)))`);
 
 const insertDigiflazzWebhookLog = db.prepare(`
   INSERT INTO digiflazz_webhook_logs (ref_id, status, signature, signature_ok, matched_agent_tx_id, ip, payload)
@@ -1013,7 +1013,7 @@ async function trySendWaToBuyer(settings, phone, message, orderId) {
   }
 }
 
-async function trySendWaPaymentSuccess(settings, invoiceId, methodLabel) {
+async function trySendWaPaymentSuccess(settings, invoiceId, methodLabel, extraInvoiceIds = []) {
   if (!settings || !require('./utils/backupSchedule').parseBooleanSetting(settings.whatsapp_enabled, false)) return;
   try {
     const inv = billingSvc.getInvoiceById(invoiceId);
@@ -1044,7 +1044,10 @@ async function trySendWaPaymentSuccess(settings, invoiceId, methodLabel) {
       customTemplate: template
     });
 
-    const sentRes = await sendWA(phone, msg, { category: 'payment', recipientRole: 'customer', customerName: inv.customer_name || '', customerContext: 'payment_success', dedupeKey: 'payment:invoice:' + invoiceId });
+    let finalMsg = msg;
+    const extraIds = (Array.isArray(extraInvoiceIds)?extraInvoiceIds:[]).filter(id=>Number(id)>0&&Number(id)!==Number(invoiceId));
+    if (extraIds.length) { const rows = extraIds.map(id=>billingSvc.getInvoiceById(id)).filter(Boolean); if (rows.length) finalMsg += '\n\nPembayaran ini juga melunasi: ' + rows.map(r=>'INV-'+r.id+' periode '+whatsappService.formatIndonesianPeriod(r.period_month,r.period_year)).join(', ') + '. Semua periode tersebut sudah lunas, tidak perlu dibayar lagi.'; }
+    const sentRes = await sendWA(phone, finalMsg, { category: 'payment', recipientRole: 'customer', customerName: inv.customer_name || '', customerContext: 'payment_success', dedupeKey: 'payment:invoice:' + invoiceId });
     if (!moneyPolicy.normalizeWaSendResult(sentRes).sent) {
       throw new Error('WA sukses pembayaran tidak terkirim');
     }
@@ -1595,7 +1598,7 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
             }
 
             const methodLabel = service ? `QRIS (${String(service)})` : 'QRIS';
-            try { await trySendWaPaymentSuccess(getSettingsWithCache(), invId, methodLabel); } catch {}
+            try { await trySendWaPaymentSuccess(getSettingsWithCache(), invId, methodLabel, combinedPlan.settleOtherIds); } catch {}
             logger.info(`[WEBHOOK][payment-notif] MATCH invoice=${invId} amount=${amount}`);
 
             // Kirim notifikasi suara TTS ke Telegram Admin
@@ -1621,7 +1624,7 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                   type: 'invoice',
                   title: 'Tagihan #' + invId,
                   amount,
-                  customerName
+                  customerName, dedupeKey: 'payment:invoice:' + invId + ':1'
                 });
               } catch (e) {
                 logger.warn('[Soundbox] Webhook invoice event error: ' + (e?.message || e));
@@ -1672,7 +1675,7 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                     type: 'voucher',
                     title: 'Voucher #' + ordId,
                     amount,
-                    customerName: pkgName
+                    customerName: pkgName, dedupeKey: 'payment:voucher:' + ordId
                   });
                 } catch (e) {
                   logger.warn('[Soundbox] Webhook voucher event error: ' + (e?.message || e));
@@ -1722,7 +1725,7 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                     type: 'donation',
                     title: 'Donasi #' + donId,
                     amount,
-                    customerName: donorName
+                    customerName: donorName, dedupeKey: 'payment:donation:' + donId
                   });
                 } catch (e) {
                   logger.warn('[Soundbox] Webhook donation event error: ' + (e?.message || e));
@@ -1835,7 +1838,7 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                     type: 'topup',
                     title: 'Top-Up #' + topupId,
                     amount: baseAmount,
-                    customerName: custName
+                    customerName: custName, dedupeKey: 'payment:topup:' + topupId
                   });
                 } catch (e) {
                   logger.warn('[Soundbox] Webhook topup event error: ' + (e?.message || e));
@@ -1904,6 +1907,20 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
       return res.status(200).json({ status: 'processed', parsed: true, amount, matched_invoice_id: matchedInvoiceId, matched_voucher_order_id: matchedVoucherOrderId, matched_donation_order_id: matchedDonationOrderId, matched_topup_request_id: matchedTopupRequestId });
     }
 
+    // Gagal parse padahal tampak uang MASUK (mis. format DANA
+    // baru): jangan dibuang diam-diam — antre Money Review +
+    // alert admin agar pembayaran nyata tidak hilang tanpa
+    // jejak. Isi notifikasi tidak ditulis ke reason/log.
+    const core32 = require('./services/moneyAudit32Service');
+    if (core32.looksLikeIncomingEwalletNotification(rawText)) {
+      try { core32.queueReviewAndAlert(db, {
+        kind: 'ewallet_unparsed_incoming',
+        reason: `Notifikasi e-wallet dari ${String(service || 'layanan tidak terbaca').slice(0, 80)} tampak uang masuk tetapi nominalnya gagal terbaca; tidak dikredit otomatis. Periksa Log E-Wallet dan cocokkan manual.`,
+        dedupeKey: 'ewallet-unparsed:' +
+          core32.fingerprint([service || '', rawText]) }); } catch (_) {}
+      logger.warn('[WEBHOOK][payment-notif] FAILED parse incoming; masuk Money Review');
+      return res.status(422).json({ status: 'review', reason: 'unparsed_incoming_payment_review', parsed: false, amount: null, review: true });
+    }
     logger.warn('[WEBHOOK][payment-notif] FAILED parse or not incoming payment');
     return res.status(422).json({ status: 'ignored', reason: 'unparsed_or_not_incoming_payment', parsed: false, amount: null });
   } catch (err) {

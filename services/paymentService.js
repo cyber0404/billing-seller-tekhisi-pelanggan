@@ -371,7 +371,7 @@ async function createXenditTransaction(invoice, customer, method = 'xendit', app
   const apiKey = gatewaySecret(settings.xendit_api_key);
   
   if (!isGatewayConfigured(settings, 'xendit')) {
-    throw gatewayNoTransactionError('Xendit Error: Xendit belum aktif atau API Key belum diatur di pengaturan.');
+    throw gatewayNoTransactionError('Xendit Error: Xendit belum aktif, API Key, atau Callback Token belum diatur di pengaturan. Link tidak dibuat agar pembayaran tidak masuk tanpa kredit.');
   }
   if (strictGatewayAmount(invoice.amount) === null || strictGatewayAmount(invoice.amount) < 1000) {
     throw gatewayNoTransactionError('Xendit Error: Nominal di bawah minimum Xendit Rp 1.000.');
@@ -636,7 +636,12 @@ function isGatewayConfigured(settings, gateway) {
     return isEnabledFlag(settings?.midtrans_enabled) && gatewaySecret(settings?.midtrans_server_key);
   }
   if (g === 'xendit') {
-    return isEnabledFlag(settings?.xendit_enabled) && gatewaySecret(settings?.xendit_api_key);
+    // Callback token kosong = callback lunas pasti ditolak 401,
+    // jadi link tidak boleh dibuat sama sekali (uang masuk
+    // tanpa kredit). Token wajib ikut syarat terkonfigurasi.
+    return Boolean(isEnabledFlag(settings?.xendit_enabled) &&
+      gatewaySecret(settings?.xendit_api_key) &&
+      gatewaySecret(settings?.xendit_callback_token));
   }
   if (g === 'duitku') {
     return (

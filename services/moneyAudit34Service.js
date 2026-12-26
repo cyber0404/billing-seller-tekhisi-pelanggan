@@ -363,7 +363,7 @@ function creditBalanceWithDebtOffset(dbIn, { ownerType, ownerId, amount, actorNa
   assertNotMaintenance(db, 'topup saldo');
   const isAgent = ownerType === 'agent';
   if (!isAgent && ownerType !== 'customer') throw moneyError('Jenis pemilik saldo tidak dikenal.', 400);
-  const oid = Number(ownerId);
+  const oid = require('../utils/moneyStatus').strictPositiveId44(ownerId) ?? 0; // ID ketat: 1e2/true/[1] ditolak
   const amt = strictMoney(amount, { min: 1 });
   if (!Number.isSafeInteger(oid) || oid <= 0) throw moneyError('ID pemilik saldo tidak valid.', 400);
   if (amt === null) throw moneyError('Nominal topup tidak valid (wajib rupiah utuh).', 400);

@@ -413,7 +413,7 @@ function settleDebt(dbIn, { debtId, actor, note, amount, method, forgiven, idemp
   if (amount !== undefined || method !== undefined)
     return require('./moneyAudit35Service').settleDebt35(db,
       { debtId, actor, note, amount, method, forgiven, idempotencyKey });
-  const did = Number(debtId);
+  const did = moneyStatus42.strictPositiveId44(debtId) ?? 0; // ID ketat jalur uang
   const actorName = String(actor?.name || actor || '').trim();
   if (!Number.isSafeInteger(did) || did <= 0) throw moneyError('ID hutang tidak valid.', 400);
   if (!actorName) throw moneyError('Pelaku pelunasan wajib tercatat.', 400);
@@ -466,6 +466,9 @@ function offsetOpenDebts(dbIn, { ownerType, ownerId, creditAmount, actorName = '
   if (remaining === null) throw moneyError('Nominal kredit offset tidak valid.', 400);
   const ownerType42 = moneyStatus42.normalizeOwnerType(ownerType);
   if (!ownerType42) throw moneyError('Tipe pemilik hutang tidak dikenal; offset ditolak.', 400);
+  const ownerIdStrict = moneyStatus42.strictPositiveId44(ownerId);
+  if (ownerIdStrict === null) throw moneyError('ID pemilik hutang tidak valid.', 400);
+  ownerId = ownerIdStrict;
   const debts = db.prepare(`SELECT * FROM money_debts
     WHERE ${moneyStatus42.ownerTypeSql('owner_type', ownerType42)}
       AND owner_id=? AND LOWER(TRIM(COALESCE(status,'')))='open'
@@ -532,7 +535,7 @@ function creditGatewayTopup(dbIn, { kind, requestId, creditAmount,
   const isAgent = kind === 'agent_topup';
   const isCustomer = kind === 'customer_topup';
   if (!isAgent && !isCustomer) throw moneyError('Jenis topup callback tidak dikenal.', 400);
-  const rid = Number(requestId);
+  const rid = moneyStatus42.strictPositiveId44(requestId) ?? 0; // ID ketat: 1e2/true/[1] ditolak
   const amt = strictMoney(creditAmount, { min: 1 });
   if (!Number.isSafeInteger(rid) || rid <= 0) throw moneyError('ID topup tidak valid.', 400);
   if (amt === null) throw moneyError('Nominal kredit topup tidak sah.', 400);

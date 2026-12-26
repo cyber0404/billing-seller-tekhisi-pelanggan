@@ -53,6 +53,43 @@ function parseEmvTlvString(input) {
   return items;
 }
 
+/**
+ * Validasi payload QRIS statis/dinamis untuk diganti lewat
+ * panel/upload/API. Kembalikan payload ternormalisasi bila sah,
+ * '' bila tidak. Syarat: TLV terbaca utuh, tag 00='01', tag 01
+ * statis/dinamis (11/12), ada akun merchant (26-51), mata uang
+ * 53='360' (IDR), negara 58='ID', dan CRC tag 63 di ekor cocok
+ * (CRC16-CCITT-FALSE atas payload tanpa 4 digit CRC terakhir).
+ * Dulu pemanggil membandingkan crc16 (angka) === potongan string
+ * dan membaca hasil parseEmvTlvString (array) sebagai objek,
+ * sehingga payload sah selalu ditolak di panel/upload/API.
+ */
+function validateQrisPayload(raw) {
+  const payload = normalizeQrisPayload(raw);
+  if (!payload || payload.length < 20) return '';
+  if (payload.slice(-8, -4) !== '6304') return '';
+  const crcHex = crc16CcittFalse(payload.slice(0, -4))
+    .toString(16).toUpperCase().padStart(4, '0');
+  if (crcHex !== payload.slice(-4).toUpperCase()) return '';
+  let items;
+  try { items = parseEmvTlvString(payload); } catch (_) { return ''; }
+  const byTag = new Map();
+  for (const it of items) {
+    if (!byTag.has(it.tag)) byTag.set(it.tag, it.value);
+  }
+  if (byTag.get('00') !== '01') return '';
+  if (!['11', '12'].includes(byTag.get('01'))) return '';
+  const hasMerchant = items.some((it) => {
+    const n = Number(it.tag);
+    return n >= 26 && n <= 51 && String(it.value || '').length > 0;
+  });
+  if (!hasMerchant) return '';
+  if (byTag.get('53') !== '360') return '';
+  if (byTag.get('58') !== 'ID') return '';
+  if (items[items.length - 1].tag !== '63') return '';
+  return payload;
+}
+
 function buildEmvTlvString(items) {
   const list = Array.isArray(items) ? items : [];
   let out = '';
@@ -265,6 +302,7 @@ async function buildDynamicQrisJpgBuffer(staticPayload, amount, options = {}) {
 
 module.exports = {
   normalizeQrisPayload,
+  validateQrisPayload,
   crc16CcittFalse,
   parseEmvTlvString,
   buildEmvTlvString,

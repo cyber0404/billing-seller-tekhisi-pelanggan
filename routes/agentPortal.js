@@ -40,7 +40,11 @@ function isGatewayConfigured(settings, gateway) {
     return isEnabledFlag(settings.midtrans_enabled) && String(settings.midtrans_server_key || '').trim();
   }
   if (g === 'xendit') {
-    return isEnabledFlag(settings.xendit_enabled) && String(settings.xendit_api_key || '').trim();
+    // Sama paymentService: callback token kosong = jangan
+    // tawarkan/buat link Xendit (callback lunas ditolak).
+    return isEnabledFlag(settings.xendit_enabled) &&
+      String(settings.xendit_api_key || '').trim() &&
+      String(settings.xendit_callback_token || '').trim();
   }
   if (g === 'qris_static') {
     return (
@@ -646,7 +650,7 @@ router.post('/topup/create', requireAgentSession, express.urlencoded({ extended:
       qrString, paymentLink: result?.link || '', amountEmbedded: qrAmountEmbedded, total: totalAmount
     });
     const manualWarning = manualLane
-      ? 'Pembayaran manual: bayar persis total termasuk kode unik, lalu saldo masuk sesudah verifikasi manual admin (tidak otomatis).'
+      ? 'Bayar persis total termasuk kode unik: saldo masuk OTOMATIS bila notifikasi e-wallet cocok persis; bila tidak terbaca/tidak cocok, menunggu verifikasi manual admin.'
       : null;
 
     if (qrString) {
@@ -749,7 +753,7 @@ router.get('/topup/status/:id', requireAgentSession, (req, res) => {
       manualVerification,
       verification: manualVerification ? 'manual_admin' : 'gateway_callback',
       verificationLabel: manualVerification
-        ? 'Menunggu verifikasi manual admin — saldo tidak masuk otomatis.'
+        ? 'Saldo masuk otomatis bila notifikasi e-wallet cocok persis nominal unik; bila belum terbaca, menunggu verifikasi manual admin.'
         : 'Saldo masuk otomatis sesudah pembayaran online terkonfirmasi.',
       currentBalance: freshAgent?.balance === null || freshAgent?.balance === undefined ? null : Number(freshAgent.balance)
     });

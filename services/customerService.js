@@ -125,6 +125,7 @@ function getAllCustomers(search = '', routerId = null, filterStatus = '', filter
            o.name as olt_name,
            odp.name as odp_name,
            (SELECT COUNT(*) FROM invoices WHERE customer_id=c.id AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid') as unpaid_count,
+           (SELECT COUNT(*) FROM invoices WHERE customer_id=c.id AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid' AND (period_year < ${year} OR (period_year = ${year} AND period_month <= ${month}))) as due_unpaid_count,
            (SELECT GROUP_CONCAT(period_month || '/' || period_year, ', ') FROM (SELECT period_month, period_year FROM invoices WHERE customer_id=c.id AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid' ORDER BY period_year, period_month)) as unpaid_periods,
            (SELECT COALESCE(SUM(amount),0) FROM invoices WHERE customer_id=c.id AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid') as unpaid_amount,
            u.bytes_in, u.bytes_out
@@ -1393,6 +1394,7 @@ function normalizePhoneIdDigits(v) {
  * options.allowNumericId / allowMac=false menutup dua jalur itu
  * saja tanpa mengubah jalur lain.
  */
+function findCustomersBySharedPhone(val){ const digits=String(val||'').replace(/\D/g,''); if(digits.length<9) return []; const suffix=normalizePhoneIdDigits(digits).slice(-9); const rows=db.prepare('SELECT id,phone FROM customers WHERE phone LIKE ?').all('%'+suffix.slice(-6)); return rows.filter(r=>normalizePhoneIdDigits(r.phone).endsWith(suffix)).map(r=>getCustomerById(r.id)).filter(Boolean); }
 function findCustomerByAny(val, options) {
   if (!val) return null;
   const cleanVal = val.toString().trim();
@@ -1900,7 +1902,8 @@ async function suspendCustomerInner(id, opts = {}) {
             recipientRole: 'customer', customerName: customer.name || '',
             customerContext: 'isolir', dedupeKey: isolirClaim.key };
           if (qrisImageBuffer) sendOptions.image = qrisImageBuffer;
-          await sendWA(customer.phone, formattedMsg, sendOptions);
+          const waRes = await sendWA(customer.phone, formattedMsg, sendOptions);
+          if (!require('../utils/moneyRolePolicy').normalizeWaSendResult(waRes).sent) { try { m34.releaseBroadcastClaim(db, isolirClaim.key); } catch (_) {} logger.warn('[suspendCustomer] WA isolir belum terkirim, klaim dilepas untuk retry.'); }
         }
       }
     } catch (waErr) {
@@ -2368,7 +2371,7 @@ module.exports = {
   getAllPackages, getPackageById, createPackage, updatePackage, deletePackage,
   suspendCustomer, activateCustomer, retrySuspendMikrotik,
   retryActivateMikrotik, listMikrotikRetryIds, hasMikrotikRetry,
-  findCustomerByAny, updateCustomerCablePath,
+  findCustomerByAny, findCustomersBySharedPhone, updateCustomerCablePath,
   resetPromoCyclesUsed, getEffectiveRouterId, topupCustomerBalance, parsePackageIdInput, assertPppoeUsernameUnique,
   strictPositiveId, strictOptionalId, strictIsolateDay, strictBalance,
   getCollectorCustomerWhere, canCollectorAccessCustomer,

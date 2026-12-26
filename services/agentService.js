@@ -664,6 +664,10 @@ async function payInvoiceAsAgent(agentId, invoiceId, note = '', actor = null) {
   try {
     require('./moneyAudit34Service').assertNotMaintenance(db, 'pembayaran tagihan seller');
   } catch (e) { e.definiteNoEffect = true; throw e; }
+  agentId = moneyStatus42.strictPositiveId44(agentId);
+  invoiceId = moneyStatus42.strictPositiveId44(invoiceId);
+  if (agentId === null || invoiceId === null)
+    throw moneyPolicy.noEffectError('ID seller/tagihan tidak valid', 400);
   const inv = billingSvc.getInvoiceById(invoiceId);
   if (!inv) throw moneyPolicy.noEffectError('Tagihan tidak ditemukan', 404);
   const guard0 = moneyPolicy.invoicePayableGuard(inv);
@@ -779,10 +783,10 @@ async function payInvoiceAsAgent(agentId, invoiceId, note = '', actor = null) {
     unisolated = null; unisolateStatus = 'belum_terbaca';
   } else if (require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status)) { // Audit46 #1
     const freshCustomer = customerSvc.getAllCustomers().find(c => c.id === inv.customer_id);
-    if (!freshCustomer || freshCustomer.unpaid_count === null ||
-        freshCustomer.unpaid_count === undefined) {
+    if (!freshCustomer || freshCustomer.due_unpaid_count === null ||
+        freshCustomer.due_unpaid_count === undefined) {
       unisolated = null; unisolateStatus = 'belum_terbaca';
-    } else if (freshCustomer.unpaid_count > 0) {
+    } else if (freshCustomer.due_unpaid_count > 0) {
       unisolateStatus = 'masih_ada_tunggakan';
     } else {
       try {
@@ -816,10 +820,8 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   } catch (e) { e.definiteNoEffect = true; throw e; }
   // Uang integer-safe (audit16): ID/harga/saldo pecahan atau di luar
   // safe-integer ditolak SEBELUM user MikroTik dibuat / saldo dipotong.
-  if (!Number.isSafeInteger(Number(agentId)) || Number(agentId) <= 0) {
-    throw new Error('Akun agent tidak aktif');
-  }
-  agentId = Number(agentId);
+  agentId = moneyStatus42.strictPositiveId44(agentId);
+  if (agentId === null) throw new Error('Akun agent tidak aktif');
   const agent = getAgentById(agentId);
   if (!agent || !moneyStatus42.isMoneyBooleanTrue(agent.is_active)) throw new Error('Akun agent tidak aktif');
 
@@ -833,7 +835,7 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   const rawPriceId = String(priceId ?? '').trim();
   const nsMatch = rawPriceId.match(/^(custom|pkg|package):(\d+)$/i);
   let source = nsMatch ? (nsMatch[1].toLowerCase() === 'custom' ? 'custom' : 'pkg') : null;
-  let numericPriceId = nsMatch ? Number(nsMatch[2]) : Number(rawPriceId);
+  let numericPriceId = moneyStatus42.strictPositiveId44(nsMatch ? nsMatch[2] : rawPriceId) ?? 0; // '1e2' bukan harga 100
   if (!Number.isSafeInteger(numericPriceId) || numericPriceId <= 0) {
     throw new Error('Paket voucher hotspot tidak ditemukan atau belum aktif di pengaturan');
   }

@@ -17,6 +17,13 @@ const { logger } = require('../config/logger');
 // Durasi kadaluarsa default (dalam milidetik)
 const VOUCHER_ORDER_EXPIRY_MS = 2 * 60 * 60 * 1000; // 2 Jam untuk pesanan voucher
 const TOPUP_ORDER_EXPIRY_MS = 2 * 60 * 60 * 1000;   // 2 Jam untuk pesanan topup
+// Karantina nominal unik sesudah kedaluwarsa/dibatalkan: QR lama
+// yang sudah tersebar bisa dibayar terlambat; nominalnya tidak
+// boleh langsung diberikan ke orang lain, kalau tidak pembayaran
+// terlambat itu mengkredit orang yang salah. Selama karantina
+// pembayaran QR lama tidak cocok kandidat pending mana pun dan
+// masuk Money Review (ewallet_no_candidate), bukan kredit tebakan.
+const UNIQUE_AMOUNT_QUARANTINE_MS = 3 * 24 * 60 * 60 * 1000; // 3 hari
 
 /**
  * Auto-expire pesanan voucher dan topup yang sudah kadaluarsa
@@ -261,6 +268,68 @@ function strictUniqueCode44(v) {
   const n = strictInt44(v);
   return n !== null && n >= 1 && n <= 999 ? n : null;
 }
+function quarantineRowMs(row) {
+  const raw = String(row?.updated_at || row?.payment_expires_at ||
+    row?.created_at || '').trim();
+  if (!raw) return 0;
+  const ms = /Z$|[+-]\d{2}:?\d{2}$/.test(raw) ? Date.parse(raw)
+    : Date.parse(raw.replace(' ', 'T') + '+07:00');
+  return Number.isFinite(ms) ? ms : 0;
+}
+/** Nominal ini masih karantina dari order kedaluwarsa/batal? */
+function isUniqueAmountQuarantined(amount, opts = {}) {
+  const amt = strictInt44(amount);
+  if (amt === null || amt <= 0) return false;
+  const nowMs = Number.isFinite(Number(opts.nowMs)) && opts.nowMs
+    ? Number(opts.nowMs) : Date.now();
+  const tables = [
+    ['public_voucher_orders', opts.excludeVoucherOrderId],
+    ['customer_topup_requests', opts.excludeTopupId],
+    ['public_donation_orders', opts.excludeDonationOrderId],
+    ['agent_topup_requests', opts.excludeAgentTopupId]
+  ];
+  for (const [table, excludeId] of tables) {
+    let rows = [];
+    try {
+      // Kolom beda per tabel (donasi tanpa payment_payload/
+      // payment_expires_at): susun SELECT dari PRAGMA agar
+      // karantina tidak gagal diam-diam di tabel itu.
+      const cols = new Set(db.prepare(`PRAGMA table_info(${table})`)
+        .all().map((c) => String(c.name)));
+      if (!cols.has('qris_amount_unique') || !cols.has('status')) continue;
+      const pick = (col) => cols.has(col) ? col : `NULL AS ${col}`;
+      const timeExpr = ['updated_at', 'payment_expires_at', 'created_at']
+        .filter((c) => cols.has(c));
+      const coalesce = timeExpr.length
+        ? `COALESCE(${timeExpr.join(', ')})` : `''`;
+      rows = db.prepare(`SELECT id, qris_amount_unique,
+          ${pick('payment_payload')}, ${pick('updated_at')},
+          ${pick('payment_expires_at')}, ${pick('created_at')}
+        FROM ${table}
+        WHERE LOWER(TRIM(COALESCE(status,''))) IN
+          ('expired','cancelled','canceled','failed')
+          AND (qris_amount_unique = ? OR ? = 'agent_topup_requests')
+          AND ${coalesce} >= datetime((NOW_LOCAL()), '-4 days')`)
+        .all(amt, table);
+    } catch (_) { rows = []; }
+    for (const r of rows || []) {
+      if (excludeId && Number(r.id) === Number(excludeId)) continue;
+      let rowAmt = strictInt44(r.qris_amount_unique);
+      if (rowAmt === null && table === 'agent_topup_requests' &&
+          r.payment_payload) {
+        try {
+          const pl = JSON.parse(r.payment_payload);
+          rowAmt = strictInt44(pl.total_amount ?? pl.credit_amount);
+        } catch (_) {}
+      }
+      if (rowAmt !== amt) continue;
+      const atMs = quarantineRowMs(r);
+      if (atMs > 0 && nowMs - atMs < UNIQUE_AMOUNT_QUARANTINE_MS &&
+          nowMs >= atMs) return true;
+    }
+  }
+  return false;
+}
 function isQrisAmountAvailable(amount, opts = {}) {
   const amt = strictInt44(amount);
   if (amt === null || amt <= 0) return false;
@@ -296,6 +365,9 @@ function isQrisAmountAvailable(amount, opts = {}) {
 
   // 5. Cek total pending topup seller (audit17)
   if (agentTopupPendingTotals(opts).includes(amt)) return false;
+
+  // 6. Karantina nominal order kedaluwarsa/batal (QR lama).
+  if (isUniqueAmountQuarantined(amt, opts)) return false;
 
   return true;
 }
@@ -457,7 +529,7 @@ function strictBase(v, label) {
  * Pastikan pesanan voucher memiliki QRIS amount unik
  */
 function ensureVoucherOrderQrisUnique(order, force = false) {
-  const orderId = Number(order?.id || 0);
+  const orderId = require('../utils/moneyStatus').strictPositiveId44(order?.id) ?? 0;
   if (!Number.isSafeInteger(orderId) || orderId <= 0) throw new Error('Order ID tidak valid');
   const fresh = (() => { try { return db.prepare('SELECT * FROM public_voucher_orders WHERE id=?').get(orderId) || order; } catch (_) { return order; } })();
   if (String(fresh?.status || '').trim().toLowerCase() !== 'pending') throw new Error('Hanya pesanan PENDING yang bisa dibuat kode QRIS.');
@@ -605,7 +677,7 @@ function planCombinedInvoiceSettlement({ paidAmount, matchedInvoice, otherUnpaid
  * Pastikan invoice memiliki QRIS amount unik
  */
 function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
-  const invId = Number(inv?.id || 0);
+  const invId = require('../utils/moneyStatus').strictPositiveId44(inv?.id) ?? 0;
   if (!Number.isSafeInteger(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
   const fresh = (() => { try { return db.prepare('SELECT * FROM invoices WHERE id=?').get(invId) || inv; } catch (_) { return inv; } })();
   if (String(fresh?.status || '').trim().toLowerCase() !== 'unpaid') throw new Error('Hanya tagihan BELUM BAYAR yang bisa dibuat kode QRIS.');
@@ -695,7 +767,7 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
  * Pastikan topup memiliki QRIS amount unik
  */
 function ensureTopupQrisUnique(topup, force = false) {
-  const topupId = Number(topup?.id || 0);
+  const topupId = require('../utils/moneyStatus').strictPositiveId44(topup?.id) ?? 0;
   if (!Number.isSafeInteger(topupId) || topupId <= 0) throw new Error('Top-up ID tidak valid');
   const fresh = (() => { try { return db.prepare('SELECT * FROM customer_topup_requests WHERE id=?').get(topupId) || topup; } catch (_) { return topup; } })();
   if (String(fresh?.status || '').trim().toLowerCase() !== 'pending') throw new Error('Hanya top-up status pending yang bisa dibuat kode QRIS.');
@@ -731,6 +803,7 @@ module.exports = {
   planCombinedInvoiceSettlement,
   ensureTopupQrisUnique,
   agentTopupPendingTotals, assertNotExpiredRow, isExpiredRow,
+  isUniqueAmountQuarantined, UNIQUE_AMOUNT_QUARANTINE_MS,
   VOUCHER_ORDER_EXPIRY_MS,
   TOPUP_ORDER_EXPIRY_MS
 };

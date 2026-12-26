@@ -687,16 +687,11 @@ function detectUploadedImage(buffer) {
   return null;
 }
 function validQrisPayload(raw) {
-  const payload = qrisUtil.normalizeQrisPayload
-    ? qrisUtil.normalizeQrisPayload(raw)
-    : String(raw || '').replace(/[\r\n\t ]+/g, '').trim();
-  if (!payload) return '';
-  try {
-    const tlv = qrisUtil.parseEmvTlvString(payload);
-    const crcOk = payload.length > 8 && payload.slice(-8, -4) === '6304' &&
-      qrisUtil.crc16CcittFalse(payload.slice(0, -4)) === payload.slice(-4).toUpperCase();
-    return (tlv && tlv['00'] === '01' && crcOk) ? payload : '';
-  } catch (_) { return ''; }
+  // Satu validator panel/upload/API (utils/qrisUtil): TLV +
+  // tag wajib + CRC hex. Dulu CRC angka dibandingkan ke string
+  // dan TLV array dibaca sebagai objek: payload sah selalu
+  // ditolak, QRIS statis tidak bisa diganti dari mana pun.
+  return qrisUtil.validateQrisPayload(raw);
 }
 function sessionRole(req) {
   if (req.session?.isAdmin) return 'admin';
@@ -2050,8 +2045,8 @@ router.get('/collector-payments', requireAdminSession, requireSidebarMenuAccess(
 
 router.post('/collector-payments/:id/approve', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
-    const id = Number(req.params.id || 0);
-    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('ID tidak valid');
+    const id = require('../utils/moneyStatus').strictPositiveId44(req.params.id) ?? 0;
+    if (!id) throw new Error('ID tidak valid');
     const decidedNote = String(req.body.decided_note || '').trim();
     const approver = resolvePaidByName(req, 'Admin');
     // Satu service atomik yang sama dengan API: klaim pending +
@@ -2083,7 +2078,7 @@ router.post('/collector-payments/:id/approve', requireAdminSession, express.urle
     }
     const freshCustomer = customerSvc.getAllCustomers().find(c => Number(c.id) === Number(inv.customer_id));
     let actWarn42 = '';
-    if (freshCustomer && ['suspended','isolated','isolir','terisolir'].includes(String(freshCustomer.status || '').trim().toLowerCase()) && freshCustomer.unpaid_count === 0) { // Audit44 #7
+    if (freshCustomer && ['suspended','isolated','isolir','terisolir'].includes(String(freshCustomer.status || '').trim().toLowerCase()) && freshCustomer.due_unpaid_count === 0) { // Audit44 #7
       actWarn42 = require('../utils/activateResult')
         .activateWarningText(await customerSvc.activateCustomer(inv.customer_id));
     }
@@ -2105,8 +2100,8 @@ router.post('/collector-payments/:id/reject', requireAdminSession, express.urlen
     // sama setujui kolektor; pengajuan tetap pending.
     require('../services/moneyAudit34Service')
       .assertNotMaintenance(db, 'tolak pembayaran kolektor');
-    const id = Number(req.params.id || 0);
-    if (!Number.isFinite(id) || id <= 0) throw new Error('ID tidak valid');
+    const id = require('../utils/moneyStatus').strictPositiveId44(req.params.id) ?? 0;
+    if (!id) throw new Error('ID tidak valid');
     const decidedNote = String(req.body.decided_note || '').trim();
     const row = db.prepare(`SELECT * FROM collector_payment_requests WHERE id=?`).get(id);
     if (!row) throw new Error('Request tidak ditemukan');
@@ -3936,7 +3931,8 @@ router.post('/customers/:id/delete-permanent', requireAdminSession, restrictToAd
 });
 router.post('/customers/:id/topup', requireAdminSession, async (req, res) => {
   try {
-    const custId = Number(req.params.id);
+    const custId = require('../utils/moneyStatus').strictPositiveId44(req.params.id) ?? 0;
+    if (!custId) throw new Error('ID pelanggan tidak valid');
     const gate = moneyPolicy.validateCustomerBalanceAction({
       role: sessionRole(req), action: req.body.action_type || 'add', amount: req.body.amount
     });
@@ -4346,7 +4342,7 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
     }
 
     const freshCustomer = customerSvc.getAllCustomers().find(c => String(c.id) === String(req.params.id));
-    if (freshCustomer && ['suspended','isolated','isolir','terisolir'].includes(String(freshCustomer.status || '').trim().toLowerCase()) && freshCustomer.unpaid_count === 0) { // Audit44 #7
+    if (freshCustomer && ['suspended','isolated','isolir','terisolir'].includes(String(freshCustomer.status || '').trim().toLowerCase()) && freshCustomer.due_unpaid_count === 0) { // Audit44 #7
       const actWarn42 = require('../utils/activateResult')
         .activateWarningText(await customerSvc.activateCustomer(req.params.id));
       if (actWarn42 && req.session._msg) {
@@ -5557,16 +5553,15 @@ router.post('/billing/pay-bulk', requireAdminSession, express.urlencoded({ exten
     const alreadyPaidIds = [];
     let paidCount = 0;
     let paidTotal = 0;
-    for (const id of ids) {
+    billingSvc.withDeferredPaidEffects(() => db.transaction(() => { for (const id of ids) {
       const inv = billingSvc.getInvoiceById(id);
-      if (!inv) { failedIds.push(id); continue; }
+      if (!inv) throw new Error('Tagihan #' + id + ' tidak ditemukan. Tidak ada yang dibayar.');
       const result = billingSvc.markAsPaid(id, paidBy, notes, {
         type: sessionRole(req) || 'admin', name: paidBy,
         expectedCustomerId: inv.customer_id,
         expectedAmount: moneyPolicy.parsePositiveIntMoney(inv.amount) ?? undefined
       });
       if (result.changes === 1) {
-        bulkEffect41 = true;
         paidCount++;
         paidTotal += Number(result.invoice?.amount || inv.amount || 0);
         const customerId = Number(inv.customer_id || 0);
@@ -5581,15 +5576,16 @@ router.post('/billing/pay-bulk', requireAdminSession, express.urlencoded({ exten
       } else if (result.alreadyPaid || billingSvc.isPaidInvoiceStatus(inv.status)) {
         alreadyPaidIds.push(id);
       } else {
-        failedIds.push(id);
+        throw new Error('Tagihan #' + id + ' gagal dilunasi. Tidak ada yang dibayar.');
       }
-    }
+    } })());
+    bulkEffect41 = paidCount > 0;
 
     const customersSnapshot = customerSvc.getAllCustomers();
     let actFail42 = 0;
     for (const customerId of touchedCustomerIds) {
       const freshCustomer = customersSnapshot.find(c => Number(c.id) === Number(customerId));
-      if (freshCustomer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(freshCustomer.status) && Number(freshCustomer.unpaid_count || 0) === 0) { // Audit44 integrasi
+      if (freshCustomer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(freshCustomer.status) && Number(freshCustomer.due_unpaid_count || 0) === 0) { // Audit44 integrasi
         const act42 = require('../utils/activateResult')
           .interpretActivateResult(
             await customerSvc.activateCustomer(customerId));

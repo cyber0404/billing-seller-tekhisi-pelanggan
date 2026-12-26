@@ -554,7 +554,11 @@ function isGatewayConfigured(settings, gateway) {
     return isEnabledFlag(settings.midtrans_enabled) && String(settings.midtrans_server_key || '').trim();
   }
   if (g === 'xendit') {
-    return isEnabledFlag(settings.xendit_enabled) && String(settings.xendit_api_key || '').trim();
+    // Sama paymentService: callback token kosong = jangan
+    // tawarkan/buat link Xendit (callback lunas ditolak).
+    return isEnabledFlag(settings.xendit_enabled) &&
+      String(settings.xendit_api_key || '').trim() &&
+      String(settings.xendit_callback_token || '').trim();
   }
   if (g === 'duitku') {
     return (
@@ -2145,13 +2149,16 @@ router.post('/login', loginRateLimiter, async (req, res) => {
     }
     const now = Date.now();
     let issued = { decoy: true };
-    if (customer) issued = await issueLoginOtp(settings, customerPhone);
+    const sharedCustomers = !customer ? customerSvc.findCustomersBySharedPhone(phone) : [];
+    if (sharedCustomers.length > 1) { customerPhone = sharedCustomers[0].phone || phone; issued = await issueLoginOtp(settings, customerPhone); }
+    else if (customer) issued = await issueLoginOtp(settings, customerPhone);
     if (!customer) {
       auditTrail.logLoginFailed({ portal: 'customer', username: phone, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'id_tidak_ditemukan', throttleMs: 60000 });
     }
     req.session.pending_login = {
-      phone: customer ? customerPhone : '',
+      phone: (customer || sharedCustomers.length > 1) ? customerPhone : '',
       customerId: customer ? customer.id : null,
+      sharedCustomerIds: sharedCustomers.length > 1 ? sharedCustomers.map(c=>c.id) : null,
       pppoeUsername: customer ? pppoeUsername : null,
       // Umpan: kode acak yang tidak pernah dikirim dan tidak
       // pernah sah diverifikasi (lihat pending.decoy).
@@ -2229,6 +2236,19 @@ router.post('/login-otp/resend', otpResendRateLimiter, async (req, res) => {
   }));
 });
 
+router.post('/login-otp/choose', otpVerifyRateLimiter, (req, res) => {
+  const pending = req.session.pending_login;
+  if (!pending || !pending.verifiedShared || !Array.isArray(pending.sharedCustomerIds)) return res.redirect('/customer/login');
+  const chosenId = Number(req.body && req.body.customerId);
+  if (!pending.sharedCustomerIds.map(Number).includes(chosenId)) return res.redirect('/customer/login');
+  const cust = customerSvc.getCustomerById(chosenId);
+  if (!cust || normalizeWaDigits(cust.phone) !== normalizeWaDigits(pending.phone)) return res.redirect('/customer/login');
+  delete req.session.pending_login;
+  return regenerateSession(req, { phone: cust.phone, pppoe_username: cust.pppoe_username || null, customerId: cust.id, customerCredV: sessionCredentialStamp('customer', cust.id) }, () => {
+    if (require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(cust.status)) return res.redirect('/isolated');
+    return res.redirect('/customer/dashboard');
+  });
+});
 router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
   const otp = String((req.body && req.body.otp) || '').trim();
   const settings = getSettingsWithCache();
@@ -2255,6 +2275,7 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
     expected.length === given.length && crypto.timingSafeEqual(expected, given);
   if (valid) {
     const verifiedPhone = pending.phone;
+    if (Array.isArray(pending.sharedCustomerIds) && pending.sharedCustomerIds.length > 1 && !pending.verifiedShared) { pending.verifiedShared = true; const guardRec0 = loginOtpGuard.get(normalizeWaDigits(verifiedPhone)); if (guardRec0) { guardRec0.otp = null; guardRec0.expiry = 0; } const choices = pending.sharedCustomerIds.map(id=>customerSvc.getCustomerById(id)).filter(c=>c && normalizeWaDigits(c.phone)===normalizeWaDigits(verifiedPhone)).map(c=>({id:c.id,name:c.name,pppoe:c.pppoe_username||''})); return res.render('login_otp', otpViewLocals(req, settings, { choices, info:'Nomor ini dipakai beberapa pelanggan. Pilih akun Kakak:' })); }
     const verifiedPppoe = pending.pppoeUsername;
     const custAfterOtp = pending.customerId
       ? customerSvc.getCustomerById(pending.customerId)
@@ -2473,7 +2494,8 @@ router.post('/invoices/:id/pay-balance', express.json(), async (req, res) => {
       return res.status(401).json({ success: false,
         message: 'Sesi berakhir. Login ulang lalu coba lagi.' });
     }
-    const invId = Number(req.params.id);
+    const invId = require('../utils/moneyStatus').strictPositiveId44(req.params.id) ?? 0;
+    if (!invId) return res.status(400).json({ success: false, message: 'ID tagihan tidak valid.' });
     const idemKey = moneyPolicy.idempotencyKeyOf(req);
     const scope = idemKey
       ? 'web-invoice-pay-balance:' + profile.id + ':' + invId + ':' + idemKey : '';
@@ -4636,7 +4658,7 @@ router.post('/payment/callback', express.json({
               type: 'voucher',
               title: 'Voucher #' + orderId,
               amount: fresh.price,
-              customerName: fresh.profile_name || 'Hotspot'
+              customerName: fresh.profile_name || 'Hotspot', dedupeKey: 'payment:voucher:' + orderId
             });
           } catch (e) {
             logger.warn('[Soundbox] CP voucher event error: ' + (e?.message || e));
@@ -4788,7 +4810,7 @@ router.post('/payment/callback', express.json({
         }
 
         if (customer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status)) {
-          const unpaidCount = billingSvc.getUnpaidInvoicesByCustomerId(customer.id).length;
+          const _nowD=new Date(); const unpaidCount = billingSvc.getUnpaidInvoicesByCustomerId(customer.id).filter(i=>Number(i.period_year)<_nowD.getFullYear()||(Number(i.period_year)===_nowD.getFullYear()&&Number(i.period_month)<=_nowD.getMonth()+1)).length;
           if (unpaidCount === 0) {
             const act42 = require('../utils/activateResult')
               .interpretActivateResult(

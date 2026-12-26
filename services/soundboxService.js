@@ -52,7 +52,8 @@ function formatRupiahSpoken(n) {
 /**
  * Memasukkan notifikasi pembayaran masuk ke antrean Soundbox
  */
-function queueSoundboxEvent({ type = 'payment', title = 'Pembayaran Masuk', speechText = '', amount = 0, customerName = '' }) {
+try { db.exec('ALTER TABLE soundbox_events ADD COLUMN dedupe_key TEXT'); } catch (_) {}
+function queueSoundboxEvent({ type = 'payment', title = 'Pembayaran Masuk', speechText = '', amount = 0, customerName = '', dedupeKey = '' }) {
   try {
     const numAmount = Math.floor(Number(amount || 0));
     if (!speechText) {
@@ -79,9 +80,9 @@ function queueSoundboxEvent({ type = 'payment', title = 'Pembayaran Masuk', spee
     }
 
     const res = db.prepare(`
-      INSERT INTO soundbox_events (type, title, speech_text, amount, customer_name, created_at)
-      VALUES (?, ?, ?, ?, ?, (NOW_LOCAL()))
-    `).run(type, title, speechText, numAmount, customerName);
+      INSERT INTO soundbox_events (type, title, speech_text, amount, customer_name, dedupe_key, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, (NOW_LOCAL()))
+    `).run(type, title, speechText, numAmount, customerName, String(dedupeKey||'')||null);
 
     // Bersihkan entri lama jika > 200 agar database tetap ramping
     db.prepare('DELETE FROM soundbox_events WHERE id < (SELECT COALESCE(MAX(id), 0) - 1000 FROM soundbox_events)').run();

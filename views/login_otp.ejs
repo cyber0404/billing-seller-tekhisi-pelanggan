@@ -121,6 +121,14 @@
                 </div>
                 <% } %>
 
+                    <% if (typeof choices !== 'undefined' && choices && choices.length) { %>
+                    <% choices.forEach(function(c){ %>
+                    <form action="/customer/login-otp/choose" method="POST" class="mb-2">
+                        <input type="hidden" name="customerId" value="<%= c.id %>">
+                        <button type="submit" class="btn btn-primary w-100"><%= c.name %><%= c.pppoe ? ' ('+c.pppoe+')' : '' %></button>
+                    </form>
+                    <% }); %>
+                    <% } else { %>
                     <form action="/customer/login-otp" method="POST">
                         <div class="mb-4">
                             <label for="otp" class="form-label small text-uppercase fw-bold" style="color:#e2e8f0">Masukkan 4
@@ -135,6 +143,7 @@
                         </button>
 
                     </form>
+                    <% } %>
                     <form action="/customer/login-otp/resend" method="POST" class="mb-3">
                         <button type="submit" class="btn btn-outline-light w-100" id="resendOtpBtn" disabled>
                             Kirim ulang kode <span id="resendCountdown"></span>

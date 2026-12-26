@@ -1276,7 +1276,7 @@ function initTelegram() {
 
       if (customer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status)) {
         const freshCustomer = customerSvc.getAllCustomers().find(c => c.id === targetInv.customer_id);
-        const unpaidCount = freshCustomer && Number.isFinite(Number(freshCustomer.unpaid_count)) ? Number(freshCustomer.unpaid_count) : 1;
+        const unpaidCount = freshCustomer && Number.isFinite(Number(freshCustomer.due_unpaid_count)) ? Number(freshCustomer.due_unpaid_count) : 1;
         if (unpaidCount === 0) {
           const act42 = require('../utils/activateResult')
             .interpretActivateResult(

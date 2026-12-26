@@ -125,8 +125,22 @@ function reverseGatewayPayment(dbIn, { kind, entityId, orderId, amount, gateway,
         VALUES (?,?,?,?,?,?,'processing',?)`).run(reversalKey, 'gateway_refund', kind, String(eid),
         String(orderId || ''), amt, JSON.stringify({ gateway: gateway || '', reason: reason || '' }));
     } catch (e) {
-      if (/unique|constraint/i.test(String(e.message))) { out = { duplicate: true, changes: 0, reversalKey }; return; }
-      throw e;
+      if (!/unique|constraint/i.test(String(e.message))) throw e;
+      // Refund yang mendahului callback lunas tercatat 'review'
+      // (belum ada yang dibalik). Itu BUKAN duplicate terkunci:
+      // pengiriman ulang sesudah entitas lunas wajib memproses
+      // reversal sungguhan. Klaim ulang atomik hanya dari
+      // status review; done/processing tetap duplicate.
+      const prev = db.prepare('SELECT id, status FROM money_reversals WHERE reversal_key=?')
+        .get(reversalKey);
+      const reclaim = prev && String(prev.status || '') === 'review'
+        ? db.prepare(`UPDATE money_reversals SET status='processing', amount=?
+            WHERE id=? AND status='review'`).run(amt, prev.id)
+        : { changes: 0 };
+      if (reclaim.changes !== 1) {
+        out = { duplicate: true, changes: 0, reversalKey }; return;
+      }
+      claim = { lastInsertRowid: prev.id, changes: 1, reclaimedReview: true };
     }
     // Audit38 #1: ledger negatif HANYA bila transisi nyata dari
     // status lunas/terbayar terjadi di panggilan ini. Entitas
@@ -342,6 +356,16 @@ function reverseGatewayPayment(dbIn, { kind, entityId, orderId, amount, gateway,
     db.prepare(`UPDATE money_reversals SET status=?, detail_json=? WHERE id=?`)
       .run(detail.transitioned ? 'done' : 'review',
         JSON.stringify(detail).slice(0, 4000), claim.lastInsertRowid);
+    if (detail.transitioned) {
+      // Antrean review "refund mendahului lunas" selesai oleh
+      // reversal ini; jangan menggantung pending selamanya.
+      try { db.prepare(`UPDATE money_review_queue
+        SET status='resolved', resolved_at=(NOW_LOCAL()),
+          resolved_by='Sistem refund gateway',
+          resolution='Refund diproses sesudah entitas lunas; reversal selesai.'
+        WHERE dedupe_key=? AND LOWER(TRIM(COALESCE(status,'')))='pending'`)
+        .run(`refund-review:${kind}:${eid}:not-paid`); } catch (_) {}
+    }
     audit(db, { action: 'GATEWAY_REFUND_REVERSAL', entity_type: kind, entity_id: String(eid),
       actor_type: actorObj.type || 'gateway', actor_name: actorObj.name,
       details: { orderId: orderId || '', amount: amt, reason: why, detail } });
@@ -407,6 +431,10 @@ function decideManualPayment(dbIn, { entityType, entityId, decision, actor, reas
         }
       } catch (_) {}
       const newStatus = approve ? 'paid' : 'rejected';
+      // Auto-approve notifikasi e-wallet (nominal unik cocok)
+      // bukan verifikasi manual manusia: label/log wajib jujur.
+      const ewalletAuto = approve && String(actor?.type || '')
+        .trim().toLowerCase() === 'ewallet';
       if (!approve && row.proof_hash) {
         try { require('./moneyAudit34Service').releaseProofHash(db, {
           hash: row.proof_hash, actor: actorName,
@@ -441,12 +469,23 @@ function decideManualPayment(dbIn, { entityType, entityId, decision, actor, reas
           const hasSrc35 = hasCol(db, 'agent_transactions', 'source');
           db.prepare(hasSrc35
             ? `INSERT INTO agent_transactions (agent_id, type, amount_invoice, amount_buy, amount_sell, fee, balance_before, balance_after, note, source, created_at)
-                VALUES (?, 'topup', ?, ?, ?, 0, ?, ?, ?, 'manual_verified', (NOW_LOCAL()))`
+                VALUES (?, 'topup', ?, ?, ?, 0, ?, ?, ?, ?, (NOW_LOCAL()))`
             : `INSERT INTO agent_transactions (agent_id, type, amount_invoice, amount_buy, amount_sell, fee, balance_before, balance_after, note, created_at)
                 VALUES (?, 'topup', ?, ?, ?, 0, ?, ?, ?, (NOW_LOCAL()))`)
-            .run(row.agent_id, amt, amt, amt, before, after,
-              `Topup manual terverifikasi #${eid} oleh ${actorName}${why ? ': ' + why : ''}` +
-              (offset.offsetTotal > 0 ? ` | offset hutang Rp ${offset.offsetTotal.toLocaleString('id-ID')}` : ''));
+            .run(...(hasSrc35
+              ? [row.agent_id, amt, amt, amt, before, after,
+                (ewalletAuto
+                  ? `Topup disetujui otomatis dari notifikasi e-wallet cocok nominal unik #${eid} oleh ${actorName}`
+                  : `Topup manual terverifikasi #${eid} oleh ${actorName}`) +
+                `${why ? ': ' + why : ''}` +
+                (offset.offsetTotal > 0 ? ` | offset hutang Rp ${offset.offsetTotal.toLocaleString('id-ID')}` : ''),
+                ewalletAuto ? 'ewallet_auto' : 'manual_verified']
+              : [row.agent_id, amt, amt, amt, before, after,
+                (ewalletAuto
+                  ? `Topup disetujui otomatis dari notifikasi e-wallet cocok nominal unik #${eid} oleh ${actorName}`
+                  : `Topup manual terverifikasi #${eid} oleh ${actorName}`) +
+                `${why ? ': ' + why : ''}` +
+                (offset.offsetTotal > 0 ? ` | offset hutang Rp ${offset.offsetTotal.toLocaleString('id-ID')}` : '')]));
         }
         balance = { before, after };
       }
@@ -462,10 +501,14 @@ function decideManualPayment(dbIn, { entityType, entityId, decision, actor, reas
           throw moneyError('Saldo pelanggan berubah bersamaan.', 409);
         balance = { before, after };
       }
-      audit(db, { action: approve ? 'MANUAL_TOPUP_APPROVE' : 'MANUAL_TOPUP_REJECT', entity_type: entityType,
+      audit(db, { action: ewalletAuto ? 'EWALLET_AUTO_TOPUP_APPROVE'
+          : (approve ? 'MANUAL_TOPUP_APPROVE' : 'MANUAL_TOPUP_REJECT'), entity_type: entityType,
         entity_id: String(eid), actor_type: actor.type || 'admin', actor_name: actorName,
         details: { amount: amt, reason: why, balance } });
-      out = { changes: 1, entityType, entityId: eid, status: newStatus, amount: amt, balance, row };
+      out = { changes: 1, entityType, entityId: eid, status: newStatus, amount: amt, balance, row,
+        ewalletAuto, approvalLabel: ewalletAuto
+          ? 'Disetujui otomatis dari notifikasi e-wallet cocok nominal unik'
+          : (approve ? 'Diverifikasi manual' : 'Ditolak manual') };
       return;
     }
     if (entityType === 'invoice') {

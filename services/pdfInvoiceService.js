@@ -39,7 +39,7 @@ function generateInvoicePdfBuffer(invoice, customer, settings = {}) {
         : (settings.company_phone || '-');
       const managerName = settings.company_manager || 'Admin Pusat';
 
-      const year = new Date().getFullYear();
+      const year = Number(invoice.period_year) || new Date().getFullYear();
       const invNo = `INV-${String(invoice.id).padStart(4, '0')}-${year}`;
       const isPaid = moneyPolicy.isPaidInvoiceStatus(invoice.status);
 
@@ -150,7 +150,8 @@ function generateInvoicePdfBuffer(invoice, customer, settings = {}) {
 
       const pkgName = customer.package_name || 'Paket Internet Broadband';
       doc.fillColor(darkText).fontSize(9.5).font('Helvetica-Bold').text(`Layanan Internet — ${pkgName}`, 80, y + 6);
-      doc.fillColor(mutedText).fontSize(8).font('Helvetica').text(`Langganan bulanan internet high-speed`, 80, y + 20);
+      const _isoDay = Math.min(31, Math.max(1, Number(customer.isolate_day) || 2)); const _pm = Number(invoice.period_month)||1; const _py = Number(invoice.period_year)||year; const _nm = _pm===12?1:_pm+1; const _ny = _pm===12?_py+1:_py; const _dim=(yy,mm)=>new Date(Date.UTC(yy,mm,0)).getUTCDate(); const masaLayanan = `${Math.min(_isoDay,_dim(_py,_pm))} ${mns[_pm-1]} ${_py} - ${Math.min(_isoDay,_dim(_ny,_nm))} ${mns[_nm-1]} ${_ny}`;
+      doc.fillColor(mutedText).fontSize(8).font('Helvetica').text(`Masa layanan: ${masaLayanan}`, 80, y + 20);
 
       doc.fillColor(darkText).fontSize(9).font('Helvetica').text(periodStr, 360, y + 11);
 

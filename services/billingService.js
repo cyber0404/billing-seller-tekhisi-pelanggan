@@ -936,7 +936,7 @@ function runPaidEffects(existing, paidByName, actor, paidEventNo) {
 
     // Auto-unisolate pascabayar jika semua tagihan sudah lunas
     try {
-      const unpaidRemaining = db.prepare("SELECT count(*) as c FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'").get(existing.customer_id)?.c || 0;
+      const unpaidRemaining = db.prepare("SELECT count(*) as c FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND (period_year < CAST(strftime('%Y','now','localtime') AS INTEGER) OR (period_year = CAST(strftime('%Y','now','localtime') AS INTEGER) AND period_month <= CAST(strftime('%m','now','localtime') AS INTEGER)))").get(existing.customer_id)?.c || 0;
       if (unpaidRemaining === 0) {
         const cust = db.prepare('SELECT id, status FROM customers WHERE id=?').get(existing.customer_id);
         if (cust && moneyStatus.isCustomerIsolatedLegacyStatus(cust.status)) { // Audit46 #1 alias isolir/terisolir
@@ -959,7 +959,8 @@ function runPaidEffects(existing, paidByName, actor, paidEventNo) {
         type: 'invoice',
         title: 'Tagihan #' + invId,
         amount: existing.amount,
-        customerName: cust?.name || 'Pelanggan'
+        customerName: cust?.name || 'Pelanggan',
+        dedupeKey: m34().invoicePaidDedupeKey(invId, paidEventNo || 1)
       });
     } catch (e) {
       logger.warn('[Soundbox] Billing invoice event error: ' + (e?.message || e));

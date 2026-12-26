@@ -583,7 +583,7 @@ function unisolateState(customer, customerId) {
   // bukan bukti lunas — jujur belum terbaca, bukan masih menunggak.
   const row = db.prepare(
     `SELECT
-       SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) = 'unpaid' THEN 1 ELSE 0 END) AS unpaid,
+       SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) = 'unpaid' AND (period_year < CAST(strftime('%Y','now','localtime') AS INTEGER) OR (period_year = CAST(strftime('%Y','now','localtime') AS INTEGER) AND period_month <= CAST(strftime('%m','now','localtime') AS INTEGER))) THEN 1 ELSE 0 END) AS unpaid,
        SUM(CASE WHEN LOWER(TRIM(COALESCE(status,''))) NOT IN ('paid','lunas','unpaid') THEN 1 ELSE 0 END) AS other
      FROM invoices WHERE customer_id=?`
   ).get(customerId);
@@ -6008,17 +6008,8 @@ router.post('/app/admin/settings/update', requireAdminApiAuth, requireAdminOnlyA
     if (updates.qris_static_payload) {
       // Payload QRIS dari API hanya bila terbukti EMV/QRIS sah
       // (TLV terbaca + CRC cocok); selain itu ditolak, lama tetap.
-      const payload = qrisUtil.normalizeQrisPayload(updates.qris_static_payload);
-      let okPayload = false;
-      try {
-        const tlv = qrisUtil.parseEmvTlvString(payload);
-        const crcOk = payload.length > 8 &&
-          payload.slice(-8, -4) === '6304' &&
-          qrisUtil.crc16CcittFalse(payload.slice(0, -4)) ===
-            payload.slice(-4).toUpperCase();
-        okPayload = Boolean(tlv && tlv['00'] === '01' && crcOk);
-      } catch (_) { okPayload = false; }
-      if (!okPayload) {
+      const payload = qrisUtil.validateQrisPayload(updates.qris_static_payload);
+      if (!payload) {
         return res.status(400).json({ success: false,
           message: 'qris_static_payload tidak terbaca sebagai payload QRIS sah. Pengaturan lama tidak diubah.' });
       }
@@ -6461,7 +6452,7 @@ router.post('/app/admin/collector-payments/approve', requireAdminApiAuth, requir
     let unisolateStatus = 'tidak_perlu';
     if (customer && ['suspended','isolated','isolir','terisolir'].includes(String(customer.status || '').trim().toLowerCase())) {
       const unpaidCount = db.prepare(
-        "SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid'")
+        "SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid' AND (period_year < CAST(strftime('%Y','now','localtime') AS INTEGER) OR (period_year = CAST(strftime('%Y','now','localtime') AS INTEGER) AND period_month <= CAST(strftime('%m','now','localtime') AS INTEGER)))")
         .get(customer.id)?.cnt || 0;
       if (unpaidCount === 0) {
         try {
@@ -7067,7 +7058,10 @@ router.get(['/app/admin/reports/voucher-omzet', '/app/admin/voucher-omzet-report
       const nowParts = require('../utils/voucherSourceSummary').jakartaParts(new Date());
       const year = Math.min(2100, Math.max(2000, Number(req.query.year) || nowParts.year));
       const month = Math.min(12, Math.max(1, Number(req.query.month) || nowParts.month));
-      const day = Number(req.query.day) > 0 ? Math.min(31, Number(req.query.day)) : null;
+      const dayRaw = req.query.day === undefined || req.query.day === '' ? null : Number(req.query.day);
+      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      if (dayRaw !== null && (!Number.isInteger(dayRaw) || dayRaw < 1 || dayRaw > daysInMonth)) return res.status(400).json({ success:false, message:'Tanggal tidak sah untuk bulan tersebut.' });
+      const day = dayRaw;
       const source = agentId ? null : (req.query.source || null);
       const q = String(req.query.q || req.query.code || '');
       let report = null;
@@ -10336,7 +10330,7 @@ router.post('/agent/topup/create', requireAgentApiAuth, express.json(), async (r
     }
 
     const manualWarning = manualVerification
-      ? 'Pembayaran manual: bayar persis total termasuk kode unik, lalu saldo masuk sesudah verifikasi manual admin (tidak otomatis).'
+      ? 'Bayar persis total termasuk kode unik: saldo masuk OTOMATIS bila notifikasi e-wallet cocok persis; bila tidak terbaca/tidak cocok, menunggu verifikasi manual admin.'
       : null;
     const payloadObj = {
       unique_code: uniqueCode,
@@ -10387,7 +10381,7 @@ router.post('/agent/topup/create', requireAgentApiAuth, express.json(), async (r
         manualVerification,
         verification: manualVerification ? 'manual_admin' : 'gateway_callback',
         verificationLabel: manualVerification
-          ? 'Menunggu verifikasi manual admin — saldo tidak masuk otomatis.'
+          ? 'Saldo masuk otomatis bila notifikasi e-wallet cocok persis nominal unik; bila belum terbaca, menunggu verifikasi manual admin.'
           : 'Saldo masuk otomatis sesudah pembayaran online terkonfirmasi.',
         vaNumber: vaNumber || null,
         bankName: bankName || null,
@@ -10442,7 +10436,7 @@ router.get('/agent/topup/status/:id', requireAgentApiAuth, (req, res) => {
         manualVerification,
         verification: manualVerification ? 'manual_admin' : 'gateway_callback',
         verificationLabel: manualVerification
-          ? 'Menunggu verifikasi manual admin — saldo tidak masuk otomatis.'
+          ? 'Saldo masuk otomatis bila notifikasi e-wallet cocok persis nominal unik; bila belum terbaca, menunggu verifikasi manual admin.'
           : 'Saldo masuk otomatis sesudah pembayaran online terkonfirmasi.',
         status: topupReq.status || null,
         paidAt: topupReq.paid_at || null,

@@ -534,7 +534,7 @@ router.post('/payment-request', requireCollectorSession, express.urlencoded({ ex
       let unisolatedText = '';
       const freshCustomer = customerSvc.getCustomerById(targetCustomerId);
       if (freshCustomer && ['suspended','isolated','isolir','terisolir'].includes(String(freshCustomer.status || '').trim().toLowerCase())) { // Audit44 #7
-        const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid'").get(targetCustomerId)?.cnt || 0;
+        const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid' AND (period_year < CAST(strftime('%Y','now','localtime') AS INTEGER) OR (period_year = CAST(strftime('%Y','now','localtime') AS INTEGER) AND period_month <= CAST(strftime('%m','now','localtime') AS INTEGER)))").get(targetCustomerId)?.cnt || 0;
         if (unpaidCount === 0) {
           try {
             const act42 = require('../utils/activateResult')

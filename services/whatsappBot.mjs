@@ -2187,8 +2187,8 @@ export async function executeAdminLunas(targetIdRaw, reply, currentSockInstance,
     const nowTimeStr = `${formatDateLocal(new Date())} ${tzSuffix}`;
 
     // Ambil seluruh sisa invoice yang belum dibayar untuk pelanggan ini
-    const remainingUnpaid = (billingSvc.getUnpaidInvoicesByCustomerId(targetInv.customer_id) || [])
-      .filter(inv => Number(inv.id) !== Number(targetInvId));
+    const _nowW=new Date(); const remainingUnpaid = (billingSvc.getUnpaidInvoicesByCustomerId(targetInv.customer_id) || [])
+      .filter(inv => Number(inv.id) !== Number(targetInvId) && (Number(inv.period_year)<_nowW.getFullYear()||(Number(inv.period_year)===_nowW.getFullYear()&&Number(inv.period_month)<=_nowW.getMonth()+1)));
     const remainingSummary = formatUnpaidInvoicesSummary(remainingUnpaid);
 
     const isSuspended = customer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status);

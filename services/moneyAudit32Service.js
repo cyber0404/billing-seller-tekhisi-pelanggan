@@ -85,7 +85,7 @@ function parseIncomingEwalletAmount(text) {
   if (!s.trim()) return null;
   const lower = s.toLowerCase();
   // Tolak arah keluar tegas bila tidak ada kata masuk.
-  const incomingWords = /(masuk|diterima|terima|kredit|transfer\s+dari|pembayaran\s+diterima|top\s*up\s+berhasil|received|credited)/i;
+  const incomingWords = /(masuk|bertambah|diterima|terima|kredit|transfer\s+dari|pembayaran\s+diterima|top\s*up\s+berhasil|received|credited)/i;
   const outgoingWords = /(keluar|terkirim|kirim\s+ke|pembayaran\s+berhasil|bayar\s+berhasil|debit|withdraw|tarik\s+tunai)/i;
   const amounts = [];
   const re = /(?:rp\.?\s*|idr\s*)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
@@ -99,7 +99,19 @@ function parseIncomingEwalletAmount(text) {
     const ctxBefore = lower.slice(start, m.index);
     const ctxAfter = lower.slice(m.index + raw.length, m.index + raw.length + 40);
     const ctx = ctxBefore + ' ' + ctxAfter;
-    const isBalance = /(saldo|balance|sisa)/.test(ctxBefore.slice(-35));
+    // "Saldo bertambah/masuk Rp..." (DANA dkk) adalah nominal
+    // transaksi masuk, BUKAN saldo akhir: jangan dibuang sebagai
+    // saldo. Yang dibuang hanya saldo akhir/Anda/sekarang/sisa.
+    const tail45 = ctxBefore.slice(-45);
+    const incomingPhraseAt = Math.max(
+      tail45.search(/saldo(?:\s+\w+){0,3}?\s+(?:bertambah|masuk|ditambah(?:kan)?)\b/),
+      tail45.search(/(?:bertambah|masuk|ditambah(?:kan)?)\s+(?:sebesar\s+)?$/));
+    const balanceLabelAt = tail45.search(
+      /(?:saldo\s+(?:akhir|kamu|anda|sekarang|terakhir|tersisa)|sisa\s+saldo|balance|sisa)\b/);
+    const isIncomingBalancePhrase = incomingPhraseAt >= 0 &&
+      incomingPhraseAt > balanceLabelAt;
+    const isBalance = !isIncomingBalancePhrase &&
+      /(saldo|balance|sisa)/.test(ctxBefore.slice(-35));
     const isFee = /(biaya|fee|admin)/.test(ctxBefore.slice(-35));
     if (isBalance || isFee) continue;
     // Angka polos kecil tanpa Rp & tanpa kata masuk = bukan nominal (OTP/tanggal).
@@ -119,6 +131,21 @@ function parseIncomingEwalletAmount(text) {
   if (rival && top.score < 4) return null;
   if (rival && rival.score >= 4) return null;
   return top.val;
+}
+/**
+ * Teks tampak notifikasi uang MASUK (untuk antre Money Review
+ * bila nominalnya gagal terbaca, bukan dibuang diam-diam)?
+ * Promo/chat sudah disaring pemanggil; di sini wajib ada kata
+ * masuk/bertambah/diterima + penanda nominal (Rp/IDR/angka).
+ */
+function looksLikeIncomingEwalletNotification(text) {
+  const s = String(text || '');
+  if (!s.trim()) return false;
+  const lower = s.toLowerCase();
+  const incoming = /(saldo\s+(?:\w+\s+){0,3}?(?:bertambah|masuk)|uang\s+masuk|dana\s+masuk|transfer\s+masuk|pembayaran\s+(?:masuk|diterima)|diterima\s+dari|kamu\s+menerima|berhasil\s+menerima|top\s*up\s+berhasil|qris\s+(?:berhasil|sukses|masuk|diterima)|payment\s+received|credited)/i;
+  if (!incoming.test(lower)) return false;
+  if (/(pembayaran\s+gagal|transaksi\s+gagal|saldo\s+(?:kamu\s+)?tidak\s+cukup)/i.test(lower)) return false;
+  return /(?:rp\.?|idr)\s*[\d.,]+/i.test(s) || /\d{4,}/.test(s);
 }
 function fingerprint(parts) {
   const norm = (Array.isArray(parts) ? parts : [parts]).map(x => String(x ?? '').trim().toLowerCase().replace(/\s+/g, ' ')).join('|');
@@ -549,7 +576,8 @@ function claimProofHash(dbIn, hash, entityType, entityId) {
 module.exports = {
   MAX_MONEY, CASHIER_DAILY_CUSTOMER_BALANCE_MAX, CASHIER_DAILY_VOUCHER_MAX, CASHIER_DAILY_VOUCHER_COUNT_MAX,
   getDb, tableExists, columns, hasCol, nowLocal, strictMoney, moneyError,
-  normalizeGuardKey, parseRupiahToken, parseIncomingEwalletAmount, fingerprint,
+  normalizeGuardKey, parseRupiahToken, parseIncomingEwalletAmount,
+  looksLikeIncomingEwalletNotification, fingerprint,
   ensureMoneyAudit32Schema, claimDedupe, queueReview, queueReviewAndAlert, alertAdminReview,
   recordPaymentLink, paymentLinkState, reusablePaymentLink,
   cashierDailyUsage, assertAndRecordCashierMoney, reserveCashierMoney,
