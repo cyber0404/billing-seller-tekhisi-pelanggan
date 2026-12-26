@@ -813,50 +813,49 @@ class MorningBriefingService {
     const cnt = (n) => n === null || n === undefined ||
         !Number.isFinite(Number(n)) ? 'belum terbaca' : String(n);
     const sore = normalizeBriefingSlot44(slotName) === 'sore';
+    const nama = String(seller.name || '').trim();
     if (sore) {
-      // Imam 25 Des: briefing sore seller khusus 20.00, format
-      // persis ini; tanpa bulan/stok/target.
+      // Imam 25-26 Des: briefing sore seller khusus 20.00,
+      // format hangat ini; tanpa nominal penjualan/bulan/stok/target.
       const fisik = d.physicalAvailable ? d.todayFisik : null;
       const aplikasi = d.physicalAvailable
         ? d.todayGenerate : d.todayCount;
       const total = d.physicalAvailable ? d.todayCount : null;
-      const nama = String(seller.name || '').trim();
       return [
+        'Ini adalah pesan sistem Billing Gobes Net.',
+        '',
         `Assalamualaikum, selamat sore Kak ${nama}.`,
-        'Ini pesan sistem Billing Gobes Net.',
+        'Terima kasih sudah berjuang membantu pelanggan hari ini. Kerja Kakak sangat berarti bagi pelanggan dan Gobes Net.',
         '',
-        'BRIEFING SORE SELLER — GOBES NET',
-        `Voucher fisik hari ini: ${cnt(fisik)} voucher`,
-        `Voucher aplikasi hari ini: ${cnt(aplikasi)} voucher`,
-        `Total hari ini: ${cnt(total)} voucher`,
-        `Saldo aplikasi Kakak: ${rp(d.balance)}`,
+        '🌇 BRIEFING SORE SELLER — GOBES NET',
+        `📦 Voucher fisik hari ini: ${cnt(fisik)} voucher`,
+        `📱 Voucher aplikasi hari ini: ${cnt(aplikasi)} voucher`,
+        `🧾 Total hari ini: ${cnt(total)} voucher`,
+        `💳 Saldo aplikasi Kakak: ${rp(d.balance)}`,
         '',
-        'Terima kasih atas penjualan hari ini. Istirahat yang cukup, besok kita lanjutkan lagi dengan semangat. Terima kasih sudah menjadi mitra Gobes Net.',
+        'Istirahat yang cukup malam ini, besok kita lanjutkan lagi dengan semangat baru. Terima kasih sudah menjadi mitra Gobes Net, Kakak bagian penting dari kami.',
         '',
         'Salam, Tim Gobes Net'
       ].join('\n');
     }
-    const rincian = [
-      `☀️ *BRIEFING PAGI SELLER — GOBES NET*`,
-      `📦 Penjualan Voucher Kakak Kemarin: *${cnt(d.yesterdayCount)} voucher* (${rp(d.yesterdaySell)})`,
-      `📅 Penjualan Bulan Ini: *${cnt(d.monthCount)} voucher* (${rp(d.monthSell)})`,
-      `💳 Saldo Kakak: *${rp(d.balance)}*`,
-      d.physicalAvailable ? 'Sudah termasuk voucher fisik dan aplikasi.' : 'Voucher fisik belum terbaca, angka di atas dari aplikasi.',
+    // Imam 26 Des: format pagi persis ini. Penjualan kemarin
+    // hanya jumlah voucher, tanpa nominal dan tanpa bulan ini,
+    // agar nominal besar tidak terbaca teknisi.
+    return [
+      'Ini adalah pesan sistem Billing Gobes Net.',
       '',
-      'Semoga hari ini banyak pelanggan terbantu dan penjualan Kakak laris.'
+      `Assalamualaikum, selamat pagi Kak ${nama}.`,
+      'Pagi baru, rezeki baru. Semangat berjualan hari ini, semoga laris manis dan berkah. Terima kasih sudah menjadi mitra Gobes Net, Kakak bagian penting dari kami.',
+      '',
+      '☀️ BRIEFING PAGI SELLER — GOBES NET',
+      `📦 Penjualan Voucher Kakak Kemarin: ${cnt(d.yesterdayCount)} voucher`,
+      `💳 Saldo Kakak Aplikasi : ${rp(d.balance)}`,
+      d.physicalAvailable
+        ? 'Sudah termasuk voucher fisik dan aplikasi.'
+        : 'Voucher fisik belum terbaca, angka di atas dari aplikasi.',
+      '',
+      'Hari ini pasti bisa lebih baik dari kemarin. Pelanggan menunggu bantuan Kakak, kami di belakang Kakak. Semangat!'
     ].join('\n');
-    const slotDate = slotDateTime(dateWib, slotName);
-    try {
-      return require('./whatsappService').renderCustomerTemplateMessage(
-        'whatsapp_briefing_seller_message',
-        { nama: seller.name || '', peran: 'Seller', rincian },
-        { date: slotDate });
-    } catch (_) {
-      return require('../utils/ticketGreeting')
-        .ensureCustomerMessage(rincian,
-          { name: seller.name || '', date: slotDate,
-            context: 'briefing_seller' });
-    }
   }
 
   async getFormattedBriefing(recipient = {}) {
