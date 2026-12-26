@@ -347,7 +347,8 @@ function startCronJobs() {
     // berpenanda persisten, tanpa WA/status dobel. Jalan tiap
     // jam + startup + sebelum isolir terjadwal, jadi MikroTik
     // yang pulih tidak menunggu besok jam 12.00.
-    if (mode === 'retry' || mode === 'postpaid' || mode === 'prepaid') {
+    if (mode === 'retry' || mode === 'postpaid' || mode === 'prepaid' ||
+        mode === 'catchup') {
       for (const rid of customerSvc.listMikrotikRetryIds('isolir')) {
         try {
           const r = await customerSvc.retrySuspendMikrotik(rid);
@@ -388,6 +389,9 @@ function startCronJobs() {
         lastId = c.id;
         if (mode === 'prepaid' && !moneyStatus42.isPrepaidBillingType(c.package_billing_type)) continue;
         if (mode === 'postpaid' && moneyStatus42.isPrepaidBillingType(c.package_billing_type)) continue;
+        // mode 'catchup' menilai prabayar + pascabayar satu
+        // putaran; gerbang masing-masing di bawah yang menjaga
+        // tidak isolir dini.
         const isAutoIsolateEnabled = moneyStatus42.moneyBooleanInt(c.auto_isolate, 1) !== 0;
         if (!isAutoIsolateEnabled) continue;
 
@@ -437,14 +441,15 @@ function startCronJobs() {
     if (isolirRunning) return;
     isolirRunning = true;
     try {
-      if (mode === 'catchup') {
-        await runAutoIsolateInner('retry');
-        // Susulan jalan jam berapa pun: gerbang tanggal+pukul
-        // 12.00 WIB per pelanggan ada di postpaidIsolationDue +
-        // isolationGuard, jadi pagi sesudah tanggal isolir
-        // langsung dikejar dan sebelum momennya tidak pernah.
-        await runAutoIsolateInner('postpaid');
-      } else await runAutoIsolateInner(mode);
+      // Susulan per jam + startup jalan jam berapa pun untuk
+      // PRABAYAR dan pascabayar sekaligus: prabayar yang habis
+      // siang (expired_at lewat) dikejar tick per jam berikutnya
+      // (bukan menunggu besok 02.00, telat ±24 jam), pascabayar
+      // gerbang tanggal+pukul 12.00 WIB per pelanggan ada di
+      // postpaidIsolationDue + isolationGuard. Prabayar gerbang
+      // prepaidIsolationDue (expired_at jam dinding WIB, tanggal
+      // saja = akhir hari) menjaga tidak isolir dini.
+      await runAutoIsolateInner(mode);
     } finally { isolirRunning = false; }
   };
   scheduleJob('0 2 * * *', () => runAutoIsolate('prepaid'));
@@ -805,10 +810,14 @@ function startCronJobs() {
             Number(inv.period_year) * 12 + Number(inv.period_month) <= maxPre && Number(inv.amount) > 0)));
       const qrisPayloadPre = String(getSetting('qris_static_payload', '') || '').trim();
       const qrisEnabledPre = boolSetting44(getSetting('qris_static_enabled', true), true);
-      if (hasUnpaidTarget && (!qrisEnabledPre || !qrisPayloadPre || gatewayType !== 'baileys')) {
+      // Gateway aktif apa pun (Baileys/Fonnte/Meta) mengirim BC
+      // + gambar QRIS lewat whatsappService; BC tidak lagi mati
+      // total hanya karena gateway bukan Baileys. Yang menahan
+      // hanya QRIS memang belum siap (nonaktif/payload kosong).
+      if (hasUnpaidTarget && (!qrisEnabledPre || !qrisPayloadPre)) {
         _bcBlocked('qris-image-unavailable');
         _bcNotify('skipped-qris', '⚠️ Broadcast tagihan tanggal 28 ditahan',
-          'QRIS/gateway gambar belum siap, jadi BC bertunggakan tidak dikirim tanpa QR. Sisa dikejar jadwal berikutnya sesudah QRIS diperbaiki.', 'warning');
+          'QRIS belum siap, jadi BC bertunggakan tidak dikirim tanpa QR. Sisa dikejar jadwal berikutnya sesudah QRIS diperbaiki.', 'warning');
         return;
       }
     }
@@ -1198,9 +1207,9 @@ function startCronJobs() {
           // berlaku). Gagal terbukti = status failed_proven dan
           // percobaan berikut hanya mengulang QR yang gagal itu;
           // QR yang sudah sent/claimed tidak dikirim ulang.
-          // Gateway non-Baileys tidak mengirim gambar: caption teks
-          // nominal persis per nama tetap terkirim (jujur di log
-          // whatsappService), pelanggan bayar lewat portal.
+          // Gambar QR per nama jalan lewat gateway aktif apa pun
+          // (Baileys/Fonnte file multipart/Meta upload media)
+          // dengan caption nominal persis per nama.
           let bcCancelledDecision = null;
           if (hasUnpaid && groupCustomers.length > 1) {
             for (const q of qrisPerCustomer) {
@@ -1239,14 +1248,15 @@ function startCronJobs() {
                   send: () => waSvc.sendWhatsAppMessage(c.phone, caption, {
                     category: 'broadcast', dedupeKey: qKey,
                     recipientRole: 'customer', customerName: q.name,
-                    customerContext: 'billing', image: q.imageBuffer }) });
+                    customerContext: 'billing', image: q.imageBuffer,
+                    requireImage: true }) });
                 if (qOk && qOk.bcCancelled) {
                   try { db.prepare("UPDATE broadcast_send_log SET status='failed_proven', updated_at=(NOW_LOCAL()) WHERE dedupe_key=?")
                     .run(qKey); } catch (_) {}
                   bcCancelledDecision = qOk.bcCancelled;
                   break;
                 }
-                if (!qOk || qOk.sent !== true) throw new Error('Gagal kirim QR per pelanggan');
+                if (!qOk || qOk.sent !== true || qOk.imageSent !== true) throw new Error('Gagal kirim gambar QR per pelanggan');
                 try { db.prepare("UPDATE broadcast_send_log SET status='sent', updated_at=(NOW_LOCAL()) WHERE dedupe_key=?")
                   .run(qKey); } catch (_) {}
               } catch (qErr) {
@@ -1296,6 +1306,10 @@ function startCronJobs() {
           } catch (_) {}
           if (qrisImageBuffer) {
             sendOptions.image = qrisImageBuffer;
+            // BC bertunggakan wajib gambar QRIS di gateway aktif
+            // apa pun; fallback teks tanpa QR tidak ditandai
+            // terkirim (gagal terbukti aman dicoba lagi).
+            sendOptions.requireImage = true;
           }
 
           // Kirim utama lewat antrean waGuard dengan cek ulang di
@@ -1313,6 +1327,10 @@ function startCronJobs() {
           if (ok && ok.bcCancelled) {
             handleBcCancelled(ok.bcCancelled);
             break;
+          }
+          if (ok && ok.sent === true && qrisImageBuffer &&
+              ok.imageSent !== true) {
+            throw new Error('Gambar QRIS BC tidak terkirim lewat gateway aktif; penerima tidak ditandai terkirim');
           }
           if (ok && ok.sent === true) {
             try { db.prepare("UPDATE broadcast_send_log SET status='sent', updated_at=(NOW_LOCAL()) WHERE dedupe_key=?")

@@ -200,6 +200,6 @@ test('kontrak web admin + API + APK + cron tidak diutak-atik', () => {
     'cek ulang centang Jangan-di-BC sebelum kirim');
 
   const gradle = read('android-app/app/build.gradle.kts');
-  assert.ok(gradle.includes('versionCode = 56') && gradle.includes('versionName = "1.7.4"'),
-    'versi APK naik 56 / 1.7.4');
+  assert.ok(gradle.includes('versionCode = 57') && gradle.includes('versionName = "1.7.5"'),
+    'versi APK naik 57 / 1.7.5');
 });

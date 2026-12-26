@@ -137,30 +137,44 @@ async function sendWhatsAppMessage(toPhone, messageText, options = {}) {
       throw new Error(norm.message ||
         'WhatsApp belum terbukti terkirim; jangan anggap sukses.');
     }
+    // imageSent jujur per gateway: hanya true bila gateway
+    // menyatakan gambar ikut terkirim (Baileys/Fonnte file
+    // multipart/Meta upload media). Fallback teks sesudah
+    // gambar gagal = imageSent:false, bukan sukses gambar.
+    const imageSent = options.image
+      ? Boolean(result && typeof result === 'object' &&
+          result.imageSent === true)
+      : undefined;
     return { sent: true, success: true, provenFailed: false,
       unknownShape: false, gateway: gatewayType,
       messageId: norm.messageId || null,
-      ...(options.image && gatewayType !== 'baileys'
-        ? { imageSent: false,
-            warning: 'Gambar tidak terkirim lewat gateway ini; hanya teks yang terkirim.' }
+      ...(options.image
+        ? { imageSent,
+            ...(imageSent ? {} : {
+              warning: 'Gambar tidak terkirim; hanya teks yang terkirim.' }) }
         : {}) };
   };
-  if (options.image && gatewayType !== 'baileys') {
-    logger.warn('[WA] Gateway ' + gatewayType +
-      ' tidak mengirim gambar dari jalur ini; hanya teks dikirim.');
-  }
-
+  // Gambar (QRIS BC28/isolir) jalan lewat gateway AKTIF apa pun:
+  // Baileys socket, Fonnte file multipart, Meta upload media.
+  // Dulu Fonnte/Meta gambar dibuang diam-diam (hanya teks) dan
+  // BC28 bertunggakan ditahan total di cron.
   if (gatewayType === 'fonnte') {
     return finish(await waGuard.run(guardOpts, async () =>
       fonnteWAService.sendFonnteMessage(toPhone, messageText, options)));
   }
   if (gatewayType === 'meta') {
+    if (options.templateName && options.image) {
+      throw new Error('Template Meta dengan gambar belum didukung; pesan tidak dikirim agar gambar tidak hilang diam-diam.');
+    }
     return finish(await waGuard.run(guardOpts, async () =>
       options.templateName
         ? metaWAService.sendMetaTemplateMessage(
             toPhone, options.templateName, options.langCode || 'id',
             options.parameters || [], options)
-        : metaWAService.sendMetaTextMessage(toPhone, messageText, options)));
+        : options.image
+          ? metaWAService.sendMetaImageMessage(
+              toPhone, messageText, options.image, options)
+          : metaWAService.sendMetaTextMessage(toPhone, messageText, options)));
   }
   // Baileys: sendWA sendiri lewat penjaga yang sama (satu antrean).
   const { sendWA, whatsappStatus } = await import('./whatsappBot.mjs');

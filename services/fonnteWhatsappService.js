@@ -65,7 +65,15 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
   }
   const phone = normalizePhone(toPhone);
   if (!/^62\d{8,13}$/.test(phone)) throw new Error('Nomor tujuan WhatsApp tidak valid.');
-  if (!String(messageText || '').trim() && !options.url) {
+  const imageBuffer = Buffer.isBuffer(options.image) && options.image.length
+    ? options.image : null;
+  if (options.image && !imageBuffer) {
+    throw fonnteSendError('Gambar WhatsApp kosong/rusak; tidak dikirim.', false);
+  }
+  if (imageBuffer && imageBuffer.length > 10 * 1024 * 1024) {
+    throw fonnteSendError('Gambar WhatsApp melebihi batas 10 MB Fonnte; tidak dikirim.', false);
+  }
+  if (!String(messageText || '').trim() && !options.url && !imageBuffer) {
     throw new Error('Isi pesan WhatsApp kosong; tidak dikirim.');
   }
   // Secret kosong/spasi ditolak, tidak pernah dikirim sebagai header kosong.
@@ -86,7 +94,7 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
     countryCode: countryCode
   };
 
-  if (options.url) {
+  if (options.url && !imageBuffer) {
     // Media Fonnte hanya lewat URL http(s) yang bisa diambil
     // gateway. Skema lain (data:/file:/javascript:) ditolak jujur,
     // bukan dikirim sebagai caption yang diklaim media.
@@ -111,17 +119,45 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
     payload.inboxid = options.inboxid;
   }
 
-  logger.info('[Fonnte WA] Mengirim pesan via Fonnte.');
+  logger.info('[Fonnte WA] Mengirim pesan via Fonnte' +
+    (imageBuffer ? ' dengan gambar.' : '.'));
 
   try {
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: {
-        'Authorization': token,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    });
+    // Gambar (mis. QRIS BC28) dikirim sebagai file multipart
+    // parameter `file` Fonnte, message menjadi caption-nya;
+    // tanpa URL publik. Teks biasa tetap JSON seperti semula.
+    let fetchOptions;
+    if (imageBuffer) {
+      const mime = String(options.mimetype || 'image/jpeg').trim().toLowerCase();
+      if (!/^image\/(jpeg|png)$/.test(mime)) {
+        throw fonnteSendError('Format gambar Fonnte harus JPEG/PNG; tidak dikirim.', false);
+      }
+      const form = new FormData();
+      form.append('target', payload.target);
+      form.append('message', payload.message);
+      form.append('countryCode', payload.countryCode);
+      if (payload.filename) form.append('filename', payload.filename);
+      if (payload.schedule) form.append('schedule', String(payload.schedule));
+      if (payload.delay) form.append('delay', String(payload.delay));
+      if (payload.inboxid) form.append('inboxid', String(payload.inboxid));
+      form.append('file', new Blob([imageBuffer], { type: mime }),
+        payload.filename || (mime === 'image/png' ? 'qris.png' : 'qris.jpg'));
+      fetchOptions = {
+        method: 'POST',
+        headers: { 'Authorization': token },
+        body: form
+      };
+    } else {
+      fetchOptions = {
+        method: 'POST',
+        headers: {
+          'Authorization': token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      };
+    }
+    const response = await fetch(apiUrl, fetchOptions);
 
     const resData = await response.json().catch(() => null);
 
@@ -162,6 +198,7 @@ async function sendFonnteMessage(toPhone, messageText, options = {}) {
     const rawId = Array.isArray(resData.id) ? resData.id[0] : resData.id;
     return { success: true, sent: true, provenFailed: false, uncertain: false,
       unknownShape: false, gateway: 'fonnte',
+      imageSent: Boolean(imageBuffer || payload.url),
       messageId: rawId ? String(rawId) : null };
   } catch (err) {
     logger.error(`[Fonnte WA Exception] ${moneyPolicy.redactSensitiveText(err.message)}`);

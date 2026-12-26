@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 56,
-    "versionName": "1.7.4",
+    "versionCode": 57,
+    "versionName": "1.7.5",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v174.apk",
-    "sha256": "5343345816dcb18eb0b333ec6b6c434315e309f94c0cf65c743a3f7bf724db30",
+    "apkFileName": "GobesNet-Billing-v175.apk",
+    "sha256": "a9d524ff170a6fbc3dae94ca948c13af3344d5fd1c476803fd8b09d182b2bc0d",
     "forceUpdate": false,
-    "releaseNotes": "WA kirim QRIS basis bayar-dulu kode buntut, nominal tampil sama QR, BC cek ulang sebelum kirim, ganti preset tidak mematikan gateway DANA, tombol Coba lagi antrean pembayaran. Created by Cyber 004."
+    "releaseNotes": "Antrean pembayaran diperkuat: klasifikasi hasil gateway, retry/backoff, scope server, bangun antrean sesudah simpan server/sinkron secret. Created by Cyber 004."
   },
-  "releaseNotes": "WA kirim QRIS basis bayar-dulu kode buntut, nominal tampil sama QR, BC cek ulang sebelum kirim, ganti preset tidak mematikan gateway DANA, tombol Coba lagi antrean pembayaran. Created by Cyber 004."
+  "releaseNotes": "Antrean pembayaran diperkuat: klasifikasi hasil gateway, retry/backoff, scope server, bangun antrean sesudah simpan server/sinkron secret. Created by Cyber 004."
 }

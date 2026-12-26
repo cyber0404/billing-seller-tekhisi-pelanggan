@@ -260,6 +260,15 @@
       button.style.display = 'none';
       return;
     }
+    /* Khusus /noc dengan suara Cindy default aktif: status
+       "klik sekali di mana saja" sudah tampil di tombol mic/HUD
+       NOC, tombol ini duplikat dan membingungkan. Bunyi menunggu
+       tetap diantre dan klik di mana saja (listener gestur di
+       bawah) tetap membukanya. Halaman lain tidak berubah. */
+    if (window.__gobesNocVoiceAuto) {
+      button.style.display = 'none';
+      return;
+    }
     button.style.display = 'flex';
     var fresh = pending.filter(function (p) { return p.expiresAt > nowMs(); });
     /* Jumlah menunggu ikut di label utama agar tetap terlihat di

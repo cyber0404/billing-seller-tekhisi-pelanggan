@@ -236,6 +236,48 @@ class PaymentGatewayPolicyTest {
         assertEquals(20, PaymentGatewayPolicy.MAX_ATTEMPTS)
     }
 
+    @Test fun itemMacetBackoffTidakMenghalangiItemBelakang() {
+        // Item pertama macet (masih backoff), item kedua jatuh
+        // tempo: yang dipilih item kedua, bukan menunggu item
+        // pertama sukses/20x (head-of-line blocking).
+        val now = 1_700_000_000_000L
+        assertEquals(1, PaymentGatewayPolicy.dueIndex(
+            listOf(3, 0), listOf(now + 300_000, 0L), now))
+        // Item pertama gagal batas 20x: tetap dilewati.
+        assertEquals(1, PaymentGatewayPolicy.dueIndex(
+            listOf(20, 0), listOf(0L, 0L), now))
+        // Semua backoff/gagal batas: tidak ada yang jatuh tempo.
+        assertEquals(-1, PaymentGatewayPolicy.dueIndex(
+            listOf(1, 20), listOf(now + 60_000, 0L), now))
+        // Urutan normal tetap item pertama yang jatuh tempo.
+        assertEquals(0, PaymentGatewayPolicy.dueIndex(
+            listOf(0, 0), listOf(0L, 0L), now))
+        // Backoff retry naik bertahap, berhenti 30 menit.
+        assertEquals(30_000L, PaymentGatewayPolicy.retryBackoffMs(0))
+        assertEquals(60_000L, PaymentGatewayPolicy.retryBackoffMs(1))
+        assertEquals(1_800_000L, PaymentGatewayPolicy.retryBackoffMs(19))
+    }
+
+    @Test fun tertahanSecretKosongPunyaJadwalBangun() {
+        // HELD (secret kosong/gagal ambil) dijadwalkan bangun
+        // lagi dengan backoff naik, bukan tertahan tanpa jadwal.
+        assertEquals(60_000L, PaymentGatewayPolicy.heldRetryDelayMs(0))
+        assertEquals(120_000L, PaymentGatewayPolicy.heldRetryDelayMs(1))
+        assertEquals(300_000L, PaymentGatewayPolicy.heldRetryDelayMs(2))
+        assertEquals(1_800_000L, PaymentGatewayPolicy.heldRetryDelayMs(99))
+    }
+
+    @Test fun gantiPresetMembangunkanAntrean() {
+        // Simpan alamat preset mana pun membangunkan antrean agar
+        // retry memakai alamat terkini; alamat kosong tidak.
+        assertTrue(PaymentGatewayPolicy
+            .shouldWakeQueueAfterServerSave("https://www.gobes.my.id"))
+        assertTrue(PaymentGatewayPolicy
+            .shouldWakeQueueAfterServerSave("http://10.243.72.248:3001"))
+        assertFalse(PaymentGatewayPolicy.shouldWakeQueueAfterServerSave(""))
+        assertFalse(PaymentGatewayPolicy.shouldWakeQueueAfterServerSave("  "))
+    }
+
     @Test fun pembayaranIdentikKeduaEventIdBeda() {
         val isi = "saldo dana bertambah rp150.123"
         val pertama = PaymentGatewayPolicy.eventId(

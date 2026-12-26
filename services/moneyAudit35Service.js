@@ -999,7 +999,8 @@ function jakartaDayKey35(nowMs) {
     .format(new Date(nowMs));
 }
 function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
-  amount = null, service = '', nowMs = Date.now() } = {}) {
+  amount = null, service = '', contentText = '',
+  nowMs = Date.now() } = {}) {
   const db = core.getDb(dbIn); ensureSchema35(db);
   const key = eventId ? 'event:' + String(eventId) : 'fp:' + String(fingerprintValue || '');
   // Audit36 #6: baca keadaan SEBELUM klaim menimpa status.
@@ -1014,7 +1015,29 @@ function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
     ? Number(prev.amount) : null;
   const prevStatus = prev ? String(prev.status || '') : '';
   const amt = amount === null || amount === undefined ? null : Number(amount);
+  // Transisi sidik lama (timestamp dulu ikut teks): retry
+  // event yang sama sesudah update membawa sidik bersih,
+  // beda dari sidik lama tersimpan, padahal isi+nominal sama
+  // persis (log lama = teks bersih + timestamp). Itu retry
+  // notifikasi sama, bukan event dipakai ulang isi beda.
+  let legacySameEvent = false;
+  if (eventId && prev && prevFp && contentText && amt !== null &&
+      prevAmount === amt && prevFp !== String(fingerprintValue || '')) {
+    try {
+      const cleanText = String(contentText).trim();
+      const row = db.prepare(`SELECT service, content
+        FROM webhook_payment_notifs
+        WHERE event_id = ? AND parsed_amount = ? LIMIT 1`)
+        .get(String(eventId), amt);
+      const legacyContent = String((row && row.content) || '');
+      legacySameEvent = Boolean(row) &&
+        legacyContent.startsWith(cleanText + ' ') &&
+        /^\d{10,}$/.test(legacyContent.slice(cleanText.length + 1)) &&
+        core.fingerprint([row.service || '', legacyContent, amt]) === prevFp;
+    } catch (_) { legacySameEvent = false; }
+  }
   const different = Boolean(eventId) && prevFp && fingerprintValue &&
+    !legacySameEvent &&
     (prevFp !== String(fingerprintValue) ||
       (prevAmount !== null && amt !== null && prevAmount !== amt));
   const reusable = ['ambiguous', 'no_candidate', 'failed'].includes(prevStatus);
@@ -1075,6 +1098,67 @@ function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
           message: 'Notifikasi identik dengan pembayaran terkredit dalam 24 jam; masuk Money Review.' };
       }
     } catch (_) {}
+  }
+  // Transisi sidik jari lama: sebelum perbaikan, timestamp
+  // APK ikut rawText/log/sidik jari pembayaran pertama yang
+  // sudah terkredit, jadi sidik bersih pembayaran identik
+  // kedua tidak menemukan twin di atas selama jendela 24 jam
+  // sesudah update. Kenali dari log lama: isi = teks bersih
+  // sekarang + spasi + timestamp angka, nominal/layanan sama,
+  // klaimnya terbukti credited <24 jam, event beda. Hasilnya
+  // sama seperti twin: Money Review + log, tidak auto-kredit
+  // ke kandidat lain. Retry event yang sama tidak kena jalur
+  // ini (duplicate biasa <15 menit di bawah).
+  if (fingerprintValue && contentText && amt !== null &&
+      prevStatus !== 'credited') {
+    try {
+      const cleanText = String(contentText).trim();
+      const legacyRows = db.prepare(`SELECT service, content,
+          event_id FROM webhook_payment_notifs
+        WHERE parsed_amount = ? AND content LIKE ? ESCAPE '\\'
+        ORDER BY id DESC LIMIT 20`)
+        .all(amt, cleanText.replace(/[%_\\]/g, '\\$&') + ' %');
+      for (const row of legacyRows || []) {
+        const legacyContent = String(row.content || '');
+        const suffix = legacyContent.slice(cleanText.length + 1);
+        if (!legacyContent.startsWith(cleanText + ' ') ||
+            !/^\d{10,}$/.test(suffix)) continue;
+        if (String(row.service || '').trim().toLowerCase() !==
+            String(service || '').trim().toLowerCase()) continue;
+        const legacyEventId = String(row.event_id || '');
+        if (eventId && legacyEventId &&
+            String(eventId) === legacyEventId) continue;
+        const legacyFp = core.fingerprint(
+          [row.service || '', legacyContent, amt]);
+        const legacyClaim = legacyEventId
+          ? db.prepare(`SELECT * FROM ewallet_event_claims
+              WHERE claim_key = ? AND status = 'credited'`)
+            .get('event:' + legacyEventId)
+          : db.prepare(`SELECT * FROM ewallet_event_claims
+              WHERE fingerprint = ? AND status = 'credited'
+              ORDER BY COALESCE(finished_at_ms, claimed_at_ms, 0) DESC
+              LIMIT 1`).get(legacyFp);
+        if (!legacyClaim) continue;
+        const legacyAt = Number(legacyClaim.finished_at_ms ||
+          legacyClaim.claimed_at_ms || 0);
+        if (!(legacyAt > 0 &&
+            nowMs - legacyAt < EWALLET_EVENT_RETRY_WINDOW_MS)) continue;
+        try { core.queueReviewAndAlert(db, {
+          kind: 'ewallet_duplicate_possible_second_payment',
+          entityType: String(legacyClaim.entity_type || 'ewallet_event'),
+          entityId: String(legacyClaim.entity_id || ''),
+          amount: amt,
+          reason: `Notifikasi e-wallet ${String(service || '').slice(0, 80) || 'tanpa nama layanan'} Rp ${amt.toLocaleString('id-ID')} identik persis dengan pembayaran yang sudah terkredit dalam 24 jam. Ini bisa pembayaran sah kedua; TIDAK dikredit otomatis dan tidak dibuang diam-diam. Periksa mutasi: bila uang masuk lagi, kredit/refund manual pembayaran kedua.`,
+          payload: { service: String(service || '') },
+          dedupeKey: 'ewallet-dup-review:fp:' +
+            core.fingerprint([fingerprintValue,
+              eventId ? 'event:' + String(eventId)
+                : jakartaDayKey35(nowMs)]) }); } catch (_) {}
+        return { claimed: false, duplicate: false, review: true, key,
+          logDuplicate: true, status: 'credited',
+          message: 'Notifikasi identik dengan pembayaran terkredit dalam 24 jam; masuk Money Review.' };
+      }
+    } catch (_) { /* tabel log lama tidak ada: twin sidik tetap jalan */ }
   }
   const claim = m34.claimEwalletEvent(db, { eventId, fingerprintValue, nowMs });
   if (!claim.claimed && eventId && claim.status === 'credited') {

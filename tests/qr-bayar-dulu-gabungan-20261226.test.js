@@ -222,9 +222,13 @@ ok(basisBudi.total === 300000 && basisBudi.ids.join(',') === '11,12',
 ok(budiQr.amountUnique - budiQr.uniqueCode === basisBudi.total,
   '4 nominal QR terbit = total akumulasi basis + kode');
 const ejs = read('views/admin/billing.ejs');
-ok(ejs.includes('inv.qrisBasisIncluded !== false && inv.accumulatedQrisAmount') &&
-   !ejs.includes('inv.accumulatedQrisAmount || inv.qris_amount_unique'),
-  '4 ejs QRIS hanya nominal akumulasi basis, bukan nominal Feb basi');
+ok(ejs.includes('inv.qrisBasisIncluded !== false') &&
+   ejs.includes('inv.accumulatedQrisAmount') &&
+   ejs.includes('belum terbit') &&
+   ejs.includes('inv.accumulatedQrisCode') &&
+   !ejs.includes('inv.accumulatedQrisAmount || inv.qris_amount_unique') &&
+   !ejs.includes('String(inv.qris_unique_code)'),
+  '4 ejs QRIS hanya nominal QR terbit basis / belum terbit, bukan nominal Feb basi');
 
 /* ---- 5. Satu pembayaran gabungan satu notif per kanal ---- */
 const sb1 = soundbox.queueSoundboxEvent({ type: 'invoice',

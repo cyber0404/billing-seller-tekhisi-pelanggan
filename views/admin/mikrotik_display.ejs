@@ -390,6 +390,14 @@
       color: #ffffff;
     }
     #ai-voice-toggle-btn.active i { color: #ffffff !important; }
+    /* Suara default ON tetapi browser memblokir autoplay: kuning
+       tua + teks putih = "siap, menunggu sekali klik di mana saja",
+       beda jelas dari hijau aktif dan dari mati. */
+    #ai-voice-toggle-btn.waiting-gesture {
+      background: #92400e;
+      border-color: #78350f;
+      color: #ffffff;
+    }
     #ai-voice-toggle-btn:focus-visible {
       outline: 3px solid #047857; outline-offset: 2px;
     }
@@ -1164,6 +1172,15 @@
     }
     .ai-voice-hud.active {
       display: flex;
+    }
+    /* Pesan menunggu klik tidak boleh terpotong ellipsis: ini
+       satu-satunya petunjuk yang harus dibaca Imam di TV/HP. */
+    .ai-voice-hud.waiting-gesture .ai-hud-content { max-width: 320px; }
+    .ai-voice-hud.waiting-gesture .ai-hud-msg {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      line-height: 1.35;
     }
     @keyframes hudSlideUp {
       from { transform: translateY(20px); opacity: 0; }
@@ -4371,10 +4388,13 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         </button>
         <% } %>
 
-        <!-- AI Voice Assistant & Announcer Toggle -->
-        <button id="ai-voice-toggle-btn" class="btn-noc" onclick="toggleNocVoice()" aria-pressed="false" aria-label="Pengumuman Suara AI dan Asisten Suara Interaktif" title="Aktifkan Pengumuman Suara AI & Asisten Suara Interaktif">
-          <i class="bi bi-mic" id="ai-voice-btn-icon"></i>
-          <span id="ai-voice-btn-text">Suara AI</span>
+        <!-- AI Voice Assistant & Announcer: default AKTIF saat /noc
+             dibuka (permintaan Imam), tombol ini untuk MEMATIKAN;
+             pilihan mati diingat di localStorage. Status awal di
+             HTML = aktif, JS menyelaraskan menunggu-klik/mati. -->
+        <button id="ai-voice-toggle-btn" class="btn-noc active" onclick="toggleNocVoice()" aria-pressed="true" aria-label="Matikan Pengumuman Suara AI Cindy" title="Suara AI Cindy aktif — klik untuk mematikan (pilihan diingat)">
+          <i class="bi bi-mic-fill" id="ai-voice-btn-icon"></i>
+          <span id="ai-voice-btn-text">Suara: Aktif</span>
         </button>
 
         <!-- Audio Alert Toggle -->
@@ -4893,7 +4913,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
     <div class="ai-wave-bars" id="ai-wave-bars">
       <span></span><span></span><span></span><span></span>
     </div>
-    <button aria-label="Tutup Asisten Suara" class="btn-noc" style="padding:2px 6px;font-size:10px;border-radius:4px" onclick="toggleNocVoice(false)" title="Tutup Asisten Suara">&times;</button>
+    <button id="ai-voice-hud-close-btn" aria-label="Tutup Asisten Suara" class="btn-noc" style="padding:2px 6px;font-size:10px;border-radius:4px" onclick="toggleNocVoice(false)" title="Tutup Asisten Suara">&times;</button>
   </div>
 
 
@@ -4913,7 +4933,7 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         <div class="noc-chat-title" id="noc-chat-title">Chat AI NOC</div>
         <div class="noc-chat-subtitle" id="noc-chat-subtitle">
           Tanya kondisi jaringan dengan ketik atau suara •
-          <span id="noc-chat-voice-state">Suara: Mati (jawaban teks saja)</span>
+          <span id="noc-chat-voice-state">Suara: Aktif (jawaban dibacakan)</span>
         </div>
       </div>
       <button type="button" class="noc-chat-close" id="noc-chat-close-btn" onclick="closeNocChat()"
@@ -5232,8 +5252,67 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
       if (maxEl) maxEl.textContent = 'Tertinggi di grafik: --';
     }
 
+    /* NOC-VOICE-AUTO-START */
+    // Suara Cindy default AKTIF saat /noc dibuka (permintaan Imam:
+    // tidak harus mencet mic; mic dipencet hanya untuk mematikan).
+    // Pilihan mati diingat: localStorage '0' = mati walau reload;
+    // belum pernah memilih / '1' = aktif. Fungsi murni di blok ini
+    // diuji fixture tests/noc-suara-auto-20261226.test.js.
+    const NOC_VOICE_PREF_KEY = 'gobes_noc_voice_enabled_v1';
+    function nocVoiceDefaultEnabled(stored) {
+      return stored !== '0';
+    }
+    // Tiga keadaan jujur: mati / aktif / siap-menunggu-klik
+    // (browser memblokir autoplay tanpa gestur pengguna).
+    function nocVoiceUiState(enabled, unlocked) {
+      if (!enabled) return {
+        mode: 'off', pressed: 'false', label: 'Suara: Mati',
+        icon: 'bi bi-mic-mute',
+        title: 'Nyalakan Pengumuman Suara AI Cindy',
+        hudMsg: ''
+      };
+      if (!unlocked) return {
+        mode: 'waiting', pressed: 'true', label: 'Suara: Klik sekali',
+        icon: 'bi bi-mic-fill',
+        title: 'Suara AI Cindy siap — klik sekali di mana saja agar browser mengizinkan bunyi; klik tombol ini untuk mematikan',
+        hudMsg: 'Suara siap • klik sekali di mana saja agar Cindy bisa bicara'
+      };
+      return {
+        mode: 'on', pressed: 'true', label: 'Suara: Aktif',
+        icon: 'bi bi-mic-fill',
+        title: 'Suara AI Cindy aktif — klik untuk mematikan (pilihan diingat)',
+        hudMsg: 'Suara AI aktif • Siap memantau'
+      };
+    }
+    // Gestur pertama di mana saja membuka suara, KECUALI gestur
+    // untuk mematikan (klik tombol mic / tombol V): itu harus
+    // mematikan, bukan menyalakan sapaan dulu.
+    function nocVoiceGestureOpensVoice(kind, key, onVoiceOffButton) {
+      if (onVoiceOffButton) return false;
+      if (kind === 'keydown') {
+        const k = String(key || '');
+        if (k === 'v' || k === 'V' || k === 'Escape') return false;
+      }
+      return true;
+    }
+    /* NOC-VOICE-AUTO-END */
+    // Beri tahu gobes-audio.js (dimuat sesudah skrip ini, hanya
+    // NOC bersesi) bahwa NOC sudah menampilkan status suara Cindy
+    // sendiri: tombol "Aktifkan Suara" duplikat disembunyikan,
+    // klik di mana saja tetap membuka bunyi notifikasi juga.
+    // Bila Cindy sengaja dimatikan (diingat), tombol notifikasi
+    // tetap tampil seperti biasa.
+    try {
+      window.__gobesNocVoiceAuto =
+        nocVoiceDefaultEnabled(localStorage.getItem(NOC_VOICE_PREF_KEY));
+    } catch (_) { window.__gobesNocVoiceAuto = true; }
+
     // AI Voice & Announcer State
-    let isNocVoiceEnabled = false;
+    let isNocVoiceEnabled = false; // keinginan pengguna (default ON)
+    let nocVoiceUnlocked = false;  // browser sudah mengizinkan bunyi
+    let nocVoiceGreetingPending = false;
+    let nocVoiceProbeCtx = null;
+    let nocVoiceProbeSeq = 0;
     let isAiVoiceSpeaking = false;
     let aiVoiceAudio = new Audio();
     // Satu jalur suara: setiap ucapan punya nomor urut. Callback lama
@@ -5288,7 +5367,9 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
       return '';
     }
     function processPresenceSpeechQueue() {
-      if (!isNocVoiceEnabled || isListeningVoice) return;
+      // Menunggu klik pertama (autoplay diblokir): antrean ditahan,
+      // tidak dibuang/ditandai terbaca; dibunyikan sesudah gestur.
+      if (!isNocVoiceEnabled || !nocVoiceUnlocked || isListeningVoice) return;
       if (isAiVoiceSpeaking && Date.now() < presenceSpeakingUntil) return;
       let item = presenceSpeechQueue.shift();
       while (item && item.expiresAt && item.expiresAt <= Date.now()) {
@@ -5329,7 +5410,9 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         lastPresenceEventId = Number(ev.id);
         if (!isNocVoiceEnabled) continue; // tiba saat voice OFF: lewati
         const text = presenceEventText(ev);
-        if (text) queueSpeechItem({ text });
+        // Kedaluwarsa 10 menit: bila klik pertama baru datang jauh
+        // sesudahnya, pengumuman basi tidak dibunyikan (anti spam).
+        if (text) queueSpeechItem({ text, expiresAt: Date.now() + 10 * 60 * 1000 });
       }
       processPresenceSpeechQueue();
     }
@@ -5410,10 +5493,10 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
     // Absen teknisi: event server dibuat langsung saat check-in/out.
     // Dulu wallboard tidak pernah mengambil admin_notifications, jadi
     // notifikasi aplikasi ada tetapi Cindy diam. Event baru dibacakan
-    // sekali; bila AI Voice masih OFF (autoplay browser wajib klik
-    // pengguna), pengumuman segar ditahan maks 10 menit lalu dibacakan
-    // begitu Voice dinyalakan. ID terakhir disimpan agar reload TV
-    // tidak mengulang pengumuman yang sama.
+    // sekali; bila suara mati diingat atau autoplay masih menunggu
+    // klik pertama, pengumuman segar ditahan maks 10 menit lalu
+    // dibacakan begitu suara benar-benar bisa bunyi. ID terakhir
+    // disimpan agar reload TV tidak mengulang pengumuman yang sama.
     let lastAttendanceEventId = null;
     let pendingAttendanceSpeech = [];
     function attendanceSpokenId() {
@@ -5487,37 +5570,111 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
     let voucherChartHistory = { labels: [], rx: [], tx: [] };
     const MAX_CHART_POINTS = 30;
 
-    // Toggle Suara AI Aktif / OFF
-    function toggleNocVoice(forceState) {
-      if (window.GobesAudio) window.GobesAudio.unlock();
-      if (typeof forceState === 'boolean') {
-        isNocVoiceEnabled = forceState;
-      } else {
-        isNocVoiceEnabled = !isNocVoiceEnabled;
-      }
-
+    // Suara Cindy: default AKTIF saat halaman dibuka, tombol mic
+    // untuk mematikan/menghidupkan lagi, pilihan diingat.
+    // Browser bisa memblokir autoplay/TTS tanpa gestur: keadaan
+    // itu ditampilkan jujur "Klik sekali" (di mana saja, bukan
+    // harus tombol mic) dan gestur pertama langsung mengaktifkan.
+    function renderNocVoiceState() {
+      const ui = nocVoiceUiState(isNocVoiceEnabled, nocVoiceUnlocked);
       const btn = document.getElementById('ai-voice-toggle-btn');
       const icon = document.getElementById('ai-voice-btn-icon');
       const text = document.getElementById('ai-voice-btn-text');
       const hud = document.getElementById('ai-voice-hud');
-      if (btn) btn.setAttribute('aria-pressed', isNocVoiceEnabled ? 'true' : 'false');
-
+      if (btn) {
+        btn.setAttribute('aria-pressed', ui.pressed);
+        btn.setAttribute('aria-label', ui.title);
+        btn.title = ui.title;
+        btn.classList.toggle('active', isNocVoiceEnabled);
+        btn.classList.toggle('waiting-gesture', ui.mode === 'waiting');
+      }
+      if (icon) {
+        icon.className = ui.icon;
+        icon.style.color = isNocVoiceEnabled ? '#ffffff' : '';
+      }
+      if (text) text.textContent = ui.label;
+      if (hud) {
+        hud.classList.toggle('active', isNocVoiceEnabled);
+        hud.classList.toggle('waiting-gesture', ui.mode === 'waiting');
+        const hudMsg = document.getElementById('ai-hud-msg');
+        if (hudMsg && isNocVoiceEnabled && !isAiVoiceSpeaking) {
+          hudMsg.textContent = ui.hudMsg;
+        }
+      }
       updateNocChatVoiceState();
+    }
+    function saveNocVoicePref() {
+      try {
+        localStorage.setItem(NOC_VOICE_PREF_KEY,
+          isNocVoiceEnabled ? '1' : '0');
+      } catch (_) {}
+    }
+    function flushNocVoicePending(delayMs) {
+      const run = () => {
+        flushPendingAttendanceSpeech();
+        flushPendingOntSpeech();
+        processPresenceSpeechQueue();
+      };
+      if (delayMs > 0) setTimeout(run, delayMs);
+      else run();
+    }
+    function speakNocVoiceGreeting() {
+      nocVoiceGreetingPending = false;
+      speakNocVoice(
+        'Asisten Suara NOC GobesNet aktif. Sistem siap memantau jaringan.',
+        null, { isGreeting: true });
+      // Pengumuman menunggu sesudah sapaan, tidak menimpa sapaan.
+      flushNocVoicePending(4500);
+    }
+    function onNocVoiceUnlocked() {
+      if (!isNocVoiceEnabled) return;
+      nocVoiceUnlocked = true;
+      renderNocVoiceState();
+      if (nocVoiceGreetingPending) speakNocVoiceGreeting();
+      else flushNocVoicePending(isAiVoiceSpeaking ? 4500 : 0);
+    }
+    // Coba buka jalur audio. Sukses hanya bila konteks benar-benar
+    // running; resume() yang menggantung (autoplay diblokir)
+    // dibatasi waktu agar status menunggu tampil, bukan bengong.
+    async function tryUnlockNocVoice() {
+      const seq = ++nocVoiceProbeSeq;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return true; // browser lama/TV: coba bunyi langsung
+      const withTimeout = (promise) => Promise.race([
+        Promise.resolve(promise).then(() => true, () => false),
+        new Promise((resolve) => setTimeout(() => resolve(false), 1200))
+      ]);
+      let ok = false;
+      try {
+        if (window.GobesAudio) {
+          // Sekalian membuka bunyi notifikasi NOC bila diizinkan.
+          ok = await withTimeout(window.GobesAudio.unlock()) &&
+            window.GobesAudio.isUnlocked();
+        } else {
+          if (!nocVoiceProbeCtx) nocVoiceProbeCtx = new AC();
+          if (nocVoiceProbeCtx.state !== 'running') {
+            await withTimeout(nocVoiceProbeCtx.resume());
+          }
+          ok = nocVoiceProbeCtx.state === 'running';
+        }
+      } catch (_) { ok = false; }
+      return seq === nocVoiceProbeSeq ? ok : nocVoiceUnlocked;
+    }
+    function setNocVoiceEnabled(enabled) {
+      isNocVoiceEnabled = Boolean(enabled);
+      saveNocVoicePref();
       if (isNocVoiceEnabled) {
-        btn.classList.add('active');
-        icon.className = 'bi bi-mic-fill';
-        icon.style.color = '#ffffff';
-        text.textContent = 'Suara: Aktif';
-        hud.classList.add('active');
-        document.getElementById('ai-hud-msg').textContent = 'Suara AI aktif • Siap memantau';
-        speakNocVoice('Asisten Suara NOC GobesNet aktif. Sistem siap memantau jaringan.');
-        setTimeout(() => { flushPendingAttendanceSpeech(); flushPendingOntSpeech(); }, 4500);
+        // Jalur eksplisit selalu dari gestur (klik mic/tombol V/
+        // mic chat): browser mengizinkan bunyi. Bila ternyata
+        // tetap ditolak, speakNocVoice mengubahnya jadi menunggu.
+        nocVoiceUnlocked = true;
+        if (window.GobesAudio) window.GobesAudio.unlock();
+        renderNocVoiceState();
+        speakNocVoiceGreeting();
       } else {
-        btn.classList.remove('active');
-        icon.className = 'bi bi-mic';
-        icon.style.color = '';
-        text.textContent = 'Suara AI';
-        hud.classList.remove('active');
+        nocVoiceUnlocked = false;
+        nocVoiceGreetingPending = false;
+        renderNocVoiceState();
         for (const item of presenceSpeechQueue) {
           if (!item || typeof item !== 'object' || !item.expiresAt || item.expiresAt <= Date.now()) continue;
           if (item.kind === 'attendance') pendingAttendanceSpeech.push({ id: item.id, text: item.text, expiresAt: item.expiresAt });
@@ -5529,14 +5686,66 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         stopNocVoice();
       }
     }
+    // Tombol mic / tombol V / perintah "matikan suara" / X HUD /
+    // mic chat: pilihan eksplisit pengguna, selalu diingat.
+    function toggleNocVoice(forceState) {
+      setNocVoiceEnabled(typeof forceState === 'boolean'
+        ? forceState : !isNocVoiceEnabled);
+    }
+    // Saat /noc dibuka: aktif otomatis kecuali pilihan mati yang
+    // diingat. Autoplay diblokir -> status menunggu sekali klik.
+    function initNocVoiceAuto() {
+      let stored = null;
+      try { stored = localStorage.getItem(NOC_VOICE_PREF_KEY); }
+      catch (_) {}
+      isNocVoiceEnabled = nocVoiceDefaultEnabled(stored);
+      nocVoiceUnlocked = false;
+      nocVoiceGreetingPending = isNocVoiceEnabled;
+      renderNocVoiceState();
+      if (!isNocVoiceEnabled) return;
+      tryUnlockNocVoice().then((ok) => {
+        if (!isNocVoiceEnabled || nocVoiceUnlocked) return;
+        if (ok) onNocVoiceUnlocked();
+        else renderNocVoiceState(); // tetap "Klik sekali", jujur
+      });
+    }
+    function onNocVoiceGesture(event) {
+      if (!isNocVoiceEnabled || nocVoiceUnlocked) return;
+      const onVoiceOffButton = Boolean(event.target &&
+        typeof event.target.closest === 'function' &&
+        event.target.closest('#ai-voice-toggle-btn, #ai-voice-hud-close-btn'));
+      if (!nocVoiceGestureOpensVoice(event.type, event.key, onVoiceOffButton)) {
+        return;
+      }
+      tryUnlockNocVoice().then((ok) => {
+        if (ok && isNocVoiceEnabled && !nocVoiceUnlocked) {
+          onNocVoiceUnlocked();
+        }
+      });
+    }
+    document.addEventListener('pointerdown', onNocVoiceGesture, true);
+    document.addEventListener('keydown', onNocVoiceGesture, true);
+    document.addEventListener('touchend', onNocVoiceGesture, true);
 
     // Speak AI Voice Announcement or Response.
     // SATU JALUR SAJA: audio TTS server. Suara browser hanya cadangan
     // bila audio server BELUM sempat bunyi sama sekali; bila sudah
     // bunyi lalu error/terputus, tidak diulang jalur lain (dobel).
+    // Autoplay ternyata tetap ditolak browser: kembali ke keadaan
+    // menunggu klik (jujur di tombol/HUD), sapaan diantre ulang,
+    // dan TIDAK jatuh ke suara browser yang bisa bunyi basi
+    // sesudah gestur berikutnya.
+    function markNocVoiceBlocked(opts) {
+      nocVoiceUnlocked = false;
+      if (opts && opts.isGreeting) nocVoiceGreetingPending = true;
+      renderNocVoiceState();
+    }
     function speakNocVoice(text, onComplete, opts) {
       const cleanText = String(text || '').trim();
       if (!isNocVoiceEnabled || !cleanText) return;
+      // Menunggu klik pertama: pengumuman antre ditahan pemanggil
+      // (antrean presence/absen/ONT), bukan dipaksa bunyi di sini.
+      if (!nocVoiceUnlocked) return;
       const now = Date.now();
       if (cleanText === aiVoiceLastText && now - aiVoiceLastAt < 1500) return;
       aiVoiceLastText = cleanText;
@@ -5574,10 +5783,16 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
       aiVoiceAudio.src = `/api/noc/ai-voice/tts?text=${encodeURIComponent(cleanText)}`;
       const playPromise = aiVoiceAudio.play();
       if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
+        playPromise.catch((err) => {
           // Ditolak karena dipause ucapan yang lebih baru = seq basi,
           // abaikan. Hanya fallback bila belum bunyi dan masih ucapan ini.
-          if (isCurrent() && !started) fallbackOnce();
+          if (!isCurrent() || started) return;
+          if (err && err.name === 'NotAllowedError') {
+            finishNocVoiceSpeech(seq, onComplete);
+            markNocVoiceBlocked(opts);
+            return;
+          }
+          fallbackOnce();
         });
       }
     }
@@ -5604,7 +5819,11 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
           .sort((a,b)=>{const sc=v=>{const n=v.name.toLowerCase();let x=v.localService?0:2;if(/gadis|damayanti|female|woman|perempuan/.test(n))x+=10;if(/natural|neural|online/.test(n))x+=4;if(/ardi|male|man|laki/.test(n))x-=10;return x};return sc(b)-sc(a)})[0];
         if (idVoice) u.voice = idVoice;
         u.onend = () => { if (seq === aiVoiceSpeechSeq) finishNocVoiceSpeech(seq, onComplete); };
-        u.onerror = () => { if (seq === aiVoiceSpeechSeq) finishNocVoiceSpeech(seq, onComplete); };
+        u.onerror = (event) => {
+          if (seq !== aiVoiceSpeechSeq) return;
+          finishNocVoiceSpeech(seq, onComplete);
+          if (event && event.error === 'not-allowed') markNocVoiceBlocked(opts);
+        };
         // Jeda kecil sesudah cancel(): Chrome bisa membatalkan ucapan
         // baru bila speak() dipanggil di tick yang sama.
         setTimeout(() => {
@@ -5864,9 +6083,11 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
     function updateNocChatVoiceState() {
       const el = document.getElementById('noc-chat-voice-state');
       if (el) {
-        el.textContent = isNocVoiceEnabled
-          ? 'Suara: Aktif (jawaban dibacakan)'
-          : 'Suara: Mati (jawaban teks saja)';
+        el.textContent = !isNocVoiceEnabled
+          ? 'Suara: Mati (jawaban teks saja)'
+          : nocVoiceUnlocked
+            ? 'Suara: Aktif (jawaban dibacakan)'
+            : 'Suara: Siap, klik sekali di mana saja agar jawaban dibacakan';
       }
     }
 
@@ -6208,6 +6429,10 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         console.error('Failed to init chart:', e);
       }
       updateAutoSyncLabel();
+      // Suara Cindy langsung aktif (kecuali pilihan mati yang
+      // diingat); sebelum poll pertama agar pengumuman segar
+      // tidak terlewat. Autoplay diblokir = status klik sekali.
+      initNocVoiceAuto();
       loadData();
       startPolling();
       startLiveSpeedStream();
@@ -8309,7 +8534,10 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         // Announcer suara: kunci alarm per router + interface, akar
         // saja — anak bridge/VLAN (alarmSuppressedBy) ikut putus
         // karena akarnya, tidak dibacakan/dipulihkan terpisah.
-        if (isNocVoiceEnabled && !isAiVoiceSpeaking && !isListeningVoice) {
+        // Menunggu klik pertama: announcer ditahan utuh (keadaan
+        // down belum ditandai), poll sesudah gestur mengumumkannya
+        // tepat sekali; tidak bunyi basi/dobel.
+        if (isNocVoiceEnabled && nocVoiceUnlocked && !isAiVoiceSpeaking && !isListeningVoice) {
           ifaces.forEach(i => {
             const key = `${routerId}|${i.name}`;
             if (i.alarmSuppressedBy) {

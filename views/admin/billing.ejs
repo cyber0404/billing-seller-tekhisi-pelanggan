@@ -181,13 +181,19 @@
                     Total Akumulasi: Rp <%= Number(inv.totalUnpaidAmount||0).toLocaleString('id-ID') %>
                   </div>
                 <% } %>
-                <% if (String(inv.status || '').trim().toLowerCase() === 'unpaid' && inv.qrisBasisIncluded !== false && inv.accumulatedQrisAmount) { %>
+                <% if (String(inv.status || '').trim().toLowerCase() === 'unpaid' && inv.qrisBasisIncluded !== false) { %>
+                  <% if (inv.accumulatedQrisAmount) { %>
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">
                     QRIS: <span class="mono" style="font-weight:600;color:var(--primary)">Rp <%= Number(inv.accumulatedQrisAmount).toLocaleString('id-ID') %></span>
-                    <% if (inv.qris_unique_code) { %>
-                      <span class="badge bm" style="margin-left:4px">Kode <%= String(inv.qris_unique_code).padStart(3, "0") %></span>
+                    <% if (inv.accumulatedQrisCode) { %>
+                      <span class="badge bm" style="margin-left:4px">Kode <%= String(inv.accumulatedQrisCode).padStart(3, "0") %></span>
                     <% } %>
                   </div>
+                  <% } else { %>
+                  <div style="font-size:11px;color:var(--muted);margin-top:4px">
+                    QRIS: <span style="font-weight:600"><%= inv.accumulatedQrisReason === 'nominal_basis_tidak_valid' ? 'nominal basis belum terbaca' : 'belum terbit' %></span>
+                  </div>
+                  <% } %>
                 <% } %>
               </td>
               <td>

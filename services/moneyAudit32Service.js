@@ -235,12 +235,35 @@ const STRONG_OUTGOING_EWALLET = new RegExp([
 ].join('|'), 'i');
 const FAILED_EWALLET =
   /\b(?:pembayaran|transaksi)\s+gagal\b|\bgagal\s+bayar\b|\bsaldo\s+(?:\w+\s+){0,2}?tidak\s+(?:cukup|mencukupi)\b|\btidak\s+dapat\s+diproses\b/i;
-// Pembayaran bertujuan ("Pembayaran ke Toko X berhasil",
-// "Pembayaran berhasil ke Toko X") arahnya ragu/keluar dari
-// sisi pembayar: review, bukan kredit, bukan ignore.
-// Pengecualian tujuan saldo/rekening sendiri = masuk jelas.
-const PAYMENT_DESTINATION_EWALLET =
-  /\bpembayaran\s+(?:(?:sukses|berhasil)\s+)?(?:ke|kepada)\s+(?!(?:saldo|rekening\s+(?:kamu|anda)|akun\s+(?:kamu|anda))\b)/i;
+// Pembayaran bertujuan arahnya ragu/keluar dari sisi
+// pembayar: review, bukan kredit, bukan ignore. Urutan kata
+// tidak boleh meloloskan: "Pembayaran ke Toko X berhasil",
+// "Pembayaran berhasil ke Toko X", DAN nominal di tengah
+// "Pembayaran berhasil Rp50.123 ke Toko X" / "Pembayaran
+// Rp50.123 berhasil ke Toko X" semua bertujuan. Pengecualian
+// tujuan saldo/rekening/akun/dompet sendiri atau ke kamu/anda
+// = masuk jelas ("Pembayaran berhasil Rp50.123 ke saldo kamu"
+// tetap process). Tanpa tujuan keluar, "Pembayaran
+// sukses/berhasil Rp..." tetap process (merchant).
+const EWALLET_AMOUNT_TOKEN =
+  String.raw`(?:sebesar\s+)?(?:rp\.?|idr)?\s*[\d][\d.,]*`;
+const EWALLET_OWN_DESTINATION =
+  String.raw`(?!(?:saldo|dompet|rekening\s+(?:kamu|anda)|akun\s+(?:kamu|anda)|kamu|anda)\b)`;
+const PAYMENT_DESTINATION_EWALLET = new RegExp([
+  String.raw`\bpembayaran\s+(?:qris\s+)?(?:(?:sukses|berhasil|diterima)\s+)?(?:ke|kepada)\s+` +
+    EWALLET_OWN_DESTINATION,
+  String.raw`\bpembayaran\s+(?:qris\s+)?(?:sukses|berhasil|diterima)(?:\s+diterima)?[\s!.,:;-]*` +
+    EWALLET_AMOUNT_TOKEN +
+    String.raw`\s*[-,]?\s*(?:ke|kepada)\s+` + EWALLET_OWN_DESTINATION,
+  String.raw`\bpembayaran\s+(?:qris\s+)?` + EWALLET_AMOUNT_TOKEN +
+    String.raw`\s+(?:sukses|berhasil)\s+(?:ke|kepada)\s+` +
+    EWALLET_OWN_DESTINATION,
+  // Kelas sama: transfer/bayar berhasil bernominal ke pihak
+  // lain adalah uang keluar, bukan masuk.
+  String.raw`\b(?:transfer|bayar)\s+(?:sukses|berhasil)[\s!.,:;-]*` +
+    EWALLET_AMOUNT_TOKEN +
+    String.raw`\s*[-,]?\s*(?:ke|kepada)\s+` + EWALLET_OWN_DESTINATION,
+].join('|'), 'i');
 function classifyEwalletNotification(text, { promo = false, chat = false } = {}) {
   const s = String(text || '').replace(/\u00A0/g, ' ').trim();
   const lower = s.toLowerCase();
@@ -302,6 +325,50 @@ function classifyEwalletNotification(text, { promo = false, chat = false } = {})
   return { action, amount, strongIncoming, weakIncoming, outgoing,
     failed, conditionalPromo, incomingApparent, paymentDestination,
     reason };
+}
+/**
+ * Teks isi notifikasi e-wallet dari payload webhook (body +
+ * query): HANYA isi notifikasi, bukan metadata pengiriman.
+ * APK mengirim timestamp = waktu notifikasi (postTime) dan
+ * event_id per kejadian; keduanya TIDAK boleh masuk teks:
+ * dulu timestamp ikut rawText sehingga sidik jari pembayaran
+ * identik kedua berbeda, lolos dedupe 24 jam, dan bisa
+ * auto-kredit ke kandidat lain bernominal sama. Identitas
+ * kejadian tetap event_id; kesamaan isi dinilai dari teks
+ * bersih ini (retry notifikasi sama <15 menit duplicate,
+ * identik kedua event beda masuk Money Review).
+ * Field rahasia/layanan/event/waktu/metadata dibuang; field
+ * isi lain (title/content/text/message/dll) dipertahankan
+ * urutan kirimnya, dedupe nilai persis sama.
+ */
+const EWALLET_METADATA_FIELDS = new Set([
+  'service', 'app', 'packagename', 'package_name', 'package',
+  'event_id', 'eventid', 'idempotency_key', 'idempotencykey',
+  'timestamp', 'time', 'date', 'datetime', 'posttime',
+  'post_time', 'posted_at', 'postedat', 'notification_time',
+  'notificationtime', 'notif_time', 'received_at', 'sent_at',
+  'created_at', 'updated_at', 'notification_id',
+  'notification_key', 'sbn_key', 'key_id',
+]);
+function extractEwalletNotificationText(sources) {
+  const texts = [];
+  for (const src of (Array.isArray(sources) ? sources : [sources])) {
+    if (typeof src === 'string') { texts.push(src); continue; }
+    if (!src || typeof src !== 'object') continue;
+    for (const key of Object.keys(src)) {
+      const val = src[key];
+      if (typeof val !== 'string' && typeof val !== 'number') continue;
+      const kLc = key.toLowerCase();
+      if (['secret', 'token', 'key', 'password', 'pass']
+        .some((k) => kLc.includes(k))) continue;
+      if (EWALLET_METADATA_FIELDS.has(kLc)) continue;
+      texts.push(String(val));
+    }
+  }
+  return Array.from(new Set(texts))
+    .map((v) => String(v || '').trim())
+    .filter(Boolean)
+    .join(' ');
 }
 function fingerprint(parts) {
   const norm = (Array.isArray(parts) ? parts : [parts]).map(x => String(x ?? '').trim().toLowerCase().replace(/\s+/g, ' ')).join('|');
@@ -742,7 +809,7 @@ module.exports = {
   getDb, tableExists, columns, hasCol, nowLocal, strictMoney, moneyError,
   normalizeGuardKey, parseRupiahToken, parseIncomingEwalletAmount,
   looksLikeIncomingEwalletNotification, classifyEwalletNotification,
-  fingerprint,
+  extractEwalletNotificationText, fingerprint,
   ensureMoneyAudit32Schema, claimDedupe, queueReview, queueReviewAndAlert, alertAdminReview,
   recordPaymentLink, paymentLinkState, reusablePaymentLink,
   cashierDailyUsage, assertAndRecordCashierMoney, reserveCashierMoney,

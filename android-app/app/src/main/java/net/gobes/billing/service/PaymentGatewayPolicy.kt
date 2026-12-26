@@ -30,8 +30,9 @@ object PaymentGatewayPolicy {
         /** Nominal terbaca, belum cocok tepat satu transaksi;
          *  server sudah antre review, selesai di HP. */
         UNMATCHED_REVIEW,
-        /** Belum diputuskan server: retry, berhenti agar attempts
-         *  semua item tidak terbakar berurutan. */
+        /** Belum diputuskan server: item ini retry dengan
+         *  backoff, antrean lanjut ke item lain yang jatuh
+         *  tempo (tidak head-of-line blocking). */
         RETRY_STOP,
         /** Penolakan pasti payload ini (4xx lain): selesai. */
         TERMINAL_REJECT
@@ -184,6 +185,64 @@ object PaymentGatewayPolicy {
      */
     fun shouldWakeQueueAfterSecretSync(syncedSecret: String): Boolean =
         syncedSecret.isNotBlank()
+
+    /**
+     * Alamat server disimpan (termasuk ganti preset publik <->
+     * ZeroTier server yang sama): antrean dibangunkan agar retry
+     * berikutnya memakai alamat TERKINI, bukan menembak alamat
+     * lama sampai gagal 20x. Server benar-benar beda pun aman
+     * dibangunkan: scope antreannya beda dan gerbang listener
+     * (gateway hidup + admin login) tetap yang memutuskan.
+     * Alamat kosong tidak membangunkan apa pun.
+     */
+    fun shouldWakeQueueAfterServerSave(newServer: String): Boolean =
+        newServer.isNotBlank()
+
+    /**
+     * Jeda bangun ulang antrean yang tertahan konfigurasi belum
+     * siap (secret kosong/gagal diambil dari server): naik
+     * bertahap 1->30 menit, attempts item TIDAK dibakar. Tanpa
+     * jadwal ini antrean bisa tertahan selamanya sampai ada
+     * notifikasi/login berikutnya; dengan jadwal ini sinkron
+     * secret dicoba lagi sendiri begitu jaringan/server pulih.
+     */
+    fun heldRetryDelayMs(heldWaits: Int): Long =
+        when {
+            heldWaits <= 0 -> 60_000L
+            heldWaits == 1 -> 120_000L
+            heldWaits == 2 -> 300_000L
+            heldWaits == 3 -> 600_000L
+            else -> 1_800_000L
+        }
+
+    /** Backoff item yang gagal belum diputuskan server. */
+    fun retryBackoffMs(attempts: Int): Long =
+        when {
+            attempts <= 0 -> 30_000L
+            attempts == 1 -> 60_000L
+            attempts == 2 -> 120_000L
+            attempts == 3 -> 300_000L
+            attempts == 4 -> 600_000L
+            else -> 1_800_000L
+        }
+
+    /**
+     * Indeks item berikutnya yang boleh dicoba sekarang: item
+     * pertama yang belum gagal batas dan jadwal ulangnya sudah
+     * lewat. Item macet yang masih backoff/gagal batas DILEWATI
+     * (skip), bukan menghalangi item belakang yang jatuh tempo.
+     * -1 = tidak ada yang jatuh tempo.
+     */
+    fun dueIndex(
+        attempts: List<Int>, nextRetryAt: List<Long>, now: Long
+    ): Int {
+        for (i in attempts.indices) {
+            if (i >= nextRetryAt.size) break
+            if (!isFailedAwaitingManualRetry(attempts[i]) &&
+                nextRetryAt[i] <= now) return i
+        }
+        return -1
+    }
 
     /** Item sudah gagal sampai batas dan menunggu "Coba lagi"? */
     fun isFailedAwaitingManualRetry(attempts: Int): Boolean =

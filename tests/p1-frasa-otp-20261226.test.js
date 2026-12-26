@@ -57,7 +57,12 @@ test('P1 arah ragu/keluar: tidak auto-kredit, tidak hilang', () => {
   for (const text of [
     'Pembayaran ke Toko X berhasil Rp50.123',
     'Pembayaran berhasil ke Toko X Rp50.123',
-    'Pembayaran sukses ke GobesNet Rp50.123'
+    'Pembayaran sukses ke GobesNet Rp50.123',
+    // Nominal di tengah tidak meloloskan tujuan keluar.
+    'Pembayaran berhasil Rp50.123 ke Toko X',
+    'Pembayaran sukses Rp50.123 ke Toko X',
+    'Pembayaran berhasil sebesar Rp50.123 kepada Toko X',
+    'Pembayaran Rp50.123 berhasil ke Toko X'
   ]) {
     const r = cls(text);
     assert.equal(r.action, 'review', text);
@@ -68,6 +73,9 @@ test('P1 arah ragu/keluar: tidak auto-kredit, tidak hilang', () => {
   const own = cls('Pembayaran berhasil ke saldo kamu Rp50.123');
   assert.equal(own.action, 'process');
   assert.equal(own.amount, 50123);
+  const own2 = cls('Pembayaran berhasil Rp50.123 ke saldo kamu');
+  assert.equal(own2.action, 'process');
+  assert.equal(own2.amount, 50123);
   // Nominal masuk akal tanpa arah -> review, bukan ignore.
   const unknown = cls('Transaksi Rp50.123');
   assert.equal(unknown.action, 'review');

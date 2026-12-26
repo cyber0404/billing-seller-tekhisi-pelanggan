@@ -1720,7 +1720,9 @@ export async function sendWA(to, text, options = {}) {
   if (options && options.image) {
     const imgRes = await sendWAImageDetailed(to, options.image,
       captionText(), options);
-    if (imgRes.sent) return true;
+    if (imgRes.sent) return waSendResult(true, false,
+      { imageSent: true, gateway: gatewayType,
+        messageId: imgRes.messageId || null });
     if (!imgRes.provenFailed) {
       // Uncertain: gambar mungkin sudah sampai; fallback teks
       // akan menjadi pesan dobel. Audit 26 #2: lempar
@@ -1728,6 +1730,13 @@ export async function sendWA(to, text, options = {}) {
       // dedupe uncertain dan antrean tidak retry membabi buta.
       logger.warn('[WA sendWA] Status kirim gambar belum terbukti (uncertain); fallback teks dibatalkan agar tidak dobel.');
       throw waGuard.uncertainError(new Error('kirim gambar WhatsApp hasilnya tidak pasti'));
+    }
+    if (options.requireImage) {
+      // Pemanggil wajib gambar (BC28 QRIS): fallback teks tanpa
+      // QR tidak boleh ditandai terkirim; gagal terbukti ini
+      // aman dicoba lagi utuh tanpa dobel teks.
+      logger.warn('[WA sendWA] Kirim gambar terbukti gagal dan gambar wajib; fallback teks dibatalkan.');
+      return waSendResult(false, true, { imageSent: false, gateway: gatewayType });
     }
     logger.warn('[WA sendWA] Kirim gambar terbukti gagal, mencoba fallback kirim teks biasa...');
   }
@@ -1847,19 +1856,22 @@ export async function sendWAImageDetailed(to, imageBuffer, caption = '', options
   finalCaption = customerGreetingText(to, finalCaption, options);
 
   if (gatewayType === 'fonnte') {
-    // Fonnte mengirim media lewat URL publik (payload.url). Buffer
-    // lokal tanpa URL tidak bisa dikirim Fonnte: gagal jujur agar
-    // fallback teks jalan, jangan klaim QRIS/gambar terkirim.
+    // Fonnte mengirim gambar buffer lokal sebagai file multipart
+    // (parameter file), message menjadi caption; URL publik
+    // hanya cadangan bila buffer kosong. BC28 QRIS tidak lagi
+    // mati hanya karena gateway bukan Baileys.
     const url = mediaPublicUrl(options);
-    if (!url) {
-      logger.warn('[WA Fonnte sendWAImage] Gambar buffer tanpa URL publik; Fonnte tidak bisa mengirim media ini.');
-      return waSendResult(false, true);
+    const hasBuffer = Buffer.isBuffer(imageBuffer) && imageBuffer.length > 0;
+    if (!hasBuffer && !url) {
+      logger.warn('[WA Fonnte sendWAImage] Gambar kosong tanpa URL publik; media tidak dikirim.');
+      return waSendResult(false, true, { imageSent: false });
     }
     try {
       const fonnteWAService = require('./fonnteWhatsappService');
       const res = await fonnteWAService.sendFonnteMessage(to, finalCaption,
-        { ...options, url, filename: options.filename || 'gambar.jpg' });
-      return waSendResult(res && res.sent === true, !(res && res.sent === true) && !(res && (res.uncertain === true || res.provenFailed === false)), { messageId: res?.messageId || null, gateway: 'fonnte' });
+        { ...options, ...(hasBuffer ? { image: imageBuffer } : { url }),
+          filename: options.filename || 'gambar.jpg' });
+      return waSendResult(res && res.sent === true, !(res && res.sent === true) && !(res && (res.uncertain === true || res.provenFailed === false)), { messageId: res?.messageId || null, gateway: 'fonnte', imageSent: Boolean(res && res.sent === true && res.imageSent === true) });
     } catch (err) {
       logger.error('[WA Fonnte sendWAImage] Gagal kirim image:', moneyPolicy.redactSensitiveText(err.message));
       return waResultFromError(err);
@@ -1868,8 +1880,17 @@ export async function sendWAImageDetailed(to, imageBuffer, caption = '', options
 
   if (gatewayType === 'meta') {
     try {
-      return await sendMetaMedia(to, imageBuffer, 'image', finalCaption,
-        options.filename || 'gambar.jpg', options.mimetype || 'image/jpeg');
+      // Satu pintu Meta image (upload /media + caption maks
+      // 1024; teks lebih panjang dikirim utuh + gambar caption
+      // pendek) sama jalur whatsappService/BC28.
+      const metaWAService = require('./metaWhatsappService');
+      const res = await metaWAService.sendMetaImageMessage(
+        to, finalCaption, imageBuffer,
+        { ...options, filename: options.filename || 'gambar.jpg',
+          mimetype: options.mimetype || 'image/jpeg' });
+      return waSendResult(res && res.sent === true, false,
+        { messageId: res?.messageId || null, gateway: 'meta',
+          imageSent: Boolean(res && res.imageSent === true) });
     } catch (err) {
       logger.error('[WA Meta sendWAImage] Gagal kirim image:', moneyPolicy.redactSensitiveText(err.message));
       return waResultFromError(err);
@@ -1889,7 +1910,7 @@ export async function sendWAImageDetailed(to, imageBuffer, caption = '', options
     const result = await currentSock.sendMessage(jid, { image: img, caption: String(finalCaption || '') });
     assertBaileysSent(result);
     if (result.message) cacheSentMessage(result.key, result.message);
-    return waSendResult(true, false, { gateway: 'baileys' });
+    return waSendResult(true, false, { gateway: 'baileys', imageSent: true });
   } catch (e) {
     // Audit 26 #2: sama seperti teks — error sesudah
     // sendMessage gambar = uncertain, lempar kodenya agar
@@ -1965,7 +1986,7 @@ export async function sendWADocumentDetailed(to, documentBuffer, filename = 'Inv
     });
     assertBaileysSent(result);
     if (result.message) cacheSentMessage(result.key, result.message);
-    return waSendResult(true, false, { gateway: 'baileys' });
+    return waSendResult(true, false, { gateway: 'baileys', imageSent: true });
   } catch (e) {
     logger.error('Gagal kirim WA document (uncertain):', moneyPolicy.redactSensitiveText(e.message));
     throw waGuard.uncertainError(e);

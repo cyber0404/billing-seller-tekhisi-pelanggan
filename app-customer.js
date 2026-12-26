@@ -1362,43 +1362,19 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
   // Isi notifikasi/header/query TIDAK ditulis ke log (data keuangan
   // dan rahasia); cukup service + hasil parse di log berikutnya.
 
-  // Collect all potential text from request
-  const extractedTexts = [];
-  if (typeof body === 'string') {
-    extractedTexts.push(body);
-  } else if (body && typeof body === 'object') {
-    for (const key of Object.keys(body)) {
-      const val = body[key];
-      if (typeof val === 'string' || typeof val === 'number') {
-        const kLc = key.toLowerCase();
-        if (['secret', 'token', 'key', 'password', 'pass'].some(k => kLc.includes(k))) continue;
-        if (['service', 'app', 'packagename', 'event_id', 'eventid', 'idempotency_key', 'idempotencykey'].includes(kLc)) continue;
-        extractedTexts.push(String(val));
-      }
-    }
-  }
-  if (req.query && typeof req.query === 'object') {
-    for (const key of Object.keys(req.query)) {
-      const val = req.query[key];
-      if (typeof val === 'string' || typeof val === 'number') {
-        const kLc = key.toLowerCase();
-        if (['secret', 'token', 'key', 'password', 'pass'].some(k => kLc.includes(k))) continue;
-        if (['service', 'app', 'packagename', 'event_id', 'eventid', 'idempotency_key', 'idempotencykey'].includes(kLc)) continue;
-        extractedTexts.push(String(val));
-      }
-    }
-  }
-  if (req.rawBody && typeof req.rawBody === 'string') {
-    const trimmedRaw = req.rawBody.trim();
-    if (!trimmedRaw.startsWith('{') && !trimmedRaw.startsWith('[')) {
-      extractedTexts.push(trimmedRaw);
-    }
-  }
-
-  const rawText = Array.from(new Set(extractedTexts))
-    .map((v) => String(v || '').trim())
-    .filter(Boolean)
-    .join(' ');
+  // Isi notifikasi saja (satu pintu moneyAudit32): metadata
+  // pengiriman APK — timestamp waktu notifikasi + event_id —
+  // TIDAK masuk rawText/sidik jari. Dulu timestamp ikut teks
+  // sehingga pembayaran identik kedua sidik jarinya beda,
+  // lolos dedupe 24 jam, dan bisa auto-kredit kandidat lain
+  // bernominal sama. Sekarang identik kedua (event beda)
+  // masuk Money Review; retry notifikasi sama <15 menit
+  // tetap duplicate biasa lewat event_id.
+  const rawBodyText = (req.rawBody && typeof req.rawBody === 'string' &&
+    !req.rawBody.trim().startsWith('{') &&
+    !req.rawBody.trim().startsWith('[')) ? req.rawBody : '';
+  const rawText = require('./services/moneyAudit32Service')
+    .extractEwalletNotificationText([body, req.query, rawBodyText]);
 
   logger.info(`[WEBHOOK][payment-notif] IN service=${String(service || '-').slice(0, 80)}`);
 
@@ -1488,7 +1464,8 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
       // Audit35 S18: event ID sama isi/nominal beda = Money Review,
       // bukan duplicate biasa; pembayaran kedua tidak dikredit.
       const claim34 = require('./services/moneyAudit35Service').claimEwalletEvent35(db, {
-        eventId, fingerprintValue: ewalletFp, amount, service });
+        eventId, fingerprintValue: ewalletFp, amount, service,
+        contentText: rawText });
       if (!claim34.claimed) {
         // Pembayaran kedua identik yang masuk review wajib
         // berbaris log (dedupe isi+hari: retry tidak spam,

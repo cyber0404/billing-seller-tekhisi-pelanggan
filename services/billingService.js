@@ -818,6 +818,7 @@ function getAllInvoices({ month, year, status, search, limit = 300 } = {}) {
 
   const mns = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des'];
   const customerUnpaidCache = {};
+  const customerQrisCache = {};
 
   return rows.map(inv => {
     /* Label tampilan saja; paid_by_name/notes tersimpan utuh. */
@@ -849,19 +850,29 @@ function getAllInvoices({ month, year, status, search, limit = 300 } = {}) {
       const totalUnpaidAmount = unpaidList.reduce((sum, u) => sum + (Number(u.amount) || 0), 0);
       const unpaidPeriods = unpaidList.map(u => moneyPolicy.periodLabel(u.period_month, u.period_year)).join(', ');
 
-      // Nominal QRIS akumulasi = QR anchor basis (invoice basis
-      // tertua) bila snapshot-nya persis basis ini; selain itu
-      // total basis + kode anchor. Tidak pernah meminjam kode/
-      // nominal tagihan di luar basis (Februari).
-      const anchorRow = unpaidList[0] || null;
-      const code = Number((anchorRow && anchorRow.qris_unique_code) || 0);
-      const qrisAmt = Number((anchorRow && anchorRow.qris_amount_unique) || 0);
-      const accumulatedQrisAmount = !unpaidList.length ? 0
-        : (qrisAmt > 0 && code > 0 && qrisAmt - code === totalUnpaidAmount)
-          ? qrisAmt
-          : (code > 0 && totalUnpaidAmount > 0)
-            ? (totalUnpaidAmount + code)
-            : totalUnpaidAmount;
+      // Nominal QRIS akumulasi tampil admin HANYA nominal QR
+      // yang benar-benar sudah terbit untuk basis bayar-dulu
+      // ini (snapshot anchor persis Des+Jan), satu sumber
+      // dengan pintu tampil lain: basisPayableSummary tanpa
+      // ensure (daftar admin tidak menerbitkan QR diam-diam).
+      // Dulu QR basi jatuh ke total basis + kode lama (atau
+      // total polos): nominal tampil beda dari QR terbit dan
+      // bisa milik kandidat lain, admin menyuruh bayar nominal
+      // yang tidak pernah diterbitkan untuk pelanggan ini.
+      // Belum terbit = accumulatedQrisAmount null + alasan
+      // jujur, UI menampilkan "belum terbit", bukan angka.
+      if (!customerQrisCache[cid]) {
+        customerQrisCache[cid] =
+          uniqueCodeService.basisPayableSummary(cid);
+      }
+      const qrisSummary = customerQrisCache[cid];
+      // Baris di luar basis (Februari) tidak menampilkan
+      // akumulasi/QRIS basis seolah itu nominal tagihannya.
+      const qrisBasisIncluded = unpaidList
+        .some((u) => Number(u.id) === Number(inv.id));
+      const accumulatedQrisAmount = qrisBasisIncluded &&
+        qrisSummary.qrisAvailable
+        ? qrisSummary.qrisAmountUnique : null;
 
       return {
         ...inv,
@@ -869,9 +880,13 @@ function getAllInvoices({ month, year, status, search, limit = 300 } = {}) {
         totalUnpaidAmount,
         unpaidPeriods,
         accumulatedQrisAmount,
-        // Baris di luar basis (Februari) tidak menampilkan
-        // akumulasi/QRIS basis seolah itu nominal tagihannya.
-        qrisBasisIncluded: unpaidList.some((u) => Number(u.id) === Number(inv.id))
+        accumulatedQrisCode: accumulatedQrisAmount !== null
+          ? qrisSummary.uniqueCode : null,
+        accumulatedQrisIssued: accumulatedQrisAmount !== null,
+        accumulatedQrisReason: qrisBasisIncluded
+          ? (qrisSummary.qrisReason || null)
+          : 'belum_masuk_basis_bayar_dulu',
+        qrisBasisIncluded
       };
     }
     return {
@@ -879,7 +894,13 @@ function getAllInvoices({ month, year, status, search, limit = 300 } = {}) {
       unpaidCount: 1,
       totalUnpaidAmount: Number(inv.amount || 0),
       unpaidPeriods: moneyPolicy.periodLabel(inv.period_month, inv.period_year),
-      accumulatedQrisAmount: Number(inv.qris_amount_unique || inv.amount || 0)
+      // Lunas/status lain: tidak ada nominal QRIS akumulasi
+      // yang boleh ditampilkan/dipakai bayar lagi.
+      accumulatedQrisAmount: null,
+      accumulatedQrisCode: null,
+      accumulatedQrisIssued: false,
+      accumulatedQrisReason: 'sudah_lunas_atau_status_lain',
+      qrisBasisIncluded: false
     };
   });
 }

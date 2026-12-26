@@ -9,6 +9,7 @@ import android.util.Log
 import net.gobes.billing.CustomerApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
@@ -617,6 +618,43 @@ class PaymentNotificationListenerService : NotificationListenerService() {
     private val processingScopes = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val rerunScopes = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
+    // Jadwal bangun antrean per scope (satu saja, yang paling
+    // awal menang) + penghitung tertahan konfigurasi (secret
+    // kosong/gagal ambil) untuk backoff HELD tanpa membakar
+    // attempts item.
+    private val scheduledRetryJobs = mutableMapOf<String, Pair<Long, Job>>()
+    private val heldWaitsByScope = mutableMapOf<String, Int>()
+
+    /**
+     * Jadwalkan antrean bangun lagi sesudah [delayMs]. Snapshot
+     * dibuat ULANG saat jadwal jatuh tempo (bukan snapshot lama
+     * saat dijadwalkan): alamat preset terkini (www<->ZeroTier),
+     * secret tersinkron, dan token login terbaru yang dipakai,
+     * bukan alamat lama sampai gagal 20x. Scope berubah (ganti
+     * akun/server) = antrean scope baru yang diproses; antrean
+     * lama tetap tertahan sampai admin pemiliknya login lagi
+     * dan wakeQueue() membangunkan.
+     */
+    private fun scheduleQueueRetry(scopeKey: String, delayMs: Long) {
+        val fireAt = System.currentTimeMillis() + delayMs
+        synchronized(queueLock) {
+            val existing = scheduledRetryJobs[scopeKey]
+            if (existing != null && existing.first <= fireAt + 1000L &&
+                existing.second.isActive) return
+            existing?.second?.cancel()
+            val job = scope.launch {
+                delay(delayMs)
+                synchronized(queueLock) {
+                    if (scheduledRetryJobs[scopeKey]?.first == fireAt) {
+                        scheduledRetryJobs.remove(scopeKey)
+                    }
+                }
+                processQueue(snapshotOf(CustomerApplication.sessionManager))
+            }
+            scheduledRetryJobs[scopeKey] = fireAt to job
+        }
+    }
+
     /** Retry manual daftar gagal batas; UI memakai companion. */
     fun retryFailedManually(): Int =
         retryFailedManually(applicationContext)
@@ -681,17 +719,27 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             promoteOverflow(snapshot.scope)
             var eventForNext = firstEvent
             var eventForNextId = firstEventId
+            // Snapshot aktif diperbarui tiap item: ganti preset
+            // www<->ZeroTier / secret tersinkron / login ulang di
+            // tengah antrean langsung dipakai item berikut, retry
+            // tidak menembak alamat lama sampai gagal 20x.
+            var activeSnapshot = snapshot
             while (true) {
                 // Logout/ganti akun/gateway dimatikan di tengah
                 // antrean: berhenti sebelum item berikut, tanpa
                 // membakar attempts item yang belum terkirim.
                 val current = snapshotOf(CustomerApplication.sessionManager)
                 if (!current.canProcess || current.scope != snapshot.scope) return
+                activeSnapshot = current
                 val items = loadQueue(snapshot.scope)
                 val now = System.currentTimeMillis()
-                val due = items.firstOrNull {
-                        !PaymentGatewayPolicy.isFailedAwaitingManualRetry(it.attempts) &&
-                            it.nextRetryAt <= now }
+                // Item macet yang masih backoff/gagal batas
+                // dilewati; item belakang yang jatuh tempo tetap
+                // jalan (tidak head-of-line blocking).
+                val dueIdx = PaymentGatewayPolicy.dueIndex(
+                    items.map { it.attempts },
+                    items.map { it.nextRetryAt }, now)
+                val due = if (dueIdx >= 0) items[dueIdx] else null
                 if (due == null) {
                     // Gagal 20x ditampilkan sekali per event (#16).
                     val prefs = queuePrefs(snapshot.scope)
@@ -714,10 +762,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                             !PaymentGatewayPolicy.isFailedAwaitingManualRetry(it.attempts) }
                         .minOfOrNull { it.nextRetryAt }
                     if (nextAt != null && nextAt > now) {
-                        scope.launch {
-                            delay((nextAt - now).coerceIn(1000L, 30 * 60 * 1000L))
-                            processQueue(snapshot)
-                        }
+                        scheduleQueueRetry(snapshot.scope,
+                            (nextAt - now).coerceIn(1000L, 30 * 60 * 1000L))
                     }
                     return
                 }
@@ -730,9 +776,31 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                     status = "Mengirim ulang dari antrean (percobaan ${due.attempts + 1})..."
                 ).also { addEvent(it) }
                 eventForNext = null; eventForNextId = ""
-                val outcome = sendWebhookPayload(snapshot, due.service, due.pkgName,
+                val outcome = sendWebhookPayload(activeSnapshot, due.service, due.pkgName,
                     due.title, due.content, event, due.eventId, due.postTime)
-                if (outcome == SendResult.HELD) return
+                if (outcome == SendResult.HELD) {
+                    // Konfigurasi belum siap (secret kosong/gagal
+                    // diambil): item ditahan utuh tanpa membakar
+                    // attempts, TETAPI antrean wajib punya jadwal
+                    // bangun sendiri (backoff naik) agar sinkron
+                    // secret dicoba lagi begitu server/jaringan
+                    // pulih — tidak tertahan tanpa jadwal sampai
+                    // notifikasi/login berikutnya. Secret yang
+                    // tersinkron/preset ganti/login/gateway hidup
+                    // membangunkan lebih awal lewat wakeQueue().
+                    val waits = synchronized(queueLock) {
+                        val w = heldWaitsByScope[snapshot.scope] ?: 0
+                        heldWaitsByScope[snapshot.scope] = w + 1
+                        w
+                    }
+                    scheduleQueueRetry(snapshot.scope,
+                        PaymentGatewayPolicy.heldRetryDelayMs(waits))
+                    return
+                }
+                // Konfigurasi terbukti siap: backoff HELD direset.
+                synchronized(queueLock) {
+                    heldWaitsByScope.remove(snapshot.scope)
+                }
                 val done = outcome == SendResult.DONE
                 // Transisi antrean satu lock dengan enqueue/retry.
                 val after = synchronized(queueLock) { loadQueue(snapshot.scope) }
@@ -746,7 +814,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                     }
                     if (!saved) {
                         // Save gagal: jeda, jangan kirim ulang rapat.
-                        scope.launch { delay(60_000); processQueue(snapshot) }
+                        scheduleQueueRetry(snapshot.scope, 60_000)
                         return
                     }
                     promoteOverflow(snapshot.scope)
@@ -762,10 +830,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                     val backoffMs = if (duplicateProcessing) {
                         PaymentGatewayPolicy.duplicateProcessingDelayMs(
                             due.processingWaits)
-                    } else when (due.attempts) {
-                        0 -> 30_000L; 1 -> 60_000L; 2 -> 120_000L
-                        3 -> 300_000L; 4 -> 600_000L; else -> 1_800_000L
-                    }
+                    } else PaymentGatewayPolicy.retryBackoffMs(due.attempts)
                     val savedAttempts = synchronized(queueLock) {
                         for (q in after) if (q.eventId == due.eventId) {
                             if (duplicateProcessing) {
@@ -785,20 +850,22 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                         saveQueue(snapshot.scope, after)
                     }
                     if (!savedAttempts) {
-                        scope.launch { delay(60_000); processQueue(snapshot) }
+                        scheduleQueueRetry(snapshot.scope, 60_000)
                         return
                     }
-                    if (duplicateProcessing) {
-                        continue
+                    if (!duplicateProcessing) {
+                        event.status = "⚠️ Belum terkirim — tersimpan di antrean HP, dicoba lagi otomatis (${backoffMs / 1000} detik)."
                     }
-                    event.status = "⚠️ Belum terkirim — tersimpan di antrean HP, dicoba lagi otomatis (${backoffMs / 1000} detik)."
-                    // Jaringan/auth/server belum siap: berhenti agar
-                    // attempts semua item tidak terbakar berurutan.
-                    scope.launch {
-                        delay(backoffMs)
-                        processQueue(snapshot)
-                    }
-                    return
+                    // Item macet ini dijadwal ulang dengan backoff
+                    // lalu antrean LANJUT ke item lain yang jatuh
+                    // tempo: satu pembayaran macet tidak menahan
+                    // pembayaran belakangnya berjam-jam sampai
+                    // sukses/20x (head-of-line blocking). Tiap
+                    // item hanya dicoba sekali per putaran karena
+                    // nextRetryAt-nya selalu di masa depan; putaran
+                    // berakhir di cabang due==null yang menjadwalkan
+                    // bangun pada nextRetryAt paling awal.
+                    continue
                 }
             }
         } finally {
@@ -806,7 +873,9 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                 processingScopes.remove(snapshot.scope)
                 rerunScopes.remove(snapshot.scope)
             }
-            if (rerun) scope.launch { processQueue(snapshot) }
+            if (rerun) scope.launch {
+                processQueue(snapshotOf(CustomerApplication.sessionManager))
+            }
         }
     }
 
@@ -947,9 +1016,11 @@ class PaymentNotificationListenerService : NotificationListenerService() {
      * promo/belum cocok masuk review): item selesai, antrean
      * belakang lanjut. CONTINUE = event sama masih diproses
      * server: backoff item ini, belakang tetap jalan.
-     * RETRY_STOP = belum diputuskan (jaringan/auth/server).
+     * RETRY_STOP = belum diputuskan (jaringan/auth/server):
+     * item ini backoff, antrean lanjut item lain.
      * HELD = konfigurasi belum siap (server/secret kosong):
-     * item ditahan utuh tanpa membakar attempts. */
+     * item ditahan utuh tanpa membakar attempts dan antrean
+     * dijadwalkan bangun lagi sendiri (heldRetryDelayMs). */
     private fun sendWebhookPayload(
         snapshot: Snapshot,
         service: String,

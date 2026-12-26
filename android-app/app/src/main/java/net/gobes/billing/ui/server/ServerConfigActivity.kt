@@ -214,6 +214,19 @@ class ServerConfigActivity : AppCompatActivity() {
                     CookieManager.getInstance().flush()
                 }
                 session.saveConfig(url, selectedPortal)
+                // Alamat tersimpan (termasuk ganti preset
+                // www<->ZeroTier server yang sama): bangunkan
+                // antrean pembayaran agar retry memakai alamat
+                // terkini sekarang juga, bukan alamat lama.
+                // Gerbang listener tetap menjaga gateway/login.
+                if (net.gobes.billing.service.PaymentGatewayPolicy
+                        .shouldWakeQueueAfterServerSave(
+                            session.getServerBaseUrl())) {
+                    try {
+                        net.gobes.billing.service
+                            .PaymentNotificationListenerService.wakeQueue()
+                    } catch (_: Exception) {}
+                }
                 Toast.makeText(this, "Pengaturan berhasil disimpan!", Toast.LENGTH_SHORT).show()
                 if (!configChanged && session.isLoggedIn()) {
                     // Tidak ada yang berubah: kembali saja, sesi kasir/
@@ -552,6 +565,16 @@ class ServerConfigActivity : AppCompatActivity() {
                 // Simpan konfigurasi dengan base URL yang terbukti bekerja
                 val session = CustomerApplication.sessionManager
                 session.saveServerBaseUrl(result.baseUrl)
+                // Server dari QR tersimpan: antrean dibangunkan
+                // dengan alamat terkini (gerbang listener tetap
+                // menjaga gateway hidup + admin login).
+                if (net.gobes.billing.service.PaymentGatewayPolicy
+                        .shouldWakeQueueAfterServerSave(result.baseUrl)) {
+                    try {
+                        net.gobes.billing.service
+                            .PaymentNotificationListenerService.wakeQueue()
+                    } catch (_: Exception) {}
+                }
                 if (result.ispName.isNotBlank()) {
                     session.saveIspName(result.ispName)
                 }
