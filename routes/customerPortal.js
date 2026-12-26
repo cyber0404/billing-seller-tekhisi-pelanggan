@@ -1048,6 +1048,9 @@ function gatewayDefaultExpiresAtIso(gateway, nowMs) {
 }
 
 const pppoeTrafficSamples = new Map();
+// Respons trafik cache 2 dtk + single-flight per pelanggan:
+// polling 3 dtk tidak login MikroTik baru tiap kali.
+const pppoeTrafficResponseCache = new Map();
 
 function prunePppoeTrafficSamples(now) {
   const maxAgeMs = 3 * 60 * 1000;
@@ -2809,6 +2812,27 @@ router.get('/api/pppoe-traffic', async (req, res) => {
 
   const now = Date.now();
   prunePppoeTrafficSamples(now);
+  const trafficKey = `${routerId || 'default'}:${username}`;
+  const cachedTraffic = pppoeTrafficResponseCache.get(trafficKey);
+  if (cachedTraffic && cachedTraffic.data &&
+      now - cachedTraffic.at < 2000) {
+    return res.json(cachedTraffic.data);
+  }
+  if (cachedTraffic && cachedTraffic.promise) {
+    const shared = await cachedTraffic.promise.catch(() => null);
+    if (shared) return res.json(shared);
+  }
+  let resolveTraffic = null;
+  const trafficPromise = new Promise((r) => { resolveTraffic = r; });
+  pppoeTrafficResponseCache.set(trafficKey,
+    { at: now, data: null, promise: trafficPromise });
+  const origTrafficJson = res.json.bind(res);
+  res.json = (data) => {
+    pppoeTrafficResponseCache.set(trafficKey,
+      { at: Date.now(), data, promise: null });
+    if (resolveTraffic) resolveTraffic(data);
+    return origTrafficJson(data);
+  };
 
   let conn = null;
   try {

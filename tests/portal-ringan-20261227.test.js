@@ -156,6 +156,16 @@ const svc = require('../services/customerDeviceService');
   ok(sw.includes("path.startsWith('/customer/')"),
      'SW tetap tidak meng-cache halaman pelanggan');
 
+  const svcSrc = fs.readFileSync(
+    path.join(root, 'services/customerDeviceService.js'), 'utf8');
+  ok(svcSrc.includes('function identityIndex(rows)'),
+     'indeks identitas sekali, bukan scan per token');
+  ok(svcSrc.includes('activePppoeSessionsMapCached'),
+     'peta PPPoE MikroTik cache single-flight');
+  const routeSrc2 = fs.readFileSync(
+    path.join(root, 'routes/customerPortal.js'), 'utf8');
+  ok(routeSrc2.includes('pppoeTrafficResponseCache'),
+     'respons trafik cache 2 dtk single-flight');
   console.log('\n' + n + ' pemeriksaan lulus');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

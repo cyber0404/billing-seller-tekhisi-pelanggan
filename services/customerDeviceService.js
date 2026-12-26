@@ -26,6 +26,19 @@ function acsEndpointMissing(e) {
   return st === 404 || st === 405;
 }
 const _refreshByDevice = new Map();
+// Peta sesi PPPoE MikroTik: cache 4 dtk single-flight agar
+// refresh dashboard beruntun tidak login semua router lagi.
+let _pppoeMapCache = { at: 0, promise: null };
+function activePppoeSessionsMapCached() {
+  if (_pppoeMapCache.promise &&
+      Date.now() - _pppoeMapCache.at < 4000) {
+    return _pppoeMapCache.promise;
+  }
+  const promise = mikrotikService.getActivePppoeSessionsMap()
+    .catch(() => new Map());
+  _pppoeMapCache = { at: Date.now(), promise };
+  return promise;
+}
 
 // Semua hasil query dari semua server ACS. Dulu hanya data[0]
 // server pertama: tag/PPPoE bersama (mis. @NOC) bisa menunjuk
@@ -200,28 +213,56 @@ function loadCustomerIdentityRows() {
       mac_address FROM customers`).all();
   }
 }
+/** Indeks identitas sekali per daftar pelanggan: token ->
+ * pemilik. Semantik PERSIS scan lama (exact/MAC/nomor/id),
+ * tapi assess 229 modem tidak lagi scan 157 pelanggan per
+ * token (CPU sinkron pemblokir event loop tiap refresh). */
+const _identityIndexCache = new WeakMap();
+function identityIndex(rows) {
+  const list = rows || [];
+  let idx = _identityIndexCache.get(list);
+  if (idx) return idx;
+  const { normalizeMacFull } = require('../utils/techAudit32Guard');
+  idx = new Map();
+  const add = (key, id) => {
+    if (!key) return;
+    if (!idx.has(key)) idx.set(key, new Set());
+    idx.get(key).add(id);
+  };
+  for (const r of list) {
+    const id = Number(r.id);
+    const fields = [r.pppoe_username, r.genieacs_tag,
+      r.hotspot_username, r.onu_sn];
+    for (const v of fields) {
+      const t = String(v || '').trim();
+      if (t) add('x:' + t.toLowerCase(), id);
+      const mac = normalizeMacFull(v);
+      if (mac !== null) add('m:' + mac, id);
+    }
+    const mac = normalizeMacFull(r.mac_address);
+    if (mac !== null) add('m:' + mac, id);
+    const phone = normalizePhoneIdDigits(r.phone);
+    if (phone !== null) add('p:' + phone, id);
+    add('i:' + String(r.id), id);
+  }
+  _identityIndexCache.set(list, idx);
+  return idx;
+}
 /** Semua pelanggan yang identitas persisnya sama dengan token. */
 function tokenOwnerIds(token, rows) {
   const clean = String(token ?? '').replace(/[\r\n\t]+/g, '').trim();
   const owners = new Set();
   if (!clean) return owners;
   const { normalizeMacFull } = require('../utils/techAudit32Guard');
-  const lower = clean.toLowerCase();
+  const idx = identityIndex(rows || []);
+  const keys = ['x:' + clean.toLowerCase(), 'i:' + clean];
   const mac = normalizeMacFull(clean);
+  if (mac !== null) keys.push('m:' + mac);
   const phone = normalizePhoneIdDigits(clean);
-  for (const r of rows || []) {
-    const fields = [r.pppoe_username, r.genieacs_tag,
-      r.hotspot_username, r.onu_sn];
-    const exact = fields.some((v) =>
-      String(v || '').trim() !== '' &&
-      String(v).trim().toLowerCase() === lower);
-    const macHit = mac !== null &&
-      (normalizeMacFull(r.mac_address) === mac ||
-        fields.some((v) => normalizeMacFull(v) === mac));
-    const phoneHit = phone !== null &&
-      normalizePhoneIdDigits(r.phone) === phone;
-    const idHit = String(r.id) === clean;
-    if (exact || macHit || phoneHit || idHit) owners.add(Number(r.id));
+  if (phone !== null) keys.push('p:' + phone);
+  for (const k of keys) {
+    const hit = idx.get(k);
+    if (hit) for (const id of hit) owners.add(id);
   }
   return owners;
 }
@@ -1397,7 +1438,7 @@ async function getCustomerDeviceData(tag, options = {}) {
     const pppoeUser = extractPppoeUser(device);
     if (pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-') {
       const activeSessionsMap = await Promise.race([
-        mikrotikService.getActivePppoeSessionsMap(),
+        activePppoeSessionsMapCached(),
         new Promise(r => setTimeout(() => r(new Map()), 500))
       ]).catch(() => new Map());
       if (activeSessionsMap.has(pppoeUser.toLowerCase())) {
@@ -2392,7 +2433,7 @@ async function getCustomerDeviceDataForProfile(profile, options = {}) {
       const pppoeUser = extractPppoeUser(device);
       if (pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-') {
         const map = await Promise.race([
-          mikrotikService.getActivePppoeSessionsMap(),
+          activePppoeSessionsMapCached(),
           new Promise(r => setTimeout(() => r(new Map()), 500))
         ]).catch(() => new Map());
         isPppoeActive = map.has(pppoeUser.toLowerCase());
