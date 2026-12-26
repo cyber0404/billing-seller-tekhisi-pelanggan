@@ -21,7 +21,7 @@
     .topbar a:hover{color:#38bdf8}
     .topbar h1{font-size:18px;font-weight:700;color:#f1f5f9;display:flex;align-items:center;gap:8px}
     
-    .container{max-width:800px;margin:0 auto;padding:24px 16px}
+    .container{max-width:800px;margin:0 auto;padding:24px 16px;min-width:0}
     
     /* Alert Styles */
     .alert{padding:14px 18px;border-radius:12px;margin-bottom:20px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:500}
@@ -29,18 +29,22 @@
     .alert-danger{background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.3);color:#f87171}
     
     /* Balance Summary Card */
-    .balance-card{background:linear-gradient(135deg,#1e293b 0%,#0f172a 100%);border:1px solid #334155;border-radius:20px;padding:24px;margin-bottom:24px;display:flex;justify-content:space-between;align-items:center}
+    .balance-card{background:linear-gradient(135deg,#1e293b 0%,#0f172a 100%);border:1px solid #334155;border-radius:20px;padding:24px;margin-bottom:24px;display:flex;justify-content:space-between;align-items:center;min-width:0}
+    .balance-info{min-width:0;overflow-wrap:anywhere}
     .balance-info h2{font-size:32px;font-weight:800;color:#f8fafc;margin-top:6px}
     .balance-info p{font-size:13px;color:#94a3b8;font-weight:600;text-transform:uppercase;letter-spacing:1px}
 
-    /* Layout */
-    .topup-grid{display:grid;grid-template-columns:1fr;gap:24px}
-    
-    .card-panel{background:#1e293b;border:1px solid #334155;border-radius:20px;padding:24px;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1)}
+    /* Layout: minmax(0,1fr)+anak grid min-width:0 agar tabel
+       riwayat lebar tidak mendorong halaman keluar layar HP;
+       tabelnya sendiri yang scroll di dalam kartu. */
+    .topup-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0}
+    .topup-grid>*{min-width:0;max-width:100%}
+
+    .card-panel{background:#1e293b;border:1px solid #334155;border-radius:20px;padding:24px;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);min-width:0}
     .card-panel h3{font-size:16px;font-weight:700;color:#f1f5f9;margin-bottom:20px;display:flex;align-items:center;gap:8px}
     
     /* Nominal Presets */
-    .preset-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}
+    .preset-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
     .preset-btn{background:#0f172a;border:1px solid #334155;color:#cbd5e1;border-radius:12px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;transition:all .2s;font-family:'Outfit',sans-serif}
     .preset-btn:hover{border-color:#0369a1}
     .preset-btn.active{border-color:#0369a1;color:#fff;background:linear-gradient(135deg,#0369a1,#075985)}
@@ -54,10 +58,10 @@
     .btn-submit:hover{opacity:.95;transform:translateY(-1px)}
     
     /* History Table */
-    .history-card{background:#1e293b;border:1px solid #334155;border-radius:20px;padding:24px;margin-top:24px}
+    .history-card{background:#1e293b;border:1px solid #334155;border-radius:20px;padding:24px;margin-top:24px;min-width:0;max-width:100%;overflow:hidden}
     .history-card h3{font-size:16px;font-weight:700;color:#f1f5f9;margin-bottom:16px}
-    .table-responsive{overflow-x:auto}
-    table{width:100%;border-collapse:collapse;text-align:left}
+    .table-responsive{overflow-x:auto;max-width:100%;min-width:0;-webkit-overflow-scrolling:touch}
+    table{width:100%;min-width:560px;border-collapse:collapse;text-align:left}
     th{padding:12px 16px;font-size:12px;font-weight:700;color:#94a3b8;text-transform:uppercase;border-bottom:1px solid #334155}
     td{padding:14px 16px;font-size:13px;border-bottom:1px solid #334155;color:#e2e8f0}
     tr:last-child td{border-bottom:none}
@@ -73,21 +77,29 @@
     .no-data{text-align:center;padding:40px 20px;color:var(--role-muted)}
 
     @media(max-width:576px){
-      .preset-grid{grid-template-columns:repeat(2,1fr)}
+      .preset-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .container{padding:16px 12px}
+      .card-panel,.history-card,.balance-card{padding:16px}
+      .topbar{padding:12px;gap:8px}
+      .topbar a,.topbar h1{min-width:0}
+      .btn-pay{display:inline-flex;align-items:center;min-height:44px;padding:8px 12px}
     }
     
     /* Payment Method Styles */
     .payment-grid{
       display:grid;
-      grid-template-columns:repeat(auto-fill,minmax(140px,1fr));
+      grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));
       gap:12px;
       margin-top:10px;
     }
     @media(max-width:576px){
-      .payment-grid{grid-template-columns:repeat(2,1fr);gap:10px}
+      .payment-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     }
     
-    .payment-radio{position:absolute;opacity:0;pointer-events:none}
+    /* Radio tersembunyi jangan ikut .form-group input{width:100%}:
+       lebar 100% + posisi absolutnya mendorong scrollWidth halaman
+       keluar layar HP walau tidak terlihat. */
+    .payment-radio{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
     .payment-card{
       background:#0f172a;
       border:2px solid #334155;

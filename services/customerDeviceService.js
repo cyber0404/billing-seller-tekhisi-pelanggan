@@ -11,6 +11,15 @@ const { logger } = require('../config/logger');
 const genieacsApi = require('../config/genieacs');
 const mikrotikService = require('./mikrotikService');
 
+// Cache daftar ACS portal (30 dtk hanya untuk hasil utuh) +
+// dedupe Poll ONU per modem. Dideklarasikan di atas agar
+// requestRefresh bisa membatalkan cache daftar.
+let _acsListCache = { at: 0, promise: null };
+function invalidateAcsListCache() {
+  _acsListCache = { at: 0, promise: null };
+}
+const _refreshByDevice = new Map();
+
 // Semua hasil query dari semua server ACS. Dulu hanya data[0]
 // server pertama: tag/PPPoE bersama (mis. @NOC) bisa menunjuk
 // record modem lain lebih dulu, modem pemilik sebenarnya di
@@ -107,11 +116,42 @@ async function findDeviceByPppoe(pppoeUser) {
   }
 }
 
-async function fetchFullDevice(tag) {
+// Kunci query identitas persis satu modem: _id/tag/serial/
+// MAC/PPPoE semua jalur. Dipakai resolver + pencarian langsung
+// portal agar definisinya satu.
+const DEVICE_IDENTITY_QUERY_KEYS = [
+  '_id',
+  '_tags',
+  '_deviceId._SerialNumber',
+  'DeviceID.SerialNumber',
+  'InternetGatewayDevice.DeviceInfo.SerialNumber',
+  'Device.DeviceInfo.SerialNumber',
+  'VirtualParameters.MACAddress',
+  'VirtualParameters.MacAddress',
+  'VirtualParameters.macAddress',
+  'VirtualParameters.mac_address',
+  'VirtualParameters.WANMAC',
+  'VirtualParameters.WanMac',
+  'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.MACAddress',
+  'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1.MACAddress',
+  'InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.MACAddress',
+  'Device.Ethernet.Interface.1.MACAddress',
+  'VirtualParameters.pppoeUsername2',
+  'VirtualParameters.pppoeUsername',
+  'VirtualParameters.pppUsername',
+  'VirtualParameters.PPPoEUser',
+  ...PPPOE_USER_KEYS
+];
+
+async function fetchFullDevice(deviceId) {
+  // Data penuh HANYA _id persis, bukan tag: modem lain bisa
+  // bertag sama dengan _id modem ini (atau tag bersama), dan
+  // hasil pertama query tag bisa modem orang lain.
+  const id = String(deviceId ?? '').trim();
+  if (!id) return null;
   try {
-    const query = { $or: [{ _id: tag }, { _tags: tag }] };
-    // Always get full data
-    return await searchDeviceAcrossServers(query, true);
+    const rows = await searchDevicesAcrossServers({ _id: id }, true);
+    return rows.find((d) => String(d && d._id) === id) || null;
   } catch (e) {
     logger.error(`[CustomerDevice] Error fetching full device: ${e.message}`);
     return null;
@@ -329,17 +369,7 @@ async function resolveDeviceToken(input, options = {}) {
   };
 
   // 1. FAST SINGLE COMBINED QUERY: Cek _id, _tags, serial number, dan seluruh parameter PPPoE sekaligus dalam 1 query GenieACS
-  const combinedKeys = [
-    '_id',
-    '_tags',
-    '_deviceId._SerialNumber',
-    'DeviceID.SerialNumber',
-    'VirtualParameters.pppoeUsername2',
-    'VirtualParameters.pppoeUsername',
-    'VirtualParameters.pppUsername',
-    'VirtualParameters.PPPoEUser',
-    ...PPPOE_USER_KEYS
-  ];
+  const combinedKeys = DEVICE_IDENTITY_QUERY_KEYS;
   try {
     const query = { $or: combinedKeys.map(k => ({ [k]: token })) };
     const direct = await searchDevicesAcrossServers(query, true);
@@ -426,9 +456,13 @@ const parameterPaths = {
   ],
   ssid: [
     'VirtualParameters.WlanSSID',
-    'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID',
-    'Device.WiFi.SSID.1.SSID',
-    'Device.WiFi.SSID.2.SSID'
+    // Slot 5 (5GHz) dan slot lain yang ada ikut dibaca:
+    // modem yang SSID-nya hanya di slot 5/2/3 dst. dulu
+    // tampil '-' walau ACS terbaca.
+    ...[1, 5, 2, 3, 4, 6, 7, 8].map((n) =>
+      `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.SSID`),
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) =>
+      `Device.WiFi.SSID.${n}.SSID`)
   ],
   rxPower: [
     'VirtualParameters.RXPower',
@@ -502,15 +536,17 @@ const parameterPaths = {
     'VirtualParameters.activedevices',
     'VirtualParameters.userconnected',
     'VirtualParameters.getAssociation',
-    'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.TotalAssociations',
-    'InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.TotalAssociations',
-    'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.AssociatedDeviceNumberOfEntries',
-    'InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.AssociatedDeviceNumberOfEntries',
-    'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.Associations',
-    'InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.Associations',
+    // Semua slot WLAN/AP: hitungan dipilih SATU sumber per
+    // band di countConnectedUsers, daftar ini untuk
+    // projection daftar ACS saja.
+    ...[1, 5, 2, 3, 4, 6, 7, 8].flatMap((n) => [
+      `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.TotalAssociations`,
+      `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.AssociatedDeviceNumberOfEntries`,
+      `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.Associations`
+    ]),
     'InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries',
-    'Device.WiFi.AccessPoint.1.AssociatedDeviceNumberOfEntries',
-    'Device.WiFi.AccessPoint.2.AssociatedDeviceNumberOfEntries',
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) =>
+      `Device.WiFi.AccessPoint.${n}.AssociatedDeviceNumberOfEntries`),
     'Device.Hosts.HostNumberOfEntries'
   ]
 };
@@ -757,34 +793,40 @@ function formatRelativeTime(value) {
 
 function collectRefreshObjects(device) {
   const objects = [];
-  const isTr181 = !!device?.Device;
-
-  if (isTr181) {
-    // TR-181 Device - validate before pushing
-    if (device?.Device?.Hosts?.Host) {
-      objects.push('Device.Hosts.Host');
+  const numericKeys = (obj) => Object.keys(obj || {})
+    .filter((k) => /^\d+$/.test(k))
+    .sort((a, b) => Number(a) - Number(b));
+  if (device?.Device) {
+    // TR-181: hanya objek yang benar-benar ada di cache ACS
+    // (Error 9005), semua AP yang ada bukan hanya 1-2.
+    if (device.Device.DeviceInfo) objects.push('Device.DeviceInfo');
+    if (device.Device.Hosts?.Host) objects.push('Device.Hosts.Host');
+    else if (device.Device.Hosts) objects.push('Device.Hosts');
+    for (const n of numericKeys(device.Device.WiFi?.AccessPoint)) {
+      const ap = device.Device.WiFi.AccessPoint[n];
+      objects.push(ap && ap.AssociatedDevice
+        ? `Device.WiFi.AccessPoint.${n}.AssociatedDevice`
+        : `Device.WiFi.AccessPoint.${n}`);
     }
-    if (device?.Device?.WiFi?.AccessPoint?.['1']) {
-      objects.push('Device.WiFi.AccessPoint.1.AssociatedDevice');
-    }
-    if (device?.Device?.WiFi?.AccessPoint?.['2']) {
-      objects.push('Device.WiFi.AccessPoint.2.AssociatedDevice');
-    }
-  } else {
-    // TR-098 Device (InternetGatewayDevice) - validate before pushing
-    // FIX for Error 9005: Only query objects that exist in device cache
-    // Some devices (e.g. ZTE GM220-S XPON) don't have LANDevice/WiFi support
-    if (device?.InternetGatewayDevice?.LANDevice?.['1']?.Hosts?.Host) {
+  } else if (device?.InternetGatewayDevice) {
+    // TR-098: slot WLAN yang ada dipoll walau tabel
+    // AssociatedDevice-nya belum di cache (refresh slotnya
+    // sendiri membaca SSID/jumlah pengguna), semua slot.
+    const igd = device.InternetGatewayDevice;
+    if (igd.DeviceInfo) objects.push('InternetGatewayDevice.DeviceInfo');
+    const lan = igd.LANDevice?.['1'];
+    if (lan?.Hosts?.Host) {
       objects.push('InternetGatewayDevice.LANDevice.1.Hosts.Host');
+    } else if (lan?.Hosts) {
+      objects.push('InternetGatewayDevice.LANDevice.1.Hosts');
     }
-    if (device?.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration?.['1']?.AssociatedDevice) {
-      objects.push('InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.AssociatedDevice');
-    }
-    if (device?.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration?.['5']) {
-      objects.push('InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.AssociatedDevice');
+    for (const n of numericKeys(lan?.WLANConfiguration)) {
+      const slot = lan.WLANConfiguration[n];
+      objects.push(slot && slot.AssociatedDevice
+        ? `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.AssociatedDevice`
+        : `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}`);
     }
   }
-
   return Array.from(new Set(objects));
 }
 
@@ -964,11 +1006,176 @@ function phoneFromPnJid(jid) {
   return user.replace(/\D/g, '') || null;
 }
 
+
+// ── SSID / jumlah pengguna / RX: satu sumber yang benar ─────
+// Slot WLAN/AP bisa 1-8; SSID utama dipilih dari slot yang
+// menyala (slot 1 didahulukan, lalu 5, lalu slot lain yang
+// ada), bukan hanya slot 1. Jumlah pengguna dipilih SATU
+// sumber hitungan per band/host: TotalAssociations dan
+// AssociatedDeviceNumberOfEntries slot yang sama adalah
+// hitungan yang sama, menjumlahkan semuanya menghitung
+// pengguna yang sama berkali-kali.
+const WLAN_ENABLE_FIELD_NAMES = ['Enable', 'X_HW_Enable',
+  'X_ZTE_Enable', 'X_CMCC_Enable', 'X_CT-COM_Enable',
+  'X_CU_Enable', 'X_FH_Enable'];
+function slotEnableState(slot) {
+  if (!slot || typeof slot !== 'object') return null;
+  const states = [];
+  for (const name of WLAN_ENABLE_FIELD_NAMES) {
+    if (!(name in slot)) continue;
+    const raw = getNestedValue(slot[name] && typeof slot[name] === 'object'
+      ? { v: slot[name] } : { v: { _value: slot[name] } }, 'v');
+    if (raw === true || raw === 1 ||
+        /^(true|1|yes|ya|on|aktif)$/i.test(String(raw ?? '').trim())) {
+      states.push(true);
+    } else if (raw === false || raw === 0 ||
+        /^(false|0|no|tidak|off|nonaktif)$/i.test(String(raw ?? '').trim())) {
+      states.push(false);
+    } else states.push(null);
+  }
+  if (!states.length || states.includes(null)) return null;
+  if (states.includes(false) && states.includes(true)) return null;
+  return states[0];
+}
+function cleanSsidValue(value) {
+  const v = String(value ?? '').trim();
+  return (v && v !== '-' && v.toLowerCase() !== 'n/a') ? v : '';
+}
+function extractSsid(device) {
+  if (!device || typeof device !== 'object') return '';
+  const slotOrder = [1, 5, 2, 3, 4, 6, 7, 8];
+  const candidates = [];
+  const wlan = device.InternetGatewayDevice?.LANDevice?.['1']
+    ?.WLANConfiguration || {};
+  for (const n of slotOrder) {
+    const slot = wlan[String(n)];
+    if (!slot) continue;
+    const ssid = cleanSsidValue(getNestedValue(slot, 'SSID'));
+    if (ssid) candidates.push({ ssid, enable: slotEnableState(slot),
+      order: slotOrder.indexOf(n) });
+  }
+  const tr181 = device.Device?.WiFi?.SSID || {};
+  for (const n of slotOrder) {
+    const slot = tr181[String(n)];
+    if (!slot) continue;
+    const ssid = cleanSsidValue(getNestedValue(slot, 'SSID'));
+    if (ssid) candidates.push({ ssid, enable: slotEnableState(slot),
+      order: 10 + slotOrder.indexOf(n) });
+  }
+  // Menyala terbukti > tak terbaca > mati; urutan slot utama
+  // dipertahankan di dalam kelompok yang sama.
+  const rank = (c) => c.enable === true ? 0 : c.enable === null ? 1 : 2;
+  candidates.sort((a, b) => rank(a) - rank(b) || a.order - b.order);
+  if (candidates.length && rank(candidates[0]) < 2) {
+    return candidates[0].ssid;
+  }
+  const vp = cleanSsidValue(getNestedValue(device,
+    'VirtualParameters.WlanSSID'));
+  if (vp) return vp;
+  return candidates.length ? candidates[0].ssid : '';
+}
+function parseCountValue(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = typeof value === 'number' ? value
+    : /^\d+$/.test(String(value).trim()) ? Number(String(value).trim())
+    : NaN;
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+function countAtPath(device, path) {
+  return parseCountValue(getNestedValue(device, path));
+}
+function countConnectedUsers(device) {
+  if (!device || typeof device !== 'object') return null;
+  // VirtualParameter total aktif: satu sumber total, bukan
+  // ditambah hitungan band/host yang sama.
+  let vpZero = false;
+  for (const path of ['VirtualParameters.activedevices',
+      'VirtualParameters.userconnected',
+      'VirtualParameters.getAssociation']) {
+    const n = countAtPath(device, path);
+    if (n !== null && n > 0) return n;
+    if (n === 0) vpZero = true;
+  }
+  // Per band/slot: satu parameter hitungan per slot
+  // (TotalAssociations, lalu AssociatedDeviceNumberOfEntries,
+  // lalu Associations), slot mati dilewati.
+  const wlan = device.InternetGatewayDevice?.LANDevice?.['1']
+    ?.WLANConfiguration || {};
+  let wlanSum = 0; let wlanSeen = false;
+  for (const key of Object.keys(wlan).filter((k) => /^\d+$/.test(k))) {
+    const slot = wlan[key];
+    if (!slot || slotEnableState(slot) === false) continue;
+    for (const field of ['TotalAssociations',
+        'AssociatedDeviceNumberOfEntries', 'Associations']) {
+      const n = parseCountValue(getNestedValue(slot, field));
+      if (n !== null) { wlanSum += n; wlanSeen = true; break; }
+    }
+  }
+  if (wlanSeen) return wlanSum;
+  const aps = device.Device?.WiFi?.AccessPoint || {};
+  let apSum = 0; let apSeen = false;
+  for (const key of Object.keys(aps).filter((k) => /^\d+$/.test(k))) {
+    const ap = aps[key];
+    if (!ap || slotEnableState(ap) === false) continue;
+    const n = parseCountValue(getNestedValue(ap,
+      'AssociatedDeviceNumberOfEntries'));
+    if (n !== null) { apSum += n; apSeen = true; }
+  }
+  if (apSeen) return apSum;
+  if (vpZero) return 0;
+  // Host adalah sumber total alternatif, bukan tambahan band.
+  const hosts = countAtPath(device,
+    'InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries');
+  if (hosts !== null) return hosts;
+  return countAtPath(device, 'Device.Hosts.HostNumberOfEntries');
+}
+function dedupeConnectedUsers(users) {
+  const { normalizeMacFull } = require('../utils/techAudit32Guard');
+  const byKey = new Map();
+  for (const u of users || []) {
+    const mac = normalizeMacFull(u && u.mac);
+    const ip = String((u && u.ip) || '').trim();
+    const key = mac ? 'mac:' + mac
+      : (ip && ip !== '-') ? 'ip:' + ip
+      : 'host:' + String((u && u.hostname) || '') + '|' +
+        String((u && u.iface) || '');
+    const prev = byKey.get(key);
+    if (!prev) { byKey.set(key, u); continue; }
+    // Gabungkan: status Online dan IP/hostname asli menang,
+    // pengguna yang sama dari Hosts + AssociatedDevice
+    // tidak tampil/terhitung dua kali.
+    byKey.set(key, {
+      hostname: prev.hostname && prev.hostname !== '-'
+        ? prev.hostname : u.hostname,
+      ip: prev.ip && prev.ip !== '-' ? prev.ip : u.ip,
+      mac: prev.mac && prev.mac !== '-' ? prev.mac : u.mac,
+      iface: prev.iface && prev.iface !== '-' ? prev.iface : u.iface,
+      status: (prev.status === 'Online' || u.status === 'Online')
+        ? 'Online' : prev.status
+    });
+  }
+  return [...byKey.values()];
+}
+function normalizeRxPowerValue(value) {
+  if (value === null || value === undefined || value === '' ||
+      value === '-' || value === 'N/A') return null;
+  const raw = parseFloat(value);
+  if (Number.isNaN(raw)) return null;
+  if (raw === 0 || raw >= 65535) return 'LOS';
+  if (raw < 0) {
+    // dBm negatif wajar (termasuk -51) adalah dBm langsung;
+    // hanya nilai centi-dBm (<-100, mis. -2150) dibagi 100.
+    // Dulu -51 menjadi -0,51.
+    return (raw >= -100 ? raw : raw / 100).toFixed(2);
+  }
+  const dbm = 30 + (Math.log10(raw * 1e-7) * 10);
+  return (Math.round(dbm * 100) / 100).toFixed(2);
+}
+
 function mapDeviceData(device, tag, isPppoeActive = false) {
   if (!device) return null;
 
-  const ssid = getParameterWithPaths(device, parameterPaths.ssid);
-  const ssidDisplay = ssid === 'N/A' ? '-' : ssid;
+  const ssidDisplay = extractSsid(device) || '-';
 
   const lastInformRaw =
     device?._lastInform ||
@@ -995,8 +1202,11 @@ function mapDeviceData(device, tag, isPppoeActive = false) {
 
   let connectedUsers = [];
   try {
-    const hosts = device?.InternetGatewayDevice?.LANDevice?.['1']?.Hosts?.Host || device?.Device?.Hosts?.Host;
-    if (hosts && typeof hosts === 'object') {
+    const hostTables = [
+      device?.InternetGatewayDevice?.LANDevice?.['1']?.Hosts?.Host,
+      device?.Device?.Hosts?.Host
+    ].filter((h) => h && typeof h === 'object');
+    for (const hosts of hostTables) {
       for (const key in hosts) {
         if (!isNaN(key)) {
           const entry = hosts[key];
@@ -1019,11 +1229,16 @@ function mapDeviceData(device, tag, isPppoeActive = false) {
       }
     }
 
+    const wlanSlots = device?.InternetGatewayDevice?.LANDevice?.['1']
+      ?.WLANConfiguration || {};
+    const apSlots = device?.Device?.WiFi?.AccessPoint || {};
     const assocCandidates = [
-      device?.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration?.['1']?.AssociatedDevice,
-      device?.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration?.['5']?.AssociatedDevice,
-      device?.Device?.WiFi?.AccessPoint?.['1']?.AssociatedDevice,
-      device?.Device?.WiFi?.AccessPoint?.['2']?.AssociatedDevice
+      ...Object.keys(wlanSlots).filter((k) => /^\d+$/.test(k))
+        .sort((a, b) => Number(a) - Number(b))
+        .map((k) => wlanSlots[k]?.AssociatedDevice),
+      ...Object.keys(apSlots).filter((k) => /^\d+$/.test(k))
+        .sort((a, b) => Number(a) - Number(b))
+        .map((k) => apSlots[k]?.AssociatedDevice)
     ];
     for (const assoc of assocCandidates) {
       if (!assoc || typeof assoc !== 'object') continue;
@@ -1059,54 +1274,21 @@ function mapDeviceData(device, tag, isPppoeActive = false) {
     }
   } catch (e) {}
 
-  try {
-    const seen = new Set();
-    connectedUsers = connectedUsers.filter((u) => {
-      const mac = String(u?.mac || '').toUpperCase();
-      const ip = String(u?.ip || '');
-      const key = mac ? `${mac}|${ip}` : ip;
-      if (!key) return false;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  } catch {}
+  connectedUsers = dedupeConnectedUsers(connectedUsers);
 
-  let rxPower = getParameterWithPaths(device, parameterPaths.rxPower);
-  if (rxPower !== 'N/A' && rxPower !== '-' && rxPower !== '' && rxPower !== null && rxPower !== undefined) {
-    const raw = parseFloat(rxPower);
-    if (!isNaN(raw)) {
-      if (raw === 0 || raw >= 65535) {
-        rxPower = 'LOS';
-      } else if (raw < 0 && raw > -50) {
-        rxPower = raw.toFixed(2);
-      } else if (raw <= -50) {
-        rxPower = (raw / 100).toFixed(2);
-      } else if (raw > 0) {
-        const dbm = 30 + (Math.log10(raw * 1e-7) * 10);
-        rxPower = (Math.round(dbm * 100) / 100).toFixed(2);
-      }
-    }
-  }
+  const rxPower = normalizeRxPowerValue(
+    getParameterWithPaths(device, parameterPaths.rxPower));
   const pppoeIP = extractPppoeIp(device);
   const pppoeUsername = extractPppoeUser(device);
   const uptimeRaw = getParameterWithPaths(device, parameterPaths.uptime);
-  let totalAssociations = getParameterWithPaths(device, parameterPaths.userConnected);
-
-  // Fallback: If N/A or 0, count from connectedUsers list (LAN + WLAN)
-  if ((totalAssociations === 'N/A' || totalAssociations === 0 || totalAssociations === '0') && connectedUsers.length > 0) {
-    totalAssociations = connectedUsers.filter(u => u.status === 'Online').length;
-  }
-  // Belum terbaca = null (bukan 0 palsu); 0 hanya bila perangkat
-  // benar-benar melaporkan 0 / daftar pengguna kosong terverifikasi.
-  if (totalAssociations === 'N/A' || totalAssociations === '-' || totalAssociations === '' || totalAssociations === null || totalAssociations === undefined) {
-    totalAssociations = null;
-  }
-  if (typeof totalAssociations === 'string' && /^\d+$/.test(totalAssociations)) {
-    totalAssociations = parseInt(totalAssociations, 10);
-  }
-  if (typeof totalAssociations !== 'number' || !Number.isInteger(totalAssociations) || totalAssociations < 0) {
-    totalAssociations = null;
+  let totalAssociations = countConnectedUsers(device);
+  // Daftar pengguna terverifikasi mengoreksi hitungan 0/belum
+  // terbaca; belum terbaca tetap null, bukan 0 palsu.
+  const onlineListed = connectedUsers
+    .filter((u) => u.status === 'Online').length;
+  if ((totalAssociations === null || totalAssociations === 0) &&
+      connectedUsers.length > 0) {
+    totalAssociations = onlineListed;
   }
 
   function formatUptime(seconds) {
@@ -1183,7 +1365,19 @@ async function getCustomerDeviceData(tag, options = {}) {
   if (expectedId &&
       !assessDeviceOwnership(base, expectedId).ok) return null;
   const hasFullData = Boolean(base.InternetGatewayDevice || base.Device || base.VirtualParameters);
-  const device = hasFullData ? base : (await fetchFullDevice(base._id) || base);
+  let device = base;
+  if (!hasFullData) {
+    const full = await fetchFullDevice(base._id).catch(() => null);
+    if (full) {
+      // Data penuh konflik kepemilikan tidak boleh ditutupi
+      // projection/base: tampilkan tidak ada, bukan modem
+      // yang identitas penuhnya milik pelanggan lain.
+      if (String(full._id) !== String(base._id)) return null;
+      if (expectedId &&
+          !assessDeviceOwnership(full, expectedId).ok) return null;
+      device = full;
+    }
+  }
   
   let isPppoeActive = false;
   try {
@@ -1634,55 +1828,110 @@ async function requestRefresh(tag, actor = null) {
       return { ok: false, message: 'Server ACS tidak ditemukan.' };
     }
 
-    if (server.id === 'builtin') {
-      try {
-        try { require('./acsServerService').expireStaleBuiltinTasks({ deviceId: device._id }); } catch (_) {}
-        const pending = db.prepare(
-          `SELECT COUNT(*) AS c
-           FROM acs_tasks
-           WHERE device_id = ?
-             AND name IN ('refreshObject', 'getParameterValues', 'getParameterNames')
-             AND status IN ('pending', 'in_progress')`
-        ).get(device._id);
-        if (pending && pending.c > 0) {
-          return { ok: true, message: 'Sinkronisasi ONU masih berjalan. Mohon tunggu sebentar.' };
+    // Poll ONU membatalkan cache daftar ACS: dashboard
+    // berikutnya membaca daftar segar, bukan salinan 30 dtk
+    // sebelum poll.
+    invalidateAcsListCache();
+
+    const refreshObjects = collectRefreshObjects(device);
+    if (!refreshObjects.length) {
+      // 0 jalur = gagal jujur, bukan sukses "0 jalur dipoll".
+      return { ok: false, deviceId: device._id,
+        acsServerId: server.id, refreshObjects: [],
+        message: 'Modem ditemukan, tetapi tidak ada jalur data ' +
+          'TR-069 yang bisa dipoll dari ACS saat ini. ' +
+          'Coba lagi setelah modem terhubung, atau hubungi admin.' };
+    }
+
+    // Token kandidat berbeda (PPPoE/tag/serial/MAC/nomor)
+    // yang menunjuk modem sama hanya memoll sekali: hasil
+    // yang sedang berjalan / baru saja terkirim dipakai
+    // bersama, bukan task refresh berulang ke modem sama.
+    const dedupeKey = String(server.id) + ':' + String(device._id);
+    const existing = _refreshByDevice.get(dedupeKey);
+    if (existing &&
+        (existing.pending || Date.now() - existing.at < 30000)) {
+      const shared = await existing.promise.catch(() => null);
+      if (shared && shared.ok) {
+        return { ...shared, deduped: true,
+          message: 'Sinkronisasi ONU untuk modem ini sudah ' +
+            'diminta. Mohon tunggu sebentar lalu muat ulang.' };
+      }
+      if (existing.pending && shared) return { ...shared, deduped: true };
+    }
+
+    const doRefresh = async () => {
+      if (server.id === 'builtin') {
+        try {
+          try { require('./acsServerService').expireStaleBuiltinTasks({ deviceId: device._id }); } catch (_) {}
+          const pending = db.prepare(
+            `SELECT COUNT(*) AS c
+             FROM acs_tasks
+             WHERE device_id = ?
+               AND name IN ('refreshObject', 'getParameterValues', 'getParameterNames')
+               AND status IN ('pending', 'in_progress')`
+          ).get(device._id);
+          if (pending && pending.c > 0) {
+            return { ok: true, deviceId: device._id,
+              acsServerId: server.id, refreshObjects,
+              message: 'Sinkronisasi ONU masih berjalan. Mohon tunggu sebentar.' };
+          }
+        } catch (e) {
+          logger.debug(`[CustomerDevice] Unable to check pending ACS tasks for ${device._id}: ${e.message}`);
         }
-      } catch (e) {
-        logger.debug(`[CustomerDevice] Unable to check pending ACS tasks for ${device._id}: ${e.message}`);
+      }
+      const instance = genieacsApi.createAxiosInstance(server);
+      const tasksUrl = `/devices/${encodeURIComponent(device._id)}/tasks`;
+      for (const objectName of refreshObjects) {
+        await instance.post(tasksUrl,
+          { name: 'refreshObject', objectName }, { timeout: 15000 });
+      }
+      if (actor) {
+        auditTrail.logAuditTrail({
+          action: 'REFRESH_DEVICE',
+          entity_type: 'device',
+          entity_id: tag,
+          actor_type: actor.type || 'unknown',
+          actor_id: actor.id || null,
+          actor_name: actor.name || null,
+          details: { device_id: device._id, refreshObjects },
+          ip_address: actor.ip || null,
+          user_agent: actor.userAgent || null
+        });
+      }
+      return {
+        ok: true,
+        message: `Sinkronisasi ONU dimulai. ${refreshObjects.length} jalur TR-069 dipoll.`,
+        deviceId: device._id,
+        acsServerId: server.id,
+        refreshObjects
+      };
+    };
+    const entry = { at: Date.now(), pending: true, promise: null };
+    entry.promise = doRefresh()
+      .catch((e) => {
+        logger.error(`[CustomerDevice] Error requesting refresh for ${tag}: ${e.message}`);
+        return { ok: false, deviceId: device._id,
+          message: 'Gagal memulai sinkronisasi ONU.' };
+      })
+      .then((result) => {
+        entry.pending = false;
+        entry.at = Date.now();
+        // Kegagalan tidak menahan poll berikutnya 30 dtk.
+        if (!result.ok && _refreshByDevice.get(dedupeKey) === entry) {
+          _refreshByDevice.delete(dedupeKey);
+        }
+        return result;
+      });
+    _refreshByDevice.set(dedupeKey, entry);
+    if (_refreshByDevice.size > 500) {
+      for (const [k, v] of _refreshByDevice) {
+        if (!v.pending && Date.now() - v.at >= 30000) {
+          _refreshByDevice.delete(k);
+        }
       }
     }
-
-    const instance = genieacsApi.createAxiosInstance(server);
-    const tasksUrl = `/devices/${encodeURIComponent(device._id)}/tasks`;
-    const refreshObjects = collectRefreshObjects(device);
-
-    for (const objectName of refreshObjects) {
-      await instance.post(tasksUrl, { name: 'refreshObject', objectName }, { timeout: 15000 });
-    }
-
-    if (actor) {
-      auditTrail.logAuditTrail({
-        action: 'REFRESH_DEVICE',
-        entity_type: 'device',
-        entity_id: tag,
-        actor_type: actor.type || 'unknown',
-        actor_id: actor.id || null,
-        actor_name: actor.name || null,
-        details: {
-          device_id: device._id,
-          refreshObjects
-        },
-        ip_address: actor.ip || null,
-        user_agent: actor.userAgent || null
-      });
-    }
-
-    return {
-      ok: true,
-      message: `Sinkronisasi ONU dimulai. ${refreshObjects.length} jalur TR-069 dipoll.`,
-      deviceId: device._id,
-      acsServerId: server.id
-    };
+    return await entry.promise;
   } catch (e) {
     logger.error(`[CustomerDevice] Error requesting refresh for ${tag}: ${e.message}`);
     return { ok: false, message: 'Gagal memulai sinkronisasi ONU.' };
@@ -1839,6 +2088,13 @@ async function listAllDevices(limit = 999999, acsId = null) {
         ...parameterPaths.model,
         ...parameterPaths.softwareVersion,
         ...parameterPaths.userConnected,
+        ...[1, 5, 2, 3, 4, 6, 7, 8].flatMap((n) => [
+          `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.Enable`,
+          `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.OperatingFrequencyBand`,
+          `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.Channel`,
+          `Device.WiFi.SSID.${n}.Enable`,
+          `Device.WiFi.AccessPoint.${n}.Enable`
+        ]),
         'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress',
         'Device.PPP.Interface.1.ExternalIPAddress',
         'InternetGatewayDevice.LANDevice.1.Hosts.Host',
@@ -1939,11 +2195,9 @@ async function updateCustomerTag(oldTag, newTag, options = {}) {
 }
 
 // Portal pelanggan: satu daftar ACS ringan (projection sama
-// admin/NOC, cache 30 detik) lalu nilai kepemilikan persis,
-// bukan 5 query penuh paralel yang saling menembak ACS dan
-// dibuang race 5 detik. Guard tidak dilonggarkan: hanya modem
+// admin/NOC, cache 30 detik hanya hasil utuh) lalu nilai
+// kepemilikan persis. Guard tidak dilonggarkan: hanya modem
 // proofOwn tanpa proofOther yang ditampilkan.
-let _acsListCache = { at: 0, promise: null };
 function listAllDevicesCached() {
   if (_acsListCache.promise && Date.now() - _acsListCache.at < 30000) {
     return _acsListCache.promise;
@@ -1953,45 +2207,125 @@ function listAllDevicesCached() {
     message: e && e.message || 'ACS tidak terjangkau'
   }));
   _acsListCache = { at: Date.now(), promise };
+  // Kegagalan/partial tidak disimpan 30 detik: pemanggil
+  // berikutnya mencoba ACS lagi, bukan membaca kegagalan
+  // basi seolah modem tidak ditemukan.
+  promise.then((result) => {
+    if ((!result || !result.ok || result.partial ||
+        (Array.isArray(result.failedServers) &&
+         result.failedServers.length > 0)) &&
+        _acsListCache.promise === promise) {
+      invalidateAcsListCache();
+    }
+  }, () => {
+    if (_acsListCache.promise === promise) invalidateAcsListCache();
+  });
   return promise;
 }
-async function getCustomerDeviceDataForProfile(profile) {
+async function getCustomerDeviceDataForProfile(profile, options = {}) {
   const expectedId = Number(profile && profile.id) || null;
   if (!expectedId) return { deviceData: null, reason: 'not_found' };
   const listed = await listAllDevicesCached();
+  const failedServers = listed && Array.isArray(listed.failedServers)
+    ? listed.failedServers : [];
+  const listPartial = Boolean(listed &&
+    (listed.partial || failedServers.length > 0));
+  const listMeta = { partial: listPartial, failedServers };
   let rows;
   try { rows = loadCustomerIdentityRows(); }
-  catch (_) { return { deviceData: null, reason: 'acs_unavailable' }; }
+  catch (_) {
+    return { deviceData: null, reason: 'acs_unavailable', ...listMeta };
+  }
   const ownRow = rows.find((r) => Number(r.id) === expectedId) || {};
-  // Cadangan pencarian langsung identitas pelanggan ini sendiri
-  // (PPPoE/tag/MAC/serial/hotspot/nomor unik) bila daftar ACS
-  // tidak memuat jalurnya / daftar gagal: hasil hanya diterima
-  // bila kepemilikan persis terbukti, guard tidak dilonggarkan.
+  // Cadangan pencarian langsung identitas pelanggan ini
+  // sendiri (PPPoE/tag/serial/MAC/hotspot/nomor unik) bila
+  // daftar ACS tidak memuat jalurnya / daftar gagal.
+  // Identitas dicoba sejajar terbatas (3 sekaligus) dengan
+  // batas waktu keseluruhan: dashboard tanpa modem cocok
+  // tidak menggantung berurutan per identitas per server,
+  // dan timeout dinyatakan ACS tidak terjangkau, bukan
+  // not_found. Hasil hanya diterima bila kepemilikan persis
+  // terbukti, guard tidak dilonggarkan.
+  const directDeadlineMs = Math.max(50,
+    Number(options.directDeadlineMs) || 5000);
+  const directConcurrency = Math.max(1, Math.min(6,
+    Number(options.directConcurrency) || 3));
   const directOwnDevice = async () => {
-    const tokens = [...new Set([
+    const seenLower = new Set();
+    const tokens = [
       ownRow.pppoe_username, profile.pppoe_username,
       ownRow.genieacs_tag, profile.genieacs_tag,
       ownRow.onu_sn, profile.onu_sn,
       ownRow.mac_address, profile.mac_address,
       ownRow.hotspot_username, profile.hotspot_username,
       ownRow.phone, profile.phone
-    ].map((v) => String(v || '').trim()).filter(Boolean))]
-      .filter((t) => {
-        const owners = tokenOwnerIds(t, rows);
-        return owners.size === 1 && owners.has(expectedId);
+    ].map((v) => String(v || '').trim()).filter((t) => {
+      if (!t || seenLower.has(t.toLowerCase())) return false;
+      seenLower.add(t.toLowerCase());
+      const owners = tokenOwnerIds(t, rows);
+      return owners.size === 1 && owners.has(expectedId);
+    });
+    if (!tokens.length) return { device: null, timedOut: false };
+    const searchToken = async (token) => {
+      // Varian nomor 62/08 dalam satu query yang sama.
+      const clauses = expandTagCandidates(token).flatMap((variant) =>
+        DEVICE_IDENTITY_QUERY_KEYS.map((k) => ({ [k]: variant })));
+      const found = await searchDevicesAcrossServers(
+        { $or: clauses }, true).catch(() => []);
+      return (found || []).find((d) => d && d._id &&
+        assessDeviceOwnership(d, expectedId, rows).ok) || null;
+    };
+    const deadline = Date.now() + directDeadlineMs;
+    for (let i = 0; i < tokens.length; i += directConcurrency) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return { device: null, timedOut: true };
+      const batch = tokens.slice(i, i + directConcurrency);
+      let timer = null;
+      const timedOut = new Promise((resolve) => {
+        timer = setTimeout(() => resolve('__timeout__'), remaining);
       });
-    for (const token of tokens) {
-      const found = await resolveDeviceToken(token,
-        { expectedCustomerId: expectedId }).catch(() => null);
-      if (found && found._id &&
-          assessDeviceOwnership(found, expectedId, rows).ok) return found;
+      const results = await Promise.race([
+        Promise.all(batch.map((t) => searchToken(t).catch(() => null))),
+        timedOut
+      ]);
+      if (timer) clearTimeout(timer);
+      if (results === '__timeout__') {
+        return { device: null, timedOut: true };
+      }
+      // Prioritas urutan identitas dipertahankan di dalam
+      // batch sejajar.
+      const hit = results.find(Boolean);
+      if (hit) return { device: hit, timedOut: false };
     }
-    return null;
+    return { device: null, timedOut: false };
   };
   const finishOwn = async (base) => {
-    const full = await fetchFullDevice(base._id).catch(() => null);
-    const device = (full && assessDeviceOwnership(full, expectedId, rows).ok)
-      ? full : base;
+    const fullTimeoutMs = Math.max(50,
+      Number(options.fullDeviceTimeoutMs) || 6000);
+    let timer = null;
+    const full = await Promise.race([
+      fetchFullDevice(base._id).catch(() => null),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), fullTimeoutMs);
+      })
+    ]);
+    if (timer) clearTimeout(timer);
+    let device = base;
+    if (full) {
+      // Data penuh konflik kepemilikan TIDAK boleh tampil
+      // dari projection: projection bisa melewatkan PPPoE/
+      // serial pemilik lain yang data penuh tunjukkan.
+      if (String(full._id) !== String(base._id)) {
+        return { deviceData: null, reason: 'mismatch', ...listMeta };
+      }
+      const verdict = assessDeviceOwnership(full, expectedId, rows);
+      if (!verdict.ok) {
+        return { deviceData: null, ...listMeta,
+          reason: verdict.mismatch ? 'mismatch'
+            : verdict.ambiguous ? 'ambiguous' : 'unproven' };
+      }
+      device = full;
+    }
     let isPppoeActive = false;
     try {
       const pppoeUser = extractPppoeUser(device);
@@ -2005,12 +2339,13 @@ async function getCustomerDeviceDataForProfile(profile) {
     } catch (_) {}
     return { deviceData: mapDeviceData(device,
       profile.pppoe_username || profile.genieacs_tag || profile.phone || '',
-      isPppoeActive), reason: 'ok' };
+      isPppoeActive), reason: 'ok', ...listMeta };
   };
   if (!listed || !listed.ok) {
     const direct = await directOwnDevice();
-    if (direct) return finishOwn(direct);
-    return { deviceData: null,
+    if (direct.device) return finishOwn(direct.device);
+    return { deviceData: null, ...listMeta,
+      partial: true,
       reason: listed && listed.configured === false
         ? 'acs_unconfigured' : 'acs_unavailable' };
   }
@@ -2030,9 +2365,17 @@ async function getCustomerDeviceDataForProfile(profile) {
   }
   if (!owned.length) {
     const direct = await directOwnDevice();
-    if (direct) return finishOwn(direct);
-    return { deviceData: null, reason: sawAmbiguous ? 'ambiguous'
-      : sawMismatch ? 'mismatch' : sawAny ? 'unproven' : 'not_found' };
+    if (direct.device) return finishOwn(direct.device);
+    // Partial/failedServers atau pencarian langsung timeout:
+    // ACS tidak terjangkau, bukan not_found/ambigu tebakan.
+    if (listPartial || direct.timedOut) {
+      return { deviceData: null, reason: 'acs_unavailable',
+        ...listMeta, partial: true,
+        ...(direct.timedOut ? { timedOut: true } : {}) };
+    }
+    return { deviceData: null, ...listMeta,
+      reason: sawAmbiguous ? 'ambiguous'
+        : sawMismatch ? 'mismatch' : sawAny ? 'unproven' : 'not_found' };
   }
   owned.sort((a, b) =>
     (Date.parse(b._lastInform || '') || 0) -
@@ -2073,5 +2416,12 @@ module.exports = {
   normalizePhoneIdDigits,
   tokenOwnerIds,
   assessDeviceOwnership,
-  guardDeviceWrite
+  guardDeviceWrite,
+  listAllDevicesCached,
+  invalidateAcsListCache,
+  collectRefreshObjects,
+  extractSsid,
+  countConnectedUsers,
+  dedupeConnectedUsers,
+  normalizeRxPowerValue
 };

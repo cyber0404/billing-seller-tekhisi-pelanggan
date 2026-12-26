@@ -389,31 +389,39 @@
             attribution: '© Google Satellite'
           }).addTo(pickerMap);
 
-          pickerMarker = (hasSaved || hasOfficeCoords)
-            ? L.marker([latVal, lngVal], { draggable: true }).addTo(pickerMap)
-            : null;
-          if (!pickerMarker) {
-            document.getElementById('coordText').innerText = 'Klik titik lokasi rumah Anda pada peta, atau gunakan tombol GPS.';
-          }
-          pickerMarker.on('dragend', () => {
-            const p = pickerMarker.getLatLng();
-            setCoords(p.lat, p.lng);
-          });
-          pickerMap.on('click', (e) => {
+          /* Koordinat kantor kosong + belum ada titik tersimpan:
+             marker memang belum ada (null) sampai peta diklik/GPS.
+             Jangan panggil .on pada null — dulu itu melempar error
+             sebelum handler klik peta terpasang, jadi Pilih di Peta
+             mati total. Handler klik dipasang selalu. */
+          const ensurePickerMarker = (latlng) => {
             if (!pickerMarker) {
-              pickerMarker = L.marker(e.latlng, { draggable: true }).addTo(pickerMap);
+              pickerMarker = L.marker(latlng, { draggable: true }).addTo(pickerMap);
               pickerMarker.on('dragend', () => {
                 const p = pickerMarker.getLatLng();
                 setCoords(p.lat, p.lng);
               });
             } else {
-              pickerMarker.setLatLng(e.latlng);
+              pickerMarker.setLatLng(latlng);
             }
+            return pickerMarker;
+          };
+          pickerMap._ensurePickerMarker = ensurePickerMarker;
+          if (hasSaved || hasOfficeCoords) {
+            ensurePickerMarker([latVal, lngVal]);
+          } else {
+            pickerMarker = null;
+            document.getElementById('coordText').innerText = 'Klik titik lokasi rumah Anda pada peta, atau gunakan tombol GPS.';
+          }
+          pickerMap.on('click', (e) => {
+            ensurePickerMarker(e.latlng);
             setCoords(e.latlng.lat, e.latlng.lng);
           });
         } else {
           pickerMap.setView([latVal, lngVal], zoomVal);
-          if (pickerMarker && (hasSaved || hasOfficeCoords)) pickerMarker.setLatLng([latVal, lngVal]);
+          if ((hasSaved || hasOfficeCoords) && pickerMap._ensurePickerMarker) {
+            pickerMap._ensurePickerMarker([latVal, lngVal]);
+          }
           pickerMap.invalidateSize();
         }
       }, 250);
@@ -439,6 +447,10 @@
       if (!navigator.geolocation) return alert('GPS tidak didukung di perangkat ini.');
       navigator.geolocation.getCurrentPosition((pos) => {
         setCoords(pos.coords.latitude, pos.coords.longitude);
+        if (pickerMap && pickerMap._ensurePickerMarker) {
+          pickerMap._ensurePickerMarker([pos.coords.latitude, pos.coords.longitude]);
+          pickerMap.setView([pos.coords.latitude, pos.coords.longitude], 16);
+        }
       }, (err) => {
         alert('Gagal mengambil lokasi: ' + gobesErrorText(err));
       }, { enableHighAccuracy: true, timeout: 8000 });

@@ -10,12 +10,25 @@
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <style>
     *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:var(--role-bg);color:var(--role-text)}
-    .wrap{max-width:760px;margin:0 auto;padding:16px;min-height:100dvh;display:flex;flex-direction:column}
-    header{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--role-border)}
-    header a{color:var(--role-accent);text-decoration:none;font-weight:700}
-    h1{font-size:18px;margin:0}.sub{color:var(--role-muted);font-size:13px;margin-top:3px}
-    .msgs{flex:1;display:flex;flex-direction:column;gap:10px;padding:18px 0;overflow-y:auto}
-    .msg{max-width:85%;padding:10px 14px;border-radius:14px;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px}
+    .wrap{max-width:760px;margin:0 auto;padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom));min-height:100dvh;display:flex;flex-direction:column;min-width:0}
+    /* Tombol tema disisipkan theme_bootstrap ke <header>: header
+       boleh membungkus, judul dapat baris sendiri di HP, tidak
+       terjepit di antara Kembali dan tombol tema. */
+    header{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--role-border);min-width:0}
+    header a{color:var(--role-accent);text-decoration:none;font-weight:700;flex:0 0 auto;display:inline-flex;align-items:center;min-height:44px}
+    header .head-text{flex:1 1 220px;min-width:0}
+    header .gobes-role-theme-btn{flex:0 0 auto;margin-left:auto}
+    h1{font-size:18px;margin:0;overflow-wrap:anywhere}.sub{color:var(--role-muted);font-size:13px;margin-top:3px;overflow-wrap:anywhere}
+    @media(max-width:576px){
+      .wrap{padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+      header .head-text{order:3;flex:1 1 100%}
+      h1{font-size:17px}
+    }
+    .msgs{flex:1;display:flex;flex-direction:column;gap:10px;padding:18px 0;overflow-y:auto;min-width:0}
+    /* Bubble selebar isi (fit-content), bukan meregang: pesan
+       pendek tidak jadi balok selebar layar HP. */
+    .msg{width:fit-content;max-width:min(85%,560px);padding:10px 14px;border-radius:14px;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px}
+    @media(max-width:576px){.msg{max-width:88%}}
     .msg.customer{align-self:flex-end;background:#1d4ed8;color:#fff;border-bottom-right-radius:3px}
     .msg.tech{align-self:flex-start;background:var(--role-panel);color:var(--role-text);border:1px solid var(--role-border);border-bottom-left-radius:3px}
     .msg.unknown{align-self:flex-start;background:var(--role-panel2);color:var(--role-text);border:1px dashed var(--role-muted);border-bottom-left-radius:3px}
@@ -25,7 +38,7 @@
     .empty{text-align:center;color:var(--role-muted);padding:32px 12px}
     form{display:flex;gap:10px;padding:12px 0;border-top:1px solid var(--role-border)}
     textarea{flex:1;min-width:0;height:52px;resize:none;border-radius:12px;border:1px solid var(--role-border);background:var(--role-panel2);color:var(--role-text);padding:12px;font:inherit}
-    button{border:0;border-radius:12px;background:#1d4ed8;color:#fff;font-weight:800;padding:0 20px;cursor:pointer;min-height:44px}
+    button{border:0;border-radius:12px;background:#1d4ed8;color:#fff;font-weight:800;padding:0 20px;cursor:pointer;min-height:48px;flex:0 0 auto}
     .note{color:var(--role-muted);font-size:12px;text-align:center;padding-bottom:8px}
     .alert{border-radius:12px;padding:12px;margin-top:14px;background:#14532d;color:#dcfce7}
     .alert.danger{background:#7f1d1d;color:#fee2e2}
@@ -36,7 +49,7 @@
 <div class="wrap">
   <header>
     <a href="/customer/dashboard#ticket-section">← Kembali</a>
-    <div>
+    <div class="head-text">
       <h1>💬 Chat Teknisi — Tiket #<%= ticket.id %></h1>
       <div class="sub"><%= ticket.subject %> • Teknisi: <%= ticket.technicianName || 'menunggu ditugaskan' %> • <%= ({open:'Belum Ditangani',pending:'Menunggu',in_progress:'Sedang Dikerjakan',resolved:'Selesai',closed:'Ditutup',cancelled:'Dibatalkan'})[String(ticket.status||'').toLowerCase()] || 'Status belum terbaca' %></div>
     </div>

@@ -264,13 +264,20 @@ function shouldSendWa(key, ttlMs = 15000) {
 function buildCustomerDeviceTokens(loginId, profile) {
   const tokenCandidates = [];
   // Prioritaskan PPPoE username dan GenieACS tag di awal karena merupakan ID perangkat utama di GenieACS.
-  // P1-4: nomor WA/loginId tetap kandidat terakhir (modem lama
-  // bertag nomor), tetapi customerDeviceService wajib membuktikan
-  // kepemilikan persis sebelum menulis/menampilkan; nomor yang
-  // dipakai bersama tidak pernah ditebak jadi modem pertama.
-  for (const value of [profile?.pppoe_username, profile?.genieacs_tag, profile?.mac_address, loginId, profile?.phone]) {
+  // Serial ONU + hotspot username tercatat ikut kandidat agar
+  // tulis (SSID/password/reboot/Poll) konsisten dengan
+  // tampilan dashboard yang mengenali modem dari identitas
+  // itu. P1-4: nomor WA/loginId tetap kandidat terakhir
+  // (modem lama bertag nomor), tetapi customerDeviceService
+  // wajib membuktikan kepemilikan persis sebelum
+  // menulis/menampilkan; nomor yang dipakai bersama tidak
+  // pernah ditebak jadi modem pertama.
+  for (const value of [profile?.pppoe_username, profile?.genieacs_tag, profile?.onu_sn, profile?.hotspot_username, profile?.mac_address, loginId, profile?.phone]) {
     const token = String(value ?? '').replace(/[\r\n\t]+/g, '').trim();
-    if (token && !tokenCandidates.includes(token)) tokenCandidates.push(token);
+    if (token && !tokenCandidates.some((t) =>
+      t.toLowerCase() === token.toLowerCase())) {
+      tokenCandidates.push(token);
+    }
   }
   return tokenCandidates;
 }
@@ -297,6 +304,129 @@ function isSuspendedPortalExemptPath(reqPath) {
 function dashboardNotif(message, type = 'success') {
   if (!message) return null;
   return { text: message, type };
+}
+
+// ── Audit portal 26 Des 2026 (non-pembayaran) ─────────────────
+// Tujuan sesudah login (`next`) HANYA path internal portal
+// pelanggan: /customer atau /customer/... tanpa host, tanpa
+// backslash/segmen terkode slash, dan bukan halaman login/logout
+// (lingkaran). Query/hash internal dipertahankan (mis.
+// /customer/topup/pay/123 dari redirect login top-up). Nilai
+// lain (URL luar, //host, /admin, javascript:) dibuang ke null
+// dan pemanggil memakai dashboard seperti semula.
+function safeCustomerNextPath(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw || raw.length > 512) return null;
+  if (/[\s\\\u0000-\u001f\u007f]/.test(raw)) return null;
+  if (!raw.startsWith('/') || raw.startsWith('//')) return null;
+  if (/%(?:2f|5c)/i.test(raw)) return null;
+  let parsed;
+  try { parsed = new URL(raw, 'http://internal.invalid'); }
+  catch (_) { return null; }
+  const pathname = parsed.pathname;
+  if (pathname !== '/customer' && !pathname.startsWith('/customer/')) return null;
+  if (pathname.includes('//')) return null;
+  if (pathname.split('/').some((seg) => {
+    try { return decodeURIComponent(seg) === '..'; } catch (_) { return true; }
+  })) return null;
+  if (/^\/customer\/(?:login|login-otp|logout|register)(?:\/|$)/.test(pathname)) return null;
+  return pathname + parsed.search + parsed.hash;
+}
+function customerLoginNextFromReq(req) {
+  return safeCustomerNextPath(req && req.body && req.body.next) ||
+    safeCustomerNextPath(req && req.query && req.query.next) ||
+    safeCustomerNextPath(req && req.session && req.session.customer_login_next) ||
+    null;
+}
+// Redirect sesudah login/OTP berhasil: pelanggan terisolir tetap
+// ke /isolated seperti semula; selain itu `next` aman yang
+// ditangkap SEBELUM regenerate sesi (regenerate membuang kunci
+// sesi pelanggan lama), terakhir dashboard.
+function postLoginRedirectTarget(customer, nextPath) {
+  if (customer && require('../utils/moneyStatus')
+      .isCustomerIsolatedLegacyStatus(customer.status)) return '/isolated';
+  return safeCustomerNextPath(nextPath) || '/customer/dashboard';
+}
+
+// Cooldown per pelanggan per aksi perangkat (anti dobel-klik /
+// hantam ACS-router beruntun). Aksi berbeda tidak saling
+// mengunci, pelanggan berbeda tidak saling mengganggu, dan
+// jeda pendek (10-30 detik) tidak mengganggu pemakaian normal.
+const PORTAL_ACTION_COOLDOWN_MS = {
+  'change-ssid': 30 * 1000,
+  'change-password': 30 * 1000,
+  reboot: 30 * 1000,
+  'device-refresh': 10 * 1000,
+  'poll-onu': 10 * 1000,
+  reconnect: 15 * 1000
+};
+const PORTAL_ACTION_LABEL = {
+  'change-ssid': 'mengubah nama WiFi (SSID)',
+  'change-password': 'mengubah password WiFi',
+  reboot: 'me-reboot modem',
+  'device-refresh': 'meminta refresh data modem',
+  'poll-onu': 'meminta poll ONU',
+  reconnect: 'menyambung ulang internet'
+};
+const portalActionCooldowns = new Map(); // action:customerId -> ts klaim
+// Klaim cooldown: 0 = boleh jalan (dan tercatat sekarang agar
+// dobel-submit bersamaan tertahan); >0 = sisa tunggu detik.
+function claimPortalCooldown(action, customerId) {
+  const windowMs = PORTAL_ACTION_COOLDOWN_MS[action] || 0;
+  if (!windowMs || !customerId) return 0;
+  const now = Date.now();
+  if (portalActionCooldowns.size > 5000) {
+    for (const [k, t] of portalActionCooldowns.entries()) {
+      if (now - t > 60 * 1000) portalActionCooldowns.delete(k);
+    }
+  }
+  const key = action + ':' + Number(customerId);
+  const last = portalActionCooldowns.get(key) || 0;
+  if (last && now - last < windowMs) {
+    return Math.max(1, Math.ceil((windowMs - (now - last)) / 1000));
+  }
+  portalActionCooldowns.set(key, now);
+  return 0;
+}
+function portalCooldownMessage(action, waitSec) {
+  const label = PORTAL_ACTION_LABEL[action] || 'melakukan aksi ini';
+  return `Terlalu cepat. Tunggu ${waitSec} detik sebelum ${label} lagi.`;
+}
+
+// Rate limit sederhana tiket/chat web per pelanggan (bukan APK):
+// tiket baru maks 5 per 10 menit, chat maks 30 per 5 menit.
+// Pemakaian normal tidak kena; banjir pesan tertahan jujur.
+const PORTAL_RATE_LIMITS = {
+  'ticket-create': { max: 5, windowMs: 10 * 60 * 1000 },
+  'ticket-chat': { max: 30, windowMs: 5 * 60 * 1000 }
+};
+const portalRateHits = new Map(); // kind:customerId -> [ts]
+// Klaim satu jatah: 0 = boleh; >0 = sisa tunggu detik.
+function claimPortalRate(kind, customerId) {
+  const limit = PORTAL_RATE_LIMITS[kind];
+  if (!limit || !customerId) return 0;
+  const now = Date.now();
+  if (portalRateHits.size > 5000) {
+    for (const [k, hits] of portalRateHits.entries()) {
+      if (!hits.some((t) => now - t < 10 * 60 * 1000)) portalRateHits.delete(k);
+    }
+  }
+  const key = kind + ':' + Number(customerId);
+  const hits = (portalRateHits.get(key) || [])
+    .filter((t) => now - t < limit.windowMs);
+  if (hits.length >= limit.max) {
+    portalRateHits.set(key, hits);
+    return Math.max(1, Math.ceil((limit.windowMs - (now - hits[0])) / 1000));
+  }
+  hits.push(now);
+  portalRateHits.set(key, hits);
+  return 0;
+}
+function portalRateMessage(kind, waitSec) {
+  const menit = Math.max(1, Math.ceil(waitSec / 60));
+  return kind === 'ticket-create'
+    ? `Terlalu banyak tiket terkirim. Tunggu sekitar ${menit} menit sebelum membuat tiket baru, atau lanjutkan di chat tiket yang sudah ada.`
+    : `Terlalu banyak pesan chat terkirim. Tunggu sekitar ${menit} menit sebelum mengirim pesan lagi.`;
 }
 
 // SATU format + resolver secret token publik (paymentService):
@@ -814,6 +944,89 @@ function qrisPayableForCustomer(customerId, settings) {
   } catch (_) { return null; }
 }
 
+// Kanal pembayaran dashboard dari sumber yang sama untuk semua
+// render dashboard (dashboard normal maupun sesudah change-tag):
+// gateway terkonfigurasi yang sama, daftar yang sama. Ini hanya
+// daftar tampil; logika buat transaksi/callback tidak disentuh.
+async function dashboardPaymentChannels(settings) {
+  const gateway = resolveConfiguredGateway(settings);
+  if (gateway === 'qris_static') {
+    return [{ code: 'QRIS_STATIC', name: 'QRIS (Nominal Unik)', group: 'QRIS', active: true }];
+  }
+  if (gateway === 'tripay') {
+    try {
+      return await paymentSvc.getTripayChannels();
+    } catch {
+      return [];
+    }
+  }
+  if (gateway) {
+    const base = [
+      { code: 'QRIS', name: 'QRIS', group: 'QRIS', active: true },
+      { code: 'BCAVA', name: 'BCA Virtual Account', group: 'Virtual Account', active: true },
+      { code: 'BNIVA', name: 'BNI Virtual Account', group: 'Virtual Account', active: true },
+      { code: 'BRIVA', name: 'BRI Virtual Account', group: 'Virtual Account', active: true },
+      { code: 'PERMATAVA', name: 'Permata Virtual Account', group: 'Virtual Account', active: true },
+      { code: 'MANDIRIVA', name: 'Mandiri Virtual Account', group: 'Virtual Account', active: true }
+    ];
+    if (gateway === 'midtrans') return [{ code: 'SNAP', name: 'Semua Metode (Snap)', group: 'E-Wallet', active: true }, ...base];
+    if (gateway === 'xendit') return [{ code: 'XENDIT', name: 'Semua Metode', group: 'E-Wallet', active: true }, ...base];
+    if (gateway === 'duitku') return [{ code: 'DUITKU', name: 'Semua Metode', group: 'E-Wallet', active: true }, ...base];
+  }
+  return [];
+}
+
+// Locals dashboard LENGKAP satu sumber: dashboard normal dan
+// render sesudah change-tag memakai persis kunci yang sama
+// (isLoggedIn, tickets asli, paymentChannels asli, saldo asli,
+// skala trafik) agar tidak ada render setengah kosong.
+async function buildDashboardLocals({ profile, deviceData, loginId, settings, notif }) {
+  const invoices = profile ? billingSvc.getInvoicesByCustomerId(profile.id) : [];
+  const tickets = profile
+    ? withTicketEta(ticketSvc.getTicketsByCustomerId(profile.id), profile.id)
+    : [];
+  const customerBalance = profile ? getCustomerBalance(profile.id) : 0;
+  const paymentChannels = await dashboardPaymentChannels(settings);
+
+  // Skala gauge jujur: speed_down/up tersimpan Kbps. Bila paket belum
+  // tercatat, skala 10 Mbps hanya sementara dan diberi label begitu.
+  let trafficMaxDownMbps = 10;
+  let trafficMaxUpMbps = 10;
+  let trafficScaleDownKnown = false;
+  let trafficScaleUpKnown = false;
+  if (profile) {
+    const downKbps = Number(profile.speed_down || 0);
+    const upKbps = Number(profile.speed_up || 0);
+    if (Number.isFinite(downKbps) && downKbps > 0) {
+      trafficMaxDownMbps = Math.max(0.1, Math.round(downKbps / 10) / 100);
+      trafficScaleDownKnown = true;
+    }
+    if (Number.isFinite(upKbps) && upKbps > 0) {
+      trafficMaxUpMbps = Math.max(0.1, Math.round(upKbps / 10) / 100);
+      trafficScaleUpKnown = true;
+    }
+  }
+
+  return {
+    customer: deviceData || fallbackCustomer(loginId),
+    profile: profile || null,
+    invoices: invoices || [],
+    qrisPayable: profile ? qrisPayableForCustomer(profile.id, settings) : null,
+    tickets: tickets || [],
+    settings,
+    paymentChannels,
+    trafficMaxDownMbps,
+    trafficMaxUpMbps,
+    trafficScaleDownKnown,
+    trafficScaleUpKnown,
+    connectedUsers: deviceData ? deviceData.connectedUsers : [],
+    customerBalance,
+    isLoggedIn: true,
+    showPPOB: false, // Digiflazz/PPOB dihapus Imam 2026-12-21
+    notif: notif || null
+  };
+}
+
 function ensureVoucherOrderQrisUnique(order, force = false) {
   return uniqueCodeService.ensureVoucherOrderQrisUnique(order, force);
 }
@@ -1085,8 +1298,18 @@ router.get('/', (req, res) => {
 });
 
 router.get('/login', (req, res) => {
+  // `next` aman (hanya /customer/...) disimpan di sesi agar
+  // dihormati sesudah login/OTP walau form login tidak membawa
+  // kolom next; next tidak aman dibuang, bukan diikuti.
+  const loginNext = safeCustomerNextPath(req.query && req.query.next);
   if (isCustomerLoggedIn(req)) {
-    return res.redirect('/customer/dashboard');
+    return res.redirect(loginNext || '/customer/dashboard');
+  }
+  if (req.session) {
+    if (loginNext) req.session.customer_login_next = loginNext;
+    else if (req.query && req.query.next !== undefined) {
+      delete req.session.customer_login_next;
+    }
   }
   const settings = settingsWithLoginOtpDefault(getSettingsWithCache());
   const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
@@ -2079,6 +2302,9 @@ router.post('/register', registerRateLimiter, async (req, res) => {
 
 router.post('/login', loginRateLimiter, async (req, res) => {
   const phone = String((req.body && req.body.phone) || '').trim();
+  // Tujuan sesudah login dari body/query/sesi, hanya path
+  // /customer/... internal yang aman (lihat safeCustomerNextPath).
+  const loginNext = customerLoginNextFromReq(req);
   const settings = settingsWithLoginOtpDefault(getSettingsWithCache());
   const startTime = Date.now();
   const renderLoginError = (error) => {
@@ -2212,7 +2438,9 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       expiry: issued.decoy ? now + 5 * 60 * 1000 : issued.expiry,
       attempts: 0,
       resendCount: 0,
-      lastSentAt: now
+      lastSentAt: now,
+      // Tujuan aman sesudah OTP/choose berhasil (sudah disaring).
+      next: loginNext
     };
     return res.redirect('/customer/login-otp');
   }
@@ -2229,8 +2457,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
     customerId: customer.id,
     customerCredV: sessionCredentialStamp('customer', customer.id)
   }, () => {
-    if (require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status)) return res.redirect('/isolated');
-    return res.redirect('/customer/dashboard');
+    return res.redirect(postLoginRedirectTarget(customer, loginNext));
   });
 });
 
@@ -2245,7 +2472,7 @@ router.post('/login-otp/resend', otpResendRateLimiter, async (req, res) => {
   const pending = req.session.pending_login;
   if (!pending) return res.redirect('/customer/login');
   const now = Date.now();
-  if (now > pending.expiry) {
+  if (!(now <= pending.expiry)) {
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
     return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings: settingsWithLoginOtpDefault(settings), packages, publicNetworkStatus: publicNetworkStatus(settings) });
@@ -2256,6 +2483,10 @@ router.post('/login-otp/resend', otpResendRateLimiter, async (req, res) => {
   if ((pending.resendCount || 0) >= 3) {
     return res.render('login_otp', otpViewLocals(req, settings, { error: 'Batas kirim ulang tercapai. Silakan login kembali atau hubungi CS resmi.' }));
   }
+  // Kirim ulang yang benar-benar jalan mencabut status
+  // verifiedShared: pilihan akun bersama tidak boleh dipakai
+  // lagi dari OTP lama; wajib verifikasi kode baru dulu.
+  delete pending.verifiedShared;
   // Generik untuk umpan maupun asli: jeda/batas per nomor dan
   // gagal kirim tidak dibedakan dari kiriman berhasil.
   pending.resendCount = (pending.resendCount || 0) + 1;
@@ -2283,14 +2514,24 @@ router.post('/login-otp/resend', otpResendRateLimiter, async (req, res) => {
 router.post('/login-otp/choose', otpVerifyRateLimiter, (req, res) => {
   const pending = req.session.pending_login;
   if (!pending || !pending.verifiedShared || !Array.isArray(pending.sharedCustomerIds)) return res.redirect('/customer/login');
+  // Pilihan akun bersama hanya sah selama OTP yang
+  // memverifikasinya belum kedaluwarsa (sama batas POST
+  // /login-otp); lewat itu wajib login + OTP ulang.
+  if (!(Date.now() <= pending.expiry)) {
+    auditTrail.logLoginFailed({ portal: 'customer', username: pending.phone, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'otp_kedaluwarsa', throttleMs: 60000 });
+    delete req.session.pending_login;
+    const settings = getSettingsWithCache();
+    const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
+    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings: settingsWithLoginOtpDefault(settings), packages, publicNetworkStatus: publicNetworkStatus(settings) });
+  }
   const chosenId = Number(req.body && req.body.customerId);
   if (!pending.sharedCustomerIds.map(Number).includes(chosenId)) return res.redirect('/customer/login');
   const cust = customerSvc.getCustomerById(chosenId);
   if (!cust || normalizeWaDigits(cust.phone) !== normalizeWaDigits(pending.phone)) return res.redirect('/customer/login');
+  const loginNext = safeCustomerNextPath(pending.next) || customerLoginNextFromReq(req);
   delete req.session.pending_login;
   return regenerateSession(req, { phone: cust.phone, pppoe_username: cust.pppoe_username || null, customerId: cust.id, customerCredV: sessionCredentialStamp('customer', cust.id) }, () => {
-    if (require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(cust.status)) return res.redirect('/isolated');
-    return res.redirect('/customer/dashboard');
+    return res.redirect(postLoginRedirectTarget(cust, loginNext));
   });
 });
 router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
@@ -2298,7 +2539,7 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
   const settings = getSettingsWithCache();
   const pending = req.session.pending_login;
   if (!pending) return res.redirect('/customer/login');
-  if (Date.now() > pending.expiry) {
+  if (!(Date.now() <= pending.expiry)) {
     auditTrail.logLoginFailed({ portal: 'customer', username: pending.phone, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'otp_kedaluwarsa', throttleMs: 60000 });
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
@@ -2337,14 +2578,14 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
     // memegang kode sama tidak bisa memakainya lagi.
     const guardRec = loginOtpGuard.get(normalizeWaDigits(verifiedPhone));
     if (guardRec) { guardRec.otp = null; guardRec.expiry = 0; guardRec.attempts = 0; }
+    const loginNext = safeCustomerNextPath(pending.next) || customerLoginNextFromReq(req);
     return regenerateSession(req, {
       phone: custAfterOtp.phone || verifiedPhone,
       pppoe_username: verifiedPppoe,
       customerId: custAfterOtp.id,
       customerCredV: sessionCredentialStamp('customer', custAfterOtp.id)
     }, () => {
-      if (require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(custAfterOtp.status)) return res.redirect('/isolated');
-      return res.redirect('/customer/dashboard');
+      return res.redirect(postLoginRedirectTarget(custAfterOtp, loginNext));
     });
   }
   pending.attempts = (pending.attempts || 0) + 1;
@@ -2433,18 +2674,6 @@ router.get('/dashboard', async (req, res) => {
     .catch(() => ({ deviceData: null, reason: 'acs_unavailable' }));
   const deviceData = deviceResult.deviceData || null;
   const deviceReason = deviceResult.reason || 'not_found';
-  
-  // Invoice pelanggan login diambil persis per customer_id, bukan pencarian
-  // LIKE token yang berpotensi mengenai pelanggan lain.
-  const invoices = billingSvc.getInvoicesByCustomerId(profile.id);
-  
-  // Ambil tiket keluhan pelanggan
-  let tickets = [];
-  if (profile) {
-    tickets = withTicketEta(ticketSvc.getTicketsByCustomerId(profile.id), profile.id);
-  }
-  const customerBalance = profile ? getCustomerBalance(profile.id) : 0;
-
   if (profile && profile.router_id) {
     req.session.router_id = Number(profile.router_id);
   }
@@ -2454,68 +2683,11 @@ router.get('/dashboard', async (req, res) => {
   else if (pppoeFromDevice) req.session.pppoe_username = pppoeFromDevice;
 
   const settings = getSettingsWithCache();
-  let paymentChannels = [];
-  const gateway = resolveConfiguredGateway(settings);
-  if (gateway === 'qris_static') {
-    paymentChannels = [{ code: 'QRIS_STATIC', name: 'QRIS (Nominal Unik)', group: 'QRIS', active: true }];
-  } else if (gateway === 'tripay') {
-    try {
-      paymentChannels = await paymentSvc.getTripayChannels();
-    } catch {
-      paymentChannels = [];
-    }
-  } else if (gateway) {
-    const base = [
-      { code: 'QRIS', name: 'QRIS', group: 'QRIS', active: true },
-      { code: 'BCAVA', name: 'BCA Virtual Account', group: 'Virtual Account', active: true },
-      { code: 'BNIVA', name: 'BNI Virtual Account', group: 'Virtual Account', active: true },
-      { code: 'BRIVA', name: 'BRI Virtual Account', group: 'Virtual Account', active: true },
-      { code: 'PERMATAVA', name: 'Permata Virtual Account', group: 'Virtual Account', active: true },
-      { code: 'MANDIRIVA', name: 'Mandiri Virtual Account', group: 'Virtual Account', active: true }
-    ];
-    if (gateway === 'midtrans') paymentChannels = [{ code: 'SNAP', name: 'Semua Metode (Snap)', group: 'E-Wallet', active: true }, ...base];
-    else if (gateway === 'xendit') paymentChannels = [{ code: 'XENDIT', name: 'Semua Metode', group: 'E-Wallet', active: true }, ...base];
-    else if (gateway === 'duitku') paymentChannels = [{ code: 'DUITKU', name: 'Semua Metode', group: 'E-Wallet', active: true }, ...base];
-  }
-
-  // Skala gauge jujur: speed_down/up tersimpan Kbps. Bila paket belum
-  // tercatat, skala 10 Mbps hanya sementara dan diberi label begitu.
-  let trafficMaxDownMbps = 10;
-  let trafficMaxUpMbps = 10;
-  let trafficScaleDownKnown = false;
-  let trafficScaleUpKnown = false;
-  if (profile) {
-    const downKbps = Number(profile.speed_down || 0);
-    const upKbps = Number(profile.speed_up || 0);
-    if (Number.isFinite(downKbps) && downKbps > 0) {
-      trafficMaxDownMbps = Math.max(0.1, Math.round(downKbps / 10) / 100);
-      trafficScaleDownKnown = true;
-    }
-    if (Number.isFinite(upKbps) && upKbps > 0) {
-      trafficMaxUpMbps = Math.max(0.1, Math.round(upKbps / 10) / 100);
-      trafficScaleUpKnown = true;
-    }
-  }
-
-  const states = sidebarMenuSvc.getStoredMenuStates();
-  const showPPOB = false; // Digiflazz/PPOB dihapus Imam 2026-12-21
-
-  res.render('dashboard', {
-    customer: deviceData || fallbackCustomer(loginId),
-    profile: profile || null,
-    invoices: invoices || [],
-    qrisPayable: qrisPayableForCustomer(profile.id, settings),
-    tickets: tickets || [],
-    settings,
-    paymentChannels,
-    trafficMaxDownMbps,
-    trafficMaxUpMbps,
-    trafficScaleDownKnown,
-    trafficScaleUpKnown,
-    connectedUsers: deviceData ? deviceData.connectedUsers : [],
-    customerBalance,
-    isLoggedIn: true,
-    showPPOB,
+  // Locals lengkap satu sumber (invoice per customer_id, tiket,
+  // saldo, kanal pembayaran, skala trafik): sama persis dengan
+  // render sesudah change-tag, tidak ada versi setengah kosong.
+  const locals = await buildDashboardLocals({
+    profile, deviceData, loginId, settings,
     notif: msgNotif || (deviceData ? null : dashboardNotif(
       deviceReason === 'acs_unavailable' || deviceReason === 'acs_unconfigured'
         ? 'Data modem belum terbaca. Sistem ONU sedang lambat/tidak terjangkau, coba Poll ONU beberapa saat lagi.'
@@ -2524,6 +2696,7 @@ router.get('/dashboard', async (req, res) => {
           : 'Modem belum terhubung ke akun ini. Hubungi admin bila modem sudah terpasang, internet dan tagihan tetap bisa dipakai.',
       'warning'))
   });
+  res.render('dashboard', locals);
 });
 
 // Bayar tagihan pakai saldo dari portal web (sesi pelanggan).
@@ -2749,6 +2922,21 @@ router.post('/change-ssid', async (req, res) => {
   if (!profile) return res.redirect('/customer/login');
   const loginId = String(profile.phone || '').trim();
   const ssid = normalizeWifiSsid(req.body && req.body.ssid);
+  // Validasi bentuk di depan (sumber sama customerDeviceService)
+  // agar salah ketik tidak membakar cooldown; cooldown per
+  // pelanggan sesudahnya menahan dobel-submit ke ACS.
+  if (typeof customerDevice.validateWifiSsid === 'function') {
+    const checked = customerDevice.validateWifiSsid(ssid);
+    if (!checked.ok) {
+      req.session._msg = { type: 'danger', text: checked.message };
+      return res.redirect('/customer/dashboard');
+    }
+  }
+  const ssidWaitSec = claimPortalCooldown('change-ssid', profile.id);
+  if (ssidWaitSec > 0) {
+    req.session._msg = { type: 'warning', text: portalCooldownMessage('change-ssid', ssidWaitSec) };
+    return res.redirect('/customer/dashboard');
+  }
   const tokenCandidates = Array.from(new Set([
     profile?.pppoe_username,
     profile?.genieacs_tag,
@@ -2823,6 +3011,11 @@ router.post('/change-password', async (req, res) => {
     req.session._msg = { type: 'danger', text: 'Gagal mengubah password WiFi. Password wajib 8-63 karakter (spasi di awal/akhir tidak dihitung).' };
     return res.redirect('/customer/dashboard');
   }
+  const passwordWaitSec = claimPortalCooldown('change-password', profile.id);
+  if (passwordWaitSec > 0) {
+    req.session._msg = { type: 'warning', text: portalCooldownMessage('change-password', passwordWaitSec) };
+    return res.redirect('/customer/dashboard');
+  }
 
   const tokenCandidates = Array.from(new Set([
     profile?.pppoe_username,
@@ -2882,6 +3075,11 @@ router.post('/change-password', async (req, res) => {
 router.post('/reboot', async (req, res) => {
   const profile = sessionProfile(req);
   if (!profile) return res.redirect('/customer/login');
+  const rebootWaitSec = claimPortalCooldown('reboot', profile.id);
+  if (rebootWaitSec > 0) {
+    req.session._msg = { type: 'warning', text: portalCooldownMessage('reboot', rebootWaitSec) };
+    return res.redirect('/customer/dashboard');
+  }
   let r = { ok: false, message: 'Perangkat tidak ditemukan.' };
   let ownershipResult = null;
   for (const token of buildCustomerDeviceTokens(profile.phone, profile)) {
@@ -2902,6 +3100,10 @@ router.post('/reboot', async (req, res) => {
 router.post('/api/device/refresh', async (req, res) => {
   const profile = sessionProfile(req);
   if (!profile) return res.status(401).json({ ok: false, message: 'Unauthorized' });
+  const refreshWaitSec = claimPortalCooldown('device-refresh', profile.id);
+  if (refreshWaitSec > 0) {
+    return res.status(429).json({ ok: false, message: portalCooldownMessage('device-refresh', refreshWaitSec), retryAfterSec: refreshWaitSec });
+  }
   const loginId = String(profile.phone || '').trim();
   const tokenCandidates = Array.from(new Set([
     req.session?.pppoe_username,
@@ -2973,25 +3175,16 @@ router.post('/change-tag', async (req, res) => {
   const settings = getSettingsWithCache();
 
   if (!newTag || newTag === oldTag) {
-    const data = await getCustomerDeviceData(oldTag,
-      { expectedCustomerId: sessionProfile(req)?.id });
     const ownProfile = sessionProfile(req);
-    const invoices = ownProfile ? billingSvc.getInvoicesByCustomerId(ownProfile.id) : [];
-    const states = sidebarMenuSvc.getStoredMenuStates();
-    const showPPOB = false; // Digiflazz/PPOB dihapus Imam 2026-12-21
-    return res.render('dashboard', {
-      customer: data || fallbackCustomer(oldTag),
-      profile: ownProfile || null,
-      invoices: invoices || [],
-      qrisPayable: ownProfile ? qrisPayableForCustomer(ownProfile.id, settings) : null,
-      tickets: [],
-      settings,
-      paymentChannels: [],
-      connectedUsers: data ? data.connectedUsers : [],
-      customerBalance: 0,
-      showPPOB,
+    const data = await getCustomerDeviceData(oldTag,
+      { expectedCustomerId: ownProfile?.id });
+    // Render dashboard LENGKAP sama dashboard normal
+    // (isLoggedIn, tiket asli, kanal pembayaran asli, saldo
+    // asli), bukan daftar kosong/0 karangan.
+    return res.render('dashboard', await buildDashboardLocals({
+      profile: ownProfile, deviceData: data, loginId: oldTag, settings,
       notif: dashboardNotif('ID/Tag baru tidak boleh kosong atau sama dengan yang lama.', 'warning')
-    });
+    }));
   }
   // Format tag ketat + anti tabrakan identitas pelanggan lain.
   // Tag adalah kunci login/perangkat: tidak boleh sama dengan nomor
@@ -3065,25 +3258,11 @@ router.post('/change-tag', async (req, res) => {
   const deviceData = await getCustomerDeviceData(resolvedPhone,
     { expectedCustomerId: req.session.customerId });
   const profile = customerSvc.getCustomerById(req.session.customerId) || null;
-  const invoices = profile ? billingSvc.getInvoicesByCustomerId(profile.id) : [];
-  const tickets = profile ? withTicketEta(ticketSvc.getTicketsByCustomerId(profile.id), profile.id) : [];
-  const customerBalance = profile ? getCustomerBalance(profile.id) : 0;
-
-  const states = sidebarMenuSvc.getStoredMenuStates();
-  const showPPOB = false; // Digiflazz/PPOB dihapus Imam 2026-12-21
-  res.render('dashboard', {
-    customer: deviceData || fallbackCustomer(resolvedPhone),
-    profile: profile || null,
-    invoices: invoices || [],
-    qrisPayable: profile ? qrisPayableForCustomer(profile.id, settings) : null,
-    tickets,
-    settings,
-    paymentChannels: [],
-    connectedUsers: deviceData ? deviceData.connectedUsers : [],
-    customerBalance,
-    showPPOB,
-    notif
-  });
+  // Render dashboard LENGKAP satu sumber dengan dashboard
+  // normal (isLoggedIn, tickets, paymentChannels, saldo).
+  res.render('dashboard', await buildDashboardLocals({
+    profile, deviceData, loginId: resolvedPhone, settings, notif
+  }));
 });
 
 router.post('/logout', (req, res) => {
@@ -3447,10 +3626,25 @@ router.get('/tickets/:id/chat', requireCustomerSession, (req, res) => {
 });
 router.post('/tickets/:id/chat', requireCustomerSession, (req, res) => {
   const profile = req._customerProfile || sessionProfile(req);
+  // Batas web saja: pesan kosong ditolak jujur, pesan >4000
+  // karakter ditolak (bukan dipotong diam-diam di service),
+  // dan banjir chat per pelanggan ditahan rate limit.
+  const chatMessage = typeof (req.body && req.body.message) === 'string'
+    ? req.body.message.trim() : '';
+  const chatReject = (text) => {
+    req.session._msg = { type: 'danger', text };
+    return res.redirect('/customer/tickets/' + (parseInt(req.params.id, 10) || 0) + '/chat');
+  };
+  if (!chatMessage) return chatReject('Pesan chat wajib diisi, tidak boleh kosong.');
+  if (chatMessage.length > 4000) {
+    return chatReject(`Pesan chat terlalu panjang (maksimal 4000 karakter, sekarang ${chatMessage.length}). Pendekkan pesan lalu kirim lagi.`);
+  }
+  const chatWaitSec = claimPortalRate('ticket-chat', profile.id);
+  if (chatWaitSec > 0) return chatReject(portalRateMessage('ticket-chat', chatWaitSec));
   try {
     const result = ticketChatSvc.postMessage(
       { role: 'customer', id: profile.id, name: profile.name },
-      req.params.id, { message: req.body.message });
+      req.params.id, { message: chatMessage });
     if (!result.duplicate) {
       try {
         require('../services/adminNotifyService').notify({
@@ -3479,12 +3673,29 @@ router.post('/tickets/create', requireCustomerSession, verifiedImageUpload(uploa
   const profile = req._customerProfile || sessionProfile(req);
   // IDOR: customerId dari body TIDAK dipercaya; selalu profil sesi sendiri.
   const customerId = profile ? profile.id : null;
-  const { subject, message } = req.body;
-  if (!subject || !message || !customerId) {
+  // Batas web saja: judul/jenis kendala maks 120 karakter,
+  // pesan maks 4000 karakter; kosong (termasuk hanya spasi)
+  // ditolak jujur, dan banjir tiket per pelanggan ditahan.
+  const subject = typeof (req.body && req.body.subject) === 'string'
+    ? req.body.subject.trim() : '';
+  const message = typeof (req.body && req.body.message) === 'string'
+    ? req.body.message.trim() : '';
+  const ticketReject = (text) => {
     cleanupUploadedFiles(req);
-    req.session._msg = { type: 'danger', text: 'Semua field wajib diisi.' };
+    req.session._msg = { type: 'danger', text };
     return res.redirect('/customer/dashboard');
+  };
+  if (!customerId) return ticketReject('Sesi tidak valid. Silakan login ulang.');
+  if (!subject) return ticketReject('Jenis kendala/judul tiket wajib dipilih, tidak boleh kosong.');
+  if (!message) return ticketReject('Pesan keluhan wajib diisi, tidak boleh kosong.');
+  if (subject.length > 120) {
+    return ticketReject(`Judul tiket terlalu panjang (maksimal 120 karakter, sekarang ${subject.length}). Pendekkan judul lalu kirim lagi.`);
   }
+  if (message.length > 4000) {
+    return ticketReject(`Pesan keluhan terlalu panjang (maksimal 4000 karakter, sekarang ${message.length}). Pendekkan pesan lalu kirim lagi.`);
+  }
+  const ticketWaitSec = claimPortalRate('ticket-create', customerId);
+  if (ticketWaitSec > 0) return ticketReject(portalRateMessage('ticket-create', ticketWaitSec));
 
   try {
     // Prepare photo data
@@ -5410,12 +5621,19 @@ router.get('/topup/pay/:id', async (req, res) => {
   }
 });
 
-// Cek status Top-Up untuk auto-polling
+// Cek status Top-Up untuk auto-polling. Gerbang baca saja:
+// wajib sesi pemilik top-up itu (pemanggil UI halaman QRIS
+// top-up memang sudah login pemilik + fetch same-origin,
+// jadi polling tetap jalan); tanpa sesi 401, top-up milik
+// pelanggan lain 404 sama seperti tidak ditemukan. Logika
+// pembayaran/QRIS/topup create/callback/proof tidak diubah.
 router.get('/topup/status/:id', async (req, res) => {
   try {
+    const profile = sessionProfile(req);
+    if (!profile) return res.status(401).json({ error: 'Unauthorized', status: 'error' });
     const id = require('../utils/moneyStatus').strictPositiveId44(req.params.id); // Audit45 integrasi ID ketat
     if (id === null) return res.status(404).json({ error: 'Top-up tidak ditemukan', status: 'error' });
-    const topup = db.prepare('SELECT id, customer_id, amount, status, paid_at FROM customer_topup_requests WHERE id = ?').get(id);
+    const topup = db.prepare('SELECT id, customer_id, amount, status, paid_at FROM customer_topup_requests WHERE id = ? AND customer_id = ?').get(id, profile.id);
     if (!topup) return res.status(404).json({ error: 'Top-up tidak ditemukan', status: 'error' });
 
     return res.json({
@@ -5509,6 +5727,10 @@ router.post('/poll-onu', async (req, res) => {
   if (!profile) {
     return res.status(401).json({ ok: false, message: 'Silakan login terlebih dahulu' });
   }
+  const pollWaitSec = claimPortalCooldown('poll-onu', profile.id);
+  if (pollWaitSec > 0) {
+    return res.status(429).json({ ok: false, message: portalCooldownMessage('poll-onu', pollWaitSec), retryAfterSec: pollWaitSec });
+  }
   const tokenCandidates = Array.from(new Set([
     req.session.pppoe_username,
     ...buildCustomerDeviceTokens(profile.phone, profile)
@@ -5546,22 +5768,51 @@ router.post(['/reconnect', '/customer/reconnect'], async (req, res) => {
     }
 
 
-    const username = customer.pppoe_username || customer.hotspot_username || customer.name;
+    // Username HANYA yang tercatat di baris pelanggan sesi ini:
+    // PPPoE dan/atau hotspot. TIDAK PERNAH fallback ke nama
+    // pelanggan — nama bisa sama dengan username orang lain dan
+    // kick-nya memutus sesi pelanggan lain.
+    const pppoeUsername = String(customer.pppoe_username || '').trim();
+    const hotspotUsername = String(customer.hotspot_username || '').trim();
+    if (!pppoeUsername && !hotspotUsername) {
+      const message = 'Username PPPoE/hotspot belum tercatat di akun Anda, jadi sesi internet belum bisa disambung ulang dari sini. Hubungi admin agar username koneksi Anda dicatat.';
+      if (req.xhr || req.headers.accept?.includes('json')) {
+        return res.json({ success: false, reconnected: false, message });
+      }
+      req.session._msg = { type: 'warning', text: message };
+      return res.redirect('/customer/dashboard');
+    }
+    const reconnectWaitSec = claimPortalCooldown('reconnect', customer.id);
+    if (reconnectWaitSec > 0) {
+      const message = portalCooldownMessage('reconnect', reconnectWaitSec);
+      if (req.xhr || req.headers.accept?.includes('json')) {
+        return res.status(429).json({ success: false, reconnected: false, message, retryAfterSec: reconnectWaitSec });
+      }
+      req.session._msg = { type: 'warning', text: message };
+      return res.redirect('/customer/dashboard');
+    }
     const radiusSvc = require('../services/radiusServerService');
     const mikrotikSvc = require('../services/mikrotikService');
 
     // Hasil kick dilaporkan jujur: sukses hanya bila RADIUS atau
     // MikroTik benar-benar memutus sesi aktif. Tidak ada sesi /
     // router tidak terjangkau bukan "berhasil direfresh".
+    // PPPoE tercatat di-kick lewat RADIUS+PPPoE, hotspot tercatat
+    // lewat RADIUS+hotspot; username sama tidak di-kick dobel.
     const attempts = [];
-    if (username) {
-      const safe = async (label, fn) => {
-        try { attempts.push({ label, ok: Boolean(await fn()) }); }
-        catch (e) { attempts.push({ label, ok: false, error: e.message }); }
-      };
-      await safe('radius', () => radiusSvc.disconnectSession(username));
-      await safe('pppoe', () => mikrotikSvc.kickPppoeUser(username, customer.router_id));
-      await safe('hotspot', () => mikrotikSvc.kickHotspotUser(username, customer.router_id));
+    const safe = async (label, fn) => {
+      try { attempts.push({ label, ok: Boolean(await fn()) }); }
+      catch (e) { attempts.push({ label, ok: false, error: e.message }); }
+    };
+    if (pppoeUsername) {
+      await safe('radius', () => radiusSvc.disconnectSession(pppoeUsername));
+      await safe('pppoe', () => mikrotikSvc.kickPppoeUser(pppoeUsername, customer.router_id));
+    }
+    if (hotspotUsername) {
+      if (hotspotUsername !== pppoeUsername) {
+        await safe('radius', () => radiusSvc.disconnectSession(hotspotUsername));
+      }
+      await safe('hotspot', () => mikrotikSvc.kickHotspotUser(hotspotUsername, customer.router_id));
     }
     const reconnected = attempts.some((a) => a.ok);
     const message = reconnected
@@ -5588,5 +5839,14 @@ router.__loginOtpEnabledForTest = loginOtpEnabled;
 router.__setLoginOtpSenderForTest = __setLoginOtpSenderForTest;
 router.__resetLoginOtpGuardForTest = __resetLoginOtpGuardForTest;
 router.__loginOtpGuardForTest = loginOtpGuard;
+// Audit portal 26 Des 2026: helper murni untuk fixture lokal.
+router.__safeCustomerNextPathForTest = safeCustomerNextPath;
+router.__postLoginRedirectTargetForTest = postLoginRedirectTarget;
+router.__claimPortalCooldownForTest = claimPortalCooldown;
+router.__claimPortalRateForTest = claimPortalRate;
+router.__resetPortalAuditGuardsForTest = () => {
+  portalActionCooldowns.clear();
+  portalRateHits.clear();
+};
 
 module.exports = router;

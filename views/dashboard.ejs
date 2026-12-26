@@ -918,6 +918,22 @@
         padding:8px 4px!important;font-size:11.5px!important;line-height:1.25;text-align:center}
       .mobile-invoice-card .btn{min-height:48px;border-radius:11px}
 
+      /* Tabel tiket HP jadi kartu bertumpuk satu kolom: tidak ada
+         scroll mendatar di dalam scroll halaman (scroll 2x). */
+      .ticket-table-wrap{overflow:visible!important}
+      .ticket-table,.ticket-table tbody{display:block;width:100%}
+      .ticket-table thead{display:none}
+      .ticket-table tr{
+        display:flex;flex-direction:column;gap:6px;
+        border:1px solid var(--role-border);border-radius:14px;
+        padding:12px;margin-bottom:10px;background:var(--role-panel2)}
+      .ticket-table td{display:block;width:100%;min-width:0;padding:0!important;border:0!important;overflow-wrap:anywhere}
+      .ticket-table td.ticket-status{order:-1}
+      .ticket-table td.ticket-date{font-size:12px}
+      .ticket-table .btn{min-height:44px;display:inline-flex;align-items:center}
+      .ticket-table form .btn{justify-content:center}
+      .ticket-table label{min-height:44px;display:inline-flex;align-items:center;gap:4px}
+
       /* Modal pas layar HP, tombol footer sama lebar. */
       .modal-dialog{margin:12px}
       .modal-content{border-radius:20px!important}
@@ -927,6 +943,13 @@
       .modal-footer .btn{min-height:48px;flex:1 1 0;border-radius:12px}
       .credit{padding:14px 12px 4px}
     }
+    /* Target sentuh >=44px: tautan Isi saldo di tengah kalimat dan
+       tombol PDF tagihan (HP konsisten dengan desktop). */
+    .topup-touch-link{display:inline-flex;align-items:center;min-height:44px;padding:10px 12px;margin:2px 0;border-radius:10px;color:#7dd3fc;font-weight:700}
+    .invoice-pdf-link{min-height:44px}
+    #deviceSyncNotice{overflow-wrap:anywhere}
+    #deviceSyncNotice.sync-error{color:var(--role-danger)!important;font-weight:600}
+    #deviceSyncNotice.sync-ok{color:var(--role-success)!important;font-weight:600}
   </style>
 <%- include('partials/theme_bootstrap') %>
 </head>
@@ -1146,7 +1169,7 @@
           <button type="button" id="btnDeviceRefresh" class="btn btn-outline-light btn-sm fw-bold px-3 py-2" style="border-radius:12px; border-color:rgba(99,102,241,0.4); background:rgba(15,23,42,0.6);">
             <i class="bi bi-arrow-repeat me-1"></i> Poll ONU Sekarang
           </button>
-          <div id="deviceSyncNotice" class="small mt-1 text-muted text-md-end" style="font-size:11px;"></div>
+          <div id="deviceSyncNotice" class="small mt-1 text-muted text-md-end" style="font-size:11px;" role="status" aria-live="polite"></div>
         </div>
       </div>
     </div>
@@ -1234,7 +1257,7 @@
         <div class="action-icon ai-pay"><i class="bi bi-credit-card-2-front-fill"></i></div>
         <div class="action-label">Bayar</div>
       </div>
-      <div class="action-item" data-dash-action="ssid" data-device-id="<%= (customer.tags && customer.tags[0]) || customer.id %>" data-ssid="<%= customer.ssid || '' %>">
+      <div class="action-item" data-dash-action="ssid" data-device-id="<%= (customer.tags && customer.tags[0]) || customer.id %>" data-ssid="<%= (customer.ssid && String(customer.ssid).trim() !== '-') ? customer.ssid : '' %>">
         <div class="action-icon ai-ssid"><i class="bi bi-wifi"></i></div>
         <div class="action-label">Nama WiFi</div>
       </div>
@@ -1290,9 +1313,9 @@
             <div class="wifi-box mb-3" style="background:rgba(15,23,42,0.7); border:1px solid var(--card-border); border-radius:16px; padding:16px;">
               <div class="d-flex align-items-center justify-content-between mb-2">
                 <span class="small fw-bold" style="color:#93c5fd;"><i class="bi bi-wifi text-info me-1"></i> Nama SSID WiFi</span>
-                <button type="button" class="btn btn-link btn-sm text-info p-0 text-decoration-none fw-bold" data-dash-action="ssid" data-device-id="<%= (customer.tags && customer.tags[0]) || customer.id %>" data-ssid="<%= customer.ssid || '' %>">Ubah <i class="bi bi-pencil"></i></button>
+                <button type="button" class="btn btn-link btn-sm text-info p-0 text-decoration-none fw-bold" data-dash-action="ssid" data-device-id="<%= (customer.tags && customer.tags[0]) || customer.id %>" data-ssid="<%= (customer.ssid && String(customer.ssid).trim() !== '-') ? customer.ssid : '' %>">Ubah <i class="bi bi-pencil"></i></button>
               </div>
-              <div class="fw-bold text-white mb-3 wifi-ssid-value" style="font-size:16px;"><%= customer.ssid || '-' %></div>
+              <div class="fw-bold text-white mb-3 wifi-ssid-value" style="font-size:16px;"><%= (customer.ssid && String(customer.ssid).trim() !== '-') ? customer.ssid : 'Nama WiFi belum terbaca' %></div>
 
               <div class="d-flex align-items-center justify-content-between mb-1">
                 <span class="small fw-bold" style="color:#86efac;"><i class="bi bi-shield-lock text-success me-1"></i> Kata Sandi WiFi</span>
@@ -1410,14 +1433,14 @@
                               <i class="bi bi-wallet2" style="font-size:15px;"></i> <span>Bayar pakai saldo</span>
                             </button>
                             <% } else if (Number(itemAmt) > 0) { %>
-                            <span class="d-inline-block ms-1" style="font-size:11px;color:#fde68a;white-space:normal;max-width:190px;vertical-align:middle">Saldo kurang (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %>). <a href="/customer/topup" style="color:#7dd3fc;font-weight:700">Isi saldo</a> dulu untuk bayar pakai saldo.</span>
+                            <span class="d-inline-block ms-1" style="font-size:11px;color:#fde68a;white-space:normal;max-width:190px;vertical-align:middle">Saldo kurang (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %>). <a href="/customer/topup" class="topup-touch-link">Isi saldo</a> dulu untuk bayar pakai saldo.</span>
                             <% } %>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1 invoice-pdf-link" style="background: rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#38bdf8;"></i> <span style="color:#ffffff;">PDF</span>
                             </a>
                           <% } else if (invSt === 'unpaid') { %>
                             <span class="d-inline-block" style="font-size:11px;color:#7dd3fc;white-space:normal;max-width:200px;vertical-align:middle">Belum masuk basis bayar-dulu; belum perlu dibayar sekarang.</span>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1 invoice-pdf-link" style="background: rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#38bdf8;"></i> <span style="color:#ffffff;">PDF</span>
                             </a>
                           <% } else if (['paid','lunas'].includes(invSt)) { %>
@@ -1427,7 +1450,7 @@
                             <a href="/customer/invoice/<%= inv.id %>/print" class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: linear-gradient(135deg, #4338ca, #4f46e5); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Cetak Faktur A4 Standar">
                               <i class="bi bi-printer-fill" style="font-size:15px; color:#ffffff;"></i> <span>Faktur A4</span>
                             </a>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh PDF">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1 invoice-pdf-link" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#ffffff;"></i> <span>PDF</span>
                             </a>
                           <% } %>
@@ -1495,14 +1518,17 @@
                               <i class="bi bi-wallet2" style="font-size:17px;"></i> <span>Bayar pakai saldo (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %>)</span>
                             </button>
                             <% } else if (Number(itemAmt) > 0) { %>
-                            <div style="font-size:12px;color:#fde68a">Saldo kurang (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %> dari Rp <%= Number(itemAmt).toLocaleString('id-ID') %>). <a href="/customer/topup" style="color:#7dd3fc;font-weight:700">Isi saldo</a> dulu untuk bayar pakai saldo.</div>
+                            <div style="font-size:12px;color:#fde68a">Saldo kurang (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %> dari Rp <%= Number(itemAmt).toLocaleString('id-ID') %>). <a href="/customer/topup" class="topup-touch-link">Isi saldo</a> dulu untuk bayar pakai saldo.</div>
                             <% } %>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn text-white fw-bold w-100 shadow" style="background: rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.25); border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
-                              <i class="bi bi-file-earmark-pdf-fill" style="font-size:16px; color:#38bdf8;"></i> <span style="color:#ffffff;">Unduh Tagihan PDF</span>
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn text-white fw-bold w-100 shadow invoice-pdf-link" style="background: rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.25); border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
+                              <i class="bi bi-file-earmark-pdf-fill" style="font-size:16px; color:#38bdf8;"></i> <span style="color:#ffffff;">PDF</span>
                             </a>
                           </div>
                         <% } else if (invSt === 'unpaid') { %>
-                          <div style="font-size:12px;color:#7dd3fc">Belum masuk basis bayar-dulu; belum perlu dibayar sekarang dan tidak ikut nominal QRIS.</div>
+                          <div style="font-size:12px;color:#7dd3fc;margin-bottom:8px">Belum masuk basis bayar-dulu; belum perlu dibayar sekarang dan tidak ikut nominal QRIS.</div>
+                          <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn text-white fw-bold w-100 shadow invoice-pdf-link" style="background: rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.25); border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
+                            <i class="bi bi-file-earmark-pdf-fill" style="font-size:16px; color:#38bdf8;"></i> <span style="color:#ffffff;">PDF</span>
+                          </a>
                         <% } else if (['paid','lunas'].includes(invSt)) { %>
                           <div class="d-flex gap-2 flex-wrap">
                             <a href="/customer/invoice/<%= inv.id %>/print-thermal" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #047857, #065f46); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
@@ -1511,7 +1537,7 @@
                             <a href="/customer/invoice/<%= inv.id %>/print" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #4338ca, #4f46e5); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
                               <i class="bi bi-printer-fill" style="font-size:15px; color:#ffffff;"></i> <span>Faktur A4</span>
                             </a>
-                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn text-white fw-bold flex-fill shadow invoice-pdf-link" style="background: linear-gradient(135deg, #0369a1, #155e75); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#ffffff;"></i> <span>PDF</span>
                             </a>
                           </div>
@@ -1544,8 +1570,8 @@
               </button>
             </div>
             <% if (tickets && tickets.length > 0) { %>
-              <div class="table-responsive">
-                <table class="table table-hover align-middle">
+              <div class="table-responsive ticket-table-wrap">
+                <table class="table table-hover align-middle ticket-table">
                   <thead>
                     <tr>
                       <th class="text-white">ID Tiket</th>
@@ -1601,8 +1627,8 @@
                             <% } %>
                           <% } %>
                         </td>
-                        <td class="text-muted"><%= formatTanggalWib(t.created_at) %></td>
-                        <td>
+                        <td class="text-muted ticket-date"><%= formatTanggalWib(t.created_at) %></td>
+                        <td class="ticket-status">
                           <% const _ticketStatus = { open: ['TERKIRIM', 'bg-warning text-dark'], in_progress: ['DIPROSES TEKNISI', 'bg-info text-dark'], pending: ['MENUNGGU', 'bg-warning text-dark'], resolved: ['SELESAI', 'bg-success'], closed: ['DITUTUP', 'bg-secondary'], cancelled: ['DIBATALKAN', 'bg-secondary'], canceled: ['DIBATALKAN', 'bg-secondary'] }[String(t.status || '').trim().toLowerCase()] || ['STATUS BELUM TERBACA', 'bg-secondary']; %>
                           <span class="badge <%= _ticketStatus[1] %>" style="border-radius:8px;">
                             <%= _ticketStatus[0] %>
@@ -2051,13 +2077,35 @@
       const btnRefresh = document.getElementById('btnDeviceRefresh');
       if (btnRefresh) {
         btnRefresh.addEventListener('click', async () => {
+          const notice = document.getElementById('deviceSyncNotice');
+          const label = btnRefresh.innerHTML;
+          const showNotice = (text, ok) => {
+            if (!notice) return;
+            notice.textContent = text;
+            notice.classList.toggle('sync-ok', !!ok);
+            notice.classList.toggle('sync-error', !ok);
+          };
           btnRefresh.disabled = true;
           btnRefresh.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Memeriksa ONU...';
+          showNotice('Meminta data terbaru dari modem…', true);
           try {
-            await fetch('/customer/poll-onu', { method: 'POST' });
-            location.reload();
+            const res = await fetch('/customer/poll-onu', { method: 'POST' });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data || data.ok !== true) {
+              /* Gagal tidak diam dan tidak reload membabi buta:
+                 tampilkan alasan server apa adanya, halaman tetap. */
+              showNotice((data && data.message) ||
+                'Poll ONU belum berhasil; data modem belum terbaca. Coba lagi beberapa saat lagi.', false);
+              btnRefresh.disabled = false;
+              btnRefresh.innerHTML = label;
+              return;
+            }
+            showNotice(data.message || 'Permintaan poll ONU terkirim. Memuat data terbaru…', true);
+            setTimeout(() => location.reload(), 1200);
           } catch (e) {
-            location.reload();
+            showNotice('Poll ONU gagal terkirim (jaringan belum terjangkau); data di halaman ini belum berubah. Coba lagi beberapa saat lagi.', false);
+            btnRefresh.disabled = false;
+            btnRefresh.innerHTML = label;
           }
         });
       }
@@ -2087,7 +2135,7 @@
           type: 'warning',
           title: 'Pengingat Tagihan Bulanan',
           message: 'Tagihan bayar-dulu periode <%= unpaidPeriods %> sebesar Rp <%= payInvoiceAmount.toLocaleString('id-ID') %><%= qrisPayableAmount !== null ? ' (nominal QRIS persis termasuk kode unik)' : ' (total basis, belum termasuk kode unik QRIS)' %> menunggu pembayaran.',
-          time: 'Jatuh Tempo Tgl 2'
+          time: '<%= (() => { const d = Number((profile && profile.isolate_day != null) ? profile.isolate_day : (customer && customer.isolate_day)); return (Number.isInteger(d) && d >= 1 && d <= 31) ? 'Jatuh Tempo Tgl ' + d : 'Jatuh tempo belum terbaca'; })() %>'
         });
       <% } %>
 

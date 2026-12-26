@@ -120,32 +120,78 @@
 </nav>
 
 <script>
+  /* Dashboard tidak menyediakan global `customer`; SSID + device id
+     dibaca dari DOM kartu aksi yang sama persis dengan klik kartu
+     Nama WiFi/Sandi WiFi (data-dash-action + data-device-id/ssid),
+     jadi modal nav bawah tidak lagi kosong. Dari halaman publik
+     (tanpa kartu/modal itu) nav menuju dashboard dengan hash aksi;
+     sesudah tiba, hash membuka modal/akordeon yang dimaksud. */
+  function dashActionData(action) {
+    const el = document.querySelector('[data-dash-action="' + action + '"]');
+    return el ? { deviceId: el.dataset.deviceId || '', ssid: el.dataset.ssid || '' } : null;
+  }
+
   function triggerEditSsidNav() {
-    if (typeof editSsid === 'function') {
-      const devId = (typeof customer !== 'undefined' && customer && customer.id) ? customer.id : '';
-      const ssid = (typeof customer !== 'undefined' && customer && customer.ssid) ? customer.ssid : '';
-      editSsid(devId, ssid);
+    const data = dashActionData('ssid');
+    if (data && typeof editSsid === 'function') {
+      editSsid(data.deviceId, data.ssid);
     } else {
-      window.location.href = '/customer/dashboard#home-section';
+      window.location.href = '/customer/dashboard#edit-ssid';
     }
   }
 
   function triggerEditPasswordNav() {
-    if (typeof editPassword === 'function') {
-      const devId = (typeof customer !== 'undefined' && customer && customer.id) ? customer.id : '';
-      editPassword(devId);
+    const data = dashActionData('password');
+    if (data && typeof editPassword === 'function') {
+      editPassword(data.deviceId);
     } else {
-      window.location.href = '/customer/dashboard#home-section';
+      window.location.href = '/customer/dashboard#edit-password';
     }
   }
 
-  function triggerTicketNav() {
+  function showTicketModalNav() {
     const el = document.getElementById('ticketModal');
-    if (el && typeof bootstrap !== 'undefined') {
-      const m = bootstrap.Modal.getInstance(el) || new bootstrap.Modal(el);
-      m.show();
+    if (!el) return false;
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+      (bootstrap.Modal.getInstance(el) || new bootstrap.Modal(el)).show();
     } else {
-      window.location.href = '/customer/dashboard#ticket-section';
+      el.classList.add('show');
+      el.style.display = 'block';
+      el.removeAttribute('aria-hidden');
+    }
+    return true;
+  }
+
+  function triggerTicketNav() {
+    if (!showTicketModalNav()) {
+      window.location.href = '/customer/dashboard#ticket-create';
+    }
+  }
+
+  function openAccordionNav(collapseId, sectionId) {
+    const el = document.getElementById(collapseId);
+    if (!el) return false;
+    if (typeof bootstrap !== 'undefined' && bootstrap.Collapse) {
+      bootstrap.Collapse.getOrCreateInstance(el, { toggle: false }).show();
+    } else {
+      el.classList.add('show');
+    }
+    const btn = document.querySelector('[data-bs-target="#' + collapseId + '"]');
+    if (btn) { btn.classList.remove('collapsed'); btn.setAttribute('aria-expanded', 'true'); }
+    const section = document.getElementById(sectionId);
+    if (section) setTimeout(() => section.scrollIntoView({ block: 'start' }), 60);
+    return true;
+  }
+
+  /* Hash aksi dari halaman publik / tautan lama: dijalankan saat
+     tiba di dashboard (load) dan saat hash berubah di dashboard. */
+  function openDashboardHashAction() {
+    switch (window.location.hash) {
+      case '#edit-ssid': triggerEditSsidNav(); break;
+      case '#edit-password': triggerEditPasswordNav(); break;
+      case '#ticket-create': showTicketModalNav(); break;
+      case '#ticket-section': openAccordionNav('collapseTicket', 'ticket-section'); break;
+      case '#billing-section': openAccordionNav('collapseBilling', 'billing-section'); break;
     }
   }
 
@@ -166,7 +212,7 @@
     }
   }
 
-  window.addEventListener('hashchange', updateActiveNav);
-  window.addEventListener('load', updateActiveNav);
+  window.addEventListener('hashchange', () => { updateActiveNav(); openDashboardHashAction(); });
+  window.addEventListener('load', () => { updateActiveNav(); openDashboardHashAction(); });
 </script>
 <% } %>

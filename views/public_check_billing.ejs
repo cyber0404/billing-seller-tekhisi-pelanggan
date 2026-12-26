@@ -49,6 +49,8 @@
     .pub-foot .credit{font-style:italic;font-size:12px}
     @media (max-width:576px){.head{padding:18px 16px}}
 
+    .cardx,.body{min-width:0}
+    .table-responsive{max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
     .tbl{width:100%;border-collapse:separate;border-spacing:0}
     .tbl th,.tbl td{padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18);vertical-align:middle}
     .tbl thead th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:rgba(148,163,184,.95)}
@@ -140,6 +142,27 @@
         <% } %>
 
         <% if (customer) { %>
+          <%
+            /* Tampilan jujur: nominal null/rusak bukan Rp0 dan tanggal
+               rusak bukan "Invalid Date". Tanggal polos server = WIB,
+               offset/Z eksplisit dihormati, tampil zona Asia/Jakarta. */
+            const _amtKnown = (v) => v !== null && v !== undefined && v !== '' &&
+              typeof v !== 'boolean' && typeof v !== 'object' &&
+              (typeof v !== 'string' || /^\d+(\.\d+)?$/.test(v.trim())) &&
+              Number.isFinite(Number(v)) && Number(v) >= 0;
+            const _amtLabel = (v) => _amtKnown(v)
+              ? 'Rp ' + Number(v).toLocaleString('id-ID') : 'nominal belum terbaca';
+            const _formatTanggalWib = (raw) => {
+              if (!raw) return 'tanggal belum terbaca';
+              let v = String(raw).trim();
+              if (!v || v === '-' || v.toLowerCase() === 'null') return 'tanggal belum terbaca';
+              if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(v)) v = v.replace(' ', 'T') + '+07:00';
+              else if (/^\d{4}-\d{2}-\d{2}$/.test(v)) v = v + 'T00:00:00+07:00';
+              const d = new Date(v);
+              if (isNaN(d.getTime())) return 'tanggal belum terbaca';
+              return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(d) + ' WIB';
+            };
+          %>
           <div class="mb-3">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
               <div>
@@ -175,6 +198,9 @@
                   const payAmountDisplay = basisInvoices.length
                     ? (qrisPayableAmount !== null ? qrisPayableAmount : basisTotalAmount) : 0;
                   const outsideTotalAmount = outsideInvoices.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+                  const basisTotalKnown = (_qp && _qp.basisTotal !== null && _qp.basisTotal !== undefined)
+                    ? _amtKnown(_qp.basisTotal) : basisInvoices.every(i => _amtKnown(i.amount));
+                  const outsideTotalKnown = outsideInvoices.every(i => _amtKnown(i.amount));
                   const unpaidCount = basisInvoices.length;
                 %>
                 <% if (unpaidCount > 0) { %>
@@ -198,9 +224,9 @@
             <div class="mb-2 fw-bold">Tagihan Belum Dibayar</div>
             <% if (basisInvoices.length > 0) { %>
               <div class="alert alert-warning">
-                <i class="bi bi-qr-code-scan me-2"></i>Total bayar-dulu s.d. bulan depan: <strong>Rp <%= basisTotalAmount.toLocaleString('id-ID') %></strong>.
+                <i class="bi bi-qr-code-scan me-2"></i>Total bayar-dulu s.d. bulan depan: <strong><%= basisTotalKnown ? 'Rp ' + basisTotalAmount.toLocaleString('id-ID') : 'nominal belum terbaca' %></strong>.
                 <% if (qrisPayableAmount !== null) { %>Nominal QRIS persis: <strong>Rp <%= qrisPayableAmount.toLocaleString('id-ID') %></strong> (sudah termasuk kode unik).<% } else { %>Nominal QRIS persis = total basis ini + kode unik, tampil di halaman QRIS sebelum bayar.<% } %>
-                <% if (outsideInvoices.length > 0) { %><br>Periode berikutnya (Rp <%= outsideTotalAmount.toLocaleString('id-ID') %>) belum masuk basis bayar-dulu, belum perlu dibayar sekarang, dan tidak ikut nominal QRIS.<% } %>
+                <% if (outsideInvoices.length > 0) { %><br>Periode berikutnya (<%= outsideTotalKnown ? 'Rp ' + outsideTotalAmount.toLocaleString('id-ID') : 'nominal belum terbaca' %>) belum masuk basis bayar-dulu, belum perlu dibayar sekarang, dan tidak ikut nominal QRIS.<% } %>
               </div>
             <% } else { %>
               <div class="alert alert-info">
@@ -223,7 +249,7 @@
                         <div class="fw-semibold"><%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(monthNames[Number(inv.period_month)]+' '+inv.period_year):'periode belum terbaca' %></div>
                         <div class="muted small">INV-<%= inv.id %><% if (!basisIdSet.has(Number(inv.id))) { %> • belum masuk basis bayar-dulu<% } %></div>
                       </td>
-                      <td class="text-end fw-semibold">Rp <%= Number(inv.amount || 0).toLocaleString('id-ID') %></td>
+                      <td class="text-end fw-semibold"><%= _amtLabel(inv.amount) %></td>
                       <td class="text-end">
                         <input
                           class="form-check-input inv-radio" style="width:24px;height:24px" aria-label="Pilih tagihan INV-<%= inv.id %>"
@@ -454,8 +480,8 @@
                           <div class="fw-semibold"><%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(monthNames[Number(inv.period_month)]+' '+inv.period_year):'periode belum terbaca' %></div>
                           <div class="muted small">INV-<%= inv.id %></div>
                         </td>
-                        <td class="text-end">Rp <%= Number(inv.amount || 0).toLocaleString('id-ID') %></td>
-                        <td class="muted small"><%= inv.paid_at ? new Date(inv.paid_at).toLocaleString('id-ID') : '-' %></td>
+                        <td class="text-end"><%= _amtLabel(inv.amount) %></td>
+                        <td class="muted small"><%= _formatTanggalWib(inv.paid_at) %></td>
                       </tr>
                     <% }) %>
                   </tbody>
