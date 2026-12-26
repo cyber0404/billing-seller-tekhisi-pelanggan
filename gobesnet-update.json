@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.084025",
-  "notes": "BC28 bulan depan sopan centang jangan BC isolir payment portal PDF",
+  "version": "2026.12.26.085822",
+  "notes": "perbaiki anomali pembayaran audit",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "651e6dbb4cc913a79d9be63ed6b611761f7be2e07a49cadd24a9d6c7b9a0ebf9",
-      "size": 189687
+      "sha256": "c1ab1ef20df5a18210ee041077b599d116eb117aaae7fbaa77ba255ce546fdec",
+      "size": 191666
     },
     {
       "path": "config/customerTag.js",
@@ -479,28 +479,28 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "f22f6a0bca0841189e5acbb71b02d4bf155eecaf468deace98d3e70a59219782",
-      "size": 668781
+      "sha256": "4be136f9c896272f5833d3689238989985ea915dbf102072505b92b7d1366c03",
+      "size": 668908
     },
     {
       "path": "routes/agentPortal.js",
-      "sha256": "bb1f8b57645da7e8df65b79b6e926d3e6faf9dc1bbdcb9bf88f153a6775a4ec3",
-      "size": 44614
+      "sha256": "9e9d6547672dca4e0c1807e387ccc15064129e067f4333bf2b6704e7d41c347e",
+      "size": 44901
     },
     {
       "path": "routes/collectorPortal.js",
-      "sha256": "03a1ab48933aedfc5dbcb0e3a3faf3938147c41563af34a33cadb7acdf04614c",
-      "size": 34542
+      "sha256": "75607ae550cbcc04c761c0673a5972f4c0fa678a3af998fdddf484a3faeb501d",
+      "size": 34751
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "3156c132c08e2666c8f619d929c0dc043eb3e927e2585a3f7f4573b6c733f80c",
-      "size": 730837
+      "sha256": "4a34fed804c9b964de4b2da38ea4a07f915c3c6f76ab4afffbac7c2b28cc73f6",
+      "size": 731327
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "aaf5e7e62f3ca70927ad918eb8c0efe70a5dd6403af1ea11fcd5100f44be8bdb",
-      "size": 264774
+      "sha256": "308f639f399ff023d027ea8527d55889e35223932ad93595fb6c0a135c491e9d",
+      "size": 267318
     },
     {
       "path": "routes/financePortal.js",
@@ -1869,8 +1869,8 @@
     },
     {
       "path": "services/adminNotifyService.js",
-      "sha256": "c8262af14e7da0832091ec7c3c025bfc81049360d8f6709ae8f30c12e746f070",
-      "size": 85034
+      "sha256": "6113cd9d56bbf189d1fb09c18126e87e316abd5b20b595daddea9de83201acbf",
+      "size": 85074
     },
     {
       "path": "services/adminService.js",
@@ -1879,8 +1879,8 @@
     },
     {
       "path": "services/agentService.js",
-      "sha256": "52661b3e4ebbfb04d82c8c64982465942ccc4ccd157e51a823e11c90d775ab54",
-      "size": 63758
+      "sha256": "c5c23d69b3114abb8fa1d59e5722faedc8e6b769b48f05e3d5b19a34bf7a6669",
+      "size": 64023
     },
     {
       "path": "services/anomalyHealthService.js",
@@ -1914,8 +1914,8 @@
     },
     {
       "path": "services/billingService.js",
-      "sha256": "7f2f950ef7a104e88721c60d797bbabb1ba4c75cafc42ed87fd184cae48040bb",
-      "size": 94557
+      "sha256": "0b6ac43cf8d8b23b8b3b821691f8164741266e53d779259cf18d7312fa218e9d",
+      "size": 94838
     },
     {
       "path": "services/bruteUnblockService.js",
@@ -1944,8 +1944,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "0fb017fe73e79270ed2142c0b6821dc5c3ed702bfbef5128c5e305ba2ba6f8ee",
-      "size": 116780
+      "sha256": "623baf2f54fe67c492198ef6fd3462a59f2ed55fec691228d159d6c16ac24059",
+      "size": 117687
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -2004,28 +2004,28 @@
     },
     {
       "path": "services/moneyAudit32Service.js",
-      "sha256": "629ff44d67f6ccfaca46be1e5d75b8af214375247f6d6042b25fc723b5ac4733",
-      "size": 34413
+      "sha256": "617cbc4f20ce1c6660203a1ea0f0e1558f9e43521730e911906d75d9cd59c549",
+      "size": 36090
     },
     {
       "path": "services/moneyAudit33Service.js",
-      "sha256": "7cc4631a7de238558393884ed511470f8a61587fdb9a10b3821e605a3e1eddbe",
-      "size": 35847
+      "sha256": "6b41cc86f346393e3697a62a6d9983d38109ffe19d6e9000e5b430d7542476e4",
+      "size": 36147
     },
     {
       "path": "services/moneyAudit34Service.js",
-      "sha256": "3b65afba41a63adb5f24c788af4a3cbcde4e64604bc98ffa59ddd92df3ea2b1a",
-      "size": 66107
+      "sha256": "ce4286f1ba862dc66accd1dafc81956329771f399925b64a3c578e87ac6b04f0",
+      "size": 66190
     },
     {
       "path": "services/moneyAudit35Service.js",
-      "sha256": "c62f97f5d5d699337f6a5325dd884f0a9a881e1d168b6b60397543dce9ff509b",
-      "size": 67764
+      "sha256": "08dc3b90d0d2231eb3a06b5c90ffcda349b235f74a28f2f18a1fb4732936f49d",
+      "size": 69346
     },
     {
       "path": "services/moneyReversalService.js",
-      "sha256": "c91eca031fe0a48c66b12abaeebd34bcca49d04d1db21c9a9ae1b7c3b114cc76",
-      "size": 37680
+      "sha256": "9eaf0a121ff2705f001f5e5b0e29a51d8b128e0241e3fc2e7914e0c56d5055ea",
+      "size": 40199
     },
     {
       "path": "services/monitoringService.js",
@@ -2074,8 +2074,8 @@
     },
     {
       "path": "services/paymentService.js",
-      "sha256": "0e0460bcade9b996fe6f6eaccfcf1250f254299841cdd7234300de442b8f13d4",
-      "size": 29749
+      "sha256": "156fcd96357025c5303ad7b38ae30b344133252e5f61c73acd9d9cf400f8f69e",
+      "size": 30084
     },
     {
       "path": "services/payrollService.js",
@@ -2084,8 +2084,8 @@
     },
     {
       "path": "services/pdfInvoiceService.js",
-      "sha256": "a963cfb5ee9e3d39b92a17f9aa2d001114d95c4ddbc648ea1e951807b893a568",
-      "size": 9592
+      "sha256": "ddbdf806598e555c2444f81516b93dcf18411d7359896b929cf309c2081eade0",
+      "size": 10051
     },
     {
       "path": "services/radiusServerService.js",
@@ -2109,8 +2109,8 @@
     },
     {
       "path": "services/soundboxService.js",
-      "sha256": "6cf6380fa5ab529f5a7fa5ae508fe3489a0ec05cc6fe41769b07af8e9ee4a05f",
-      "size": 6269
+      "sha256": "b61c88afc86b0212e88b8e0509b1e2fd7085e80166d8b206f107f3598e911f2f",
+      "size": 6417
     },
     {
       "path": "services/sysadminService.js",
@@ -2189,8 +2189,8 @@
     },
     {
       "path": "services/telegramBot.js",
-      "sha256": "897b305a991ee94de018aba43380397190f8467794083d56a34d47df1f45ad27",
-      "size": 82225
+      "sha256": "e78a9ab103fe5b33c4166f56798ec6f720225947ff24b6834bf0b2e4ab3eb44e",
+      "size": 82233
     },
     {
       "path": "services/ticketChatArchiveService.js",
@@ -2214,8 +2214,8 @@
     },
     {
       "path": "services/uniqueCodeService.js",
-      "sha256": "1fcccc92988975216267bb75c2b428ad12fb2595337e169caf6f0c35fc64eed7",
-      "size": 35643
+      "sha256": "f9744438136971d460587e9142ad3472ddf938bd0ed4d1adadb3de5d5c8e7a02",
+      "size": 39124
     },
     {
       "path": "services/usageService.js",
@@ -2249,8 +2249,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "196fafd823c8e7110b84a253921073c03caa77eeb90910a29158ae32d0b7344f",
-      "size": 242165
+      "sha256": "dcc4faa0b4d91c40de7d82ecdc85f94e1582cb0ea4db0e2a1eac9a094e98e605",
+      "size": 242333
     },
     {
       "path": "services/whatsappService.js",
@@ -2449,8 +2449,8 @@
     },
     {
       "path": "utils/qrisUtil.js",
-      "sha256": "3c97e3159ccb16edeee61f997c5eafe4e0a4f51cf18162dc717563b940b8a5eb",
-      "size": 11809
+      "sha256": "52cef0478f1854ef213094685ef5268b7c0958fa85b9d45d01099216d5e87144",
+      "size": 13399
     },
     {
       "path": "utils/radiusPacket.js",
@@ -2684,8 +2684,8 @@
     },
     {
       "path": "views/admin/dashboard.ejs",
-      "sha256": "92ba802f9dcdab9655a0ddc12e2330a8661f0e63691d60c01ed92fdc92826b3f",
-      "size": 113398
+      "sha256": "7d65f4e2cc5efc86fc7529fc7ecb4226869f27cb9540947756b5cb72ca2d7f57",
+      "size": 113436
     },
     {
       "path": "views/admin/finance/cash_in.ejs",
@@ -2989,8 +2989,8 @@
     },
     {
       "path": "views/login_otp.ejs",
-      "sha256": "4269dbc71aebbc80d73e6d91515274de8bea9622645c7f3e4997741f360776cf",
-      "size": 8867
+      "sha256": "8cb76998cc8f76ec0f079c14eee28935a6bff219ed611ac2f6dcf5f6f4d053eb",
+      "size": 9447
     },
     {
       "path": "views/otp.ejs",
