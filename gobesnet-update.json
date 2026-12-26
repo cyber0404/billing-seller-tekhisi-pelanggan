@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.085822",
-  "notes": "perbaiki anomali pembayaran audit",
+  "version": "2026.12.26.110714",
+  "notes": "perbaiki BC dini QR DANA anomali pembayaran APK v171",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "c1ab1ef20df5a18210ee041077b599d116eb117aaae7fbaa77ba255ce546fdec",
-      "size": 191666
+      "sha256": "083229ce4c2c2ee9e1ccb1193775708628ad6cc10b1e2e1a4d7050d56ddabf88",
+      "size": 195470
     },
     {
       "path": "config/customerTag.js",
@@ -165,58 +165,58 @@
       "size": 3179
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.01.txt",
-      "sha256": "9b997f6d1c54d159039b546aa51717c92d9f4173962ecc081309ffdf77f6f83f",
-      "size": 990999
+      "path": "docs/apk/gobesnet-billing-v171.b64.01.txt",
+      "sha256": "4a36efac3fa6f53c4ed3ac4241b0a3d33c1c8f44a9fae19796f7562895fc90e4",
+      "size": 991039
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.02.txt",
-      "sha256": "75bfed5d239c47ac2a950787660b4a89158da041d09e4bac15510110a8a63cca",
-      "size": 990999
+      "path": "docs/apk/gobesnet-billing-v171.b64.02.txt",
+      "sha256": "62f36322a7ccfd4af15e05f4aff30152d1f1e2ee002341bdcc4d067b38eba7e5",
+      "size": 991039
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.03.txt",
-      "sha256": "d2882fe6263366f034ad55f448831b0ad3881d6a048442c17d1b83e7ad6e5fde",
-      "size": 990999
+      "path": "docs/apk/gobesnet-billing-v171.b64.03.txt",
+      "sha256": "f94bb7a5b52f066be81eca51dcc1da495720f4d7db82cf19b99a3aa0a0f3e389",
+      "size": 991039
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.04.txt",
-      "sha256": "57d101ed22cbd99e708251b2ef2ca89d90f5fdf30a1ec9f92be9d1802e49f2db",
-      "size": 990999
+      "path": "docs/apk/gobesnet-billing-v171.b64.04.txt",
+      "sha256": "72115d7f32cd328633502d859476b0b430102c94f96ba7b31487ac5412281cd3",
+      "size": 991039
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.05.txt",
-      "sha256": "eea55883855b7c70b340a62cd6b056306817524338f88506aae9619e83441c2e",
-      "size": 990999
+      "path": "docs/apk/gobesnet-billing-v171.b64.05.txt",
+      "sha256": "e2f30ff6f361086ce244a35b482355ebac68f5398c7e87401ab2a5a610786fe6",
+      "size": 991039
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.06.txt",
-      "sha256": "c6896e2bcb30606d1fad85b17a20c2802e452959ff72e79a6245847656697957",
-      "size": 990999
+      "path": "docs/apk/gobesnet-billing-v171.b64.06.txt",
+      "sha256": "6b1e1fe062d3d8df17fad16e228a26c0c3e2f4caa010fcae6a3fd6baf5014ea6",
+      "size": 991039
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.07.txt",
-      "sha256": "8a9118c697099a36dcf6df5c8b7bf0599fba0e581b96787d90123ab99cae04d6",
-      "size": 990999
+      "path": "docs/apk/gobesnet-billing-v171.b64.07.txt",
+      "sha256": "e8be58e38b42ceea08ea1bdfee5fee4d3ff5a29dc99fcd75b006a0a1fdc9f77e",
+      "size": 991039
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.08.txt",
-      "sha256": "1db769da6ea18157c5bf15ef9ad9f844e40443d0b8579e5fd4eaaffdca48ed54",
-      "size": 990999
+      "path": "docs/apk/gobesnet-billing-v171.b64.08.txt",
+      "sha256": "2784234b74c4e304a3886f012c96c862e10136697e83a9ea1e6f6c4341d6fb8d",
+      "size": 991039
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.09.txt",
-      "sha256": "1bbdc52a5644b4fe4246a90f7b2cfbfc351c2e35df6ae18521f3f92163f219d1",
-      "size": 990999
+      "path": "docs/apk/gobesnet-billing-v171.b64.09.txt",
+      "sha256": "127fb4be92991d5133f33b811c0bfe4f6704b6d67e087afdd28f7020d34fca81",
+      "size": 991039
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.b64.10.txt",
-      "sha256": "ab6072812e44221060a5cadbd1796858d83e56b6013ec419dda62186c8ff438c",
-      "size": 990997
+      "path": "docs/apk/gobesnet-billing-v171.b64.10.txt",
+      "sha256": "367ab057df3084263dd1c5820624d2d52f83ebe9f74d6e4f48fc0ac1c05dd58c",
+      "size": 991033
     },
     {
-      "path": "docs/apk/gobesnet-billing-v170.json",
-      "sha256": "f6052367840144d396dadcf973c1e15dfe3ba26df42fcb274b59fcf83a05fbd0",
+      "path": "docs/apk/gobesnet-billing-v171.json",
+      "sha256": "db239bd609343aca10e0e47109d9f342a20b2069ad07f04c3c3fee5fe5825a97",
       "size": 156
     },
     {
@@ -334,8 +334,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "93a6579ae13a36d5290061a223e9b82c4044d0f5d01757c7f3e40d651f4123bf",
-      "size": 598
+      "sha256": "493a3d6f174f3ab1376597cc740bca70dc8d565b5e5fd98c793a26334165b26d",
+      "size": 558
     },
     {
       "path": "public/css/admin.css",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "4be136f9c896272f5833d3689238989985ea915dbf102072505b92b7d1366c03",
-      "size": 668908
+      "sha256": "c937bf32579780ee854664efdefdd9d1315ea3772868300fe01b1aff6faad480",
+      "size": 670467
     },
     {
       "path": "routes/agentPortal.js",
@@ -494,13 +494,13 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "4a34fed804c9b964de4b2da38ea4a07f915c3c6f76ab4afffbac7c2b28cc73f6",
-      "size": 731327
+      "sha256": "c23432668cfe28a1b422e75ffa8ede3b7584a7ee8d50d289a822e12ec419165a",
+      "size": 732341
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "308f639f399ff023d027ea8527d55889e35223932ad93595fb6c0a135c491e9d",
-      "size": 267318
+      "sha256": "2b15b33d489b7e09245e9433bb7b8c2f08a4bea347e2a975fe61948c4d200968",
+      "size": 268128
     },
     {
       "path": "routes/financePortal.js",
@@ -689,8 +689,8 @@
     },
     {
       "path": "scripts/test-audit-174145-isolir.js",
-      "sha256": "a325350033b69ed4db4e83fa8b9cf8057958157b7778582dad1bde1b3ac51b89",
-      "size": 6517
+      "sha256": "620feb43ea450ce5562c30a3d76c06cb06150fc556976d8f472beb3f43a74609",
+      "size": 7397
     },
     {
       "path": "scripts/test-audit-175901.js",
@@ -774,8 +774,8 @@
     },
     {
       "path": "scripts/test-audit-olt-backup-secret.js",
-      "sha256": "a3341735c401b894aba3ca3d34255ec98fa82ab90803ea99e6d852b6d88e7b13",
-      "size": 8153
+      "sha256": "9b4ef2d29e0d0c6b235c92099710a412ecec647ca07471104d1123da1b916162",
+      "size": 8261
     },
     {
       "path": "scripts/test-audit-putaran10-v162-20261224.js",
@@ -1174,8 +1174,8 @@
     },
     {
       "path": "scripts/test-audit-round3.js",
-      "sha256": "045e3eef5a693c4b4865a1bb0a0dc51bfcf7c563eae78a7b8d7234c0ab9bf7c9",
-      "size": 2121
+      "sha256": "6cd84efc35a7c4f8b9ade943ac4787b617f123363747f234c8ff14d2da6ef2e4",
+      "size": 2247
     },
     {
       "path": "scripts/test-audit-secret-livechat-voucher.js",
@@ -1206,6 +1206,11 @@
       "path": "scripts/test-baterai-teknisi.js",
       "sha256": "36b694d2bc177a56737de2914363817b6bd64a2d5901d01677228abdd558c9a8",
       "size": 8072
+    },
+    {
+      "path": "scripts/test-bc28-catchup-20261226.js",
+      "sha256": "eed4fa16a77b7c2e12fbb68598590592d9435eb71fb1c00b8a6b28c5295b031e",
+      "size": 16465
     },
     {
       "path": "scripts/test-briefing-admin-rapi-20261226.js",
@@ -1819,8 +1824,8 @@
     },
     {
       "path": "scripts/test-voucher-seller-isolir-backup.js",
-      "sha256": "6f41cd17c113682a9da64563b5576b08e6a0f898c00f982942e3b1cb5822c6d2",
-      "size": 8524
+      "sha256": "8adb3048fba1e9536404384cc6768aa42031c414db54e8092f4b1d148dd61a98",
+      "size": 8872
     },
     {
       "path": "scripts/test-wa-absen-tiket-laporan-pendaftaran-monitoring-20261223.js",
@@ -1869,8 +1874,8 @@
     },
     {
       "path": "services/adminNotifyService.js",
-      "sha256": "6113cd9d56bbf189d1fb09c18126e87e316abd5b20b595daddea9de83201acbf",
-      "size": 85074
+      "sha256": "273230c7f3f01d88eed6f4c97f76b4789ba4671c0a74bcd69d5ac9514bdbe610",
+      "size": 84505
     },
     {
       "path": "services/adminService.js",
@@ -1914,8 +1919,8 @@
     },
     {
       "path": "services/billingService.js",
-      "sha256": "0b6ac43cf8d8b23b8b3b821691f8164741266e53d779259cf18d7312fa218e9d",
-      "size": 94838
+      "sha256": "8cc37b6c8d326ff6dbbe4b816699afce0f4c886a14dc044eef2323d1138a6a14",
+      "size": 96627
     },
     {
       "path": "services/bruteUnblockService.js",
@@ -1929,8 +1934,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "a51ea6384e0943576809b9aa564361576a4b4cdefaadda0fa459ddface580623",
-      "size": 69383
+      "sha256": "97ea4360cc5b6806ce03a9943f2b50cc83a939d6080ac34d68329efab888b16a",
+      "size": 82297
     },
     {
       "path": "services/customerDeviceService.js",
@@ -1944,8 +1949,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "623baf2f54fe67c492198ef6fd3462a59f2ed55fec691228d159d6c16ac24059",
-      "size": 117687
+      "sha256": "f0f8df32089fa881019891d9b12545b07f37d58b3b93cfae781a9e70fae07987",
+      "size": 128386
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -1979,7 +1984,7 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "93933cdeacf5762027e55d6bd7d6891fd2fb497c4a018f4481fd0d048f6e8b25",
+      "sha256": "04b7ef85142978bf81106051279f7899df842519d45ab2e6f4e0f4430a396aff",
       "size": 78639
     },
     {
@@ -2004,13 +2009,13 @@
     },
     {
       "path": "services/moneyAudit32Service.js",
-      "sha256": "617cbc4f20ce1c6660203a1ea0f0e1558f9e43521730e911906d75d9cd59c549",
-      "size": 36090
+      "sha256": "d3ac09e5320592f67b2a52a2d3b2cde65759a08f17eaee8fdf4abfc4bf0e5c5e",
+      "size": 42449
     },
     {
       "path": "services/moneyAudit33Service.js",
-      "sha256": "6b41cc86f346393e3697a62a6d9983d38109ffe19d6e9000e5b430d7542476e4",
-      "size": 36147
+      "sha256": "3c6f032e1e02a312d54b94552451f5b34c3ac6ff034b3438332abf2772b0037f",
+      "size": 36848
     },
     {
       "path": "services/moneyAudit34Service.js",
@@ -2019,13 +2024,13 @@
     },
     {
       "path": "services/moneyAudit35Service.js",
-      "sha256": "08dc3b90d0d2231eb3a06b5c90ffcda349b235f74a28f2f18a1fb4732936f49d",
-      "size": 69346
+      "sha256": "e5efb59c0342f20ae495d5d91a70b74e06a299b42fd61f8017f80e1acc37a9c8",
+      "size": 71938
     },
     {
       "path": "services/moneyReversalService.js",
-      "sha256": "9eaf0a121ff2705f001f5e5b0e29a51d8b128e0241e3fc2e7914e0c56d5055ea",
-      "size": 40199
+      "sha256": "5ffb83e01543fb587f548417206465206d3d9535ec524ca28d7458a8a6a84c67",
+      "size": 44423
     },
     {
       "path": "services/monitoringService.js",
@@ -2099,8 +2104,8 @@
     },
     {
       "path": "services/selfHealingService.js",
-      "sha256": "ae2584a2f64d648967b671d60180cbc0374ce5a3158b6297750ad470e640f7ef",
-      "size": 16390
+      "sha256": "c0a8ffe74291e2f730ab3bb335350bc803ffccd5336d1a527bd7482d366d434d",
+      "size": 17086
     },
     {
       "path": "services/sidebarMenuService.js",
@@ -2214,8 +2219,8 @@
     },
     {
       "path": "services/uniqueCodeService.js",
-      "sha256": "f9744438136971d460587e9142ad3472ddf938bd0ed4d1adadb3de5d5c8e7a02",
-      "size": 39124
+      "sha256": "893af099ed668c713b784e29e71c6821566571cd8e9f47e237677cf7c69eb3ba",
+      "size": 43120
     },
     {
       "path": "services/usageService.js",
@@ -2364,8 +2369,8 @@
     },
     {
       "path": "utils/isolirSchedule.js",
-      "sha256": "0b2a386033c38a565bb490e77c2d3b7f7865f2271ace5716c66bc6dbfdfa4ef5",
-      "size": 10257
+      "sha256": "6db8bb6308129568fdc8867eeee987d9ad79959fc920ffa8e07b3a46ffd5e637",
+      "size": 25528
     },
     {
       "path": "utils/mikhmonParser.js",
@@ -2644,8 +2649,8 @@
     },
     {
       "path": "views/admin/billing.ejs",
-      "sha256": "1ab5510e33be53181b1e404b6dd6785e32e4a733ccca338615d663be3273be7b",
-      "size": 40089
+      "sha256": "98d600c07aed17f5856fca9995bc377b3c3411f419d95131760c3599b91a2a9c",
+      "size": 40335
     },
     {
       "path": "views/admin/broadcast.ejs",
@@ -2834,8 +2839,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "64cd5dcf05f056984dd3d2599ff8789f15039185d32458e1e81095b2333c4c0e",
-      "size": 143844
+      "sha256": "805d220c1f25c9bc524a2986e1d8c386b0a5a2b4a074214973af1abe9fd160a5",
+      "size": 144136
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
