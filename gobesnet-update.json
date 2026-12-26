@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.25.212710",
-  "notes": "Hapus pelanggan permanen admin ketik nama secret PPPoE APK v169",
+  "version": "2026.12.26.074346",
+  "notes": "Briefing seller pagi sore hangat tanpa nominal bulan ini",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1209,8 +1209,8 @@
     },
     {
       "path": "scripts/test-briefing-seller-2000-20261225.js",
-      "sha256": "97c76778100d907c25ca12ae492b9c54dcdbc8b4b6aaf5da595c5f3977a543e9",
-      "size": 1324
+      "sha256": "bea48b85a18093f31384e0d495366e59a9edf5ec3765168026de3d0f8b0c65c1",
+      "size": 3459
     },
     {
       "path": "scripts/test-briefing-seller-fisik-20261225.js",
@@ -2029,8 +2029,8 @@
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "31fb0b1a47a49c23105a1797551a404822390182d6902a22c617542e5547def6",
-      "size": 68303
+      "sha256": "7017434e6d2acfde0d7777e211d8307787c719838d4dbf1be4edc3009d3d4452",
+      "size": 68430
     },
     {
       "path": "services/nocService.js",
@@ -2429,8 +2429,8 @@
     },
     {
       "path": "utils/notificationMatrix.js",
-      "sha256": "5a0b6a5466b9fc2826a3f791249c8f0049cfb760521d3699f8e6f0b97fb6a9a3",
-      "size": 51355
+      "sha256": "e3525fd2fa681965c23dc0f06f03cb51812c39eb81ee1a7faeea70cd75d207e1",
+      "size": 51671
     },
     {
       "path": "utils/paymentCallbackGuard.js",
