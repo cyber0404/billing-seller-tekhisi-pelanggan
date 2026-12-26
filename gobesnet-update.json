@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.205324",
-  "notes": "seller voucher cek otomatis tidak dobel potong penolakan saldo tidak mengunci form PPPoE tersimpan hapus permanen tampil APK v176",
+  "version": "2026.12.26.212940",
+  "notes": "parser DANA kode buntut label total menang multi-nominal ambigu review spasi ribuan",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2009,8 +2009,8 @@
     },
     {
       "path": "services/moneyAudit32Service.js",
-      "sha256": "f30dd10bc0db5bae218d2de2b75bb5f6152ca0f21d3edf796dd42e9d3b4a50e4",
-      "size": 48692
+      "sha256": "c7e70c24b0c6f4993e7f7ae5f49fbd7d200f6f01840868d31033a4ed219b8a47",
+      "size": 49976
     },
     {
       "path": "services/moneyAudit33Service.js",
