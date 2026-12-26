@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.231448",
-  "notes": "portal pelanggan HP rapi navbar nav bawah grid aksi",
+  "version": "2026.12.26.231838",
+  "notes": "portal ACS semua pelanggan modem sendiri RX SSID status guard tulis tetap",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1939,8 +1939,8 @@
     },
     {
       "path": "services/customerDeviceService.js",
-      "sha256": "cc25d1a3692be2c0c3d57d6dfffddb55556fe5b64c509bed0e655c0f37e05bdc",
-      "size": 80435
+      "sha256": "63cc5b5413f45ef67525b8baee07765374fdf3328f61fc54e9741c44c847b31e",
+      "size": 82462
     },
     {
       "path": "services/customerPermanentDeleteService.js",
@@ -2489,8 +2489,8 @@
     },
     {
       "path": "utils/techAudit32Guard.js",
-      "sha256": "c7073e098caa9d8de5f3ddc10a7ac8edf027727d3f7ce55c4a835e44051aeebd",
-      "size": 41632
+      "sha256": "64cb90aea19acc2d1145fb331127a81d26234bf239a316b08595a62ede41d93d",
+      "size": 41897
     },
     {
       "path": "utils/techChatTemplates.js",
