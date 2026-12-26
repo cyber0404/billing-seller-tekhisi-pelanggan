@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.120753",
-  "notes": "rombak pembayaran metode AliJaya simpel QR lama lunas APK v172",
+  "version": "2026.12.26.130343",
+  "notes": "sederhanakan pembayaran AliJaya bayar dulu BC isolir tepat waktu",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "1d3a3423019436a3416aca48340ee54d45f73cf2458d15755a1cf3b5a4479397",
-      "size": 197537
+      "sha256": "1f5fd2334bae57a929967bacf1391ec86a2461d0559211e0aaaf4756dd9b30f8",
+      "size": 197691
     },
     {
       "path": "config/customerTag.js",
@@ -136,8 +136,8 @@
     },
     {
       "path": "config/settingsManager.js",
-      "sha256": "6a6216467b21455fa9a961a1ea8676d5c5d62e5f560a28bd1b2bff9b7e7cc002",
-      "size": 17628
+      "sha256": "3bc28a6b908174ba328afa9eafa737b041821ac273634c6a041d57920a995534",
+      "size": 18120
     },
     {
       "path": "config/settingsValidator.js",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "c937bf32579780ee854664efdefdd9d1315ea3772868300fe01b1aff6faad480",
-      "size": 670467
+      "sha256": "faa8e206a2a587a2601d5b3f71867d051de215b1ee8f7fe6a3a15fb618cfaf12",
+      "size": 670660
     },
     {
       "path": "routes/agentPortal.js",
@@ -1209,8 +1209,8 @@
     },
     {
       "path": "scripts/test-bc28-catchup-20261226.js",
-      "sha256": "eed4fa16a77b7c2e12fbb68598590592d9435eb71fb1c00b8a6b28c5295b031e",
-      "size": 16465
+      "sha256": "ca3bd378a040091f20da1512957fa751037327401bb91e481a0fbc369ac84aaf",
+      "size": 16323
     },
     {
       "path": "scripts/test-briefing-admin-rapi-20261226.js",
@@ -1934,8 +1934,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "97ea4360cc5b6806ce03a9943f2b50cc83a939d6080ac34d68329efab888b16a",
-      "size": 82297
+      "sha256": "03b4be50cf4cc5d20ab41e398d74ed4c8805dc6de2f03aeb5b6f17f12dcc9cbe",
+      "size": 84922
     },
     {
       "path": "services/customerDeviceService.js",
@@ -1949,8 +1949,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "f0f8df32089fa881019891d9b12545b07f37d58b3b93cfae781a9e70fae07987",
-      "size": 128386
+      "sha256": "5ac2beadfb9e138f7f9ae5bde8783105584124e3fea355822aae5f5f004e5872",
+      "size": 129085
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -2014,18 +2014,18 @@
     },
     {
       "path": "services/moneyAudit33Service.js",
-      "sha256": "3c6f032e1e02a312d54b94552451f5b34c3ac6ff034b3438332abf2772b0037f",
-      "size": 36848
+      "sha256": "7cd283df2a43434187fe40eeaa57104cf7bc3c09bd4550b9040305e1cc6d4836",
+      "size": 36838
     },
     {
       "path": "services/moneyAudit34Service.js",
-      "sha256": "ce4286f1ba862dc66accd1dafc81956329771f399925b64a3c578e87ac6b04f0",
-      "size": 66190
+      "sha256": "722881b6c9c1c0f31b4f65d51d036078d60ee183aed8de5f6e060e8ed1ff2b83",
+      "size": 67228
     },
     {
       "path": "services/moneyAudit35Service.js",
-      "sha256": "acfecd052522169891090202eab48b9c3bfe8ab664704d7b6303c49a40e49796",
-      "size": 74007
+      "sha256": "73c6b6b6a7063503f70067318295923ed069fd400b3a623af27293c9da6c09ce",
+      "size": 74324
     },
     {
       "path": "services/moneyReversalService.js",
@@ -2219,8 +2219,8 @@
     },
     {
       "path": "services/uniqueCodeService.js",
-      "sha256": "966764fcb80e1be63eafd3754a3c8b603e932ade62bbdf8a287a2127c21f4996",
-      "size": 49105
+      "sha256": "f83eaad2090a3f0b529cba9dc2da795f37d44032a80d93e44d49562d979f5e14",
+      "size": 49159
     },
     {
       "path": "services/usageService.js",
@@ -2369,8 +2369,8 @@
     },
     {
       "path": "utils/isolirSchedule.js",
-      "sha256": "be1b29764611e923b37c37d3a645138a88eb95c2f85ad22a9cec6942035c1f42",
-      "size": 26571
+      "sha256": "d2c49ca1f9dcaee1622ac3038b07cf1c208b769792b547b8c623e18e8ae0702b",
+      "size": 27277
     },
     {
       "path": "utils/mikhmonParser.js",
