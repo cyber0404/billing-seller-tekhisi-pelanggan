@@ -36,6 +36,27 @@ function blockingUnpaidCountWib(customer) {
     fallbackDay: getSetting('isolir_day', 2), invoices: rows }).length;
 }
 
+/**
+ * P1 26 Des 2026: WA isolir hanya sah bila tunggakan JATUH
+ * TEMPO masih ada saat pesan benar-benar keluar (pascabayar:
+ * tagihan yang momen isolirnya lewat; prabayar: masa aktif
+ * berakhir). Status suspended saja tidak cukup: pelanggan
+ * yang membayar saat WA antre waGuard tidak boleh menerima
+ * WA isolir berisi QR lama.
+ */
+function isolirWaStillDue(customer) {
+  if (!customer) return false;
+  const pkg = customer.package_id
+    ? getPackageById(customer.package_id) : null;
+  if (moneyStatus42.isPrepaidBillingType(pkg && pkg.billing_type)) {
+    const exp = customer.expired_at
+      ? new Date(String(customer.expired_at).replace(' ', 'T')) : null;
+    return Boolean(exp && !isNaN(exp.getTime()) &&
+      exp.getTime() <= Date.now());
+  }
+  return blockingUnpaidCountWib(customer) > 0;
+}
+
 // ─── HELPER FUNCTIONS ─────────────────────────────────────────
 /**
  * Get effective router_id for a customer
@@ -1783,15 +1804,7 @@ async function retrySuspendMikrotikInner(id) {
   // Masih berhak diisolir? Tunggakan tertagih / prabayar berakhir.
   const pkg = customer.package_id ? getPackageById(customer.package_id) : null;
   const isPrepaid = moneyStatus42.isPrepaidBillingType(pkg && pkg.billing_type);
-  let stillDue = false;
-  if (isPrepaid) {
-    const exp = customer.expired_at
-      ? new Date(String(customer.expired_at).replace(' ', 'T')) : null;
-    stillDue = Boolean(exp && !isNaN(exp.getTime()) &&
-      exp.getTime() <= Date.now());
-  } else {
-    stillDue = blockingUnpaidCountWib(customer) > 0;
-  }
+  const stillDue = isolirWaStillDue(customer);
   if (!stillDue) {
     clearMikrotikRetry('isolir', id);
     clearIsolirWaRetry(id);
@@ -1866,9 +1879,13 @@ async function retrySuspendMikrotikInner(id) {
 /**
  * Kirim WA isolir sekali (klaim anti-dobel per pelanggan+
  * tanggal kampanye). Mengembalikan hasil jujur untuk penjadwal
- * retry: sent / duplicate (sudah terkirim) / provenFailed
- * (klaim dilepas, aman retry) / uncertain (klaim dipertahankan)
- * / heldQuiet (jam tenang, klaim dilepas).
+ * retry: sent / duplicate (sudah terkirim) / cancelledPaid
+ * (tunggakan jatuh tempo sudah lunas, kirim dibatalkan, jangan
+ * retry) / provenFailed (klaim dilepas, aman retry) /
+ * uncertain (klaim dipertahankan) / heldQuiet (jam tenang,
+ * klaim dilepas). Tunggakan dicek ulang di awal DAN tepat
+ * sebelum kirim asli di dalam antrean waGuard, jadi pembayaran
+ * yang masuk saat WA antre membatalkan kiriman QR lama.
  */
 async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
   const campaignDate = opts.campaignDate || todayLocalYmd();
@@ -1881,6 +1898,12 @@ async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
       getSetting('whatsapp_enabled', false), false)) {
     return { sent: false, provenFailed: true, campaignDate,
       reason: 'WhatsApp sedang dinonaktifkan di Pengaturan' };
+  }
+  // P1: sudah lunas sebelum mulai = batal, klaim tidak dibakar
+  // dan QR unik tidak dialokasikan untuk tagihan yang lunas.
+  if (!isolirWaStillDue(getCustomerById(customer.id) || customer)) {
+    return { sent: false, cancelledPaid: true, campaignDate,
+      reason: 'tunggakan jatuh tempo sudah lunas; WA isolir dibatalkan' };
   }
   const m34 = require('./moneyAudit34Service');
   // Audit34 F4: pintu WA pusat gateway aktif (setara broadcast),
@@ -1992,7 +2015,37 @@ async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
       recipientRole: 'customer', customerName: customer.name || '',
       customerContext: 'isolir', dedupeKey: isolirClaim.key };
     if (qrisImageBuffer) sendOptions.image = qrisImageBuffer;
-    const waRes = await sendWA(customer.phone, formattedMsg, sendOptions);
+    // P1: kirim lewat antrean waGuard yang sama (kategori/
+    // dedupe/jeda persis seperti sebelumnya; pintu WA pusat di
+    // dalam mengenali konteks penjaga dan tidak mengantre dua
+    // kali), lalu cek ulang tunggakan jatuh tempo DI DALAM
+    // antrean tepat sebelum kirim asli. Bayar saat WA antre
+    // (jeda anti-spam/antrean panjang) membatalkan kiriman ini,
+    // bukan hanya bayar sebelum antre. Klaim dilepas agar
+    // isolir sah berikutnya di hari yang sama tidak terblokir.
+    let heldReason = null;
+    const waRes = await require('../utils/waGuard').run({
+      to: customer.phone, text: formattedMsg, category: 'isolir',
+      dedupeKey: isolirClaim.key, recipientRole: 'customer',
+      onHeld: (reason) => { heldReason = reason; }
+    }, async () => {
+      if (!isolirWaStillDue(getCustomerById(customer.id) || customer)) {
+        return { cancelledPaid: true };
+      }
+      return sendWA(customer.phone, formattedMsg, sendOptions);
+    });
+    if (waRes && waRes.cancelledPaid === true) {
+      try { m34.releaseBroadcastClaim(db, isolirClaim.key); } catch (_) {}
+      logger.info('[suspendCustomer] WA isolir dibatalkan: tunggakan jatuh tempo sudah lunas saat antre.');
+      return { sent: false, cancelledPaid: true, campaignDate,
+        reason: 'tunggakan jatuh tempo sudah lunas saat WA antre; WA isolir dibatalkan' };
+    }
+    if (!waRes && heldReason) {
+      try { m34.releaseBroadcastClaim(db, isolirClaim.key); } catch (_) {}
+      return { sent: false, provenFailed: true, campaignDate,
+        heldQuiet: /jam tenang/i.test(String(heldReason)),
+        reason: 'WA_GUARD_HELD: ' + heldReason };
+    }
     const norm = require('../utils/moneyRolePolicy').normalizeWaSendResult(waRes);
     if (norm.sent) return { sent: true, campaignDate };
     if (norm.uncertain) {
@@ -2051,7 +2104,8 @@ async function attemptIsolirWaRetry(id, customer, mikrotikOk, nowMs = Date.now()
   const fresh = getCustomerById(id) || customer;
   const res = await sendIsolirWhatsApp(fresh, mikrotikOk,
     { campaignDate: marker.campaignDate });
-  if (res.sent || res.duplicate) {
+  if (res.sent || res.duplicate || res.cancelledPaid) {
+    // cancelledPaid: sudah lunas, WA susulan tidak dikejar lagi.
     clearIsolirWaRetry(id);
     return { ...res, retried: true };
   }
@@ -2241,7 +2295,8 @@ async function suspendCustomerInner(id, opts = {}) {
   // persisten, bukan berhenti di log.
   if (customer.phone) {
     const waIsolir = await sendIsolirWhatsApp(customer, mikrotikOk, {});
-    if (waIsolir.sent || waIsolir.duplicate) {
+    if (waIsolir.sent || waIsolir.duplicate || waIsolir.cancelledPaid) {
+      // cancelledPaid: bayar saat antre, tidak ada WA susulan.
       clearIsolirWaRetry(id);
     } else {
       scheduleIsolirWaRetry(id, {
@@ -2732,6 +2787,7 @@ module.exports = {
   retryIsolirWhatsApp, listIsolirWaRetryIds, readIsolirWaRetry,
   scheduleIsolirWaRetry, clearIsolirWaRetry, isolirWaRetryDecision,
   isIsolirWaQuietHours, nextIsolirWaQuietEndMs, sendIsolirWhatsApp,
+  isolirWaStillDue,
   attemptIsolirWaRetry,
   ISOLIR_WA_MAX_ATTEMPTS,
   findCustomerByAny, findCustomersBySharedPhone, updateCustomerCablePath,

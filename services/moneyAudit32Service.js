@@ -85,8 +85,10 @@ function parseIncomingEwalletAmount(text) {
   if (!s.trim()) return null;
   const lower = s.toLowerCase();
   // Tolak arah keluar tegas bila tidak ada kata masuk.
-  const incomingWords = /(masuk|bertambah|diterima|terima|kredit|transfer\s+dari|pembayaran\s+diterima|top\s*up\s+berhasil|received|credited)/i;
-  const outgoingWords = /(keluar|terkirim|kirim\s+ke|pembayaran\s+berhasil|bayar\s+berhasil|debit|withdraw|tarik\s+tunai)/i;
+  // "Pembayaran sukses/berhasil" dari sisi merchant = uang
+  // masuk (arah tujuan "ke X" disaring classify -> review).
+  const incomingWords = /(masuk|bertambah|diterima|terima|menerima|kredit|transfer\s+dari|pembayaran\s+(?:diterima|sukses|berhasil)|top\s*up(?:\s+saldo)?(?:\s+\w+){0,2}?\s+berhasil|berhasil\s+top\s*up|\bcr\s*[:\-]?\s*(?:rp|idr)|received|credited)/i;
+  const outgoingWords = /(keluar|terkirim|kirim\s+ke|bayar\s+berhasil|debit|withdraw|tarik\s+tunai)/i;
   const amounts = [];
   const re = /(?:rp\.?\s*|idr\s*)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
   let m;
@@ -105,11 +107,20 @@ function parseIncomingEwalletAmount(text) {
     const tail45 = ctxBefore.slice(-45);
     const incomingPhraseAt = Math.max(
       tail45.search(/saldo(?:\s+[\w-]+){0,3}?\s+(?:bertambah|masuk|ditambah(?:kan)?)\b/),
+      // "Top Up Saldo (DANA) Berhasil Rp..." / "Top up saldo
+      // Rp... berhasil": kata saldo di sini label transaksi
+      // masuk, bukan saldo akhir.
+      tail45.search(/top\s*up\s+saldo(?:\s+[\w-]+){0,2}?\s+berhasil\b/),
+      tail45.search(/top\s*up\s+saldo\s*$/),
+      tail45.search(/\bke\s+saldo\s+(?:kamu|anda)\s*$/),
       tail45.search(/(?:bertambah|masuk|ditambah(?:kan)?)\s+(?:sebesar\s+)?$/));
     const balanceLabelAt = tail45.search(
       /(?:saldo\s+(?:akhir|kamu|anda|sekarang|terakhir|tersisa)|sisa\s+saldo|balance|sisa)\b/);
-    const isIncomingBalancePhrase = incomingPhraseAt >= 0 &&
-      incomingPhraseAt > balanceLabelAt;
+    // "ke saldo kamu Rp..." label saldo-kamu ada DI DALAM
+    // frasa masuknya, jadi perbandingan posisi saja kalah.
+    const isIncomingBalancePhrase =
+      /\bke\s+saldo\s+(?:kamu|anda)\s*$/.test(tail45) ||
+      (incomingPhraseAt >= 0 && incomingPhraseAt > balanceLabelAt);
     const isBalance = !isIncomingBalancePhrase &&
       /(saldo|balance|sisa)/.test(ctxBefore.slice(-35));
     // Label biaya/cashback/bonus HANYA membuang nominal yang
@@ -148,7 +159,7 @@ function looksLikeIncomingEwalletNotification(text) {
   const s = String(text || '');
   if (!s.trim()) return false;
   const lower = s.toLowerCase();
-  const incoming = /(saldo\s+(?:[\w-]+\s+){0,3}?(?:bertambah|masuk|ditambah(?:kan)?)|uang\s+masuk|dana\s+masuk|transfer\s+masuk|pembayaran\s+(?:masuk|diterima)|diterima\s+dari|kamu\s+menerima|berhasil\s+menerima|top\s*up\s+berhasil|qris\s+(?:berhasil|sukses|masuk|diterima)|payment\s+received|credited)/i;
+  const incoming = /(saldo\s+(?:[\w-]+\s+){0,3}?(?:bertambah|masuk|ditambah(?:kan)?)|uang\s+masuk|dana\s+masuk|transfer\s+masuk|pembayaran\s+(?:masuk|diterima|sukses|berhasil)|pembayaran\s+ke\b[^.]{0,60}\b(?:sukses|berhasil)|diterima\s+dari|menerima\s+(?:pembayaran|uang|transfer|dana)|kamu\s+(?:baru\s+saja\s+)?menerima|berhasil\s+menerima|top\s*up(?:\s+saldo)?(?:\s+\w+){0,2}?\s+berhasil|\bcr\s*[:\-]?\s*(?:rp\.?|idr)\s*\d|qris\s+(?:berhasil|sukses|masuk|diterima)|payment\s+received|credited)/i;
   if (!incoming.test(lower)) return false;
   if (/(pembayaran\s+gagal|transaksi\s+gagal|saldo\s+(?:kamu\s+)?tidak\s+cukup)/i.test(lower)) return false;
   return /(?:rp\.?|idr)\s*[\d.,]+/i.test(s) || /\d{4,}/.test(s);
@@ -183,18 +194,24 @@ const STRONG_INCOMING_EWALLET = new RegExp([
   String.raw`\b(?:dana|transfer|uang)\s+diterima\b`,
   String.raw`\b(?:telah\s+)?diterima\s+dari\b`,
   String.raw`\bpembayaran\s+berhasil\s+diterima\b`,
-  String.raw`\b(?:kamu|berhasil)\s+menerima\b`,
+  // Merchant: pembayaran sukses/berhasil tanpa tujuan "ke X"
+  // (tujuan disaring terpisah -> review, bukan kredit).
+  String.raw`\bpembayaran\s+(?:sukses|berhasil)\b`,
+  String.raw`\b(?:kamu|berhasil)\s+(?:baru\s+saja\s+)?menerima\b`,
+  String.raw`\bmenerima\s+(?:pembayaran|uang|transfer|dana)\b`,
   String.raw`\bterima\s+(?:uang|transfer)\b`,
   String.raw`\btransfer\s+dari\b`,
-  String.raw`\btop\s*up\s+berhasil\b`,
-  String.raw`\bberhasil\s+top\s*up\b`,
+  String.raw`\btop\s*up(?:\s+saldo)?(?:\s+[a-z0-9-]+){0,2}?\s+berhasil\b`,
+  String.raw`\bberhasil\s+top\s*up(?:\s+saldo)?\b`,
   String.raw`\bqris\b[^.]{0,40}\b(?:diterima|masuk|sukses|berhasil)\b`,
   String.raw`\b(?:diterima|masuk|sukses|berhasil)\b[^.]{0,40}\bqris\b`,
   String.raw`\bmasuk\s+ke\s+rekening\b`,
   String.raw`\bbertambah\s+(?:sebesar\s+)?(?:rp|idr)\b`,
   String.raw`\b(?:telah\s+|berhasil\s+)?ditambahkan\s+(?:sebesar\s+)?(?:rp|idr)\b`,
   String.raw`\bm-?transfer\b[^.]{0,60}\bcr\b`,
-  String.raw`\bcr\s+(?:rp|idr)\b`,
+  // Kredit bank "CR Rp50.123" maupun tanpa spasi "CR Rp50.123"
+  // / "CR:Rp50.123" (spasi sesudah Rp tidak wajib).
+  String.raw`\bcr\s*[:\-]?\s*(?:rp\.?|idr)\s*\d`,
   String.raw`\bpayment\s+received\b`,
   String.raw`\bcredited\b`,
 ].join('|'), 'i');
@@ -214,9 +231,16 @@ const STRONG_OUTGOING_EWALLET = new RegExp([
   String.raw`\btarik\s+tunai\b`,
   String.raw`\bwithdraw(?:al)?\b`,
   String.raw`\bdikenakan\s+biaya\b`,
+  String.raw`\btop\s*up\s+(?:game|pulsa|paket\s+data|listrik|token)\b`,
 ].join('|'), 'i');
 const FAILED_EWALLET =
   /\b(?:pembayaran|transaksi)\s+gagal\b|\bgagal\s+bayar\b|\bsaldo\s+(?:\w+\s+){0,2}?tidak\s+(?:cukup|mencukupi)\b|\btidak\s+dapat\s+diproses\b/i;
+// Pembayaran bertujuan ("Pembayaran ke Toko X berhasil",
+// "Pembayaran berhasil ke Toko X") arahnya ragu/keluar dari
+// sisi pembayar: review, bukan kredit, bukan ignore.
+// Pengecualian tujuan saldo/rekening sendiri = masuk jelas.
+const PAYMENT_DESTINATION_EWALLET =
+  /\bpembayaran\s+(?:(?:sukses|berhasil)\s+)?(?:ke|kepada)\s+(?!(?:saldo|rekening\s+(?:kamu|anda)|akun\s+(?:kamu|anda))\b)/i;
 function classifyEwalletNotification(text, { promo = false, chat = false } = {}) {
   const s = String(text || '').replace(/\u00A0/g, ' ').trim();
   const lower = s.toLowerCase();
@@ -238,10 +262,11 @@ function classifyEwalletNotification(text, { promo = false, chat = false } = {})
   const conditionalPromo = Boolean(promo) &&
     (/\b(?:hingga|sampai\s+dengan|bila|jika)\b/.test(lower) ||
      /\b(?:klaim|dapatkan|kesempatan|menangkan)\b/.test(beforeAmount));
+  const paymentDestination = PAYMENT_DESTINATION_EWALLET.test(lower);
   const incomingApparent = strongIncoming || weakIncoming ||
-    looksLikeIncomingEwalletNotification(s);
+    paymentDestination || looksLikeIncomingEwalletNotification(s);
   const clearIncoming = strongIncoming && amount !== null &&
-    !outgoing && !failed && !conditionalPromo;
+    !outgoing && !failed && !conditionalPromo && !paymentDestination;
   let action;
   let reason;
   if (chat) {
@@ -258,16 +283,25 @@ function classifyEwalletNotification(text, { promo = false, chat = false } = {})
         ? 'promo_bersyarat_menyerupai_masuk' : 'promo_menyerupai_masuk_ambigu';
     } else { action = 'ignore_log'; reason = 'promo_murni'; }
   } else if (clearIncoming ||
-      (amount !== null && weakIncoming && !outgoing && !failed)) {
+      (amount !== null && weakIncoming && !outgoing && !failed &&
+       !paymentDestination)) {
     action = 'process'; reason = 'masuk_jelas';
   } else if (incomingApparent && !failed &&
       (amount !== null || /(?:rp\.?|idr)\s*[\d.,]+/i.test(s))) {
-    // Bertentangan arah keluar / nominal ambigu: jangan kredit
-    // tebakan, jangan hilang.
-    action = 'review'; reason = 'masuk_ambigu_atau_bertentangan';
+    // Bertujuan/bertentangan arah keluar / nominal ambigu:
+    // jangan kredit tebakan, jangan hilang.
+    action = 'review'; reason = paymentDestination
+      ? 'pembayaran_bertujuan_arah_ragu'
+      : 'masuk_ambigu_atau_bertentangan';
+  } else if (!failed && !outgoing && amount !== null && amount >= 1000) {
+    // Notifikasi whitelist bernominal masuk akal tanpa petunjuk
+    // arah: tidak boleh hilang diam-diam, tetapi juga tidak
+    // dikredit tebakan — log + Money Review.
+    action = 'review'; reason = 'nominal_tanpa_arah_jelas';
   } else { action = 'ignore'; reason = 'bukan_pembayaran_masuk'; }
   return { action, amount, strongIncoming, weakIncoming, outgoing,
-    failed, conditionalPromo, incomingApparent, reason };
+    failed, conditionalPromo, incomingApparent, paymentDestination,
+    reason };
 }
 function fingerprint(parts) {
   const norm = (Array.isArray(parts) ? parts : [parts]).map(x => String(x ?? '').trim().toLowerCase().replace(/\s+/g, ' ')).join('|');

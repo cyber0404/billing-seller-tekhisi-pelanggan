@@ -871,6 +871,18 @@ function regenerateSession(req, data, cb) {
     req.session.regenerate((err) => { if (err) logger.warn('[Session] regenerate gagal: ' + err.message); done(); });
   } else done();
 }
+// OTP portal default AKTIF: BC tagihan menjanjikan OTP
+// WhatsApp, jadi instalasi baru dan instalasi lama yang
+// belum pernah menyetel login_otp_enabled dianggap aktif.
+// Pilihan admin yang eksplisit mematikan (false/'false'/0/
+// 'tidak') tetap dihormati, tidak ditimpa default ini.
+function loginOtpEnabled(settings) {
+  return require('../utils/backupSchedule')
+    .parseBooleanSetting(settings.login_otp_enabled, true);
+}
+function settingsWithLoginOtpDefault(settings) {
+  return { ...settings, login_otp_enabled: loginOtpEnabled(settings) };
+}
 function otpViewLocals(req, settings, extra = {}) {
   const pending = req.session && req.session.pending_login;
   const now = Date.now();
@@ -1055,7 +1067,7 @@ router.get('/login', (req, res) => {
   if (isCustomerLoggedIn(req)) {
     return res.redirect('/customer/dashboard');
   }
-  const settings = getSettingsWithCache();
+  const settings = settingsWithLoginOtpDefault(getSettingsWithCache());
   const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
   res.render('login', { error: null, settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
 });
@@ -2045,7 +2057,7 @@ router.post('/register', registerRateLimiter, async (req, res) => {
 
 router.post('/login', loginRateLimiter, async (req, res) => {
   const phone = String((req.body && req.body.phone) || '').trim();
-  const settings = getSettingsWithCache();
+  const settings = settingsWithLoginOtpDefault(getSettingsWithCache());
   const startTime = Date.now();
   const renderLoginError = (error) => {
     const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
@@ -2142,7 +2154,11 @@ router.post('/login', loginRateLimiter, async (req, res) => {
   // lolos penjaga anti-spam per nomor tujuan.
   // Audit45 #6: 'false'/'tidak'/'0' string TIDAK menghidupkan OTP;
   // satu definisi boolean settings (parseBooleanSetting pusat).
-  if (require('../utils/backupSchedule').parseBooleanSetting(settings.login_otp_enabled, false)) {
+  // Default belum-disetel = AKTIF (loginOtpEnabled); WA mati
+  // tidak membuka bypass login langsung — pelanggan diarahkan
+  // ke CS resmi di bawah, admin bisa mematikan OTP eksplisit
+  // di Pengaturan bila WA lama mati.
+  if (loginOtpEnabled(settings)) {
     if (!require('../utils/backupSchedule').parseBooleanSetting(settings.whatsapp_enabled, false)) {
       // Keadaan global, sama untuk semua isian: jujur tanpa oracle.
       return renderLoginError('OTP WhatsApp sedang tidak tersedia. Silakan hubungi CS resmi.');
@@ -2204,7 +2220,7 @@ router.post('/login-otp/resend', otpResendRateLimiter, async (req, res) => {
   if (now > pending.expiry) {
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
-    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
+    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings: settingsWithLoginOtpDefault(settings), packages, publicNetworkStatus: publicNetworkStatus(settings) });
   }
   if (now < (pending.lastSentAt || 0) + 60000) {
     return res.render('login_otp', otpViewLocals(req, settings, { error: 'Tunggu sebentar sebelum meminta kode baru.' }));
@@ -2258,7 +2274,7 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
     auditTrail.logLoginFailed({ portal: 'customer', username: pending.phone, ip: req.ip, userAgent: req.headers['user-agent'], reason: 'otp_kedaluwarsa', throttleMs: 60000 });
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
-    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
+    return res.render('login', { error: 'Kode OTP telah kadaluarsa. Silakan login kembali.', settings: settingsWithLoginOtpDefault(settings), packages, publicNetworkStatus: publicNetworkStatus(settings) });
   }
   const expected = Buffer.from(String(pending.otp || ''));
   const given = Buffer.from(otp);
@@ -2286,7 +2302,7 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
       // tidak menjadi sesi baris pelanggan yang sekarang.
       delete req.session.pending_login;
       const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
-      return res.render('login', { error: 'Kode OTP salah. Silakan login kembali.', settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
+      return res.render('login', { error: 'Kode OTP salah. Silakan login kembali.', settings: settingsWithLoginOtpDefault(settings), packages, publicNetworkStatus: publicNetworkStatus(settings) });
     }
     logger.info('[Login] OTP berhasil diverifikasi.');
     // Kode sekali pakai: hanguskan di penjaga agar sesi lain yang
@@ -2319,7 +2335,7 @@ router.post('/login-otp', otpVerifyRateLimiter, (req, res) => {
   if (pending.attempts >= 5 || guardAttempts >= 5) {
     delete req.session.pending_login;
     const packages = customerSvc.getAllPackages().filter(p => require('../utils/moneyStatus').moneyBooleanInt(p.is_active, 1) === 1) /* Audit45 #2 */;
-    return res.render('login', { error: 'Terlalu banyak percobaan OTP. Silakan login kembali.', settings, packages, publicNetworkStatus: publicNetworkStatus(settings) });
+    return res.render('login', { error: 'Terlalu banyak percobaan OTP. Silakan login kembali.', settings: settingsWithLoginOtpDefault(settings), packages, publicNetworkStatus: publicNetworkStatus(settings) });
   }
   return res.render('login_otp', otpViewLocals(req, settings, { error: 'Kode OTP salah. Silakan coba lagi.' }));
 });
@@ -5503,6 +5519,7 @@ router.post(['/reconnect', '/customer/reconnect'], async (req, res) => {
 
 router.ensureInvoiceQrisUnique = ensureInvoiceQrisUnique;
 router.getStaticQrisQrUrlForAmount = getStaticQrisQrUrlForAmount;
+router.__loginOtpEnabledForTest = loginOtpEnabled;
 router.__setLoginOtpSenderForTest = __setLoginOtpSenderForTest;
 router.__resetLoginOtpGuardForTest = __resetLoginOtpGuardForTest;
 router.__loginOtpGuardForTest = loginOtpGuard;

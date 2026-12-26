@@ -322,6 +322,18 @@ function generateMonthlyInvoices(month, year, opts = {}) {
   // tagihan bulan depan, jadi tagihan bulan depan mereka harus
   // diterbitkan di situ (statusnya TIDAK diubah jadi aktif).
   const includeSuspended = opts && opts.includeSuspended === true;
+  // P1 26 Des 2026: pemanggil BC28 wajib tahu pelanggan yang
+  // generate-nya gagal/dilewati agar tidak dikirimi pesan
+  // "sudah lunas" palsu. onSkipped(customer, reason, message)
+  // hanya laporan; nilai kembali tetap jumlah tagihan terbit
+  // (pemanggil lama tidak berubah). Tanpa onSkipped perilaku
+  // lama persis, termasuk pelanggan tanpa paket tidak diambil.
+  const onSkipped = opts && typeof opts.onSkipped === 'function'
+    ? opts.onSkipped : null;
+  const reportSkipped = (c, reason, message) => {
+    if (!onSkipped) return;
+    try { onSkipped(c, reason, message); } catch (_) {}
+  };
   // Pelanggan ditangguhkan hanya diaktifkan kembali bila periode
   // tagihan sudah tiba menurut WIB. Generate bulan depan pada
   // BC tgl 28 (mis. Januari diterbitkan 28 Des) TIDAK boleh
@@ -350,9 +362,13 @@ function generateMonthlyInvoices(month, year, opts = {}) {
   const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
   let created = 0;
   const run = db.transaction(() => {
+    // Dengan onSkipped (BC28) pelanggan tanpa paket ikut diambil
+    // agar dilaporkan dilewati, bukan hilang diam-diam lalu
+    // menerima pesan lunas palsu.
+    const packageFilter = onSkipped ? '' : ' AND package_id IS NOT NULL';
     customers = db.prepare(includeSuspended
-      ? "SELECT * FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif','ditangguhkan','deferred','paused','suspended','isolated','isolir','terisolir') AND package_id IS NOT NULL"
-      : "SELECT * FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif','ditangguhkan','deferred','paused') AND package_id IS NOT NULL").all(); // Audit45 #3
+      ? "SELECT * FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif','ditangguhkan','deferred','paused','suspended','isolated','isolir','terisolir')" + packageFilter
+      : "SELECT * FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif','ditangguhkan','deferred','paused')" + packageFilter).all(); // Audit45 #3
     const existing = db.prepare('SELECT id, customer_id FROM invoices WHERE period_month=? AND period_year=?').all(month, year);
     existingByCustomer = new Map(existing.map(e => [e.customer_id, e.id]));
     for (const c of customers) {
@@ -370,17 +386,35 @@ function generateMonthlyInvoices(month, year, opts = {}) {
       // pelanggan diambil sebelum transaksi, counter promo di
       // memori bisa basi dan harga promo bocor melewati kuota.
       const freshCustomer = db.prepare('SELECT * FROM customers WHERE id=?').get(c.id);
-      if (!freshCustomer || !freshCustomer.package_id ||
-          !(includeSuspended
+      if (!freshCustomer) {
+        reportSkipped(c, 'pelanggan-tidak-ada', 'Pelanggan tidak ditemukan saat generate.');
+        continue;
+      }
+      if (!freshCustomer.package_id) {
+        reportSkipped(freshCustomer, 'tanpa-paket',
+          'Pelanggan belum memiliki paket; tagihan tidak diterbitkan. Isi paketnya dulu.');
+        continue;
+      }
+      if (!(includeSuspended
             ? ['active', 'ditangguhkan', 'suspended', 'isolated']
             : ['active', 'ditangguhkan']).includes(
-            moneyStatus.normalizeCustomerStatusAlias45(freshCustomer.status))) continue; // Audit45 #3
+            moneyStatus.normalizeCustomerStatusAlias45(freshCustomer.status))) {
+        reportSkipped(freshCustomer, 'status-nonaktif',
+          'Status pelanggan ' + String(freshCustomer.status || '-') +
+          '; tagihan baru tidak diterbitkan.');
+        continue; // Audit45 #3
+      }
       Object.assign(c, freshCustomer);
       const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(c.package_id);
       // Audit34 T7: guard pusat status/prepaid/harga (paket lama nonaktif tetap ditagih, keputusan Imam 25 Des 2026).
       const guard34 = m34().invoiceGenerationGuard({ customer: freshCustomer, pkg,
         allowActivation: includeSuspended });
-      if (!guard34.ok) continue;
+      if (!guard34.ok) {
+        // Termasuk prabayar (bukan selalu gagal: BC28 yang
+        // memutuskan dari masa aktifnya), paket hilang/rusak.
+        reportSkipped(freshCustomer, guard34.reason, guard34.message);
+        continue;
+      }
       let computed42;
       try {
         computed42 = computeInvoiceAmountAndMeta(c, pkg, month, year);
@@ -391,6 +425,7 @@ function generateMonthlyInvoices(month, year, opts = {}) {
           entityId: c.id,
           reason: 'Generate tagihan dilewati: ' + e.message + ' Perbaiki data, lalu generate ulang periode ini.',
           dedupeKey: 'prorata-install-invalid:' + c.id + ':' + year + '-' + month }); } catch (_) {}
+        reportSkipped(c, 'generate-dilewati', e.message);
         continue;
       }
       const { amount, bumpPromo: bump, notesAuto } = computed42;

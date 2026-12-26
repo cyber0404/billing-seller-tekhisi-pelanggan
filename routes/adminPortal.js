@@ -6956,7 +6956,10 @@ router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenu
     ['telegram_welcome_enabled', true], ['morning_briefing_enabled', true],
     ['tripay_enabled', false], ['midtrans_enabled', false],
     ['xendit_enabled', false], ['duitku_enabled', false],
-    ['qris_static_enabled', true], ['login_otp_enabled', false],
+    // OTP portal default AKTIF (BC menjanjikan OTP WhatsApp):
+    // setting belum ada = aktif; pilihan admin eksplisit
+    // false/'false'/0 tetap Nonaktif, tidak ditimpa.
+    ['qris_static_enabled', true], ['login_otp_enabled', true],
     ['portal_banner_enabled', false], ['security_auto_block_enabled', true],
     ['use_builtin_acs', false], ['attendance_geofencing', true],
     ['hourly_report_enabled', true], ['tech_daily_admin_report_enabled', true],

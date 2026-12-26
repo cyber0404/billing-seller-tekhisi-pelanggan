@@ -341,6 +341,90 @@ function broadcastServiceWindow({ isolateDay, fallbackDay,
   };
 }
 
+/**
+ * P1 26 Des 2026: pesan "sudah lunas" BC28 hanya boleh keluar
+ * bila memang terbukti tidak ada kewajiban bulan depan.
+ * Generate per pelanggan yang gagal/dilewati (tanpa paket,
+ * paket rusak/tidak ditemukan, prabayar habis, status tagihan
+ * bulan depan asing) membuat ringkasan tunggakan nol sehingga
+ * dulu pelanggan menerima pesan lunas palsu tanpa QR.
+ * Mengembalikan null bila aman dikirim (tagihan bulan depan
+ * ada: unpaid = pesan tagihan, paid/lunas = pesan lunas;
+ * prabayar yang masa aktifnya melewati masa layanan bulan
+ * depan = memang tidak ada kewajiban), atau {reason, message}
+ * bila penerima WAJIB ditahan: tidak dikirimi apa pun, tidak
+ * ditandai selesai campaign, admin diberi tahu pemanggil.
+ * customer memakai baris getAllCustomers (package_name /
+ * package_billing_type hasil JOIN packages; keduanya kosong
+ * padahal package_id terisi = paket tidak ditemukan).
+ */
+function broadcastNextInvoiceHold({ customer, nextInvoice,
+  campaignYear, campaignMonth, fallbackDay } = {}) {
+  const c = customer || {};
+  if (nextInvoice) {
+    const st = String(nextInvoice.status || '').trim().toLowerCase();
+    if (st === 'paid' || st === 'lunas' || st === 'unpaid') return null;
+    if (!(Number(nextInvoice.amount) > 0)) return null; // Rp0: tiada kewajiban
+    return { reason: 'status-tagihan-bulan-depan-asing',
+      message: 'status tagihan bulan depan belum terbaca (' +
+        (st || 'kosong') + '), belum terbukti lunas' };
+  }
+  if (!c.package_id) {
+    return { reason: 'tanpa-paket',
+      message: 'pelanggan aktif belum memiliki paket, tagihan bulan depan tidak bisa diterbitkan' };
+  }
+  const billingType = c.package_billing_type !== undefined
+    ? c.package_billing_type : c.billing_type;
+  if (!String(c.package_name || '').trim() &&
+      !String(billingType || '').trim()) {
+    return { reason: 'paket-tidak-ditemukan',
+      message: 'paket pelanggan tidak ditemukan/rusak, tagihan bulan depan tidak terbit' };
+  }
+  const isPrepaid = require('./moneyStatus')
+    .isPrepaidBillingType(billingType);
+  if (!isPrepaid) {
+    return { reason: 'tagihan-bulan-depan-belum-terbit',
+      message: 'tagihan bulan depan belum terbit (generate gagal/dilewati)' };
+  }
+  // Prabayar: lunas hanya bila masa aktif mencapai akhir masa
+  // layanan bulan depan (tanggal isolir berikutnya pukul 12.00
+  // WIB). Habis sebelum itu, atau masa aktif tidak terbaca,
+  // bukan lunas untuk bulan depan.
+  const win = broadcastServiceWindow({ isolateDay: c.isolate_day,
+    fallbackDay, campaignYear, campaignMonth });
+  if (!win) {
+    return { reason: 'prabayar-periode-asing',
+      message: 'periode campaign prabayar belum terbaca' };
+  }
+  const endIdx = win.invoiceYear * 12 + win.invoiceMonth + 1;
+  const endYear = Math.floor((endIdx - 1) / 12);
+  const endMonth = endIdx - endYear * 12;
+  const endDay = effectiveIsolateDay(c.isolate_day, fallbackDay,
+    endYear, endMonth);
+  const windowEndMs = Date.UTC(endYear, endMonth - 1, endDay, 12 - 7);
+  const rawExp = String(c.expired_at || '').trim();
+  let expMs = NaN;
+  const naive = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/
+    .exec(rawExp);
+  if (naive) {
+    // Tanpa zona = jam dinding WIB (sama penulisan expired_at).
+    expMs = Date.UTC(Number(naive[1]), Number(naive[2]) - 1,
+      Number(naive[3]), Number(naive[4] || 0) - 7,
+      Number(naive[5] || 0), Number(naive[6] || 0));
+  } else if (rawExp) {
+    expMs = Date.parse(rawExp);
+  }
+  if (!Number.isFinite(expMs)) {
+    return { reason: 'prabayar-masa-aktif-asing',
+      message: 'masa aktif prabayar belum terbaca, belum terbukti lunas bulan depan' };
+  }
+  if (expMs >= windowEndMs) return null;
+  return { reason: 'prabayar-habis',
+    message: 'masa aktif prabayar berakhir ' + rawExp +
+      ' sebelum masa layanan bulan depan selesai (' +
+      win.label + ')' };
+}
+
 function emptyBroadcastProgress() {
   return {
     sentIds: new Set(), done: false, skipped: false,
@@ -705,6 +789,7 @@ module.exports = {
   recordBroadcastFailure,
   parseBroadcastKey,
   broadcastServiceWindow,
+  broadcastNextInvoiceHold,
   parseBroadcastProgress,
   serializeBroadcastProgress,
   broadcastPhoneKey,

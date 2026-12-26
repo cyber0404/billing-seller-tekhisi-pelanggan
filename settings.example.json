@@ -42,7 +42,7 @@
   "multi_router_mode": "disabled",
   "default_router_id": "",
   "isolir_day": 2,
-  "login_otp_enabled": false,
+  "login_otp_enabled": true,
   "tripay_enabled": false,
   "tripay_api_key": "",
   "tripay_private_key": "",

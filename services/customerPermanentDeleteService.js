@@ -14,6 +14,13 @@
  * Pagar uang/barang: saldo bukan nol, pembayaran pending (collector/topup/
  * bukti bayar/PPOB), dan stok inventaris terpasang MEMBLOKIR hapus.
  * Username dipakai pelanggan lain / profil AP voucher memblokir hapus secret.
+ *
+ * Riwayat nominal QRIS (qris_amount_history) BUKAN penahan: penerima BC
+ * hampir pasti punya barisnya. Baris pelanggan yang dihapus dibersihkan
+ * dalam transaksi final yang sama dan nominalnya masuk karantina
+ * unique_amount_quarantine (mekanisme uniqueCodeService) sampai akhir
+ * masa riwayatnya, agar QR lama yang dibayar terlambat tidak mengkredit
+ * pelanggan lain yang kebetulan diberi nominal sama.
  */
 
 function normalizeConfirmName(value) {
@@ -74,6 +81,7 @@ const HISTORY_TABLES = [
   'customer_usage', 'public_ppob_orders', 'promo_quota_returns',
   'tech_monitor_presence', 'tech_monitor_transitions', 'tech_monitor_events',
   'admin_notify_customer_state', 'wa_manual_sends', 'broadcast_campaign_claims',
+  'qris_amount_history',
 ];
 // Tabel yang FK-nya SET NULL: barisnya tetap, hanya lepas dari pelanggan.
 const SET_NULL_TABLES = [
@@ -92,6 +100,96 @@ function historyCounts(db, customerId) {
     counts.agent_transactions_set_null = countWhere(db, 'agent_transactions', 'customer_id = ?', [customerId]);
   }
   return counts;
+}
+
+// Sama dengan uniqueCodeService: karantina pembebasan nominal 3 hari,
+// riwayat QR tersebar berlaku 45 hari. Nominal riwayat yang dibersihkan
+// dikarantina sampai akhir masa riwayatnya (bukan cuma 3 hari), karena
+// QR lama masih bisa dibayar selama masa itu; batas atas 45 hari dari
+// sekarang agar data kedaluwarsa rusak tidak mengunci nominal selamanya.
+const QRIS_RELEASE_QUARANTINE_MS = 3 * 24 * 60 * 60 * 1000;
+const QRIS_HISTORY_MAX_QUARANTINE_MS = 45 * 24 * 60 * 60 * 1000;
+
+/**
+ * Bersihkan riwayat nominal QR pelanggan ini + karantina nominalnya.
+ * WAJIB dipanggil di dalam transaksi final, sebelum invoices dihapus
+ * (baris riwayat lama customer_id=0 dikenali dari invoice anchor-nya,
+ * dan nominal QR aktif di invoices ikut dikarantina walau baris
+ * riwayatnya belum/tidak tercatat). Kegagalan apa pun melempar error
+ * sehingga seluruh transaksi batal: tidak ada hapus setengah jalan
+ * yang membebaskan nominal QR lama ke pelanggan lain.
+ * @returns {number} jumlah nominal berbeda yang masuk karantina
+ */
+function cleanQrisHistoryAndQuarantine(db, customerId) {
+  const nowMs = Date.now();
+  // amount -> quarantined_until_ms (ambil yang paling lama)
+  const untilByAmount = new Map();
+  const addAmount = (rawAmount, rawExpiresMs) => {
+    const amount = Number(rawAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) return;
+    const expiresMs = Number(rawExpiresMs);
+    let until = nowMs + QRIS_RELEASE_QUARANTINE_MS;
+    if (Number.isFinite(expiresMs) && expiresMs > until) until = expiresMs;
+    until = Math.min(until, nowMs + QRIS_HISTORY_MAX_QUARANTINE_MS);
+    if (until > (untilByAmount.get(amount) || 0)) untilByAmount.set(amount, until);
+  };
+
+  const hasHistory = tableExists(db, 'qris_amount_history');
+  const historyCols = hasHistory ? tableColumns(db, 'qris_amount_history') : [];
+  const hasInvoices = tableExists(db, 'invoices');
+  // Baris riwayat milik pelanggan ini; baris lama customer_id 0/kosong
+  // hanya bila invoice anchor-nya milik pelanggan ini (baris pelanggan
+  // lain tidak pernah disentuh).
+  const ownHistoryWhere = historyCols.includes('customer_id')
+    ? (historyCols.includes('invoice_id') && hasInvoices
+      ? `(customer_id = ? OR (COALESCE(customer_id, 0) = 0 AND invoice_id IN
+           (SELECT id FROM invoices WHERE customer_id = ?)))`
+      : 'customer_id = ?')
+    : null;
+  const ownHistoryParams = ownHistoryWhere && ownHistoryWhere.includes('IN')
+    ? [customerId, customerId] : [customerId];
+
+  if (hasHistory && ownHistoryWhere && historyCols.includes('amount')) {
+    const expiresCol = historyCols.includes('expires_at_ms') ? 'expires_at_ms' : 'NULL';
+    const rows = db.prepare(
+      `SELECT amount, ${expiresCol} AS expires_at_ms FROM qris_amount_history WHERE ${ownHistoryWhere}`
+    ).all(...ownHistoryParams);
+    for (const r of rows) addAmount(r.amount, r.expires_at_ms);
+  }
+  // Nominal QR aktif di tagihan pelanggan ini: sesudah tagihannya
+  // terhapus nominal itu bebas, jadi ikut karantina pembebasan biasa.
+  if (hasInvoices && tableColumns(db, 'invoices').includes('qris_amount_unique')) {
+    const rows = db.prepare(
+      'SELECT DISTINCT qris_amount_unique AS amount FROM invoices WHERE customer_id = ? AND qris_amount_unique IS NOT NULL'
+    ).all(customerId);
+    for (const r of rows) addAmount(r.amount, null);
+  }
+
+  if (untilByAmount.size > 0) {
+    // Skema persis uniqueCodeService.ensureQuarantineTable; ditulis
+    // langsung ke db transaksi ini (uniqueCodeService terikat db
+    // global, memanggilnya di sini akan keluar dari transaksi).
+    db.exec(`CREATE TABLE IF NOT EXISTS unique_amount_quarantine (
+      amount INTEGER PRIMARY KEY,
+      quarantined_until_ms INTEGER NOT NULL,
+      source TEXT NOT NULL DEFAULT '',
+      updated_at TEXT
+    )`);
+    const upsert = db.prepare(`INSERT INTO unique_amount_quarantine
+        (amount, quarantined_until_ms, source, updated_at)
+        VALUES (?, ?, ?, datetime('now','localtime'))
+      ON CONFLICT(amount) DO UPDATE SET
+        quarantined_until_ms = MAX(quarantined_until_ms, excluded.quarantined_until_ms),
+        source = excluded.source, updated_at = excluded.updated_at`);
+    for (const [amount, until] of untilByAmount) {
+      upsert.run(amount, until, `customer-permanent-delete:${customerId}`);
+    }
+  }
+  if (hasHistory && ownHistoryWhere) {
+    db.prepare(`DELETE FROM qris_amount_history WHERE ${ownHistoryWhere}`)
+      .run(...ownHistoryParams);
+  }
+  return untilByAmount.size;
 }
 
 function redactCustomer(c) {
@@ -312,6 +410,9 @@ async function deleteCustomerPermanent(opts) {
       }
       assertNoBlockers(db, fresh);
       const counts = historyCounts(db, id);
+      // Riwayat QR dibersihkan + nominalnya dikarantina dalam transaksi
+      // ini juga, sebelum tagihan dihapus; gagal = semua batal.
+      counts.qris_amounts_quarantined = cleanQrisHistoryAndQuarantine(db, id);
       const snapshot = { customer: redactCustomer(fresh), invoices: invoiceSnapshot(db, id), counts };
       db.prepare(`UPDATE deleted_customers_archive SET customer_name=?, pppoe_username=?, router_id=?,
         status='deleted', actor=?, counts_json=?, snapshot_json=?, mikrotik_json=?,

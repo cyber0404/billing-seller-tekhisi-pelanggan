@@ -2083,19 +2083,23 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
       return res.status(200).json({ status: 'processed', parsed: true, amount, matched_invoice_id: matchedInvoiceId, matched_voucher_order_id: matchedVoucherOrderId, matched_donation_order_id: matchedDonationOrderId, matched_topup_request_id: matchedTopupRequestId });
     }
 
-    // Gagal parse padahal tampak uang MASUK (mis. format DANA
-    // baru): jangan dibuang diam-diam — antre Money Review +
-    // alert admin agar pembayaran nyata tidak hilang tanpa
-    // jejak. Isi notifikasi tidak ditulis ke reason/log.
+    // Klasifikasi review (arah ragu/bertujuan/nominal tanpa
+    // arah) atau gagal parse padahal tampak uang MASUK (mis.
+    // format DANA baru): jangan dibuang diam-diam — antre
+    // Money Review + alert admin agar pembayaran nyata tidak
+    // hilang tanpa jejak. Isi notifikasi tidak ditulis ke
+    // reason/log.
     const core32 = require('./services/moneyAudit32Service');
-    if (core32.looksLikeIncomingEwalletNotification(rawText)) {
+    if (notifCls.action === 'review' ||
+        core32.looksLikeIncomingEwalletNotification(rawText)) {
       try { core32.queueReviewAndAlert(db, {
         kind: 'ewallet_unparsed_incoming',
-        reason: `Notifikasi e-wallet dari ${String(service || 'layanan tidak terbaca').slice(0, 80)} tampak uang masuk tetapi nominalnya gagal terbaca; tidak dikredit otomatis. Periksa Log E-Wallet dan cocokkan manual.`,
+        amount: notifCls.amount,
+        reason: `Notifikasi e-wallet dari ${String(service || 'layanan tidak terbaca').slice(0, 80)} tampak uang masuk/arahnya ragu (${notifCls.reason})${notifCls.amount != null ? ' Rp ' + Number(notifCls.amount).toLocaleString('id-ID') : ' tetapi nominalnya gagal terbaca'}; tidak dikredit otomatis. Periksa Log E-Wallet dan cocokkan manual.`,
         dedupeKey: 'ewallet-unparsed:' +
           core32.fingerprint([service || '', rawText]) }); } catch (_) {}
-      logger.warn('[WEBHOOK][payment-notif] FAILED parse incoming; masuk Money Review');
-      return res.status(422).json({ status: 'review', reason: 'unparsed_incoming_payment_review', parsed: false, amount: null, review: true });
+      logger.warn('[WEBHOOK][payment-notif] Ambiguous/unparsed incoming; masuk Money Review');
+      return res.status(422).json({ status: 'review', reason: 'unparsed_incoming_payment_review', parsed: false, amount: notifCls.amount, review: true });
     }
     logger.warn('[WEBHOOK][payment-notif] FAILED parse or not incoming payment');
     return res.status(422).json({ status: 'ignored', reason: 'unparsed_or_not_incoming_payment', parsed: false, amount: null });

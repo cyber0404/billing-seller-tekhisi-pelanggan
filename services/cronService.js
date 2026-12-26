@@ -533,6 +533,11 @@ function startCronJobs() {
     const day = today.getDate();
 
     const _bcCampaign = isolirSchedule.parseBroadcastKey(_bcKey);
+    // P1 26 Des 2026: pelanggan yang generate bulan depannya
+    // gagal/dilewati dicatat di sini; keputusan tahan di bawah
+    // memakai bukti tagihan bulan depan + kewajiban pelanggan,
+    // alasan generate ini memperjelas alert admin.
+    const bcGenerateSkipped = new Map();
     if (_bcCampaign) {
       const _nextBc = _bcCampaign.month === 12
         ? { m: 1, y: _bcCampaign.year + 1 }
@@ -543,7 +548,10 @@ function startCronJobs() {
         // Januari benar-benar ada (status tidak diaktifkan;
         // ditangguhkan juga tidak diaktifkan dini di sini).
         const madeBc = billingSvc.generateMonthlyInvoices(_nextBc.m, _nextBc.y,
-          { includeSuspended: true });
+          { includeSuspended: true,
+            onSkipped: (cust, reason, message) => {
+              bcGenerateSkipped.set(Number(cust.id), { reason, message });
+            } });
         if (madeBc > 0) logger.info(`[CRON] BC28: ${madeBc} tagihan bulan depan ${_nextBc.m}/${_nextBc.y} diterbitkan sebelum broadcast.`);
       } catch (e) {
         logger.error(`[CRON] BC28: generate tagihan bulan depan gagal: ${e.message}`);
@@ -650,6 +658,62 @@ function startCronJobs() {
     const filteredTargets = targetCustomers.filter((t) => t._groupCustomers.length > 0);
     targetCustomers.length = 0; targetCustomers.push(...filteredTargets);
 
+    // P1 26 Des 2026: tahan grup nomor yang salah satu
+    // pelanggannya seharusnya punya tagihan bulan depan tetapi
+    // tagihan itu tidak terbit (generate gagal/dilewati: tanpa
+    // paket, paket rusak, prabayar habis) atau statusnya belum
+    // terbukti lunas. Tanpa tahan ini ringkasan tunggakannya
+    // nol dan ia menerima pesan "sudah lunas" palsu tanpa QR,
+    // lalu campaign ditandai selesai. Grup ditahan utuh (satu
+    // nomor satu kiriman, dedupe per nomor tetap utuh): tidak
+    // dikirimi, tidak masuk sentIds/terminal, campaign TIDAK
+    // selesai, admin dialert; sesi berikutnya dalam jendela
+    // campaign mengiriminya sesudah data diperbaiki. Yang
+    // memang lunas (tagihan bulan depan lunas / prabayar masa
+    // aktif melewati masa layanan) tidak ditahan.
+    const heldBcGroups = [];
+    const heldBcCustomers = [];
+    if (_campT) {
+      const bcNextHeld = _campT.month === 12
+        ? { m: 1, y: _campT.year + 1 }
+        : { m: _campT.month + 1, y: _campT.year };
+      const bcNextInvoiceByCustomer = new Map(
+        db.prepare('SELECT customer_id, status, amount FROM invoices WHERE period_month=? AND period_year=?')
+          .all(bcNextHeld.m, bcNextHeld.y)
+          .map((r) => [Number(r.customer_id), r]));
+      for (const t of targetCustomers) {
+        const holds = (t._groupCustomers || [t])
+          .map((gc) => ({ gc, hold: isolirSchedule.broadcastNextInvoiceHold({
+            customer: gc,
+            nextInvoice: bcNextInvoiceByCustomer.get(Number(gc.id)) || null,
+            campaignYear: _campT.year, campaignMonth: _campT.month,
+            fallbackDay: getSetting('isolir_day', 2) }) }))
+          .filter((x) => x.hold);
+        if (holds.length) {
+          heldBcGroups.push(t);
+          heldBcCustomers.push(...holds);
+        }
+      }
+      if (heldBcGroups.length) {
+        const heldSet = new Set(heldBcGroups);
+        const keptTargets = targetCustomers.filter((t) => !heldSet.has(t));
+        targetCustomers.length = 0;
+        targetCustomers.push(...keptTargets);
+        _bcProgress.lastBlockedReason = 'generate-next-invoice-held';
+        _bcSaveProgress(false);
+        const heldList = heldBcCustomers.map(({ gc, hold }) => {
+          const gen = bcGenerateSkipped.get(Number(gc.id));
+          return `${gc.name || 'Pelanggan'} (#${gc.id}: ${hold.message}` +
+            (gen && gen.message && !hold.message.includes(gen.message)
+              ? `; generate: ${gen.message}` : '') + ')';
+        }).join(', ');
+        logger.warn(`[CRON] BC28: ${heldBcCustomers.length} pelanggan ditahan (tagihan bulan depan belum terbukti): ${heldList}`);
+        _bcNotify('held-generate', '⚠️ Broadcast tagihan tanggal 28 ditahan sebagian',
+          `${heldBcCustomers.length} pelanggan TIDAK dikirimi pesan lunas dan campaign TIDAK ditandai selesai karena tagihan bulan depannya belum terbit/belum terbukti lunas: ${heldList}. Perbaiki paket/data pelanggan itu, sisa kiriman dikejar jadwal berikutnya dalam jendela ${isolirSchedule.BROADCAST_CATCHUP_MAX_AGE_DAYS} hari.`,
+          'warning');
+      }
+    }
+
     // Preflight QRIS: BC bertunggakan tanpa gambar QR tidak boleh
     // ditandai terkirim/selesai. Tahan sesi sebelum claim apa pun.
     {
@@ -678,6 +742,13 @@ function startCronJobs() {
         _bcSaveProgress(false);
         _bcNotify('partial-new-eligible', '⚠️ Broadcast tagihan tanggal 28 belum tuntas',
           `${newEligibleEmpty.length} pelanggan baru menjadi target (baru terisolir/baru aktif) dan belum menerima broadcast; campaign TIDAK ditandai selesai dan sisa dikejar jadwal berikutnya dalam jendela ${isolirSchedule.BROADCAST_CATCHUP_MAX_AGE_DAYS} hari.`, 'warning');
+        return;
+      }
+      if (heldBcGroups.length) {
+        // Semua sisa target tertahan generate: bukan selesai.
+        // Alert admin sudah dikirim di atas; dikejar sesi berikut.
+        _bcProgress.lastBlockedReason = 'generate-next-invoice-held';
+        _bcSaveProgress(false);
         return;
       }
       logger.info('[CRON] Tidak ada pelanggan PPPoE aktif bernomor WA untuk broadcast hari ini.');
@@ -987,6 +1058,28 @@ function startCronJobs() {
               freshMap.get(Number(gc.id)) || gc,
               billingSvc.getUnpaidInvoicesByCustomerId(gc.id) || [], bcCampaign));
             if (sig(freshDue) !== sig(dueByCustomer)) { retryableFailed++; break; }
+            // P1: cek ulang bukti tagihan bulan depan tepat
+            // sebelum claim/kirim (data berubah di tengah sesi:
+            // tagihan lunas terhapus/paket dicabut) agar pesan
+            // lunas palsu tidak lolos dari saringan awal sesi.
+            const bcNextFresh = bcCampaign.month === 12
+              ? { m: 1, y: bcCampaign.year + 1 }
+              : { m: bcCampaign.month + 1, y: bcCampaign.year };
+            const heldFresh = groupCustomers.some((gc) => {
+              const freshGc = freshMap.get(Number(gc.id)) || gc;
+              const nextInv = db.prepare(
+                'SELECT status, amount FROM invoices WHERE customer_id=? AND period_month=? AND period_year=? LIMIT 1')
+                .get(gc.id, bcNextFresh.m, bcNextFresh.y) || null;
+              return Boolean(isolirSchedule.broadcastNextInvoiceHold({
+                customer: freshGc, nextInvoice: nextInv,
+                campaignYear: bcCampaign.year,
+                campaignMonth: bcCampaign.month,
+                fallbackDay: getSetting('isolir_day', 2) }));
+            });
+            if (heldFresh) {
+              _bcProgress.lastBlockedReason = 'generate-next-invoice-held';
+              retryableFailed++; break;
+            }
           }
           // Audit35 F2: claim per penerima TEPAT sebelum kirim.
           if (!c._bcClaims35) {
@@ -1253,6 +1346,15 @@ function startCronJobs() {
       _bcProgress.lastBlockedReason = 'new-eligible-pending';
       logger.warn(`[CRON] BC28: ${newEligiblePending.length} pelanggan baru eligible belum terkirim; campaign tidak ditandai selesai.`);
     }
+    if (heldBcGroups.length) {
+      // Grup tertahan generate belum terkirim: campaign tidak
+      // boleh selesai tanpanya (alert admin sudah dikirim).
+      retryableFailed += heldBcGroups.length;
+      if (!newEligiblePending.length) {
+        _bcProgress.lastBlockedReason = 'generate-next-invoice-held';
+      }
+      logger.warn(`[CRON] BC28: ${heldBcGroups.length} nomor tertahan generate tagihan bulan depan; campaign tidak ditandai selesai.`);
+    }
     const bcDone = !guardHeld && retryableFailed === 0;
     _bcProgress.lastAttemptAt = new Date().toISOString();
     if (bcDone) _bcProgress.lastBlockedReason = null;
@@ -1261,8 +1363,9 @@ function startCronJobs() {
     _bcNotify(bcDone ? 'done' : 'partial',
       bcDone ? '✅ Broadcast tagihan tanggal 28 selesai' : '⚠️ Broadcast tagihan tanggal 28 belum tuntas',
       `Target sesi ini ${targetCustomers.length} nomor, terkirim ${sent}, gagal/ditahan ${failed}` +
+      (heldBcCustomers.length ? `, tertahan tagihan bulan depan belum terbit ${heldBcCustomers.length} pelanggan` : '') +
       (terminalFailedSession ? `, gagal permanen sesi ini ${terminalFailedSession} pelanggan` : '') +
-      `, sisa dikejar ${bcDone ? 0 : Math.max(0, targetCustomers.length - sent - sessionTerminalGroups) + newEligiblePending.length} nomor. Total tercatat menerima ${_bcProgress.sentIds.size} pelanggan.` +
+      `, sisa dikejar ${bcDone ? 0 : Math.max(0, targetCustomers.length - sent - sessionTerminalGroups) + newEligiblePending.length + heldBcGroups.length} nomor. Total tercatat menerima ${_bcProgress.sentIds.size} pelanggan.` +
       (_bcProgress.terminalFailedIds.size
         ? ` Gagal permanen total (tidak dikejar lagi): ${_bcProgress.terminalFailedIds.size} pelanggan (ID ${[..._bcProgress.terminalFailedIds].join(', ')}); periksa nomor WA mereka.`
         : '') +
