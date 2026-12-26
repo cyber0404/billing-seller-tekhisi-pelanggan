@@ -275,6 +275,9 @@ const ACS_DEVICE_PPPOE_PATHS = [
   'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username',
   'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.1.Username',
   'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.2.Username',
+  // Semua pelanggan: modem bisa WANDevice/WANConnection lain.
+  ...[1, 2, 3].flatMap((w) => [1, 2, 3].flatMap((c) => [1, 2].map((n) =>
+    `InternetGatewayDevice.WANDevice.${w}.WANConnectionDevice.${c}.WANPPPConnection.${n}.Username`))),
   'Device.PPP.Interface.1.Username',
   'Device.PPP.Interface.2.Username'
 ];
@@ -1016,6 +1019,7 @@ module.exports = {
   exactCustomerForDeviceTag,
   resolveDeviceCustomer,
   ACS_DEVICE_MAC_PATHS,
+  ACS_DEVICE_PPPOE_PATHS,
   deviceMacAddress,
   deviceMacAddresses,
   devicePppoeUsernames,

@@ -453,6 +453,10 @@ const parameterPaths = {
     'InternetGatewayDevice.WANDevice.1.X_CT-COM_EponInterfaceConfig.RXPower',
     'InternetGatewayDevice.WANDevice.1.X_CT-COM_GponInterfaceConfig.RXPower',
     'InternetGatewayDevice.WANDevice.1.X_CU_WANEPONInterfaceConfig.OpticalTransceiver.RXPower',
+    'InternetGatewayDevice.WANDevice.*.X_ZTE_GponInterfaceConfig.RXPower',
+    'InternetGatewayDevice.WANDevice.*.X_GponInterfaceConfig.RXPower',
+    'InternetGatewayDevice.WANDevice.*.X_HW_GponInterfaceConfig.RXPower',
+    'InternetGatewayDevice.WANDevice.*.WANPONInterfaceConfig.RXPower',
     'Device.Optical.Interface.1.OpticalSignalLevel',
     'Device.XPON.Interface.1.Stats.RXPower'
   ],
@@ -880,6 +884,13 @@ function extractPppoeUptime(d) {
 function getParameterWithPaths(device, paths) {
   let values = [];
   for (const p of paths) {
+    if (p.includes('*')) {
+      const hit = getWildcardMatches(device, p)
+        .find((m) => m.value !== null && m.value !== undefined &&
+          m.value !== '' && m.value !== 'N/A');
+      if (hit) return String(hit.value);
+      continue;
+    }
     const parts = p.split('.');
     let value = device;
     for (const part of parts) {
@@ -1807,11 +1818,32 @@ async function listAllDevices(limit = 999999, acsId = null) {
 
   const promises = servers.map(async (server) => {
     const instance = genieacsApi.createAxiosInstance(server);
+    const guard32 = require('../utils/techAudit32Guard');
     const params = {
       limit,
-      projection: '_id,_tags,_lastInform,_deviceId._SerialNumber,DeviceID.SerialNumber,VirtualParameters,' +
-        // Audit38 #1: MAC perangkat ikut projection daftar teknisi.
-        require('../utils/techAudit32Guard').ACS_DEVICE_MAC_PATHS.join(',') + ',' + 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress,Device.PPP.Interface.1.Username,Device.PPP.Interface.1.ExternalIPAddress,InternetGatewayDevice.DeviceInfo.ModelName,InternetGatewayDevice.DeviceInfo.SoftwareVersion,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.TotalAssociations,InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.TotalAssociations,InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries,Device.WiFi.AccessPoint.1.AssociatedDeviceNumberOfEntries,Device.Hosts.HostNumberOfEntries,InternetGatewayDevice.LANDevice.1.Hosts.Host,Device.Hosts.Host'
+      // Semua jalur identitas/RX/SSID yang dinilai portal ikut
+      // daftar: dulu hanya WAN1 PPPoE + SSID LAN1.1, pelanggan
+      // yang username/RX/SSID-nya di jalur lain tampil modem
+      // belum terhubung walau ACS terbaca admin/NOC.
+      projection: [...new Set([
+        '_id', '_tags', '_lastInform', '_deviceId._SerialNumber',
+        '_deviceId._ProductClass', '_deviceId._Manufacturer',
+        'DeviceID.SerialNumber', 'DeviceID.ProductClass',
+        'VirtualParameters',
+        ...guard32.ACS_DEVICE_MAC_PATHS,
+        ...guard32.ACS_DEVICE_PPPOE_PATHS,
+        ...PPPOE_USER_KEYS.filter((k) => !k.includes('*')),
+        ...parameterPaths.rxPower,
+        ...parameterPaths.ssid,
+        ...parameterPaths.serialNumber,
+        ...parameterPaths.model,
+        ...parameterPaths.softwareVersion,
+        ...parameterPaths.userConnected,
+        'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress',
+        'Device.PPP.Interface.1.ExternalIPAddress',
+        'InternetGatewayDevice.LANDevice.1.Hosts.Host',
+        'Device.Hosts.Host'
+      ])].join(',')
     };
     let response;
     try {
@@ -1927,14 +1959,61 @@ async function getCustomerDeviceDataForProfile(profile) {
   const expectedId = Number(profile && profile.id) || null;
   if (!expectedId) return { deviceData: null, reason: 'not_found' };
   const listed = await listAllDevicesCached();
+  let rows;
+  try { rows = loadCustomerIdentityRows(); }
+  catch (_) { return { deviceData: null, reason: 'acs_unavailable' }; }
+  const ownRow = rows.find((r) => Number(r.id) === expectedId) || {};
+  // Cadangan pencarian langsung identitas pelanggan ini sendiri
+  // (PPPoE/tag/MAC/serial/hotspot/nomor unik) bila daftar ACS
+  // tidak memuat jalurnya / daftar gagal: hasil hanya diterima
+  // bila kepemilikan persis terbukti, guard tidak dilonggarkan.
+  const directOwnDevice = async () => {
+    const tokens = [...new Set([
+      ownRow.pppoe_username, profile.pppoe_username,
+      ownRow.genieacs_tag, profile.genieacs_tag,
+      ownRow.onu_sn, profile.onu_sn,
+      ownRow.mac_address, profile.mac_address,
+      ownRow.hotspot_username, profile.hotspot_username,
+      ownRow.phone, profile.phone
+    ].map((v) => String(v || '').trim()).filter(Boolean))]
+      .filter((t) => {
+        const owners = tokenOwnerIds(t, rows);
+        return owners.size === 1 && owners.has(expectedId);
+      });
+    for (const token of tokens) {
+      const found = await resolveDeviceToken(token,
+        { expectedCustomerId: expectedId }).catch(() => null);
+      if (found && found._id &&
+          assessDeviceOwnership(found, expectedId, rows).ok) return found;
+    }
+    return null;
+  };
+  const finishOwn = async (base) => {
+    const full = await fetchFullDevice(base._id).catch(() => null);
+    const device = (full && assessDeviceOwnership(full, expectedId, rows).ok)
+      ? full : base;
+    let isPppoeActive = false;
+    try {
+      const pppoeUser = extractPppoeUser(device);
+      if (pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-') {
+        const map = await Promise.race([
+          mikrotikService.getActivePppoeSessionsMap(),
+          new Promise(r => setTimeout(() => r(new Map()), 500))
+        ]).catch(() => new Map());
+        isPppoeActive = map.has(pppoeUser.toLowerCase());
+      }
+    } catch (_) {}
+    return { deviceData: mapDeviceData(device,
+      profile.pppoe_username || profile.genieacs_tag || profile.phone || '',
+      isPppoeActive), reason: 'ok' };
+  };
   if (!listed || !listed.ok) {
+    const direct = await directOwnDevice();
+    if (direct) return finishOwn(direct);
     return { deviceData: null,
       reason: listed && listed.configured === false
         ? 'acs_unconfigured' : 'acs_unavailable' };
   }
-  let rows;
-  try { rows = loadCustomerIdentityRows(); }
-  catch (_) { return { deviceData: null, reason: 'acs_unavailable' }; }
   let sawAmbiguous = false; let sawMismatch = false; let sawAny = false;
   const owned = [];
   for (const device of listed.devices || []) {
@@ -1950,30 +2029,15 @@ async function getCustomerDeviceDataForProfile(profile) {
     if (verdict.mismatch) sawMismatch = true;
   }
   if (!owned.length) {
+    const direct = await directOwnDevice();
+    if (direct) return finishOwn(direct);
     return { deviceData: null, reason: sawAmbiguous ? 'ambiguous'
       : sawMismatch ? 'mismatch' : sawAny ? 'unproven' : 'not_found' };
   }
   owned.sort((a, b) =>
     (Date.parse(b._lastInform || '') || 0) -
     (Date.parse(a._lastInform || '') || 0));
-  const base = owned[0];
-  const full = await fetchFullDevice(base._id).catch(() => null);
-  const device = (full && assessDeviceOwnership(full, expectedId, rows).ok)
-    ? full : base;
-  let isPppoeActive = false;
-  try {
-    const pppoeUser = extractPppoeUser(device);
-    if (pppoeUser && pppoeUser !== 'N/A' && pppoeUser !== '-') {
-      const map = await Promise.race([
-        mikrotikService.getActivePppoeSessionsMap(),
-        new Promise(r => setTimeout(() => r(new Map()), 500))
-      ]).catch(() => new Map());
-      isPppoeActive = map.has(pppoeUser.toLowerCase());
-    }
-  } catch (_) {}
-  return { deviceData: mapDeviceData(device,
-    profile.pppoe_username || profile.genieacs_tag || profile.phone || '',
-    isPppoeActive), reason: 'ok' };
+  return finishOwn(owned[0]);
 }
 
 
