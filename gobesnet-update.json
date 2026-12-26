@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.212940",
-  "notes": "parser DANA kode buntut label total menang multi-nominal ambigu review spasi ribuan",
+  "version": "2026.12.26.230259",
+  "notes": "portal pelanggan ONU satu daftar ACS guard persis tampilan HP rapi gauge 0",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -499,8 +499,8 @@
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "0f3dafc5098df663b4abab2042abcc1c51182128e29653b50af52fa34c2e32ea",
-      "size": 274354
+      "sha256": "dad6e85c544a9b984579b72dd38eaa9e8c6457bdb848e9a0bea71332a96b7270",
+      "size": 274579
     },
     {
       "path": "routes/financePortal.js",
@@ -1939,8 +1939,8 @@
     },
     {
       "path": "services/customerDeviceService.js",
-      "sha256": "43e6b7ab36aff426cb0c2bbc1d6b1928dd9ba991471772dda33066c6130a7829",
-      "size": 76723
+      "sha256": "cc25d1a3692be2c0c3d57d6dfffddb55556fe5b64c509bed0e655c0f37e05bdc",
+      "size": 80435
     },
     {
       "path": "services/customerPermanentDeleteService.js",
@@ -2969,8 +2969,8 @@
     },
     {
       "path": "views/dashboard.ejs",
-      "sha256": "13f9d5ab3fbe920fd9a771a7f583ce8d3b3e60e17595685cb02cf4dcac7bcb99",
-      "size": 101399
+      "sha256": "9ab58894a3ecfddd577abfbeb5133e10c494bcc59f38758fd1450f00bf0ff1bc",
+      "size": 103733
     },
     {
       "path": "views/donate.ejs",
@@ -3004,8 +3004,8 @@
     },
     {
       "path": "views/partials/customer_bottom_nav.ejs",
-      "sha256": "5f3a7e8c4868b12ad2eeb5d7b3b81c0a089a938298a6aa5693fcabc11b31d00a",
-      "size": 4946
+      "sha256": "311591f7c0f1e4229e86449d53e14904854e0443b5c74edeef19feebdc14e05e",
+      "size": 5148
     },
     {
       "path": "views/partials/portal_banner.ejs",
