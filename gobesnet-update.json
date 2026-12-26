@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.231838",
-  "notes": "portal ACS semua pelanggan modem sendiri RX SSID status guard tulis tetap",
+  "version": "2026.12.26.234635",
+  "notes": "audit portal pelanggan HP desktop ACS tombol pembayaran tidak disentuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -499,8 +499,8 @@
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "dad6e85c544a9b984579b72dd38eaa9e8c6457bdb848e9a0bea71332a96b7270",
-      "size": 274579
+      "sha256": "4915cc0c66f2d8b3c9c3548faf934cadf1c8f40cd5ec6642b1db83826411408e",
+      "size": 287925
     },
     {
       "path": "routes/financePortal.js",
@@ -1939,8 +1939,8 @@
     },
     {
       "path": "services/customerDeviceService.js",
-      "sha256": "63cc5b5413f45ef67525b8baee07765374fdf3328f61fc54e9741c44c847b31e",
-      "size": 82462
+      "sha256": "9a4e8e83087d8d2dad90913ba7711ddd7e29c95e6862b628247e10fdbcc75337",
+      "size": 97209
     },
     {
       "path": "services/customerPermanentDeleteService.js",
@@ -2959,18 +2959,18 @@
     },
     {
       "path": "views/customer/ticket_chat.ejs",
-      "sha256": "a0f125fcb6aae7cc8cd3d1c6b40a7ec2d2bbc2f1ecac28e3584276c93f431982",
-      "size": 4560
+      "sha256": "a9f8c048b74ffd448f23716f70398d5da252bbaacdfe258a05a955778e6c529d",
+      "size": 5499
     },
     {
       "path": "views/customer/topup.ejs",
-      "sha256": "479e82e4c2f7fe244eaa55edda4081fffd9fee4fccc004ac397b9a5683f566e3",
-      "size": 19240
+      "sha256": "6e6a2215769755e7058971853734ee710de6fe3c27dcb0425341beab108a9172",
+      "size": 20193
     },
     {
       "path": "views/dashboard.ejs",
-      "sha256": "1f804ae58cd5abbb1ffa7bce2623a7e3e08a0e5e53a9c5230f49a069c48ab41b",
-      "size": 111713
+      "sha256": "b461ac937a8235a564581513281fbd313c2bafb38c934f09e14c243a667b78cd",
+      "size": 115732
     },
     {
       "path": "views/donate.ejs",
@@ -3004,8 +3004,8 @@
     },
     {
       "path": "views/partials/customer_bottom_nav.ejs",
-      "sha256": "8881ad7e0f54be5840a5ebf0db453dc64da87e908862f237db1eac9e9f54dc1a",
-      "size": 5566
+      "sha256": "40e83148da9100c41a1364e9518d57464049f2b1b812e5015223adf46780b7da",
+      "size": 7542
     },
     {
       "path": "views/partials/portal_banner.ejs",
@@ -3024,8 +3024,8 @@
     },
     {
       "path": "views/public_check_billing.ejs",
-      "sha256": "c225dabff6c04091741ce02460cfc309ad64d49ffc76b7d6cf2fb93ec8b0e808",
-      "size": 30163
+      "sha256": "2b9d7d3300b9ce297dbee81622be2b1e7cdfd287855407e7924e8c68672f0e95",
+      "size": 32015
     },
     {
       "path": "views/public_voucher.ejs",
@@ -3039,8 +3039,8 @@
     },
     {
       "path": "views/register.ejs",
-      "sha256": "35201d9c4d357fbcf321e6569b57a5e8139f7cd7dd9cc5c67c53b1c8966b0a6f",
-      "size": 19144
+      "sha256": "7e2d39e3731d9f5cb155bbfe875e47ef23cf5efa46293b922b5c9db11115eeec",
+      "size": 19772
     },
     {
       "path": "views/tech/attendance.ejs",
