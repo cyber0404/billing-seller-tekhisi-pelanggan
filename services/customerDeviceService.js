@@ -14,9 +14,16 @@ const mikrotikService = require('./mikrotikService');
 // Cache daftar ACS portal (30 dtk hanya untuk hasil utuh) +
 // dedupe Poll ONU per modem. Dideklarasikan di atas agar
 // requestRefresh bisa membatalkan cache daftar.
-let _acsListCache = { at: 0, promise: null };
+let _acsListCache = { at: 0, promise: null, result: null, lastTryAt: 0 };
 function invalidateAcsListCache() {
-  _acsListCache = { at: 0, promise: null };
+  _acsListCache = { at: 0, promise: null, result: null, lastTryAt: 0 };
+}
+// Fallback endpoint hanya bila endpoint pertama memang tidak
+// ada (404/405). Timeout/jaringan TIDAK dicoba endpoint kedua:
+// dulu ACS lambat membayar 8 dtk + 8 dtk lagi tiap refresh.
+function acsEndpointMissing(e) {
+  const st = e && e.response && e.response.status;
+  return st === 404 || st === 405;
 }
 const _refreshByDevice = new Map();
 
@@ -25,10 +32,12 @@ const _refreshByDevice = new Map();
 // record modem lain lebih dulu, modem pemilik sebenarnya di
 // hasil berikutnya tidak pernah dinilai kepemilikannya.
 async function searchDevicesAcrossServers(query, fullData = true) {
-  const found = [];
   let servers = [];
   try { servers = genieacsApi.getAllACSServers(); } catch (_) {}
-  for (const server of servers) {
+  // Server ACS ditanya SEJAJAR, bukan berurutan: dua sumber
+  // lambat tidak lagi menjumlah waktu tunggu portal.
+  const perServer = await Promise.all(servers.map(async (server) => {
+    const rowsOut = [];
     try {
       const instance = genieacsApi.createAxiosInstance(server);
       const params = { query: JSON.stringify(query) };
@@ -38,18 +47,22 @@ async function searchDevicesAcrossServers(query, fullData = true) {
         try {
           const response = await instance.get(endpoint, { params, timeout: 8000 });
           if (Array.isArray(response.data)) { rows = response.data; break; }
-        } catch (_) { /* coba endpoint berikutnya */ }
+        } catch (e) {
+          if (!acsEndpointMissing(e)) break;
+        }
       }
       for (const device of rows || []) {
         if (!device || typeof device !== 'object') continue;
         device._acs_server_id = server.id;
         device._acs_server_name = server.name;
-        found.push(device);
+        rowsOut.push(device);
       }
     } catch (error) {
       logger.debug(`[CustomerDevice] ACS ${server.name} tidak menjawab: ${error.message}`);
     }
-  }
+    return rowsOut;
+  }));
+  const found = perServer.flat();
   // Dedupe serial/_id, inform terbaru menang.
   const byKey = new Map(); const noKey = [];
   for (const d of found) {
@@ -2105,6 +2118,7 @@ async function listAllDevices(limit = 999999, acsId = null) {
     try {
       response = await instance.get(`/devices`, { params, timeout: 8000 });
     } catch (e) {
+      if (!acsEndpointMissing(e)) throw e;
       response = await instance.get(`/api/devices`, { params, timeout: 8000 });
     }
     const rows = Array.isArray(response.data) ? response.data : [];
@@ -2198,27 +2212,74 @@ async function updateCustomerTag(oldTag, newTag, options = {}) {
 // admin/NOC, cache 30 detik hanya hasil utuh) lalu nilai
 // kepemilikan persis. Guard tidak dilonggarkan: hanya modem
 // proofOwn tanpa proofOther yang ditampilkan.
-function listAllDevicesCached() {
-  if (_acsListCache.promise && Date.now() - _acsListCache.at < 30000) {
-    return _acsListCache.promise;
+function listAllDevicesCached(nowMs) {
+  const now = Number(nowMs) || Date.now();
+  const age = now - _acsListCache.at;
+  // Segar (<30 dtk): pakai cache, nol panggilan ACS.
+  if (_acsListCache.result && age < 30000) {
+    return Promise.resolve(_acsListCache.result);
   }
+  // Basi tapi masih layak (30 dtk-5 mnt): layani SEKARANG,
+  // segarkan di latar (paling sering 30 dtk sekali). Refresh
+  // portal tidak lagi menunggu daftar 230 modem tiap 30 dtk.
+  // Poll ONU membatalkan cache (invalidate) sehingga data
+  // sesudah poll tetap dibaca segar, bukan basi ini.
+  if (_acsListCache.result && age < 300000) {
+    if (!_acsListCache.promise &&
+        now - _acsListCache.lastTryAt >= 30000) {
+      _acsListCache.lastTryAt = now;
+      const promise = listAllDevices(999999).catch((e) => ({
+        ok: false, devices: [], configured: true,
+        message: e && e.message || 'ACS tidak terjangkau'
+      }));
+      _acsListCache.promise = promise;
+      promise.then((result) => {
+        if (_acsListCache.promise === promise) {
+          _acsListCache.promise = null;
+          if (result && result.ok && !result.partial &&
+              !(Array.isArray(result.failedServers) &&
+                result.failedServers.length > 0)) {
+            _acsListCache.result = result;
+            _acsListCache.at = Date.now();
+          }
+        }
+      }, () => {
+        if (_acsListCache.promise === promise) {
+          _acsListCache.promise = null;
+        }
+      });
+    }
+    return Promise.resolve(_acsListCache.result);
+  }
+  if (_acsListCache.promise) return _acsListCache.promise;
+  _acsListCache.lastTryAt = now;
   const promise = listAllDevices(999999).catch((e) => ({
     ok: false, devices: [], configured: true,
     message: e && e.message || 'ACS tidak terjangkau'
   }));
-  _acsListCache = { at: Date.now(), promise };
-  // Kegagalan/partial tidak disimpan 30 detik: pemanggil
-  // berikutnya mencoba ACS lagi, bukan membaca kegagalan
-  // basi seolah modem tidak ditemukan.
+  _acsListCache.promise = promise;
+  // Kegagalan/partial tidak disimpan: pemanggil berikutnya
+  // mencoba ACS lagi (ACS pulih langsung terbaca). Hasil
+  // utuh disimpan sebagai salinan basi-untuk-refresh-latar.
   promise.then((result) => {
-    if ((!result || !result.ok || result.partial ||
-        (Array.isArray(result.failedServers) &&
-         result.failedServers.length > 0)) &&
-        _acsListCache.promise === promise) {
-      invalidateAcsListCache();
+    if (_acsListCache.promise === promise) {
+      _acsListCache.promise = null;
+      if (result && result.ok && !result.partial &&
+          !(Array.isArray(result.failedServers) &&
+            result.failedServers.length > 0)) {
+        _acsListCache.result = result;
+        _acsListCache.at = Date.now();
+      } else {
+        _acsListCache.result = null;
+        _acsListCache.at = 0;
+      }
     }
   }, () => {
-    if (_acsListCache.promise === promise) invalidateAcsListCache();
+    if (_acsListCache.promise === promise) {
+      _acsListCache.promise = null;
+      _acsListCache.result = null;
+      _acsListCache.at = 0;
+    }
   });
   return promise;
 }

@@ -14,16 +14,16 @@
   <meta name="color-scheme" content="dark light">
   <style id="gobes-critical-bg">html{background:#090d16;color-scheme:dark}</style>
   <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
-  <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
+  <link rel="icon" type="image/png" href="/img/pwa-192.png?v=gn20261220">
   <link rel="apple-touch-icon" href="/img/pwa-192.png?v=gn20261220">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title><%= t('customer.dashboard_title', 'Dasbor Pelanggan') %> | GobesNet</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="/js/gobes-error-text.js<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '?v=audit40' %>"></script>
-  <link rel="stylesheet" href="/css/style.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <link rel="stylesheet" href="/css/style.css?v=gn20261227">
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#0f172a">
   <meta name="mobile-web-app-capable" content="yes">
@@ -959,7 +959,7 @@
   <nav class="navbar navbar-dark shadow-sm">
     <div class="container d-flex justify-content-between align-items-center">
       <span class="navbar-brand" data-gobes-h1>
-        <img alt="Logo Gobes Net" src="/img/logo.png?v=gn20261220"> <%= t('customer.dashboard.portal', 'Portal Pelanggan') %>
+        <img alt="Logo Gobes Net" src="/img/pwa-192.png?v=gn20261220" width="38" height="38" decoding="async"> <%= t('customer.dashboard.portal', 'Portal Pelanggan') %>
       </span>
 
       <div class="d-flex align-items-center gap-2 navbar-actions">
@@ -1062,6 +1062,8 @@
             const img = document.createElement('img');
             img.src = imgSrc;
             img.alt = String(slide.title || 'Promo');
+            img.loading = items.length === 0 ? 'eager' : 'lazy';
+            img.decoding = 'async';
             img.style.cssText = 'width:100%; aspect-ratio:16/6; object-fit:cover;';
             img.addEventListener('error', () => {
               const wasActive = item.classList.contains('active');
@@ -2023,7 +2025,10 @@
       ctx.stroke();
     }
 
+    let trafficInFlight = false;
     async function fetchTrafficData() {
+      if (document.hidden || trafficInFlight) return;
+      trafficInFlight = true;
       try {
         const res = await fetch('/customer/api/pppoe-traffic', { cache: 'no-store' });
         if (!res.ok) throw new Error('trafik belum terbaca');
@@ -2066,11 +2071,32 @@
           const el = document.getElementById(id);
           if (el) el.innerText = '';
         }
-      }
+      } finally { trafficInFlight = false; }
     }
 
     document.addEventListener('DOMContentLoaded', () => {
       loadCustomerWebNotifs();
+      <% if (typeof devicePending !== 'undefined' && devicePending) { %>
+      /* ACS lambat: halaman sudah tampil, tunggu modem
+         terbaca lalu muat ulang SEKALI. Berhenti bila alasan
+         akhir bukan ok (tidak ditemukan/ambigu/lambat). */
+      (function pollDeviceStatus(attempt) {
+        if (attempt > 20) return;
+        setTimeout(async () => {
+          try {
+            const r = await fetch('/customer/api/device-status', { cache: 'no-store' });
+            const d = await r.json().catch(() => null);
+            if (d && d.ok) { location.reload(); return; }
+            if (d && d.reason && d.reason !== 'loading') {
+              const a = document.getElementById('notif-alert');
+              if (a) a.style.display = 'none';
+              return;
+            }
+          } catch (e) { /* jaringan sesaat: coba lagi */ }
+          pollDeviceStatus(attempt + 1);
+        }, 1000);
+      })(0);
+      <% } %>
       fetchTrafficData();
       setInterval(fetchTrafficData, 3000);
 

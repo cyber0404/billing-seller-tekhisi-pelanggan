@@ -980,7 +980,7 @@ async function dashboardPaymentChannels(settings) {
 // render sesudah change-tag memakai persis kunci yang sama
 // (isLoggedIn, tickets asli, paymentChannels asli, saldo asli,
 // skala trafik) agar tidak ada render setengah kosong.
-async function buildDashboardLocals({ profile, deviceData, loginId, settings, notif }) {
+async function buildDashboardLocals({ profile, deviceData, loginId, settings, notif, devicePending }) {
   const invoices = profile ? billingSvc.getInvoicesByCustomerId(profile.id) : [];
   const tickets = profile
     ? withTicketEta(ticketSvc.getTicketsByCustomerId(profile.id), profile.id)
@@ -1023,7 +1023,8 @@ async function buildDashboardLocals({ profile, deviceData, loginId, settings, no
     customerBalance,
     isLoggedIn: true,
     showPPOB: false, // Digiflazz/PPOB dihapus Imam 2026-12-21
-    notif: notif || null
+    notif: notif || null,
+    devicePending: devicePending === true
   };
 }
 
@@ -2669,9 +2670,26 @@ router.get('/dashboard', async (req, res) => {
   // kepemilikan persis (sama sumber admin/NOC). Dulu 5 query
   // penuh paralel dibuang race 5 detik: ACS lambat tampil
   // seolah modem tidak ditemukan.
-  const deviceResult = await customerDevice
+  // Portal TIDAK menunggu ACS: data modem ditunggu maks
+  // 1,5 dtk. Lewat itu halaman tampil dulu (tagihan/saldo/
+  // tiket dari DB lokal), pencarian modem lanjut di latar
+  // menghangatkan cache, dan browser memuat ulang sekali
+  // sesudah /api/device-status menyatakan modem terbaca.
+  // Dulu refresh menunggu daftar ACS 8+8 dtk + pencarian
+  // langsung 5 dtk + data penuh 6 dtk berurutan.
+  const devicePromise = customerDevice
     .getCustomerDeviceDataForProfile(profile)
     .catch(() => ({ deviceData: null, reason: 'acs_unavailable' }));
+  let deviceTimer = null;
+  const deviceResult = await Promise.race([
+    devicePromise,
+    new Promise((resolve) => {
+      deviceTimer = setTimeout(
+        () => resolve({ deviceData: null, reason: 'loading' }), 1500);
+    })
+  ]);
+  if (deviceTimer) clearTimeout(deviceTimer);
+  const devicePending = deviceResult.reason === 'loading';
   const deviceData = deviceResult.deviceData || null;
   const deviceReason = deviceResult.reason || 'not_found';
   if (profile && profile.router_id) {
@@ -2687,9 +2705,11 @@ router.get('/dashboard', async (req, res) => {
   // saldo, kanal pembayaran, skala trafik): sama persis dengan
   // render sesudah change-tag, tidak ada versi setengah kosong.
   const locals = await buildDashboardLocals({
-    profile, deviceData, loginId, settings,
+    profile, deviceData, loginId, settings, devicePending,
     notif: msgNotif || (deviceData ? null : dashboardNotif(
-      deviceReason === 'acs_unavailable' || deviceReason === 'acs_unconfigured'
+      devicePending
+        ? 'Data modem sedang dimuat, halaman lain sudah bisa dipakai. Data modem tampil otomatis sesaat lagi.'
+        : deviceReason === 'acs_unavailable' || deviceReason === 'acs_unconfigured'
         ? 'Data modem belum terbaca. Sistem ONU sedang lambat/tidak terjangkau, coba Poll ONU beberapa saat lagi.'
         : deviceReason === 'ambiguous' || deviceReason === 'mismatch' || deviceReason === 'unproven'
           ? 'Identitas modem belum cocok dengan akun ini. Hubungi admin agar data modem diperiksa, internet dan tagihan tetap bisa dipakai.'
@@ -2697,6 +2717,19 @@ router.get('/dashboard', async (req, res) => {
       'warning'))
   });
   res.render('dashboard', locals);
+});
+
+// Status data modem pelanggan sesi ini (hanya alasan, tanpa
+// data modem): dipakai dashboard yang tampil duluan saat ACS
+// lambat, memuat ulang sekali bila modem akhirnya terbaca.
+router.get('/api/device-status', async (req, res) => {
+  const profile = sessionProfile(req);
+  if (!profile) return res.status(401).json({ ok: false, reason: 'unauthorized' });
+  const result = await customerDevice
+    .getCustomerDeviceDataForProfile(profile)
+    .catch(() => ({ deviceData: null, reason: 'acs_unavailable' }));
+  return res.json({ ok: Boolean(result.deviceData),
+    reason: result.deviceData ? 'ok' : (result.reason || 'not_found') });
 });
 
 // Bayar tagihan pakai saldo dari portal web (sesi pelanggan).
