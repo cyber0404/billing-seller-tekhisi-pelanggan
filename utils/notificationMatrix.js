@@ -822,11 +822,12 @@ function briefingPopupSummary(role, m = {}, seller = null,
       `📡 PPPoE online: ${num(pppoe)} | ONT online: ${ont} | RX kritis/LOS segar: ${num(net.criticalCount)}`
     ].join('\n');
   }
+  // Imam 26 Des: popup briefing admin sama WA — tunggakan
+  // saja, pemasukan/omzet perusahaan dihapus total.
   return [
-    `💰 Pemasukan kemarin: ${rp(inv.yesterday && inv.yesterday.total)} | Bulan ini: ${rp(inv.thisMonth && inv.thisMonth.total)}`,
     `🧾 Tunggakan jatuh tempo: ${rp(inv.unpaid && inv.unpaid.total)} (${num(inv.unpaid && inv.unpaid.count)} tagihan)`,
-    `🎟️ Omzet voucher hari ini: ${vch.today ? rp(vch.today.total) : 'belum terbaca'} | Bulan ini: ${vch.thisMonth ? rp(vch.thisMonth.total) : 'belum terbaca'}`,
-    `🎫 Tiket aktif: ${num(m.tickets && m.tickets.openCount)} | 📡 PPPoE online: ${num(pppoe)} | ONT: ${ont}`
+    `🎫 Tiket aktif: ${num(m.tickets && m.tickets.openCount)} | Selesai kemarin: ${num(m.tickets && m.tickets.closedYesterday)}`,
+    `📡 PPPoE online: ${num(pppoe)} | ONU: ${ont}`
   ].join('\n');
 }
 

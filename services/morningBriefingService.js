@@ -4,7 +4,8 @@
  * Service: Morning Executive Briefing
  * ──────────────────────────────────────────────────────────────────────────────
  * Menyajikan ringkasan eksekutif harian kondisi operasional GobesNet & ISP:
- * 1. Keuangan & Kasir: Pemasukan kemarin, bulan berjalan, tagihan tertunda, dan voucher.
+ * 1. Tunggakan jatuh tempo saja (pemasukan/omzet perusahaan
+ *    tidak masuk briefing, privasi perusahaan).
  * 2. Kesehatan Jaringan: Sesi PPPoE aktif di MikroTik, status ONT di ACS, dan redaman kritis.
  * 3. Keamanan: Rangkuman penangkalan brute force, auto-block status, dan blacklist.
  * 4. Layanan: Tiket komplain pelanggan yang masih open / in-progress.
@@ -670,76 +671,54 @@ class MorningBriefingService {
     const sore = (recipient.slotName || recipient.slot)
       ? normalizeBriefingSlot44(recipient.slotName || recipient.slot) === 'sore'
       : Number(now.toLocaleString('en-US',{timeZone:tz,hour:'numeric',hour12:false})) >= 12;
-    let msg = `${sore?'🌇 *BRIEFING SORE':'☀️ *BRIEFING PAGI'} — GOBES NET*\n📅 *${dateStr}* | ⏰ *${timeStr} WIB*\n${problem ? '🟡 *KONDISI: PERLU PERHATIAN*' : '🟢 *KONDISI: NORMAL*'}\n\n`;
+    // Format rapi (Imam 26 Des): kondisi, jaringan ringkas
+    // satu angka satu tempat, pelanggan, tunggakan saja
+    // (pemasukan/omzet perusahaan DIHAPUS total dari briefing
+    // WA+popup, privasi perusahaan), tugas, sistem, prioritas.
+    // Angka dobel dibuang: transaksi/stok voucher, total user,
+    // ONT belum dikonfigurasi, RX kritis 0.
+    const roleEarly = String(recipient.role || 'teknisi').toLowerCase();
+    const isAdminEarly = ['admin', 'owner', 'noc'].includes(roleEarly);
+    const cust = m.customers || {};
+    let msg = `${sore ? '🌇' : '☀️'} *BRIEFING ${sore ? 'SORE' : 'PAGI'} — GOBES NET*\n${dateStr} | ${timeStr} WIB\n${problem ? '🟡 *KONDISI: PERLU PERHATIAN*' : '🟢 *KONDISI: NORMAL*'}\n\n`;
     const cat = m.network.categories || {};
     msg += `📡 *JARINGAN*\n`;
-    msg += `• Pelanggan Tagihan: *${m.customers.active} aktif* | Terisolir *${m.customers.suspended}*\n`;
     msg += cat.apVoucher && cat.apVoucher.available
-      ? `• AP Voucher: *${cat.apVoucher.online} / ${cat.apVoucher.enabled} aktif online* | Offline *${cat.apVoucher.offline}* | Nonaktif *${cat.apVoucher.disabled}* (total AP *${cat.apVoucher.total}*)\n`
+      ? `• AP Voucher: *${cat.apVoucher.online}/${cat.apVoucher.enabled} online*${cat.voucherUsersOnline === null || cat.voucherUsersOnline === undefined ? '' : ` | user online *${cat.voucherUsersOnline}*`}\n`
       : `• AP Voucher: *belum terbaca*\n`;
-    msg += `• User Voucher Online: *${cat.voucherUsersOnline === null || cat.voucherUsersOnline === undefined ? 'belum terbaca' : cat.voucherUsersOnline}*\n`;
-    const vch = m.vouchers || {};
-    msg += `• Transaksi Voucher Hari Ini: *${vch.today ? vch.today.count : 'belum terbaca'}* | Bulan Ini: *${vch.thisMonth ? vch.thisMonth.count : 'belum terbaca'}*${vch.partial ? ' (' + (vch.partialLabel || 'aktivasi Mikhmon belum terbaca') + ')' : ''}\n`;
-    msg += vch.stock && vch.stock.available
-      ? `• Stok Voucher MikroTik: *${vch.stock.availableStock} tersedia* | Terpakai *${vch.stock.used}* | Total user *${vch.stock.total}*\n`
-      : `• Stok Voucher MikroTik: *belum terbaca*\n`;
     msg += cat.pppoeSecrets && cat.pppoeSecrets.enabled !== null && cat.pppoeSecrets.enabled !== undefined
-      ? `• Secret PPPoE: *${cat.pppoeSecrets.online} / ${cat.pppoeSecrets.enabled} aktif online* | Offline *${cat.pppoeSecrets.offline}* | Nonaktif *${cat.pppoeSecrets.disabled}* (total secret *${cat.pppoeSecrets.total}*, pelanggan + AP voucher)\n`
-      : `• Secret PPPoE: *${m.network.activePppoe} sesi online*\n`;
-    if (!m.network.acsConfigured) msg += `• ONT (ACS): *belum dikonfigurasi*\n`;
-    else if (!m.network.acsAvailable) msg += `• ONT (ACS): *tidak terbaca (ACS belum terhubung)*\n`;
-    else msg += `• ONT Online (ACS, inform TR-069): *${m.network.onlineAcs} / ${m.network.totalAcs}*${m.network.acsPartial ? ' (sebagian ACS offline)' : ''}\n`;
-    if (m.network.acsAvailable && (m.network.offlineOntTotal || m.network.offlineAcs)) {
-      const offlineList = Array.isArray(m.network.offlineOnt) ? m.network.offlineOnt : [];
-      const fmtOffline = (ms) => {
-        if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return 'durasi belum terbaca';
-        const mins = Math.floor(Number(ms) / 60000);
-        if (mins < 60) return `${mins} menit`;
-        const hrs = Math.floor(mins / 60);
-        return hrs < 24 ? `${hrs} jam ${mins % 60} menit` : `${Math.floor(hrs / 24)} hari ${hrs % 24} jam`;
-      };
-      msg += `• ONT Offline Terlama: *${m.network.offlineOntTotal || m.network.offlineAcs} ONT*\n`;
-      offlineList.slice(0, 10).forEach((d, i) => {
-        const label = d.displayLabel || d.label || 'Belum cocok akun PPPoE';
-        msg += `  ${i + 1}. ${label} — offline ${fmtOffline(d.offlineMs)}\n`;
+      ? `• Secret PPPoE: *${cat.pppoeSecrets.online}/${cat.pppoeSecrets.enabled} online*\n`
+      : `• Secret PPPoE: *${m.network.activePppoe} online*\n`;
+    if (m.olt && m.olt.total !== null && m.olt.total !== undefined) {
+      msg += `• ONU: *${m.olt.online}/${m.olt.total} online*${m.olt.weak ? ` | sinyal lemah *${m.olt.weak}*` : ''}${m.olt.stale ? ' (data terakhir)' : ''}\n`;
+    } else if (m.network.acsConfigured && !m.network.acsAvailable) {
+      msg += `• ONU: *belum terbaca (ACS belum terhubung)*\n`;
+    } else if (m.network.acsAvailable) {
+      msg += `• ONU: *${m.network.onlineAcs}/${m.network.totalAcs} online*${m.network.weakCount ? ` | sinyal lemah *${m.network.weakCount}*` : ''}\n`;
+    }
+    if ((m.network.criticalCount || 0) > 0) {
+      msg += `• ⚠️ RX kritis/LOS segar: *${m.network.criticalCount}*${m.network.losFresh ? ` (LOS ${m.network.losFresh})` : ''}\n`;
+      (m.network.criticalOptical || []).slice(0, 3).forEach((d, i) => {
+        msg += `  ${i + 1}. ${d.customer || d.displayLabel || d.label || 'Belum cocok akun PPPoE'}: ${d.rx === 'LOS' ? '🔴 LOS' : d.rx + ' dBm'}\n`;
       });
-      const shown = Math.min(10, offlineList.length);
-      const totalOffline = Number(m.network.offlineOntTotal || m.network.offlineAcs || 0);
-      if (totalOffline > shown) msg += `  …dan ${totalOffline - shown} ONT offline lainnya\n`;
     }
-    if (m.olt) msg += m.olt.total === null || m.olt.total === undefined
-      ? `• ONU OLT: *belum terbaca*${m.olt.partial ? ' (sebagian OLT belum terbaca)' : ''}\n`
-      : `• ONU OLT Online: *${m.olt.online} / ${m.olt.total}* | Offline: *${m.olt.offline}* | Sinyal Lemah (Rx ≤ -25 dBm): *${m.olt.weak == null ? 'tidak terbaca' : m.olt.weak}*${m.olt.stale ? ' (data terakhir)' : ''}\n`;
-    if (m.network.acsAvailable && m.olt && m.olt.total !== null &&
-        m.olt.total !== undefined && m.olt.total !== m.network.totalAcs) msg += `• _Selisih ACS vs OLT wajar: ACS menghitung modem inform TR-069, OLT menghitung semua ONU di PON._\n`;
-    (m.network.nocAlerts || []).forEach(a => { msg += `• ⚠️ ${a.message}\n`; });
-    msg += `• RX Kritis/LOS segar: *${m.network.criticalCount || 0}*${m.network.losFresh ? ` (LOS: ${m.network.losFresh})` : ''} | Lemah segar (-27 < RX ≤ -25): *${m.network.weakCount || 0}*${m.network.staleCritical ? ` | Kritis data basi: *${m.network.staleCritical}*` : ''}${m.network.rxUnknown ? ` | RX belum terbaca: *${m.network.rxUnknown}*` : ''}\n`;
-    m.network.criticalOptical.slice(0,5).forEach((d,i)=>{ msg += `  ${i+1}. ${d.customer || d.displayLabel || d.label || 'Belum cocok akun PPPoE'}: ${d.rx==='LOS'?'🔴 LOS':d.rx+' dBm'}${d.odp ? ` [ODP: ${d.odp}]` : ''}\n`; });
-    msg += `\n👥 *PELANGGAN TAGIHAN*\n• Total terinput: *${m.customers.total}* | Aktif: *${m.customers.active}* | Terisolir: *${m.customers.suspended}*\n• Pelanggan Baru Kemarin: *${m.newYesterday}*\n\n`;
-    const roleEarly = String(recipient.role || 'teknisi').toLowerCase();
-    if (['admin', 'owner', 'noc'].includes(roleEarly)) {
-      // Admin/owner/NOC: formal ringkas lengkap termasuk nominal
-      // yang memang hak admin (Imam). Teknisi tidak pernah sampai
-      // sini dan tetap disaring stripMoneyFromBriefing di bawah.
-      const rp = (n) => 'Rp ' + Math.round(Number(n) || 0)
+    (m.network.nocAlerts || []).slice(0, 3).forEach(a => { msg += `• ⚠️ ${a.message}\n`; });
+    msg += `\n👥 *PELANGGAN*\n• Total *${cust.total ?? 0}* | aktif *${cust.active ?? 0}* | terisolir *${cust.suspended ?? 0}*\n• Pelanggan baru kemarin: *${m.newYesterday || 0}*\n`;
+    if (isAdminEarly) {
+      const rp = (n) => 'Rp' + Math.round(Number(n) || 0)
         .toLocaleString('id-ID');
-      msg += `💰 *KEUANGAN*\n` +
-        `• Pemasukan Tagihan Kemarin: *${rp(m.invoices.yesterday.total)}* (${m.invoices.yesterday.count} tagihan)\n` +
-        `• Pemasukan Tagihan Bulan Ini: *${rp(m.invoices.thisMonth.total)}* (${m.invoices.thisMonth.count} tagihan)\n` +
-        `• Tunggakan Jatuh Tempo: *${rp(m.invoices.unpaid.total)}* (${m.invoices.unpaid.count} tagihan)\n` +
-        `• Omzet Voucher Kemarin: *${rp(m.vouchers.yesterday.total)}* (${m.vouchers.yesterday.count} transaksi)\n` +
-        `• Omzet Voucher Bulan Ini: *${rp(m.vouchers.thisMonth.total)}* (${m.vouchers.thisMonth.count} transaksi)\n\n`;
+      msg += `\n💰 *TUNGGAKAN*\n• Jatuh tempo: *${rp(m.invoices.unpaid.total)}* (${m.invoices.unpaid.count} tagihan)\n`;
     }
-    msg += `🎫 *TUGAS HARI INI*\n• Tiket Aktif: *${m.tickets.openCount}*\n• Tiket Selesai Kemarin: *${m.tickets.closedYesterday}*\n`;
-    if (m.attendanceToday) msg += `• Absensi Teknisi Hari Ini: *${m.attendanceToday.total} masuk* | Sudah pulang *${m.attendanceToday.done}*\n`;
-    const ticketStatusLabel = { open: 'Belum ditangani', in_progress: 'Sedang dikerjakan', pending: 'Menunggu', resolved: 'Selesai', closed: 'Ditutup' };
-    m.tickets.sampleTickets.slice(0,5).forEach((t,i)=>{ msg += `  ${i+1}. ${t.customer_name} — ${t.subject} (${ticketStatusLabel[String(t.status || '').toLowerCase()] || 'Status tidak dikenal'})\n`; });
-    msg += `\n🖥️ *SISTEM*\n• Server: Beban CPU *${m.system.cpuLoad}* | RAM *${m.system.ramUsed}* | Disk *${m.system.diskUsed}*\n• Keamanan: *${m.security.autoBlock?'🟢 Aktif':'🔴 Nonaktif'}*, ${m.security.attacksLast24h} serangan ditangkal 24 jam\n• Blacklist MikroTik: *${m.security.blockedIps} IP* | *${m.security.blockedMacs} MAC Hotspot*\n`;
-    if (m.birthdays && m.birthdays.length) { msg += `\n🎂 *ULANG TAHUN HARI INI*\n`; m.birthdays.forEach(c=>{ msg += `• ${c.name}\n`; }); }
-    msg += `\n📌 *PRIORITAS*\n${m.tickets.openCount ? '• Selesaikan tiket aktif' : '• Pantau jaringan, tidak ada tiket aktif'}\n${problem ? '• Tangani ONT/ONU offline dan RX kritis\n' : ''}`;
+    msg += `\n🎫 *TUGAS HARI INI*\n• Tiket aktif: *${m.tickets.openCount}* | selesai kemarin: *${m.tickets.closedYesterday}*\n`;
+    if (m.attendanceToday) msg += `• Absensi teknisi: *${m.attendanceToday.total} masuk* | *${m.attendanceToday.done} pulang*\n`;
+    const ticketStatusLabel = { open: 'belum ditangani', in_progress: 'sedang dikerjakan', pending: 'menunggu', resolved: 'selesai', closed: 'ditutup' };
+    (m.tickets.sampleTickets || []).slice(0, 3).forEach((t, i) => { msg += `${i + 1}. ${t.customer_name} — ${t.subject} (${ticketStatusLabel[String(t.status || '').toLowerCase()] || 'status tidak dikenal'})\n`; });
+    msg += `\n🖥️ *SISTEM*\n• Server: CPU *${m.system.cpuLoad}* | RAM *${m.system.ramUsed}* | Disk *${m.system.diskUsed}*\n• Keamanan ${m.security.autoBlock ? 'aktif' : 'nonaktif'}, *${m.security.attacksLast24h} serangan* ditangkal 24 jam\n`;
+    if (m.birthdays && m.birthdays.length) { msg += `\n🎂 *ULANG TAHUN HARI INI*\n`; m.birthdays.forEach(c => { msg += `• ${c.name}\n`; }); }
+    msg += `\n📌 *PRIORITAS*\n${m.tickets.openCount ? '• Selesaikan tiket aktif\n' : '• Pantau jaringan, tidak ada tiket aktif\n'}${problem ? '• Tangani ONT/ONU offline dan RX kritis\n' : ''}`;
     msg += sore
-      ? `\n══════════════════════════════\n_Terima kasih atas kerja hari ini. Istirahat yang cukup, semoga besok jaringan tetap stabil. 🙏_`
-      : `\n══════════════════════════════\n_Semoga hari ini lancar, jaringan stabil, dan semua pekerjaan selesai dengan baik. 🙏_`;
+      ? `\nTerima kasih atas kerja hari ini. Istirahat yang cukup, semoga besok jaringan tetap stabil. 🙏`
+      : `\nSemoga hari ini lancar, jaringan stabil, dan semua pekerjaan selesai dengan baik. 🙏`;
     // Briefing pegawai (Owner/NOC/Teknisi) TANPA nominal keuangan:
     // saringan terakhir membuang baris Rp/omzet/saldo/tunggakan
     // walau metrik/format berubah di kemudian hari. Berlaku juga
@@ -866,7 +845,7 @@ class MorningBriefingService {
   /**
    * Mengirim briefing pagi 07.30 + sore admin/teknisi 17.00,
    * seller sore khusus 20.00 (Imam 25 Des):
-   * ADMIN formal lengkap bernominal, TEKNISI penyemangat tanpa
+   * ADMIN formal ringkas tunggakan saja, TEKNISI penyemangat tanpa
    * nominal, SELLER penyemangat jualan data sendiri. Saluran:
    * WA + popup aplikasi per peran (admin juga) + Telegram admin
    * tetap. Anti-dobel persisten per peran+pengguna+tanggal+
@@ -932,11 +911,23 @@ class MorningBriefingService {
       // Penerima per peran. Satu nomor satu WA; peran tertinggi
       // menang (admin > teknisi > seller), nama dari data orangnya.
       const byPhone = new Map();
+      // Satu nomor satu WA, peran tertinggi menang
+      // (admin > teknisi > seller) apa pun urutan masuknya.
+      // Nama TIDAK diwarisi dari peran lebih rendah: nomor
+      // admin yang juga terdaftar seller/client (mis.
+      // sellertest) tetap disapa sebagai admin, bukan nama
+      // seller-nya (Imam 26 Des).
+      const roleRank = (r) => ['owner', 'noc', 'admin']
+          .includes(String(r || '').toLowerCase()) ? 3
+        : ['teknisi', 'tech', 'technician']
+          .includes(String(r || '').toLowerCase()) ? 2 : 1;
       const addRecipient = (rec) => {
         if (!rec.phone) return;
         const existing = byPhone.get(rec.phone);
         if (!existing) { byPhone.set(rec.phone, rec); return; }
-        if (!existing.name && rec.name) existing.name = rec.name;
+        if (roleRank(rec.role) > roleRank(existing.role)) {
+          byPhone.set(rec.phone, rec);
+        }
       };
       const admins = getSetting('whatsapp_admin_numbers', []);
       const list = (Array.isArray(admins) ? admins

@@ -308,6 +308,7 @@ const PERMANENT_FILES = [
   'scripts/test-backup-telegram-rotasi-ketat.js',
   'scripts/test-backup-voucher-mismatch.js',
   'scripts/test-baterai-teknisi.js',
+  'scripts/test-briefing-admin-rapi-20261226.js',
   'scripts/test-briefing-seller-2000-20261225.js',
   'scripts/test-briefing-seller-fisik-20261225.js',
   'scripts/test-buka-bruteforce-format-asli.js',
