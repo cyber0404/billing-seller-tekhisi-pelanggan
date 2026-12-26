@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.230259",
-  "notes": "portal pelanggan ONU satu daftar ACS guard persis tampilan HP rapi gauge 0",
+  "version": "2026.12.26.231448",
+  "notes": "portal pelanggan HP rapi navbar nav bawah grid aksi",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2969,8 +2969,8 @@
     },
     {
       "path": "views/dashboard.ejs",
-      "sha256": "9ab58894a3ecfddd577abfbeb5133e10c494bcc59f38758fd1450f00bf0ff1bc",
-      "size": 103733
+      "sha256": "1f804ae58cd5abbb1ffa7bce2623a7e3e08a0e5e53a9c5230f49a069c48ab41b",
+      "size": 111713
     },
     {
       "path": "views/donate.ejs",
@@ -3004,8 +3004,8 @@
     },
     {
       "path": "views/partials/customer_bottom_nav.ejs",
-      "sha256": "311591f7c0f1e4229e86449d53e14904854e0443b5c74edeef19feebdc14e05e",
-      "size": 5148
+      "sha256": "8881ad7e0f54be5840a5ebf0db453dc64da87e908862f237db1eac9e9f54dc1a",
+      "size": 5566
     },
     {
       "path": "views/partials/portal_banner.ejs",
