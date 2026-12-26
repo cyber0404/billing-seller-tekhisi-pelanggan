@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.144140",
-  "notes": "P0 gateway APK tidak mati logout login + P1 pembayaran AliJaya bayar dulu QR tepat satu kandidat BC28 isolir susulan APK v173",
+  "version": "2026.12.26.160510",
+  "notes": "kunci transaksi AliJaya frasa merchant OTP portal aktif BC lunas palsu WA isolir sesudah bayar hapus permanen riwayat QRIS",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "1ee695f9a7b50f10ebdfb0afc67cb83d7b51fae4dd2a53085a3a1ad62bc3e7f1",
-      "size": 203335
+      "sha256": "183b0b673650987e17fb1c9fdbb3ab120e80f9ddfc20d51cd66517eea88cbac7",
+      "size": 203628
     },
     {
       "path": "config/customerTag.js",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "22730a402ecff52e93d785619f4e8f8f8cf209bd6d33fe01e7d65f6dd0cba244",
-      "size": 670495
+      "sha256": "2dbee0964de1edcd1d4d36b665925aad6e2d6fffdf721c26ed797c7c03bbc33a",
+      "size": 670669
     },
     {
       "path": "routes/agentPortal.js",
@@ -499,8 +499,8 @@
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "4b8c71c89b385ddad9e64964fdf97572bcb702f8aa57c8275fdd061a4d8e5310",
-      "size": 270122
+      "sha256": "5a57d8042ca8a2073127314123e9974254c1834219f7eac47fb0b59a4e93e8b5",
+      "size": 271104
     },
     {
       "path": "routes/financePortal.js",
@@ -1919,8 +1919,8 @@
     },
     {
       "path": "services/billingService.js",
-      "sha256": "9519b309a916d8f40b6717d98ec3e569b67780f1dd8c3b3fb949c954bb108b19",
-      "size": 101146
+      "sha256": "9f29c8e4ab87291b70408f1072769a4551d14bd178b02ab718d7268aba42e42f",
+      "size": 102726
     },
     {
       "path": "services/bruteUnblockService.js",
@@ -1934,8 +1934,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "816fc19067872eb87e99acc794e8fd441b683897bb0918a2537459c9c2ec7c77",
-      "size": 91950
+      "sha256": "b94ade9282378bd84e9c3547f1d05252ac2de7a29aa6d1f115d593e18dfed75e",
+      "size": 97607
     },
     {
       "path": "services/customerDeviceService.js",
@@ -1944,13 +1944,13 @@
     },
     {
       "path": "services/customerPermanentDeleteService.js",
-      "sha256": "65f71da7b1259ca659bcf8ee2bfaa0331abf626ea05eaa4795c03272e6fb7788",
-      "size": 18304
+      "sha256": "a0a5d1b1bec7da5904ec902edddd019fec38b51ffedf41b28c2eb321fdb83311",
+      "size": 23443
     },
     {
       "path": "services/customerService.js",
-      "sha256": "93d61031eb3cc4e73b6da3dc0a313195e880586fb1f675c57b25329a5a18478e",
-      "size": 135532
+      "sha256": "de4a6443b838b7f9410774910c7c7d96185cd10e5a406adce4ff94577a057b04",
+      "size": 138435
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -2009,8 +2009,8 @@
     },
     {
       "path": "services/moneyAudit32Service.js",
-      "sha256": "196751bc1bf429a0db1c5adafd409700e9a6a646a9e3137ae5d766d0fe0073fc",
-      "size": 43127
+      "sha256": "7cacc4239476f66635442196e385b956ce4d3e299a1994bcf53d053bf2fb128f",
+      "size": 45493
     },
     {
       "path": "services/moneyAudit33Service.js",
@@ -2264,8 +2264,8 @@
     },
     {
       "path": "settings.example.json",
-      "sha256": "c9988f1e9b408040459fc2be7b9055a8ce84a2b31989f91696377384dc567130",
-      "size": 3249
+      "sha256": "622d71343dffa582c1deaf5aa2ba518a5078adbd97992b045ae95ded438626db",
+      "size": 3248
     },
     {
       "path": "update.sh",
@@ -2369,8 +2369,8 @@
     },
     {
       "path": "utils/isolirSchedule.js",
-      "sha256": "7ef44858db36de3e9cb311d170d0e5f30631551f3060cb31fc588a22f0de07fd",
-      "size": 29268
+      "sha256": "8c6a6022f06bfaae17a1dc668437072d14778f1d07407276b6ed4fa8792b207d",
+      "size": 33153
     },
     {
       "path": "utils/mikhmonParser.js",
