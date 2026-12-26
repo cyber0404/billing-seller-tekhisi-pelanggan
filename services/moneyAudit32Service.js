@@ -81,7 +81,15 @@ function parseRupiahToken(tok) {
   return Number.isSafeInteger(n) && n > 0 && n <= MAX_MONEY ? n : null;
 }
 function parseIncomingEwalletAmount(text) {
-  const s = String(text || '');
+  // Normalisasi hanya bentuk tulisan nominal: spasi unicode,
+  // zero-width, dan digit/tanda fullwidth tidak boleh memotong
+  // kode buntut (Rp10.001 jangan terbaca Rp10.000/Rp10).
+  const s = String(text || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+    .replace(/[\uFF10-\uFF19]/g, (ch) =>
+      String(ch.charCodeAt(0) - 0xFF10))
+    .replace(/\uFF0E/g, '.').replace(/\uFF0C/g, ',');
   if (!s.trim()) return null;
   const lower = s.toLowerCase();
   // Tolak arah keluar tegas bila tidak ada kata masuk.
@@ -90,7 +98,7 @@ function parseIncomingEwalletAmount(text) {
   const incomingWords = /(masuk|bertambah|diterima|terima|menerima|kredit|transfer\s+dari|pembayaran\s+(?:diterima|sukses|berhasil)|top\s*up(?:\s+saldo)?(?:\s+\w+){0,2}?\s+berhasil|berhasil\s+top\s*up|\bcr\s*[:\-]?\s*(?:rp|idr)|received|credited)/i;
   const outgoingWords = /(keluar|terkirim|kirim\s+ke|bayar\s+berhasil|debit|withdraw|tarik\s+tunai)/i;
   const amounts = [];
-  const re = /(?:rp\.?\s*|idr\s*)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
+  const re = /(?:rp\.?\s*|idr\s*)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{1,3}(?: \d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
   let m;
   while ((m = re.exec(s)) !== null) {
     const raw = m[0]; const tok = m[1];
@@ -131,22 +139,36 @@ function parseIncomingEwalletAmount(text) {
     const isFee = /(?:biaya(?:\s+admin)?|fee|admin|cash\s*back|bonus|diskon|potongan)(?:\s+\w+){0,2}?\s*(?:sebesar\s*)?$/
       .test(ctxBefore.trimEnd());
     if (isBalance || isFee) continue;
+    // Label total/nominal QRIS adalah nominal bruto berkode
+    // buntut yang harus dicocokkan. Notifikasi detail dapat
+    // memuat nominal neto/basis lebih dulu (mis. saldo masuk
+    // Rp10.000, total QRIS 10001): nominal berlabel total
+    // menang, bukan basis yang dipilih diam-diam.
+    const isTotalLabel =
+      /(?:total(?:\s+(?:pembayaran|bayar|transaksi|qris))?|nominal\s+qris|jumlah\s+(?:pembayaran|bayar|transaksi)|gross|bruto)(?:\s+\w+){0,2}?\s*(?::|=|sebesar)?\s*$/
+        .test(ctxBefore.trimEnd());
     // Angka polos kecil tanpa Rp & tanpa kata masuk = bukan nominal (OTP/tanggal).
-    if (!hasRp && !incomingWords.test(ctx)) continue;
+    if (!hasRp && !isTotalLabel && !incomingWords.test(ctx)) continue;
     if (!hasRp && val < 1000) continue;
     let score = hasRp ? 1 : 0;
     if (incomingWords.test(ctx)) score += 3;
     if (/(sebesar|nominal|jumlah|amount)/.test(ctx)) score += 2;
-    amounts.push({ val, score, index: m.index });
+    if (isTotalLabel) score += 6;
+    amounts.push({ val, score, index: m.index, isTotalLabel });
   }
   if (!amounts.length) return null;
   if (!incomingWords.test(lower) && outgoingWords.test(lower)) return null;
   amounts.sort((a, b) => b.score - a.score || a.index - b.index);
   const top = amounts[0];
-  // Dua nominal sama kuat berbeda nilai = ambigu, jangan tebak.
-  const rival = amounts.find(a => a.score === top.score && a.val !== top.val);
-  if (rival && top.score < 4) return null;
-  if (rival && rival.score >= 4) return null;
+  // Dua nominal berbeda yang sama-sama masuk akal = ambigu,
+  // jangan memilih basis/neto diam-diam (kode buntut hilang).
+  // Pengecualian hanya nominal berlabel total/nominal QRIS
+  // yang skornya jelas di atas nominal lain: itu bruto
+  // berkode buntut yang memang harus dicocokkan.
+  const rival = amounts.find(a => a.val !== top.val &&
+    a.score >= top.score - 2);
+  if (rival && !top.isTotalLabel) return null;
+  if (rival && rival.isTotalLabel) return null;
   return top.val;
 }
 /**
