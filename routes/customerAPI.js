@@ -2928,6 +2928,7 @@ router.get('/app/collector/attendance/today', requireCollectorApiAuth, (req, res
       }
     });
   } catch (e) {
+    logger.error('[Absensi] today kolektor gagal: ' + (e && e.stack || e));
     res.status(500).json({ success: false, message: e.message });
   }
 });
@@ -3159,6 +3160,7 @@ router.get('/app/cashier/attendance/today', requireAdminApiAuth, (req, res) => {
       }
     });
   } catch (e) {
+    logger.error('[Absensi] today kasir gagal: ' + (e && e.stack || e));
     res.status(500).json({ success: false, message: e.message });
   }
 });
@@ -8250,6 +8252,7 @@ router.get('/app/tech/attendance/today', requireTechApiAuth, (req, res) => {
       }
     });
   } catch (e) {
+    logger.error('[Absensi] today teknisi gagal: ' + (e && e.stack || e));
     res.status(500).json({ success: false, message: e.message });
   }
 });

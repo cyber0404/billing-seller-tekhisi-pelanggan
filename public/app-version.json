@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 58,
-    "versionName": "1.7.6",
+    "versionCode": 59,
+    "versionName": "1.7.7",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v176.apk",
-    "sha256": "77ff0d9642c67ed6660b2f339878ed147708266bc81ec6099993a4948d107de9",
+    "apkFileName": "GobesNet-Billing-v177.apk",
+    "sha256": "283ce9fc26ad46f6437152d541dac3952a96eaa4efbe6ef960c0ceb6196096a2",
     "forceUpdate": false,
-    "releaseNotes": "Seller jual voucher tidak terkunci kiriman belum pasti: cek otomatis server, saldo tidak dobel potong. Hapus Permanen pelanggan tampil lagi untuk Admin. Created by Cyber 004."
+    "releaseNotes": "Absensi kasir/teknisi/kolektor jujur: sesi berakhir 401 login ulang, alamat lokal gagal dicoba www.gobes.my.id, tombol Coba Muat Lagi. Selfie wajah + GPS tetap wajib. Created by Cyber 004."
   },
-  "releaseNotes": "Seller jual voucher tidak terkunci kiriman belum pasti: cek otomatis server, saldo tidak dobel potong. Hapus Permanen pelanggan tampil lagi untuk Admin. Created by Cyber 004."
+  "releaseNotes": "Absensi kasir/teknisi/kolektor jujur: sesi berakhir 401 login ulang, alamat lokal gagal dicoba www.gobes.my.id, tombol Coba Muat Lagi. Selfie wajah + GPS tetap wajib. Created by Cyber 004."
 }

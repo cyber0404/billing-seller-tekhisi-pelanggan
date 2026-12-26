@@ -698,16 +698,15 @@ class CashierAttendanceFragment : Fragment() {
         val savedScrollY = scrollViewRef?.scrollY ?: 0
         swipeRefresh.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
-            val json = withContext(Dispatchers.IO) {
-                try {
-                    val query = if (requestedCashierId > 0)
-                        "?cashier_id=$requestedCashierId" else ""
-                    val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/cashier/attendance/today$query")
-                        .addHeader("Authorization", "Bearer ${getToken()}").build()
-                    val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null
-                } catch (_: Exception) { null }
+            val fetchResult = withContext(Dispatchers.IO) {
+                val query = if (requestedCashierId > 0)
+                    "?cashier_id=$requestedCashierId" else ""
+                net.gobes.billing.util.AttendanceFetch.fetch(
+                    getBaseUrl(),
+                    "/api/customer/app/cashier/attendance/today$query",
+                    getToken())
             }
+            val json = fetchResult.json
             if (seq != fetchSeq || view == null) return@launch
             swipeRefresh.isRefreshing = false
             contentContainer.removeAllViews()
@@ -719,10 +718,19 @@ class CashierAttendanceFragment : Fragment() {
             if (json == null || !net.gobes.billing.util.JsonRows.successTrue(json)) {
                 contentContainer.addView(TextView(ctx).apply {
                     text = "⚠️ Absensi gagal dimuat: " +
-                        (net.gobes.billing.util.JsonRows.clean(json, "message").takeIf { it.isNotBlank() }
-                            ?: "server tidak menjawab. Tarik untuk muat ulang; status absen belum terbaca.")
+                        (fetchResult.errorMessage
+                            ?: "status absen belum terbaca.")
                     setTextColor(Color.parseColor("#FCA5A5")); textSize = 13f
-                    setPaddingDp(0, 24, 0, 0); gravity = Gravity.CENTER
+                    setPaddingDp(0, 24, 0, 12); gravity = Gravity.CENTER
+                })
+                contentContainer.addView(Button(ctx).apply {
+                    text = "🔄 Coba Muat Lagi"; textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    backgroundTintList = android.content.res.ColorStateList
+                        .valueOf(Color.parseColor("#0F766E"))
+                    minHeight = (52 * resources.displayMetrics.density).toInt()
+                    setOnClickListener { fetchAttendance() }
                 })
                 return@launch
             }

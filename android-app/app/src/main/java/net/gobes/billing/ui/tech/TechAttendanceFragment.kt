@@ -815,7 +815,7 @@ class TechAttendanceFragment : Fragment() {
         val savedScrollY = scrollViewRef?.scrollY ?: 0
         swipeRefresh.isRefreshing = true
         viewLifecycleOwner.lifecycleScope.launch {
-            val json = withContext(Dispatchers.IO) {
+            val fetchResult = withContext(Dispatchers.IO) {
                 // Audit 16 #10: antrean absensi dicoba sinkron dulu;
                 // status server sesudahnya yang membuktikan.
                 try {
@@ -827,12 +827,10 @@ class TechAttendanceFragment : Fragment() {
                             setOf("attendance_checkin", "attendance_checkout") }
                     if (hasAttendance) store.syncQueue()
                 } catch (_: Exception) {}
-                try {
-                    val req = Request.Builder().url("${getBaseUrl()}/api/customer/app/tech/attendance/today")
-                        .addHeader("Authorization", "Bearer ${getToken()}").build()
-                    val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string()?.let { JSONObject(it) } else null
-                } catch (_: Exception) { null }
+                net.gobes.billing.util.AttendanceFetch.fetch(
+                    getBaseUrl(),
+                    "/api/customer/app/tech/attendance/today",
+                    getToken())
             }
             if (seq != fetchSeq || view == null) return@launch
             val ctx = context ?: return@launch
@@ -841,6 +839,7 @@ class TechAttendanceFragment : Fragment() {
             if (savedScrollY > 0) scrollViewRef?.post {
                 scrollViewRef?.scrollTo(0, savedScrollY)
             }
+            val json = fetchResult.json
             val today = json?.optJSONObject("data")
 
             contentContainer.addView(TextView(ctx).apply {
@@ -880,7 +879,8 @@ class TechAttendanceFragment : Fragment() {
             if (today == null) {
                 contentContainer.addView(TextView(ctx).apply {
                     text = "⚠️ Status absensi belum bisa diverifikasi ke server. Tugas tetap terkunci. " +
-                        "Periksa koneksi lalu tarik layar ke bawah untuk mencoba lagi."
+                        (fetchResult.errorMessage
+                            ?: "Periksa koneksi lalu tarik layar ke bawah untuk mencoba lagi.")
                     setTextColor(Color.parseColor("#FBBF24")); textSize = 12.5f
                     typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 16)
                 })
