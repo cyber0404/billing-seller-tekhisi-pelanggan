@@ -424,13 +424,217 @@ function findQrisHistoryCandidates(amount, opts = {}) {
     if (invRows.length !== ids.length) continue;
     if (!invRows.every((x) =>
       String(x.status || '').trim().toLowerCase() === 'unpaid')) continue;
+    // Snapshot wajib satu pemilik yang sama dengan riwayat;
+    // komposisi lintas pelanggan tidak pernah kandidat.
+    const ownerIds = new Set(invRows.map((x) => Number(x.customer_id) || 0));
+    if (ownerIds.size !== 1) continue;
+    if (Number(r.customer_id) > 0 &&
+        !ownerIds.has(Number(r.customer_id))) continue;
     const sum = invRows.reduce((s, x) => s + (strictInt44(x.amount) || 0), 0);
     if (sum !== total) continue;
+    // Baris riwayat anchor + sibling dengan snapshot persis sama
+    // adalah SATU kandidat pembayaran yang sama, bukan ambigu.
+    const snapKey = [...ids].sort((a, b) => a - b).join(',');
+    if (out.some((h) =>
+      [...h.snapshotIds].sort((a, b) => a - b).join(',') === snapKey)) continue;
     out.push({ amount: amt, invoiceId: Number(r.invoice_id),
       customerId: Number(r.customer_id) || 0, uniqueCode: code,
       snapshotIds: ids, snapshotTotal: total });
   }
   return out;
+}
+/**
+ * Basis bayar-dulu SATU definisi untuk semua pintu (QR statis,
+ * cek tagihan publik/portal/API/admin, tampilan akumulasi admin,
+ * gateway per-invoice): tunggakan s.d. bulan depan dari bulan
+ * berjalan WIB. 28 Des basisnya Des+Jan; Februari (dua bulan
+ * depan) tidak ikut dan tidak boleh diterbitkan sendirian.
+ * Campaign BC: basis tunggakan s.d. bulan campaign + 1 bulan.
+ */
+function periodIdxOf(month, year) {
+  const m = strictInt44(month); const y = strictInt44(year);
+  return (m !== null && y !== null && m >= 1 && m <= 12 && y >= 2000)
+    ? y * 12 + m : null;
+}
+function qrisBasisMaxIdx(opts = {}) {
+  const camp = opts.campaign || null;
+  if (camp) {
+    const idx = periodIdxOf(camp.month, camp.year);
+    if (idx !== null) return idx + 1;
+  }
+  const now = opts.now instanceof Date ? opts.now : new Date();
+  const pp = {};
+  for (const x of new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit'
+  }).formatToParts(now)) pp[x.type] = x.value;
+  return Number(pp.year) * 12 + Number(pp.month) + 1;
+}
+function qrisBasisError(message) {
+  const e = new Error(message);
+  e.code = 'QRIS_BASIS_BAYAR_DULU';
+  e.qrisBasisBayarDulu = true;
+  return e;
+}
+/** Invoice unpaid pelanggan yang masuk basis + totalnya. */
+function invoiceQrisBasis(customerId, opts = {}) {
+  const custId = strictInt44(customerId);
+  const maxIdx = qrisBasisMaxIdx(opts);
+  const out = { customerId: custId || 0, maxIdx, ids: [], rows: [],
+    total: 0, invalidBasisAmount: false };
+  if (custId === null || custId <= 0) return out;
+  let rows = [];
+  try {
+    rows = db.prepare(`SELECT id, customer_id, amount, period_month,
+        period_year, status, qris_unique_code, qris_amount_unique
+      FROM invoices WHERE customer_id = ?
+        AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'
+      ORDER BY period_year, period_month, id`).all(custId);
+  } catch (_) { return out; }
+  for (const r of rows || []) {
+    const idx = periodIdxOf(r.period_month, r.period_year);
+    if (idx === null || idx > maxIdx) continue;
+    const amt = strictInt44(r.amount);
+    if (amt === null || amt <= 0) { out.invalidBasisAmount = true; continue; }
+    out.rows.push(r); out.ids.push(Number(r.id)); out.total += amt;
+  }
+  return out;
+}
+/**
+ * Gateway per-invoice (Midtrans/Xendit/Duitku/Tripay) hanya
+ * boleh menerbitkan order bila basis bayar-dulu persis tagihan
+ * itu sendirian. Basis gabungan / tagihan di luar basis
+ * (Januari melompati Desember, Februari sendirian) ditolak
+ * jujur: pelanggan diarahkan QRIS gabungan, bukan order
+ * per-invoice yang melompati tunggakan lama. Callback gateway
+ * memang hanya melunasi satu invoice sebesar nominal order,
+ * jadi order gabungan tidak dikarang di sini.
+ */
+function gatewayInvoiceBasisGuard(invoiceId, opts = {}) {
+  const invId = strictInt44(invoiceId);
+  const reject = (reason, message, basis) => ({ ok: false, reason,
+    message, basisIds: basis ? basis.ids : [],
+    basisTotal: basis ? basis.total : 0 });
+  if (invId === null || invId <= 0)
+    return reject('invoice_tidak_valid', 'Tagihan tidak valid.');
+  let inv = null;
+  try {
+    inv = db.prepare(`SELECT id, customer_id, amount, period_month,
+      period_year, status FROM invoices WHERE id = ?`).get(invId);
+  } catch (_) {}
+  if (!inv) return reject('invoice_tidak_valid', 'Tagihan tidak ditemukan.');
+  if (String(inv.status || '').trim().toLowerCase() !== 'unpaid')
+    return reject('status_bukan_unpaid',
+      'Hanya tagihan belum bayar yang bisa dibayar lewat gateway.');
+  const basis = invoiceQrisBasis(inv.customer_id, opts);
+  if (!basis.ids.includes(invId)) {
+    return reject('di_luar_basis_bayar_dulu',
+      'Tagihan ini belum masuk basis bayar-dulu (tunggakan s.d. bulan depan); ' +
+      'selesaikan tagihan basis lebih dulu lewat QRIS gabungan atau hubungi admin. ' +
+      'Link gateway per-tagihan tidak diterbitkan.', basis);
+  }
+  if (basis.invalidBasisAmount || basis.ids.length !== 1 ||
+      basis.total !== strictInt44(inv.amount)) {
+    return reject('basis_gabungan',
+      'Total bayar-dulu pelanggan adalah gabungan ' + basis.ids.length +
+      ' tagihan sebesar Rp ' + basis.total.toLocaleString('id-ID') +
+      '; gateway per-tagihan tidak boleh membayar satu bulan saja melompati ' +
+      'tunggakan lain. Gunakan QRIS gabungan atau hubungi admin.', basis);
+  }
+  return { ok: true, reason: 'basis_tunggal', basisIds: basis.ids,
+    basisTotal: basis.total, message: '' };
+}
+/**
+ * Hitung kandidat pembayaran nominal persis: kandidat aktif
+ * DITAMBAH kandidat riwayat QR lama. Riwayat yang snapshot-nya
+ * persis kandidat invoice aktif adalah kandidat yang sama
+ * (QR aktif memang tercatat riwayat saat terbit), bukan
+ * ambiguitas. Riwayat lain (pemilik/snapshot beda) ikut
+ * hitungan tepat-satu: 1 aktif + 1 riwayat beda = ambigu,
+ * tidak ditebak.
+ */
+function mergeQrisHistoryCandidates({ activeInvoiceCandidates = [],
+  otherActiveCount = 0, historyCandidates = [] } = {}) {
+  const active = Array.isArray(activeInvoiceCandidates)
+    ? activeInvoiceCandidates : [];
+  const snapKey = (ids) => [...new Set((ids || []).map(Number))]
+    .sort((a, b) => a - b).join(',');
+  const activeKeys = new Set();
+  for (const inv of active) {
+    let ids = null;
+    try {
+      const parsed = typeof inv.qris_snapshot_ids === 'string'
+        ? JSON.parse(inv.qris_snapshot_ids || 'null')
+        : inv.qris_snapshot_ids;
+      if (Array.isArray(parsed) && parsed.length) ids = parsed;
+    } catch (_) {}
+    activeKeys.add(snapKey(ids || [inv.id]));
+  }
+  const distinctHistory = [];
+  const seen = new Set();
+  for (const h of (Array.isArray(historyCandidates)
+    ? historyCandidates : [])) {
+    const key = snapKey(h && h.snapshotIds);
+    if (!key || seen.has(key) || activeKeys.has(key)) continue;
+    seen.add(key); distinctHistory.push(h);
+  }
+  const activeCount = active.length +
+    Math.max(0, Number(otherActiveCount) || 0);
+  return {
+    totalCandidates: activeCount + distinctHistory.length,
+    activeCount,
+    distinctHistory,
+    historyOnlyCandidate: activeCount === 0 &&
+      distinctHistory.length === 1 ? distinctHistory[0] : null
+  };
+}
+/**
+ * Catat QR invoice yang SUDAH terbit/tersebar ke riwayat persis
+ * snapshot-nya sendiri sebelum kolomnya dibersihkan/ditimpa.
+ * Snapshot tersimpan yang totalnya cocok nominal-kode dipakai
+ * apa adanya; tanpa snapshot hanya komposisi yang terbukti
+ * (nominal = tagihan ini saja, atau = jumlah SEMUA tunggakan
+ * pelanggan berjumlah positif) yang dicatat. Selain itu tidak
+ * ditebak: nominal dikarantina pemanggil dan pembayaran QR
+ * lama masuk review.
+ */
+function preserveIssuedInvoiceQr(row, customerId) {
+  const amt = strictInt44(row && row.qris_amount_unique) || 0;
+  const code = strictUniqueCode44(row && row.qris_unique_code) || 0;
+  const invId = strictInt44(row && row.id) || 0;
+  if (!amt || !code || !invId || amt <= code) return false;
+  const total = amt - code;
+  let ids = null;
+  try {
+    const parsed = typeof row.qris_snapshot_ids === 'string'
+      ? JSON.parse(row.qris_snapshot_ids || 'null')
+      : row.qris_snapshot_ids;
+    if (Array.isArray(parsed) && parsed.length &&
+        parsed.every((x) => Number.isSafeInteger(Number(x)) &&
+          Number(x) > 0) &&
+        strictInt44(row.qris_snapshot_total) === total &&
+        parsed.map(Number).includes(invId)) {
+      ids = [...new Set(parsed.map(Number))];
+    }
+  } catch (_) {}
+  if (!ids && strictInt44(row.amount) === total) ids = [invId];
+  if (!ids && Number(customerId) > 0) {
+    try {
+      const rows = db.prepare(`SELECT id, amount FROM invoices
+        WHERE customer_id = ?
+          AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'`)
+        .all(Number(customerId));
+      const amounts = (rows || []).map((r) => strictInt44(r.amount));
+      if (rows.length && amounts.every((a) => a !== null && a > 0) &&
+          amounts.reduce((s, a) => s + a, 0) === total &&
+          rows.some((r) => Number(r.id) === invId)) {
+        ids = rows.map((r) => Number(r.id));
+      }
+    } catch (_) {}
+  }
+  if (!ids) return false;
+  return recordQrisAmountHistory({ amount: amt, invoiceId: invId,
+    customerId: Number(customerId) || 0, uniqueCode: code,
+    snapshotIds: ids, snapshotTotal: total });
 }
 /**
  * Nominal ini masih karantina? SEMUA jalur pembebasan nominal
@@ -587,6 +791,14 @@ function allocateUniqueCode(baseAmount, opts = {}) {
   const minAmt = baseAmt + 1;
   const maxAmt = baseAmt + 999;
   const occupiedAmounts = new Set();
+  // Nominal QR lama pemilik yang sama yang komposisinya berubah
+  // tidak boleh dipakai ulang untuk komposisi baru: pembayaran
+  // nominal itu tidak bisa dibedakan snapshot lama vs baru.
+  for (const ex of (Array.isArray(opts.excludeAmounts)
+    ? opts.excludeAmounts : [])) {
+    const n = strictInt44(ex);
+    if (n !== null && n >= minAmt && n <= maxAmt) occupiedAmounts.add(n);
+  }
 
   try {
     const invRows = db.prepare("SELECT qris_amount_unique FROM invoices WHERE LOWER(TRIM(COALESCE(status,''))) = 'unpaid' AND qris_amount_unique BETWEEN ? AND ? AND id != ?")
@@ -890,40 +1102,23 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
   let baseAmount = strictBase(fresh?.amount, 'Nominal tagihan tidak valid');
   let snapshotIds = [invId];
   if (custId > 0) {
-    // Audit32: gabungan hanya tunggakan tertagih (periode <= bulan
-    // berjalan WIB) nominal integer positif; periode depan &
-    // nominal negatif/desimal tidak ikut menggelembungkan QR.
-    // Pengecualian BC28 (opts.campaign): basis = tunggakan s.d.
-    // campaign + tagihan bulan depan campaign, persis ringkasan
-    // broadcast; dua bulan depan tidak ikut. Nominal invoice
+    // Basis bayar-dulu satu definisi semua pintu: tunggakan
+    // s.d. bulan depan (campaign BC: s.d. bulan campaign + 1).
+    // Tagihan di luar basis (mis. Februari saat basis Des+Jan)
+    // DITOLAK diterbitkan sendirian lewat pintu mana pun;
+    // QR gabungan basis yang diterbitkan. Nominal invoice
     // (termasuk Januari yang sudah digenerate) tidak diubah.
-    const nowJkt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
-    const pp = {}; for (const x of nowJkt) pp[x.type] = x.value;
-    const curIdx = Number(pp.year) * 12 + Number(pp.month) + 1; // bayar dulu: s.d. bulan depan, sama semua pintu
-    const invIdx = Number(fresh.period_year) * 12 + Number(fresh.period_month);
-    const camp = opts.campaign || null;
-    const campIdx = camp && Number.isSafeInteger(Number(camp.year)) &&
-      Number(camp.month) >= 1 && Number(camp.month) <= 12
-      ? Number(camp.year) * 12 + Number(camp.month) + 1 : null;
-    const maxIdx = campIdx !== null ? campIdx : curIdx;
-    if (Number.isFinite(invIdx) && invIdx <= maxIdx) {
-      const rows = db.prepare("SELECT id, amount, period_month, period_year FROM invoices WHERE customer_id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid' ORDER BY period_year, period_month, id").all(custId);
-      let sum = 0;
-      const ids = [];
-      for (const r of rows) {
-        const idx = Number(r.period_year) * 12 + Number(r.period_month);
-        const amt = (typeof r.amount === 'number' && Number.isSafeInteger(r.amount)) ? r.amount : NaN;
-        if (Number.isFinite(idx) && idx <= maxIdx && Number.isSafeInteger(amt) && amt > 0) {
-          sum += amt; ids.push(Number(r.id));
-        }
-      }
-      if (ids.length && !ids.includes(invId))
-        throw new Error('Bayar tunggakan s.d. bulan depan dulu; tagihan ini belum masuk basis QR.');
-      if (sum > 0 && ids.includes(invId)) {
-        baseAmount = sum;
-        snapshotIds = ids;
-      }
+    const basis = invoiceQrisBasis(custId, opts);
+    if (!basis.ids.includes(invId)) {
+      throw qrisBasisError(
+        'Tagihan ini belum masuk basis bayar-dulu (tunggakan s.d. bulan depan); ' +
+        'QR tidak diterbitkan sendirian. Bayar QR gabungan tagihan basis lebih dulu.');
     }
+    if (basis.invalidBasisAmount) {
+      throw new Error('Nominal tunggakan basis bayar-dulu tidak valid; QR tidak diterbitkan, hubungi admin.');
+    }
+    baseAmount = basis.total;
+    snapshotIds = basis.ids;
   }
   // Snapshot komposisi QR dicatat agar pembayaran QR lama bisa
   // dibuktikan persis invoice mana saja; komposisi berubah =
@@ -949,22 +1144,52 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
   const anchorId = snapshotIds[0] || invId;
   const anchor = anchorId === invId ? fresh :
     (db.prepare('SELECT * FROM invoices WHERE id=?').get(anchorId) || fresh);
+  // QR aktif hanya di anchor basis. QR lama sibling (termasuk
+  // tagihan di luar basis, mis. Februari) yang sudah tersebar
+  // TIDAK mati: dicatat riwayat persis snapshot-nya SENDIRI
+  // sebelum kolomnya dibersihkan, supaya pembayaran QR lama
+  // tetap lunas persis snapshot itu. Dulu snapshot sibling
+  // ditimpa snapshot gabungan baru sehingga totalnya tidak
+  // cocok dan QR lama mati diam-diam.
   const clearSiblingQr = (keepAmount) => {
-    for (const sid of snapshotIds.slice(1)) {
-      const r = db.prepare('SELECT qris_unique_code, qris_amount_unique FROM invoices WHERE id=?').get(sid);
-      const amt = strictInt44(r?.qris_amount_unique) || 0;
-      const code = strictUniqueCode44(r?.qris_unique_code) || 0;
-      if (!amt || amt === keepAmount) continue;
-      if (code > 0 && amt > code) recordQrisAmountHistory({ amount: amt, invoiceId: sid,
-        customerId: custId, uniqueCode: code, snapshotIds, snapshotTotal: amt - code });
-      quarantineUniqueAmount(amt, 'invoice-anchor:' + sid);
+    if (!(custId > 0)) return;
+    let siblings = [];
+    try {
+      siblings = db.prepare(`SELECT * FROM invoices
+        WHERE customer_id = ? AND id != ?
+          AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'
+          AND qris_amount_unique IS NOT NULL`).all(custId, anchorId);
+    } catch (_) { return; }
+    for (const r of siblings || []) {
+      const amt = strictInt44(r.qris_amount_unique) || 0;
+      if (!amt) continue;
+      preserveIssuedInvoiceQr(r, custId);
+      if (amt !== keepAmount)
+        quarantineUniqueAmount(amt, 'invoice-anchor:' + r.id);
       db.prepare(`UPDATE invoices SET qris_unique_code=NULL, qris_amount_unique=NULL,
-        qris_snapshot_ids=NULL, qris_snapshot_total=NULL WHERE id=?`).run(sid);
+        qris_snapshot_ids=NULL, qris_snapshot_total=NULL WHERE id=?`).run(r.id);
     }
   };
   const currentAmount = strictInt44(anchor?.qris_amount_unique) || 0;
   const currentCode = strictUniqueCode44(anchor?.qris_unique_code) || 0;
-  if (!force && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)
+  // Nominal aktif hanya dipakai ulang bila snapshot komposisinya
+  // persis basis sekarang. Total sama tetapi komposisi berubah
+  // (atau snapshot legacy kosong) = nominal baru; QR lama
+  // dicatat riwayat snapshot aslinya di jalur alokasi ulang.
+  const anchorSnapKey = (() => {
+    try {
+      const parsed = typeof anchor?.qris_snapshot_ids === 'string'
+        ? JSON.parse(anchor.qris_snapshot_ids || 'null')
+        : anchor?.qris_snapshot_ids;
+      return Array.isArray(parsed) && parsed.length
+        ? [...new Set(parsed.map(Number))].sort((a, b) => a - b).join(',')
+        : '';
+    } catch (_) { return ''; }
+  })();
+  const snapshotSame = anchorSnapKey ===
+    [...snapshotIds].sort((a, b) => a - b).join(',') &&
+    strictInt44(anchor?.qris_snapshot_total) === baseAmount;
+  if (!force && snapshotSame && currentAmount > 0 && currentCode > 0 && (currentAmount - currentCode === baseAmount)
       && isQrisAmountAvailable(currentAmount, { excludeInvoiceId: anchorId })) {
     try {
       db.prepare('UPDATE invoices SET qris_assigned_at = (NOW_LOCAL()) WHERE id = ? AND (qris_assigned_at IS NULL OR TRIM(qris_assigned_at) = \'\')').run(anchorId);
@@ -980,11 +1205,19 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
     return { uniqueCode: currentCode, amountUnique: currentAmount,
       baseAmount, snapshotIds, anchorInvoiceId: anchorId };
   }
+  // QR anchor lama yang ditimpa dicatat riwayat snapshot
+  // aslinya SEBELUM alokasi baru; nominal lamanya tidak dipakai
+  // ulang untuk komposisi/total baru.
+  if (currentAmount > 0 && currentCode > 0)
+    preserveIssuedInvoiceQr(anchor, custId);
   const prefCode = (custId > 0) ? ((custId % 499 === 0) ? 499 : (custId % 499)) : null;
   const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
     preferredCode: prefCode, randomize: false, excludeInvoiceId: anchorId,
     skipCleanup: !!opts.skipCleanup,
-    allowQuarantinedAmount: currentAmount || undefined
+    excludeAmounts: (!snapshotSame && currentAmount > 0)
+      ? [currentAmount] : [],
+    allowQuarantinedAmount: snapshotSame
+      ? (currentAmount || undefined) : undefined
   });
   // Anomali 26 Des #3: nominal lama yang ditimpa alokasi ulang
   // dikarantina 3 hari SEBELUM dibebaskan (QR lama).
@@ -1052,6 +1285,9 @@ module.exports = {
   isUniqueAmountQuarantined, quarantineUniqueAmount,
   recordQrisAmountHistory, findQrisHistoryCandidates,
   isQrisHistoryAmountTaken, QRIS_HISTORY_TTL_MS,
+  periodIdxOf, qrisBasisMaxIdx, invoiceQrisBasis,
+  gatewayInvoiceBasisGuard, mergeQrisHistoryCandidates,
+  preserveIssuedInvoiceQr, qrisBasisError,
   UNIQUE_AMOUNT_QUARANTINE_MS,
   VOUCHER_ORDER_EXPIRY_MS,
   TOPUP_ORDER_EXPIRY_MS

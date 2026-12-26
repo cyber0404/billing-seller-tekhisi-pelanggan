@@ -43,6 +43,21 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             val scope: String = ""
         )
 
+        @Volatile private var instance: PaymentNotificationListenerService? = null
+
+        /**
+         * Lanjutkan antrean tertahan (sesudah login admin lagi /
+         * gateway dihidupkan lagi). Bila listener belum terhubung,
+         * onListenerConnected yang melanjutkannya; gerbang di
+         * processQueue memastikan tidak ada attempts terbakar
+         * saat gateway mati/logout.
+         */
+        fun wakeQueue() {
+            val svc = instance ?: return
+            val snap = svc.snapshotOf(CustomerApplication.sessionManager)
+            svc.scope.launch { svc.processQueue(snap) }
+        }
+
         fun addEvent(event: CapturedEvent) {
             // Berbatas + ter-scope akun (audit 15).
             recentCapturedEvents.add(event.copy(
@@ -65,6 +80,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        instance = this
         Log.i(TAG, "NotificationListenerService Terhubung & Ready.")
         // Antrean persisten dari proses sebelumnya dilanjutkan.
         val snap = snapshotOf(CustomerApplication.sessionManager)
@@ -114,6 +130,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        if (instance === this) instance = null
         Log.w(TAG, "NotificationListenerService Terputus.")
     }
 
@@ -212,7 +229,9 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         val nowMs0 = System.currentTimeMillis()
         val postTime0 = if (sbn.postTime in (nowMs0 - 7 * 24 * 3600 * 1000L)..(nowMs0 + 5 * 60 * 1000L))
             sbn.postTime else nowMs0
-        val dedupeKey = sha256(pkgName + "|" + normalizedContent + "|" + amountValue + "|" + postTime0)
+        val dedupeKey = PaymentGatewayPolicy.eventId(
+            pkgName, normalizedContent, amountValue, postTime0,
+            try { sbn.key ?: "" } catch (_: Exception) { "" })
         val amountHint = Regex("(?i)rp\\s*[\\d.]+").find(fullContent)?.value ?: ""
         val event = CapturedEvent(
             time = timeStr,
@@ -222,7 +241,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             content = if (amountHint.isNotEmpty())
                 "Notifikasi pembayaran $amountHint (isi lengkap disembunyikan)"
             else "Notifikasi pembayaran (isi lengkap disembunyikan)",
-            status = "Mengirim ke server...",
+            status = if (snapshot.canProcess) "Mengirim ke server..."
+                else "Tertahan di antrean HP — menunggu admin login lagi, belum dikirim.",
             scope = snapshot.scope
         )
         if (monitorAll && !isWhitelisted) {
@@ -241,11 +261,6 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         scope.launch { processQueue(snapshot, event, dedupeKey) }
     }
 
-    private fun sha256(v: String): String =
-        java.security.MessageDigest.getInstance("SHA-256")
-            .digest(v.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-
     private data class QueuedPayment(
         val eventId: String, val service: String, val pkgName: String,
         val title: String, val content: String, val postTime: Long,
@@ -260,14 +275,37 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         val secret: String, val customUrl: String,
         val enabled: Boolean = false,
         val selectedPackages: Set<String> = emptySet(),
-        val monitorAll: Boolean = false
+        val monitorAll: Boolean = false,
+        /** false = antrean ditahan utuh (gateway mati/logout/
+         *  bukan admin/server kosong), attempts tidak dibakar. */
+        val canProcess: Boolean = false
     )
-    private fun snapshotOf(session: net.gobes.billing.data.pref.SessionManager) = Snapshot(
-        session.accountScopeKey(), session.getServerBaseUrl().trimEnd('/'),
-        session.getAuthToken(), session.getGatewaySecret(),
-        session.getGatewayCustomUrl(), session.isGatewayEnabled(),
-        try { session.getGatewaySelectedPackages() } catch (_: Exception) { emptySet() },
-        try { session.isGatewayMonitorAll() } catch (_: Exception) { false })
+    private fun snapshotOf(session: net.gobes.billing.data.pref.SessionManager): Snapshot {
+        val base = session.getServerBaseUrl().trimEnd('/')
+        val token = session.getAuthToken()
+        val loggedInAsAdmin = token.isNotBlank() &&
+            session.getCustomerIdLong() > 0 && session.isAdmin()
+        val enabled = session.isGatewayEnabled()
+        // Scope antrean = scope admin pemilik gateway. Saat logout
+        // scope tersimpan dipakai agar notifikasi baru tetap masuk
+        // antrean yang sama (ditahan), bukan scope akun kosong
+        // yang tidak akan pernah dilanjutkan login berikutnya.
+        val scope = if (loggedInAsAdmin) {
+            session.accountScopeKey().also {
+                if (enabled) session.rememberGatewayQueueScope(it, base)
+            }
+        } else {
+            session.getGatewayQueueScope(base)
+                .ifBlank { session.accountScopeKey() }
+        }
+        return Snapshot(
+            scope, base, token, session.getGatewaySecret(),
+            session.getGatewayCustomUrl(), enabled,
+            try { session.getGatewaySelectedPackages() } catch (_: Exception) { emptySet() },
+            try { session.isGatewayMonitorAll() } catch (_: Exception) { false },
+            PaymentGatewayPolicy.canProcessQueue(
+                enabled, loggedInAsAdmin, base.isNotBlank()))
+    }
 
     private fun queuePrefs(scope: String) =
         getSharedPreferences("payment_listener_queue_" + scope, Context.MODE_PRIVATE)
@@ -476,11 +514,21 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             processingScopes.add(snapshot.scope)
         }
         try {
+            // Gerbang tahan: gateway mati/logout/bukan admin =
+            // antrean lama tidak diproses dan attempts tidak
+            // dibakar; dilanjutkan wakeQueue() sesudah login
+            // admin lagi / gateway dihidupkan.
+            if (!snapshot.canProcess) return
             showHeldSummary(snapshot)
             promoteOverflow(snapshot.scope)
             var eventForNext = firstEvent
             var eventForNextId = firstEventId
             while (true) {
+                // Logout/ganti akun/gateway dimatikan di tengah
+                // antrean: berhenti sebelum item berikut, tanpa
+                // membakar attempts item yang belum terkirim.
+                val current = snapshotOf(CustomerApplication.sessionManager)
+                if (!current.canProcess || current.scope != snapshot.scope) return
                 val items = loadQueue(snapshot.scope)
                 val now = System.currentTimeMillis()
                 val due = items.firstOrNull { it.attempts < 20 && it.nextRetryAt <= now }
@@ -522,6 +570,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                 eventForNext = null; eventForNextId = ""
                 val outcome = sendWebhookPayload(snapshot, due.service, due.pkgName,
                     due.title, due.content, event, due.eventId, due.postTime)
+                if (outcome == SendResult.HELD) return
                 val done = outcome == SendResult.DONE
                 // Transisi antrean satu lock dengan enqueue/retry.
                 val after = synchronized(this) { loadQueue(snapshot.scope) }
@@ -555,15 +604,13 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                         scope.launch { delay(60_000); processQueue(snapshot) }
                         return
                     }
-                    event.status = "⚠️ Belum terkirim — tersimpan di antrean HP, dicoba lagi otomatis (${backoffMs / 1000} detik)."
-                    if (outcome == SendResult.UNMATCHED_CONTINUE) {
-                        // Audit 16 #3: satu pembayaran belum cocok
-                        // tidak memblokir antrean belakang. Backoff
-                        // item ini sudah tersimpan; lanjut item due
-                        // berikutnya. Jadwal retry item ini diambil
-                        // cabang tidak-ada-due dari nextRetryAt.
+                    if (outcome == SendResult.CONTINUE) {
+                        // Server masih memproses event sama: item
+                        // ini backoff, antrean belakang tetap jalan
+                        // (tidak tertunda, tidak tampil gagal).
                         continue
                     }
+                    event.status = "⚠️ Belum terkirim — tersimpan di antrean HP, dicoba lagi otomatis (${backoffMs / 1000} detik)."
                     // Jaringan/auth/server belum siap: berhenti agar
                     // attempts semua item tidak terbakar berurutan.
                     scope.launch {
@@ -713,11 +760,15 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private enum class SendResult { DONE, UNMATCHED_CONTINUE, RETRY_STOP }
+    private enum class SendResult { DONE, CONTINUE, RETRY_STOP, HELD }
 
-    /** DONE selesai terbukti; UNMATCHED_CONTINUE server memproses
-     * tetapi belum cocok tepat satu transaksi (lanjut antrean
-     * belakang sesudah backoff); RETRY_STOP kegagalan lain. */
+    /** DONE = server sudah memutuskan (cocok/duplicate/review/
+     * promo/belum cocok masuk review): item selesai, antrean
+     * belakang lanjut. CONTINUE = event sama masih diproses
+     * server: backoff item ini, belakang tetap jalan.
+     * RETRY_STOP = belum diputuskan (jaringan/auth/server).
+     * HELD = konfigurasi belum siap (server/secret kosong):
+     * item ditahan utuh tanpa membakar attempts. */
     private fun sendWebhookPayload(
         snapshot: Snapshot,
         service: String,
@@ -741,8 +792,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             if (baseUrl.isEmpty()) {
                 event.status = "⚠️ Server belum dikonfigurasi"
                 event.serverResponse = "Isi alamat server dulu di Konfigurasi Server"
-                Log.w(TAG, "Webhook dibatalkan: server belum dikonfigurasi")
-                return SendResult.RETRY_STOP
+                Log.w(TAG, "Webhook ditahan: server belum dikonfigurasi")
+                return SendResult.HELD
             }
             val endpoint = if (baseUrl.endsWith("/api/webhook/v1/payment-notif")) baseUrl else "$baseUrl/api/webhook/v1/payment-notif"
 
@@ -759,8 +810,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             if (secretKey.isEmpty()) {
                 event.status = "⚠️ Kunci rahasia webhook belum tersinkron"
                 event.serverResponse = "Buka menu Gerbang Pembayaran Otomatis sebagai admin untuk sinkron secret dari server, atau isi manual"
-                Log.w(TAG, "Webhook dibatalkan: secret belum tersinkron dari server / belum diisi manual")
-                return SendResult.RETRY_STOP
+                Log.w(TAG, "Webhook ditahan: secret belum tersinkron dari server / belum diisi manual")
+                return SendResult.HELD
             }
 
             fun attempt(secret: String): Pair<Int, String> {
@@ -833,13 +884,24 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                 if (respJson?.has(k) == true && !respJson.isNull(k))
                     net.gobes.billing.util.JsonRows.strictIdLong(respJson, k) else null
             }.distinct()
-            val processed = !matchedInvalid && respCode in 200..299 && respJson != null &&
-                net.gobes.billing.util.JsonRows.clean(respJson, "status") == "processed" &&
-                parsed == true && amount != null
-            if (processed && matchedIds.size == 1) {
-                event.status = "✅ Cocok & Terverifikasi Server"
-                event.serverResponse = "Pembayaran cocok dengan satu transaksi."
-                Log.i(TAG, "Webhook matched one transaction")
+            // Satu pintu klasifikasi (PaymentGatewayPolicy):
+            // duplicate/review/promo/belum-cocok yang sudah
+            // diputuskan server = selesai di HP, bukan gagal
+            // palsu dan bukan retry 20x yang menunda antrean.
+            val outcome = PaymentGatewayPolicy.classify(
+                httpCode = respCode,
+                status = net.gobes.billing.util.JsonRows.clean(respJson, "status"),
+                duplicate = net.gobes.billing.util.JsonRows.strictBoolean(respJson, "duplicate"),
+                review = net.gobes.billing.util.JsonRows.strictBoolean(respJson, "review"),
+                parsed = parsed,
+                amountPresent = amount != null,
+                matchedCount = matchedIds.size,
+                matchedInvalid = matchedInvalid)
+            when (outcome) {
+                PaymentGatewayPolicy.Outcome.MATCHED -> {
+                    event.status = "✅ Cocok & Terverifikasi Server"
+                    event.serverResponse = "Pembayaran cocok dengan satu transaksi."
+                    Log.i(TAG, "Webhook matched one transaction")
                 // Suara payment: jam tenang + saklar per akun +
                 // klaim bersama tepat-sekali (audit 14).
                 val voiceKey = "payment-voice:" + dedupeKey
@@ -871,24 +933,44 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                             })
                     }
                 }
-            } else if (processed) {
-                // Belum cocok BUKAN selesai (audit 14): tetap antre
-                // retry (transaksi pasangannya bisa baru muncul),
-                // sesudah 20x masuk daftar gagal untuk retry manual.
-                event.status = "⚠️ Diterima Server, Belum Cocok"
-                event.serverResponse = "Nominal terbaca tetapi belum cocok tepat satu transaksi; tetap di antrean untuk dicoba lagi dan ditinjau manual."
-                Log.w(TAG, "Webhook processed without single match")
-                return SendResult.UNMATCHED_CONTINUE
-            } else {
-                event.status = "❌ Belum Terverifikasi (HTTP $respCode)"
-                event.serverResponse = "Respons server belum membuktikan pembayaran cocok."
-                Log.e(TAG, "Webhook not verified: HTTP $respCode")
-                // 401/404/422/403/429 = bisa pulih (secret rotasi,
-                // endpoint pindah, data belum siap): retry, jangan
-                // buang. 4xx lain = penolakan pasti payload ini.
-                return if (respCode in 400..499 &&
-                    respCode !in setOf(401, 403, 404, 422, 429))
-                    SendResult.DONE else SendResult.RETRY_STOP
+                }
+                PaymentGatewayPolicy.Outcome.DUPLICATE_DONE -> {
+                    event.status = "✅ Sudah Diterima Server Sebelumnya"
+                    event.serverResponse = "Event yang sama sudah diproses server; tidak dikredit ulang dan tidak perlu dikirim lagi."
+                    Log.i(TAG, "Webhook duplicate already decided by server")
+                }
+                PaymentGatewayPolicy.Outcome.DUPLICATE_PROCESSING -> {
+                    event.status = "⏳ Sedang Diproses Server"
+                    event.serverResponse = "Event yang sama masih diproses server; item ini dicoba lagi nanti, antrean belakang tetap jalan."
+                    Log.i(TAG, "Webhook duplicate still processing on server")
+                    return SendResult.CONTINUE
+                }
+                PaymentGatewayPolicy.Outcome.REVIEW -> {
+                    event.status = "🟡 Masuk Review Admin di Server"
+                    event.serverResponse = "Server mencatat notifikasi ini untuk ditinjau admin; tidak dikredit otomatis dan tidak perlu dikirim ulang."
+                    Log.i(TAG, "Webhook accepted into server review")
+                }
+                PaymentGatewayPolicy.Outcome.IGNORED -> {
+                    event.status = "⚪ Diabaikan Server (Promo/Chat)"
+                    event.serverResponse = "Server mengabaikan notifikasi promo/chat ini dan mencatatnya di Log E-Wallet."
+                    Log.i(TAG, "Webhook ignored by server as promo/chat")
+                }
+                PaymentGatewayPolicy.Outcome.UNMATCHED_REVIEW -> {
+                    event.status = "🟡 Diterima Server, Belum Cocok — Review Admin"
+                    event.serverResponse = "Nominal terbaca tetapi belum cocok tepat satu transaksi; server sudah mengantre review admin, tidak dikirim ulang dari HP."
+                    Log.w(TAG, "Webhook processed without single match; server review queued")
+                }
+                PaymentGatewayPolicy.Outcome.TERMINAL_REJECT -> {
+                    event.status = "❌ Ditolak Server (HTTP $respCode)"
+                    event.serverResponse = "Server menolak payload ini secara pasti; item dikeluarkan dari antrean."
+                    Log.e(TAG, "Webhook terminally rejected: HTTP $respCode")
+                }
+                PaymentGatewayPolicy.Outcome.RETRY_STOP -> {
+                    event.status = "❌ Belum Terverifikasi (HTTP $respCode)"
+                    event.serverResponse = "Respons server belum membuktikan pembayaran cocok."
+                    Log.e(TAG, "Webhook not verified: HTTP $respCode")
+                    return SendResult.RETRY_STOP
+                }
             }
             return SendResult.DONE
         } catch (e: Exception) {

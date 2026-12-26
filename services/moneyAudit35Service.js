@@ -1045,7 +1045,18 @@ function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
           nowMs - EWALLET_EVENT_RETRY_WINDOW_MS);
       if (twin) {
         const twinAt = Number(twin.finished_at_ms || twin.claimed_at_ms || 0);
-        if (twinAt > 0 && nowMs - twinAt < 15 * 60 * 1000)
+        // Bedakan lewat event_id: event_id BEDA = notifikasi
+        // berbeda (APK memberi event_id per waktu notifikasi),
+        // jadi isi identik <15 menit pun bisa pembayaran sah
+        // kedua -> Money Review + log, tidak hilang diam-diam.
+        // Tanpa event_id pembeda (kirim ulang jalur sama /
+        // twin retry notifikasi yang sama) <15 menit tetap
+        // duplicate biasa.
+        const twinEventId = String(twin.claim_key || '')
+          .startsWith('event:') ? String(twin.claim_key).slice(6) : '';
+        const distinctEvent = Boolean(eventId) && Boolean(twinEventId) &&
+          String(eventId) !== twinEventId;
+        if (!distinctEvent && twinAt > 0 && nowMs - twinAt < 15 * 60 * 1000)
           return { claimed:false, duplicate:true, review:false, key, status:'credited',
             message:'Kirim ulang notifikasi yang sama dalam 15 menit; duplicate biasa.' };
         try { core.queueReviewAndAlert(db, {
@@ -1056,7 +1067,9 @@ function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
           reason: `Notifikasi e-wallet ${String(service || '').slice(0, 80) || 'tanpa nama layanan'} Rp ${amt === null ? '-' : amt.toLocaleString('id-ID')} identik persis dengan pembayaran yang sudah terkredit dalam 24 jam. Ini bisa pembayaran sah kedua; TIDAK dikredit otomatis dan tidak dibuang diam-diam. Periksa mutasi: bila uang masuk lagi, kredit/refund manual pembayaran kedua.`,
           payload: { service: String(service || '') },
           dedupeKey: 'ewallet-dup-review:fp:' +
-            core.fingerprint([fingerprintValue, jakartaDayKey35(nowMs)]) }); } catch (_) {}
+            core.fingerprint([fingerprintValue,
+              eventId ? 'event:' + String(eventId)
+                : jakartaDayKey35(nowMs)]) }); } catch (_) {}
         return { claimed: false, duplicate: false, review: true, key,
           logDuplicate: true, status: 'credited',
           message: 'Notifikasi identik dengan pembayaran terkredit dalam 24 jam; masuk Money Review.' };

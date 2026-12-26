@@ -21,10 +21,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.setPaddingDp
 
 class LoginActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(net.gobes.billing.util.ThemeManager.wrapFontScale(newBase))
+    }
+
     private lateinit var binding: ActivityLoginBinding
 
     private val qrScanLauncher = registerForActivityResult(ScanContract()) { result: ScanIntentResult ->
@@ -34,9 +41,12 @@ class LoginActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Audit45 integrasi kilatan: latar tema sebelum frame pertama
+        setTheme(net.gobes.billing.util.ThemeManager.windowStyleRes(this))
         super.onCreate(savedInstanceState)
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        net.gobes.billing.util.ThemeManager.install(this)
 
         binding.tvServerUrl.text = "Server: " + CustomerApplication.sessionManager.getServerBaseUrl()
         binding.tvFooterVersion.text = "GobesNet Billing v" +
@@ -64,7 +74,7 @@ class LoginActivity : AppCompatActivity() {
                     android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             binding.etPassword.setSelection(sel.coerceIn(0, binding.etPassword.text.length))
             binding.btnTogglePassword.text =
-                if (passwordVisible) "🙈 Sembunyikan Password" else "👁️ Tampilkan Password"
+                if (passwordVisible) "🙈 Sembunyikan Kata sandi" else "👁️ Tampilkan Kata sandi"
         }
 
         val prefillId = intent.getStringExtra("PREFILL_ID")
@@ -95,14 +105,14 @@ class LoginActivity : AppCompatActivity() {
 
         binding.btnLogin.setOnClickListener {
             val loginId = binding.etLoginId.text.toString().trim()
-            val password = binding.etPassword.text.toString().trim()
+            val password = binding.etPassword.text.toString() // password tidak di-trim
 
             if (loginId.isEmpty()) {
-                Toast.makeText(this, "Username / No. WA / ID harus diisi", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Nama pengguna / No. WA / ID harus diisi", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             if (password.isEmpty()) {
-                Toast.makeText(this, "Password / PIN harus diisi", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Kata sandi / PIN harus diisi", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
 
@@ -127,20 +137,34 @@ class LoginActivity : AppCompatActivity() {
                 )
 
                 val res = ApiClient.getService().login(body)
-                val token = res.body()?.token?.trim().orEmpty()
-                val role = res.body()?.role?.trim().orEmpty()
+                val token = res.body()?.token.orEmpty()
+                val role = res.body()?.role.orEmpty()
                 val knownRoles = setOf(
                     SessionManager.PORTAL_CUSTOMER, SessionManager.PORTAL_AGENT,
                     SessionManager.PORTAL_TECH, SessionManager.PORTAL_ADMIN,
                     SessionManager.PORTAL_CASHIER, SessionManager.PORTAL_COLLECTOR
                 )
-                if (res.isSuccessful && res.body()?.success == true && token.isNotBlank() && role in knownRoles) {
-                    val cust = res.body()?.customer
-                    val user = res.body()?.user
+                val cust0 = res.body()?.customer
+                val user0 = res.body()?.user
+                val identityOk = if (role == SessionManager.PORTAL_CUSTOMER) {
+                    cust0 != null && user0 == null && cust0.id > 0 &&
+                        !cust0.name.isNullOrBlank()
+                } else {
+                    user0 != null && cust0 == null && user0.id > 0 &&
+                        user0.name.isNotBlank() &&
+                        (user0.role == null || user0.role == role)
+                }
+                if (res.isSuccessful && res.body()?.success == true &&
+                    token.isNotBlank() && token == token.trim() &&
+                    role in knownRoles && identityOk) {
+                    val cust = cust0
+                    val user = user0
 
                     val session = CustomerApplication.sessionManager
-                    // Akun lama dibersihkan total dulu (token, secret, printer,
-                    // last-id, draft) agar tidak bocor ke akun baru.
+                    // Akun lama dibersihkan dulu (token, last-id,
+                    // draft) agar tidak bocor ke akun baru. Gateway
+                    // pembayaran + printer perangkat TIDAK disentuh:
+                    // login sukses tidak boleh mematikan gateway.
                     session.clearPreviousAccount()
                     try {
                         android.webkit.CookieManager.getInstance().removeAllCookies(null)
@@ -160,14 +184,18 @@ class LoginActivity : AppCompatActivity() {
                     }
 
                     if (cust != null) {
-                        session.saveCustomerInfo(cust.id, cust.name, cust.phone)
+                        session.saveCustomerInfo(cust.id, cust.name ?: "", cust.phone ?: "")
                     } else if (user != null) {
                         session.saveCustomerInfo(user.id, user.name, user.phone ?: "")
                     }
-                    // cust/user kosong: identitas lama sudah dibersihkan,
-                    // tidak ada nama/id akun sebelumnya yang tertinggal.
+                    // Antrean gateway yang tertahan saat logout
+                    // dilanjutkan sekarang (gerbang listener tetap
+                    // memeriksa gateway hidup + peran admin).
+                    try {
+                        net.gobes.billing.service.PaymentNotificationListenerService.wakeQueue()
+                    } catch (_: Exception) {}
 
-                    Toast.makeText(this@LoginActivity, "Login berhasil sebagai " + session.getPortalDisplayName() + "!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@LoginActivity, "Masuk berhasil sebagai " + session.getPortalDisplayName() + "!", Toast.LENGTH_SHORT).show()
                     val intent = Intent(this@LoginActivity, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                     }
@@ -176,13 +204,12 @@ class LoginActivity : AppCompatActivity() {
                 } else {
                     val err = res.body()?.message?.takeIf { it.isNotBlank() }
                         ?: if (res.isSuccessful && res.body()?.success == true)
-                            "Login ditolak: server tidak memberi token/peran yang valid."
-                        else "Login gagal. Username atau password salah."
+                            "Masuk ditolak: server tidak memberi token/peran yang valid."
+                        else "Masuk gagal. Nama pengguna atau kata sandi salah."
                     Toast.makeText(this@LoginActivity, err, Toast.LENGTH_LONG).show()
                 }
-            } catch (e: Exception) {
-                val errMsg = e.message ?: "Koneksi ke server gagal"
-                Toast.makeText(this@LoginActivity, "Gagal terhubung: " + errMsg, Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {
+                Toast.makeText(this@LoginActivity, "Gagal terhubung ke server. Periksa koneksi internet lalu coba lagi.", Toast.LENGTH_LONG).show()
             } finally {
                 binding.progressBar.visibility = View.GONE
                 binding.btnLogin.isEnabled = true
@@ -198,9 +225,14 @@ class LoginActivity : AppCompatActivity() {
         try {
             if (str.startsWith("{") && str.endsWith("}")) {
                 val json = JSONObject(str)
-                targetUrl = json.optString("url", json.optString("server", ""))
-                customerId = if (json.has("cid")) json.optString("cid")
-                    else if (json.has("customerId")) json.optString("customerId") else null
+                targetUrl = listOf("url", "server")
+                    .firstNotNullOfOrNull { k -> json.opt(k) as? String } ?: ""
+                val rawCid = json.opt("cid") ?: json.opt("customerId")
+                customerId = when (rawCid) {
+                    is String -> rawCid.takeIf { it.matches(Regex("^[A-Za-z0-9._-]{1,64}$")) }
+                    is Number -> rawCid.toString().takeIf { it.matches(Regex("^\\d{1,12}$")) }
+                    else -> null
+                }
             } else if (str.startsWith("http://", true) || str.startsWith("https://", true)) {
                 val uri = Uri.parse(str)
                 val host = uri.host ?: ""
@@ -209,7 +241,7 @@ class LoginActivity : AppCompatActivity() {
                     return
                 }
                 targetUrl = str
-                customerId = uri.getQueryParameter("cid")
+                customerId = uri.getQueryParameter("cid")?.takeIf { it.matches(Regex("^[A-Za-z0-9._-]{1,64}$")) }
             } else {
                 // Teks/WiFi/voucher sembarang bukan server: tolak,
                 // jangan jadikan alamat login.
@@ -229,16 +261,17 @@ class LoginActivity : AppCompatActivity() {
         fun proceed() = verifyAndSaveQrServer(cleanUrl, customerId)
         if (current.isNotBlank() && current != cleanUrl) {
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Ganti Server Login?")
-                .setMessage("QR menunjuk server:\n$cleanUrl\n\nServer sekarang:\n$current\n\nUsername/password yang Anda ketik akan dikirim ke server QR tersebut. Lanjutkan hanya bila QR berasal dari admin Anda.")
+                .setTitle("Ganti Server Masuk?")
+                .setMessage("QR menunjuk server:\n$cleanUrl\n\nServer sekarang:\n$current\n\nUsername/kata sandi yang Anda ketik akan dikirim ke server QR tersebut. Lanjutkan hanya bila QR berasal dari admin Anda.")
                 .setPositiveButton("Ya, Pakai Server QR") { _, _ -> proceed() }
                 .setNegativeButton("Batal", null)
                 .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
         } else proceed()
     }
 
     private fun verifyAndSaveQrServer(cleanUrl: String, customerId: String?) {
-        Toast.makeText(this, "Menguji server $cleanUrl...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Menguji server dari QR...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             var verified: String? = null
             var ispName = ""
@@ -246,18 +279,24 @@ class LoginActivity : AppCompatActivity() {
             withContext(Dispatchers.IO) {
                 for (candidate in SessionManager.candidateServerUrls(cleanUrl)) {
                     try {
-                        val client = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).build()
+                        val client = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
                         val req = Request.Builder().url("$candidate/api/customer/ping").build()
                         client.newCall(req).execute().use { resp ->
                             val body = resp.body?.string()
                             if (resp.isSuccessful && !body.isNullOrBlank()) {
                                 val json = JSONObject(body)
-                                if (json.optBoolean("success", false)) {
+                                if (net.gobes.billing.util.JsonRows.successTrue(json)) {
                                     verified = candidate
-                                    ispName = json.optString("companyHeader",
-                                        json.optString("ispName", ""))
-                                    phone = json.optString("companyPhone",
-                                        json.optString("adminPhone", ""))
+                                    // Hanya teks asli; "null"/angka/objek
+                                    // tidak disimpan sebagai nama/telepon.
+                                    ispName = net.gobes.billing.util.JsonRows
+                                        .clean(json, "companyHeader")
+                                        .ifBlank { net.gobes.billing.util.JsonRows
+                                            .clean(json, "ispName") }
+                                    phone = net.gobes.billing.util.JsonRows
+                                        .clean(json, "companyPhone")
+                                        .ifBlank { net.gobes.billing.util.JsonRows
+                                            .clean(json, "adminPhone") }
                                 }
                             }
                         }
@@ -282,7 +321,7 @@ class LoginActivity : AppCompatActivity() {
                 binding.etPassword.requestFocus()
             }
             Toast.makeText(this@LoginActivity,
-                "Terhubung ke ${ispName.ifBlank { okUrl }}!", Toast.LENGTH_LONG).show()
+                "Terhubung ke ${ispName.ifBlank { "server billing" }}!", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -293,19 +332,19 @@ class LoginActivity : AppCompatActivity() {
             setTextColor(androidx.core.content.ContextCompat.getColor(this@LoginActivity, net.gobes.billing.R.color.text_white))
             setHintTextColor(androidx.core.content.ContextCompat.getColor(this@LoginActivity, net.gobes.billing.R.color.text_muted))
             setBackgroundColor(androidx.core.content.ContextCompat.getColor(this@LoginActivity, net.gobes.billing.R.color.card_dark))
-            setPadding(40, 30, 40, 30)
+            setPaddingDp(24, 30, 24, 30)
             textSize = 15f
         }
 
         val container = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(50, 20, 50, 20)
+            setPaddingDp(24, 20, 24, 20)
             addView(input)
         }
 
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        val checkDialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("🔍 Cek Tagihan & Bayar Cepat")
-            .setMessage("Masukkan Nomor WhatsApp atau ID Pelanggan Anda untuk melihat tagihan dan membayar langsung via QRIS tanpa login:")
+            .setMessage("Masukkan Nomor WhatsApp atau ID Pelanggan Anda untuk melihat tagihan dan membayar langsung via QRIS tanpa masuk:")
             .setView(container)
             .setPositiveButton("Cari Tagihan") { _, _ ->
                 val query = input.text.toString().trim()
@@ -316,14 +355,17 @@ class LoginActivity : AppCompatActivity() {
                 doPublicCheckBill(query)
             }
             .setNegativeButton("Batal", null)
-            .show()
+            .create()
+        checkDialog.setOnShowListener {
+            net.gobes.billing.util.ThemeManager.styleDialog(checkDialog)
+        }
+        checkDialog.show()
     }
 
     private fun doPublicCheckBill(query: String) {
         binding.progressBar.visibility = View.VISIBLE
         val base = CustomerApplication.sessionManager.getServerBaseUrl()
-        val url = if (base.endsWith("/")) base + "api/customer/public-check-bill?q=" + Uri.encode(query)
-                  else base + "/api/customer/public-check-bill?q=" + Uri.encode(query)
+        val url = base.trimEnd('/') + "/api/customer/public-check-bill"
 
         lifecycleScope.launch {
             val res = withContext(Dispatchers.IO) {
@@ -331,59 +373,110 @@ class LoginActivity : AppCompatActivity() {
                     val client = OkHttpClient.Builder()
                         .connectTimeout(15, TimeUnit.SECONDS)
                         .readTimeout(15, TimeUnit.SECONDS)
+                        .followRedirects(false).followSslRedirects(false)
                         .build()
-                    val req = Request.Builder().url(url).build()
-                    val resp = client.newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
+                    // Query di body POST, bukan URL (tidak masuk log).
+                    val payload = JSONObject().put("q", query).toString()
+                    val req = Request.Builder().url(url)
+                        .post(payload.toRequestBody("application/json".toMediaType()))
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string()
+                    }
                 } catch (_: Exception) { null }
             }
             binding.progressBar.visibility = View.GONE
 
-            if (res != null) {
+            if (res?.second != null) {
                 try {
-                    val json = JSONObject(res)
-                    if (json.optBoolean("success")) {
+                    val json = JSONObject(res.second!!)
+                    if (net.gobes.billing.util.JsonRows.httpSuccess(res.first, json)) {
                         val data = json.optJSONObject("data")
                         val cust = data?.optJSONObject("customer")
-                        val custName = cust?.optString("name", "Pelanggan") ?: "Pelanggan"
-                        val custStatus = cust?.optString("status", "active") ?: "active"
-                        val unpaidCount = data?.optInt("unpaidCount", 0) ?: 0
-                        val invoices = data?.optJSONArray("invoices")
-
-                        if (unpaidCount > 0 && invoices != null && invoices.length() > 0) {
-                            val firstInv = invoices.getJSONObject(0)
-                            val invId = firstInv.optInt("id", 0)
-                            val totalAmt = firstInv.optDouble("totalAmount", 0.0)
-                            val pubToken = firstInv.optString("publicToken", "")
-
-                            val fmt = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID"))
-                            val statusNote = if (custStatus != "active") "\n\n⚠️ Status Layanan: TERISOLIR" else ""
-
+                        val custName = net.gobes.billing.util.JsonRows.clean(cust, "name")
+                            .ifBlank { "Nama belum terbaca" }
+                        val custStatus = net.gobes.billing.util.JsonRows.clean(cust, "status").lowercase()
+                        val unpaidCount = net.gobes.billing.util.JsonRows.strictCount(data, "unpaidCount")
+                        val invoicesArr = data?.optJSONArray("invoices")
+                        val (invoiceRows, invoiceSkipped) =
+                            net.gobes.billing.util.JsonRows.objects(invoicesArr)
+                        // Tertua dulu: periode sah paling awal, lalu ID.
+                        val oldestInv = invoiceRows.minWithOrNull(compareBy(
+                            { val pm = net.gobes.billing.util.JsonRows.strictLong(it, "periodMonth")
+                              val py = net.gobes.billing.util.JsonRows.strictLong(it, "periodYear")
+                              if (pm != null && py != null && pm in 1..12 && py in 2000..2100) 0 else 1 },
+                            { net.gobes.billing.util.JsonRows.strictLong(it, "periodYear") ?: Long.MAX_VALUE },
+                            { net.gobes.billing.util.JsonRows.strictLong(it, "periodMonth") ?: Long.MAX_VALUE },
+                            { net.gobes.billing.util.JsonRows.strictId(it, "id") ?: Int.MAX_VALUE }))
+                        val invId = oldestInv?.let {
+                            net.gobes.billing.util.JsonRows.strictId(it, "id") } ?: 0
+                        val totalAmt = oldestInv?.let {
+                            net.gobes.billing.util.JsonRows.strictMoney(it, "totalAmount") }
+                        val pubToken = oldestInv?.let {
+                            net.gobes.billing.util.JsonRows.clean(it, "publicToken") } ?: ""
+                        val invStatus = oldestInv?.let {
+                            net.gobes.billing.util.JsonRows.invoiceStatus(it) } ?: "unknown"
+                        val dataHonest = data != null && cust != null &&
+                            unpaidCount != null && invoicesArr != null &&
+                            invoiceSkipped == 0 &&
+                            unpaidCount == invoiceRows.size.toLong()
+                        if (!dataHonest) {
+                            // Jumlah/rincian hilang atau tidak cocok:
+                            // JANGAN nyatakan aktif/lunas.
                             androidx.appcompat.app.AlertDialog.Builder(this@LoginActivity)
-                                .setTitle("📋 Tagihan Ditemukan")
-                                .setMessage("Pelanggan: $custName\nTotal Tagihan: ${fmt.format(totalAmt)}$statusNote\n\nIngin langsung membuka halaman pembayaran QRIS?")
-                                .setPositiveButton("⚡ Bayar Cepat via QRIS") { _, _ ->
-                                    val intent = Intent(this@LoginActivity, net.gobes.billing.ui.invoices.PaymentActivity::class.java).apply {
-                                        putExtra("invoice_id", invId)
-                                        putExtra("public_token", pubToken)
-                                    }
-                                    startActivity(intent)
-                                }
-                                .setNegativeButton("Tutup", null)
+                                .setTitle("📋 Tagihan Belum Terbaca")
+                                .setMessage("Rincian tagihan belum terbaca utuh dari server. Layanan tidak dinyatakan aktif/lunas; coba lagi nanti atau hubungi admin.")
+                                .setPositiveButton("Mengerti", null)
                                 .show()
+                                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+                        } else if (unpaidCount!! > 0) {
+                            if (oldestInv == null || invId <= 0 || pubToken.isBlank() ||
+                                invStatus != "unpaid") {
+                                androidx.appcompat.app.AlertDialog.Builder(this@LoginActivity)
+                                    .setTitle("📋 Tagihan Belum Terbaca")
+                                    .setMessage("Ada $unpaidCount tagihan belum lunas, tetapi tagihan tertuanya belum terbaca utuh. Hubungi admin; jangan bayar nominal tebakan.")
+                                    .setPositiveButton("Mengerti", null)
+                                    .show()
+                                    .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+                            } else {
+                                val fmt = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("id", "ID")).apply { maximumFractionDigits = 0 }
+                                val statusNote = when (custStatus) {
+                                    "active", "aktif" -> ""
+                                    "suspended", "isolated", "terisolir" -> "\n\n⚠️ Status Layanan: TERISOLIR"
+                                    "ditangguhkan", "deferred" -> "\n\n⚠️ Status Layanan: DITANGGUHKAN"
+                                    else -> "\n\n⚠️ Status layanan belum terbaca"
+                                }
+                                val countNote = if (unpaidCount > 1)
+                                    "\nTagihan tertua dari $unpaidCount tunggakan; QRIS-nya mencakup semua tunggakan." else ""
+                                androidx.appcompat.app.AlertDialog.Builder(this@LoginActivity)
+                                    .setTitle("📋 Tagihan Ditemukan")
+                                    .setMessage("Pelanggan: $custName\nTotal Tagihan: ${totalAmt?.let { fmt.format(it) } ?: "nominal belum terbaca"}$countNote$statusNote\n\nIngin langsung membuka halaman pembayaran QRIS?")
+                                    .setPositiveButton("⚡ Bayar Cepat via QRIS") { _, _ ->
+                                        val intent = Intent(this@LoginActivity, net.gobes.billing.ui.invoices.PaymentActivity::class.java).apply {
+                                            putExtra("invoice_id", invId)
+                                            putExtra("public_token", pubToken)
+                                        }
+                                        startActivity(intent)
+                                    }
+                                    .setNegativeButton("Tutup", null)
+                                    .show()
+                                    .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+                            }
                         } else {
                             androidx.appcompat.app.AlertDialog.Builder(this@LoginActivity)
-                                .setTitle("✅ Layanan Aktif")
-                                .setMessage("Pelanggan: $custName\nTidak ada tagihan tertunggak. Seluruh tagihan Anda telah lunas!")
+                                .setTitle("✅ Tidak Ada Tunggakan Terbaca")
+                                .setMessage("Pelanggan: $custName\nTidak ada tagihan tertunggak yang terbaca dari server.")
                                 .setPositiveButton("OK", null)
                                 .show()
+                                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
                         }
                     } else {
-                        val msg = json.optString("message", "Data pelanggan tidak ditemukan.")
+                        val msg = net.gobes.billing.util.JsonRows.clean(json, "message")
+                            .ifBlank { "Data pelanggan tidak ditemukan." }
                         Toast.makeText(this@LoginActivity, msg, Toast.LENGTH_LONG).show()
                     }
-                } catch (e: Exception) {
-                    Toast.makeText(this@LoginActivity, "Gagal memproses data tagihan: ${e.message}", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this@LoginActivity, "Data tagihan belum terbaca dari server. Coba lagi atau hubungi admin.", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 Toast.makeText(this@LoginActivity, "Gagal menghubungi server billing. Periksa koneksi internet Anda.", Toast.LENGTH_LONG).show()

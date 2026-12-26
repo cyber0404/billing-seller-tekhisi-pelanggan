@@ -5797,12 +5797,13 @@ router.post('/billing/:id/qris-clear', requireAdminSession, (req, res) => {
       .assertNotMaintenance(db, 'penghapusan kode QRIS tagihan');
     const invId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
     if (!Number.isSafeInteger(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
-    const inv = db.prepare('SELECT id, status, qris_amount_unique FROM invoices WHERE id=?').get(invId);
+    const inv = db.prepare('SELECT * FROM invoices WHERE id=?').get(invId);
     if (!inv) throw new Error('Tagihan tidak ditemukan.');
     if (String(inv.status || '').trim().toLowerCase() !== 'unpaid')
       throw new Error('Kode QRIS hanya bisa dihapus dari tagihan belum bayar (status: ' + inv.status + ').');
     if (!inv.qris_amount_unique) throw new Error('Tagihan ini tidak punya kode QRIS; tidak ada yang dihapus.');
-    // Anomali 26 Des #3: karantina nominal 3 hari sebelum bebas.
+    // QR tersebar tidak mati: riwayat snapshot asli + karantina.
+    uniqueCodeService.preserveIssuedInvoiceQr(inv, inv.customer_id);
     uniqueCodeService.quarantineUniqueAmount(inv.qris_amount_unique, 'invoice-qris-clear:' + invId);
     const r = db.prepare(`
       UPDATE invoices

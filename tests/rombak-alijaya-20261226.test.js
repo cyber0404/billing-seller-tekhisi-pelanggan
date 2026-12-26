@@ -102,8 +102,14 @@ ok(kt.includes('if (!isWhitelisted && !containsFinancialKeywords) return'),
   'APK whitelist diteruskan tanpa cek kata kunci');
 ok(!kt.includes('Keyword pembayaran masuk wajib untuk semua jalur'),
   'gerbang kata kunci semua jalur dibuang');
-ok(kt.includes('amountValue + "|" + postTime0'),
-  'event_id APK per waktu notifikasi (pembayaran identik kedua berangkat)');
+const policy = fs.readFileSync(path.join(root,
+  'android-app/app/src/main/java/net/gobes/billing/service/PaymentGatewayPolicy.kt'), 'utf8');
+ok(kt.includes('PaymentGatewayPolicy.eventId(') &&
+   kt.includes('pkgName, normalizedContent, amountValue, postTime0,') &&
+   kt.includes('sbn.key'),
+  'event_id APK per postTime+key notifikasi (pembayaran identik kedua berangkat)');
+ok(policy.includes('amountValue + "|" + postTime + "|" + notificationKey'),
+  'eventId policy gabung nominal+postTime+notificationKey');
 
 /* Server: QR lama dicek riwayat, dedupe satu jendela pendek. */
 const app = fs.readFileSync(path.join(root, 'app-customer.js'), 'utf8');

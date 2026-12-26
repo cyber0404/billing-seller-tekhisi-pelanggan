@@ -4,7 +4,7 @@
 const db = require('../config/database');
 const moneyPolicy = require('../utils/moneyRolePolicy');
 const auditTrail = require('./auditTrailService');
-const { getCurrentDateInTimezone } = require('../config/settingsManager');
+const { getCurrentDateInTimezone, getWibNow, getSetting } = require('../config/settingsManager');
 const receivablePeriod = require('../utils/receivablePeriod');
 const moneyStatus = require('../utils/moneyStatus');
 const invoiceDisplay = require('../utils/invoiceDisplay');
@@ -273,7 +273,16 @@ function assignGeneratedInvoiceUnique(invoiceId) {
     'SELECT id, customer_id, amount, status, qris_unique_code, qris_amount_unique FROM invoices WHERE id=?'
   ).get(invoiceId);
   if (!inv || String(inv.status || '').trim().toLowerCase() !== 'unpaid' || !(Number(inv.amount) > 0)) return null;
-  return uniqueCodeService.ensureInvoiceQrisUnique(inv, false, { skipCleanup: true });
+  try {
+    return uniqueCodeService.ensureInvoiceQrisUnique(inv, false, { skipCleanup: true });
+  } catch (e) {
+    // Tagihan dua bulan depan (di luar basis bayar-dulu) tetap
+    // ter-generate TANPA QR sendirian; QR gabungan basis
+    // diterbitkan pintu lain saat basisnya tiba. Generate
+    // tidak boleh rollback hanya karena QR belum boleh terbit.
+    if (e && e.qrisBasisBayarDulu) return null;
+    throw e;
+  }
 }
 function assignMissingInvoiceUnique(invoiceId) {
   const inv = db.prepare(
@@ -303,10 +312,30 @@ function assertValidMonthYear(month, year) {
   }
   return { month: m, year: y };
 }
-function generateMonthlyInvoices(month, year) {
+function generateMonthlyInvoices(month, year, opts = {}) {
   m34().assertNotMaintenance(db, 'generate tagihan');
   ({ month, year } = assertValidMonthYear(month, year));
-  // Hanya generate untuk pelanggan aktif dan ditangguhkan. Pelanggan isolir (suspended) TIDAK di-generate tagihan baru.
+  // Hanya generate untuk pelanggan aktif dan ditangguhkan.
+  // Pelanggan isolir (suspended) TIDAK di-generate tagihan baru,
+  // KECUALI pemanggil BC28 (opts.includeSuspended): pelanggan
+  // yang sudah terisolir sebelum tgl 28 tetap wajib menerima QR
+  // tagihan bulan depan, jadi tagihan bulan depan mereka harus
+  // diterbitkan di situ (statusnya TIDAK diubah jadi aktif).
+  const includeSuspended = opts && opts.includeSuspended === true;
+  // Pelanggan ditangguhkan hanya diaktifkan kembali bila periode
+  // tagihan sudah tiba menurut WIB. Generate bulan depan pada
+  // BC tgl 28 (mis. Januari diterbitkan 28 Des) TIDAK boleh
+  // mengaktifkan/BC/isolir mereka lebih awal; aktivasi menyusul
+  // generate periode berjalan (termasuk jalur invoice sudah ada).
+  const nowWibGen = getWibNow();
+  const periodArrived = (year * 12 + month) <=
+    (nowWibGen.getFullYear() * 12 + (nowWibGen.getMonth() + 1));
+  const activateDeferredIfArrived = (c) => {
+    if (periodArrived &&
+        moneyStatus.normalizeCustomerStatusAlias45(c.status) === 'ditangguhkan') {
+      db.prepare("UPDATE customers SET status = 'active' WHERE id = ? AND LOWER(TRIM(COALESCE(status,''))) IN ('ditangguhkan','deferred','paused')").run(c.id);
+    }
+  };
   // Audit32: data diambil DI DALAM transaksi (multi-proses tidak
   // duplikat dari snapshot basi); UNIQUE index jadi pagar akhir.
   let customers = [];
@@ -321,7 +350,9 @@ function generateMonthlyInvoices(month, year) {
   const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
   let created = 0;
   const run = db.transaction(() => {
-    customers = db.prepare("SELECT * FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif','ditangguhkan','deferred','paused') AND package_id IS NOT NULL").all(); // Audit45 #3
+    customers = db.prepare(includeSuspended
+      ? "SELECT * FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif','ditangguhkan','deferred','paused','suspended','isolated','isolir','terisolir') AND package_id IS NOT NULL"
+      : "SELECT * FROM customers WHERE LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif','ditangguhkan','deferred','paused') AND package_id IS NOT NULL").all(); // Audit45 #3
     const existing = db.prepare('SELECT id, customer_id FROM invoices WHERE period_month=? AND period_year=?').all(month, year);
     existingByCustomer = new Map(existing.map(e => [e.customer_id, e.id]));
     for (const c of customers) {
@@ -329,6 +360,10 @@ function generateMonthlyInvoices(month, year) {
         // Tagihan lama Rp0 yang macet unpaid diperbaiki jadi lunas.
         repairZero.run(existingByCustomer.get(c.id));
         assignMissingInvoiceUnique(existingByCustomer.get(c.id));
+        // Invoice bulan depan yang diterbitkan BC28 saat masih
+        // ditangguhkan: periode tiba + generate ulang = aktif
+        // sekarang (bukan dini pada tgl 28 bulan sebelumnya).
+        activateDeferredIfArrived(c);
         continue;
       }
       // Baca ulang pelanggan DI DALAM transaksi (audit29): daftar
@@ -336,12 +371,15 @@ function generateMonthlyInvoices(month, year) {
       // memori bisa basi dan harga promo bocor melewati kuota.
       const freshCustomer = db.prepare('SELECT * FROM customers WHERE id=?').get(c.id);
       if (!freshCustomer || !freshCustomer.package_id ||
-          !['active', 'ditangguhkan'].includes(
+          !(includeSuspended
+            ? ['active', 'ditangguhkan', 'suspended', 'isolated']
+            : ['active', 'ditangguhkan']).includes(
             moneyStatus.normalizeCustomerStatusAlias45(freshCustomer.status))) continue; // Audit45 #3
       Object.assign(c, freshCustomer);
       const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(c.package_id);
       // Audit34 T7: guard pusat status/prepaid/harga (paket lama nonaktif tetap ditagih, keputusan Imam 25 Des 2026).
-      const guard34 = m34().invoiceGenerationGuard({ customer: freshCustomer, pkg });
+      const guard34 = m34().invoiceGenerationGuard({ customer: freshCustomer, pkg,
+        allowActivation: includeSuspended });
       if (!guard34.ok) continue;
       let computed42;
       try {
@@ -378,10 +416,10 @@ function generateMonthlyInvoices(month, year) {
         c.promo_cycles_used = (strictNonNegativeInt(c.promo_cycles_used) ?? 0) + 1;
       }
 
-      // Jika pelanggan berstatus 'ditangguhkan', otomatis ubah kembali ke 'active' saat tagihan baru terbit di awal bulan
-      if (moneyStatus.normalizeCustomerStatusAlias45(c.status) === 'ditangguhkan') { // Audit45 #3
-        db.prepare("UPDATE customers SET status = 'active' WHERE id = ?").run(c.id);
-      }
+      // Ditangguhkan -> active hanya bila periode tagihan sudah
+      // tiba (awal bulan berjalan), bukan saat BC28 menerbitkan
+      // tagihan bulan depan lebih awal.
+      activateDeferredIfArrived(c);
 
       created++;
     }
@@ -628,19 +666,45 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
       user_agent: (actor && actor.userAgent) || null }); } catch (_) {}
   }
   if (summary.totalMonths > 0) {
-    // Pembayaran wajib WA admin + Telegram + aplikasi (Imam), per tagihan.
+    // Satu pembayaran multi-bulan = SATU notifikasi admin per
+    // kanal (WA/Telegram/aplikasi), bukan berlipat per bulan.
+    // Dedupe deterministik dari invoice+paid_event_no yang
+    // benar-benar lunas di panggilan ini.
     try {
       const payNotify = require('./paymentNotifyService');
-      for (const pi of summary.paidInvoices) {
+      const paidRows = summary.paidInvoices.filter((pi) => pi.amount > 0);
+      const totalPaid = paidRows.reduce((sum, pi) => sum + pi.amount, 0);
+      if (paidRows.length && totalPaid > 0) {
+        const dedupeKey = paidRows.length === 1
+          ? m34().invoicePaidDedupeKey(paidRows[0].id, paidRows[0].paidEventNo || 1)
+          : 'payment:combined:' + paidRows
+              .map((pi) => pi.id + ':' + (pi.paidEventNo || 1)).join('.');
+        const periodText = paidRows.map((pi) =>
+          moneyPolicy.periodLabel(pi.month, y)).join(', ');
         payNotify.notifyPaymentAdmin({
-          dedupeKey: m34().invoicePaidDedupeKey(pi.id, pi.paidEventNo || 1),
+          dedupeKey,
           type: 'payment',
-          title: `💰 Pembayaran lunas INV-${pi.id}`,
-          body: `${customer.name} periode ${pi.month}/${y} ${payNotify.rupiah(pi.amount)} via ${paidByName || 'Admin'}.`,
-          speech: `Pembayaran tagihan ${customer.name} sebesar ${payNotify.rupiah(pi.amount)} lunas.`,
-          payload: { invoiceId: pi.id, customerId: cid, amount: pi.amount },
-          text: `✅ *PEMBAYARAN LUNAS*\n\n👤 *Nama:* ${customer.name}\n🧾 *Invoice:* INV-${pi.id}\n📅 *Periode:* ${pi.month}/${y}\n💰 *Nominal:* ${payNotify.rupiah(pi.amount)}\n🏷️ *Via:* ${paidByName || 'Admin'}`
+          title: paidRows.length === 1
+            ? `💰 Pembayaran lunas INV-${paidRows[0].id}`
+            : `💰 Pembayaran lunas gabungan ${paidRows.length} tagihan`,
+          body: `${customer.name} periode ${periodText} ${payNotify.rupiah(totalPaid)} via ${paidByName || 'Admin'}.`,
+          speech: `Pembayaran tagihan ${customer.name} sebesar ${payNotify.rupiah(totalPaid)} lunas.`,
+          payload: { invoiceIds: paidRows.map((pi) => pi.id),
+            invoiceId: paidRows[0].id, customerId: cid, amount: totalPaid },
+          text: `✅ *PEMBAYARAN LUNAS*\n\n👤 *Nama:* ${customer.name}\n🧾 *Invoice:* ${paidRows.map((pi) => 'INV-' + pi.id).join(', ')}\n📅 *Periode:* ${periodText}\n💰 *Nominal:* ${payNotify.rupiah(totalPaid)}\n🏷️ *Via:* ${paidByName || 'Admin'}`
         });
+        // Kasir/soundbox juga tepat satu untuk pembayaran ini.
+        try {
+          require('./soundboxService').queueSoundboxEvent({
+            type: 'invoice',
+            title: paidRows.length === 1
+              ? 'Tagihan #' + paidRows[0].id
+              : 'Tagihan gabungan #' + paidRows[0].id,
+            amount: totalPaid,
+            customerName: customer.name || 'Pelanggan',
+            dedupeKey
+          });
+        } catch (_) {}
       }
     } catch (_) {}
   }
@@ -735,25 +799,44 @@ function getAllInvoices({ month, year, status, search, limit = 300 } = {}) {
           ORDER BY period_year ASC, period_month ASC
         `).all(cid);
       }
-      const unpaidList = customerUnpaidCache[cid] || [];
+      // Basis bayar-dulu sama persis QR terbit: tunggakan s.d.
+      // bulan depan. Februari (dua bulan depan) TIDAK ikut
+      // total akumulasi maupun nominal QRIS tampil admin,
+      // supaya angka tampil = nominal QR gabungan yang bisa
+      // dibayar pelanggan.
+      const basisMaxIdx = uniqueCodeService.qrisBasisMaxIdx();
+      const unpaidList = (customerUnpaidCache[cid] || []).filter((u) => {
+        const idx = uniqueCodeService.periodIdxOf(u.period_month, u.period_year);
+        return idx !== null && idx <= basisMaxIdx &&
+          Number.isSafeInteger(Number(u.amount)) && Number(u.amount) > 0;
+      });
       const unpaidCount = unpaidList.length;
       const totalUnpaidAmount = unpaidList.reduce((sum, u) => sum + (Number(u.amount) || 0), 0);
       const unpaidPeriods = unpaidList.map(u => moneyPolicy.periodLabel(u.period_month, u.period_year)).join(', ');
-      
-      // Audit32: nominal gabungan sama dari baris mana pun diklik:
-      // kode unik invoice unpaid TERTUA (sumber QR gabungan).
-      const code = Number((unpaidList[0] && unpaidList[0].qris_unique_code) || 0);
-      const qrisAmt = Number((unpaidList[0] && unpaidList[0].qris_amount_unique) || 0);
-      const accumulatedQrisAmount = (code > 0 && totalUnpaidAmount > 0)
-        ? (totalUnpaidAmount + code)
-        : (qrisAmt > 0 ? qrisAmt : totalUnpaidAmount);
+
+      // Nominal QRIS akumulasi = QR anchor basis (invoice basis
+      // tertua) bila snapshot-nya persis basis ini; selain itu
+      // total basis + kode anchor. Tidak pernah meminjam kode/
+      // nominal tagihan di luar basis (Februari).
+      const anchorRow = unpaidList[0] || null;
+      const code = Number((anchorRow && anchorRow.qris_unique_code) || 0);
+      const qrisAmt = Number((anchorRow && anchorRow.qris_amount_unique) || 0);
+      const accumulatedQrisAmount = !unpaidList.length ? 0
+        : (qrisAmt > 0 && code > 0 && qrisAmt - code === totalUnpaidAmount)
+          ? qrisAmt
+          : (code > 0 && totalUnpaidAmount > 0)
+            ? (totalUnpaidAmount + code)
+            : totalUnpaidAmount;
 
       return {
         ...inv,
         unpaidCount,
         totalUnpaidAmount,
         unpaidPeriods,
-        accumulatedQrisAmount
+        accumulatedQrisAmount,
+        // Baris di luar basis (Februari) tidak menampilkan
+        // akumulasi/QRIS basis seolah itu nominal tagihannya.
+        qrisBasisIncluded: unpaidList.some((u) => Number(u.id) === Number(inv.id))
       };
     }
     return {
@@ -966,10 +1049,11 @@ function runPaidEffects(existing, paidByName, actor, paidEventNo) {
       // tanggal isolir pelanggan (bukan bulan berjalan sebelum
       // tanggalnya, bukan bulan depan).
       const custIso = db.prepare('SELECT isolate_day FROM customers WHERE id=?').get(existing.customer_id);
-      const unpaidRows = db.prepare("SELECT period_month, period_year FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'").all(existing.customer_id);
+      const unpaidRows = db.prepare("SELECT period_month, period_year FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND amount>0").all(existing.customer_id);
       const unpaidRemaining = require('../utils/isolirSchedule')
-        .blockingUnpaidInvoices({ now: new Date(),
-          isolateDay: custIso?.isolate_day, fallbackDay: 2,
+        .blockingUnpaidInvoices({ now: getWibNow(),
+          isolateDay: custIso?.isolate_day,
+          fallbackDay: getSetting('isolir_day', 2),
           invoices: unpaidRows }).length;
       if (unpaidRemaining === 0) {
         const cust = db.prepare('SELECT id, status FROM customers WHERE id=?').get(existing.customer_id);

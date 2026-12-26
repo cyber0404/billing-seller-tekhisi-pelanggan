@@ -44,7 +44,7 @@ process.on('uncaughtException', (err) => {
 
 // Settings Management
 const session = require('express-session');
-const { getSetting, getSettingsWithCache, ensureDefaultSettings, getNowLocal, formatDateLocal, formatTimeLocal, parseDateInTimezone } = require('./config/settingsManager');
+const { getSetting, getSettingsWithCache, ensureDefaultSettings, getNowLocal, formatDateLocal, formatTimeLocal, parseDateInTimezone, getWibNow } = require('./config/settingsManager');
 const { SUPPORTED_LANGS, FALLBACK_LANG, normalizeLang, t } = require('./config/i18n');
 const { formatVoucherValidity } = require('./utils/mikhmonParser');
 const { resolveVoucherCodeOptions, generateVoucherCode } = require('./utils/voucherBatchCodes');
@@ -1496,8 +1496,24 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
         // wajar tidak menulis log baru; baris aslinya ada.
         let dupLog = null;
         if (claim34.review && claim34.logDuplicate) {
-          dupLog = insertAuxWebhookPaymentLog({ service, content: rawText,
+          // Event_id baru = baris log sendiri ber-event_id itu
+          // (tidak tertelan dedupe isi+hari pembayaran pertama);
+          // tanpa event_id / event sama: log aux dedupe isi+hari.
+          dupLog = eventId ? null : insertAuxWebhookPaymentLog({ service, content: rawText,
             amount, parsedOk: true, ip, ua });
+          if (eventId) {
+            try {
+              const lr = db.prepare(`INSERT INTO webhook_payment_notifs
+                  (service, content, parsed_amount, parsed_ok, ip, user_agent, event_id)
+                  VALUES (?, ?, ?, 1, ?, ?, ?)`)
+                .run(String(service || ''), rawText, amount, ip, ua, eventId);
+              dupLog = { logged: true, duplicateLog: false,
+                id: Number(lr?.lastInsertRowid || 0) || null };
+            } catch (_) {
+              dupLog = insertAuxWebhookPaymentLog({ service,
+                content: rawText, amount, parsedOk: true, ip, ua });
+            }
+          }
         }
         return res.json({ ok: true, duplicate: !claim34.review,
           review: Boolean(claim34.review), status: claim34.status || 'processing',
@@ -1567,17 +1583,25 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                                 (Array.isArray(tCandidates) ? tCandidates.length : 0) +
                                 (Array.isArray(aCandidates) ? aCandidates.length : 0);
 
-        // Rombak AliJaya: QR lama yang sudah tersebar tidak mati.
-        // Nominal tidak cocok kandidat aktif mana pun -> cek
-        // riwayat QR; tepat satu riwayat snapshot utuh = kandidat
-        // invoice itu (snapshot riwayat yang dipakai, bukan
-        // snapshot terbaru di baris invoice). Lebih dari satu
-        // riwayat utuh = ambigu, tidak ditebak.
-        if (totalCandidates === 0 &&
-            typeof uniqueCodeService.findQrisHistoryCandidates === 'function') {
+        // QR lama yang sudah tersebar tidak mati, dan kandidat
+        // riwayat SELALU ikut hitungan tepat-satu: 1 kandidat
+        // aktif + 1 riwayat snapshot/pemilik beda = ambigu
+        // (review, tidak ditebak), bukan kredit ke kandidat
+        // aktif. Riwayat snapshot persis kandidat aktif adalah
+        // kandidat yang sama (QR aktif tercatat saat terbit).
+        let historyCandidateCount = 0;
+        if (typeof uniqueCodeService.findQrisHistoryCandidates === 'function') {
           const hist = uniqueCodeService.findQrisHistoryCandidates(amount);
-          if (hist.length === 1) {
-            const h = hist[0];
+          const merged = uniqueCodeService.mergeQrisHistoryCandidates({
+            activeInvoiceCandidates: invCandidates,
+            otherActiveCount: (vCandidates.length + dCandidates.length +
+              tCandidates.length + aCandidates.length),
+            historyCandidates: hist
+          });
+          historyCandidateCount = merged.distinctHistory.length;
+          totalCandidates = merged.totalCandidates;
+          if (merged.historyOnlyCandidate) {
+            const h = merged.historyOnlyCandidate;
             const row = db.prepare(`SELECT i.id, i.customer_id, i.status,
                 i.amount, i.qris_amount_unique, i.qris_unique_code,
                 i.notes, i.qris_assigned_at, i.created_at,
@@ -1592,11 +1616,10 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
               row.qris_snapshot_ids = JSON.stringify(h.snapshotIds);
               row.qris_snapshot_total = h.snapshotTotal;
               invCandidates = [row];
-              totalCandidates = 1;
               logger.info(`[WEBHOOK][payment-notif] QR lama riwayat cocok invoice=${h.invoiceId} amount=${amount}`);
+            } else {
+              totalCandidates = 0;
             }
-          } else if (hist.length > 1) {
-            totalCandidates = hist.length;
           }
         }
 
@@ -1631,12 +1654,19 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                 dedupeKey: 'ewallet-combined-ambiguous:' + (notifId || ewalletFp || amount) + ':' + invId }); } catch (_) {}
             }
             const noteLine = `AUTO-QRIS: cocok nominal unik Rp ${amount} (service=${String(service || '-')}, notif=${notifId || '-'})${reviewNote}`;
+            // Satu pembayaran gabungan = satu notifikasi admin
+            // per kanal: notif per-invoice markAsPaid ditahan
+            // (deferNotify) dan diganti satu notif gabungan
+            // sesudah semua invoice terbukti lunas di bawah.
+            const isCombinedPayment = combinedPlan.settleOtherIds.length > 0;
+            const settledCombined = [{ id: invId, amount: inv.amount,
+              period_month: inv.period_month, period_year: inv.period_year }];
             let invPaid = null;
             // Audit39 #1: qrisPaidNotifId dicatat atomik di
             // invoice agar kode unik terbukti masuk kas riil.
             try { invPaid = billingSvc.markAsPaid(invId, 'QRIS', noteLine,
               { type: 'ewallet', name: 'E-Wallet ' + String(service || 'QRIS'),
-                qrisPaidNotifId: notifId,
+                qrisPaidNotifId: notifId, deferNotify: isCombinedPayment,
                 expectedCustomerId: custId, expectedAmount: inv.amount }); } catch (_) {}
             if (!invPaid || !invPaid.changes) {
               logger.info('[WEBHOOK][payment-notif] Invoice sudah berubah/lunas, notif dobel diabaikan.');
@@ -1657,8 +1687,14 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                 // unik sekali (baris nominal unik cocok notif).
                 try { otherPaid = billingSvc.markAsPaid(otherId, 'QRIS', oNote,
                   { type: 'ewallet', name: 'E-Wallet ' + String(service || 'QRIS'),
-                    qrisPaidNotifId: notifId,
+                    qrisPaidNotifId: notifId, deferNotify: true,
                     expectedCustomerId: custId, expectedAmount: otherRow?.amount }); } catch (_) {}
+                if (otherPaid && otherPaid.changes && otherRow) {
+                  settledCombined.push({ id: otherId,
+                    amount: otherRow.amount,
+                    period_month: otherRow.period_month,
+                    period_year: otherRow.period_year });
+                }
                 if (!otherPaid || !otherPaid.changes) {
                   try { require('./services/moneyAudit32Service').queueReviewAndAlert(db, {
                     kind: 'ewallet_combined_partial', entityType: 'invoice', entityId: otherId,
@@ -1674,10 +1710,11 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                 const custIso = db.prepare(
                   'SELECT isolate_day FROM customers WHERE id=?').get(custId);
                 const unpaidRows = db.prepare(
-                  "SELECT period_month, period_year FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'").all(custId);
+                  "SELECT period_month, period_year FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND amount>0").all(custId);
                 const unpaid = require('./utils/isolirSchedule')
-                  .blockingUnpaidInvoices({ now: new Date(),
-                    isolateDay: custIso?.isolate_day, fallbackDay: 2,
+                  .blockingUnpaidInvoices({ now: getWibNow(),
+                    isolateDay: custIso?.isolate_day,
+                    fallbackDay: getSetting('isolir_day', 2),
                     invoices: unpaidRows }).length;
                 if (unpaid === 0) {
                   try {
@@ -1694,6 +1731,43 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
             }
 
             const methodLabel = service ? `QRIS (${String(service)})` : 'QRIS';
+            const combinedDedupeKey = notifId
+              ? 'payment:combined:notif:' + notifId
+              : 'payment:combined:' + settledCombined.map((r) => r.id).join('.') +
+                ':' + (invPaid.paidEventNo || 1);
+            if (isCombinedPayment) {
+              // Tepat satu WA admin + Telegram + aplikasi untuk
+              // pembayaran gabungan ini, menyebut hanya invoice
+              // yang terbukti lunas; yang gagal disebut jujur.
+              try {
+                const payNotify = require('./services/paymentNotifyService');
+                const custRowN = custId > 0
+                  ? db.prepare('SELECT name FROM customers WHERE id = ?').get(custId) : null;
+                const custNameN = custRowN?.name || 'Pelanggan';
+                const settledTotal = settledCombined
+                  .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+                const periodTextN = settledCombined.map((r) =>
+                  moneyPolicy.periodLabel(r.period_month, r.period_year)).join(', ');
+                const failedIds = combinedPlan.settleOtherIds
+                  .filter((id) => !settledCombined.some((r) => Number(r.id) === Number(id)));
+                payNotify.notifyPaymentAdmin({
+                  dedupeKey: combinedDedupeKey,
+                  type: 'payment',
+                  title: `💰 Pembayaran lunas gabungan ${settledCombined.length} tagihan`,
+                  body: `${custNameN} periode ${periodTextN} ${payNotify.rupiah(settledTotal)} via QRIS (${String(service || 'e-wallet')}).`,
+                  speech: `Pembayaran tagihan gabungan ${custNameN} sebesar ${payNotify.rupiah(settledTotal)} lunas.`,
+                  payload: { invoiceIds: settledCombined.map((r) => r.id),
+                    invoiceId: invId, customerId: custId,
+                    amount: settledTotal, paidAmount: amount },
+                  text: `✅ *PEMBAYARAN LUNAS GABUNGAN*\n\n👤 *Nama:* ${custNameN}\n🧾 *Invoice:* ${settledCombined.map((r) => 'INV-' + r.id).join(', ')}\n📅 *Periode:* ${periodTextN}\n💰 *Nominal tagihan lunas:* ${payNotify.rupiah(settledTotal)}\n💵 *Dibayar:* ${payNotify.rupiah(amount)}\n🏷️ *Via:* QRIS (${String(service || 'e-wallet')})` +
+                    (failedIds.length
+                      ? `\n⚠️ Invoice ${failedIds.map((id) => 'INV-' + id).join(', ')} BELUM lunas dan masuk Money Review.`
+                      : '')
+                });
+              } catch (e) {
+                logger.warn('[PaymentNotify] gabungan error: ' + (e?.message || e));
+              }
+            }
             try { await trySendWaPaymentSuccess(getSettingsWithCache(), invId, methodLabel, combinedPlan.settleOtherIds); } catch {}
             logger.info(`[WEBHOOK][payment-notif] MATCH invoice=${invId} amount=${amount}`);
 
@@ -1709,7 +1783,7 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                 `👤 *Pelanggan:* ${customerName}\n` +
                 `💰 *Nominal:* Rp ${Number(amount).toLocaleString('id-ID')}\n` +
                 `🏦 *Sumber Rekening:* ${service || 'E-Wallet'}\n` +
-                `🧾 *No. Invoice:* #${invId}\n` +
+                `🧾 *No. Invoice:* ${isCombinedPayment ? settledCombined.map((r) => '#' + r.id).join(', ') : '#' + invId}\n` +
                 `📌 *Status:* LUNAS ✅`
               ).catch((e) => logger.warn('[WEBHOOK TTS] Error sending voice: ' + e.message));
 
@@ -1718,9 +1792,15 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                 const soundboxSvc = require('./services/soundboxService');
                 soundboxSvc.queueSoundboxEvent({
                   type: 'invoice',
-                  title: 'Tagihan #' + invId,
+                  title: isCombinedPayment
+                    ? 'Tagihan gabungan #' + invId : 'Tagihan #' + invId,
                   amount,
-                  customerName, dedupeKey: 'payment:invoice:' + invId + ':1'
+                  customerName,
+                  // Kunci sama notif admin gabungan / kunci
+                  // markAsPaid tunggal: scanner + kasir tepat
+                  // satu, dedupe soundbox ditegakkan.
+                  dedupeKey: isCombinedPayment ? combinedDedupeKey
+                    : 'payment:invoice:' + invId + ':' + (invPaid.paidEventNo || 1)
                 });
               } catch (e) {
                 logger.warn('[Soundbox] Webhook invoice event error: ' + (e?.message || e));
@@ -1966,10 +2046,10 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
           const vIds = Array.isArray(vCandidates) ? vCandidates.map(x => x.id).join(',') : '';
           const dIds = Array.isArray(dCandidates) ? dCandidates.map(x => x.id).join(',') : '';
           const tIds = Array.isArray(tCandidates) ? tCandidates.map(x => x.id).join(',') : '';
-          logger.error(`[WEBHOOK][payment-notif] MATCH ambiguous: amount=${amount} invoices=[${invIds}] vouchers=[${vIds}] donations=[${dIds}] topups=[${tIds}]`);
+          logger.error(`[WEBHOOK][payment-notif] MATCH ambiguous: amount=${amount} invoices=[${invIds}] vouchers=[${vIds}] donations=[${dIds}] topups=[${tIds}] riwayatQR=${historyCandidateCount}`);
           try { require('./services/moneyAudit32Service').queueReviewAndAlert(db, {
             kind: 'ewallet_ambiguous', amount,
-            reason: `Notifikasi e-wallet Rp ${amount} cocok ${totalCandidates} data pending (invoice ${invIds || '-'}; voucher ${vIds || '-'}; donasi ${dIds || '-'}; topup pelanggan ${tIds || '-'}; topup seller ${aCandidates.map(x=>x.id).join(',') || '-'}); tidak dikredit otomatis.`,
+            reason: `Notifikasi e-wallet Rp ${amount} cocok ${totalCandidates} kandidat (invoice ${invIds || '-'}; voucher ${vIds || '-'}; donasi ${dIds || '-'}; topup pelanggan ${tIds || '-'}; topup seller ${aCandidates.map(x=>x.id).join(',') || '-'}; riwayat QR lama ${historyCandidateCount}); tidak dikredit otomatis.`,
             dedupeKey: 'ewallet-ambiguous:' + (ewalletFp || amount) + ':' + new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta'}).format(new Date()) }); } catch (_) {}
         } else if (totalCandidates === 0) {
           ewalletOutcome = 'no_candidate';
@@ -2491,6 +2571,15 @@ app.post('/isolated/quick-qris/:invoiceId', async (req, res) => {
     const gateway = paymentSvc.resolveConfiguredGatewayForAmount(settings, inv.amount);
     if (!gateway) {
       return res.status(400).json({ success: false, message: 'Metode pembayaran QRIS belum dikonfigurasi di server.' });
+    }
+    // Gateway per-invoice + reuse link aktif wajib basis
+    // bayar-dulu tunggal; gabungan/di luar basis ditolak jujur.
+    if (gateway !== 'qris_static') {
+      const basisGuard = uniqueCodeService.gatewayInvoiceBasisGuard(inv.id);
+      if (!basisGuard.ok) {
+        return res.status(409).json({ success: false,
+          code: 'BASIS_BAYAR_DULU', message: basisGuard.message });
+      }
     }
 
     const protocol = effectiveProtocol(req);

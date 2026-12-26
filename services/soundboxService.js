@@ -79,10 +79,22 @@ function queueSoundboxEvent({ type = 'payment', title = 'Pembayaran Masuk', spee
       speechText = speechText.replace(/\s+/g, ' ').trim();
     }
 
+    // Dedupe ditegakkan, bukan hanya dicatat: satu pembayaran
+    // satu bunyi kasir walau beberapa jalur (markAsPaid +
+    // webhook + scanner) mengantre kunci kejadian yang sama.
+    const dk = String(dedupeKey || '').trim();
+    if (dk) {
+      try {
+        const existing = db.prepare(
+          'SELECT id FROM soundbox_events WHERE dedupe_key = ? ORDER BY id ASC LIMIT 1'
+        ).get(dk);
+        if (existing && existing.id) return existing.id;
+      } catch (_) { /* kolom dedupe belum ada di skema sangat lama */ }
+    }
     const res = db.prepare(`
       INSERT INTO soundbox_events (type, title, speech_text, amount, customer_name, dedupe_key, created_at)
       VALUES (?, ?, ?, ?, ?, ?, (NOW_LOCAL()))
-    `).run(type, title, speechText, numAmount, customerName, String(dedupeKey||'')||null);
+    `).run(type, title, speechText, numAmount, customerName, dk || null);
 
     // Bersihkan entri lama jika > 200 agar database tetap ramping
     db.prepare('DELETE FROM soundbox_events WHERE id < (SELECT COALESCE(MAX(id), 0) - 1000 FROM soundbox_events)').run();

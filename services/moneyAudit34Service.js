@@ -1066,16 +1066,22 @@ function isolationGuard(dbIn, customerId, { now = new Date(), allowManual = fals
   const sched = require('../utils/isolirSchedule');
   let fallbackDay = 2;
   try { fallbackDay = require('../config/settingsManager').getSetting('isolir_day', 2); } catch (_) {}
-  if (!sched.postpaidIsolationDue({ now, isolateDay: cust.isolate_day, fallbackDay, unpaidCount: 1 }))
-    return { ok:false, reason:'belum-tanggal-jam-isolir', customer:cust,
-      message:'Belum tanggal isolir pelanggan pukul 12.00 WIB; tidak diisolir.' };
   const curIdx = now.getFullYear() * 12 + (now.getMonth() + 1);
-  const due = db.prepare(`SELECT COUNT(*) c, COALESCE(SUM(amount),0) total FROM invoices
+  const due = db.prepare(`SELECT COUNT(*) c, COALESCE(SUM(amount),0) total,
+      MIN(period_year*12+period_month) oldest_idx FROM invoices
     WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND amount>0
       AND (period_year*12+period_month) <= ?`).get(customerId, curIdx);
   if (!due || Number(due.c) === 0)
     return { ok: false, reason: 'tidak-ada-tunggakan-tertagih', customer: cust,
       message: 'Tidak ada tunggakan tertagih (mungkin baru bayar); isolir dibatalkan.' };
+  // Periode tunggakan tertua ikut dinilai: susulan sesudah
+  // tanggal isolir (termasuk ganti bulan) langsung boleh pagi
+  // hari; sebelum tanggal+pukul 12.00 WIB tetap tidak boleh.
+  if (!sched.postpaidIsolationDue({ now, isolateDay: cust.isolate_day,
+      fallbackDay, unpaidCount: Number(due.c),
+      oldestUnpaidPeriodIndex: due.oldest_idx }))
+    return { ok:false, reason:'belum-tanggal-jam-isolir', customer:cust,
+      message:'Belum tanggal isolir pelanggan pukul 12.00 WIB; tidak diisolir.' };
   return { ok: true, customer: cust, dueCount: Number(due.c), dueTotal: Number(due.total) };
 }
 

@@ -5,7 +5,7 @@ const db = require('../config/database');
 const crypto = require('crypto');
 const { validateBirthDate } = require('../utils/birthDate');
 const { logger } = require('../config/logger');
-const { getCurrentDateInTimezone, getSetting } = require('../config/settingsManager');
+const { getCurrentDateInTimezone, getSetting, getWibNow } = require('../config/settingsManager');
 const moneyStatus42 = require('../utils/moneyStatus');
 
 // Audit 29 #1: tanggal hari ini zona lokal (WIB), bukan UTC.
@@ -19,6 +19,21 @@ function todayLocalYmd() {
     const d = new Date(Date.now() + 7 * 3600000);
     return d.toISOString().slice(0, 10);
   }
+}
+
+/**
+ * Tunggakan yang benar-benar menahan buka isolir: momen isolir
+ * pelanggan (tanggal inputnya, fallback setting isolir_day)
+ * pukul 12.00 WIB sudah lewat. Zona WIB eksplisit, bukan zona
+ * server dan bukan tanggal tetap 2.
+ */
+function blockingUnpaidCountWib(customer) {
+  const rows = db.prepare(`SELECT period_month, period_year FROM invoices
+    WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'
+      AND amount>0`).all(customer.id);
+  return require('../utils/isolirSchedule').blockingUnpaidInvoices({
+    now: getWibNow(), isolateDay: customer.isolate_day,
+    fallbackDay: getSetting('isolir_day', 2), invoices: rows }).length;
 }
 
 // ─── HELPER FUNCTIONS ─────────────────────────────────────────
@@ -1775,14 +1790,7 @@ async function retrySuspendMikrotikInner(id) {
     stillDue = Boolean(exp && !isNaN(exp.getTime()) &&
       exp.getTime() <= Date.now());
   } else {
-    const nowWib = new Date(new Date().toLocaleString('en-US',
-      { timeZone: 'Asia/Jakarta' }));
-    const curIdx = nowWib.getFullYear() * 12 + (nowWib.getMonth() + 1);
-    const row = db.prepare(`SELECT COUNT(*) c FROM invoices
-      WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'
-        AND amount>0 AND (period_year*12+period_month) <= ?`)
-      .get(id, curIdx);
-    stillDue = Number(row && row.c || 0) > 0;
+    stillDue = blockingUnpaidCountWib(customer) > 0;
   }
   if (!stillDue) {
     clearMikrotikRetry('isolir', id);
@@ -1807,14 +1815,35 @@ async function retrySuspendMikrotikInner(id) {
         retryPending: true, waRetry: waRetryFail,
         message: 'MikroTik masih gagal diisolir: ' + e.message };
     }
-    // Bayar di tengah retry: buka lagi, jangan WA isolir susulan.
+    // Balapan di tengah await MikroTik retry: status berubah /
+    // saklar mati / baru bayar -> kembalikan profil, jangan WA
+    // isolir susulan.
     {
-      const nowWib2 = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }));
-      const curIdx2 = nowWib2.getFullYear() * 12 + (nowWib2.getMonth() + 1);
-      const row2 = isPrepaid ? null : db.prepare(`SELECT COUNT(*) c FROM invoices
-        WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'
-          AND amount>0 AND (period_year*12+period_month) <= ?`).get(id, curIdx2);
-      if (!isPrepaid && Number(row2 && row2.c || 0) === 0) {
+      const freshRetry = getCustomerById(id);
+      const freshRetryStatus = normalizeCustomerStatus44(freshRetry && freshRetry.status);
+      if (!['suspended', 'isolated'].includes(freshRetryStatus)) {
+        try { await applyMikrotikActivate(freshRetry || customer); }
+        catch (_) { markMikrotikRetry('aktivasi', id, 'rollback retry isolir status berubah');
+          try { require('./moneyAudit32Service').queueReviewAndAlert(db, { kind: 'isolir_rollback_gagal', entityType: 'customer', entityId: id, reason: 'Retry isolir dibatalkan (status berubah) tetapi profil MikroTik GAGAL dikembalikan; periksa manual.', dedupeKey: 'isolir-rollback-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {} }
+        clearMikrotikRetry('isolir', id); clearIsolirWaRetry(id);
+        return { isolated:false, skipped:true, reason:'status-berubah',
+          message:'Status pelanggan berubah saat retry isolir; profil dikembalikan dan WA isolir tidak dikirim.' };
+      }
+      const { getSetting: gsRetry2 } = require('../config/settingsManager');
+      const parseBoolRetry2 = require('../utils/backupSchedule').parseBooleanSetting;
+      if (!parseBoolRetry2(gsRetry2('auto_isolate_enabled', true), true) ||
+          moneyStatus42.moneyBooleanInt(freshRetry.auto_isolate, 1) === 0) {
+        try { await applyMikrotikActivate(freshRetry || customer); }
+        catch (_) { markMikrotikRetry('aktivasi', id, 'rollback retry isolir saklar mati');
+          try { require('./moneyAudit32Service').queueReviewAndAlert(db, { kind: 'isolir_rollback_gagal', entityType: 'customer', entityId: id, reason: 'Retry isolir dibatalkan (saklar mati) tetapi profil MikroTik GAGAL dikembalikan; periksa manual.', dedupeKey: 'isolir-rollback-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {} }
+        // Status lokal tetap suspended + penanda retry tetap ada:
+        // saklar dinyalakan lagi, cron menyelesaikan isolirnya.
+        markMikrotikRetry('isolir', id, 'saklar isolir mati saat retry');
+        return { isolated:false, skipped:true, reason:'saklar-isolir-mati',
+          retryPending:true,
+          message:'Saklar isolir otomatis dimatikan saat retry; profil dikembalikan dan WA isolir tidak dikirim.' };
+      }
+      if (!isPrepaid && blockingUnpaidCountWib(freshRetry || customer) === 0) {
         clearMikrotikRetry('isolir', id); clearIsolirWaRetry(id);
         const act2 = await activateCustomerInner(id, 'active');
         return { isolated:false, skipped:true, reason:'sudah-tidak-menunggak', activated:act2,
@@ -2124,21 +2153,62 @@ async function suspendCustomerInner(id, opts = {}) {
     logger.error(`[suspendCustomer] GAGAL ubah profil di MikroTik: ${mikrotikErr.message}. Status lokal ditandai, TIDAK dinyatakan terisolir penuh.`);
   }
 
-  // Balapan bayar-vs-isolir: cek ulang sesudah await MikroTik.
-  // Sudah lunas -> kembalikan profil, jangan suspended/WA isolir.
-  const _recheck = opts.manual ? { ok: true } : m34.isolationGuard(db, id, {});
-  if (!_recheck.ok && ['tidak-ada-tunggakan-tertagih','prepaid-belum-berakhir'].includes(_recheck.reason)) {
-    try { await applyMikrotikActivate(customer); } catch (_) { markMikrotikRetry('aktivasi', id, 'rollback isolir baru bayar'); }
+  // Balapan di tengah await MikroTik: cek ulang saklar, status,
+  // dan hak isolir sesudah profil terlanjur diubah. Saklar mati
+  // (global/per pelanggan), status berubah, baru bayar, atau
+  // tanggal isolir digeser -> kembalikan profil, JANGAN tulis
+  // suspended, JANGAN kirim WA isolir. Isolir manual eksplisit
+  // tidak dibatalkan saklar/due, tetapi status berubah tetap
+  // membatalkannya (keputusan manusia terbaru menang).
+  const rollbackIsolirProfile = async (alasan) => {
+    try { await applyMikrotikActivate(getCustomerById(id) || customer); }
+    catch (_) {
+      markMikrotikRetry('aktivasi', id, 'rollback isolir: ' + alasan);
+      try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+        kind: 'isolir_rollback_gagal', entityType: 'customer', entityId: id,
+        reason: 'Isolir dibatalkan (' + alasan + ') tetapi profil MikroTik GAGAL dikembalikan; periksa manual agar pelanggan tidak terputus tanpa status isolir.',
+        dedupeKey: 'isolir-rollback-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+    }
     clearMikrotikRetry('isolir', id); clearIsolirWaRetry(id);
-    return { isolated:false, skipped:true, reason:'baru-bayar',
-      message:'Pelanggan baru bayar saat isolir berjalan; isolir dibatalkan dan profil dikembalikan.' };
+  };
+  const freshAfterMt = getCustomerById(id);
+  const freshStatus = normalizeCustomerStatus44(freshAfterMt && freshAfterMt.status);
+  if (['suspended', 'isolated'].includes(freshStatus)) {
+    // Proses lain sudah mengisolir: profil isolir memang yang
+    // benar, jangan dikembalikan dan jangan WA dobel dari sini.
+    if (!mikrotikOk) markMikrotikRetry('isolir', id, mikrotikError);
+    return { isolated: mikrotikOk, alreadyIsolated: true, mikrotikOk,
+      message: 'Pelanggan sudah terisolir saat isolir berjalan; tidak diulang.' };
+  }
+  if (freshStatus !== 'active') {
+    await rollbackIsolirProfile('status berubah menjadi ' +
+      String((freshAfterMt && freshAfterMt.status) || '-'));
+    return { isolated: false, skipped: true, reason: 'status-berubah',
+      message: 'Status pelanggan berubah saat isolir berjalan; isolir dibatalkan dan profil dikembalikan.' };
+  }
+  const _recheck = opts.manual ? { ok: true } : m34.isolationGuard(db, id, {});
+  if (!_recheck.ok) {
+    await rollbackIsolirProfile(_recheck.reason || 'guard');
+    const saklarMati = ['auto-isolate-disabled',
+      'customer-auto-isolate-disabled'].includes(_recheck.reason);
+    return { isolated: false, skipped: true,
+      reason: saklarMati ? 'saklar-isolir-mati' : (_recheck.reason || 'baru-bayar'),
+      message: saklarMati
+        ? 'Saklar isolir otomatis dimatikan saat isolir berjalan; isolir dibatalkan dan profil dikembalikan.'
+        : 'Pelanggan tidak lagi berhak diisolir saat isolir berjalan (' +
+          (_recheck.message || _recheck.reason || 'baru bayar') +
+          '); isolir dibatalkan dan profil dikembalikan.' };
   }
   // Audit34 F4: update status bersyarat (bukan data lama penuh);
-  // status berubah (baru bayar/aktif lagi) = batal.
+  // status berubah pada celah terakhir = batal + profil kembali.
   const statusUpd = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif')").run(id);
   if (!statusUpd.changes) {
+    const stNow = normalizeCustomerStatus44((getCustomerById(id) || {}).status);
+    if (!['suspended', 'isolated'].includes(stNow)) {
+      await rollbackIsolirProfile('status berubah pada penulisan akhir');
+    }
     return { isolated: false, skipped: true, reason: 'status-berubah',
-      message: 'Status pelanggan berubah saat isolir; dibatalkan.' };
+      message: 'Status pelanggan berubah saat isolir; dibatalkan dan profil dikembalikan.' };
   }
   if (!mikrotikOk) {
     // Penanda retry persisten: cron mengulang MikroTik sampai
@@ -2158,6 +2228,14 @@ async function suspendCustomerInner(id, opts = {}) {
   // dikirimi ke nomor lama dari snapshot awal).
   const freshSuspend43 = getCustomerById(id);
   if (freshSuspend43) customer = freshSuspend43;
+  if (!['suspended', 'isolated'].includes(
+      normalizeCustomerStatus44(customer.status))) {
+    // Status berubah sesudah penulisan suspended (mis. dibuka
+    // manual proses lain): WA isolir tidak boleh terkirim.
+    clearIsolirWaRetry(id);
+    return { isolated: false, skipped: true, reason: 'status-berubah',
+      mikrotikOk, message: 'Status pelanggan berubah sebelum WA isolir; WA tidak dikirim.' };
+  }
   // WhatsApp Notification + retry terjadwal bila gagal
   // (anomali 26 Des #5): klaim dilepas DAN penanda percobaan
   // persisten, bukan berhenti di log.
@@ -2180,7 +2258,7 @@ async function suspendCustomerInner(id, opts = {}) {
 function _handleUnsuspendInvoice(id, customer, wasSuspended, targetStatus) {
   if (wasSuspended && (targetStatus === 'active' || targetStatus === 'ditangguhkan') && customer.package_id) {
     try {
-      const now = new Date();
+      const now = getWibNow(); // periode berjalan menurut WIB
       const curMonth = now.getMonth() + 1;
       const curYear = now.getFullYear();
       const existingCurInv = db.prepare('SELECT id FROM invoices WHERE customer_id = ? AND period_month = ? AND period_year = ? LIMIT 1').get(id, curMonth, curYear);

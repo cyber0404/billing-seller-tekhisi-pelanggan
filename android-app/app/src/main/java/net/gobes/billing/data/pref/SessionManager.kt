@@ -26,6 +26,9 @@ class SessionManager(context: Context) {
         private const val KEY_GATEWAY_CUSTOM_URL = "key_gateway_custom_url"
         private const val KEY_GATEWAY_MONITOR_ALL = "key_gateway_monitor_all"
         private const val KEY_GATEWAY_PACKAGES = "key_gateway_packages"
+        private const val KEY_GATEWAY_RESET_NOTICE = "key_gateway_reset_notice"
+        private const val KEY_GATEWAY_QUEUE_SCOPE = "key_gateway_queue_scope"
+        private const val KEY_GATEWAY_QUEUE_SERVER = "key_gateway_queue_server"
         private const val KEY_SOUNDBOX_SPEAKER_ENABLED = "key_soundbox_speaker_enabled"
         private const val KEY_WEB_SESSION_COOKIE = "key_web_session_cookie"
         private const val KEY_SOUNDBOX_LAST_ID = "key_soundbox_last_id"
@@ -59,38 +62,94 @@ class SessionManager(context: Context) {
             var clean = input.trim().trim('"', '\'')
             if (clean.isEmpty()) return DEFAULT_SERVER_URL
             if (clean.startsWith("//")) clean = clean.removePrefix("//")
-
             val schemeMatch = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://(.*)$").find(clean)
             val explicitScheme = schemeMatch?.groupValues?.get(1)?.lowercase()
+            if (explicitScheme != null && explicitScheme !in setOf("http", "https")) {
+                return DEFAULT_SERVER_URL
+            }
             val rest = if (schemeMatch != null) schemeMatch.groupValues[2] else clean
             val authority = rest.substringBefore('/').substringBefore('?')
                 .substringBefore('#').trim().lowercase()
-            if (authority.isEmpty()) return DEFAULT_SERVER_URL
-            // QR/URL sembarang: userinfo (user:pass@host) dan host bukan
-            // hostname/IP sah ditolak agar kredensial login tidak terkirim
-            // ke server jebakan.
-            if (authority.contains('@') || authority.contains(' ') ||
-                authority.contains('_')) return DEFAULT_SERVER_URL
-            val hostPart = authority.substringBefore(':')
-            val portPart = authority.substringAfter(':', "")
-            if (portPart.isNotEmpty() && (portPart.toIntOrNull() !in 1..65535))
+            if (authority.isEmpty() || authority.contains('@') ||
+                authority.contains(' ') || authority.contains('_')) {
                 return DEFAULT_SERVER_URL
-            if (!Regex("^[a-z0-9.-]+$").matches(hostPart) ||
-                hostPart.startsWith(".") || hostPart.startsWith("-") ||
-                !hostPart.contains(".") && hostPart != "localhost")
-                return DEFAULT_SERVER_URL
-
+            }
+            var hostPart: String
+            var portPart = ""
+            var isIpv6 = false
+            if (authority.startsWith("[")) {
+                val close = authority.indexOf(']')
+                if (close < 0) return DEFAULT_SERVER_URL
+                hostPart = authority.substring(1, close)
+                val tail = authority.substring(close + 1)
+                if (tail.isNotEmpty()) {
+                    if (!tail.startsWith(":")) return DEFAULT_SERVER_URL
+                    portPart = tail.substring(1)
+                }
+                isIpv6 = true
+                // Validasi IPv6 literal (zone ditolak untuk base URL).
+                if (hostPart.contains('%')) return DEFAULT_SERVER_URL
+                val canon = try {
+                    java.net.InetAddress.getByName(hostPart).hostAddress
+                        ?.lowercase()
+                } catch (_: Exception) { null }
+                if (canon == null || !canon.contains(':')) {
+                    return DEFAULT_SERVER_URL
+                }
+                hostPart = canon
+            } else {
+                if (authority.count { it == ':' } > 1) return DEFAULT_SERVER_URL
+                hostPart = authority.substringBefore(':')
+                portPart = authority.substringAfter(':', "")
+                while (hostPart.endsWith(".")) hostPart = hostPart.dropLast(1)
+                val labels = hostPart.split('.')
+                // Host LAN satu label (mis. "billing") sah.
+                val hostOk = hostPart.isNotEmpty() && hostPart.length <= 253 &&
+                    labels.all { label ->
+                        label.isNotEmpty() && label.length <= 63 &&
+                            !label.startsWith("-") && !label.endsWith("-") &&
+                            label.matches(Regex("^[a-z0-9-]+$"))
+                    }
+                if (!hostOk) return DEFAULT_SERVER_URL
+                if (hostPart.matches(Regex("^\\d+(\\.\\d+){3}$"))) {
+                    val octets = hostPart.split('.').map { it.toIntOrNull() }
+                    if (octets.any { it == null || it !in 0..255 }) {
+                        return DEFAULT_SERVER_URL
+                    }
+                    hostPart = octets.joinToString(".")
+                } else if (labels.all { it.all(Char::isDigit) } &&
+                    labels.size in 1..3) {
+                    // Bentuk IP parsial ambigu ditolak.
+                    return DEFAULT_SERVER_URL
+                }
+            }
+            var port: Int? = null
+            if (portPart.isNotEmpty()) {
+                if (!portPart.matches(Regex("^\\d{1,5}$"))) {
+                    return DEFAULT_SERVER_URL
+                }
+                port = portPart.toIntOrNull()
+                if (port == null || port !in 1..65535) return DEFAULT_SERVER_URL
+            }
             val scheme = when (explicitScheme) {
                 "http", "https" -> explicitScheme
-                else -> if (looksLikePlainHttpServer(authority)) "http" else "https"
+                else -> if (looksLikePlainHttpServer(
+                        (if (isIpv6) "[$hostPart]" else hostPart) +
+                            (port?.let { ":$it" } ?: ""))) "http" else "https"
             }
-            return "$scheme://$authority"
+            // Port default dikanonisasi hilang: scope server sama.
+            val portSuffix = if (port == null ||
+                (scheme == "https" && port == 443) ||
+                (scheme == "http" && port == 80)) "" else ":$port"
+            val hostOut = if (isIpv6) "[$hostPart]" else hostPart
+            return "$scheme://$hostOut$portSuffix"
         }
 
         private fun looksLikePlainHttpServer(authority: String): Boolean {
             val host = authority.substringBefore(':')
             val port = authority.substringAfter(':', "").toIntOrNull()
-            if (host == "localhost" || host.endsWith(".local")) return true
+            if (host == "localhost" || host.endsWith(".local") ||
+                host.startsWith("[") || !host.contains('.')) return true
             // Alamat IPv4 literal (lokal maupun publik) hampir selalu server
             // billing HTTP polos di port aplikasinya, bukan HTTPS.
             if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(host)) return true
@@ -143,14 +202,11 @@ class SessionManager(context: Context) {
         }
 
         fun candidateServerUrls(input: String): List<String> {
+            // Tidak ada skema alternatif: HTTPS eksplisit/tebakan
+            // tidak pernah turun diam-diam ke HTTP, dan HTTP tidak
+            // naik diam-diam. Pengguna mengubah skema secara sadar.
             val primary = normalizeServerUrl(input)
-            if (primary.isEmpty()) return emptyList()
-            val alternate = when {
-                primary.startsWith("https://") -> "http://" + primary.removePrefix("https://")
-                primary.startsWith("http://") -> "https://" + primary.removePrefix("http://")
-                else -> primary
-            }
-            return listOf(primary, alternate).distinct()
+            return if (primary.isEmpty()) emptyList() else listOf(primary)
         }
     }
 
@@ -174,7 +230,20 @@ class SessionManager(context: Context) {
     fun saveServerBaseUrl(url: String) = saveServerUrl(url)
 
     fun getPortalType(): String {
-        return runCatching { prefs.getString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER) }.getOrNull() ?: PORTAL_CUSTOMER
+        val raw = runCatching {
+            prefs.getString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER)
+        }.getOrNull()?.trim()?.lowercase() ?: PORTAL_CUSTOMER
+        return if (raw in setOf(PORTAL_CUSTOMER, PORTAL_AGENT, PORTAL_TECH,
+                PORTAL_ADMIN, PORTAL_CASHIER, PORTAL_COLLECTOR, PORTAL_CUSTOM))
+            raw else PORTAL_CUSTOMER
+    }
+
+    fun sanitizeCustomPath(raw: String?): String {
+        val path = raw?.trim().orEmpty()
+        if (path.isEmpty() || path.contains("://") ||
+            path.startsWith("//") || path.contains('\\') ||
+            path.any { it.code < 32 }) return "/customer/login"
+        return if (path.startsWith("/")) path else "/$path"
     }
 
     fun getPortalDisplayName(): String {
@@ -194,7 +263,7 @@ class SessionManager(context: Context) {
             PORTAL_TECH -> "/tech/login"
             PORTAL_ADMIN, PORTAL_CASHIER -> "/admin/login"
             PORTAL_COLLECTOR -> "/collector/login"
-            PORTAL_CUSTOM -> prefs.getString(KEY_CUSTOM_PATH, "/customer/login") ?: "/customer/login"
+            PORTAL_CUSTOM -> sanitizeCustomPath(prefs.getString(KEY_CUSTOM_PATH, "/customer/login"))
             else -> "/customer/login"
         }
     }
@@ -202,8 +271,9 @@ class SessionManager(context: Context) {
     fun isAdmin(): Boolean = getPortalType() == PORTAL_ADMIN
     fun isCashier(): Boolean = getPortalType() == PORTAL_CASHIER
     fun isTech(): Boolean = getPortalType() == PORTAL_TECH
-    /** Admin & Teknisi menerima semua notifikasi; Kasir hanya pembayaran. */
-    fun receivesAllNotifications(): Boolean = isAdmin() || isTech()
+    fun isCollector(): Boolean = getPortalType() == PORTAL_COLLECTOR
+    /** Admin semua; Teknisi tanpa nominal; Kasir pembayaran saja. */
+    fun receivesAllNotifications(): Boolean = isAdmin()
 
     fun getFullPortalUrl(): String {
         val base = getServerBaseUrl()
@@ -217,21 +287,39 @@ class SessionManager(context: Context) {
         val editor = prefs.edit()
             .putBoolean(KEY_FIRST_TIME_DONE, sanitizedBase.isNotEmpty())
             .putString(KEY_SERVER_URL, sanitizedBase)
-            .putString(KEY_PORTAL_TYPE, portalType)
-            .putString(KEY_CUSTOM_PATH, customPath)
+            .putString(KEY_PORTAL_TYPE, portalType.trim().lowercase()
+                .takeIf { it in setOf(PORTAL_CUSTOMER, PORTAL_AGENT,
+                    PORTAL_TECH, PORTAL_ADMIN, PORTAL_CASHIER,
+                    PORTAL_COLLECTOR, PORTAL_CUSTOM) } ?: PORTAL_CUSTOMER)
+            .putString(KEY_CUSTOM_PATH, sanitizeCustomPath(customPath))
         // Secret webhook milik server lama tidak boleh ikut terkirim ke
         // server baru: hapus sinkronisasi gateway bila server berganti.
         // Secret server baru diambil ulang dari endpoint settings server
         // tersebut (lihat AdminWebhookGatewayFragment) atau diisi manual.
-        // Bandingkan host:port saja: koreksi skema http<->https untuk
-        // server yang sama tidak perlu membuang sinkronisasi gateway.
-        val previousAuthority = previousBase.substringAfter("://", previousBase)
-        val newAuthority = sanitizedBase.substringAfter("://", sanitizedBase)
+        // Skema ikut dibandingkan: HTTPS -> HTTP pada host sama
+        // adalah perubahan server untuk sesi/secret/token.
         val previousPortal = prefs.getString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER) ?: PORTAL_CUSTOMER
-        val serverChanged = previousBase.isNotEmpty() && previousAuthority != newAuthority
+        // Kosong -> terisi juga perubahan server: token/secret lama
+        // yang tertinggal tidak boleh ikut ke server pertama ini.
+        val serverChanged = net.gobes.billing.service.PaymentGatewayPolicy
+            .shouldResetGateway(previousBase, sanitizedBase)
         if (serverChanged) {
+            // Reset gateway karena ganti server TIDAK diam-diam:
+            // alasan persisten ditampilkan di menu Gerbang
+            // Pembayaran sampai admin menghidupkan lagi.
+            val gatewayWasActive = prefs.getBoolean(KEY_GATEWAY_ENABLED, false) ||
+                !(prefs.getString(KEY_GATEWAY_SECRET, "") ?: "").isBlank()
+            if (gatewayWasActive) {
+                editor.putString(KEY_GATEWAY_RESET_NOTICE,
+                    "Gateway dimatikan karena server berganti. " +
+                    "Hidupkan lagi dan sinkronkan secret server baru " +
+                    "di menu ini; antrean pembayaran server lama " +
+                    "tidak dikirim ke server baru.")
+            }
             editor.remove(KEY_GATEWAY_SECRET)
                 .remove(KEY_GATEWAY_CUSTOM_URL)
+                .remove(KEY_GATEWAY_QUEUE_SCOPE)
+                .remove(KEY_GATEWAY_QUEUE_SERVER)
                 .putBoolean(KEY_GATEWAY_ENABLED, false)
                 .remove(KEY_WEB_SESSION_COOKIE)
                 .remove(KEY_VOICE_API_TOKEN)
@@ -246,7 +334,7 @@ class SessionManager(context: Context) {
         ) {
             clearAccountKeys(editor)
         }
-        editor.apply()
+        editor.commit()
     }
 
     private fun sanitizeBaseUrl(input: String): String = normalizeServerUrl(input)
@@ -254,6 +342,8 @@ class SessionManager(context: Context) {
     /** Reset netral: kosongkan server (bukan kembali ke server tertentu). */
     fun resetToDefault() {
         val scope = accountScopeKey()
+        val gatewayWasActive = isGatewayEnabled() ||
+            getGatewaySecret().isNotBlank()
         val editor = prefs.edit()
             .putBoolean(KEY_FIRST_TIME_DONE, false)
             .putString(KEY_SERVER_URL, DEFAULT_SERVER_URL)
@@ -261,8 +351,20 @@ class SessionManager(context: Context) {
             .putString(KEY_CUSTOM_PATH, "")
             .remove(KEY_ISP_NAME)
             .remove(KEY_ADMIN_PHONE)
+            // Server dikosongkan: gateway server lama ikut reset
+            // (dengan alasan tampil, bukan diam-diam mati).
+            .remove(KEY_GATEWAY_SECRET)
+            .remove(KEY_GATEWAY_CUSTOM_URL)
+            .remove(KEY_GATEWAY_QUEUE_SCOPE)
+            .remove(KEY_GATEWAY_QUEUE_SERVER)
+            .putBoolean(KEY_GATEWAY_ENABLED, false)
+        if (gatewayWasActive) {
+            editor.putString(KEY_GATEWAY_RESET_NOTICE,
+                "Gateway dimatikan karena server dikosongkan. " +
+                "Isi server lalu hidupkan lagi di menu Gerbang Pembayaran.")
+        }
         clearAccountKeys(editor)
-        editor.apply()
+        editor.commit()
         clearExternalLastIds(scope)
     }
 
@@ -274,56 +376,89 @@ class SessionManager(context: Context) {
         return editor
             .remove(KEY_AUTH_TOKEN)
             .remove(KEY_CUSTOMER_ID)
+            .remove(KEY_CUSTOMER_ID + "_long")
             .remove(KEY_CUSTOMER_NAME)
             .remove(KEY_CUSTOMER_PHONE)
             .remove(KEY_WEB_SESSION_COOKIE)
             .remove(KEY_VOICE_API_TOKEN)
-            .remove(KEY_GATEWAY_SECRET)
-            .remove(KEY_GATEWAY_CUSTOM_URL)
-            .remove(KEY_GATEWAY_PACKAGES)
-            .putBoolean(KEY_GATEWAY_ENABLED, false)
-            .putBoolean(KEY_GATEWAY_MONITOR_ALL, false)
+            // Gateway pembayaran SENGAJA tidak ikut dibersihkan
+            // (metode AliJaya): secret/whitelist/sakelar adalah
+            // konfigurasi perangkat+server, bukan akun. Logout
+            // lalu login lagi di server sama = gateway tetap
+            // hidup; antreannya ditahan listener sampai admin
+            // login lagi. Reset hanya saat server berganti
+            // (saveConfig/resetToDefault, dengan alasan tampil).
             // Printer Bluetooth = konfigurasi perangkat (kasir/seller),
             // BUKAN rahasia akun: dipertahankan sesudah logout agar tidak
             // perlu memilih printer lagi setiap login.
             .remove(KEY_SOUNDBOX_LAST_ID)
             .remove("key_ticket_last_id")
-            .remove(KEY_SOUNDBOX_LAST_ID + "_" + scope)
-            .remove("key_ticket_last_id_" + scope)
+            // Last-id ter-scope server+role+akun SENGAJA dipertahankan
+            // sesudah logout: login lagi akun yang sama melanjutkan
+            // tepat-sekali (tidak hilang/berulang), akun lain scope-nya
+            // berbeda sehingga mulai baseline sendiri.
     }
 
     /**
      * Bersihkan sisa akun lama sebelum login akun baru (server tetap).
      * Dipanggil LoginActivity sebelum token baru disimpan.
+     * Gateway pembayaran tidak disentuh: login sukses tidak boleh
+     * mematikan gateway (P0 26 Des 2026).
      */
     fun clearPreviousAccount() {
         val scope = accountScopeKey()
         val editor = prefs.edit()
         clearAccountKeys(editor)
-        editor.apply()
+        editor.commit()
         clearExternalLastIds(scope)
+        // Audit 27 #3 kelas sama: ganti akun tanpa logout pun
+        // tidak mewariskan tray/widget akun sebelumnya.
+        try {
+            (appContext.getSystemService(Context.NOTIFICATION_SERVICE)
+                as android.app.NotificationManager).cancelAll()
+        } catch (_: Exception) {}
+        try {
+            net.gobes.billing.widget.TechMonitorWidgetProvider
+                .refreshAll(appContext)
+        } catch (_: Exception) {}
     }
 
-    /** last-id poller di berkas prefs lain, per role/teknisi. */
+    /**
+     * Sisa akun lama di berkas prefs lain. Last-id ter-scope akun
+     * dipertahankan (tepat-sekali sesudah logout/login lagi); yang
+     * dibersihkan hanya kunci lama tanpa scope + draft teknisi.
+     */
     private fun clearExternalLastIds(scope: String) {
         try {
-            for (role in listOf(PORTAL_ADMIN, PORTAL_CASHIER, PORTAL_TECH)) {
+            for (role in listOf(PORTAL_ADMIN, PORTAL_CASHIER, PORTAL_TECH,
+                    PORTAL_AGENT, PORTAL_COLLECTOR)) {
                 appContext.getSharedPreferences("admin_notify_" + role, Context.MODE_PRIVATE)
-                    .edit().remove("last_id").apply()
-                appContext.getSharedPreferences("admin_notify_" + role + "_" + scope, Context.MODE_PRIVATE)
                     .edit().remove("last_id").apply()
             }
             appContext.getSharedPreferences("tech_monitor", Context.MODE_PRIVATE)
                 .edit().remove("last_event_id").apply()
-            appContext.getSharedPreferences("tech_monitor_" + scope, Context.MODE_PRIVATE)
-                .edit().remove("last_event_id").apply()
             // Draft chat/checklist teknisi milik akun lama tidak ikut akun baru.
             val techOps = appContext.getSharedPreferences("tech_ops", Context.MODE_PRIVATE)
             val editor = techOps.edit()
+            // Audit 16 #20: semua kind draft nyata TechOps
+            // (draftKey kind_scope_tiket, scopeDraftKey kind_scope,
+            // dailyDraftKey kind_scope_tanggal). Antrean offline
+            // queue_<scope> dan last-id ter-scope TIDAK dihapus.
+            val draftKinds = listOf(
+                "notes", "receiver", "signer", "accepted", "tools",
+                "warranty", "checklist", "checklist_template",
+                "goods", "nogoods", "completeevent", "stockdraft",
+                "standalonestock", "stocktransfer",
+                "draft_customer_chat", "draft_admin_chat",
+                "daily_obstacles", "daily_plan", "daily_client_id")
             for (key in techOps.all.keys) {
-                if (key.startsWith("draft_") || key.startsWith("checklist_")) editor.remove(key)
+                val mine = scope.isNotBlank() && (
+                    draftKinds.any { key.startsWith(it + "_" + scope) } ||
+                    (key.startsWith("holding_ref_") &&
+                        key.endsWith("_" + scope)))
+                if (mine) editor.remove(key)
             }
-            editor.apply()
+            editor.commit()
         } catch (_: Exception) {}
     }
 
@@ -331,8 +466,19 @@ class SessionManager(context: Context) {
      * Scope last-id/draft: server + portal + id akun (hash, bukan token).
      * Akun/server lain tidak mewarisi posisi notifikasi akun sebelumnya.
      */
+    fun hasValidAccountScope(): Boolean =
+        getServerBaseUrl().isNotBlank() && getAuthToken().isNotBlank() &&
+            getCustomerIdLong() > 0 && getPortalType() in setOf(
+                PORTAL_CUSTOMER, PORTAL_AGENT, PORTAL_TECH, PORTAL_ADMIN,
+                PORTAL_CASHIER, PORTAL_COLLECTOR)
+
     fun accountScopeKey(): String {
-        val raw = getServerBaseUrl().trimEnd('/') + "|" + getPortalType() + "|" + getCustomerId()
+        // ID 0/hilang tidak menjadi scope bersama: identitas token
+        // (hash) membedakan sesi, tanpa token scope dinyatakan invalid.
+        val identity = if (getCustomerIdLong() > 0) getCustomerIdLong().toString()
+            else if (getAuthToken().isNotBlank()) "tok:" + getAuthToken()
+            else "invalid-no-account"
+        val raw = getServerBaseUrl().trimEnd('/') + "|" + getPortalType() + "|" + identity
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(raw.toByteArray(Charsets.UTF_8))
         return digest.take(8).joinToString("") { "%02x".format(it) }
@@ -352,7 +498,7 @@ class SessionManager(context: Context) {
     }
 
     fun saveAuthToken(token: String) {
-        prefs.edit().putString(KEY_AUTH_TOKEN, token).apply()
+        prefs.edit().putString(KEY_AUTH_TOKEN, token).commit()
     }
 
     fun getAuthToken(): String = runCatching { prefs.getString(KEY_AUTH_TOKEN, "") }.getOrNull() ?: ""
@@ -393,47 +539,142 @@ class SessionManager(context: Context) {
     fun getServerUrl(): String = getServerBaseUrl()
     fun saveServerUrl(url: String) = saveConfig(url, getPortalType())
 
-    fun saveCustomerInfo(id: Int, name: String, phone: String) {
-        prefs.edit()
-            .putInt(KEY_CUSTOMER_ID, id)
+    fun saveCustomerInfo(id: Int, name: String, phone: String) =
+        saveCustomerInfoLong(id.toLong(), name, phone)
+
+    fun saveCustomerInfoLong(id: Long, name: String, phone: String) {
+        val editor = prefs.edit()
+            .putLong(KEY_CUSTOMER_ID + "_long", id)
             .putString(KEY_CUSTOMER_NAME, cleanDisplayName(name))
             .putString(KEY_CUSTOMER_PHONE, phone)
-            .apply()
+        if (id in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+            editor.putInt(KEY_CUSTOMER_ID, id.toInt())
+        } else {
+            // Audit 16 #20: ID >Int tetap di _long (scope memakai
+            // ID Long sah, bukan hash token ID 0); hanya kunci Int
+            // lama yang dihapus.
+            editor.remove(KEY_CUSTOMER_ID)
+        }
+        editor.commit()
     }
 
-    fun getCustomerId(): Int = prefs.getInt(KEY_CUSTOMER_ID, 0)
+    fun getCustomerIdLong(): Long {
+        val longVal = runCatching {
+            prefs.getLong(KEY_CUSTOMER_ID + "_long", 0L)
+        }.getOrDefault(0L)
+        if (longVal != 0L) return longVal
+        return runCatching { prefs.getInt(KEY_CUSTOMER_ID, 0) }
+            .getOrDefault(0).toLong()
+    }
+
+    fun getCustomerId(): Int {
+        val id = getCustomerIdLong()
+        return if (id in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
+            id.toInt() else 0
+    }
     fun getCustomerName(): String = cleanDisplayName(prefs.getString(KEY_CUSTOMER_NAME, ""))
     fun getCustomerPhone(): String = prefs.getString(KEY_CUSTOMER_PHONE, "") ?: ""
 
     fun isLoggedIn(): Boolean = !getAuthToken().isNullOrBlank()
 
     /**
-     * Logout bersih: token, cookie web, token Voice AI, secret gateway,
-     * portal, dan semua last-id dibersihkan (printer perangkat tetap).
+     * Logout bersih: token, cookie web, token Voice AI,
+     * portal, dan semua last-id dibersihkan (printer perangkat dan
+     * gateway pembayaran tetap, seperti AliJaya; antrean gateway
+     * ditahan sampai admin login lagi, attempts tidak dibakar).
      * Alamat server dan
      * nama ISP dipertahankan (konfigurasi perangkat, bukan akun) agar
      * login ulang tidak perlu mengetik server lagi.
      */
-    fun logout() {
+    fun logout(): Boolean {
         val scope = accountScopeKey()
+        // Audit 27 #3: SATU pintu logout untuk semua jalur UI
+        // (sebagian jalur dulu tidak menghentikan layanan):
+        // hentikan GPS+FGS notifikasi SEBELUM token dibersihkan
+        // (stop GPS menangkap token untuk memberi tahu server),
+        // lalu tray dibersihkan + widget dikosongkan di bawah.
+        try { net.gobes.billing.service.TechLocationService.stop(appContext) }
+        catch (_: Exception) {}
+        try {
+            net.gobes.billing.service.NotificationForegroundService.stop(appContext)
+        } catch (_: Exception) {}
         val editor = prefs.edit()
             .putString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER)
             .putString(KEY_CUSTOM_PATH, "")
+        val baseUrl = getServerBaseUrl()
         clearAccountKeys(editor)
-        editor.apply()
+        editor.remove(KEY_WEB_SESSION_COOKIE + "_" + scope)
+        val committed = editor.commit()
         clearExternalLastIds(scope)
         try {
-            android.webkit.CookieManager.getInstance().removeAllCookies(null)
-            android.webkit.CookieManager.getInstance().flush()
+            // Hanya cookie server ini yang kedaluwarsakan, bukan
+            // semua cookie WebView (gateway pembayaran dll).
+            val cm = android.webkit.CookieManager.getInstance()
+            if (baseUrl.isNotBlank()) {
+                val names = cm.getCookie(baseUrl)?.split(';')
+                    ?.map { it.substringBefore('=').trim() }
+                    ?.filter { it.isNotEmpty() }.orEmpty()
+                for (name in names) {
+                    for (path in listOf("/", "/admin", "/api")) {
+                        cm.setCookie(baseUrl,
+                            "$name=; Path=$path; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT")
+                    }
+                }
+            }
+            cm.flush()
         } catch (_: Exception) {}
+        // Audit 16 #9: suara akun lama batal sesudah logout.
+        try {
+            net.gobes.billing.service.SoundboxSpeakerHelper
+                .cancelNotActiveScope(accountScopeKey())
+        } catch (_: Exception) {}
+        // Audit 27 #3: notifikasi akun lama tidak tertinggal di
+        // tray sesudah logout (isi bisa nominal/nama pelanggan),
+        // dan widget langsung kosong (bukan angka akun lama).
+        try {
+            (appContext.getSystemService(Context.NOTIFICATION_SERVICE)
+                as android.app.NotificationManager).cancelAll()
+        } catch (_: Exception) {}
+        try {
+            net.gobes.billing.widget.TechMonitorWidgetProvider
+                .refreshAll(appContext)
+        } catch (_: Exception) {}
+        return committed
     }
 
     // ─── AUTO-PAYMENT GATEWAY (KHUSUS ADMIN) ──────────────────────────────────
     fun isGatewayEnabled(): Boolean = prefs.getBoolean(KEY_GATEWAY_ENABLED, false)
-    fun setGatewayEnabled(enabled: Boolean) = prefs.edit().putBoolean(KEY_GATEWAY_ENABLED, enabled).apply()
+    fun setGatewayEnabled(enabled: Boolean) {
+        val editor = prefs.edit().putBoolean(KEY_GATEWAY_ENABLED, enabled)
+        // Admin menghidupkan lagi = alasan reset lama sudah dibaca
+        // dan ditindaklanjuti; jangan tampilkan terus.
+        if (enabled) editor.remove(KEY_GATEWAY_RESET_NOTICE)
+        editor.apply()
+    }
+
+    /** Alasan gateway terakhir dimatikan sistem ("" = tidak ada). */
+    fun getGatewayResetNotice(): String =
+        prefs.getString(KEY_GATEWAY_RESET_NOTICE, "") ?: ""
+
+    /**
+     * Scope antrean gateway milik admin terakhir di server ini.
+     * Saat logout antrean tetap di scope itu (ditahan, tidak
+     * diproses/dibakar); login admin yang sama melanjutkannya,
+     * akun lain tidak mewarisi/mengirimnya.
+     */
+    fun rememberGatewayQueueScope(scope: String, server: String) {
+        if (scope.isBlank() || server.isBlank()) return
+        prefs.edit().putString(KEY_GATEWAY_QUEUE_SCOPE, scope)
+            .putString(KEY_GATEWAY_QUEUE_SERVER, server.trimEnd('/')).apply()
+    }
+    fun getGatewayQueueScope(server: String): String {
+        val storedServer = prefs.getString(KEY_GATEWAY_QUEUE_SERVER, "") ?: ""
+        if (storedServer != server.trimEnd('/')) return ""
+        return prefs.getString(KEY_GATEWAY_QUEUE_SCOPE, "") ?: ""
+    }
 
     fun getGatewaySecret(): String = prefs.getString(KEY_GATEWAY_SECRET, "") ?: ""
-    fun setGatewaySecret(secret: String) = prefs.edit().putString(KEY_GATEWAY_SECRET, secret.trim()).apply()
+    fun setGatewaySecret(secret: String) = prefs.edit().putString(KEY_GATEWAY_SECRET, secret).apply()
 
     fun getGatewayCustomUrl(): String = prefs.getString(KEY_GATEWAY_CUSTOM_URL, "") ?: ""
     fun setGatewayCustomUrl(url: String) = prefs.edit().putString(KEY_GATEWAY_CUSTOM_URL, url.trim()).apply()
@@ -472,19 +713,76 @@ class SessionManager(context: Context) {
     fun isSoundboxSpeakerEnabled(): Boolean = prefs.getBoolean(KEY_SOUNDBOX_SPEAKER_ENABLED, true)
     fun setSoundboxSpeakerEnabled(enabled: Boolean) = prefs.edit().putBoolean(KEY_SOUNDBOX_SPEAKER_ENABLED, enabled).apply()
 
-    fun getWebSessionCookie(): String = prefs.getString(KEY_WEB_SESSION_COOKIE, "") ?: ""
-    fun saveWebSessionCookie(cookie: String) = prefs.edit().putString(KEY_WEB_SESSION_COOKIE, cookie).apply()
+    fun getWebSessionCookie(): String {
+        val scoped = prefs.getString(
+            KEY_WEB_SESSION_COOKIE + "_" + accountScopeKey(), null)
+        if (scoped != null) return scoped
+        // Legacy hanya bila scope valid; cookie akun lama tidak
+        // dipakai sesudah ganti server/akun (clearAccountKeys).
+        return if (hasValidAccountScope())
+            prefs.getString(KEY_WEB_SESSION_COOKIE, "") ?: "" else ""
+    }
+    fun saveWebSessionCookie(cookie: String): Boolean =
+        prefs.edit()
+            .putString(KEY_WEB_SESSION_COOKIE + "_" + accountScopeKey(),
+                cookie.take(8192))
+            .putString(KEY_WEB_SESSION_COOKIE, cookie.take(8192))
+            .commit()
     /** Token Voice AI hasil sinkronisasi settings server ("" = belum). */
     fun getVoiceApiToken(): String = prefs.getString(KEY_VOICE_API_TOKEN, "") ?: ""
     fun saveVoiceApiToken(token: String) =
-        prefs.edit().putString(KEY_VOICE_API_TOKEN, token.trim()).apply()
+        prefs.edit().putString(KEY_VOICE_API_TOKEN, token).commit()
 
-    fun getSoundboxLastSeenId(): Long =
-        runCatching { prefs.getLong(KEY_SOUNDBOX_LAST_ID + "_" + accountScopeKey(), 0L) }.getOrDefault(0L)
-    fun saveSoundboxLastSeenId(id: Long) =
-        prefs.edit().putLong(KEY_SOUNDBOX_LAST_ID + "_" + accountScopeKey(), id).apply()
-    fun getTicketLastSeenId(): Long =
-        runCatching { prefs.getLong("key_ticket_last_id_" + accountScopeKey(), 0L) }.getOrDefault(0L)
-    fun saveTicketLastSeenId(id: Long) =
-        prefs.edit().putLong("key_ticket_last_id_" + accountScopeKey(), id).apply()
+    // Cursor scope snapshot + commit (audit 13 #11): siklus poll
+    // menangkap scope di awal; ganti akun di tengah tidak menulis
+    // cursor ke akun baru.
+    fun getSoundboxLastSeenId(scope: String = accountScopeKey()): Long =
+        runCatching { prefs.getLong(KEY_SOUNDBOX_LAST_ID + "_" + scope, 0L) }.getOrDefault(0L)
+    fun saveSoundboxLastSeenId(id: Long, scope: String = accountScopeKey()): Boolean =
+        prefs.edit().putLong(KEY_SOUNDBOX_LAST_ID + "_" + scope, id)
+            // Audit 27 #4: baseline persisten terpisah dari nilai
+            // cursor. DB restore bisa menurunkan cursor ke 0;
+            // tanpa penanda ini restart menganggap belum baseline
+            // dan event/tiket baru pertama tertelan diam.
+            .putBoolean(KEY_SOUNDBOX_LAST_ID + "_baseline_" + scope, true)
+            .commit()
+    fun hasSoundboxBaseline(scope: String = accountScopeKey()): Boolean =
+        getSoundboxLastSeenId(scope) > 0 ||
+            runCatching {
+                prefs.getBoolean(KEY_SOUNDBOX_LAST_ID + "_baseline_" + scope, false)
+            }.getOrDefault(false)
+    fun getTicketLastSeenId(scope: String = accountScopeKey()): Long =
+        runCatching { prefs.getLong("key_ticket_last_id_" + scope, 0L) }.getOrDefault(0L)
+    fun saveTicketLastSeenId(id: Long, scope: String = accountScopeKey()): Boolean =
+        prefs.edit().putLong("key_ticket_last_id_" + scope, id)
+            .putBoolean("key_ticket_baseline_" + scope, true).commit()
+    fun hasTicketBaseline(scope: String = accountScopeKey()): Boolean =
+        getTicketLastSeenId(scope) > 0 ||
+            runCatching {
+                prefs.getBoolean("key_ticket_baseline_" + scope, false)
+            }.getOrDefault(false)
+
+    /**
+     * Kunci idempotency + isian yang hasilnya BELUM PASTI, persisten
+     * per server+portal+akun: proses HP mati / layar dibangun ulang
+     * tidak membuat kunci baru yang bisa menggandakan uang/stok.
+     * Nilai disimpan apa adanya (JSON kecil dari pemanggil); commit()
+     * sinkron agar tersimpan SEBELUM request dikirim.
+     */
+    fun savePendingSubmit(scope: String, value: String,
+        accountScope: String = accountScopeKey()) {
+        prefs.edit().putString(
+            "key_pending_" + scope + "_" + accountScope, value).commit()
+    }
+    fun getPendingSubmit(scope: String,
+        accountScope: String = accountScopeKey()): String =
+        runCatching {
+            prefs.getString("key_pending_" + scope + "_" + accountScope, "")
+                ?: ""
+        }.getOrDefault("")
+    fun clearPendingSubmit(scope: String,
+        accountScope: String = accountScopeKey()) {
+        prefs.edit().remove(
+            "key_pending_" + scope + "_" + accountScope).commit()
+    }
 }

@@ -449,7 +449,7 @@ INSERT INTO agent_topup_requests (id, agent_id, amount, status, qris_unique_code
   ok(cron.includes("scheduleJob('15 * * * *', () => runAutoIsolate('catchup'))"),
     'cron retry MikroTik tiap jam');
   ok(cron.includes('broadcastSummaryForCustomer') &&
-     cron.includes('generateMonthlyInvoices(_nextBc.m, _nextBc.y)'),
+     cron.includes('generateMonthlyInvoices(_nextBc.m, _nextBc.y,'),
     'cron BC28 basis bulan depan + generate bulan depan');
   ok(cron.includes('ensureBroadcast28Facts') &&
      cron.includes('broadcastPhoneKey(c.phone)'),

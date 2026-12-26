@@ -167,7 +167,7 @@
                   : ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des']; %>
                 <span class="badge bm"><%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(mns[inv.period_month-1]+' '+inv.period_year):'periode belum terbaca' %></span>
                 <% if (String(inv.status || '').trim().toLowerCase() === 'unpaid' && typeof currentPeriodIndex !== 'undefined' && (Number(inv.period_year) * 12 + Number(inv.period_month)) > Number(currentPeriodIndex)) { %><span class="badge bw" title="Tagihan periode depan, belum tertagih">Periode depan</span><% } %>
-                <% if (String(inv.status || '').trim().toLowerCase() === 'unpaid' && inv.unpaidCount > 1 && inv.unpaidPeriods) { %>
+                <% if (String(inv.status || '').trim().toLowerCase() === 'unpaid' && inv.qrisBasisIncluded !== false && inv.unpaidCount > 1 && inv.unpaidPeriods) { %>
                   <div style="font-size:10px;color:var(--danger-text);font-weight:600;margin-top:4px;line-height:1.3;">
                     Total: <%= inv.unpaidPeriods %>
                   </div>
@@ -176,14 +176,14 @@
               <td style="font-size:12px;color:var(--muted)"><%= inv.package_name||'-' %></td>
               <td class="num fw6" style="color:var(--success)">
                 <div><%= (inv.amount===null||inv.amount===undefined||inv.amount==='')?'nominal belum terbaca':'Rp '+Number(inv.amount).toLocaleString('id-ID') %></div>
-                <% if (String(inv.status || '').trim().toLowerCase() === 'unpaid' && inv.unpaidCount > 1 && inv.totalUnpaidAmount) { %>
+                <% if (String(inv.status || '').trim().toLowerCase() === 'unpaid' && inv.qrisBasisIncluded !== false && inv.unpaidCount > 1 && inv.totalUnpaidAmount) { %>
                   <div style="font-size:11px;color:var(--danger);font-weight:700;margin-top:2px">
                     Total Akumulasi: Rp <%= Number(inv.totalUnpaidAmount||0).toLocaleString('id-ID') %>
                   </div>
                 <% } %>
-                <% if (String(inv.status || '').trim().toLowerCase() === 'unpaid' && (inv.accumulatedQrisAmount || inv.qris_amount_unique)) { %>
+                <% if (String(inv.status || '').trim().toLowerCase() === 'unpaid' && inv.qrisBasisIncluded !== false && inv.accumulatedQrisAmount) { %>
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">
-                    QRIS: <span class="mono" style="font-weight:600;color:var(--primary)">Rp <%= Number(inv.accumulatedQrisAmount || inv.qris_amount_unique).toLocaleString('id-ID') %></span>
+                    QRIS: <span class="mono" style="font-weight:600;color:var(--primary)">Rp <%= Number(inv.accumulatedQrisAmount).toLocaleString('id-ID') %></span>
                     <% if (inv.qris_unique_code) { %>
                       <span class="badge bm" style="margin-left:4px">Kode <%= String(inv.qris_unique_code).padStart(3, "0") %></span>
                     <% } %>

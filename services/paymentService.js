@@ -750,6 +750,22 @@ function withPaymentLinkClaim(gateway, fn) {
     const db = require('../config/database');
     const m34 = require('./moneyAudit34Service');
     m34.assertNotMaintenance(db);
+    // Gateway per-invoice tidak boleh membayar Januari/Februari
+    // sendirian melompati tunggakan lama: order hanya dibuat
+    // bila basis bayar-dulu persis tagihan ini sendirian.
+    // Basis gabungan/di luar basis ditolak jujur (definite
+    // tanpa transaksi) dan diarahkan QRIS gabungan. Voucher/
+    // topup/seller (prefix lain) tidak disentuh guard ini.
+    const prefixGuard = String(opts.orderPrefix || 'INV').toUpperCase();
+    if (prefixGuard === 'INV') {
+      const guard = require('./uniqueCodeService')
+        .gatewayInvoiceBasisGuard(invoice && invoice.id);
+      if (!guard.ok) throw gatewayNoTransactionError(guard.message);
+      if (strictGatewayAmount(invoice && invoice.amount) !== guard.basisTotal) {
+        throw gatewayNoTransactionError(
+          'Nominal gateway tidak sama total basis bayar-dulu; link tidak dibuat, muat ulang tagihan.');
+      }
+    }
     const entityType = String(opts.orderPrefix || 'invoice').toLowerCase();
     const entityId = invoice && invoice.id;
     const claim = require('./moneyAudit33Service').claimPaymentLinkCreation(db, {

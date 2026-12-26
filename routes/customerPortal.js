@@ -3153,6 +3153,12 @@ router.post('/public/payment/create/:invoiceId', publicRateLimiter, async (req, 
     const selectedMethod = String(req.body.method || 'QRIS').toUpperCase();
     const gateway = resolveConfiguredGatewayForAmount(settings, inv.amount);
     if (!gateway) throw new Error('Payment gateway belum dikonfigurasi atau nominal terlalu kecil untuk gateway aktif');
+    // Gateway per-invoice + reuse link aktif wajib basis
+    // bayar-dulu tunggal; gabungan/di luar basis ditolak jujur.
+    if (gateway !== 'qris_static') {
+      const basisGuard = uniqueCodeService.gatewayInvoiceBasisGuard(inv.id);
+      if (!basisGuard.ok) throw new Error(basisGuard.message);
+    }
 
     if (gateway === 'qris_static') {
       const { uniqueCode, amountUnique } = ensureInvoiceQrisUnique(inv, false);
@@ -3602,6 +3608,12 @@ router.post('/payment/create/:invoiceId', publicRateLimiter, async (req, res) =>
     const methodRaw = String(req.body?.method || 'QRIS').toUpperCase();
     const gateway = resolveConfiguredGatewayForAmount(settings, inv.amount);
     if (!gateway) throw new Error('Payment gateway belum dikonfigurasi atau nominal terlalu kecil untuk gateway aktif');
+    // Gateway per-invoice + reuse link aktif wajib basis
+    // bayar-dulu tunggal; gabungan/di luar basis ditolak jujur.
+    if (gateway !== 'qris_static') {
+      const basisGuard = uniqueCodeService.gatewayInvoiceBasisGuard(inv.id);
+      if (!basisGuard.ok) throw new Error(basisGuard.message);
+    }
     
     // Jika gateway adalah QRIS Static, auto-use QRIS_STATIC method
     if (gateway === 'qris_static') {
@@ -3799,8 +3811,14 @@ router.post('/payment/proof/:invoiceId', requireInvoiceProofAuth, proofUploadGat
         kind: 'invoice', invoiceId: Number(inv.id),
         periodText: `${moneyPolicy.periodLabel(inv.period_month, inv.period_year)}`,
         customerName: payload ? (inv.customer_name || '') : (profile?.name || inv.customer_name || ''),
-        amountUnique: Number(inv.qris_amount_unique || inv.amount || 0),
-        uniqueCode: Number(inv.qris_unique_code || 0),
+        // Nominal tampil wajib QR basis terbit; Feb di luar
+        // basis tampil 0, bukan nominal QR basi sendirian.
+        amountUnique: (() => { try {
+          return ensureInvoiceQrisUnique(inv, false).amountUnique;
+        } catch (_) { return 0; } })(),
+        uniqueCode: (() => { try {
+          return ensureInvoiceQrisUnique(inv, false).uniqueCode;
+        } catch (_) { return 0; } })(),
         qrisQrUrl: getStaticQrisQrUrl(settings), helpText: '',
         adminWaDigits: getFirstAdminWaDigits(settings),
         publicToken: payload ? token : '', proofUrl: '',

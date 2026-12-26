@@ -4,11 +4,11 @@
  * Keputusan Imam 21 Des 2026:
  * - Auto isolir mengikuti tanggal yang diinput per pelanggan
  *   (isolate_day): tanggal 2 ya tanggal 2, tanggal 5 ya tanggal 5,
- *   dan seterusnya. Tidak boleh sebelum tanggalnya; server yang
- *   sempat mati mengejar sesudah tanggalnya pada bulan yang sama.
- *   Terlewat sampai ganti bulan: menunggu tanggal isolir bulan
- *   berikutnya (tidak dimajukan ke tanggal 1, supaya tidak ada
- *   isolir sebelum tanggal pelanggan).
+ *   dan seterusnya. Tidak boleh sebelum tanggalnya pukul 12.00
+ *   WIB; server yang mati lewat jam itu mengejar pada kesempatan
+ *   pertama sesudahnya (besok pagi langsung, tidak menunggu
+ *   pukul 12.00 lagi), termasuk bila sudah ganti bulan selama
+ *   tunggakannya memang periode yang tanggal isolirnya lewat.
  * - Broadcast berlaku KESELURUHAN: satu tanggal untuk SEMUA
  *   pelanggan PPPoE aktif, tanggal 28 pukul 09.00 WIB, bukan
  *   hanya penunggak dan bukan per tanggal isolir pelanggan.
@@ -29,25 +29,54 @@ function effectiveIsolateDay(isolateDay, fallbackDay, year, month1to12) {
 }
 
 /**
- * Pascabayar: isolir hanya bila hari ini sudah mencapai tanggal
- * isolir pelanggan itu sendiri DAN ada tagihan belum lunas s.d.
- * periode berjalan. Sebelum tanggalnya: tidak, walau menunggak.
+ * Pascabayar: isolir hanya bila momen isolir (tanggal isolir
+ * pelanggan pukul 12.00 WIB) sudah lewat DAN ada tagihan belum
+ * lunas yang momen isolirnya itu. Tepat tanggalnya: hanya mulai
+ * pukul 12.00. Lewat tanggalnya (server mati, hidup besok pagi):
+ * langsung dikejar pagi itu juga, tidak menunggu pukul 12.00
+ * lagi. Tunggakan periode sebelum bulan berjalan momen
+ * isolirnya pasti sudah lewat (termasuk ganti bulan: isolir
+ * tgl 31 Jan terlewat, 1 Feb pagi langsung dikejar, bukan
+ * menunggu 28 Feb); tunggakan periode depan tidak pernah.
+ * unpaidPeriods/oldestUnpaidPeriodIndex memberi tahu periode
+ * tunggakan tertua; tanpa itu hanya tunggakan bulan berjalan
+ * yang diasumsikan (konservatif, tidak mengisolir dini).
+ * `now` wajib sudah dalam WIB (pemanggil memakai getWibNow).
  */
-function postpaidIsolationDue({ now, isolateDay, fallbackDay, unpaidCount }) {
-  if (!(Number(unpaidCount) > 0)) return false;
+function postpaidIsolationDue({ now, isolateDay, fallbackDay, unpaidCount,
+  unpaidPeriods, oldestUnpaidPeriodIndex }) {
+  const curIdx = now.getFullYear() * 12 + (now.getMonth() + 1);
+  let oldestIdx = Number(oldestUnpaidPeriodIndex);
+  if (!Number.isFinite(oldestIdx) && Array.isArray(unpaidPeriods)) {
+    const idxs = unpaidPeriods
+      .map((inv) => Number(inv?.period_year) * 12 + Number(inv?.period_month))
+      .filter((idx) => Number.isFinite(idx) && idx > 0);
+    if (idxs.length) oldestIdx = Math.min(...idxs);
+  }
+  if (!(oldestIdx > 0)) oldestIdx = NaN; // null/0/rusak bukan periode
+  const hasUnpaid = Number(unpaidCount) > 0 || Number.isFinite(oldestIdx);
+  if (!hasUnpaid) return false;
+  if (Number.isFinite(oldestIdx)) {
+    if (oldestIdx < curIdx) return true; // momen isolir periode itu lewat
+    if (oldestIdx > curIdx) return false; // hanya periode depan
+  }
   const day = effectiveIsolateDay(
     isolateDay, fallbackDay, now.getFullYear(), now.getMonth() + 1);
-  return now.getDate() >= day && now.getHours() >= 12;
+  if (now.getDate() > day) return true; // susulan: pagi pun dikejar
+  return now.getDate() === day && now.getHours() >= 12;
 }
 
 /**
  * Tagihan yang menahan buka isolir: hanya yang sudah jatuh
- * tempo menurut tanggal isolir pelanggan. Periode sebelum
- * bulan berjalan selalu menahan; periode bulan berjalan hanya
- * menahan bila hari ini sudah mencapai tanggal isolirnya
+ * tempo menurut tanggal isolir pelanggan pukul 12.00 WIB.
+ * Periode sebelum bulan berjalan selalu menahan; periode bulan
+ * berjalan hanya menahan bila momen isolirnya sudah lewat
  * (isolir tgl 20, hari ini 5 Jan, Des lunas Jan belum ->
- * buka isolir TIDAK ditahan, cron baru mengisolir 20 Jan);
+ * buka isolir TIDAK ditahan, cron baru mengisolir 20 Jan;
+ * tepat tgl 20 sebelum pukul 12.00 juga belum menahan);
  * periode bulan depan tidak pernah menahan (bayar dulu).
+ * `now` wajib sudah dalam WIB; fallbackDay dari setting
+ * isolir_day pemanggil, bukan angka tetap di sini.
  */
 function blockingUnpaidInvoices({ now, isolateDay, fallbackDay,
   invoices } = {}) {
@@ -58,7 +87,10 @@ function blockingUnpaidInvoices({ now, isolateDay, fallbackDay,
     const idx = Number(inv?.period_year) * 12 + Number(inv?.period_month);
     if (!Number.isFinite(idx)) return true; // periode rusak: tahan, jangan tebak
     if (idx < curIdx) return true;
-    if (idx === curIdx) return now.getDate() >= day;
+    if (idx === curIdx) {
+      return now.getDate() > day ||
+        (now.getDate() === day && now.getHours() >= 12);
+    }
     return false;
   });
 }
@@ -621,9 +653,15 @@ function recordBroadcastFailure(progress, ids, kind, opts = {}) {
 /**
  * Target broadcast tagihan tgl 28 (Imam 22 Des): SEMUA pelanggan
  * PPPoE aktif yang punya nomor WA, termasuk yang sudah lunas dan
- * prabayar. Bukan hanya penunggak. Pelanggan nonaktif/terisolir,
- * tanpa secret PPPoE (mis. hotspot/voucher saja), atau tanpa nomor
- * tidak dikirimi. Dedupe nomor bersama di groupBroadcastRecipients.
+ * prabayar. Bukan hanya penunggak. Pelanggan nonaktif, tanpa
+ * secret PPPoE (mis. hotspot/voucher saja), atau tanpa nomor
+ * tidak dikirimi. Pelanggan terisolir (suspended) IKUT sejak
+ * hari pertama campaign bila includeSuspended (cron BC28 selalu
+ * menyalakannya): yang sudah terisolir sebelum tgl 28 dan yang
+ * baru terisolir di tengah hari/sesi BC tetap menerima QR
+ * tagihan bulan depan, bukan dibuang lalu campaign ditandai
+ * selesai tanpanya. Saringan tunggakan untuk suspended ada di
+ * pemanggil. Dedupe nomor bersama di groupBroadcastRecipients.
  * Centang admin no_broadcast_tagihan=1 ("Jangan kirim Broadcast
  * Tagihan (tgl 28)") mengeluarkan pelanggan ITU saja di sini,
  * SEBELUM pengelompokan nomor: pelanggan lain yang berbagi nomor

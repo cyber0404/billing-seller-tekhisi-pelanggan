@@ -150,6 +150,11 @@ Module._load = function (request) {
     getSettingsWithCache: () => ({ ...settings }),
     getCurrentDateInTimezone: () => new Date('2026-12-25T12:00:00+07:00'),
     getNowLocal: () => '2026-12-25 10:00:00',
+    getWibNow: (instant) => instant instanceof Date ? instant : new Date('2026-12-25T12:00:00+07:00'),
+    getWibDateString: () => '2026-12-25',
+    getBroadcastDelaySeconds: () => 15,
+    formatDateWib: () => '25-12-2026',
+    formatTimeLocal: () => '10:00:00',
     formatDateLocal: () => '25-12-2026' };
   if (request.endsWith('mikrotikService')) return {
     setPppoeProfile: async (...a) => { mikrotikCalls.push(['pppoe', ...a]); },

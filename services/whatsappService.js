@@ -302,10 +302,12 @@ const PDF_OTP_LINE =
 /**
  * Pastikan fakta wajib BC28 tampil sopan+elegan walau template
  * tersimpan lama belum memuatnya: paket asli, periode, masa
- * layanan isolir-ke-isolir, total, nominal QRIS, dan baris PDF
- * OTP www.gobes.my.id. Fakta yang sudah tampil tidak didobel.
- * Pelanggan lunas (paid=true) tidak diberi total/QRIS/Rp0.
- * Murni teks; nominal tidak dihitung ulang di sini.
+ * layanan isolir-ke-isolir, batas pembayaran eksplisit
+ * "tanggal isolir pukul 12.00 WIB" beserta tanggalnya, total,
+ * nominal QRIS, dan baris PDF OTP www.gobes.my.id. Fakta yang
+ * sudah tampil tidak didobel. Pelanggan lunas (paid=true)
+ * tidak diberi batas/total/QRIS/Rp0. Murni teks; nominal
+ * tidak dihitung ulang di sini.
  */
 function ensureBroadcast28Facts(message, facts = {}) {
   let text = String(message || '').trim();
@@ -322,6 +324,17 @@ function ensureBroadcast28Facts(message, facts = {}) {
   const masa = String(facts.masaLayanan || '').trim();
   if (masa && !text.includes(masa)) {
     lines.push(`🗓️ *Masa layanan:* ${masa}`);
+  }
+  // Batas eksplisit: frasa persis + tanggal isolir pelanggan.
+  // Template lama yang hanya menulis "sebelum tanggal isolir"
+  // (tanpa jam/tanggal) dilengkapi; yang sudah eksplisit utuh
+  // tidak didobel.
+  const batas = String(facts.batasIsolir || '').trim();
+  if (!facts.paid && batas &&
+      !(text.includes('tanggal isolir pukul 12.00 WIB') &&
+        text.includes(batas))) {
+    lines.push('⏰ *Batas pembayaran:* sebelum tanggal isolir ' +
+      `pukul 12.00 WIB (${batas}).`);
   }
   if (!facts.paid && Number(facts.total) > 0 &&
       !text.includes(Number(facts.total).toLocaleString('id-ID'))) {

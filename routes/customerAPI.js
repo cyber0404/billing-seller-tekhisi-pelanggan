@@ -1662,8 +1662,25 @@ function renderTemplateMessage(template, customer, invoice = null) {
   const pkgName = customer.package_name || customer.packageName || 'Paket Internet';
   const billAmount = invoice ? Number(invoice.amount || 0) : Number(customer.package_price || 0);
   const fmtMoney = new Intl.NumberFormat('id-ID').format(billAmount);
-  const qrisAmount = invoice && Number(invoice.qris_amount_unique || 0) > 0
-    ? Number(invoice.qris_amount_unique) : billAmount;
+  // Nominal QRIS template wajib QR basis bayar-dulu terbit,
+  // bukan nominal basi baris ini (Februari sendirian / sibling
+  // yang sudah dibersihkan). Di luar basis: 0, tidak ada QR
+  // yang diterbitkan lewat template WA admin.
+  let qrisAmount = billAmount;
+  let qrisCode = Number((invoice && invoice.qris_unique_code) || 0);
+  if (invoice && String(invoice.status || '').trim().toLowerCase() === 'unpaid') {
+    try {
+      const ensured = uniqueCodeService.ensureInvoiceQrisUnique(invoice, false);
+      qrisAmount = ensured.amountUnique; qrisCode = ensured.uniqueCode;
+    } catch (e) {
+      if (e && e.qrisBasisBayarDulu) { qrisAmount = 0; qrisCode = 0; }
+      else if (Number(invoice.qris_amount_unique || 0) > 0) {
+        qrisAmount = Number(invoice.qris_amount_unique);
+      }
+    }
+  } else if (invoice && Number(invoice.qris_amount_unique || 0) > 0) {
+    qrisAmount = Number(invoice.qris_amount_unique);
+  }
   const fmtQrisMoney = new Intl.NumberFormat('id-ID').format(qrisAmount);
 
   const period = invoice
@@ -1685,7 +1702,7 @@ function renderTemplateMessage(template, customer, invoice = null) {
     // gambar QRIS dilampirkan jalur suspendCustomer yang sama
     // seperti broadcast; nominal/status tagihan tidak diubah.
     .replace(/\{\{qris_nominal\}\}/gi, fmtQrisMoney)
-    .replace(/\{\{qris_kode\}\}/gi, String((invoice && invoice.qris_unique_code) || 0).padStart(3, '0'))
+    .replace(/\{\{qris_kode\}\}/gi, String(qrisCode || 0).padStart(3, '0'))
     .replace(/\{\{qris_qr\}\}/gi, 'Silakan scan gambar QRIS terlampir untuk melakukan pembayaran.')
     .replace(/\{\{link_portal\}\}/gi, link)
     .replace(/\{\{link\}\}/gi, link)
@@ -10519,10 +10536,14 @@ function ensureCustomerApiInvoiceQrisUnique(inv) {
       return { uniqueCode: null, amountUnique: null };
     }
     return { uniqueCode, amountUnique };
-  } catch (_) {
+  } catch (e) {
     // Nominal/kode lama TIDAK dipakai ulang sebagai tebakan:
     // bisa basi (tunggakan berubah) atau tagihan sudah lunas.
-    return { uniqueCode: null, amountUnique: null };
+    // Tagihan di luar basis bayar-dulu (Februari) alasannya
+    // jujur, bukan "nominal belum terbaca".
+    return { uniqueCode: null, amountUnique: null,
+      basisReason: e && e.qrisBasisBayarDulu
+        ? 'belum_masuk_basis_bayar_dulu' : null };
   }
 }
 // Keadaan QRIS tagihan yang jujur untuk detail/gambar/cek publik:
@@ -10554,7 +10575,7 @@ function invoiceQrisState(inv, settings) {
   }
   const info = ensureCustomerApiInvoiceQrisUnique(inv);
   if (info.uniqueCode === null || info.amountUnique === null) {
-    out.qrisReason = 'nominal_belum_terbaca'; return out;
+    out.qrisReason = info.basisReason || 'nominal_belum_terbaca'; return out;
   }
   out.uniqueCode = info.uniqueCode;
   out.totalAmount = info.amountUnique;
@@ -10748,8 +10769,15 @@ function publicCheckBillHandler(req, res) {
         packageName: cust.package_name || null
       },
       unpaidCount: list.length,
-      totalUnpaid: list.every(item => item.baseAmount !== null)
-        ? list.reduce((sum, item) => sum + item.baseAmount, 0) : null,
+      // Total yang harus dibayar = basis bayar-dulu (s.d. bulan
+      // depan), sama dasar QR gabungan. Februari di luar basis
+      // tidak ikut total, walau baris tagihannya tetap tampil
+      // dengan qrisReason belum_masuk_basis_bayar_dulu.
+      totalUnpaid: (() => {
+        const basis = uniqueCodeService.invoiceQrisBasis(cust.id);
+        return basis.ids.length && !basis.invalidBasisAmount
+          ? basis.total : null;
+      })(),
       qrisPayableTotal: list.length && list[0].qrisAvailable
         ? list[0].totalAmount : null,
       invoices: list
@@ -10908,6 +10936,15 @@ router.post('/invoices/:id/pay', requireCustomerApiAuth, async (req, res) => {
         ? method
         : (selectedGateway === 'midtrans' ? 'SNAP' : selectedGateway.toUpperCase()));
 
+  // Gateway per-invoice + reuse link/idempotency wajib basis
+  // bayar-dulu tunggal; gabungan/di luar basis ditolak jujur.
+  if (selectedGateway !== 'qris_static') {
+    const basisGuard = uniqueCodeService.gatewayInvoiceBasisGuard(inv.id);
+    if (!basisGuard.ok) {
+      return res.status(409).json({ success: false,
+        code: 'BASIS_BAYAR_DULU', message: basisGuard.message });
+    }
+  }
   if (selectedGateway === 'qris_static') {
     const qrisState = invoiceQrisState(inv, settings);
     if (!qrisState.qrisAvailable) {

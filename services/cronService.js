@@ -328,10 +328,12 @@ function startCronJobs() {
           // tgl 5 ya tgl 5. Sebelum tanggalnya tidak diisolir.
           const customerIsolirDay = isolirSchedule.effectiveIsolateDay(
             c.isolate_day, getSetting('isolir_day', 2), now.getFullYear(), now.getMonth() + 1);
-          const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid' AND (period_year<? OR (period_year=? AND period_month<=?))").get(c.id, now.getFullYear(), now.getFullYear(), now.getMonth()+1)?.cnt || 0;
+          const unpaidRow = db.prepare("SELECT COUNT(*) as cnt, MIN(period_year*12+period_month) as oldest_idx FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'unpaid' AND (period_year<? OR (period_year=? AND period_month<=?))").get(c.id, now.getFullYear(), now.getFullYear(), now.getMonth()+1);
+          const unpaidCount = unpaidRow?.cnt || 0;
           if (isolirSchedule.postpaidIsolationDue({
             now, isolateDay: c.isolate_day,
-            fallbackDay: getSetting('isolir_day', 2), unpaidCount })) {
+            fallbackDay: getSetting('isolir_day', 2), unpaidCount,
+            oldestUnpaidPeriodIndex: unpaidRow?.oldest_idx })) {
             try {
               logger.info(`[CRON] Isolir otomatis PASCABAYAR: ${c.name} (${c.pppoe_username || c.hotspot_username || '-'}) - Tgl Isolir: ${customerIsolirDay}`);
               const rIso2 = await customerSvc.suspendCustomer(c.id);
@@ -357,7 +359,11 @@ function startCronJobs() {
     try {
       if (mode === 'catchup') {
         await runAutoIsolateInner('retry');
-        if (getWibNow().getHours() >= 12) await runAutoIsolateInner('postpaid');
+        // Susulan jalan jam berapa pun: gerbang tanggal+pukul
+        // 12.00 WIB per pelanggan ada di postpaidIsolationDue +
+        // isolationGuard, jadi pagi sesudah tanggal isolir
+        // langsung dikejar dan sebelum momennya tidak pernah.
+        await runAutoIsolateInner('postpaid');
       } else await runAutoIsolateInner(mode);
     } finally { isolirRunning = false; }
   };
@@ -532,7 +538,12 @@ function startCronJobs() {
         ? { m: 1, y: _bcCampaign.year + 1 }
         : { m: _bcCampaign.month + 1, y: _bcCampaign.year };
       try {
-        const madeBc = billingSvc.generateMonthlyInvoices(_nextBc.m, _nextBc.y);
+        // includeSuspended: yang sudah terisolir sebelum tgl 28
+        // tetap diterbitkan tagihan bulan depannya agar QR BC
+        // Januari benar-benar ada (status tidak diaktifkan;
+        // ditangguhkan juga tidak diaktifkan dini di sini).
+        const madeBc = billingSvc.generateMonthlyInvoices(_nextBc.m, _nextBc.y,
+          { includeSuspended: true });
         if (madeBc > 0) logger.info(`[CRON] BC28: ${madeBc} tagihan bulan depan ${_nextBc.m}/${_nextBc.y} diterbitkan sebelum broadcast.`);
       } catch (e) {
         logger.error(`[CRON] BC28: generate tagihan bulan depan gagal: ${e.message}`);
@@ -555,26 +566,57 @@ function startCronJobs() {
       `📦 *Paket:* {{paket}}\n` +
       `📅 *Periode:* {{periode}}\n` +
       `🗓️ *Masa layanan:* {{masa_layanan}}\n` +
+      `⏰ *Batas pembayaran:* sebelum tanggal isolir pukul 12.00 WIB ({{batas_isolir}})\n` +
       `💰 *Total Tagihan:* Rp {{tagihan}}\n` +
       `💰 *Nominal QRIS:* Rp {{qris_nominal}}\n\n` +
       `Portal pelanggan: {{link}}\n\n` +
       `Terima kasih atas perhatian dan kerja sama Kakak.\n` +
       `Salam hormat,\nTim Gobes Net`;
     const template = normalizeReminderTemplate(String(db.getAppSetting('whatsapp_auto_billing_message', defaultTemplate) || defaultTemplate));
-    const defaultQrisTemplate = `{{sapaan}}\n\nTerima kasih atas kepercayaan Kakak menggunakan layanan Gobes Net. Dengan hormat kami sampaikan rincian tagihan bulan depan Kakak:\n\n👤 *Pelanggan:* {{nama}}\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n🗓️ *Masa layanan:* {{masa_layanan}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih atas perhatian dan kerja sama Kakak.\nSalam hormat,\nTim Gobes Net`;
+    const defaultQrisTemplate = `{{sapaan}}\n\nTerima kasih atas kepercayaan Kakak menggunakan layanan Gobes Net. Dengan hormat kami sampaikan rincian tagihan bulan depan Kakak:\n\n👤 *Pelanggan:* {{nama}}\n📦 *Paket:* {{paket}}\n📅 *Periode:* {{periode}}\n🗓️ *Masa layanan:* {{masa_layanan}}\n⏰ *Batas pembayaran:* sebelum tanggal isolir pukul 12.00 WIB ({{batas_isolir}})\n💰 *Total Tagihan:* Rp {{tagihan}}\n💰 *Nominal QRIS (termasuk kode unik):* Rp {{qris_nominal}}\n\n{{qris_qr}}\n\nPortal pelanggan: {{link}}\n\nTerima kasih atas perhatian dan kerja sama Kakak.\nSalam hormat,\nTim Gobes Net`;
     const templateQris = normalizeQrisManualTemplate(String(db.getAppSetting('whatsapp_billing_qris_message', defaultQrisTemplate) || defaultQrisTemplate));
     const templateBroadcastPaid = normalizeBroadcastPaidTemplate(db.getAppSetting('whatsapp_broadcast_paid_message', ''));
 
     // Target BC tgl 28: SEMUA pelanggan PPPoE aktif (Imam 22 Des),
-    // bukan hanya penunggak. Dedupe per nomor bersama sesudah ini:
-    // satu nomor ditandai terkirim untuk semua id-nya, jeda
-    // anti-spam broadcast waGuard tetap berlaku per kiriman.
+    // bukan hanya penunggak, DITAMBAH pelanggan terisolir yang
+    // masih menunggak s.d. tagihan bulan depan campaign: yang
+    // sudah terisolir sebelum tgl 28 dan yang baru terisolir di
+    // tengah hari/sesi BC (susulan hari sama) tetap menerima QR
+    // Januari, bukan dibuang. includeSuspended SELALU true di
+    // campaign ini, bukan hanya saat catch-up. Dedupe per nomor
+    // bersama sesudah ini: satu nomor ditandai terkirim untuk
+    // semua id-nya, jeda anti-spam waGuard tetap per kiriman.
     const _campT = isolirSchedule.parseBroadcastKey(_bcKey);
     const _maxT = _campT ? _campT.year * 12 + _campT.month + 1 : 0;
-    const eligibleCustomers = isolirSchedule.broadcastTargets(customers, { includeSuspended: _bc.catchUp })
-      .filter((c) => moneyStatus42.isCustomerActiveStatus(c.status) ||
-        (billingSvc.getUnpaidInvoicesByCustomerId(c.id) || []).some((inv) =>
-          Number(inv.period_year) * 12 + Number(inv.period_month) <= _maxT && Number(inv.amount) > 0));
+    const eligibleBcCustomers = (list) =>
+      isolirSchedule.broadcastTargets(list, { includeSuspended: true })
+        .filter((c) => moneyStatus42.isCustomerActiveStatus(c.status) ||
+          (billingSvc.getUnpaidInvoicesByCustomerId(c.id) || []).some((inv) =>
+            Number(inv.period_year) * 12 + Number(inv.period_month) <= _maxT && Number(inv.amount) > 0));
+    const eligibleCustomers = eligibleBcCustomers(customers);
+    const initialEligibleIds = new Set(eligibleCustomers.map((c) => Number(c.id)));
+    // Sisa eligible yang BELUM terkirim/terminal menurut data
+    // segar. Dipakai sebelum campaign ditandai done: pelanggan
+    // yang baru jadi eligible di tengah sesi (baru terisolir,
+    // baru aktif, nomor baru diisi) tidak boleh tertinggal
+    // sementara campaign dinyatakan selesai tanpanya.
+    const remainingNewEligibleBc = () => {
+      const freshEligible = eligibleBcCustomers(customerSvc.getAllCustomers());
+      const remaining = [];
+      for (const c of freshEligible) {
+        const id = Number(c.id);
+        if (initialEligibleIds.has(id)) continue;
+        if (_bcProgress.sentIds.has(id) ||
+            _bcProgress.terminalFailedIds.has(id)) continue;
+        try {
+          const pk = require('./moneyAudit34Service').peekBroadcastRecipient(db, {
+            campaign: 'broadcast28:' + _bcKey, customerId: c.id, phone: c.phone });
+          if (pk.claimed) { _bcProgress.sentIds.add(id); continue; }
+        } catch (_) {}
+        remaining.push(c);
+      }
+      return remaining;
+    };
     const _bcGrouped = isolirSchedule.groupBroadcastRecipients(
       eligibleCustomers, _bcProgress.sentIds);
     for (const id of _bcGrouped.alreadyNotifiedIds) _bcProgress.sentIds.add(id);
@@ -627,6 +669,17 @@ function startCronJobs() {
       }
     }
     if (targetCustomers.length === 0) {
+      // Cek ulang segar: yang baru eligible (mis. baru terisolir
+      // sesudah daftar awal dibuat) menahan done; sesi berikutnya
+      // dalam jendela campaign mengiriminya.
+      const newEligibleEmpty = remainingNewEligibleBc();
+      if (newEligibleEmpty.length) {
+        _bcProgress.lastBlockedReason = 'new-eligible-pending';
+        _bcSaveProgress(false);
+        _bcNotify('partial-new-eligible', '⚠️ Broadcast tagihan tanggal 28 belum tuntas',
+          `${newEligibleEmpty.length} pelanggan baru menjadi target (baru terisolir/baru aktif) dan belum menerima broadcast; campaign TIDAK ditandai selesai dan sisa dikejar jadwal berikutnya dalam jendela ${isolirSchedule.BROADCAST_CATCHUP_MAX_AGE_DAYS} hari.`, 'warning');
+        return;
+      }
       logger.info('[CRON] Tidak ada pelanggan PPPoE aktif bernomor WA untuk broadcast hari ini.');
       _bcProgress.lastBlockedReason = null;
       _bcSaveProgress(true);
@@ -815,7 +868,12 @@ function startCronJobs() {
           }));
           const bcMasaLabels = [...new Set(bcWindows
             .map((x) => x.window && x.window.label).filter(Boolean))];
-          const bcMasa = bcMasaLabels.length === 1 ? bcMasaLabels[0] : '';
+          // Grup beda tanggal isolir: semua masa disebut, tidak
+          // dikosongkan (pesan wajib memuat masa layanan jelas).
+          const bcMasa = bcMasaLabels.join('; ');
+          const bcBatasLabels = [...new Set(bcWindows
+            .map((x) => x.window && x.window.startLabel).filter(Boolean))];
+          const bcBatas = bcBatasLabels.join('; ');
           const bcPeriodeDepan = bcWindows[0] && bcWindows[0].window
             ? bcWindows[0].window.periodLabel : '';
           const bcPaketAsli = [...new Set(groupCustomers
@@ -853,6 +911,7 @@ function startCronJobs() {
             .replace(/{{rincian}}/gi, () => fact(displayPeriode || '-'))
             .replace(/{{periode}}/gi, () => fact(displayPeriode || '-'))
             .replace(/{{masa_layanan}}/gi, () => fact(bcMasa || '-'))
+            .replace(/{{batas_isolir}}/gi, () => fact(bcBatas || '-'))
             .replace(/{{paket}}/gi, () => fact(bcPaketAsli || c.package_name || '-'))
             .replace(/{{link_portal}}/gi, () => loginLink)
             .replace(/{{link}}/gi, () => loginLink);
@@ -865,7 +924,7 @@ function startCronJobs() {
               const win = (bcWindows.find((x) =>
                 Number(x.customer.id) === Number(q.customerId)) || {}).window;
               return `• *${q.name}* — ${q.periodText}: Rp ${q.total.toLocaleString('id-ID')}` +
-              (win ? ` (masa layanan ${win.label})` : '') +
+              (win ? ` (masa layanan ${win.label}; batas sebelum tanggal isolir pukul 12.00 WIB (${win.startLabel}))` : '') +
               (q.amountUnique > 0 ? ` (bayar QRIS persis Rp ${q.amountUnique.toLocaleString('id-ID')}${q.imageBuffer ? ', gambar QR atas nama ini dikirim terpisah' : ''})` : ''); });
             formattedMsg += `\n\n📋 *Rincian per pelanggan (bayar terpisah per nama, jangan digabung):*\n${lines.join('\n')}` +
               (qrisPerCustomer.some((q) => q.imageBuffer)
@@ -882,6 +941,7 @@ function startCronJobs() {
             periode: hasUnpaid ? (displayPeriode || bcPeriodeDepan)
               : bcPeriodeDepan,
             masaLayanan: bcMasa,
+            batasIsolir: bcBatas,
             total: totalTagihan,
             qrisNominal: groupCustomers.length === 1 &&
               qrisPerCustomer[0] ? qrisPerCustomer[0].amountUnique : 0
@@ -893,10 +953,11 @@ function startCronJobs() {
           // Cek ulang segar tepat sebelum claim/kirim.
           {
             const freshMap = new Map(customerSvc.getAllCustomers().map((x) => [Number(x.id), x]));
-            const includeSuspended = _bc.catchUp || _bcProgress.started;
+            // Baru terisolir di tengah sesi hari yang sama tetap
+            // target (QR Januari tetap dikirim), bukan dibuang.
             const still = groupCustomers.filter((gc) => {
               const f = freshMap.get(Number(gc.id));
-              return f && isolirSchedule.broadcastTargets([f], { includeSuspended }).length === 1;
+              return f && isolirSchedule.broadcastTargets([f], { includeSuspended: true }).length === 1;
             });
             const settingsOff = !bool43(getSetting('whatsapp_auto_billing_enabled', false), false) ||
               !bool43(getSetting('whatsapp_enabled', false), false) ||
@@ -1181,9 +1242,17 @@ function startCronJobs() {
       }
     }
 
-    // Selesai hanya bila tidak ditahan waGuard dan tidak ada
-    // gagal yang masih bisa dikejar; gagal permanen/gave-up
-    // terminal tidak menahan, tetapi wajib terlihat admin.
+    // Selesai hanya bila tidak ditahan waGuard, tidak ada gagal
+    // yang masih bisa dikejar, dan tidak ada pelanggan yang baru
+    // jadi eligible di tengah sesi (baru terisolir/baru aktif)
+    // yang belum terkirim; gagal permanen/gave-up terminal tidak
+    // menahan, tetapi wajib terlihat admin.
+    const newEligiblePending = remainingNewEligibleBc();
+    if (newEligiblePending.length) {
+      retryableFailed += newEligiblePending.length;
+      _bcProgress.lastBlockedReason = 'new-eligible-pending';
+      logger.warn(`[CRON] BC28: ${newEligiblePending.length} pelanggan baru eligible belum terkirim; campaign tidak ditandai selesai.`);
+    }
     const bcDone = !guardHeld && retryableFailed === 0;
     _bcProgress.lastAttemptAt = new Date().toISOString();
     if (bcDone) _bcProgress.lastBlockedReason = null;
@@ -1193,7 +1262,7 @@ function startCronJobs() {
       bcDone ? '✅ Broadcast tagihan tanggal 28 selesai' : '⚠️ Broadcast tagihan tanggal 28 belum tuntas',
       `Target sesi ini ${targetCustomers.length} nomor, terkirim ${sent}, gagal/ditahan ${failed}` +
       (terminalFailedSession ? `, gagal permanen sesi ini ${terminalFailedSession} pelanggan` : '') +
-      `, sisa dikejar ${bcDone ? 0 : Math.max(0, targetCustomers.length - sent - sessionTerminalGroups)} nomor. Total tercatat menerima ${_bcProgress.sentIds.size} pelanggan.` +
+      `, sisa dikejar ${bcDone ? 0 : Math.max(0, targetCustomers.length - sent - sessionTerminalGroups) + newEligiblePending.length} nomor. Total tercatat menerima ${_bcProgress.sentIds.size} pelanggan.` +
       (_bcProgress.terminalFailedIds.size
         ? ` Gagal permanen total (tidak dikejar lagi): ${_bcProgress.terminalFailedIds.size} pelanggan (ID ${[..._bcProgress.terminalFailedIds].join(', ')}); periksa nomor WA mereka.`
         : '') +
