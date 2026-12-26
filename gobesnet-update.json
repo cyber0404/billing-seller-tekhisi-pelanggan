@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.26.160510",
-  "notes": "kunci transaksi AliJaya frasa merchant OTP portal aktif BC lunas palsu WA isolir sesudah bayar hapus permanen riwayat QRIS",
+  "version": "2026.12.26.163833",
+  "notes": "P1 DANA AliJaya kredit gagal review retry QR belum lunas tidak dipakai ulang zona WIB kunci guard modem",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "183b0b673650987e17fb1c9fdbb3ab120e80f9ddfc20d51cd66517eea88cbac7",
-      "size": 203628
+      "sha256": "d240ab3372b517ea2f6dc7071e175d2f2b77223f692a3b0e8372e02d375cd48f",
+      "size": 211912
     },
     {
       "path": "config/customerTag.js",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "2dbee0964de1edcd1d4d36b665925aad6e2d6fffdf721c26ed797c7c03bbc33a",
-      "size": 670669
+      "sha256": "63b61858f782b2292adc216f5321054f8716dedf01b48b7ba0be73ecf5768e71",
+      "size": 671283
     },
     {
       "path": "routes/agentPortal.js",
@@ -494,13 +494,13 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "7c170fe5641cf2a4b7c13bbfaa0004d2042bae500469758b3a2b35b277c46ee2",
-      "size": 733895
+      "sha256": "00dd7739cc1c8944cdb0ce21f66252a29ff6ce84f2a51c32f068aecc3076fce9",
+      "size": 735058
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "5a57d8042ca8a2073127314123e9974254c1834219f7eac47fb0b59a4e93e8b5",
-      "size": 271104
+      "sha256": "1a1d89783f4589589ae8449764a349b23db5cf87d7846e7c168d5e7b31eebe2f",
+      "size": 273451
     },
     {
       "path": "routes/financePortal.js",
@@ -1939,8 +1939,8 @@
     },
     {
       "path": "services/customerDeviceService.js",
-      "sha256": "a146289ab11059e60f9706c394ab4049d19c185b382e1ca1dbc682d383a624b9",
-      "size": 64969
+      "sha256": "43e6b7ab36aff426cb0c2bbc1d6b1928dd9ba991471772dda33066c6130a7829",
+      "size": 76723
     },
     {
       "path": "services/customerPermanentDeleteService.js",
@@ -1949,8 +1949,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "de4a6443b838b7f9410774910c7c7d96185cd10e5a406adce4ff94577a057b04",
-      "size": 138435
+      "sha256": "62b8784bd6a3f5e4eba78ff3f914c863c50940f90bcc5c3d2d2a7354ae05dd35",
+      "size": 141810
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -2219,8 +2219,8 @@
     },
     {
       "path": "services/uniqueCodeService.js",
-      "sha256": "817d0bb5b2d2f1b577d4da0419fb5aa797b8eb6bcd69cc43e778218d32a351d7",
-      "size": 60784
+      "sha256": "44a414342f0313a0362b5d5f3c27819fc7c45498d3a80a03d12650d5c870735c",
+      "size": 64341
     },
     {
       "path": "services/usageService.js",
