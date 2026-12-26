@@ -156,6 +156,15 @@ class AdminWebhookGatewayFragment : Fragment() {
                     if (synced == synced.trim()) {
                         CustomerApplication.sessionManager.setGatewaySecret(synced)
                         draftSecret = null
+                        // Antrean yang tertahan karena secret
+                        // kosong dibangunkan sekarang juga, tidak
+                        // menunggu notifikasi/login berikutnya.
+                        if (net.gobes.billing.service.PaymentGatewayPolicy
+                                .shouldWakeQueueAfterSecretSync(synced)) {
+                            try {
+                                PaymentNotificationListenerService.wakeQueue()
+                            } catch (_: Exception) {}
+                        }
                     }
                 }
             }
@@ -239,6 +248,64 @@ class AdminWebhookGatewayFragment : Fragment() {
         }
         masterCard.addView(masterInner)
         contentContainer.addView(masterCard)
+
+        // Kiriman gagal batas (20x) tidak jalan buntu: tombol
+        // Coba lagi hanya tampil saat memang ada yang gagal.
+        val failedCount = try {
+            PaymentNotificationListenerService.failedQueueCount(ctx)
+        } catch (_: Exception) { 0 }
+        if (failedCount > 0) {
+            val retryCard = CardView(ctx).apply {
+                radius = dpPxF(20f)
+                setCardBackgroundColor(Color.parseColor("#451A03"))
+                cardElevation = dpPxF(3f)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { setMarginsDp(0, 0, 0, 16) }
+            }
+            val retryInner = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPaddingDp(24, 20, 24, 20)
+            }
+            retryInner.addView(TextView(ctx).apply {
+                text = "⚠️ $failedCount kiriman pembayaran gagal " +
+                    "terkirim 20 kali dan masih tersimpan di antrean HP ini."
+                setTextColor(Color.parseColor("#FDE68A")); textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 6)
+            })
+            retryInner.addView(TextView(ctx).apply {
+                text = "Pastikan gateway aktif dan server/secret sudah " +
+                    "benar, lalu tekan Coba lagi. Kiriman yang sama " +
+                    "tidak dikredit dobel; server yang menjaga."
+                setTextColor(Color.parseColor("#FCD34D")); textSize = 11.5f
+                setPaddingDp(0, 0, 0, 12)
+            })
+            retryInner.addView(Button(ctx).apply {
+                text = "🔁 Coba lagi ($failedCount kiriman gagal)"
+                setTextColor(Color.WHITE); textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                backgroundTintList = ColorStateList.valueOf(
+                    Color.parseColor("#D97706"))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT)
+                setOnClickListener {
+                    val reset = try {
+                        PaymentNotificationListenerService
+                            .retryFailedManually(ctx)
+                    } catch (_: Exception) { 0 }
+                    Toast.makeText(ctx,
+                        if (reset > 0)
+                            "🔁 $reset kiriman gagal dicoba lagi sekarang."
+                        else "Tidak ada kiriman gagal yang perlu dicoba lagi.",
+                        Toast.LENGTH_LONG).show()
+                    renderUI()
+                }
+            })
+            retryCard.addView(retryInner)
+            contentContainer.addView(retryCard)
+        }
 
         // 2. PERMISSION STATUS CARD
         val permCard = CardView(ctx).apply {
@@ -400,6 +467,14 @@ class AdminWebhookGatewayFragment : Fragment() {
                 session.setGatewayCustomUrl("")
                 session.setGatewaySecret(enteredSecret)
                 draftUrl = null; draftSecret = null
+                // Secret baru terisi manual: antrean tertahan
+                // secret kosong langsung dilanjutkan.
+                if (net.gobes.billing.service.PaymentGatewayPolicy
+                        .shouldWakeQueueAfterSecretSync(enteredSecret)) {
+                    try {
+                        PaymentNotificationListenerService.wakeQueue()
+                    } catch (_: Exception) {}
+                }
                 Toast.makeText(ctx,
                     "✅ Pengaturan webhook tersimpan untuk server terkonfigurasi.",
                     Toast.LENGTH_LONG).show()

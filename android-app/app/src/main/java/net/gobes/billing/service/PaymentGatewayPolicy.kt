@@ -111,13 +111,121 @@ object PaymentGatewayPolicy {
         serverConfigured: Boolean
     ): Boolean = gatewayEnabled && loggedInAsAdmin && serverConfigured
 
+    /** Batas percobaan gagal sebelum item menunggu "Coba lagi". */
+    const val MAX_ATTEMPTS = 20
+
+    // Dua preset Imam adalah server fisik yang SAMA: alamat publik
+    // dan alamat ZeroTier-nya. Mengganti preset di antara keduanya
+    // bukan ganti server: gateway tetap hidup, secret dan antrean
+    // tetap (scope sama). Hanya pasangan persis ini yang disamakan;
+    // host/skema/port lain tetap server berbeda (reset + alasan).
+    private const val PRESET_PUBLIC = "https://www.gobes.my.id"
+    private const val PRESET_ZEROTIER = "http://10.243.72.248:3001"
+
+    /**
+     * Scope kanonis server untuk gateway/antrean/akun: kedua preset
+     * di atas dipetakan ke alamat publiknya (scope lama pengguna
+     * preset publik tidak berubah), server lain apa adanya sesudah
+     * normalisasi ringan (huruf skema/host, slash akhir, port
+     * bawaan skema). Kosong tetap kosong.
+     */
+    fun canonicalServerScope(server: String): String {
+        var clean = server.trim().trimEnd('/')
+        if (clean.isEmpty()) return ""
+        val schemeEnd = clean.indexOf("://")
+        if (schemeEnd > 0) {
+            val scheme = clean.substring(0, schemeEnd).lowercase(Locale.ROOT)
+            var authority = clean.substring(schemeEnd + 3)
+                .substringBefore('/').lowercase(Locale.ROOT)
+            // Port bawaan skema tidak membedakan server.
+            authority = when {
+                scheme == "https" && authority.endsWith(":443") ->
+                    authority.dropLast(4)
+                scheme == "http" && authority.endsWith(":80") ->
+                    authority.dropLast(3)
+                else -> authority
+            }
+            clean = "$scheme://$authority"
+        } else {
+            clean = clean.lowercase(Locale.ROOT)
+        }
+        return if (clean == PRESET_ZEROTIER) PRESET_PUBLIC else clean
+    }
+
+    /**
+     * Bentuk alamat lama server yang sama (untuk memindahkan
+     * antrean scope lama preset ZeroTier ke scope kanonis saat
+     * upgrade): hanya pasangan preset di atas yang punya bentuk
+     * lain, server lain tidak.
+     */
+    fun legacyServerScopes(server: String): List<String> =
+        if (canonicalServerScope(server) == PRESET_PUBLIC)
+            listOf(PRESET_PUBLIC, PRESET_ZEROTIER) else emptyList()
+
+    /** Dua alamat menunjuk server yang sama untuk gateway? */
+    fun isSameServerScope(first: String, second: String): Boolean =
+        canonicalServerScope(first) == canonicalServerScope(second)
+
     /**
      * Gateway adalah konfigurasi perangkat+server (AliJaya: logout
      * hanya menghapus token/id/nama, gateway tetap hidup). Reset
-     * hanya bila server benar-benar berganti.
+     * hanya bila server benar-benar berganti; ganti preset publik
+     * <-> ZeroTier server yang sama tidak mereset apa pun.
      */
     fun shouldResetGateway(previousServer: String, newServer: String): Boolean =
-        previousServer.trimEnd('/') != newServer.trimEnd('/')
+        !isSameServerScope(previousServer, newServer)
+
+    /**
+     * Antrean yang tertahan karena secret kosong wajib dibangunkan
+     * begitu secret tersinkron/terisi: secret tidak kosong = bangun
+     * (gerbang listener tetap memeriksa gateway hidup + admin
+     * login, jadi membangunkan tidak pernah mengirim paksa).
+     * Secret kosong hasil sinkron tidak membangunkan apa pun.
+     */
+    fun shouldWakeQueueAfterSecretSync(syncedSecret: String): Boolean =
+        syncedSecret.isNotBlank()
+
+    /** Item sudah gagal sampai batas dan menunggu "Coba lagi"? */
+    fun isFailedAwaitingManualRetry(attempts: Int): Boolean =
+        attempts >= MAX_ATTEMPTS
+
+    /**
+     * "Coba lagi" manual: hanya item gagal batas yang attempts-nya
+     * direset ke 0 (dan jadwalnya dimajukan pemanggil); item lain
+     * tidak disentuh agar backoff-nya tidak hilang.
+     */
+    fun attemptsAfterManualRetry(attempts: Int): Int =
+        if (isFailedAwaitingManualRetry(attempts)) 0 else attempts
+
+    /**
+     * Respons duplicate yang masih diproses server BUKAN kegagalan:
+     * server sudah menerima event ini dan dedupe-nya yang menjaga
+     * tidak dobel kredit. Attempts gagal tidak dibakar, berapa pun
+     * lama server memproses; item dijadwal ulang saja. Hanya
+     * kegagalan yang belum diputuskan server (RETRY_STOP) yang
+     * membakar attempts menuju batas gagal.
+     */
+    fun burnsFailedAttempt(outcome: Outcome): Boolean =
+        outcome == Outcome.RETRY_STOP
+
+    fun attemptsAfterOutcome(attempts: Int, outcome: Outcome): Int =
+        if (burnsFailedAttempt(outcome)) attempts + 1 else attempts
+
+    /**
+     * Jeda jadwal ulang duplicate-processing: naik bertahap menurut
+     * berapa kali server menjawab masih memproses (penghitung
+     * terpisah dari attempts gagal), berhenti di 30 menit agar
+     * server yang macet tidak membangunkan HP terus-menerus.
+     */
+    fun duplicateProcessingDelayMs(processingWaits: Int): Long =
+        when {
+            processingWaits <= 0 -> 30_000L
+            processingWaits == 1 -> 60_000L
+            processingWaits == 2 -> 120_000L
+            processingWaits == 3 -> 300_000L
+            processingWaits == 4 -> 600_000L
+            else -> 1_800_000L
+        }
 
     /**
      * Identitas kejadian untuk event_id server: isi + nominal +

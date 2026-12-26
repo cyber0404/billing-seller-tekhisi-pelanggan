@@ -799,6 +799,21 @@ function ensureInvoiceQrisUnique(inv, force = false) {
   return uniqueCodeService.ensureInvoiceQrisUnique(inv, force);
 }
 
+/**
+ * Nominal bayar dashboard/cek publik: satu basis bayar-dulu
+ * s.d. bulan depan sama QR gabungan (Februari di luar basis
+ * terpisah). QR diterbitkan (ensure) hanya bila QRIS statis
+ * memang dikonfigurasi, agar nominal tampil persis nominal QR;
+ * selain itu basisTotal tampil dengan label +kode unik di view.
+ */
+function qrisPayableForCustomer(customerId, settings) {
+  try {
+    const configured = paymentSvc.isGatewayConfigured(settings, 'qris_static');
+    return uniqueCodeService.basisPayableSummary(customerId,
+      { ensure: configured });
+  } catch (_) { return null; }
+}
+
 function ensureVoucherOrderQrisUnique(order, force = false) {
   return uniqueCodeService.ensureVoucherOrderQrisUnique(order, force);
 }
@@ -1192,6 +1207,7 @@ router.get('/check-billing', publicRateLimiter, async (req, res) => {
     settings,
     query,
     customer,
+    qrisPayable: customer ? qrisPayableForCustomer(customer.id, settings) : null,
     invoices,
     unpaidInvoices,
     invoiceTokens,
@@ -2497,6 +2513,7 @@ router.get('/dashboard', async (req, res) => {
     customer: deviceData || fallbackCustomer(loginId),
     profile: profile || null,
     invoices: invoices || [],
+    qrisPayable: qrisPayableForCustomer(profile.id, settings),
     tickets: tickets || [],
     settings,
     paymentChannels,
@@ -2969,6 +2986,7 @@ router.post('/change-tag', async (req, res) => {
       customer: data || fallbackCustomer(oldTag),
       profile: ownProfile || null,
       invoices: invoices || [],
+      qrisPayable: ownProfile ? qrisPayableForCustomer(ownProfile.id, settings) : null,
       tickets: [],
       settings,
       paymentChannels: [],
@@ -3060,6 +3078,7 @@ router.post('/change-tag', async (req, res) => {
     customer: deviceData || fallbackCustomer(resolvedPhone),
     profile: profile || null,
     invoices: invoices || [],
+    qrisPayable: profile ? qrisPayableForCustomer(profile.id, settings) : null,
     tickets,
     settings,
     paymentChannels: [],

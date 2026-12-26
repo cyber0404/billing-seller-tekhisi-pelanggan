@@ -8994,9 +8994,25 @@ router.get('/dashboard', requireCustomerApiAuth, async (req, res) => {
     ORDER BY period_year DESC, period_month DESC, id DESC
   `).all(customer.id) || [];
 
-  const totalUnpaidAmount = unpaidInvoices.every(inv =>
+  // Nominal bayar dashboard APK = satu basis bayar-dulu s.d.
+  // bulan depan sama QR gabungan (Des+Jan; Februari terpisah,
+  // tidak ikut total/modal). QR diterbitkan hanya bila QRIS
+  // statis dikonfigurasi agar totalUnpaidAmount persis nominal
+  // QR (total basis + kode unik); selain itu total basis dengan
+  // qrisPayable.qrisAvailable=false sebagai label jujur.
+  const qrisPayable = uniqueCodeService.basisPayableSummary(customer.id, {
+    ensure: paymentSvc.isGatewayConfigured(settings, 'qris_static') });
+  const totalUnpaidAllAmount = unpaidInvoices.every(inv =>
     Number.isSafeInteger(Number(inv.amount)) && Number(inv.amount) > 0)
     ? unpaidInvoices.reduce((acc, inv) => acc + Number(inv.amount), 0) : null;
+  const totalUnpaidAmount = qrisPayable.qrisAvailable
+    ? qrisPayable.qrisAmountUnique
+    : (qrisPayable.basisIds.length ? qrisPayable.basisTotal
+      : (unpaidInvoices.length ? null : 0));
+  const anchorUnpaidInvoice = qrisPayable.anchorInvoiceId
+    ? (unpaidInvoices.find((inv) =>
+        Number(inv.id) === Number(qrisPayable.anchorInvoiceId)) || null)
+    : (unpaidInvoices[0] || null);
 
   // Cari data live perangkat ONU persis seperti di web portal
   const tokenCandidates = Array.from(new Set([
@@ -9079,20 +9095,46 @@ router.get('/dashboard', requireCustomerApiAuth, async (req, res) => {
       } : null,
       billing: {
         unpaidCount: unpaidInvoices.length,
+        basisUnpaidCount: qrisPayable.basisIds.length,
         totalUnpaidAmount,
-        latestUnpaidInvoice: unpaidInvoices[0] ? {
-          id: unpaidInvoices[0].id,
-          invoiceNo: `#INV-${unpaidInvoices[0].id}`,
-          periodMonth: unpaidInvoices[0].period_month,
-          periodYear: unpaidInvoices[0].period_year,
-          amount: Number.isSafeInteger(Number(unpaidInvoices[0].amount)) &&
-            Number(unpaidInvoices[0].amount) > 0
-            ? Number(unpaidInvoices[0].amount) : null,
-          status: unpaidInvoices[0].status || null,
-          paidAt: unpaidInvoices[0].paid_at || null,
-          paymentGateway: unpaidInvoices[0].payment_gateway || null,
-          notes: unpaidInvoices[0].notes || '',
-          createdAt: unpaidInvoices[0].created_at || null
+        totalUnpaidAllAmount,
+        qrisPayable: {
+          basisInvoiceIds: qrisPayable.basisIds,
+          basisTotalAmount: qrisPayable.basisTotal,
+          qrisAmountUnique: qrisPayable.qrisAmountUnique,
+          uniqueCode: qrisPayable.uniqueCode,
+          qrisAvailable: qrisPayable.qrisAvailable,
+          qrisReason: qrisPayable.qrisReason,
+          anchorInvoiceId: qrisPayable.anchorInvoiceId
+        },
+        outsideBasis: {
+          count: qrisPayable.outsideCount,
+          invoiceIds: qrisPayable.outsideIds,
+          totalAmount: qrisPayable.outsideCount
+            ? qrisPayable.outsideTotal : 0
+        },
+        // Tombol bayar cepat membuka anchor basis (bukan tagihan
+        // Februari terbaru yang QR-nya ditolak); amount baris ini
+        // nominal satu periode anchor, payableAmount nominal
+        // bayar gabungan yang sama dengan QR/total di atas.
+        latestUnpaidInvoice: anchorUnpaidInvoice ? {
+          id: anchorUnpaidInvoice.id,
+          invoiceNo: `#INV-${anchorUnpaidInvoice.id}`,
+          periodMonth: anchorUnpaidInvoice.period_month,
+          periodYear: anchorUnpaidInvoice.period_year,
+          amount: Number.isSafeInteger(Number(anchorUnpaidInvoice.amount)) &&
+            Number(anchorUnpaidInvoice.amount) > 0
+            ? Number(anchorUnpaidInvoice.amount) : null,
+          payableAmount: totalUnpaidAmount,
+          basisTotalAmount: qrisPayable.basisTotal,
+          qrisAmountUnique: qrisPayable.qrisAmountUnique,
+          qrisBasisIncluded: qrisPayable.basisIds
+            .includes(Number(anchorUnpaidInvoice.id)),
+          status: anchorUnpaidInvoice.status || null,
+          paidAt: anchorUnpaidInvoice.paid_at || null,
+          paymentGateway: anchorUnpaidInvoice.payment_gateway || null,
+          notes: anchorUnpaidInvoice.notes || '',
+          createdAt: anchorUnpaidInvoice.created_at || null
         } : null
       },
       ont: ontInfo,
@@ -10537,6 +10579,8 @@ router.get('/invoices', requireCustomerApiAuth, (req, res) => {
     ORDER BY i.period_year DESC, i.period_month DESC, i.id DESC
   `).all(customerId) || [];
 
+  const listBasis = uniqueCodeService.invoiceQrisBasis(customerId);
+  const listBasisIds = new Set(listBasis.ids);
   res.json({
     success: true,
     data: invoices.map(inv => ({
@@ -10546,6 +10590,12 @@ router.get('/invoices', requireCustomerApiAuth, (req, res) => {
       periodYear: inv.period_year,
       amount: Number.isSafeInteger(Number(inv.amount)) && Number(inv.amount) > 0
         ? Number(inv.amount) : null,
+      // Rincian per bulan tetap amount di atas; nominal bayar
+      // QR gabungan hanya basis s.d. bulan depan.
+      qrisBasisIncluded: String(inv.status || '').trim().toLowerCase() === 'unpaid'
+        ? listBasisIds.has(Number(inv.id)) : null,
+      basisTotalAmount: listBasisIds.has(Number(inv.id))
+        ? listBasis.total : null,
       status: inv.status || null,
       paidAt: inv.paid_at,
       paymentGateway: inv.payment_gateway,

@@ -297,7 +297,11 @@ class SessionManager(context: Context) {
         // Secret server baru diambil ulang dari endpoint settings server
         // tersebut (lihat AdminWebhookGatewayFragment) atau diisi manual.
         // Skema ikut dibandingkan: HTTPS -> HTTP pada host sama
-        // adalah perubahan server untuk sesi/secret/token.
+        // adalah perubahan server untuk sesi/secret/token, kecuali
+        // pasangan preset publik <-> ZeroTier yang memang server
+        // fisik yang sama (PaymentGatewayPolicy): ganti preset di
+        // antara keduanya tidak mereset gateway/secret/antrean
+        // dan token server yang sama tetap berlaku.
         val previousPortal = prefs.getString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER) ?: PORTAL_CUSTOMER
         // Kosong -> terisi juga perubahan server: token/secret lama
         // yang tertinggal tidak boleh ikut ke server pertama ini.
@@ -472,16 +476,43 @@ class SessionManager(context: Context) {
                 PORTAL_CUSTOMER, PORTAL_AGENT, PORTAL_TECH, PORTAL_ADMIN,
                 PORTAL_CASHIER, PORTAL_COLLECTOR)
 
-    fun accountScopeKey(): String {
+    private fun accountIdentity(): String =
         // ID 0/hilang tidak menjadi scope bersama: identitas token
         // (hash) membedakan sesi, tanpa token scope dinyatakan invalid.
-        val identity = if (getCustomerIdLong() > 0) getCustomerIdLong().toString()
-            else if (getAuthToken().isNotBlank()) "tok:" + getAuthToken()
-            else "invalid-no-account"
-        val raw = getServerBaseUrl().trimEnd('/') + "|" + getPortalType() + "|" + identity
+        if (getCustomerIdLong() > 0) getCustomerIdLong().toString()
+        else if (getAuthToken().isNotBlank()) "tok:" + getAuthToken()
+        else "invalid-no-account"
+
+    private fun scopeKeyFor(server: String): String {
+        val raw = server + "|" + getPortalType() + "|" + accountIdentity()
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(raw.toByteArray(Charsets.UTF_8))
         return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    fun accountScopeKey(): String =
+        // Scope memakai server kanonis: preset publik dan preset
+        // ZeroTier server fisik yang sama berbagi scope yang sama,
+        // jadi ganti preset tidak memindahkan antrean gateway,
+        // last-id, dan draft ke scope lain. Server lain tidak
+        // berubah (kanonisnya dirinya sendiri).
+        scopeKeyFor(net.gobes.billing.service.PaymentGatewayPolicy
+            .canonicalServerScope(getServerBaseUrl()))
+
+    /**
+     * Scope akun lama bentuk alamat lain server yang sama (antrean
+     * gateway preset ZeroTier sebelum scope disatukan). Hanya
+     * untuk akun yang sedang login ini; kosong bila server bukan
+     * pasangan preset atau belum ada identitas akun.
+     */
+    fun legacyAccountScopeKeys(): List<String> {
+        if (accountIdentity() == "invalid-no-account") return emptyList()
+        val current = accountScopeKey()
+        return net.gobes.billing.service.PaymentGatewayPolicy
+            .legacyServerScopes(getServerBaseUrl())
+            .map { scopeKeyFor(it) }
+            .filter { it != current }
+            .distinct()
     }
 
     // Bluetooth Printer Preferences
@@ -665,12 +696,33 @@ class SessionManager(context: Context) {
     fun rememberGatewayQueueScope(scope: String, server: String) {
         if (scope.isBlank() || server.isBlank()) return
         prefs.edit().putString(KEY_GATEWAY_QUEUE_SCOPE, scope)
-            .putString(KEY_GATEWAY_QUEUE_SERVER, server.trimEnd('/')).apply()
+            .putString(KEY_GATEWAY_QUEUE_SERVER,
+                net.gobes.billing.service.PaymentGatewayPolicy
+                    .canonicalServerScope(server)).apply()
     }
     fun getGatewayQueueScope(server: String): String {
         val storedServer = prefs.getString(KEY_GATEWAY_QUEUE_SERVER, "") ?: ""
-        if (storedServer != server.trimEnd('/')) return ""
+        // Preset publik <-> ZeroTier server yang sama: scope
+        // antrean tersimpan tetap ditemukan sesudah ganti preset
+        // (termasuk catatan lama yang masih menyimpan alamat
+        // ZeroTier-nya). Server benar-benar beda tetap kosong.
+        if (!net.gobes.billing.service.PaymentGatewayPolicy
+                .isSameServerScope(storedServer, server)) return ""
         return prefs.getString(KEY_GATEWAY_QUEUE_SCOPE, "") ?: ""
+    }
+
+    /**
+     * Scope antrean gateway saat ini, satu pintu untuk listener
+     * dan menu Gerbang Pembayaran: admin login = scope akunnya,
+     * logout/peran lain = scope admin pemilik gateway terakhir di
+     * server ini (antrean ditahan di sana, tidak dipindah).
+     */
+    fun gatewayQueueScopeKey(): String {
+        val loggedInAsAdmin = getAuthToken().isNotBlank() &&
+            getCustomerIdLong() > 0 && isAdmin()
+        if (loggedInAsAdmin) return accountScopeKey()
+        return getGatewayQueueScope(getServerBaseUrl())
+            .ifBlank { accountScopeKey() }
     }
 
     fun getGatewaySecret(): String = prefs.getString(KEY_GATEWAY_SECRET, "") ?: ""

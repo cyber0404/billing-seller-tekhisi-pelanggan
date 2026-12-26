@@ -579,13 +579,19 @@ async function getCustomerBillingSummary(msgKey, currentLidStore, phone) {
     const status = customer ? customer.status : 'Active';
     
     const unpaid = (invoices || []).filter(i => String(i.status || '').trim().toLowerCase() === 'unpaid');
-    const totalUnpaid = unpaid.reduce((sum, i) => sum + Number(i.amount || 0), 0);
-    
+    // Basis bayar-dulu sama QR: total yang disebut untuk bayar
+    // s.d. bulan depan; periode berikutnya terpisah, tidak ikut.
+    const split = waBasisSplit(invoices || []);
+    const outsideIds = new Set(split.outside.map((i) => Number(i.id)));
+    const totalUnpaid = split.basisTotal;
+
     let invDetails = '';
     if (unpaid.length > 0) {
       invDetails = unpaid.map(i => {
         const periodStr = formatIndonesianPeriod(i.period_month, i.period_year);
-        return `• Periode ${periodStr}: Rp ${Number(i.amount || 0).toLocaleString('id-ID')} (Invoice #${i.id}, Jatuh Tempo: ${i.due_date || '-'})`;
+        const label = outsideIds.has(Number(i.id))
+          ? ' (belum masuk basis bayar-dulu, belum perlu dibayar sekarang)' : '';
+        return `• Periode ${periodStr}: Rp ${Number(i.amount || 0).toLocaleString('id-ID')} (Invoice #${i.id}, Jatuh Tempo: ${i.due_date || '-'})${label}`;
       }).join('\n');
     }
 
@@ -594,9 +600,11 @@ async function getCustomerBillingSummary(msgKey, currentLidStore, phone) {
       pppoeUsername: pppoe,
       package: packageName,
       customerStatus: status,
-      hasUnpaid: unpaid.length > 0,
-      unpaidCount: unpaid.length,
+      hasUnpaid: split.basis.length > 0,
+      unpaidCount: split.basis.length,
       totalUnpaidAmount: totalUnpaid,
+      outsideBasisCount: split.outside.length,
+      outsideBasisAmount: split.outsideTotal,
       unpaidInvoices: invDetails,
       allPaid: (invoices || []).length > 0 && (invoices || []).every(i => moneyPolicy.isPaidInvoiceStatus(i.status)),
       noInvoices: !invoices || invoices.length === 0
@@ -658,37 +666,69 @@ function formatBillingSummary(stats) {
   );
 }
 
-function formatCustomerInvoices(invoices, name) {
+/**
+ * Pisah tunggakan WA menurut basis bayar-dulu yang sama dengan
+ * QR (tunggakan s.d. bulan depan): Februari saat basis Des+Jan
+ * tidak ikut total bayar/caption QR, hanya disebut terpisah
+ * sebagai periode berikutnya yang belum masuk basis.
+ */
+function waBasisSplit(invoices) {
+  const ucs = require('./uniqueCodeService');
+  const maxIdx = ucs.qrisBasisMaxIdx();
+  const basis = [];
+  const outside = [];
+  for (const inv of invoices || []) {
+    if (String(inv.status || '').trim().toLowerCase() !== 'unpaid') continue;
+    const idx = ucs.periodIdxOf(inv.period_month, inv.period_year);
+    if (idx !== null && idx > maxIdx) outside.push(inv);
+    else basis.push(inv);
+  }
+  const sum = (rows) => rows.reduce((s, i) => s + Number(i.amount || 0), 0);
+  return { basis, outside, basisTotal: sum(basis),
+    outsideTotal: sum(outside), maxIdx };
+}
+
+function formatCustomerInvoices(invoices, name, opts = {}) {
   const title = `🧾 *STATUS TAGIHAN*\n👤 *${name}*`;
   if (!invoices || invoices.length === 0) return waWrap(title, "✅ Tidak ada data tagihan. Terima kasih!");
 
   const formatter = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 });
 
   const unpaid = invoices.filter(inv => String(inv.status || '').trim().toLowerCase() === 'unpaid');
+  const { basis, outside, basisTotal, outsideTotal } = waBasisSplit(invoices);
+  const outsideIds = new Set(outside.map((i) => Number(i.id)));
 
   let summaryHeader = '';
-  if (unpaid.length > 0) {
-    const summary = formatUnpaidInvoicesSummary(unpaid);
-    if (summary.isMultiple) {
-      summaryHeader = `⚠️ *TOTAL TUNGGAKAN:* *Rp ${summary.totalAmountStr}*\n📌 *Tunggakan:* ${summary.periodText}\n\n`;
-    } else {
-      summaryHeader = `⚠️ *TOTAL BELUM BAYAR:* *Rp ${summary.totalAmountStr}*\n📌 *Periode:* ${summary.periodText}\n\n`;
+  if (basis.length > 0) {
+    const summary = formatUnpaidInvoicesSummary(basis);
+    summaryHeader = `⚠️ *TOTAL BAYAR-DULU (s.d. bulan depan):* *Rp ${summary.totalAmountStr}*\n📌 *Periode:* ${summary.periodText}\n\n`;
+    if (Number(opts.qrisAmountUnique) > 0) {
+      summaryHeader += `💳 *Nominal QRIS persis:* *${rpWa(opts.qrisAmountUnique)}* (sudah termasuk kode unik). Scan gambar QR ini dan bayar nominal persis tersebut.\n\n`;
     }
+  } else if (outside.length > 0) {
+    summaryHeader = `ℹ️ *STATUS:* Belum ada tagihan yang masuk basis bayar-dulu (s.d. bulan depan), jadi belum ada QRIS yang perlu dibayar sekarang.\n\n`;
   } else if (invoices.every(inv => moneyPolicy.isPaidInvoiceStatus(inv.status))) {
     summaryHeader = `🟢 *STATUS:* Semua tagihan sudah *LUNAS* ✅\n\n`;
   } else {
     summaryHeader = `ℹ️ *STATUS:* Tidak ada tunggakan tercatat; ada status tagihan yang belum terbaca, hubungi admin bila ragu.\n\n`;
   }
+  if (outside.length > 0) {
+    const outSummary = formatUnpaidInvoicesSummary(outside);
+    summaryHeader += `🗓️ *Periode berikutnya (belum masuk basis bayar-dulu, belum perlu dibayar sekarang):* ${outSummary.periodText} — Rp ${outSummary.totalAmountStr}. Periode ini tidak ikut nominal QRIS di atas.\n\n`;
+  }
 
   const list = invoices.map(inv => {
     const isPaid = moneyPolicy.isPaidInvoiceStatus(inv.status);
-    const status = isPaid ? '✅ LUNAS' : (String(inv.status || '').trim().toLowerCase() === 'unpaid' ? '❌ BELUM BAYAR' : 'ℹ️ STATUS BELUM TERBACA');
+    const isOutside = outsideIds.has(Number(inv.id));
+    const status = isPaid ? '✅ LUNAS' : (String(inv.status || '').trim().toLowerCase() === 'unpaid'
+      ? (isOutside ? '🗓️ BELUM MASUK BASIS BAYAR-DULU' : '❌ BELUM BAYAR')
+      : 'ℹ️ STATUS BELUM TERBACA');
     const periodStr = formatIndonesianPeriod(inv.period_month, inv.period_year);
     return `📅 *Periode:* ${periodStr}\n💰 *Total:* ${formatter.format(Number(inv.amount || 0))}\n📌 *Status:* ${status}\n🆔 *No. Invoice:* #${inv.id}`;
   }).join('\n\n');
 
-  const footer = unpaid.length > 0
-    ? `\n\n💡 _Gunakan No. Invoice saat melakukan pembayaran._`
+  const footer = basis.length > 0
+    ? `\n\n💡 _Bayar nominal QRIS persis di atas agar pembayaran terdeteksi otomatis._`
     : `\n\nTerima kasih telah setia menggunakan layanan internet kami!`;
 
   return waWrap(title, summaryHeader + list + footer);
@@ -2646,24 +2686,71 @@ function waTicket(cust, subject, message) {
   } catch (e) { logger.warn('[WA Bot] notifikasi tiket baru: ' + e.message); }
   return ticketId;
 }
-async function waSendQris(phone, cust, caption) {
+/**
+ * Kirim QRIS tagihan WA (cektagihan/kirimqris): SATU basis
+ * bayar-dulu s.d. bulan depan lewat basisPayableSummary +
+ * ensureInvoiceQrisUnique yang sudah ada. Caption dibangun di
+ * sini dari basis yang sama (nominal QRIS persis = total basis
+ * + kode unik), Februari di luar basis hanya disebut terpisah
+ * dan tidak ikut nominal. Ensure/payload/gambar gagal atau
+ * hanya ada tagihan di luar basis = TIDAK ada QR polos tanpa
+ * kode unik; pemanggil mengirim fallbackText jujur tanpa QR
+ * salah. Caption dari pemanggil sengaja tidak dipakai agar
+ * tidak ada dua definisi nominal.
+ */
+async function waSendQris(phone, cust) {
+  const invoices = () => billingSvc.getInvoicesByCustomerId(cust.id) || [];
   try {
-    const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id) || [];
-    if (!unpaid.length) return waSendResult(false, true);
+    const summary = require('./uniqueCodeService')
+      .basisPayableSummary(cust.id, { ensure: true });
+    const fallbackText = formatCustomerInvoices(invoices(), cust.name) +
+      '\n\n💳 QRIS belum bisa diterbitkan saat ini, jadi gambar QR tidak dikirim agar nominalnya tidak salah. Bayar lewat portal pelanggan atau hubungi admin.';
+    if (!summary.basisIds.length || summary.basisTotal === null) {
+      return waSendResult(false, true, {
+        fallbackText: formatCustomerInvoices(invoices(), cust.name),
+        basisIds: summary.basisIds, basisTotal: summary.basisTotal,
+        outsideIds: summary.outsideIds,
+        qrisReason: summary.qrisReason });
+    }
+    if (!summary.qrisAvailable || !(summary.qrisAmountUnique > 0)) {
+      logger.warn('[WA QRIS] ensure basis gagal: ' +
+        (summary.qrisError || summary.qrisReason || 'tidak diketahui'));
+      return waSendResult(false, true, { fallbackText,
+        basisIds: summary.basisIds, basisTotal: summary.basisTotal,
+        outsideIds: summary.outsideIds,
+        qrisReason: summary.qrisReason });
+    }
     const payload = String(getSetting('qris_static_payload', '') || '').trim();
     const en = require('../utils/backupSchedule.js').parseBooleanSetting(
       getSetting('qris_static_enabled', true), true); // Audit44 #2
-    if (!payload || !en) return waSendResult(false, true);
-    const total = unpaid.reduce((s, i) => s + Number(i.amount || 0), 0);
-    let amt = Number(unpaid[0].qris_amount_unique || 0), code = Number(unpaid[0].qris_unique_code || 0);
-    if (!amt || amt - code !== total) {
-      try { const e = require('./uniqueCodeService').ensureInvoiceQrisUnique(unpaid[0], false); amt = e.amountUnique; } catch (_) { amt = total; }
+    if (!payload || !en) {
+      return waSendResult(false, true, { fallbackText,
+        basisIds: summary.basisIds, basisTotal: summary.basisTotal,
+        outsideIds: summary.outsideIds,
+        qrisReason: 'qris_belum_dikonfigurasi' });
     }
+    const amt = summary.qrisAmountUnique;
     const qrisUtil = require('../utils/qrisUtil');
-    if (typeof qrisUtil.buildDynamicQrisJpgBuffer !== 'function') return waSendResult(false, true);
+    if (typeof qrisUtil.buildDynamicQrisJpgBuffer !== 'function') {
+      return waSendResult(false, true, { fallbackText,
+        basisIds: summary.basisIds, basisTotal: summary.basisTotal,
+        outsideIds: summary.outsideIds,
+        qrisReason: 'qris_gambar_tidak_tersedia' });
+    }
     const img = await qrisUtil.buildDynamicQrisJpgBuffer(payload, amt, { customerName: cust.name, packageName: cust.package_name || '-' });
-    if (!img) return waSendResult(false, true);
-    return await sendWAImageDetailed(phone, img, caption + `\n\n💳 *QRIS:* scan gambar ini, nominal *${rpWa(amt)}* (sudah termasuk kode unik bila ada).`, { category: 'manual', recipientRole: 'customer', customerName: cust.name || '', customerContext: 'billing' });
+    if (!img) {
+      return waSendResult(false, true, { fallbackText,
+        basisIds: summary.basisIds, basisTotal: summary.basisTotal,
+        outsideIds: summary.outsideIds,
+        qrisReason: 'qris_gambar_gagal_dibuat' });
+    }
+    const caption = formatCustomerInvoices(invoices(), cust.name,
+      { qrisAmountUnique: amt });
+    const sent = await sendWAImageDetailed(phone, img, caption, { category: 'manual', recipientRole: 'customer', customerName: cust.name || '', customerContext: 'billing' });
+    return { ...sent, fallbackText, caption,
+      amountUnique: amt, uniqueCode: summary.uniqueCode,
+      basisIds: summary.basisIds, basisTotal: summary.basisTotal,
+      outsideIds: summary.outsideIds };
   } catch (e) { logger.warn('[WA QRIS] ' + e.message); return waResultFromError(e); }
 }
 function waCustMenu() {
@@ -2905,10 +2992,8 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, isTech =
     const needCust = !['lokasi','jamkerja','daftarinfo','cekodp','kabelputus','lampu','gangguan','cekpromo'].includes(cmd);
     if (needCust && !cust) { await reply('❌ Nomor WA ini belum cocok dengan data pelanggan, jadi data pribadi tidak bisa ditampilkan. Hubungi admin bila nomor berubah.'); return true; }
     if (cmd === 'cektagihan_qris') {
-      const inv = billingSvc.getInvoicesByAny(cust.phone || phone);
-      const text = formatCustomerInvoices(inv, cust.name);
-      const qrisRes = await waSendQris(phone, cust, text);
-      if (!qrisRes.sent && qrisRes.provenFailed) await reply(text + '\n\n💳 QRIS belum tersedia di pengaturan, bayar lewat portal/admin.');
+      const qrisRes = await waSendQris(phone, cust);
+      if (!qrisRes.sent && qrisRes.provenFailed) await reply(qrisRes.fallbackText || formatCustomerInvoices(billingSvc.getInvoicesByCustomerId(cust.id) || [], cust.name));
       else if (!qrisRes.sent) await reply('Status kirim QRIS belum terbukti; periksa chat di atas sebelum meminta kirim ulang agar tidak dobel.');
       return true;
     }
@@ -2937,7 +3022,7 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, isTech =
       return true;
     }
     if (cmd === 'jadwalteknisi' || cmd === 'antrean') { const rows = waSafeAll("SELECT t.id,t.subject,t.status,t.created_at,tech.name tech FROM tickets t LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.customer_id=? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') IN ('open','in_progress','pending') ORDER BY t.id", cust.id) || []; let etaByTicket = {}; try { etaByTicket = techLocations.etaForCustomerTickets(cust.id) || {}; } catch (_) {} await reply(ticketGreeting.sapaanPelanggan(cust.name || '') + '\n\n' + (rows.length ? rows.map(t=>{ const eta = etaByTicket[Number(t.id)]; const etaText = eta?.eta_text ? `\n  🛵 ${eta.state === 'en_route' ? 'Perkiraan tiba: ' + eta.eta_text + ' (perkiraan dari GPS teknisi, bisa berubah di jalan)' : eta.eta_text}` : ''; return `• Tiket #${t.id} ${t.subject} — ${t.status}${t.tech?', teknisi '+t.tech:''} (${t.created_at})${etaText}`; }).join('\n') : 'Tidak ada tiket/antrean aktif untuk Anda.')); return true; }
-    if (cmd === 'isolirinfo') { const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(cust.id) || []; await reply(`Status layanan: *${cust.status||'-'}*\nTagihan belum bayar: ${unpaid.length} (${rpWa(unpaid.reduce((s,i)=>s+Number(i.amount||0),0))})\n${String(cust.status).toLowerCase().includes('suspend')||String(cust.status).toLowerCase().includes('isolir')?'Layanan terisolir, aktif lagi sesudah tagihan lunas. Ketik `cektagihan`.':'Tidak tercatat terisolir.'}`); return true; }
+    if (cmd === 'isolirinfo') { const split = waBasisSplit(billingSvc.getUnpaidInvoicesByCustomerId(cust.id) || []); await reply(`Status layanan: *${cust.status||'-'}*\nTagihan basis bayar-dulu belum bayar: ${split.basis.length} (${rpWa(split.basisTotal)})${split.outside.length ? `\nPeriode berikutnya belum masuk basis: ${split.outside.length} (${rpWa(split.outsideTotal)}), belum perlu dibayar sekarang` : ''}\n${String(cust.status).toLowerCase().includes('suspend')||String(cust.status).toLowerCase().includes('isolir')?'Layanan terisolir, aktif lagi sesudah tagihan basis lunas. Ketik `cektagihan`.':'Tidak tercatat terisolir.'}`); return true; }
     if (cmd === 'jadwalbayar') { await reply(`📅 Jatuh tempo/isolir Anda: tanggal *${cust.isolate_day || getSetting('isolir_day','belum diatur')}* tiap bulan. Ketik \`cektagihan\` untuk nominal.`); return true; }
     if (cmd === 'cekusage') { const now = getCurrentDateInTimezone(); const u = waSafeGet('SELECT * FROM customer_usage WHERE customer_id=? AND period_month=? AND period_year=?', cust.id, now.getMonth()+1, now.getFullYear()); const gb = b => (Number(b||0)/1073741824).toFixed(2)+' GB'; await reply(u ? `📊 Pemakaian bulan ini\nDownload: ${gb(u.bytes_in)}\nUpload: ${gb(u.bytes_out)}\nTerakhir: ${u.updated_at||'-'}` : 'Data pemakaian bulan ini belum tersedia di sistem.'); return true; }
     if (cmd === 'kecepatan') { await reply(`🚀 Paket Anda ${cust.speed_down||'-'}/${cust.speed_up||'-'} Mbps. Tes di speedtest.net dekat modem pakai WiFi 5GHz/kabel, kirim hasilnya lewat \`lapor hasil speedtest ...\` bila jauh di bawah paket.`); return true; }
@@ -2999,7 +3084,7 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, isTech =
     else if (cmd === 'foto') { const t = waSafeAll("SELECT id,subject,photos,customer_photos FROM tickets WHERE customer_id=? AND (photos<>'' OR customer_photos<>'') ORDER BY id DESC LIMIT 3", c.id) || []; await reply(t.length ? t.map(x=>`Tiket #${x.id} ${x.subject}: foto tercatat di panel admin.`).join('\n') : `Belum ada foto pemasangan/tiket untuk *${c.name}* di sistem.`); }
     else if (cmd === 'pasang') await reply(`🔧 *${c.name}*\nTanggal pasang: ${c.install_date||'belum tercatat'}\nPaket: ${c.package_name||'-'} • PPPoE: ${c.pppoe_username||'-'}\nArea/ODP: ${c.area||'-'}/${c.odp_id||'-'} PON ${c.pon_port||'-'}`);
     else if (role === 'teknisi') { await reply(`👤 *${c.name}* (#${c.id})\nHP: ${c.phone||'-'} • Area: ${c.area||'-'}\nPaket: ${c.package_name||'-'} • Status: ${c.status||'-'}\nPPPoE: ${c.pppoe_username||'-'} • Tag: ${c.genieacs_tag||'-'}`); }
-    else { const unpaid = billingSvc.getUnpaidInvoicesByCustomerId(c.id)||[]; await reply(`👤 *${c.name}* (#${c.id})\nHP: ${c.phone||'-'} • Area: ${c.area||'-'}\nPaket: ${c.package_name||'-'} • Status: ${c.status||'-'}\nPPPoE: ${c.pppoe_username||'-'} • Tag: ${c.genieacs_tag||'-'}\nBelum bayar: ${unpaid.length} (${rpWa(unpaid.reduce((s,i)=>s+Number(i.amount||0),0))})`); }
+    else { const split = waBasisSplit(billingSvc.getUnpaidInvoicesByCustomerId(c.id)||[]); await reply(`👤 *${c.name}* (#${c.id})\nHP: ${c.phone||'-'} • Area: ${c.area||'-'}\nPaket: ${c.package_name||'-'} • Status: ${c.status||'-'}\nPPPoE: ${c.pppoe_username||'-'} • Tag: ${c.genieacs_tag||'-'}\nBelum bayar basis bayar-dulu: ${split.basis.length} (${rpWa(split.basisTotal)})${split.outside.length ? `\nPeriode berikutnya belum masuk basis: ${split.outside.length} (${rpWa(split.outsideTotal)})` : ''}`); }
     return true; }
   if (cmd === 'cekmodem') { const c = await needTarget(); if (!c) return true; const tag = await resolveTargetTagForAdmin(c.genieacs_tag||c.pppoe_username||rest); const data = await customerDevice.getCustomerDeviceData(tag); await reply(formatInfo(data)); return true; }
   if (cmd === 'catatan') { const m = rest.match(/^(\S+)\s+([\s\S]+)$/); if (!m) { await reply('Format: `catatan nama/id isi catatan`'); return true; } const c = waFindCustomer(m[1]); if (!c || c.ambiguous) { await reply('Pelanggan tidak ditemukan/tidak spesifik.'); return true; } const id = waTicket(c, 'Catatan '+role, m[2]); await reply(`✅ Catatan tercatat sebagai tiket #${id} untuk *${c.name}*.`); return true; }
@@ -3026,7 +3111,7 @@ async function handleExtendedWaCommand({ parsed, phone, reply, isAdmin, isTech =
       await reply(out.join('\n'));
     } catch (e) { await reply('Data OLT belum terbaca: ' + e.message); }
     return true; }
-  if (cmd === 'kirimtagihan' || cmd === 'kirimqris') { const c = await needTarget(); if (!c) return true; if (!c.phone) { await reply('Nomor HP pelanggan kosong.'); return true; } const inv = billingSvc.getInvoicesByAny(c.phone); const text = formatCustomerInvoices(inv, c.name); let ok = false; let uncertain = false; if (cmd==='kirimqris') { const qr = await waSendQris(c.phone, c, text); ok = qr.sent; uncertain = !qr.sent && !qr.provenFailed; } if (!ok && !uncertain) { try { ok = await sendWA(c.phone, text, { category: 'manual', recipientRole: 'customer', customerName: c.name || '', customerContext: 'billing' }); } catch (e) { uncertain = waGuard.isUncertainError(e); ok = false; } } await reply(ok ? `✅ Tagihan terkirim ke *${c.name}*.` : uncertain ? '⚠️ Status kirim QRIS belum terbukti; jangan kirim ulang dulu agar tidak dobel.' : '❌ Gagal kirim, cek koneksi WhatsApp.'); return true; }
+  if (cmd === 'kirimtagihan' || cmd === 'kirimqris') { const c = await needTarget(); if (!c) return true; if (!c.phone) { await reply('Nomor HP pelanggan kosong.'); return true; } const inv = billingSvc.getInvoicesByCustomerId(c.id) || []; let text = formatCustomerInvoices(inv, c.name); let ok = false; let uncertain = false; if (cmd==='kirimqris') { const qr = await waSendQris(c.phone, c); ok = qr.sent; uncertain = !qr.sent && !qr.provenFailed; if (!ok && qr.fallbackText) text = qr.fallbackText; } if (!ok && !uncertain) { try { ok = await sendWA(c.phone, text, { category: 'manual', recipientRole: 'customer', customerName: c.name || '', customerContext: 'billing' }); } catch (e) { uncertain = waGuard.isUncertainError(e); ok = false; } } await reply(ok ? `✅ Tagihan terkirim ke *${c.name}*.` : uncertain ? '⚠️ Status kirim QRIS belum terbukti; jangan kirim ulang dulu agar tidak dobel.' : '❌ Gagal kirim, cek koneksi WhatsApp.'); return true; }
   if (cmd === 'aktifkan') { const c = await needTarget(); if (!c) return true; return await executeAdminBuka(String(c.id), reply); }
   if (cmd === 'omzet' || cmd === 'laporan' || cmd === 'harian') { const s = billingSvc.getDashboardStats(); const today = billingSvc.getTodayRevenue ? billingSvc.getTodayRevenue() : null; await reply(`💰 Hari ini: ${rpWa(today?.total||0)} (${today?.count||0} pembayaran)\nBulan ini: ${rpWa(s.thisMonth)}\nTotal lunas: ${rpWa(s.totalRevenue)}\nPiutang: ${rpWa(s.pendingAmount)} (${s.unpaidCount} tagihan)`); return true; }
   if (cmd === 'belumbayar') { const rows = billingSvc.getTopUnpaid ? billingSvc.getTopUnpaid(15) : []; await reply(rows.length ? '⏳ *Belum bayar terbesar*\n'+rows.map(r=>`• ${r.customer_name||r.name||'-'} ${rpWa(r.total_unpaid||r.amount||0)}`).join('\n') : 'Tidak ada tunggakan tercatat.'); return true; }

@@ -132,6 +132,110 @@ class PaymentGatewayPolicyTest {
             "", "https://www.gobes.my.id"))
     }
 
+    @Test fun presetPublikZeroTierScopeSamaGatewayTidakReset() {
+        // Dua preset Imam = server fisik yang sama: ganti preset
+        // dua arah tidak mematikan gateway, secret/antrean tetap
+        // karena scope kanonisnya sama persis.
+        val publik = "https://www.gobes.my.id"
+        val zerotier = "http://10.243.72.248:3001"
+        assertEquals(
+            PaymentGatewayPolicy.canonicalServerScope(publik),
+            PaymentGatewayPolicy.canonicalServerScope(zerotier))
+        assertTrue(PaymentGatewayPolicy.isSameServerScope(publik, zerotier))
+        assertTrue(PaymentGatewayPolicy.isSameServerScope(zerotier, publik))
+        assertFalse(PaymentGatewayPolicy.shouldResetGateway(publik, zerotier))
+        assertFalse(PaymentGatewayPolicy.shouldResetGateway(zerotier, publik))
+        // Varian penulisan preset yang sama tetap satu scope.
+        assertFalse(PaymentGatewayPolicy.shouldResetGateway(
+            "https://www.gobes.my.id/", "http://10.243.72.248:3001/"))
+        assertFalse(PaymentGatewayPolicy.shouldResetGateway(
+            "HTTPS://WWW.GOBES.MY.ID:443", zerotier))
+        // Scope lama preset ZeroTier dikenali untuk migrasi antrean.
+        assertEquals(listOf(publik, zerotier),
+            PaymentGatewayPolicy.legacyServerScopes(zerotier))
+        assertEquals(listOf(publik, zerotier),
+            PaymentGatewayPolicy.legacyServerScopes(publik))
+    }
+
+    @Test fun serverBenarBenarBedaTetapResetGateway() {
+        // Di luar pasangan preset persis itu, beda host/skema/port
+        // tetap ganti server: reset (dengan alasan tampil di UI).
+        assertTrue(PaymentGatewayPolicy.shouldResetGateway(
+            "https://www.gobes.my.id", "http://10.243.72.248:3002"))
+        assertTrue(PaymentGatewayPolicy.shouldResetGateway(
+            "http://10.243.72.248:3001", "http://192.168.4.53:3001"))
+        assertTrue(PaymentGatewayPolicy.shouldResetGateway(
+            "https://www.gobes.my.id", "http://www.gobes.my.id"))
+        assertTrue(PaymentGatewayPolicy.shouldResetGateway(
+            "https://www.gobes.my.id", "https://gobes.my.id"))
+        assertTrue(PaymentGatewayPolicy.shouldResetGateway(
+            "http://10.243.72.248:3001", ""))
+        assertTrue(PaymentGatewayPolicy.legacyServerScopes(
+            "https://server-lain.example").isEmpty())
+        // Server lain scope kanonisnya dirinya sendiri.
+        assertEquals("https://server-lain.example",
+            PaymentGatewayPolicy.canonicalServerScope(
+                "https://server-lain.example/"))
+    }
+
+    @Test fun antreanDibangunkanSesudahSecretTersinkron() {
+        // Secret baru tersinkron/terisi = bangunkan antrean yang
+        // tertahan secret kosong; sinkron kosong tidak membangunkan.
+        assertTrue(PaymentGatewayPolicy
+            .shouldWakeQueueAfterSecretSync("secret-dari-server"))
+        assertFalse(PaymentGatewayPolicy.shouldWakeQueueAfterSecretSync(""))
+        assertFalse(PaymentGatewayPolicy.shouldWakeQueueAfterSecretSync("   "))
+        // Gerbang proses tetap menjaga: wake tidak mengirim paksa
+        // saat gateway mati/logout.
+        assertFalse(PaymentGatewayPolicy.canProcessQueue(
+            gatewayEnabled = false, loggedInAsAdmin = true,
+            serverConfigured = true))
+        assertFalse(PaymentGatewayPolicy.canProcessQueue(
+            gatewayEnabled = true, loggedInAsAdmin = false,
+            serverConfigured = true))
+    }
+
+    @Test fun duplicateProcessingTidakMembakarAttempts() {
+        // Server lama memproses event yang sama: attempts gagal
+        // tidak naik berapa pun seringnya, tidak bisa jatuh ke
+        // gagal 20x; dedupe server menjaga tidak dobel kredit.
+        var attempts = 19
+        repeat(50) {
+            attempts = PaymentGatewayPolicy.attemptsAfterOutcome(
+                attempts, Outcome.DUPLICATE_PROCESSING)
+        }
+        assertEquals(19, attempts)
+        assertFalse(PaymentGatewayPolicy
+            .isFailedAwaitingManualRetry(attempts))
+        assertFalse(PaymentGatewayPolicy
+            .burnsFailedAttempt(Outcome.DUPLICATE_PROCESSING))
+        // Kegagalan yang belum diputuskan server tetap membakar.
+        assertTrue(PaymentGatewayPolicy
+            .burnsFailedAttempt(Outcome.RETRY_STOP))
+        assertEquals(20, PaymentGatewayPolicy.attemptsAfterOutcome(
+            19, Outcome.RETRY_STOP))
+        // Jeda jadwal ulang naik bertahap, berhenti di 30 menit.
+        assertEquals(30_000L,
+            PaymentGatewayPolicy.duplicateProcessingDelayMs(0))
+        assertEquals(60_000L,
+            PaymentGatewayPolicy.duplicateProcessingDelayMs(1))
+        assertEquals(1_800_000L,
+            PaymentGatewayPolicy.duplicateProcessingDelayMs(99))
+    }
+
+    @Test fun cobaLagiManualMeresetAttemptsGagalBatas() {
+        // Tombol Coba lagi: hanya item gagal batas yang direset,
+        // item yang masih backoff biasa tidak disentuh.
+        assertTrue(PaymentGatewayPolicy.isFailedAwaitingManualRetry(20))
+        assertTrue(PaymentGatewayPolicy.isFailedAwaitingManualRetry(25))
+        assertFalse(PaymentGatewayPolicy.isFailedAwaitingManualRetry(19))
+        assertEquals(0, PaymentGatewayPolicy.attemptsAfterManualRetry(20))
+        assertEquals(0, PaymentGatewayPolicy.attemptsAfterManualRetry(25))
+        assertEquals(19, PaymentGatewayPolicy.attemptsAfterManualRetry(19))
+        assertEquals(0, PaymentGatewayPolicy.attemptsAfterManualRetry(0))
+        assertEquals(20, PaymentGatewayPolicy.MAX_ATTEMPTS)
+    }
+
     @Test fun pembayaranIdentikKeduaEventIdBeda() {
         val isi = "saldo dana bertambah rp150.123"
         val pertama = PaymentGatewayPolicy.eventId(

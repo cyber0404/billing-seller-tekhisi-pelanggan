@@ -69,6 +69,86 @@ function closeBroadcastCampaign(key, closedReason, now) {
     started: progress.started, sentCount: progress.sentIds.size };
 }
 
+/**
+ * Keputusan cek ulang penerima BC28 (satu definisi untuk cek
+ * sebelum antre DAN cek di dalam antrean waGuard tepat sebelum
+ * kirim asli, pola WA isolir): sudah bayar (sig tunggakan basis
+ * berubah), centang Jangan-di-BC, nomor/status berubah, atau
+ * setting mati saat pesan antre membatalkan kiriman nagih ini.
+ * Aksi: 'send' | 'retry' (campaign tidak done, sesi berikut
+ * menilai ulang, mis. pesan lunas sopan) | 'permanent-out'
+ * (semua pelanggan grup tercentang/nonaktif/terhapus: pola lama
+ * ditandai selesai campaign tanpa dikirim) | 'settings-off'
+ * (berhenti sesi, retryable).
+ */
+function broadcastRecheckDecision({ freshCustomers, groupCustomers,
+  phone, settingsOff, freshDue, dueByCustomer, heldFresh } = {}) {
+  if (settingsOff) return { action: 'settings-off', reason: 'settings-off' };
+  const freshMap = new Map((freshCustomers || [])
+    .map((x) => [Number(x.id), x]));
+  const group = groupCustomers || [];
+  const still = group.filter((gc) => {
+    const f = freshMap.get(Number(gc.id));
+    return f && isolirSchedule.broadcastTargets([f],
+      { includeSuspended: true }).length === 1;
+  });
+  if (!still.length) {
+    const permanentOut = group.every((gc) => {
+      const f = freshMap.get(Number(gc.id));
+      return !f ||
+        require('../utils/moneyStatus')
+          .parseMoneyBoolean(f.no_broadcast_tagihan) === true ||
+        ['inactive', 'nonaktif'].includes(
+          String(f.status || '').trim().toLowerCase());
+    });
+    return permanentOut
+      ? { action: 'permanent-out', reason: 'no-broadcast-atau-nonaktif' }
+      : { action: 'retry', reason: 'target-berubah' };
+  }
+  const freshPhone = (freshMap.get(Number(still[0].id)) || {}).phone;
+  if (still.length !== group.length ||
+      isolirSchedule.broadcastPhoneKey(freshPhone) !==
+        isolirSchedule.broadcastPhoneKey(phone)) {
+    return { action: 'retry', reason: 'nomor-atau-grup-berubah' };
+  }
+  const sig = (list) => (list || []).map((d) => d.customerId + ':' +
+    d.total + ':' + d.invoices.map((i) => i.id).join(',')).join('|');
+  if (sig(freshDue) !== sig(dueByCustomer)) {
+    return { action: 'retry', reason: 'tunggakan-berubah-sudah-bayar' };
+  }
+  if (heldFresh) {
+    return { action: 'retry', reason: 'generate-next-invoice-held' };
+  }
+  return { action: 'send', reason: 'masih-sah' };
+}
+
+/**
+ * Kirim BC lewat antrean waGuard yang sama seperti WA isolir:
+ * recheck() dijalankan DI DALAM antrean tepat sebelum kirim
+ * asli, jadi pembayaran/centang Jangan-di-BC/perubahan nomor/
+ * status/setting selama pesan antre (jeda anti-spam 15 detik
+ * antar penerima, antrean bisa panjang) membatalkan kiriman
+ * ini, bukan hanya perubahan sebelum antre. Batal = sentinel
+ * { bcCancelled: decision } (send tidak dipanggil); ditahan
+ * waGuard = throw WA_GUARD_HELD seperti jalur lama.
+ */
+async function runBroadcastSendGuarded({ guardOpts, recheck, send }) {
+  const waGuard = require('../utils/waGuard');
+  let heldReason = null;
+  const result = await waGuard.run({
+    ...guardOpts,
+    onHeld: (reason) => { heldReason = reason; }
+  }, async () => {
+    const decision = recheck();
+    if (!decision || decision.action !== 'send') {
+      return { bcCancelled: decision || { action: 'retry', reason: 'recheck' } };
+    }
+    return send();
+  });
+  if (!result && heldReason) throw waGuard.heldError(heldReason);
+  return result;
+}
+
 function notifyBroadcastClosed(closed) {
   if (!closed) return;
   // Pra-baseline tanpa penanda apa pun = campaign memang tidak
@@ -1021,47 +1101,29 @@ function startCronJobs() {
           // Add subtle variation untuk menghindari spam detection
           formattedMsg = addMessageVariation(formattedMsg, i);
 
-          // Cek ulang segar tepat sebelum claim/kirim.
-          {
-            const freshMap = new Map(customerSvc.getAllCustomers().map((x) => [Number(x.id), x]));
-            // Baru terisolir di tengah sesi hari yang sama tetap
-            // target (QR Januari tetap dikirim), bukan dibuang.
-            const still = groupCustomers.filter((gc) => {
-              const f = freshMap.get(Number(gc.id));
-              return f && isolirSchedule.broadcastTargets([f], { includeSuspended: true }).length === 1;
-            });
+          // Cek ulang segar penerima: definisi yang sama dipakai
+          // sebelum claim DAN di dalam antrean waGuard tepat
+          // sebelum kirim asli (runBroadcastSendGuarded di bawah,
+          // pola WA isolir). Sudah bayar / centang Jangan-di-BC /
+          // nomor/status/setting berubah selama pesan antre
+          // membatalkan kiriman nagih ini: claim dilepas, log
+          // failed_proven (tidak ditandai terkirim), campaign
+          // tidak done (retryable) kecuali permanent-out pola
+          // lama (tercentang/nonaktif/terhapus semua).
+          const bcRecheck = () => {
+            const freshCustomers = customerSvc.getAllCustomers();
+            const freshMap = new Map(freshCustomers.map((x) => [Number(x.id), x]));
             const settingsOff = !bool43(getSetting('whatsapp_auto_billing_enabled', false), false) ||
               !bool43(getSetting('whatsapp_enabled', false), false) ||
               !bool43(getSetting('whatsapp_billing_to_customer_enabled', true), true);
-            if (settingsOff) { retryableFailed++; stopSession = true; break; }
-            if (!still.length) {
-              const permanentOut = groupCustomers.every((gc) => {
-                const f = freshMap.get(Number(gc.id));
-                return !f || require('../utils/moneyStatus').parseMoneyBoolean(f.no_broadcast_tagihan) === true ||
-                  ['inactive','nonaktif'].includes(String(f.status || '').trim().toLowerCase());
-              });
-              if (permanentOut) {
-                for (const gc of groupCustomers) _bcProgress.sentIds.add(Number(gc.id));
-                _bcSaveProgress(false);
-              } else retryableFailed++;
-              break;
-            }
-            const freshPhone = (freshMap.get(Number(still[0].id)) || {}).phone;
-            if (still.length !== groupCustomers.length ||
-                isolirSchedule.broadcastPhoneKey(freshPhone) !== isolirSchedule.broadcastPhoneKey(c.phone)) {
-              retryableFailed++; break;
-            }
             const money33r = require('./moneyAudit33Service');
-            const sig = (list) => list.map((d) => d.customerId + ':' + d.total + ':' +
-              d.invoices.map((i) => i.id).join(',')).join('|');
             const freshDue = groupCustomers.map((gc) => money33r.broadcastSummaryForCustomer(
               freshMap.get(Number(gc.id)) || gc,
               billingSvc.getUnpaidInvoicesByCustomerId(gc.id) || [], bcCampaign));
-            if (sig(freshDue) !== sig(dueByCustomer)) { retryableFailed++; break; }
-            // P1: cek ulang bukti tagihan bulan depan tepat
-            // sebelum claim/kirim (data berubah di tengah sesi:
-            // tagihan lunas terhapus/paket dicabut) agar pesan
-            // lunas palsu tidak lolos dari saringan awal sesi.
+            // Bukti tagihan bulan depan dicek ulang juga (data
+            // berubah di tengah sesi/antrean: tagihan lunas
+            // terhapus/paket dicabut) agar pesan lunas palsu
+            // tidak lolos dari saringan awal sesi.
             const bcNextFresh = bcCampaign.month === 12
               ? { m: 1, y: bcCampaign.year + 1 }
               : { m: bcCampaign.month + 1, y: bcCampaign.year };
@@ -1076,10 +1138,40 @@ function startCronJobs() {
                 campaignMonth: bcCampaign.month,
                 fallbackDay: getSetting('isolir_day', 2) }));
             });
-            if (heldFresh) {
-              _bcProgress.lastBlockedReason = 'generate-next-invoice-held';
-              retryableFailed++; break;
+            return broadcastRecheckDecision({
+              freshCustomers, groupCustomers, phone: c.phone,
+              settingsOff, freshDue, dueByCustomer, heldFresh });
+          };
+          const handleBcCancelled = (decision) => {
+            if (c._bcClaims35) {
+              for (const cl of c._bcClaims35) {
+                if (cl.claimed) { try {
+                  require('./moneyAudit34Service').releaseBroadcastClaim(db, cl.key);
+                } catch (_) {} }
+              }
+              c._bcClaims35 = null;
             }
+            try { db.prepare("UPDATE broadcast_send_log SET status='failed_proven', updated_at=(NOW_LOCAL()) WHERE dedupe_key=? AND status='claimed'")
+              .run('broadcast28:' + _bcKey + ':' + isolirSchedule.broadcastPhoneKey(c.phone)); } catch (_) {}
+            logger.info('[CRON] BC28 penerima dibatalkan cek ulang (' +
+              decision.action + '/' + decision.reason +
+              '); pesan nagih tidak dikirim.');
+            if (decision.action === 'permanent-out') {
+              for (const gc of groupCustomers) _bcProgress.sentIds.add(Number(gc.id));
+              _bcSaveProgress(false);
+            } else if (decision.action === 'settings-off') {
+              retryableFailed++; stopSession = true;
+            } else {
+              if (decision.reason === 'generate-next-invoice-held') {
+                _bcProgress.lastBlockedReason = 'generate-next-invoice-held';
+              }
+              retryableFailed++;
+            }
+          };
+          const preBcDecision = bcRecheck();
+          if (preBcDecision.action !== 'send') {
+            handleBcCancelled(preBcDecision);
+            break;
           }
           // Audit35 F2: claim per penerima TEPAT sebelum kirim.
           if (!c._bcClaims35) {
@@ -1109,6 +1201,7 @@ function startCronJobs() {
           // Gateway non-Baileys tidak mengirim gambar: caption teks
           // nominal persis per nama tetap terkirim (jujur di log
           // whatsappService), pelanggan bayar lewat portal.
+          let bcCancelledDecision = null;
           if (hasUnpaid && groupCustomers.length > 1) {
             for (const q of qrisPerCustomer) {
               if (!q.imageBuffer || !(q.amountUnique > 0)) continue;
@@ -1138,10 +1231,21 @@ function startCronJobs() {
                 `Scan gambar QR ini hanya untuk tagihan atas nama *${q.name}*. ` +
                 `Pelanggan lain di nomor ini punya gambar QR dan nominal sendiri; jangan digabung.`;
               try {
-                const qOk = await waSvc.sendWhatsAppMessage(c.phone, caption, {
-                  category: 'broadcast', dedupeKey: qKey,
-                  recipientRole: 'customer', customerName: q.name,
-                  customerContext: 'billing', image: q.imageBuffer });
+                const qOk = await runBroadcastSendGuarded({
+                  guardOpts: { to: c.phone, text: caption,
+                    category: 'broadcast', dedupeKey: qKey,
+                    recipientRole: 'customer' },
+                  recheck: bcRecheck,
+                  send: () => waSvc.sendWhatsAppMessage(c.phone, caption, {
+                    category: 'broadcast', dedupeKey: qKey,
+                    recipientRole: 'customer', customerName: q.name,
+                    customerContext: 'billing', image: q.imageBuffer }) });
+                if (qOk && qOk.bcCancelled) {
+                  try { db.prepare("UPDATE broadcast_send_log SET status='failed_proven', updated_at=(NOW_LOCAL()) WHERE dedupe_key=?")
+                    .run(qKey); } catch (_) {}
+                  bcCancelledDecision = qOk.bcCancelled;
+                  break;
+                }
                 if (!qOk || qOk.sent !== true) throw new Error('Gagal kirim QR per pelanggan');
                 try { db.prepare("UPDATE broadcast_send_log SET status='sent', updated_at=(NOW_LOCAL()) WHERE dedupe_key=?")
                   .run(qKey); } catch (_) {}
@@ -1163,6 +1267,10 @@ function startCronJobs() {
                 throw qErr;
               }
             }
+          }
+          if (bcCancelledDecision) {
+            handleBcCancelled(bcCancelledDecision);
+            break;
           }
           // Claim persisten SEBELUM kirim: crash sesudah kirim
           // tidak mengulang; claim lama = sudah/uncertain.
@@ -1190,9 +1298,22 @@ function startCronJobs() {
             sendOptions.image = qrisImageBuffer;
           }
 
-          // sendWhatsAppMessage melempar WA_GUARD_HELD bila ditahan
-          // penjaga; false biasa = gagal kirim. Keduanya bukan sukses.
-          const ok = await waSvc.sendWhatsAppMessage(c.phone, formattedMsg, sendOptions);
+          // Kirim utama lewat antrean waGuard dengan cek ulang di
+          // dalam antrean tepat sebelum kirim asli: bayar saat
+          // antre membatalkan pesan nagih (handleBcCancelled:
+          // claim dilepas, tidak ditandai terkirim, campaign
+          // tidak done). Ditahan penjaga = WA_GUARD_HELD seperti
+          // jalur lama; false biasa = gagal kirim.
+          const ok = await runBroadcastSendGuarded({
+            guardOpts: { to: c.phone, text: formattedMsg,
+              category: 'broadcast', dedupeKey: bcDedupeKey,
+              recipientRole: 'customer' },
+            recheck: bcRecheck,
+            send: () => waSvc.sendWhatsAppMessage(c.phone, formattedMsg, sendOptions) });
+          if (ok && ok.bcCancelled) {
+            handleBcCancelled(ok.bcCancelled);
+            break;
+          }
           if (ok && ok.sent === true) {
             try { db.prepare("UPDATE broadcast_send_log SET status='sent', updated_at=(NOW_LOCAL()) WHERE dedupe_key=?")
               .run(bcDedupeKey); } catch (_) {}
@@ -1866,4 +1987,5 @@ function startCronJobs() {
   logger.info('[CRON] Semua tugas penjadwalan telah aktif.');
 }
 
-module.exports = { startCronJobs, ensureBroadcastBaseline };
+module.exports = { startCronJobs, ensureBroadcastBaseline,
+  broadcastRecheckDecision, runBroadcastSendGuarded };

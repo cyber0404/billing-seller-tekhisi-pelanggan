@@ -150,9 +150,37 @@
                 </div>
               </div>
               <div>
-                <% const unpaidCount = unpaidInvoices ? unpaidInvoices.length : 0; %>
+                <%
+                  // Satu basis bayar-dulu sama QR gabungan
+                  // (s.d. bulan depan): Februari di luar basis
+                  // tidak ikut nominal bayar/pilihan radio.
+                  const _qp = (typeof qrisPayable !== 'undefined' && qrisPayable) ? qrisPayable : null;
+                  const _basisMaxIdx = _qp && Number(_qp.maxIdx) > 0 ? Number(_qp.maxIdx) : (() => {
+                    const pp = {};
+                    for (const x of new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' }).formatToParts(new Date())) pp[x.type] = x.value;
+                    return Number(pp.year) * 12 + Number(pp.month) + 1;
+                  })();
+                  const _perIdx = (i) => (Number(i.period_month) >= 1 && Number(i.period_month) <= 12 && Number(i.period_year) >= 2000)
+                    ? Number(i.period_year) * 12 + Number(i.period_month) : null;
+                  const basisInvoices = (unpaidInvoices || []).filter(i => { const x = _perIdx(i); return x === null || x <= _basisMaxIdx; })
+                    .sort((a, b) => ((_perIdx(a) || 0) - (_perIdx(b) || 0)) || (Number(a.id) - Number(b.id)));
+                  const outsideInvoices = (unpaidInvoices || []).filter(i => { const x = _perIdx(i); return x !== null && x > _basisMaxIdx; });
+                  const basisIdSet = new Set(basisInvoices.map(i => Number(i.id)));
+                  const basisAnchorId = basisInvoices.length ? Number(basisInvoices[0].id) : null;
+                  const basisTotalAmount = _qp && _qp.basisTotal !== null && _qp.basisTotal !== undefined
+                    ? Number(_qp.basisTotal)
+                    : basisInvoices.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+                  const qrisPayableAmount = _qp && _qp.qrisAvailable && Number(_qp.qrisAmountUnique) > 0
+                    ? Number(_qp.qrisAmountUnique) : null;
+                  const payAmountDisplay = basisInvoices.length
+                    ? (qrisPayableAmount !== null ? qrisPayableAmount : basisTotalAmount) : 0;
+                  const outsideTotalAmount = outsideInvoices.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+                  const unpaidCount = basisInvoices.length;
+                %>
                 <% if (unpaidCount > 0) { %>
-                  <span class="pill pill-u"><i class="bi bi-exclamation-circle"></i> <%= unpaidCount %> Belum Bayar</span>
+                  <span class="pill pill-u"><i class="bi bi-exclamation-circle"></i> <%= unpaidCount %> Belum Bayar (Bayar-Dulu)</span>
+                <% } else if (outsideInvoices.length > 0) { %>
+                  <span class="pill pill-p"><i class="bi bi-info-circle"></i> Belum Masuk Basis Bayar-Dulu</span>
                 <% } else { %>
                   <span class="pill pill-p"><i class="bi bi-check-circle"></i> Lunas</span>
                 <% } %>
@@ -168,6 +196,17 @@
             </div>
           <% } else { %>
             <div class="mb-2 fw-bold">Tagihan Belum Dibayar</div>
+            <% if (basisInvoices.length > 0) { %>
+              <div class="alert alert-warning">
+                <i class="bi bi-qr-code-scan me-2"></i>Total bayar-dulu s.d. bulan depan: <strong>Rp <%= basisTotalAmount.toLocaleString('id-ID') %></strong>.
+                <% if (qrisPayableAmount !== null) { %>Nominal QRIS persis: <strong>Rp <%= qrisPayableAmount.toLocaleString('id-ID') %></strong> (sudah termasuk kode unik).<% } else { %>Nominal QRIS persis = total basis ini + kode unik, tampil di halaman QRIS sebelum bayar.<% } %>
+                <% if (outsideInvoices.length > 0) { %><br>Periode berikutnya (Rp <%= outsideTotalAmount.toLocaleString('id-ID') %>) belum masuk basis bayar-dulu, belum perlu dibayar sekarang, dan tidak ikut nominal QRIS.<% } %>
+              </div>
+            <% } else { %>
+              <div class="alert alert-info">
+                <i class="bi bi-info-circle me-2"></i>Tagihan di bawah belum masuk basis bayar-dulu (s.d. bulan depan), jadi belum ada QRIS yang perlu dibayar sekarang.
+              </div>
+            <% } %>
             <div class="table-responsive">
               <table class="tbl">
                 <thead>
@@ -182,7 +221,7 @@
                     <tr>
                       <td>
                         <div class="fw-semibold"><%= (inv.period_month>=1&&inv.period_month<=12&&inv.period_year>=2000&&inv.period_year<=2100)?(monthNames[Number(inv.period_month)]+' '+inv.period_year):'periode belum terbaca' %></div>
-                        <div class="muted small">INV-<%= inv.id %></div>
+                        <div class="muted small">INV-<%= inv.id %><% if (!basisIdSet.has(Number(inv.id))) { %> • belum masuk basis bayar-dulu<% } %></div>
                       </td>
                       <td class="text-end fw-semibold">Rp <%= Number(inv.amount || 0).toLocaleString('id-ID') %></td>
                       <td class="text-end">
@@ -192,10 +231,11 @@
                           name="inv_select"
                           value="<%= inv.id %>"
                           data-inv-id="<%= inv.id %>"
-                          data-amount="<%= Number(inv.amount || 0) %>"
+                          data-amount="<%= basisIdSet.has(Number(inv.id)) ? payAmountDisplay : 0 %>"
                           data-token="<%= (invoiceTokens && invoiceTokens[String(inv.id)]) ? invoiceTokens[String(inv.id)] : '' %>"
-                          <%= idx === 0 ? 'checked' : '' %>
-                          <%= idx === 0 ? 'required' : '' %>
+                          <%= Number(inv.id) === basisAnchorId ? 'checked' : '' %>
+                          <%= Number(inv.id) === basisAnchorId ? 'required' : '' %>
+                          <%= basisIdSet.has(Number(inv.id)) ? '' : 'disabled' %>
                         >
                       </td>
                     </tr>

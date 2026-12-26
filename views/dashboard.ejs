@@ -982,15 +982,39 @@
       const _invSt = (i) => String((i && i.status) || '').trim().toLowerCase();
       const paidInvoices = (invoices || []).filter(i => ['paid','lunas'].includes(_invSt(i)));
       const unpaidInvoices = (invoices || []).filter(i => _invSt(i) === 'unpaid');
-      const hasUnpaid = unpaidInvoices.length > 0;
-      const latestUnpaid = hasUnpaid ? unpaidInvoices[0] : null;
-
-      const totalUnpaidAmount = unpaidInvoices.reduce((sum, i) => sum + (Number(i.amount != null ? i.amount : (i.package_price != null ? i.package_price : 0)) || 0), 0);
-      const payInvoice = hasUnpaid ? unpaidInvoices[unpaidInvoices.length - 1] : null;
-      const payInvoiceAmount = payInvoice ? (Number(payInvoice.amount != null ? payInvoice.amount : (payInvoice.package_price != null ? payInvoice.package_price : 0)) || 0) : 0;
-      const otherUnpaidAmount = Math.max(0, totalUnpaidAmount - payInvoiceAmount);
-      const unpaidPeriods = unpaidInvoices.map(i => (i.period_month>=1&&i.period_month<=12&&i.period_year>=2000&&i.period_year<=2100)?`${i.period_month}/${i.period_year}`:'periode belum terbaca').join(', ');
-      const unpaidCount = unpaidInvoices.length;
+      // Satu basis bayar-dulu sama QR gabungan (tunggakan s.d.
+      // bulan depan): Februari saat basis Des+Jan tidak ikut
+      // nominal hero/modal/tombol bayar, hanya disebut terpisah.
+      const _qp = (typeof qrisPayable !== 'undefined' && qrisPayable) ? qrisPayable : null;
+      const _basisMaxIdx = _qp && Number(_qp.maxIdx) > 0 ? Number(_qp.maxIdx) : (() => {
+        const pp = {};
+        for (const x of new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' }).formatToParts(new Date())) pp[x.type] = x.value;
+        return Number(pp.year) * 12 + Number(pp.month) + 1;
+      })();
+      const _perIdx = (i) => (Number(i.period_month) >= 1 && Number(i.period_month) <= 12 && Number(i.period_year) >= 2000)
+        ? Number(i.period_year) * 12 + Number(i.period_month) : null;
+      const _amtOf = (i) => Number(i.amount != null ? i.amount : (i.package_price != null ? i.package_price : 0)) || 0;
+      const basisInvoices = unpaidInvoices.filter(i => { const x = _perIdx(i); return x === null || x <= _basisMaxIdx; })
+        .sort((a, b) => ((_perIdx(a) || 0) - (_perIdx(b) || 0)) || (Number(a.id) - Number(b.id)));
+      const outsideInvoices = unpaidInvoices.filter(i => { const x = _perIdx(i); return x !== null && x > _basisMaxIdx; });
+      const basisIdSet = new Set(basisInvoices.map(i => Number(i.id)));
+      const hasUnpaid = basisInvoices.length > 0;
+      const latestUnpaid = hasUnpaid ? basisInvoices[basisInvoices.length - 1] : null;
+      const basisTotalAmount = _qp && _qp.basisTotal !== null && _qp.basisTotal !== undefined
+        ? Number(_qp.basisTotal) : basisInvoices.reduce((sum, i) => sum + _amtOf(i), 0);
+      const qrisPayableAmount = _qp && _qp.qrisAvailable && Number(_qp.qrisAmountUnique) > 0
+        ? Number(_qp.qrisAmountUnique) : null;
+      const payInvoice = hasUnpaid ? basisInvoices[0] : null;
+      // Nominal tampil untuk bayar = nominal QR persis bila QR
+      // sudah diterbitkan; selain itu total basis (label +kode
+      // unik di hero, bukan nominal satu bulan).
+      const payInvoiceAmount = hasUnpaid ? (qrisPayableAmount !== null ? qrisPayableAmount : basisTotalAmount) : 0;
+      const totalUnpaidAmount = payInvoiceAmount;
+      const _perLabel = (i) => (i.period_month>=1&&i.period_month<=12&&i.period_year>=2000&&i.period_year<=2100)?`${i.period_month}/${i.period_year}`:'periode belum terbaca';
+      const unpaidPeriods = basisInvoices.map(_perLabel).join(', ');
+      const outsidePeriods = outsideInvoices.map(_perLabel).join(', ');
+      const outsideTotalAmount = outsideInvoices.reduce((sum, i) => sum + _amtOf(i), 0);
+      const unpaidCount = basisInvoices.length;
     %>
     <div class="bill-hero-card <%= !hasUnpaid ? 'paid' : '' %>">
       <div class="d-flex align-items-center gap-3">
@@ -1000,12 +1024,19 @@
         <div>
           <% if (hasUnpaid) { %>
             <div class="badge bg-warning text-dark fw-bold mb-1" style="font-size:10px; letter-spacing:0.5px;">
-              TAGIHAN BELUM DIBAYAR <%= unpaidCount > 1 ? `(${unpaidCount} BULAN)` : '' %>
+              TAGIHAN BAYAR-DULU BELUM DIBAYAR <%= unpaidCount > 1 ? `(${unpaidCount} BULAN)` : '' %>
             </div>
             <h5 class="fw-bold mb-0 text-white">Rp <%= parseInt(totalUnpaidAmount || 0).toLocaleString('id-ID') %></h5>
             <div class="small" style="color:#cbd5e1; font-weight:500; margin-top:2px;">
-              Periode <%= unpaidPeriods %> <%= unpaidCount > 1 ? '• Total semua tunggakan' : '• Jatuh tempo tgl 2' %>
-              <% if (unpaidCount > 1) { %><br>Tombol bayar melunasi tagihan tertua (<%= (payInvoice.period_month>=1&&payInvoice.period_month<=12&&payInvoice.period_year>=2000&&payInvoice.period_year<=2100)?(payInvoice.period_month+'/'+payInvoice.period_year):'periode belum terbaca' %>) sebesar Rp <%= payInvoiceAmount.toLocaleString('id-ID') %>; sisa tunggakan lain Rp <%= otherUnpaidAmount.toLocaleString('id-ID') %> dibayar terpisah.<% } %>
+              Periode <%= unpaidPeriods %> • Total bayar-dulu s.d. bulan depan Rp <%= basisTotalAmount.toLocaleString('id-ID') %>
+              <% if (qrisPayableAmount !== null) { %><br>Nominal QRIS persis di atas sudah termasuk kode unik; tombol bayar melunasi periode <%= unpaidPeriods %> sekaligus.<% } else { %><br>Nominal QRIS persis = total basis di atas + kode unik, tampil di halaman QRIS sebelum bayar; tombol bayar melunasi periode <%= unpaidPeriods %> sekaligus.<% } %>
+              <% if (outsideInvoices.length > 0) { %><br>Periode berikutnya <%= outsidePeriods %> (Rp <%= outsideTotalAmount.toLocaleString('id-ID') %>) belum masuk basis bayar-dulu dan belum perlu dibayar sekarang; tidak ikut nominal QRIS.<% } %>
+            </div>
+          <% } else if (outsideInvoices.length > 0) { %>
+            <div class="badge bg-info text-dark fw-bold mb-1" style="font-size:10px; letter-spacing:0.5px;">BELUM MASUK BASIS BAYAR-DULU</div>
+            <h5 class="fw-bold mb-0 text-white">Belum Ada Tagihan yang Perlu Dibayar Sekarang</h5>
+            <div class="small" style="color:#cbd5e1; font-weight:500; margin-top:2px;">
+              Periode berikutnya <%= outsidePeriods %> (Rp <%= outsideTotalAmount.toLocaleString('id-ID') %>) belum masuk basis bayar-dulu s.d. bulan depan, jadi belum ada QRIS yang perlu dibayar sekarang.
             </div>
           <% } else { %>
             <div class="badge bg-success fw-bold mb-1" style="font-size:10px; letter-spacing:0.5px;">SEMUA TAGIHAN LUNAS</div>
@@ -1196,8 +1227,8 @@
                       <% const itemAmt = inv.amount != null ? inv.amount : (inv.package_price != null ? inv.package_price : 0); %>
                       <tr>
                             <td class="text-start" style="white-space:nowrap; padding:12px 14px;">
-                          <% if (invSt === 'unpaid') { %>
-                            <button class="btn btn-sm text-dark fw-bold shadow-sm" data-dash-action="pay" data-invoice-id="<%= inv.id %>" data-amount="<%= itemAmt %>" style="background: linear-gradient(135deg, #f59e0b, #fbbf24); border:none; border-radius:8px; padding: 7px 14px; font-size:12px; display:inline-flex; align-items:center; gap:6px;">
+                          <% if (invSt === 'unpaid' && basisIdSet.has(Number(inv.id))) { %>
+                            <button class="btn btn-sm text-dark fw-bold shadow-sm" data-dash-action="pay" data-invoice-id="<%= inv.id %>" data-amount="<%= payInvoiceAmount %>" title="Bayar gabungan basis bayar-dulu periode <%= unpaidPeriods %>" style="background: linear-gradient(135deg, #f59e0b, #fbbf24); border:none; border-radius:8px; padding: 7px 14px; font-size:12px; display:inline-flex; align-items:center; gap:6px;">
                               <i class="bi bi-qr-code-scan" style="font-size:15px; color:#0f172a;"></i> <span>Bayar</span>
                             </button>
                             <% if (Number(itemAmt) > 0 && Number(customerBalance || 0) >= Number(itemAmt)) { %>
@@ -1207,6 +1238,11 @@
                             <% } else if (Number(itemAmt) > 0) { %>
                             <span class="d-inline-block ms-1" style="font-size:11px;color:#fde68a;white-space:normal;max-width:190px;vertical-align:middle">Saldo kurang (Rp <%= Number(customerBalance || 0).toLocaleString('id-ID') %>). <a href="/customer/topup" style="color:#7dd3fc;font-weight:700">Isi saldo</a> dulu untuk bayar pakai saldo.</span>
                             <% } %>
+                            <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
+                              <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#38bdf8;"></i> <span style="color:#ffffff;">PDF</span>
+                            </a>
+                          <% } else if (invSt === 'unpaid') { %>
+                            <span class="d-inline-block" style="font-size:11px;color:#7dd3fc;white-space:normal;max-width:200px;vertical-align:middle">Belum masuk basis bayar-dulu; belum perlu dibayar sekarang.</span>
                             <a href="/customer/invoice/<%= inv.id %>/pdf" download class="btn btn-sm text-white fw-bold shadow-sm ms-1" style="background: rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding: 7px 12px; font-size:12px; display:inline-flex; align-items:center; gap:6px; text-decoration:none;" target="_blank" title="Unduh Tagihan PDF">
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:15px; color:#38bdf8;"></i> <span style="color:#ffffff;">PDF</span>
                             </a>
@@ -1228,8 +1264,10 @@
                         <td style="padding:12px 14px;">
                           <% if (['paid','lunas'].includes(invSt)) { %>
                             <span class="badge bg-success text-white" style="border-radius:8px; padding:6px 12px; font-size:11px; font-weight:700;">LUNAS</span>
-                          <% } else if (invSt === 'unpaid') { %>
+                          <% } else if (invSt === 'unpaid' && basisIdSet.has(Number(inv.id))) { %>
                             <span class="badge text-white" style="background:#dc2626; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:700;">BELUM BAYAR</span>
+                          <% } else if (invSt === 'unpaid') { %>
+                            <span class="badge text-white" style="background:#0369a1; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:700;">BELUM MASUK BASIS BAYAR-DULU</span>
                           <% } else { %>
                             <span class="badge text-white" style="background:#64748b; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:700;">Status belum terbaca</span>
                           <% } %>
@@ -1255,8 +1293,10 @@
                       <div class="d-flex align-items-center justify-content-between mb-2">
                         <% if (['paid','lunas'].includes(invSt)) { %>
                           <span class="badge bg-success text-white" style="border-radius:6px; padding:5px 10px; font-size:10px; font-weight:700;">LUNAS</span>
-                        <% } else if (invSt === 'unpaid') { %>
+                        <% } else if (invSt === 'unpaid' && basisIdSet.has(Number(inv.id))) { %>
                           <span class="badge text-white" style="background:#dc2626; border-radius:6px; padding:5px 10px; font-size:10px; font-weight:700;">BELUM BAYAR</span>
+                        <% } else if (invSt === 'unpaid') { %>
+                          <span class="badge text-white" style="background:#0369a1; border-radius:6px; padding:5px 10px; font-size:10px; font-weight:700;">BELUM MASUK BASIS BAYAR-DULU</span>
                         <% } else { %>
                           <span class="badge text-white" style="background:#64748b; border-radius:6px; padding:5px 10px; font-size:10px; font-weight:700;">Status belum terbaca</span>
                         <% } %>
@@ -1271,9 +1311,9 @@
 
                       <!-- Mobile Action Buttons -->
                       <div>
-                        <% if (invSt === 'unpaid') { %>
+                        <% if (invSt === 'unpaid' && basisIdSet.has(Number(inv.id))) { %>
                           <div class="d-flex flex-column gap-2">
-                            <button class="btn text-dark fw-bold w-100 shadow" data-dash-action="pay" data-invoice-id="<%= inv.id %>" data-amount="<%= itemAmt %>" style="background: linear-gradient(135deg, #f59e0b, #fbbf24); border:none; border-radius:10px; padding:10px; font-size:13px; display:flex; align-items:center; justify-content:center; gap:8px;">
+                            <button class="btn text-dark fw-bold w-100 shadow" data-dash-action="pay" data-invoice-id="<%= inv.id %>" data-amount="<%= payInvoiceAmount %>" style="background: linear-gradient(135deg, #f59e0b, #fbbf24); border:none; border-radius:10px; padding:10px; font-size:13px; display:flex; align-items:center; justify-content:center; gap:8px;">
                               <i class="bi bi-qr-code-scan" style="font-size:17px; color:#0f172a;"></i> <span>BAYAR SEKARANG (QRIS)</span>
                             </button>
                             <% if (Number(itemAmt) > 0 && Number(customerBalance || 0) >= Number(itemAmt)) { %>
@@ -1287,6 +1327,8 @@
                               <i class="bi bi-file-earmark-pdf-fill" style="font-size:16px; color:#38bdf8;"></i> <span style="color:#ffffff;">Unduh Tagihan PDF</span>
                             </a>
                           </div>
+                        <% } else if (invSt === 'unpaid') { %>
+                          <div style="font-size:12px;color:#7dd3fc">Belum masuk basis bayar-dulu; belum perlu dibayar sekarang dan tidak ikut nominal QRIS.</div>
                         <% } else if (['paid','lunas'].includes(invSt)) { %>
                           <div class="d-flex gap-2 flex-wrap">
                             <a href="/customer/invoice/<%= inv.id %>/print-thermal" class="btn text-white fw-bold flex-fill shadow" style="background: linear-gradient(135deg, #047857, #065f46); border:none; border-radius:10px; padding:8px; font-size:12px; display:flex; align-items:center; justify-content:center; gap:6px; text-decoration:none;" target="_blank">
@@ -1417,8 +1459,9 @@
         <div class="modal-body p-4">
           <!-- AMOUNT DISPLAY CARD -->
           <div class="text-center mb-4 p-3 rounded-4" style="background:rgba(30,41,59,0.9); border:1px solid rgba(245,158,11,0.4); box-shadow:inset 0 1px 0 rgba(255,255,255,0.05);">
-            <div class="fw-bold small mb-1" style="color:#cbd5e1; font-size:13px; text-transform:uppercase; letter-spacing:0.5px;">Nominal Tagihan Ini</div>
+            <div class="fw-bold small mb-1" style="color:#cbd5e1; font-size:13px; text-transform:uppercase; letter-spacing:0.5px;">Nominal Bayar-Dulu<%= hasUnpaid ? ' Periode ' + unpaidPeriods : '' %></div>
             <h2 class="fw-extrabold text-warning mb-0" style="font-size:28px; color:#fbbf24; text-shadow:0 2px 10px rgba(245,158,11,0.3);" id="pay_amount_text">Rp 0</h2>
+            <% if (hasUnpaid) { %><div class="small mt-1" style="color:#cbd5e1;"><%= qrisPayableAmount !== null ? 'Nominal QRIS persis sudah termasuk kode unik.' : 'Total basis bayar-dulu; nominal QRIS persis = total ini + kode unik di halaman QRIS.' %></div><% } %>
           </div>
 
           <div class="d-grid gap-3">
@@ -1859,12 +1902,11 @@
       <% } %>
 
       <% if (hasUnpaid) { %>
-        <% const uAmt = latestUnpaid.amount != null ? latestUnpaid.amount : (latestUnpaid.package_price != null ? latestUnpaid.package_price : 0); %>
         notifs.push({
           id: 'unpaid-latest',
           type: 'warning',
           title: 'Pengingat Tagihan Bulanan',
-          message: 'Tagihan bulan <%= (latestUnpaid.period_month>=1&&latestUnpaid.period_month<=12&&latestUnpaid.period_year>=2000&&latestUnpaid.period_year<=2100)?(latestUnpaid.period_month+'/'+latestUnpaid.period_year):'periode belum terbaca' %> sebesar <%= (uAmt===null||uAmt===undefined||uAmt==='')?'nominal belum terbaca':'Rp '+parseInt(uAmt).toLocaleString('id-ID') %> menunggu pembayaran.',
+          message: 'Tagihan bayar-dulu periode <%= unpaidPeriods %> sebesar Rp <%= payInvoiceAmount.toLocaleString('id-ID') %><%= qrisPayableAmount !== null ? ' (nominal QRIS persis termasuk kode unik)' : ' (total basis, belum termasuk kode unik QRIS)' %> menunggu pembayaran.',
           time: 'Jatuh Tempo Tgl 2'
         });
       <% } %>

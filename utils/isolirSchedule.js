@@ -95,11 +95,68 @@ function blockingUnpaidInvoices({ now, isolateDay, fallbackDay,
   });
 }
 
-/** Prabayar: isolir tepat saat masa aktif berakhir, tidak sebelum. */
+/**
+ * Momen berakhir masa aktif prabayar dalam milidetik "jam
+ * dinding WIB" (Date.UTC dari komponen WIB), satu tafsir dengan
+ * WA/customerService (parseExpiredAtWibMs):
+ * - tanggal saja 'YYYY-MM-DD' = akhir hari itu 23.59.59 WIB,
+ *   BUKAN tengah malam awal hari (dulu `new Date('2027-01-02')`
+ *   = 00.00 UTC sehingga prabayar terisolir dini di pagi
+ *   tanggal berakhirnya);
+ * - tanggal-jam tanpa zona = jam dinding WIB apa adanya;
+ * - berzona eksplisit (Z/offset) = momen persis itu, dikonversi
+ *   ke jam dinding WIB (+7) agar perbandingan tidak bergantung
+ *   TZ server.
+ * Tanggal kalender tidak sah (30 Feb, jam 24) = NaN.
+ */
+function prepaidExpiredWallMs(expiredAt) {
+  if (expiredAt instanceof Date) {
+    const t = expiredAt.getTime();
+    return Number.isFinite(t) ? t + 7 * 3600000 : NaN;
+  }
+  const text = String(expiredAt ?? '').trim();
+  if (!text) return NaN;
+  const naive = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/
+    .exec(text);
+  if (naive) {
+    const y = Number(naive[1]); const mo = Number(naive[2]);
+    const d = Number(naive[3]);
+    const dateOnly = naive[4] === undefined;
+    const hh = dateOnly ? 23 : Number(naive[4]);
+    const mm = dateOnly ? 59 : Number(naive[5]);
+    const ss = dateOnly ? 59
+      : (naive[6] === undefined ? 0 : Number(naive[6]));
+    const ms = naive[7] === undefined ? 0
+      : Number(naive[7].padEnd(3, '0'));
+    const dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 ||
+        d > dim || hh > 23 || mm > 59 || ss > 59) return NaN;
+    return Date.UTC(y, mo - 1, d, hh, mm, ss, ms);
+  }
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)) {
+    const t = Date.parse(text);
+    return Number.isFinite(t) ? t + 7 * 3600000 : NaN;
+  }
+  return NaN;
+}
+
+/**
+ * Prabayar: isolir tepat saat masa aktif berakhir, tidak
+ * sebelum. `now` wajib jam dinding WIB (pemanggil memakai
+ * getWibNow: komponen lokalnya = WIB apa pun TZ server), jadi
+ * perbandingan memakai komponen now sebagai jam dinding WIB,
+ * bukan epoch mentahnya (epoch getWibNow bergeser +7 jam di
+ * server TZ=UTC dan membuat isolir dini).
+ */
 function prepaidIsolationDue({ now, expiredAt }) {
-  if (!expiredAt) return false;
-  const exp = new Date(expiredAt);
-  return !isNaN(exp.getTime()) && now.getTime() >= exp.getTime();
+  if (!expiredAt || !(now instanceof Date) ||
+      isNaN(now.getTime())) return false;
+  const expWallMs = prepaidExpiredWallMs(expiredAt);
+  if (!Number.isFinite(expWallMs)) return false;
+  const nowWallMs = Date.UTC(now.getFullYear(), now.getMonth(),
+    now.getDate(), now.getHours(), now.getMinutes(),
+    now.getSeconds(), now.getMilliseconds());
+  return nowWallMs >= expWallMs;
 }
 
 function broadcastKey(year, month1to12) {
@@ -403,17 +460,14 @@ function broadcastNextInvoiceHold({ customer, nextInvoice,
     endYear, endMonth);
   const windowEndMs = Date.UTC(endYear, endMonth - 1, endDay, 12 - 7);
   const rawExp = String(c.expired_at || '').trim();
-  let expMs = NaN;
-  const naive = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/
-    .exec(rawExp);
-  if (naive) {
-    // Tanpa zona = jam dinding WIB (sama penulisan expired_at).
-    expMs = Date.UTC(Number(naive[1]), Number(naive[2]) - 1,
-      Number(naive[3]), Number(naive[4] || 0) - 7,
-      Number(naive[5] || 0), Number(naive[6] || 0));
-  } else if (rawExp) {
-    expMs = Date.parse(rawExp);
-  }
+  // Satu tafsir expired_at dengan WA/customerService: tanggal
+  // saja = akhir hari 23.59.59 WIB (bukan awal hari), tanpa
+  // zona = jam dinding WIB, Z/offset = momen persis. Helper
+  // memberi jam dinding WIB; kurangi 7 jam menjadi epoch nyata
+  // agar sebanding windowEndMs.
+  const expWallMs = prepaidExpiredWallMs(rawExp);
+  const expMs = Number.isFinite(expWallMs)
+    ? expWallMs - 7 * 3600000 : NaN;
   if (!Number.isFinite(expMs)) {
     return { reason: 'prabayar-masa-aktif-asing',
       message: 'masa aktif prabayar belum terbaca, belum terbukti lunas bulan depan' };
@@ -775,6 +829,7 @@ module.exports = {
   postpaidIsolationDue,
   blockingUnpaidInvoices,
   prepaidIsolationDue,
+  prepaidExpiredWallMs,
   broadcastKey,
   broadcastDue,
   broadcastDecision,

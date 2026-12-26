@@ -506,6 +506,109 @@ function invoiceQrisBasis(customerId, opts = {}) {
   return out;
 }
 /**
+ * Ringkasan nominal BAYAR untuk semua pintu tampil (WA
+ * cektagihan/kirimqris, dashboard web, cek tagihan publik, API
+ * dashboard APK): satu basis bayar-dulu yang sama dengan QR
+ * (tunggakan s.d. bulan depan; Februari saat basis Des+Jan
+ * TIDAK ikut nominal bayar dan dilaporkan terpisah sebagai
+ * outsideBasis). opts.ensure=true menerbitkan/memakai ulang QR
+ * gabungan lewat ensureInvoiceQrisUnique sehingga
+ * qrisAmountUnique adalah nominal QR persis (total basis +
+ * kode unik tak bentrok); ensure gagal = qrisAmountUnique null
+ * + qrisReason jujur, TIDAK PERNAH fallback nominal polos
+ * tanpa kode unik. Tanpa ensure, nominal QR lama hanya dipakai
+ * bila snapshot anchor persis komposisi basis sekarang.
+ */
+function basisPayableSummary(customerId, opts = {}) {
+  const basis = invoiceQrisBasis(customerId, opts);
+  const out = {
+    customerId: basis.customerId, maxIdx: basis.maxIdx,
+    basisIds: basis.ids, basisRows: basis.rows,
+    basisTotal: basis.ids.length && !basis.invalidBasisAmount
+      ? basis.total : null,
+    invalidBasisAmount: basis.invalidBasisAmount,
+    anchorInvoiceId: basis.ids[0] || null,
+    outsideIds: [], outsideRows: [], outsideTotal: 0,
+    outsideCount: 0, invalidOutsideAmount: false,
+    qrisAmountUnique: null, uniqueCode: null,
+    qrisAvailable: false, qrisReason: null
+  };
+  if (basis.customerId > 0) {
+    try {
+      const rows = db.prepare(`SELECT id, customer_id, amount,
+          period_month, period_year, status
+        FROM invoices WHERE customer_id = ?
+          AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'
+        ORDER BY period_year, period_month, id`).all(basis.customerId);
+      for (const r of rows || []) {
+        const idx = periodIdxOf(r.period_month, r.period_year);
+        if (idx === null || idx <= basis.maxIdx) continue;
+        const amt = strictInt44(r.amount);
+        if (amt === null || amt <= 0) {
+          out.invalidOutsideAmount = true; continue;
+        }
+        out.outsideRows.push(r); out.outsideIds.push(Number(r.id));
+        out.outsideTotal += amt;
+      }
+    } catch (_) { /* luar basis tidak terbaca: basis tetap sah */ }
+  }
+  out.outsideCount = out.outsideIds.length;
+  if (!basis.ids.length) {
+    out.qrisReason = out.outsideCount
+      ? 'belum_masuk_basis_bayar_dulu' : 'tidak_ada_tunggakan_basis';
+    return out;
+  }
+  if (basis.invalidBasisAmount) {
+    out.qrisReason = 'nominal_basis_tidak_valid';
+    return out;
+  }
+  if (opts.ensure) {
+    try {
+      const ensured = ensureInvoiceQrisUnique(basis.rows[0], false, opts);
+      const amt = strictInt44(ensured && ensured.amountUnique);
+      const code = strictUniqueCode44(ensured && ensured.uniqueCode);
+      if (amt === null || code === null || amt - code !== basis.total ||
+          (ensured.snapshotIds || []).join(',') !== basis.ids.join(',')) {
+        out.qrisReason = 'nominal_qris_tidak_cocok_basis';
+        return out;
+      }
+      out.qrisAmountUnique = amt; out.uniqueCode = code;
+      out.qrisAvailable = true;
+      return out;
+    } catch (e) {
+      out.qrisReason = e && e.qrisBasisBayarDulu
+        ? 'belum_masuk_basis_bayar_dulu' : 'qris_gagal_diterbitkan';
+      out.qrisError = String((e && e.message) || e || '');
+      return out;
+    }
+  }
+  // Tanpa ensure: QR anchor lama hanya sah bila snapshot-nya
+  // persis basis sekarang (komposisi berubah = nominal basi).
+  try {
+    const anchor = db.prepare(`SELECT qris_unique_code,
+        qris_amount_unique, qris_snapshot_ids, qris_snapshot_total
+      FROM invoices WHERE id = ?`).get(basis.ids[0]);
+    const amt = strictInt44(anchor && anchor.qris_amount_unique);
+    const code = strictUniqueCode44(anchor && anchor.qris_unique_code);
+    let snapIds = null;
+    try {
+      const parsed = typeof (anchor && anchor.qris_snapshot_ids) === 'string'
+        ? JSON.parse(anchor.qris_snapshot_ids || 'null')
+        : anchor && anchor.qris_snapshot_ids;
+      if (Array.isArray(parsed)) snapIds = parsed.map(Number);
+    } catch (_) { snapIds = null; }
+    if (amt !== null && code !== null && amt - code === basis.total &&
+        strictInt44(anchor.qris_snapshot_total) === basis.total &&
+        snapIds && snapIds.join(',') === basis.ids.join(',')) {
+      out.qrisAmountUnique = amt; out.uniqueCode = code;
+      out.qrisAvailable = true;
+      return out;
+    }
+  } catch (_) { /* kolom snapshot belum ada: QR belum terbit */ }
+  out.qrisReason = 'qris_belum_diterbitkan';
+  return out;
+}
+/**
  * Gateway per-invoice (Midtrans/Xendit/Duitku/Tripay) hanya
  * boleh menerbitkan order bila basis bayar-dulu persis tagihan
  * itu sendirian. Basis gabungan / tagihan di luar basis
@@ -1346,7 +1449,7 @@ module.exports = {
   isUniqueAmountQuarantined, quarantineUniqueAmount,
   recordQrisAmountHistory, findQrisHistoryCandidates,
   isQrisHistoryAmountTaken, QRIS_HISTORY_TTL_MS,
-  periodIdxOf, qrisBasisMaxIdx, invoiceQrisBasis,
+  periodIdxOf, qrisBasisMaxIdx, invoiceQrisBasis, basisPayableSummary,
   gatewayInvoiceBasisGuard, mergeQrisHistoryCandidates,
   preserveIssuedInvoiceQr, preserveOrQuarantineIssuedQr, qrisBasisError,
   UNIQUE_AMOUNT_QUARANTINE_MS,

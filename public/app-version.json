@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 55,
-    "versionName": "1.7.3",
+    "versionCode": 56,
+    "versionName": "1.7.4",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v173.apk",
-    "sha256": "7357c263d1908545125a4caa39568cfb8dd049bab8c3bd479dffc8266633dd99",
+    "apkFileName": "GobesNet-Billing-v174.apk",
+    "sha256": "5343345816dcb18eb0b333ec6b6c434315e309f94c0cf65c743a3f7bf724db30",
     "forceUpdate": false,
-    "releaseNotes": "Gateway pembayaran tidak mati sesudah logout/login, QR bayar-dulu metode AliJaya tepat satu kandidat, BC 28 dan isolir susulan tepat waktu. Created by Cyber 004."
+    "releaseNotes": "WA kirim QRIS basis bayar-dulu kode buntut, nominal tampil sama QR, BC cek ulang sebelum kirim, ganti preset tidak mematikan gateway DANA, tombol Coba lagi antrean pembayaran. Created by Cyber 004."
   },
-  "releaseNotes": "Gateway pembayaran tidak mati sesudah logout/login, QR bayar-dulu metode AliJaya tepat satu kandidat, BC 28 dan isolir susulan tepat waktu. Created by Cyber 004."
+  "releaseNotes": "WA kirim QRIS basis bayar-dulu kode buntut, nominal tampil sama QR, BC cek ulang sebelum kirim, ganti preset tidak mematikan gateway DANA, tombol Coba lagi antrean pembayaran. Created by Cyber 004."
 }

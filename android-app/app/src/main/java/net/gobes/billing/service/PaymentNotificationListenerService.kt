@@ -47,10 +47,12 @@ class PaymentNotificationListenerService : NotificationListenerService() {
 
         /**
          * Lanjutkan antrean tertahan (sesudah login admin lagi /
-         * gateway dihidupkan lagi). Bila listener belum terhubung,
-         * onListenerConnected yang melanjutkannya; gerbang di
-         * processQueue memastikan tidak ada attempts terbakar
-         * saat gateway mati/logout.
+         * gateway dihidupkan lagi / secret tersinkron). Snapshot
+         * dibuat ulang di sini agar secret/gateway terbaru yang
+         * dipakai, bukan snapshot lama saat antrean tertahan.
+         * Bila listener belum terhubung, onListenerConnected yang
+         * melanjutkannya; gerbang di processQueue memastikan
+         * tidak ada attempts terbakar saat gateway mati/logout.
          */
         fun wakeQueue() {
             val svc = instance ?: return
@@ -68,6 +70,223 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             while (recentCapturedEvents.size > 30) {
                 recentCapturedEvents.poll()
             }
+        }
+
+        // Satu kunci untuk semua transisi antrean (listener, menu
+        // Gerbang Pembayaran): load/save/enqueue/retry manual
+        // tidak saling menimpa.
+        private val queueLock = Any()
+
+        private fun queuePrefs(context: Context, scope: String) =
+            context.getSharedPreferences(
+                "payment_listener_queue_" + scope, Context.MODE_PRIVATE)
+
+        private fun loadQueue(
+            context: Context, scope: String
+        ): MutableList<QueuedPayment> = synchronized(queueLock) {
+            val prefs = queuePrefs(context, scope)
+            val raw = prefs.getString("queue", "[]") ?: "[]"
+            val out = mutableListOf<QueuedPayment>()
+            try {
+                val arr = JSONArray(raw)
+                val corruptItems = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i)
+                    val postTime = net.gobes.billing.util.JsonRows.strictLong(o, "postTime")
+                    val attempts = net.gobes.billing.util.JsonRows.strictCount(o, "attempts")
+                    val nextRetry = net.gobes.billing.util.JsonRows.strictLong(o, "nextRetryAt")
+                    if (o == null || net.gobes.billing.util.JsonRows.clean(o, "eventId").isBlank() ||
+                        postTime == null || attempts == null || nextRetry == null) {
+                        // Karantina persisten, tidak ditimpa save berikut.
+                        corruptItems.put(arr.opt(i)?.toString()?.take(2000) ?: "null")
+                        continue
+                    }
+                    out.add(QueuedPayment(
+                        net.gobes.billing.util.JsonRows.clean(o, "eventId"), net.gobes.billing.util.JsonRows.clean(o, "service"),
+                        net.gobes.billing.util.JsonRows.clean(o, "pkgName"), net.gobes.billing.util.JsonRows.clean(o, "title"),
+                        net.gobes.billing.util.JsonRows.clean(o, "content"), postTime,
+                        attempts.coerceIn(0L, 1000L).toInt(), nextRetry,
+                        // Antrean lama belum punya penghitung ini.
+                        (net.gobes.billing.util.JsonRows.strictCount(o, "processingWaits")
+                            ?: 0L).coerceIn(0L, 1000L).toInt()))
+                }
+                if (corruptItems.length() > 0) {
+                    val oldQ = try {
+                        JSONArray(prefs.getString("queue_quarantine", "[]") ?: "[]")
+                    } catch (_: Exception) { JSONArray() }
+                    for (i in 0 until corruptItems.length()) oldQ.put(corruptItems.get(i))
+                    val trimmedQ = JSONArray()
+                    for (i in maxOf(0, oldQ.length() - 200) until oldQ.length()) {
+                        trimmedQ.put(oldQ.get(i))
+                    }
+                    prefs.edit().putString("queue_quarantine", trimmedQ.toString()).commit()
+                }
+            } catch (_: Exception) {
+                val first = NotificationPolicy.backupCorruptQueue(prefs, "queue", raw)
+                if (first) {
+                    addEvent(CapturedEvent(
+                        time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date()),
+                        service = "Gateway", packageName = "",
+                        title = "Antrean pembayaran rusak",
+                        content = "Salinan cadangan antrean pembayaran disimpan.",
+                        status = "⚠️ Antrean pembayaran rusak, cadangan disimpan"))
+                    NotificationPolicy.recordHistory(context.applicationContext,
+                        net.gobes.billing.data.pref.SessionManager(context)
+                            .getPortalType(),
+                        "Antrean pembayaran rusak",
+                        "Salinan cadangan antrean pembayaran disimpan.")
+                }
+            }
+            out
+        }
+
+        private fun saveQueue(
+            context: Context, scope: String, items: List<QueuedPayment>
+        ): Boolean = synchronized(queueLock) {
+            val arr = JSONArray()
+            for (q in items) arr.put(JSONObject().apply {
+                put("eventId", q.eventId); put("service", q.service)
+                put("pkgName", q.pkgName); put("title", q.title)
+                put("content", q.content); put("postTime", q.postTime)
+                put("attempts", q.attempts); put("nextRetryAt", q.nextRetryAt)
+                put("processingWaits", q.processingWaits)
+            })
+            queuePrefs(context, scope).edit()
+                .putString("queue", arr.toString()).commit()
+        }
+
+        /**
+         * Pindahkan antrean scope lama preset ZeroTier ke scope
+         * kanonis akun yang sama (upgrade scope disatukan): item,
+         * penanda seen/done, dan daftar overflow digabung per
+         * event_id tanpa dobel, scope lama dikosongkan hanya
+         * sesudah gabungan tersimpan. Akun/server lain tidak
+         * disentuh (scope lama dihitung dari identitas akun ini).
+         */
+        private fun migrateLegacyQueues(
+            context: Context,
+            session: net.gobes.billing.data.pref.SessionManager,
+            scope: String
+        ) {
+            for (legacyScope in session.legacyAccountScopeKeys()) {
+                if (legacyScope == scope) continue
+                synchronized(queueLock) {
+                    val legacyPrefs = queuePrefs(context, legacyScope)
+                    val legacyRaw = legacyPrefs.getString("queue", "[]") ?: "[]"
+                    val legacyOverflow = legacyPrefs
+                        .getString("overflow_review", "[]") ?: "[]"
+                    if ((legacyRaw == "[]" || legacyRaw.isBlank()) &&
+                        (legacyOverflow == "[]" || legacyOverflow.isBlank())) {
+                        return@synchronized
+                    }
+                    val current = loadQueue(context, scope)
+                    val known = current.map { it.eventId }.toMutableSet()
+                    var changed = false
+                    for (item in loadQueue(context, legacyScope)) {
+                        if (known.add(item.eventId)) {
+                            current.add(item); changed = true
+                        }
+                    }
+                    // Overflow lama ikut digabung per event_id.
+                    val prefs = queuePrefs(context, scope)
+                    val review = try {
+                        JSONArray(prefs.getString("overflow_review", "[]") ?: "[]")
+                    } catch (_: Exception) { JSONArray() }
+                    val reviewIds = mutableSetOf<String>()
+                    for (i in 0 until review.length()) {
+                        reviewIds.add(net.gobes.billing.util.JsonRows.clean(
+                            review.optJSONObject(i), "eventId"))
+                    }
+                    var reviewChanged = false
+                    val legacyReview = try {
+                        JSONArray(legacyOverflow)
+                    } catch (_: Exception) { JSONArray() }
+                    for (i in 0 until legacyReview.length()) {
+                        val o = legacyReview.optJSONObject(i) ?: continue
+                        val id = net.gobes.billing.util.JsonRows.clean(o, "eventId")
+                        if (id.isNotBlank() && id !in known &&
+                            reviewIds.add(id)) {
+                            review.put(o); reviewChanged = true
+                        }
+                    }
+                    val editor = prefs.edit()
+                    // Penanda dedupe lama ikut agar event yang sama
+                    // tidak terantre ulang di scope baru.
+                    for ((k, v) in legacyPrefs.all) {
+                        if ((k.startsWith("seen_") || k.startsWith("done_")) &&
+                            v is Number && !prefs.contains(k)) {
+                            editor.putLong(k, v.toLong())
+                        }
+                    }
+                    if (reviewChanged) {
+                        val trimmed = JSONArray()
+                        for (i in maxOf(0, review.length() - 200)
+                                until review.length()) {
+                            trimmed.put(review.get(i))
+                        }
+                        editor.putString("overflow_review", trimmed.toString())
+                            .putInt("overflow_count", trimmed.length())
+                    }
+                    val saved = (!changed || saveQueue(context, scope, current)) &&
+                        editor.commit()
+                    if (saved) {
+                        legacyPrefs.edit().putString("queue", "[]")
+                            .putString("overflow_review", "[]")
+                            .putInt("overflow_count", 0).commit()
+                        Log.i(TAG, "Antrean gateway scope lama dipindahkan " +
+                            "ke scope server yang sama")
+                    }
+                }
+            }
+        }
+
+        /**
+         * Jumlah kiriman gagal batas yang menunggu tombol
+         * "Coba lagi" di menu Gerbang Pembayaran (scope antrean
+         * gateway saat ini, sesudah migrasi scope lama).
+         */
+        fun failedQueueCount(context: Context): Int {
+            val session = net.gobes.billing.data.pref.SessionManager(context)
+            val scope = session.gatewayQueueScopeKey()
+            migrateLegacyQueues(context, session, scope)
+            return loadQueue(context, scope).count {
+                PaymentGatewayPolicy.isFailedAwaitingManualRetry(it.attempts)
+            }
+        }
+
+        /**
+         * "Coba lagi" manual: attempts item gagal batas direset
+         * dan antrean dibangunkan. Mengembalikan jumlah item yang
+         * direset (0 = tidak ada yang gagal). Berjalan juga saat
+         * listener belum terhubung: reset tersimpan persisten dan
+         * onListenerConnected melanjutkannya.
+         */
+        fun retryFailedManually(context: Context): Int {
+            val session = net.gobes.billing.data.pref.SessionManager(context)
+            val scope = session.gatewayQueueScopeKey()
+            migrateLegacyQueues(context, session, scope)
+            var reset = 0
+            synchronized(queueLock) {
+                val items = loadQueue(context, scope)
+                val editor = queuePrefs(context, scope).edit()
+                for (q in items) {
+                    if (PaymentGatewayPolicy
+                            .isFailedAwaitingManualRetry(q.attempts)) {
+                        q.attempts = PaymentGatewayPolicy
+                            .attemptsAfterManualRetry(q.attempts)
+                        q.nextRetryAt = 0L
+                        q.processingWaits = 0
+                        editor.remove("failed_surfaced_" + q.eventId)
+                        reset++
+                    }
+                }
+                if (reset > 0) {
+                    saveQueue(context, scope, items)
+                    editor.commit()
+                }
+            }
+            if (reset > 0) wakeQueue()
+            return reset
         }
     }
 
@@ -264,7 +483,10 @@ class PaymentNotificationListenerService : NotificationListenerService() {
     private data class QueuedPayment(
         val eventId: String, val service: String, val pkgName: String,
         val title: String, val content: String, val postTime: Long,
-        var attempts: Int, var nextRetryAt: Long
+        var attempts: Int, var nextRetryAt: Long,
+        /** Berapa kali server menjawab duplicate masih diproses;
+         *  terpisah dari attempts gagal (tidak membakar batas). */
+        var processingWaits: Int = 0
     )
 
     // Snapshot scope+base+token+secret di awal (audit 13 #16):
@@ -290,13 +512,14 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         // scope tersimpan dipakai agar notifikasi baru tetap masuk
         // antrean yang sama (ditahan), bukan scope akun kosong
         // yang tidak akan pernah dilanjutkan login berikutnya.
-        val scope = if (loggedInAsAdmin) {
-            session.accountScopeKey().also {
-                if (enabled) session.rememberGatewayQueueScope(it, base)
+        // Scope kanonis: preset publik/ZeroTier server yang sama
+        // berbagi antrean yang sama; saat logout scope tersimpan
+        // dipakai agar notifikasi baru masuk antrean yang sama
+        // (ditahan), bukan scope akun kosong.
+        val scope = session.gatewayQueueScopeKey().also {
+            if (loggedInAsAdmin && enabled) {
+                session.rememberGatewayQueueScope(it, base)
             }
-        } else {
-            session.getGatewayQueueScope(base)
-                .ifBlank { session.accountScopeKey() }
         }
         return Snapshot(
             scope, base, token, session.getGatewaySecret(),
@@ -308,76 +531,19 @@ class PaymentNotificationListenerService : NotificationListenerService() {
     }
 
     private fun queuePrefs(scope: String) =
-        getSharedPreferences("payment_listener_queue_" + scope, Context.MODE_PRIVATE)
+        queuePrefs(applicationContext, scope)
 
-    @Synchronized
-    private fun loadQueue(scope: String): MutableList<QueuedPayment> {
-        val prefs = queuePrefs(scope)
-        val raw = prefs.getString("queue", "[]") ?: "[]"
-        val out = mutableListOf<QueuedPayment>()
-        try {
-            val arr = JSONArray(raw)
-            val corruptItems = JSONArray()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i)
-                val postTime = net.gobes.billing.util.JsonRows.strictLong(o, "postTime")
-                val attempts = net.gobes.billing.util.JsonRows.strictCount(o, "attempts")
-                val nextRetry = net.gobes.billing.util.JsonRows.strictLong(o, "nextRetryAt")
-                if (o == null || net.gobes.billing.util.JsonRows.clean(o, "eventId").isBlank() ||
-                    postTime == null || attempts == null || nextRetry == null) {
-                    // Karantina persisten, tidak ditimpa save berikut.
-                    corruptItems.put(arr.opt(i)?.toString()?.take(2000) ?: "null")
-                    continue
-                }
-                out.add(QueuedPayment(
-                    net.gobes.billing.util.JsonRows.clean(o, "eventId"), net.gobes.billing.util.JsonRows.clean(o, "service"),
-                    net.gobes.billing.util.JsonRows.clean(o, "pkgName"), net.gobes.billing.util.JsonRows.clean(o, "title"),
-                    net.gobes.billing.util.JsonRows.clean(o, "content"), postTime,
-                    attempts.coerceIn(0L, 1000L).toInt(), nextRetry))
-            }
-            if (corruptItems.length() > 0) {
-                val oldQ = try {
-                    JSONArray(prefs.getString("queue_quarantine", "[]") ?: "[]")
-                } catch (_: Exception) { JSONArray() }
-                for (i in 0 until corruptItems.length()) oldQ.put(corruptItems.get(i))
-                val trimmedQ = JSONArray()
-                for (i in maxOf(0, oldQ.length() - 200) until oldQ.length()) {
-                    trimmedQ.put(oldQ.get(i))
-                }
-                prefs.edit().putString("queue_quarantine", trimmedQ.toString()).commit()
-            }
-        } catch (_: Exception) {
-            val first = NotificationPolicy.backupCorruptQueue(prefs, "queue", raw)
-            if (first) {
-                addEvent(CapturedEvent(
-                    time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date()),
-                    service = "Gateway", packageName = "",
-                    title = "Antrean pembayaran rusak",
-                    content = "Salinan cadangan antrean pembayaran disimpan.",
-                    status = "⚠️ Antrean pembayaran rusak, cadangan disimpan"))
-                NotificationPolicy.recordHistory(applicationContext,
-                    CustomerApplication.sessionManager.getPortalType(),
-                    "Antrean pembayaran rusak",
-                    "Salinan cadangan antrean pembayaran disimpan.")
-            }
-        }
-        return out
-    }
+    private fun loadQueue(scope: String): MutableList<QueuedPayment> =
+        loadQueue(applicationContext, scope)
 
-    @Synchronized
-    private fun saveQueue(scope: String, items: List<QueuedPayment>): Boolean {
-        val arr = JSONArray()
-        for (q in items) arr.put(JSONObject().apply {
-            put("eventId", q.eventId); put("service", q.service)
-            put("pkgName", q.pkgName); put("title", q.title)
-            put("content", q.content); put("postTime", q.postTime)
-            put("attempts", q.attempts); put("nextRetryAt", q.nextRetryAt)
-        })
-        return queuePrefs(scope).edit().putString("queue", arr.toString()).commit()
-    }
+    private fun saveQueue(scope: String, items: List<QueuedPayment>): Boolean =
+        saveQueue(applicationContext, scope, items)
 
-    @Synchronized
     private fun enqueuePayment(snapshot: Snapshot, item: QueuedPayment,
+                               amountValue: Long = 0L): Boolean =
+        synchronized(queueLock) { enqueuePaymentLocked(snapshot, item, amountValue) }
+
+    private fun enqueuePaymentLocked(snapshot: Snapshot, item: QueuedPayment,
                                amountValue: Long = 0L): Boolean {
         val prefs = queuePrefs(snapshot.scope)
         val now = System.currentTimeMillis()
@@ -451,24 +617,14 @@ class PaymentNotificationListenerService : NotificationListenerService() {
     private val processingScopes = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val rerunScopes = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-    /** Retry manual daftar gagal permanen (attempts >= 20). */
-    fun retryFailedManually() {
-        val snapshot = snapshotOf(CustomerApplication.sessionManager)
-        synchronized(this) {
-            val items = loadQueue(snapshot.scope)
-            var changed = false
-            for (q in items) if (q.attempts >= 20) {
-                q.attempts = 0; q.nextRetryAt = 0L; changed = true
-                queuePrefs(snapshot.scope).edit()
-                    .remove("failed_surfaced_" + q.eventId).commit()
-            }
-            if (changed) saveQueue(snapshot.scope, items)
-        }
-        scope.launch { processQueue(snapshot) }
-    }
+    /** Retry manual daftar gagal batas; UI memakai companion. */
+    fun retryFailedManually(): Int =
+        retryFailedManually(applicationContext)
 
-    @Synchronized
-    private fun promoteOverflow(scopeKey: String) {
+    private fun promoteOverflow(scopeKey: String) =
+        synchronized(queueLock) { promoteOverflowLocked(scopeKey) }
+
+    private fun promoteOverflowLocked(scopeKey: String) {
         val prefs = queuePrefs(scopeKey)
         val items = loadQueue(scopeKey)
         if (items.size >= 200) return
@@ -506,7 +662,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         firstEvent: CapturedEvent? = null,
         firstEventId: String = ""
     ) {
-        synchronized(this) {
+        synchronized(queueLock) {
             if (snapshot.scope in processingScopes) {
                 rerunScopes.add(snapshot.scope)
                 return
@@ -519,6 +675,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             // dibakar; dilanjutkan wakeQueue() sesudah login
             // admin lagi / gateway dihidupkan.
             if (!snapshot.canProcess) return
+            migrateLegacyQueues(applicationContext,
+                CustomerApplication.sessionManager, snapshot.scope)
             showHeldSummary(snapshot)
             promoteOverflow(snapshot.scope)
             var eventForNext = firstEvent
@@ -531,25 +689,29 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                 if (!current.canProcess || current.scope != snapshot.scope) return
                 val items = loadQueue(snapshot.scope)
                 val now = System.currentTimeMillis()
-                val due = items.firstOrNull { it.attempts < 20 && it.nextRetryAt <= now }
+                val due = items.firstOrNull {
+                        !PaymentGatewayPolicy.isFailedAwaitingManualRetry(it.attempts) &&
+                            it.nextRetryAt <= now }
                 if (due == null) {
                     // Gagal 20x ditampilkan sekali per event (#16).
                     val prefs = queuePrefs(snapshot.scope)
-                    for (q in items.filter { it.attempts >= 20 }) {
+                    for (q in items.filter {
+                            PaymentGatewayPolicy.isFailedAwaitingManualRetry(it.attempts) }) {
                         if (prefs.getBoolean("failed_surfaced_" + q.eventId, false)) continue
                         prefs.edit().putBoolean("failed_surfaced_" + q.eventId, true).commit()
                         addEvent(CapturedEvent(
                             time = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date()),
                             service = q.service, packageName = q.pkgName,
                             title = "Pembayaran gagal terkirim 20 kali",
-                            content = "Pembayaran dari ${q.service} gagal terkirim 20 kali dan tetap di antrean HP. Periksa server/secret gateway.",
+                            content = "Pembayaran dari ${q.service} gagal terkirim 20 kali dan tetap di antrean HP. Periksa server/secret gateway, lalu tekan Coba lagi di menu Gerbang Pembayaran.",
                             status = "⚠️ Gagal 20 kali, tetap di antrean"))
                         NotificationPolicy.recordHistory(applicationContext,
                             CustomerApplication.sessionManager.getPortalType(),
                             "Pembayaran gagal terkirim 20 kali",
-                            "Pembayaran dari ${q.service} tetap di antrean HP. Periksa server/secret gateway.")
+                            "Pembayaran dari ${q.service} tetap di antrean HP. Periksa server/secret gateway, lalu tekan Coba lagi di menu Gerbang Pembayaran.")
                     }
-                    val nextAt = items.filter { it.attempts < 20 }
+                    val nextAt = items.filter {
+                            !PaymentGatewayPolicy.isFailedAwaitingManualRetry(it.attempts) }
                         .minOfOrNull { it.nextRetryAt }
                     if (nextAt != null && nextAt > now) {
                         scope.launch {
@@ -573,9 +735,9 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                 if (outcome == SendResult.HELD) return
                 val done = outcome == SendResult.DONE
                 // Transisi antrean satu lock dengan enqueue/retry.
-                val after = synchronized(this) { loadQueue(snapshot.scope) }
+                val after = synchronized(queueLock) { loadQueue(snapshot.scope) }
                 if (done) {
-                    val saved = synchronized(this) {
+                    val saved = synchronized(queueLock) {
                         after.removeAll { it.eventId == due.eventId }
                         saveQueue(snapshot.scope, after) &&
                             queuePrefs(snapshot.scope).edit()
@@ -589,13 +751,35 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                     }
                     promoteOverflow(snapshot.scope)
                 } else {
-                    val backoffMs = when (due.attempts) {
+                    // Duplicate masih diproses server BUKAN
+                    // kegagalan: attempts tidak dibakar (tidak
+                    // bisa jatuh ke gagal 20x hanya karena server
+                    // lama memproses; dedupe server menjaga tidak
+                    // dobel kredit), item dijadwal ulang dengan
+                    // jeda naik dan antrean belakang tetap jalan.
+                    val duplicateProcessing =
+                        outcome == SendResult.CONTINUE
+                    val backoffMs = if (duplicateProcessing) {
+                        PaymentGatewayPolicy.duplicateProcessingDelayMs(
+                            due.processingWaits)
+                    } else when (due.attempts) {
                         0 -> 30_000L; 1 -> 60_000L; 2 -> 120_000L
                         3 -> 300_000L; 4 -> 600_000L; else -> 1_800_000L
                     }
-                    val savedAttempts = synchronized(this) {
+                    val savedAttempts = synchronized(queueLock) {
                         for (q in after) if (q.eventId == due.eventId) {
-                            q.attempts += 1
+                            if (duplicateProcessing) {
+                                q.attempts = PaymentGatewayPolicy
+                                    .attemptsAfterOutcome(q.attempts,
+                                        PaymentGatewayPolicy.Outcome
+                                            .DUPLICATE_PROCESSING)
+                                q.processingWaits += 1
+                            } else {
+                                q.attempts = PaymentGatewayPolicy
+                                    .attemptsAfterOutcome(q.attempts,
+                                        PaymentGatewayPolicy.Outcome
+                                            .RETRY_STOP)
+                            }
                             q.nextRetryAt = System.currentTimeMillis() + backoffMs
                         }
                         saveQueue(snapshot.scope, after)
@@ -604,10 +788,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                         scope.launch { delay(60_000); processQueue(snapshot) }
                         return
                     }
-                    if (outcome == SendResult.CONTINUE) {
-                        // Server masih memproses event sama: item
-                        // ini backoff, antrean belakang tetap jalan
-                        // (tidak tertunda, tidak tampil gagal).
+                    if (duplicateProcessing) {
                         continue
                     }
                     event.status = "⚠️ Belum terkirim — tersimpan di antrean HP, dicoba lagi otomatis (${backoffMs / 1000} detik)."
@@ -621,7 +802,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
                 }
             }
         } finally {
-            val rerun = synchronized(this) {
+            val rerun = synchronized(queueLock) {
                 processingScopes.remove(snapshot.scope)
                 rerunScopes.remove(snapshot.scope)
             }
