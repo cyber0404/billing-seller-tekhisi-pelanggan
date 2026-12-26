@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.27.011658",
-  "notes": "absensi kasir teknisi kolektor jujur sesi 401 fallback www tombol coba lagi APK v177 pembayaran tidak disentuh",
+  "version": "2026.12.27.013337",
+  "notes": "update online APK v178 penandatangan arsip dua flag sebab jujur pembayaran tidak disentuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -165,58 +165,58 @@
       "size": 3179
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.01.txt",
-      "sha256": "2ba75d5509013e7a851e6c94a187d4b0e3fb87530aaf6bd5f6b2761ba4b07624",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.01.txt",
+      "sha256": "53293eafff906596b4f19e3d32354409869761f1fce6c082d926bf549a198345",
+      "size": 993134
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.02.txt",
-      "sha256": "93172653fc50e431f3c955e997c7614d46461c556e7790a70d429d881d76eb3c",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.02.txt",
+      "sha256": "4689e1737282a36b543c5426aa3546a9d2e1f8b0c34b4e40cff7ec46d8a956bd",
+      "size": 993134
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.03.txt",
-      "sha256": "a2e5e56493d56485d826f508a76f9a6503b0bc2badd3a9239cbf317be71e3eee",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.03.txt",
+      "sha256": "d9f7e8e85706338a13e28b7975dd25db5b54a897d95abed3678d7c14cd680fc3",
+      "size": 993134
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.04.txt",
-      "sha256": "5694beafcaa2902a173699387461d56181642630a56d2e0d13504b61bb6c83ee",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.04.txt",
+      "sha256": "dbc0b7a14a5fe127411cd4bebf38757cad8de11cffde2d1b148e423a963ea77b",
+      "size": 993134
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.05.txt",
-      "sha256": "77ada39417450af64d3d1ff0cb32bde43be889d28a02471f51104f4d7b6a994f",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.05.txt",
+      "sha256": "c711712c1c6a2df4f762b72e63e7b2efb3c89c9e7a014522bcffbb58ec303a69",
+      "size": 993134
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.06.txt",
-      "sha256": "5113c23a0a60b61e233757b21d212366e63f83bda8ff6e6e003a28eea0462464",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.06.txt",
+      "sha256": "0747c6bcc4128d6f6ae785869b6e9a33c9a8447811aa7869e6e706bde25de933",
+      "size": 993134
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.07.txt",
-      "sha256": "0f6668d6aae5b19c56f4987668649683217a8a43174925afe2ef5c7c920b8ea7",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.07.txt",
+      "sha256": "e4032c8d344b78f8b3e9e262940e40f3af4d012cd1a5dca3629c60be4479fd5d",
+      "size": 993134
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.08.txt",
-      "sha256": "f81c626ae6fe96d22192cb5807e3b8b52dcc8bc83f1db98f50c0f84d5155fd22",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.08.txt",
+      "sha256": "ce0e354d3b97c3e65d4e6edf728ad73aeb2ca5b885654baa273b9494adee9e18",
+      "size": 993134
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.09.txt",
-      "sha256": "1790818ad19a3862d2b8a1f3160e0383d9cebf5f285af3075c5fed2aa03000da",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.09.txt",
+      "sha256": "cac957b4ca1f8c3d5b51bd98cf98a2e8545c26b23b8223a63115fc4c9501ab5a",
+      "size": 993134
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.b64.10.txt",
-      "sha256": "67ac39e2c4b005e2b551b1bf1e2ded645436211265677b1abe9b18db51f1e630",
-      "size": 993130
+      "path": "docs/apk/gobesnet-billing-v178.b64.10.txt",
+      "sha256": "6f9e01faa4fe6b747caadb13e77f27cb4c7d506c5fbc3418b897226586c6159d",
+      "size": 993132
     },
     {
-      "path": "docs/apk/gobesnet-billing-v177.json",
-      "sha256": "40b5562ba3e61529778428e5605b82862e52cceb36f5e10e73b83cc50f6a3d3b",
+      "path": "docs/apk/gobesnet-billing-v178.json",
+      "sha256": "e7189b8972f2bd7bd301a1e8be24c0d0b1dd34ef0e6684ce278984e382cfaea8",
       "size": 156
     },
     {
@@ -334,8 +334,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "9c6dcd32c460a37e4bf6c083b2a85cc3da620666260c04a0bec73e836b3140ce",
-      "size": 744
+      "sha256": "c47bcf0816d12fd41cffd0f52de3fa5af65e4c0f76e76178a18b8801c648dc01",
+      "size": 686
     },
     {
       "path": "public/css/admin.css",
