@@ -17,7 +17,9 @@ const { logger } = require('../config/logger');
 // Durasi kadaluarsa default (dalam milidetik)
 const VOUCHER_ORDER_EXPIRY_MS = 2 * 60 * 60 * 1000; // 2 Jam untuk pesanan voucher
 const TOPUP_ORDER_EXPIRY_MS = 2 * 60 * 60 * 1000;   // 2 Jam untuk pesanan topup
-// Karantina nominal unik sesudah kedaluwarsa/dibatalkan: QR lama
+// Karantina nominal unik sesudah SEMUA pembebasan nominal
+// (lunas/refund/ditolak/batal/kedaluwarsa/hapus kode/alokasi
+// ulang): QR lama
 // yang sudah tersebar bisa dibayar terlambat; nominalnya tidak
 // boleh langsung diberikan ke orang lain, kalau tidak pembayaran
 // terlambat itu mengkredit orang yang salah. Selama karantina
@@ -268,21 +270,78 @@ function strictUniqueCode44(v) {
   const n = strictInt44(v);
   return n !== null && n >= 1 && n <= 999 ? n : null;
 }
-function quarantineRowMs(row) {
-  const raw = String(row?.updated_at || row?.payment_expires_at ||
-    row?.created_at || '').trim();
-  if (!raw) return 0;
-  const ms = /Z$|[+-]\d{2}:?\d{2}$/.test(raw) ? Date.parse(raw)
-    : Date.parse(raw.replace(' ', 'T') + '+07:00');
+function parseQuarantineMs(raw) {
+  const t = String(raw || '').trim();
+  if (!t) return 0;
+  const ms = /Z$|[+-]\d{2}:?\d{2}$/.test(t) ? Date.parse(t)
+    : Date.parse(t.replace(' ', 'T') + '+07:00');
   return Number.isFinite(ms) ? ms : 0;
 }
-/** Nominal ini masih karantina dari order kedaluwarsa/batal? */
-function isUniqueAmountQuarantined(amount, opts = {}) {
+function quarantineRowMs(row) {
+  // Waktu pembebasan nominal = cap TERAKHIR yang terbaca
+  // (updated_at/paid_at/created_at); payment_expires_at hanya
+  // cadangan bila tidak ada cap lain.
+  const stamps = [row?.updated_at, row?.paid_at, row?.created_at]
+    .map(parseQuarantineMs).filter((x) => x > 0);
+  if (stamps.length) return Math.max(...stamps);
+  return parseQuarantineMs(row?.payment_expires_at);
+}
+/**
+ * Karantina persisten nominal unik (anomali 26 Des #3): nominal
+ * yang dibebaskan TANPA baris terminal tersisa (kode dihapus,
+ * alokasi ulang menimpa nominal lama, tagihan dihapus) tetap
+ * tidak boleh diberikan ke orang lain selama 3 hari, karena QR
+ * lama bisa dibayar terlambat dan mengkredit orang salah.
+ */
+function ensureQuarantineTable() {
+  db.exec(`CREATE TABLE IF NOT EXISTS unique_amount_quarantine (
+    amount INTEGER PRIMARY KEY,
+    quarantined_until_ms INTEGER NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    updated_at TEXT
+  )`);
+}
+function quarantineUniqueAmount(amount, source = '', opts = {}) {
   const amt = strictInt44(amount);
   if (amt === null || amt <= 0) return false;
   const nowMs = Number.isFinite(Number(opts.nowMs)) && opts.nowMs
     ? Number(opts.nowMs) : Date.now();
+  const until = nowMs + UNIQUE_AMOUNT_QUARANTINE_MS;
+  ensureQuarantineTable();
+  db.prepare(`INSERT INTO unique_amount_quarantine
+      (amount, quarantined_until_ms, source, updated_at)
+      VALUES (?, ?, ?, (NOW_LOCAL()))
+    ON CONFLICT(amount) DO UPDATE SET
+      quarantined_until_ms = MAX(quarantined_until_ms, excluded.quarantined_until_ms),
+      source = excluded.source, updated_at = excluded.updated_at`)
+    .run(amt, until, String(source || '').slice(0, 200));
+  return true;
+}
+/**
+ * Nominal ini masih karantina? SEMUA jalur pembebasan nominal
+ * (anomali 26 Des #3): voucher paid/refunded/fulfilled, topup
+ * paid/rejected/refunded, invoice paid/cancelled, donasi
+ * terminal, kedaluwarsa/batal/gagal — bukan hanya expired.
+ * Ditambah tabel karantina persisten untuk nominal yang
+ * barisnya sudah tidak ada (hapus kode/alokasi ulang/hapus).
+ */
+function isUniqueAmountQuarantined(amount, opts = {}) {
+  const amt = strictInt44(amount);
+  if (amt === null || amt <= 0) return false;
+  // Alokasi ulang entitas yang sama boleh mempertahankan
+  // nominalnya sendiri; nominal itu belum dibebaskan ke siapa pun.
+  if (strictInt44(opts.allowQuarantinedAmount) === amt) return false;
+  const nowMs = Number.isFinite(Number(opts.nowMs)) && opts.nowMs
+    ? Number(opts.nowMs) : Date.now();
+  try {
+    ensureQuarantineTable();
+    const q = db.prepare(
+      'SELECT quarantined_until_ms FROM unique_amount_quarantine WHERE amount = ?')
+      .get(amt);
+    if (q && Number(q.quarantined_until_ms) > nowMs) return true;
+  } catch (_) { /* tabel belum bisa dibuat: scan status tetap jalan */ }
   const tables = [
+    ['invoices', opts.excludeInvoiceId],
     ['public_voucher_orders', opts.excludeVoucherOrderId],
     ['customer_topup_requests', opts.excludeTopupId],
     ['public_donation_orders', opts.excludeDonationOrderId],
@@ -292,40 +351,52 @@ function isUniqueAmountQuarantined(amount, opts = {}) {
     let rows = [];
     try {
       // Kolom beda per tabel (donasi tanpa payment_payload/
-      // payment_expires_at): susun SELECT dari PRAGMA agar
-      // karantina tidak gagal diam-diam di tabel itu.
+      // payment_expires_at, invoice tanpa updated_at): susun
+      // SELECT dari PRAGMA agar karantina tidak gagal diam-diam.
       const cols = new Set(db.prepare(`PRAGMA table_info(${table})`)
         .all().map((c) => String(c.name)));
       if (!cols.has('qris_amount_unique') || !cols.has('status')) continue;
       const pick = (col) => cols.has(col) ? col : `NULL AS ${col}`;
-      const timeExpr = ['updated_at', 'payment_expires_at', 'created_at']
+      const timeCols = ['updated_at', 'paid_at', 'created_at', 'payment_expires_at']
         .filter((c) => cols.has(c));
-      const coalesce = timeExpr.length
-        ? `COALESCE(${timeExpr.join(', ')})` : `''`;
+      const coalesce = timeCols.length
+        ? `COALESCE(${timeCols.join(', ')})` : `''`;
       rows = db.prepare(`SELECT id, qris_amount_unique,
           ${pick('payment_payload')}, ${pick('updated_at')},
-          ${pick('payment_expires_at')}, ${pick('created_at')}
+          ${pick('paid_at')}, ${pick('payment_expires_at')},
+          ${pick('created_at')}
         FROM ${table}
         WHERE LOWER(TRIM(COALESCE(status,''))) IN
-          ('expired','cancelled','canceled','failed')
-          AND (qris_amount_unique = ? OR ? = 'agent_topup_requests')
-          AND ${coalesce} >= datetime((NOW_LOCAL()), '-4 days')`)
+          ('paid','lunas','success','completed','fulfilled','fulfilling',
+           'refunded','rejected','expired','cancelled','canceled','failed')
+          AND (qris_amount_unique = ?
+            OR (? IN ('agent_topup_requests','customer_topup_requests')
+              AND payment_payload IS NOT NULL))
+          AND (COALESCE(${coalesce}, '') = ''
+            OR ${coalesce} >= datetime((NOW_LOCAL()), '-4 days'))`)
         .all(amt, table);
     } catch (_) { rows = []; }
     for (const r of rows || []) {
       if (excludeId && Number(r.id) === Number(excludeId)) continue;
-      let rowAmt = strictInt44(r.qris_amount_unique);
-      if (rowAmt === null && table === 'agent_topup_requests' &&
-          r.payment_payload) {
+      const rowAmounts = new Set();
+      const colAmt = strictInt44(r.qris_amount_unique);
+      if (colAmt !== null) rowAmounts.add(colAmt);
+      if (r.payment_payload) {
         try {
-          const pl = JSON.parse(r.payment_payload);
-          rowAmt = strictInt44(pl.total_amount ?? pl.credit_amount);
+          const pl = typeof r.payment_payload === 'string'
+            ? JSON.parse(r.payment_payload) : r.payment_payload;
+          const total = strictInt44(pl.total_amount ?? pl.credit_amount);
+          if (total !== null) rowAmounts.add(total);
         } catch (_) {}
       }
-      if (rowAmt !== amt) continue;
+      if (!rowAmounts.has(amt)) continue;
       const atMs = quarantineRowMs(r);
-      if (atMs > 0 && nowMs - atMs < UNIQUE_AMOUNT_QUARANTINE_MS &&
-          nowMs >= atMs) return true;
+      // Baris terminal tanpa cap waktu terbaca: konservatif
+      // karantina (nominal spesifik ini saja; kode lain tetap
+      // bisa dialokasikan) daripada QR lama mengkredit salah.
+      if (!atMs) return true;
+      if (nowMs >= atMs && nowMs - atMs < UNIQUE_AMOUNT_QUARANTINE_MS)
+        return true;
     }
   }
   return false;
@@ -541,7 +612,12 @@ function ensureVoucherOrderQrisUnique(order, force = false) {
       && isQrisAmountAvailable(currentAmount, { excludeVoucherOrderId: orderId })) {
     return { uniqueCode: currentCode, amountUnique: currentAmount };
   }
-  const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, { randomize: true, excludeVoucherOrderId: orderId });
+  const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
+    randomize: true, excludeVoucherOrderId: orderId,
+    allowQuarantinedAmount: currentAmount || undefined });
+  // Nominal lama yang ditimpa dikarantina SEBELUM dibebaskan.
+  if (currentAmount > 0 && currentAmount !== amountUnique)
+    quarantineUniqueAmount(currentAmount, 'voucher-realloc:' + orderId);
   const upd = db.prepare(`
     UPDATE public_voucher_orders
     SET qris_unique_code = ?, qris_amount_unique = ?,
@@ -752,8 +828,14 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
   }
   const prefCode = (custId > 0) ? ((custId % 499 === 0) ? 499 : (custId % 499)) : null;
   const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
-    preferredCode: prefCode, randomize: false, excludeInvoiceId: invId, skipCleanup: !!opts.skipCleanup
+    preferredCode: prefCode, randomize: false, excludeInvoiceId: invId,
+    skipCleanup: !!opts.skipCleanup,
+    allowQuarantinedAmount: currentAmount || undefined
   });
+  // Anomali 26 Des #3: nominal lama yang ditimpa alokasi ulang
+  // dikarantina 3 hari SEBELUM dibebaskan (QR lama).
+  if (currentAmount > 0 && currentAmount !== amountUnique)
+    quarantineUniqueAmount(currentAmount, 'invoice-realloc:' + invId);
   const upd = db.prepare(`
     UPDATE invoices SET qris_unique_code = ?, qris_amount_unique = ?, qris_assigned_at = (NOW_LOCAL())
     WHERE id = ? AND LOWER(TRIM(COALESCE(status,''))) = 'unpaid'
@@ -782,8 +864,11 @@ function ensureTopupQrisUnique(topup, force = false) {
   }
   const prefCode = (custId > 0) ? ((custId % 499 === 0) ? 499 : (custId % 499)) : null;
   const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
-    preferredCode: prefCode, randomize: false, excludeTopupId: topupId
+    preferredCode: prefCode, randomize: false, excludeTopupId: topupId,
+    allowQuarantinedAmount: currentAmount || undefined
   });
+  if (currentAmount > 0 && currentAmount !== amountUnique)
+    quarantineUniqueAmount(currentAmount, 'topup-realloc:' + topupId);
   const upd = db.prepare(`
     UPDATE customer_topup_requests
     SET qris_unique_code = ?, qris_amount_unique = ?, qris_assigned_at = (NOW_LOCAL()), updated_at = (NOW_LOCAL())
@@ -803,7 +888,8 @@ module.exports = {
   planCombinedInvoiceSettlement,
   ensureTopupQrisUnique,
   agentTopupPendingTotals, assertNotExpiredRow, isExpiredRow,
-  isUniqueAmountQuarantined, UNIQUE_AMOUNT_QUARANTINE_MS,
+  isUniqueAmountQuarantined, quarantineUniqueAmount,
+  UNIQUE_AMOUNT_QUARANTINE_MS,
   VOUCHER_ORDER_EXPIRY_MS,
   TOPUP_ORDER_EXPIRY_MS
 };

@@ -39,7 +39,11 @@
     <% } %>
 
     <!-- Summary Cards: cakupan sama dengan filter bulan/tahun di bawah;
-         filter status/pencarian hanya menyaring daftar, bukan ringkasan. -->
+         filter status/pencarian hanya menyaring daftar, bukan ringkasan.
+         Anomali 26 Des #6: target/omzet/% terkumpul hanya admin;
+         kasir web tidak melihat ringkasan ini (sama dashboard),
+         daftar tagihan per pelanggan tetap tampil untuk kerja kasir. -->
+    <% if (!_isCashierOnly) { %>
     <% const _scope = (filterMonth ? 'periode terpilih' : 'semua bulan') + ' ' + filterYear;
        const _pctFmt = (v) => (Math.round(Number(v || 0) * 10) / 10).toString().replace('.', ',');
        const _pctNom = Number(summary.collectionPercent ?? (Number(summary.total.total || 0) > 0 ? Math.round(Number(summary.paid.total || 0) / Number(summary.total.total) * 1000) / 10 : 0));
@@ -50,6 +54,7 @@
       <div class="sc d"><i class="bi bi-hourglass sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.unpaid', 'Belum Bayar') %></div><div class="sc-val"><%= summary.unpaid.count||0 %></div><div class="sc-sub">Rp <%= (summary.unpaid.total||0).toLocaleString('id-ID') %> • piutang <%= _scope %><% if (summary.unpaidFuture && Number(summary.unpaidFuture.count || 0) > 0) { %><br>termasuk periode depan (belum tertagih) Rp <%= Number(summary.unpaidFuture.total || 0).toLocaleString('id-ID') %> (<%= Number(summary.unpaidFuture.count || 0) %> tagihan); tertagih Rp <%= Number(summary.unpaidDue.total || 0).toLocaleString('id-ID') %><% } %></div></div>
       <div class="sc w"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.collected_pct', '% Terkumpul (Nominal)') %></div><div class="sc-val"><%= _pctFmt(_pctNom) %>%</div><div class="sc-sub"><%= _scope %> • <%= summary.paid.count||0 %>/<%= summary.total.count||0 %> tagihan = <%= _pctFmt(_pctCnt) %>% jumlah</div></div>
     </div>
+    <% } %>
 
     <!-- Filter -->
     <form method="GET" action="/admin/billing" class="filter-bar">

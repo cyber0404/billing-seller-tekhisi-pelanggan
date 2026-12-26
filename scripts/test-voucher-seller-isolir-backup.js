@@ -41,8 +41,11 @@ const d = (y, m, day, h = 12) => new Date(y, m - 1, day, h, 0, 0);
 eq(s.postpaidIsolationDue({ now: d(2027, 1, 1), isolateDay: 2, unpaidCount: 1 }), false, 'tgl2 belum isolir tgl1');
 eq(s.postpaidIsolationDue({ now: d(2027, 1, 2), isolateDay: 2, unpaidCount: 1 }), true, 'tgl2 isolir tgl2');
 eq(s.postpaidIsolationDue({ now: d(2027, 1, 4), isolateDay: 5, unpaidCount: 1 }), false, 'tgl5 belum isolir tgl4');
+eq(s.broadcastDue(d(2026, 12, 26, 9), new Set()).due, false, 'broadcast 26 Des belum, sisa Nov tidak dikejar');
 eq(s.broadcastDue(d(2026, 12, 27, 9), new Set()).due, false, 'broadcast belum tgl27');
 eq(s.broadcastDue(d(2026, 12, 28, 9), new Set()).due, true, 'broadcast tgl28 09.00');
+eq(s.broadcastDue(d(2026, 12, 28, 9), new Set()).key, 'gobesnet_broadcast_2026-12', 'kunci tgl28 = campaign bulan berjalan');
+eq(s.broadcastDue(d(2027, 1, 12, 9), new Set()).due, false, 'lewat 14 hari sejak 28 Des tidak dikejar basi');
 eq(s.broadcastPhoneKey('0812-345'), '62812345', 'nomor 0 -> 62');
 eq(s.broadcastPhoneKey('+62 812 345'), '62812345', 'nomor +62 sama');
 // Nomor bersama: satu kiriman menandai semua id; yang sudah terkirim

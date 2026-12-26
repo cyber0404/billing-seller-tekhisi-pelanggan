@@ -14,7 +14,7 @@ ok(api.includes('Tagihan sudah lunas'),'kolektor anti dobel lunas');
 ok(read('routes/customerPortal.js').includes('Akses ditolak, silakan login pelanggan'),'invoice PDF auth');
 ok(read('app-customer.js').includes('menunggu verifikasi manual')&&read('app-customer.js').includes('activationCode: null'),'donasi tidak lunas/aktif sendiri, kode manual WA');
 ok(read('services/whatsappBot.mjs').includes('const _dup'),'WA dedupe message id');
-ok(read('services/cronService.js').includes('serializeBroadcastProgress(_bcProgress.sentIds, failed === 0)'),'broadcast progres per pelanggan, selesai hanya bila tidak ada gagal');
+ok(read('services/cronService.js').includes('const bcDone = !guardHeld && retryableFailed === 0;')&&read('services/cronService.js').includes('_bcSaveProgress(bcDone)'),'broadcast progres lengkap per pelanggan, selesai hanya bila tidak ditahan guard dan tidak ada gagal retryable (terminal tidak menahan)');
 ok(read('public/css/admin.css').includes('.d-flex{display:flex!important}'),'utilitas Bootstrap admin');
 ok(read('public/sw.js').includes('customer-pwa-v4-gn20261220'),'SW cache baru');
 console.log('SEMUA LULUS:',n,'pemeriksaan audit putaran 3');

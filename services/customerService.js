@@ -1548,10 +1548,113 @@ function listMikrotikRetryIds(kind) {
   try {
     const prefix = kind === 'aktivasi' ? 'aktivasi_mikrotik_retry:' :
       'isolir_mikrotik_retry:';
-    return db.prepare('SELECT key FROM app_settings WHERE key LIKE ?')
+    const ids = db.prepare('SELECT key FROM app_settings WHERE key LIKE ?')
       .all(prefix + '%')
       .map((r) => Number(String(r.key).slice(prefix.length)))
       .filter((x) => Number.isSafeInteger(x) && x > 0);
+    // Anomali 26 Des #5: WA isolir susulan yang jatuh tempo
+    // ikut antre retry per jam yang sama.
+    if (kind !== 'aktivasi') {
+      for (const id of listIsolirWaRetryIds()) {
+        if (!ids.includes(id)) ids.push(id);
+      }
+    }
+    return ids;
+  } catch (_) { return []; }
+}
+
+/**
+ * Anomali 26 Des #5: WA isolir gagal wajib retry terjadwal
+ * nyata, bukan hanya klaim dilepas lalu pelanggan suspended
+ * tidak pernah dapat WA susulan. Penanda persisten di
+ * app_settings (selamat restart): percobaan, jadwal berikut,
+ * tanggal kampanye klaim anti-dobel yang sama. Batas 5 kali
+ * kirim; jam tenang 21.00-06.00 WIB dihormati (kategori isolir
+ * bukan alert, jadi ditunda ke 06.05 tanpa menghabiskan
+ * percobaan). Jadwal jalan menumpang cron retry per jam yang
+ * sudah ada: listMikrotikRetryIds('isolir') ikut mengembalikan
+ * pelanggan WA-retry yang jatuh tempo dan retrySuspendMikrotik
+ * mengirim WA susulannya (cronService tidak diubah).
+ */
+const ISOLIR_WA_MAX_ATTEMPTS = 5;
+function isolirWaRetryKey(id) { return 'isolir_wa_retry:' + Number(id); }
+function wibParts(nowMs) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date(nowMs));
+  const o = {}; for (const x of parts) o[x.type] = Number(x.value);
+  return o;
+}
+function isIsolirWaQuietHours(nowMs = Date.now()) {
+  try { const h = wibParts(nowMs).hour; return h >= 21 || h < 6; }
+  catch (_) { return false; }
+}
+function nextIsolirWaQuietEndMs(nowMs = Date.now()) {
+  const w = wibParts(nowMs);
+  // 06.05 WIB = 23.05 UTC hari sebelumnya.
+  let end = Date.UTC(w.year, w.month - 1, w.day, 6 - 7, 5);
+  if (end <= nowMs) end += 24 * 3600000;
+  return end;
+}
+function readIsolirWaRetry(id) {
+  try {
+    const row = db.prepare('SELECT value FROM app_settings WHERE key = ?')
+      .get(isolirWaRetryKey(id));
+    if (!row) return null;
+    const m = JSON.parse(row.value || '{}');
+    return {
+      attempts: Number(m.attempts) || 0,
+      nextRetryTs: Number(m.nextRetryTs) || 0,
+      campaignDate: String(m.campaignDate || todayLocalYmd()),
+      mikrotikOk: m.mikrotikOk !== false,
+      lastError: String(m.lastError || '')
+    };
+  } catch (_) { return null; }
+}
+function scheduleIsolirWaRetry(id, { attempts = 0, campaignDate = '',
+    error = '', mikrotikOk = true, nowMs = Date.now() } = {}) {
+  const delays = [30, 60, 120, 240, 240]; // menit per percobaan gagal
+  let nextRetryTs = nowMs +
+    delays[Math.min(Math.max(attempts, 0), delays.length - 1)] * 60000;
+  if (isIsolirWaQuietHours(nextRetryTs) || isIsolirWaQuietHours(nowMs)) {
+    nextRetryTs = Math.max(nextRetryTs, nextIsolirWaQuietEndMs(nowMs));
+  }
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY, value TEXT, updated_at DATETIME)`);
+    db.prepare('INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, (NOW_LOCAL()))')
+      .run(isolirWaRetryKey(id), JSON.stringify({
+        attempts, nextRetryTs,
+        campaignDate: campaignDate || todayLocalYmd(),
+        mikrotikOk: mikrotikOk !== false,
+        lastError: String(error || '').slice(0, 300),
+        at: new Date(nowMs).toISOString() }));
+  } catch (_) {}
+  return { attempts, nextRetryTs, campaignDate: campaignDate || todayLocalYmd() };
+}
+function clearIsolirWaRetry(id) {
+  try {
+    db.prepare('DELETE FROM app_settings WHERE key = ?')
+      .run(isolirWaRetryKey(id));
+  } catch (_) {}
+}
+function isolirWaRetryDecision(marker, nowMs = Date.now()) {
+  if (!marker) return { due: false, exhausted: false, quiet: false };
+  const exhausted = Number(marker.attempts || 0) >= ISOLIR_WA_MAX_ATTEMPTS;
+  const quiet = isIsolirWaQuietHours(nowMs);
+  return { exhausted, quiet,
+    due: !exhausted && !quiet && Number(marker.nextRetryTs || 0) <= nowMs };
+}
+function listIsolirWaRetryIds(nowMs = Date.now()) {
+  try {
+    return db.prepare('SELECT key, value FROM app_settings WHERE key LIKE ?')
+      .all('isolir_wa_retry:%')
+      .map((r) => ({ id: Number(String(r.key).slice('isolir_wa_retry:'.length)),
+        marker: (() => { try { return JSON.parse(r.value || '{}'); } catch (_) { return {}; } })() }))
+      .filter((x) => Number.isSafeInteger(x.id) && x.id > 0 &&
+        isolirWaRetryDecision(x.marker, nowMs).due)
+      .map((x) => x.id);
   } catch (_) { return []; }
 }
 
@@ -1621,11 +1724,13 @@ async function applyMikrotikIsolir(customer) {
 }
 
 /**
- * Retry isolir MikroTik yang kemarin gagal. Hanya pelanggan
+ * Retry isolir MikroTik yang kemarin gagal DAN/ATAU WA isolir
+ * yang gagal terkirim (anomali 26 Des #5). Hanya pelanggan
  * terisolir lokal + berpenanda + masih ada tunggakan tertagih
  * (atau prabayar berakhir); sudah bayar = penanda dibersihkan,
- * jaringan TIDAK diisolir. Berhasil = penanda hilang, tanpa WA
- * isolir kedua.
+ * jaringan TIDAK diisolir dan WA susulan tidak dikirim.
+ * Berhasil = penanda hilang, tanpa WA isolir kedua (klaim
+ * kampanye yang sama).
  */
 async function retrySuspendMikrotik(id) {
   return withCustomerNetworkLock(id, () => retrySuspendMikrotikInner(id));
@@ -1636,12 +1741,15 @@ async function retrySuspendMikrotikInner(id) {
   if (!['suspended', 'isolated'].includes(
       normalizeCustomerStatus44(customer.status))) {
     clearMikrotikRetry('isolir', id);
+    clearIsolirWaRetry(id);
     return { isolated: false, skipped: true, reason: 'bukan-terisolir',
       message: 'Status pelanggan bukan terisolir; retry isolir dibatalkan.' };
   }
-  if (!hasMikrotikRetry('isolir', id)) {
+  const hasMtRetry = hasMikrotikRetry('isolir', id);
+  const waMarker = readIsolirWaRetry(id);
+  if (!hasMtRetry && !waMarker) {
     return { isolated: true, alreadyIsolated: true, mikrotikOk: true,
-      message: 'Tidak ada kegagalan MikroTik tercatat; isolir tidak diulang.' };
+      message: 'Tidak ada kegagalan MikroTik/WA tercatat; isolir tidak diulang.' };
   }
   try {
     require('./moneyAudit34Service').assertNotMaintenance(db, 'retry isolir');
@@ -1669,23 +1777,251 @@ async function retrySuspendMikrotikInner(id) {
   }
   if (!stillDue) {
     clearMikrotikRetry('isolir', id);
+    clearIsolirWaRetry(id);
     return { isolated: false, skipped: true, reason: 'sudah-tidak-menunggak',
-      message: 'Tagihan sudah tidak menunggak; retry isolir dibatalkan.' };
+      message: 'Tagihan sudah tidak menunggak; retry isolir/WA dibatalkan.' };
+  }
+  let mikrotikOk = true;
+  if (hasMtRetry) {
+    try {
+      await applyMikrotikIsolir(customer);
+    } catch (e) {
+      mikrotikOk = false;
+      markMikrotikRetry('isolir', id, e.message);
+      logger.error(`[retrySuspendMikrotik] Masih gagal pelanggan ${id}: ${e.message}`);
+      // WA susulan tetap dicoba (pesan jujur ada catatan
+      // jaringan diperiksa), penanda MikroTik tetap tinggal.
+      const waRetryFail = waMarker
+        ? await attemptIsolirWaRetry(id, customer, false) : null;
+      return { isolated: false, localOnly: true, mikrotikOk: false,
+        retryPending: true, waRetry: waRetryFail,
+        message: 'MikroTik masih gagal diisolir: ' + e.message };
+    }
+    clearMikrotikRetry('isolir', id);
+    clearMikrotikRetry('aktivasi', id);
+    logger.info(`[retrySuspendMikrotik] Isolir MikroTik pelanggan ${id} akhirnya berhasil.`);
+  }
+  const waRetry = waMarker
+    ? await attemptIsolirWaRetry(id, customer, mikrotikOk) : null;
+  return { isolated: true, mikrotikOk, retried: hasMtRetry,
+    alreadyIsolated: !hasMtRetry, waRetry,
+    message: hasMtRetry
+      ? 'Pelanggan terisolir (retry MikroTik berhasil).'
+      : 'Pelanggan sudah terisolir; WA isolir susulan diproses.' };
+}
+
+/**
+ * Kirim WA isolir sekali (klaim anti-dobel per pelanggan+
+ * tanggal kampanye). Mengembalikan hasil jujur untuk penjadwal
+ * retry: sent / duplicate (sudah terkirim) / provenFailed
+ * (klaim dilepas, aman retry) / uncertain (klaim dipertahankan)
+ * / heldQuiet (jam tenang, klaim dilepas).
+ */
+async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
+  const campaignDate = opts.campaignDate || todayLocalYmd();
+  if (!customer || !customer.phone) {
+    return { sent: false, provenFailed: true, campaignDate,
+      reason: 'nomor WhatsApp pelanggan kosong' };
+  }
+  const { getSetting } = require('../config/settingsManager');
+  if (!require('../utils/backupSchedule').parseBooleanSetting(
+      getSetting('whatsapp_enabled', false), false)) {
+    return { sent: false, provenFailed: true, campaignDate,
+      reason: 'WhatsApp sedang dinonaktifkan di Pengaturan' };
+  }
+  const m34 = require('./moneyAudit34Service');
+  // Audit34 F4: pintu WA pusat gateway aktif (setara broadcast),
+  // bukan hanya Baileys; dedupe WA isolir per pelanggan+hari.
+  const waCentral = require('./whatsappService');
+  const sendWA = waCentral.sendWhatsAppMessage;
+  const isolirClaim = m34.claimBroadcastRecipient(db, {
+    campaign: 'isolir:' + campaignDate,
+    customerId: customer.id, phone: customer.phone });
+  if (!isolirClaim.claimed) {
+    return { sent: false, duplicate: true, campaignDate,
+      reason: 'WA isolir tanggal kampanye ini sudah terkirim/terklaim' };
   }
   try {
-    await applyMikrotikIsolir(customer);
-  } catch (e) {
-    markMikrotikRetry('isolir', id, e.message);
-    logger.error(`[retrySuspendMikrotik] Masih gagal pelanggan ${id}: ${e.message}`);
-    return { isolated: false, localOnly: true, mikrotikOk: false,
-      retryPending: true,
-      message: 'MikroTik masih gagal diisolir: ' + e.message };
+    const { normalizeIsolirTemplate, renderIsolirTemplate, DEFAULT_ISOLIR_TEMPLATE } = require('./whatsappService');
+    const template = normalizeIsolirTemplate(
+      db.getAppSetting('whatsapp_isolir_message', DEFAULT_ISOLIR_TEMPLATE));
+
+    // Get unpaid invoices & calculate total amount
+    const billingSvc = require('./billingService');
+    const { formatUnpaidInvoicesSummary } = require('./whatsappService');
+    // Audit33 F6: isolir satu basis tertagih saja sama
+    // broadcast28 (periode depan tidak masuk total/QRIS).
+    const unpaidInvoices = require('./moneyAudit33Service')
+      .dueInvoices(billingSvc.getUnpaidInvoicesByCustomerId(customer.id) || [],
+        new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })));
+    const summary = formatUnpaidInvoicesSummary(unpaidInvoices);
+    const totalTagihan = summary.totalAmount;
+    const displayPeriode = summary.isMultiple
+      ? `${summary.periodText}\n\n📋 *Rincian Tunggakan:*\n${summary.breakdownText}`
+      : summary.periodText;
+
+    // Generate Login Link
+    const explicitBaseUrl = String(getSetting('public_base_url', '') || '').trim();
+    let baseUrl = explicitBaseUrl.replace(/\/+$/, '');
+    if (!baseUrl) {
+      const hostRaw = String(getSetting('server_host', 'localhost') || 'localhost').trim();
+      const port = Number(getSetting('server_port', 3001) || 3001);
+      const proto = port === 443 ? 'https' : 'http';
+      const host = /^https?:\/\//i.test(hostRaw) ? hostRaw.replace(/\/+$/, '') : `${proto}://${hostRaw}`;
+      baseUrl = (port === 80 || port === 443) ? host : `${host}:${port}`;
+    }
+    const loginLink = `${baseUrl}/customer/login`;
+
+    // Gambar QRIS isolir sama seperti broadcast tanggal 28:
+    // nominal unik dari invoice tunggakan yang sama (ensure
+    // hanya mengalokasikan kode unik, nominal/status tagihan
+    // tidak diubah). Gagal QRIS -> teks portal, isolir tetap.
+    let qrisImageBuffer = null;
+    let qrisUniqueCode = 0;
+    let qrisAmountUnique = 0;
+    if (unpaidInvoices.length > 0 && totalTagihan > 0) {
+      try {
+        const inv = unpaidInvoices[0];
+        let code = Number(inv.qris_unique_code || 0) || 0;
+        let amt = Number(inv.qris_amount_unique || 0) || 0;
+        if ((!code || !amt || (amt - code !== totalTagihan)) && Number(inv.id) > 0) {
+          const ensured = require('./uniqueCodeService').ensureInvoiceQrisUnique(inv, false);
+          code = ensured.uniqueCode;
+          amt = ensured.amountUnique;
+        }
+        const qrisPayload = String(getSetting('qris_static_payload', '') || '').trim();
+        const qrisEnabled = require('../utils/backupSchedule')
+          .parseBooleanSetting(getSetting('qris_static_enabled', true), true);
+        const qrisUtil = require('../utils/qrisUtil');
+        if (amt > 0 && qrisEnabled && qrisPayload && typeof qrisUtil.buildDynamicQrisJpgBuffer === 'function') {
+          qrisImageBuffer = await qrisUtil.buildDynamicQrisJpgBuffer(qrisPayload, amt, {
+            customerName: customer.name,
+            invoiceNumber: inv ? inv.invoice_number : '',
+            packageName: customer.package_name || inv?.package_name || '-'
+          });
+          if (qrisImageBuffer) { qrisUniqueCode = code; qrisAmountUnique = amt; }
+        }
+      } catch (qrisErr) {
+        logger.warn(`[suspendCustomer] Gagal generate QRIS isolir untuk ${customer.name}: ${qrisErr.message}`);
+        qrisImageBuffer = null; qrisUniqueCode = 0; qrisAmountUnique = 0;
+      }
+    }
+    // {{tagihan}} total tunggakan; {{qris_nominal}} nominal
+    // unik QRIS. Tidak dicampur agar tidak kontradiktif.
+    const tagihanStr = summary.totalAmountStr || totalTagihan.toLocaleString('id-ID');
+    const qrisNominalStr = qrisAmountUnique > 0
+      ? qrisAmountUnique.toLocaleString('id-ID') : tagihanStr;
+    let formattedMsg = renderIsolirTemplate(template, {
+      nama: customer.name || 'Pelanggan',
+      paket: customer.package_name || '-',
+      tagihan: tagihanStr,
+      qrisNominal: qrisNominalStr,
+      qrisKode: String(qrisUniqueCode || 0).padStart(3, '0'),
+      qrisAttached: !!qrisImageBuffer,
+      rincianDetail: summary.isMultiple ? `📋 *Rincian Tunggakan:*\n${summary.breakdownText}` : '',
+      rincian: displayPeriode || '-',
+      periode: displayPeriode || '-',
+      link: loginLink,
+      company: getSetting('company_header', 'GOBESNET')
+    });
+    // Audit35: spintax sah saja, pilihan acak, kurung bukan
+    // spintax (placeholder dsb) tidak diubah.
+    formattedMsg = require('./moneyAudit35Service').parseSpintax35(formattedMsg);
+
+    if (summary.isMultiple && !template.includes('{{periode}}') && !template.includes('{{rincian}}')) {
+      const extraInfo = `\n\n📌 *Periode Tunggakan:* ${summary.periodText}\n📋 *Rincian Tunggakan:*\n${summary.breakdownText}`;
+      if (formattedMsg.includes('Silakan lakukan pembayaran')) {
+        formattedMsg = formattedMsg.replace('Silakan lakukan pembayaran', `${extraInfo}\n\nSilakan lakukan pembayaran`);
+      } else {
+        formattedMsg += extraInfo;
+      }
+    }
+
+    if (!mikrotikOk) formattedMsg += '\n\n⚠️ Catatan: perubahan jaringan sedang kami periksa; bila internet masih jalan, abaikan pesan ini dan hubungi admin.';
+    const sendOptions = { category: 'isolir',
+      recipientRole: 'customer', customerName: customer.name || '',
+      customerContext: 'isolir', dedupeKey: isolirClaim.key };
+    if (qrisImageBuffer) sendOptions.image = qrisImageBuffer;
+    const waRes = await sendWA(customer.phone, formattedMsg, sendOptions);
+    const norm = require('../utils/moneyRolePolicy').normalizeWaSendResult(waRes);
+    if (norm.sent) return { sent: true, campaignDate };
+    if (norm.uncertain) {
+      // Hasil tidak pasti: klaim TIDAK dilepas (anti-dobel);
+      // retry berikutnya melihat klaim sama dan berhenti.
+      return { sent: false, uncertain: true, campaignDate,
+        reason: norm.message || 'hasil kirim WA tidak pasti' };
+    }
+    try { m34.releaseBroadcastClaim(db, isolirClaim.key); } catch (_) {}
+    const heldQuiet = /jam tenang|WA_GUARD_HELD/i.test(String(norm.message || ''));
+    logger.warn('[suspendCustomer] WA isolir belum terkirim, klaim dilepas untuk retry terjadwal.');
+    return { sent: false, provenFailed: true, heldQuiet, campaignDate,
+      reason: norm.message || 'WA isolir belum terkirim' };
+  } catch (waErr) {
+    const guard = require('../utils/waGuard');
+    if (guard.isUncertainError(waErr)) {
+      logger.error(`[suspendCustomer] WA isolir hasil tidak pasti: ${waErr.message}`);
+      return { sent: false, uncertain: true, campaignDate,
+        reason: waErr.message };
+    }
+    try { m34.releaseBroadcastClaim(db, isolirClaim.key); } catch (_) {}
+    logger.error(`[suspendCustomer] Gagal kirim notif WhatsApp isolir: ${waErr.message}`);
+    return { sent: false, provenFailed: true, campaignDate,
+      heldQuiet: guard.isHeldError(waErr) ||
+        /jam tenang/i.test(String(waErr.message || '')),
+      reason: waErr.message };
   }
-  clearMikrotikRetry('isolir', id);
-  clearMikrotikRetry('aktivasi', id);
-  logger.info(`[retrySuspendMikrotik] Isolir MikroTik pelanggan ${id} akhirnya berhasil.`);
-  return { isolated: true, mikrotikOk: true, retried: true,
-    message: 'Pelanggan terisolir (retry MikroTik berhasil).' };
+}
+
+/**
+ * Satu percobaan WA isolir susulan dari penanda retry.
+ * Berhasil/duplicate = penanda hilang; gagal terbukti =
+ * percobaan naik + jadwal berikut (batas 5, lalu alert admin);
+ * jam tenang = tunda ke 06.05 tanpa menghabiskan percobaan.
+ */
+async function attemptIsolirWaRetry(id, customer, mikrotikOk, nowMs = Date.now()) {
+  const marker = readIsolirWaRetry(id);
+  if (!marker) return null;
+  const decision = isolirWaRetryDecision(marker, nowMs);
+  if (decision.exhausted) {
+    clearIsolirWaRetry(id);
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'wa_isolir_retry_habis', entityType: 'customer', entityId: id,
+      reason: `WA isolir pelanggan #${id} gagal ${ISOLIR_WA_MAX_ATTEMPTS} kali ` +
+        `(terakhir: ${marker.lastError || 'tidak terbaca'}); hubungi pelanggan manual.`,
+      dedupeKey: 'wa-isolir-retry-habis:' + id + ':' + marker.campaignDate }); } catch (_) {}
+    return { sent: false, exhausted: true };
+  }
+  if (decision.quiet) {
+    scheduleIsolirWaRetry(id, { attempts: marker.attempts,
+      campaignDate: marker.campaignDate, error: marker.lastError,
+      mikrotikOk, nowMs });
+    return { sent: false, heldQuiet: true, pending: true };
+  }
+  if (!decision.due) return { sent: false, pending: true };
+  const fresh = getCustomerById(id) || customer;
+  const res = await sendIsolirWhatsApp(fresh, mikrotikOk,
+    { campaignDate: marker.campaignDate });
+  if (res.sent || res.duplicate) {
+    clearIsolirWaRetry(id);
+    return { ...res, retried: true };
+  }
+  const attempts = res.heldQuiet ? marker.attempts : marker.attempts + 1;
+  if (attempts >= ISOLIR_WA_MAX_ATTEMPTS) {
+    clearIsolirWaRetry(id);
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'wa_isolir_retry_habis', entityType: 'customer', entityId: id,
+      reason: `WA isolir pelanggan #${id} gagal ${attempts} kali ` +
+        `(terakhir: ${res.reason || 'tidak terbaca'}); hubungi pelanggan manual.`,
+      dedupeKey: 'wa-isolir-retry-habis:' + id + ':' + marker.campaignDate }); } catch (_) {}
+    return { ...res, exhausted: true, attempts };
+  }
+  scheduleIsolirWaRetry(id, { attempts,
+    campaignDate: marker.campaignDate, error: res.reason,
+    mikrotikOk, nowMs });
+  return { ...res, pending: true, attempts };
+}
+async function retryIsolirWhatsApp(id) {
+  return withCustomerNetworkLock(id, () => retrySuspendMikrotikInner(id));
 }
 
 async function suspendCustomer(id, opts = {}) {
@@ -1699,7 +2035,9 @@ async function suspendCustomerInner(id, opts = {}) {
     const existing = getCustomerById(id);
     if (existing && ['suspended', 'isolated'].includes(
         normalizeCustomerStatus44(existing.status)) &&
-        hasMikrotikRetry('isolir', id)) {
+        (hasMikrotikRetry('isolir', id) || readIsolirWaRetry(id))) {
+      // Termasuk WA isolir susulan yang belum terkirim
+      // (anomali 26 Des #5): bukan berhenti alreadyIsolated.
       return retrySuspendMikrotikInner(id);
     }
     if (existing && ['suspended', 'isolated'].includes(
@@ -1788,126 +2126,18 @@ async function suspendCustomerInner(id, opts = {}) {
   // dikirimi ke nomor lama dari snapshot awal).
   const freshSuspend43 = getCustomerById(id);
   if (freshSuspend43) customer = freshSuspend43;
-  // WhatsApp Notification
+  // WhatsApp Notification + retry terjadwal bila gagal
+  // (anomali 26 Des #5): klaim dilepas DAN penanda percobaan
+  // persisten, bukan berhenti di log.
   if (customer.phone) {
-    try {
-      const { getSetting } = require('../config/settingsManager');
-      if (require('../utils/backupSchedule').parseBooleanSetting(
-        getSetting('whatsapp_enabled', false), false)) {
-        // Audit34 F4: pintu WA pusat gateway aktif (setara broadcast),
-        // bukan hanya Baileys; dedupe WA isolir per pelanggan+hari.
-        const waCentral = require('./whatsappService');
-        const sendWA = waCentral.sendWhatsAppMessage;
-        const isolirClaim = m34.claimBroadcastRecipient(db, {
-          campaign: 'isolir:' + todayLocalYmd(),
-          customerId: customer.id, phone: customer.phone });
-        if (isolirClaim.claimed) {
-          const { normalizeIsolirTemplate, renderIsolirTemplate, DEFAULT_ISOLIR_TEMPLATE } = require('./whatsappService');
-          const template = normalizeIsolirTemplate(
-            db.getAppSetting('whatsapp_isolir_message', DEFAULT_ISOLIR_TEMPLATE));
-
-          // Get unpaid invoices & calculate total amount
-          const billingSvc = require('./billingService');
-          const { formatUnpaidInvoicesSummary } = require('./whatsappService');
-          // Audit33 F6: isolir satu basis tertagih saja sama
-          // broadcast28 (periode depan tidak masuk total/QRIS).
-          const unpaidInvoices = require('./moneyAudit33Service')
-            .dueInvoices(billingSvc.getUnpaidInvoicesByCustomerId(customer.id) || [],
-              new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })));
-          const summary = formatUnpaidInvoicesSummary(unpaidInvoices);
-          const totalTagihan = summary.totalAmount;
-          const displayPeriode = summary.isMultiple
-            ? `${summary.periodText}\n\n📋 *Rincian Tunggakan:*\n${summary.breakdownText}`
-            : summary.periodText;
-
-          // Generate Login Link
-          const explicitBaseUrl = String(getSetting('public_base_url', '') || '').trim();
-          let baseUrl = explicitBaseUrl.replace(/\/+$/, '');
-          if (!baseUrl) {
-            const hostRaw = String(getSetting('server_host', 'localhost') || 'localhost').trim();
-            const port = Number(getSetting('server_port', 3001) || 3001);
-            const proto = port === 443 ? 'https' : 'http';
-            const host = /^https?:\/\//i.test(hostRaw) ? hostRaw.replace(/\/+$/, '') : `${proto}://${hostRaw}`;
-            baseUrl = (port === 80 || port === 443) ? host : `${host}:${port}`;
-          }
-          const loginLink = `${baseUrl}/customer/login`;
-
-          // Gambar QRIS isolir sama seperti broadcast tanggal 28:
-          // nominal unik dari invoice tunggakan yang sama (ensure
-          // hanya mengalokasikan kode unik, nominal/status tagihan
-          // tidak diubah). Gagal QRIS -> teks portal, isolir tetap.
-          let qrisImageBuffer = null;
-          let qrisUniqueCode = 0;
-          let qrisAmountUnique = 0;
-          if (unpaidInvoices.length > 0 && totalTagihan > 0) {
-            try {
-              const inv = unpaidInvoices[0];
-              let code = Number(inv.qris_unique_code || 0) || 0;
-              let amt = Number(inv.qris_amount_unique || 0) || 0;
-              if ((!code || !amt || (amt - code !== totalTagihan)) && Number(inv.id) > 0) {
-                const ensured = require('./uniqueCodeService').ensureInvoiceQrisUnique(inv, false);
-                code = ensured.uniqueCode;
-                amt = ensured.amountUnique;
-              }
-              const qrisPayload = String(getSetting('qris_static_payload', '') || '').trim();
-              const qrisEnabled = require('../utils/backupSchedule')
-                .parseBooleanSetting(getSetting('qris_static_enabled', true), true);
-              const qrisUtil = require('../utils/qrisUtil');
-              if (amt > 0 && qrisEnabled && qrisPayload && typeof qrisUtil.buildDynamicQrisJpgBuffer === 'function') {
-                qrisImageBuffer = await qrisUtil.buildDynamicQrisJpgBuffer(qrisPayload, amt, {
-                  customerName: customer.name,
-                  invoiceNumber: inv ? inv.invoice_number : '',
-                  packageName: customer.package_name || inv?.package_name || '-'
-                });
-                if (qrisImageBuffer) { qrisUniqueCode = code; qrisAmountUnique = amt; }
-              }
-            } catch (qrisErr) {
-              logger.warn(`[suspendCustomer] Gagal generate QRIS isolir untuk ${customer.name}: ${qrisErr.message}`);
-              qrisImageBuffer = null; qrisUniqueCode = 0; qrisAmountUnique = 0;
-            }
-          }
-          // {{tagihan}} total tunggakan; {{qris_nominal}} nominal
-          // unik QRIS. Tidak dicampur agar tidak kontradiktif.
-          const tagihanStr = summary.totalAmountStr || totalTagihan.toLocaleString('id-ID');
-          const qrisNominalStr = qrisAmountUnique > 0
-            ? qrisAmountUnique.toLocaleString('id-ID') : tagihanStr;
-          let formattedMsg = renderIsolirTemplate(template, {
-            nama: customer.name || 'Pelanggan',
-            paket: customer.package_name || '-',
-            tagihan: tagihanStr,
-            qrisNominal: qrisNominalStr,
-            qrisKode: String(qrisUniqueCode || 0).padStart(3, '0'),
-            qrisAttached: !!qrisImageBuffer,
-            rincianDetail: summary.isMultiple ? `📋 *Rincian Tunggakan:*\n${summary.breakdownText}` : '',
-            rincian: displayPeriode || '-',
-            periode: displayPeriode || '-',
-            link: loginLink,
-            company: getSetting('company_header', 'GOBESNET')
-          });
-          // Audit35: spintax sah saja, pilihan acak, kurung bukan
-          // spintax (placeholder dsb) tidak diubah.
-          formattedMsg = require('./moneyAudit35Service').parseSpintax35(formattedMsg);
-
-          if (summary.isMultiple && !template.includes('{{periode}}') && !template.includes('{{rincian}}')) {
-            const extraInfo = `\n\n📌 *Periode Tunggakan:* ${summary.periodText}\n📋 *Rincian Tunggakan:*\n${summary.breakdownText}`;
-            if (formattedMsg.includes('Silakan lakukan pembayaran')) {
-              formattedMsg = formattedMsg.replace('Silakan lakukan pembayaran', `${extraInfo}\n\nSilakan lakukan pembayaran`);
-            } else {
-              formattedMsg += extraInfo;
-            }
-          }
-
-          if (!mikrotikOk) formattedMsg += '\n\n⚠️ Catatan: perubahan jaringan sedang kami periksa; bila internet masih jalan, abaikan pesan ini dan hubungi admin.';
-          const sendOptions = { category: 'isolir',
-            recipientRole: 'customer', customerName: customer.name || '',
-            customerContext: 'isolir', dedupeKey: isolirClaim.key };
-          if (qrisImageBuffer) sendOptions.image = qrisImageBuffer;
-          const waRes = await sendWA(customer.phone, formattedMsg, sendOptions);
-          if (!require('../utils/moneyRolePolicy').normalizeWaSendResult(waRes).sent) { try { m34.releaseBroadcastClaim(db, isolirClaim.key); } catch (_) {} logger.warn('[suspendCustomer] WA isolir belum terkirim, klaim dilepas untuk retry.'); }
-        }
-      }
-    } catch (waErr) {
-      logger.error(`[suspendCustomer] Gagal kirim notif WhatsApp isolir: ${waErr.message}`);
+    const waIsolir = await sendIsolirWhatsApp(customer, mikrotikOk, {});
+    if (waIsolir.sent || waIsolir.duplicate) {
+      clearIsolirWaRetry(id);
+    } else {
+      scheduleIsolirWaRetry(id, {
+        attempts: waIsolir.heldQuiet ? 0 : 1,
+        campaignDate: waIsolir.campaignDate,
+        error: waIsolir.reason, mikrotikOk });
     }
   }
 
@@ -2036,6 +2266,21 @@ async function activateCustomerInner(id, targetStatus = 'active') {
     e.statusCode = 400; e.definiteNoEffect = true; throw e;
   }
   id = cid43; targetStatus = target43;
+  if (targetStatus === 'ditangguhkan') {
+    // Anomali 26 Des #4 (guard pusat semua jalur buka manual):
+    // masih menunggak jatuh tempo -> AKTIF, bukan ditangguhkan
+    // yang lolos cron isolir berikutnya. Bulan depan saja
+    // tidak mengubah apa pun di sini.
+    try {
+      const nowWib = new Date(new Date().toLocaleString('en-US',
+        { timeZone: 'Asia/Jakarta' }));
+      const curIdx = nowWib.getFullYear() * 12 + (nowWib.getMonth() + 1);
+      const dueRow = db.prepare(`SELECT COUNT(*) c FROM invoices
+        WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'
+          AND (period_year*12+period_month) <= ?`).get(id, curIdx);
+      if (Number(dueRow && dueRow.c || 0) > 0) targetStatus = 'active';
+    } catch (_) { targetStatus = 'active'; }
+  }
   try {
     require('./moneyAudit34Service')
       .assertNotMaintenance(db, 'aktivasi pelanggan');
@@ -2058,6 +2303,7 @@ async function activateCustomerInner(id, targetStatus = 'active') {
   }
   const connType44 = normalizeConnectionType44(customer.connection_type || 'pppoe');
   if (normalizeCustomerStatus44(customer.status) === targetStatus) {
+    clearIsolirWaRetry(id);
     if (hasMikrotikRetry('aktivasi', id)) {
       return retryActivateMikrotikInner(id);
     }
@@ -2095,6 +2341,7 @@ async function activateCustomerInner(id, targetStatus = 'active') {
         mikrotikOk: false,
         message: 'Status pelanggan berubah sejak aktivasi dimulai; aktivasi dibatalkan, periksa status terbaru.' };
     }
+    clearIsolirWaRetry(id);
     _handleUnsuspendInvoice(id, written43.fresh, wasSuspended, targetStatus);
     markMikrotikRetry('aktivasi', id, 'router MikroTik tidak ditemukan');
     clearMikrotikRetry('isolir', id);
@@ -2134,6 +2381,7 @@ async function activateCustomerInner(id, targetStatus = 'active') {
       localOnly: true, mikrotikOk: mikrotikOk42,
       message: 'Status pelanggan berubah sejak aktivasi dimulai; status terbaru dipertahankan, aktivasi tidak dinyatakan berhasil.' };
   }
+  clearIsolirWaRetry(id);
   _handleUnsuspendInvoice(id, written43.fresh, wasSuspended, targetStatus);
   if (mikrotikOk42) {
     clearMikrotikRetry('aktivasi', id);
@@ -2371,6 +2619,11 @@ module.exports = {
   getAllPackages, getPackageById, createPackage, updatePackage, deletePackage,
   suspendCustomer, activateCustomer, retrySuspendMikrotik,
   retryActivateMikrotik, listMikrotikRetryIds, hasMikrotikRetry,
+  retryIsolirWhatsApp, listIsolirWaRetryIds, readIsolirWaRetry,
+  scheduleIsolirWaRetry, clearIsolirWaRetry, isolirWaRetryDecision,
+  isIsolirWaQuietHours, nextIsolirWaQuietEndMs, sendIsolirWhatsApp,
+  attemptIsolirWaRetry,
+  ISOLIR_WA_MAX_ATTEMPTS,
   findCustomerByAny, findCustomersBySharedPhone, updateCustomerCablePath,
   resetPromoCyclesUsed, getEffectiveRouterId, topupCustomerBalance, parsePackageIdInput, assertPppoeUsernameUnique,
   strictPositiveId, strictOptionalId, strictIsolateDay, strictBalance,

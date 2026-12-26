@@ -983,6 +983,21 @@ function settleBroadcastCampaignClaim(dbIn, key, outcome) {
 }
 
 /* ---------- S18 e-wallet event ID dipakai ulang ---------- */
+// APK selalu mengirim event_id = hash isi+nominal, jadi
+// pembayaran sah KEDUA yang identik (mis. nominal unik sama
+// bulan berikutnya) membawa event_id yang sama persis.
+// Retry antrean APK wajar (backoff maks ~30 menit, 20x,
+// total hitungan jam) berada di dalam jendela ini: duplicate
+// biasa tanpa kredit dobel dan tanpa review spam. Lewat
+// jendela ini event identik yang sudah terkredit TIDAK lagi
+// dibuang diam-diam: masuk Money Review + baris log (handler),
+// tetap TIDAK dikredit otomatis.
+const EWALLET_EVENT_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+function jakartaDayKey35(nowMs) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta',
+    year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date(nowMs));
+}
 function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
   amount = null, service = '', nowMs = Date.now() } = {}) {
   const db = core.getDb(dbIn); ensureSchema35(db);
@@ -1010,10 +1025,34 @@ function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
       payload: { service: String(service || '') },
       dedupeKey: 'ewallet-event-reused:' + core.fingerprint([eventId, fingerprintValue, amt]) });
     return { claimed: false, duplicate: false, review: true, key,
+      logDuplicate: true,
       status: prevStatus || 'processing',
       message: 'Event ID sama tetapi isi pembayaran berbeda; masuk Money Review.' };
   }
   const claim = m34.claimEwalletEvent(db, { eventId, fingerprintValue, nowMs });
+  if (!claim.claimed && eventId && claim.status === 'credited') {
+    const creditedAt = prev ? Number(prev.finished_at_ms ||
+      prev.claimed_at_ms || 0) : 0;
+    const withinRetry = creditedAt > 0 &&
+      nowMs - creditedAt < EWALLET_EVENT_RETRY_WINDOW_MS;
+    if (withinRetry) return claim; // retry wajar: duplicate, tanpa review/log baru
+    // Terkredit lama (atau cap waktu tidak diketahui): bisa
+    // pembayaran sah kedua berteks/nominal identik. Review
+    // dedupe per event_id+hari WIB agar retry antrean hari
+    // yang sama tidak spam; handler menulis baris log dedupe
+    // isi+hari. Tidak dikredit otomatis.
+    try { core.queueReviewAndAlert(db, {
+      kind: 'ewallet_duplicate_possible_second_payment',
+      entityType: prev ? String(prev.entity_type || 'ewallet_event') : 'ewallet_event',
+      entityId: prev ? String(prev.entity_id || '') : String(eventId),
+      amount: amt,
+      reason: `Notifikasi e-wallet ${String(service || '').slice(0, 80) || 'tanpa nama layanan'} Rp ${amt === null ? '-' : amt.toLocaleString('id-ID')} identik persis (event sama) dengan pembayaran yang sudah terkredit lebih dari 24 jam lalu. Ini bisa pembayaran sah kedua; TIDAK dikredit otomatis dan tidak dibuang diam-diam. Periksa mutasi: bila uang masuk lagi, kredit/refund manual pembayaran kedua.`,
+      payload: { service: String(service || ''), eventId: String(eventId) },
+      dedupeKey: 'ewallet-dup-review:event:' +
+        core.fingerprint([eventId, jakartaDayKey35(nowMs)]) }); } catch (_) {}
+    return { ...claim, duplicate: false, review: true, logDuplicate: true,
+      message: 'Notifikasi identik dengan pembayaran terkredit lebih dari 24 jam lalu; masuk Money Review untuk memastikan ini bukan pembayaran sah kedua.' };
+  }
   if (!claim.claimed && !eventId && claim.status === 'credited') {
     // Dedupe sidik jari 24 jam: teks/nominal identik bisa
     // pembayaran sah KEDUA (tanpa event ID tidak bisa dibedakan
@@ -1033,7 +1072,7 @@ function claimEwalletEvent35(dbIn, { eventId = '', fingerprintValue = '',
       payload: { service: String(service || '') },
       dedupeKey: 'ewallet-dup-review:' +
         core.fingerprint([fingerprintValue, creditedAt]) }); } catch (_) {}
-    return { ...claim, duplicate: false, review: true,
+    return { ...claim, duplicate: false, review: true, logDuplicate: true,
       message: 'Notifikasi identik dalam 24 jam; masuk Money Review untuk memastikan ini bukan pembayaran sah kedua.' };
   }
   if (claim.claimed && key) {
@@ -1253,7 +1292,7 @@ module.exports = {
   backupContentTime, enqueueRestoreReconciliation, drainRestoreReconciliation,
   DIGIFLAZZ_DISABLED, digiflazzTerminalDecision,
   claimBroadcastCampaignRecipient, settleBroadcastCampaignClaim,
-  claimEwalletEvent35, resolveMoneyReview,
+  claimEwalletEvent35, EWALLET_EVENT_RETRY_WINDOW_MS, resolveMoneyReview,
   resolveDeviceCustomer, ensureGenieacsTagUnique, devicesMeta,
   parseSpintax35,
   ...require('./bruteUnblockService'),

@@ -35,14 +35,20 @@ eq(s.postpaidIsolationDue({ now: d(2027, 2, 28), isolateDay: 31, unpaidCount: 1 
 eq(s.prepaidIsolationDue({ now: d(2027, 1, 2, 11), expiredAt: '2027-01-02T12:00:00' }), false, 'prabayar belum berakhir');
 eq(s.prepaidIsolationDue({ now: d(2027, 1, 2, 12), expiredAt: '2027-01-02T12:00:00' }), true, 'prabayar tepat berakhir');
 
-// Broadcast keseluruhan tanggal 28 09.00 (cron harian 09.00)
+// Broadcast keseluruhan tanggal 28 09.00 (cron harian 09.00).
+// Catch-up dibatasi 14 hari sejak tgl 28 campaign + baseline:
+// sisa Nov tidak dikejar 26/27 Des, Des dikejar s.d. 11 Jan saja.
+eq(s.broadcastDue(d(2026, 12, 26, 9), new Set()).due, false, 'broadcast 26 Des belum (Nov basi tidak dikejar)');
 eq(s.broadcastDue(d(2026, 12, 27, 9), new Set()).due, false, 'broadcast 27 Des belum');
 eq(s.broadcastDue(d(2026, 12, 28, 9), new Set()).due, true, 'broadcast 28 Des jalan');
+eq(s.broadcastDue(d(2026, 12, 28, 9), new Set()).key, 'gobesnet_broadcast_2026-12', 'kunci 28 Des = campaign Des, bukan Nov');
 eq(s.broadcastDue(d(2026, 12, 28, 9), new Set(['gobesnet_broadcast_2026-12'])).due, false, 'broadcast sudah terkirim tidak dobel');
 eq(s.broadcastDue(d(2026, 12, 30, 9), new Set()).due, true, 'server mati 28, dikejar 30 Des');
 eq(s.broadcastDue(d(2027, 1, 1, 9), new Set()).due, true, 'masih terlewat, dikejar 1 Jan sebelum isolir 2');
 eq(s.broadcastDue(d(2027, 1, 1, 9), new Set()).key, 'gobesnet_broadcast_2026-12', 'kunci kejar = bulan lalu');
 eq(s.broadcastDue(d(2027, 1, 1, 9), new Set(['gobesnet_broadcast_2026-12'])).due, false, 'Des sudah broadcast, 1 Jan tidak kirim lagi');
+eq(s.broadcastDue(d(2027, 1, 11, 9), new Set()).due, true, 'hari ke-14 sejak 28 Des masih dikejar');
+eq(s.broadcastDue(d(2027, 1, 12, 9), new Set()).due, false, 'hari ke-15: campaign Des kedaluwarsa, tidak dikirim basi');
 eq(s.broadcastDue(d(2027, 1, 15, 9), new Set()).due, false, 'tengah bulan tidak broadcast');
 eq(s.broadcastDue(d(2027, 2, 28, 9), new Set()).due, true, 'broadcast 28 Feb jalan');
 // Progres per pelanggan anti dobel + kompatibel kunci lama
@@ -56,7 +62,9 @@ const cron = read('services/cronService.js');
 ok(cron.includes("scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'))"), 'isolir pascabayar jam 12');
 ok(cron.includes("scheduleJob('0 9 * * *'"), 'broadcast jam 09.00');
 ok(cron.includes('isolirSchedule.postpaidIsolationDue'), 'cron pakai logika isolir per pelanggan');
-ok(cron.includes('isolirSchedule.broadcastDue'), 'cron pakai logika broadcast keseluruhan');
+ok(cron.includes('isolirSchedule.broadcastDecision'), 'cron pakai keputusan broadcast baseline+jendela 14 hari');
+ok(cron.includes('ensureBroadcastBaseline(_nowBc)') && cron.includes('ensureBroadcastBaseline(getCurrentDateInTimezone())'), 'seed baseline di awal handler BC + awal startCronJobs');
+ok(cron.includes('let bcRunning = false'), 'guard bcRunning anti tumpang tindih');
 ok(cron.includes('groupBroadcastRecipients') && cron.includes('alreadyNotifiedIds'), 'broadcast lewati yang sudah menerima (termasuk nomor bersama)');
 ok(!cron.includes('if(sent>0) db.saveAppSetting(_bcKey, new Date().toISOString())'), 'kunci broadcast tidak lagi menutup kegagalan sebagian');
 

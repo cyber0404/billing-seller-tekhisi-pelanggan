@@ -34,23 +34,6 @@ function getBackoffDelay(attemptCount, baseDelayMs = 2000) {
   return delay + Math.floor(Math.random() * 1000);
 }
 
-// Helper: Cek apakah error adalah permanent (tidak perlu retry)
-function isPermanentError(errorMessage) {
-  const permanentErrorPatterns = [
-    /invalid.*number/i,
-    /number.*not.*found/i,
-    /phone.*not.*exist/i,
-    /blocked/i,
-    /banned/i,
-    /not.*registered/i,
-    /user.*not.*found/i,
-    /WA_GUARD_HELD/i, // ditahan penjaga anti-spam: retry hanya membakar antrean
-    /404/i,
-    /400/i
-  ];
-  return permanentErrorPatterns.some(pattern => pattern.test(errorMessage));
-}
-
 // Helper: Message variation untuk menghindari spam detection
 function addMessageVariation(message, index) {
   const variations = [
@@ -64,7 +47,100 @@ function addMessageVariation(message, index) {
   return message + suffix;
 }
 
+/**
+ * Tutup satu campaign BC28 tanpa menghapus sentIds/terminal/
+ * attempts: done:true + skipped:true + closedReason. Campaign
+ * yang sudah terminal tidak disentuh. Mengembalikan ringkasan
+ * penutupan atau null bila tidak ada yang ditutup.
+ */
+function closeBroadcastCampaign(key, closedReason, now) {
+  const progress = isolirSchedule.parseBroadcastProgress(db.getAppSetting(key));
+  if (progress.done === true || progress.skipped === true) return null;
+  const at = (now instanceof Date ? now : new Date()).toISOString();
+  db.saveAppSetting(key, isolirSchedule.serializeBroadcastProgress(progress, true, {
+    skipped: true,
+    started: progress.exists ? progress.started : false,
+    closedReason,
+    closedAt: at
+  }));
+  logger.info(`[CRON] Campaign broadcast ${key} ditutup (${closedReason}); ` +
+    `${progress.sentIds.size} penerima tercatat tetap tersimpan, tidak dikirim basi.`);
+  return { key, closedReason, existed: progress.exists,
+    started: progress.started, sentCount: progress.sentIds.size };
+}
+
+function notifyBroadcastClosed(closed) {
+  if (!closed) return;
+  // Pra-baseline tanpa penanda apa pun = campaign memang tidak
+  // pernah ada di instalasi ini; tidak perlu mengagetkan admin.
+  // Campaign kedaluwarsa (>= baseline, jendela 14 hari lewat)
+  // selalu dilaporkan walau server mati tanpa penanda.
+  if (closed.closedReason === 'pre-baseline' && !closed.existed) return;
+  try {
+    require('./adminNotifyService').notify({
+      dedupeKey: `broadcast28:${closed.key}:closed:${closed.closedReason}`,
+      type: 'broadcast28',
+      title: '⚠️ Broadcast tagihan tanggal 28 ditutup tanpa kirim basi',
+      body: closed.closedReason === 'pre-baseline'
+        ? `Campaign ${closed.key} sebelum baseline broadcast instalasi ini ditutup (skipped). ${closed.sentCount} penerima yang sudah tercatat menerima tetap tersimpan dan tidak dikirimi ulang.`
+        : `Campaign ${closed.key} melewati jendela kejar ${isolirSchedule.BROADCAST_CATCHUP_MAX_AGE_DAYS} hari sejak tanggal 28 dan ditutup (expired/skipped) agar tidak terkirim basi. ${closed.sentCount} penerima tercatat menerima; sisanya tidak dikejar lagi.`,
+      severity: 'warning'
+    });
+  } catch (e) {
+    logger.warn(`[CRON] Notifikasi penutupan broadcast gagal dicatat: ${e.message}`);
+  }
+}
+
+/**
+ * Seed baseline BC28 idempoten (awal startCronJobs + awal handler
+ * BC 09.00): baseline yang sudah sah dipertahankan; belum ada ->
+ * '2026-12' bila ada penanda 2026-11/12 atau sekarang <= 11 Jan
+ * 2027, selain itu bulan berjalan. Campaign pra-baseline
+ * (khususnya sisa sebagian 2026-11) ditutup skipped tanpa
+ * menghapus sentIds; campaign >= baseline tidak disentuh seed.
+ * Saat maintenance pemulihan DB, seed ditunda (tidak menulis).
+ */
+function ensureBroadcastBaseline(nowArg) {
+  const now = nowArg instanceof Date ? nowArg : getCurrentDateInTimezone();
+  const existing = db.getAppSetting(isolirSchedule.BROADCAST_BASELINE_KEY);
+  try {
+    require('./moneyAudit34Service').assertNotMaintenance(db, 'seed baseline broadcast');
+  } catch (e) {
+    logger.warn('[CRON] Seed baseline broadcast ditunda maintenance: ' + e.message);
+    const parsed = isolirSchedule.parseBroadcastBaseline(existing);
+    return { baseline: parsed ? parsed.label : null, seeded: false,
+      closed: [], maintenance: true };
+  }
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const prev = m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 };
+  const keys = [
+    isolirSchedule.broadcastKey(y, m),
+    isolirSchedule.broadcastKey(prev.y, prev.m),
+    isolirSchedule.broadcastKey(2026, 11),
+    isolirSchedule.broadcastKey(2026, 12)
+  ];
+  const progressByKey = {};
+  for (const k of keys) progressByKey[k] = db.getAppSetting(k);
+  const plan = isolirSchedule.planBroadcastBaseline(now, {
+    existingBaseline: existing, progressByKey });
+  if (plan.seeded) {
+    db.saveAppSetting(isolirSchedule.BROADCAST_BASELINE_KEY, plan.baseline);
+    logger.info(`[CRON] Baseline broadcast tagihan ditetapkan ${plan.baseline}; campaign sebelumnya tidak dikejar.`);
+  }
+  const closed = [];
+  for (const key of plan.closeKeys) {
+    const c = closeBroadcastCampaign(key, 'pre-baseline', now);
+    if (c) { closed.push(c); notifyBroadcastClosed(c); }
+  }
+  return { baseline: plan.baseline, seeded: plan.seeded, closed };
+}
+
 function startCronJobs() {
+  // Seed baseline BC28 paling awal: sisa campaign pra-baseline
+  // (Nov 2026) ditutup sebelum jadwal apa pun bisa mengejarnya.
+  try { ensureBroadcastBaseline(getCurrentDateInTimezone()); }
+  catch (e) { logger.warn('[CRON] Seed baseline broadcast gagal: ' + e.message); }
   const automationEnabled = boolSetting44(getSetting('automation_enabled', true), true);
   if (!automationEnabled) { logger.info('[CRON] automation_enabled=false: cron tagihan/isolir/WA/usage/FUP TIDAK dijalankan. Aktifkan sadar di settings.json setelah data & integrasi terverifikasi.'); return; }
   const tz = getSetting('timezone', 'Asia/Jakarta') || 'Asia/Jakarta';
@@ -278,27 +354,49 @@ function startCronJobs() {
   scheduleJob('15 * * * *', () => runAutoIsolate('retry'));
   setTimeout(() => runAutoIsolate('retry'), 90000);
 
-  scheduleJob('0 9 * * *', async () => {
+  // Guard anti tumpang tindih: sesi BC bisa berjam-jam (jeda
+  // anti-spam); pemanggilan 09.00 berikutnya tidak boleh jalan
+  // bersamaan dan mengklaim/mengirim penerima yang sama.
+  let bcRunning = false;
+  const runBroadcast28 = async () => {
     try { require('./moneyAudit34Service').assertNotMaintenance(db, 'broadcast tagihan'); }
     catch (e) { logger.warn('[CRON] Broadcast ditahan maintenance: ' + e.message); return; }
     // Broadcast KESELURUHAN tanggal 28 pukul 09.00 untuk semua
     // pelanggan (bukan mengikuti tanggal isolir per pelanggan),
     // isinya tagihan bulan depan. Server mati tgl 28 dikejar
-    // 29-akhir bulan dan setiap hari bulan berikutnya, lewat
-    // 1 Januari pun tetap dikejar (broadcastDue).
+    // paling lama 14 hari kalender sejak tgl 28 campaign itu
+    // (28 Des-11 Jan); lewat itu ditutup expired/skipped, tidak
+    // dikirim basi dan tidak memblokir campaign bulan berjalan.
+    // Campaign sebelum baseline tidak pernah dikejar.
     const _nowBc = getCurrentDateInTimezone();
+    const _bcSeed = ensureBroadcastBaseline(_nowBc);
     const _bcKeys = [isolirSchedule.broadcastKey(_nowBc.getFullYear(), _nowBc.getMonth() + 1)];
     const _prevBc = _nowBc.getMonth() === 0
       ? { y: _nowBc.getFullYear() - 1, m: 12 }
       : { y: _nowBc.getFullYear(), m: _nowBc.getMonth() };
     _bcKeys.push(isolirSchedule.broadcastKey(_prevBc.y, _prevBc.m));
-    const _bcDone = new Set(_bcKeys.filter(k =>
-      isolirSchedule.parseBroadcastProgress(db.getAppSetting(k)).done));
-    const _bc = isolirSchedule.broadcastDue(_nowBc, _bcDone);
+    const _bcProgressByKey = {};
+    for (const k of _bcKeys) _bcProgressByKey[k] = db.getAppSetting(k);
+    const _bc = isolirSchedule.broadcastDecision(_nowBc, {
+      baseline: _bcSeed.baseline, progressByKey: _bcProgressByKey });
+    // Tutup campaign pra-baseline/lewat umur walau hari ini tidak
+    // ada yang due (mis. 12 Jan campaign Des kedaluwarsa).
+    for (const closeKey of _bc.closeKeys) {
+      const parsedClose = isolirSchedule.parseBroadcastKey(closeKey);
+      const baseParsed = isolirSchedule.parseBroadcastBaseline(_bcSeed.baseline);
+      const praBaseline = parsedClose && baseParsed &&
+        (parsedClose.year * 12 + parsedClose.month) < baseParsed.index;
+      const closed = closeBroadcastCampaign(closeKey,
+        praBaseline ? 'pre-baseline' : 'expired-catchup-window', _nowBc);
+      if (closed) notifyBroadcastClosed(closed);
+    }
     if (!_bc.due) return;
     const _bcKey = _bc.key;
     const _bcProgress = isolirSchedule.parseBroadcastProgress(db.getAppSetting(_bcKey));
-    if (_bc.catchUp) logger.info(`[CRON] Broadcast tagihan ${_bcKey} dikejar (jadwal utama tgl 28 09.00 terlewat/server mati).`);
+    if (_bcProgress.corrupt) {
+      logger.warn(`[CRON] Catatan progres broadcast ${_bcKey} rusak; campaign dianggap sudah dimulai, anti-dobel penerima dijaga claim persisten per nomor.`);
+    }
+    if (_bc.catchUp) logger.info(`[CRON] Broadcast tagihan ${_bcKey} dikejar (jadwal utama tgl 28 09.00 terlewat/server mati, masih dalam jendela ${isolirSchedule.BROADCAST_CATCHUP_MAX_AGE_DAYS} hari).`);
     // Konfirmasi ke admin lewat Telegram + aplikasi (bukan WA):
     // Imam tahu BC jalan/terlewat/terkirim berapa tanpa membuka log.
     const _bcDate = `${_nowBc.getFullYear()}-${String(_nowBc.getMonth()+1).padStart(2,'0')}-${String(_nowBc.getDate()).padStart(2,'0')}`;
@@ -310,11 +408,31 @@ function startCronJobs() {
         });
       } catch (e) { logger.warn(`[CRON] Konfirmasi broadcast gagal dicatat: ${e.message}`); }
     };
+    // Simpan progres LENGKAP (started/terminal/attempts ikut),
+    // bukan hanya sentIds+done, agar penanda tidak hilang.
+    const _bcSaveProgress = (done) => {
+      db.saveAppSetting(_bcKey,
+        isolirSchedule.serializeBroadcastProgress(_bcProgress, done));
+    };
+    // Penanda started ditulis SEBELUM cek pengaturan/WA: campaign
+    // yang tertahan pengaturan/WA mati tetap tercatat pernah
+    // dimulai dan dikejar dalam jendela 14 hari, bukan hilang
+    // tanpa jejak lalu muncul basi berbulan-bulan kemudian.
+    _bcProgress.started = true;
+    if (!_bcProgress.startedAt) _bcProgress.startedAt = _nowBc.toISOString();
+    _bcProgress.lastAttemptAt = _nowBc.toISOString();
+    _bcSaveProgress(false);
+    const _bcBlocked = (reason) => {
+      _bcProgress.lastAttemptAt = new Date().toISOString();
+      _bcProgress.lastBlockedReason = reason;
+      _bcSaveProgress(false);
+    };
     const bool43 = require('../utils/backupSchedule').parseBooleanSetting;
     const enabled = bool43(getSetting('whatsapp_auto_billing_enabled', false), false);
     const waEnabled = bool43(getSetting('whatsapp_enabled', false), false);
     const billingEnabled = bool43(getSetting('whatsapp_billing_to_customer_enabled', true), true);
     if (!enabled || !waEnabled || !billingEnabled) {
+      _bcBlocked('settings-disabled');
       _bcNotify('skipped-settings', '⚠️ Broadcast tagihan tanggal 28 tidak jalan',
         'Pengaturan broadcast otomatis / WhatsApp / kirim tagihan ke pelanggan belum aktif semua. Sisa kiriman dikejar jadwal berikutnya sesudah diaktifkan.', 'warning');
       return;
@@ -323,6 +441,7 @@ function startCronJobs() {
     const gatewayType = String(getSetting('wa_gateway_type', 'baileys') || '').trim().toLowerCase() || 'baileys';
     const waSvc = require('./whatsappService');
     if (!['baileys', 'fonnte', 'meta'].includes(gatewayType)) {
+      _bcBlocked('gateway-unknown');
       logger.warn('[CRON] Gateway WA tidak dikenal, pengingat tagihan otomatis dilewati.');
       _bcNotify('skipped-gateway', '⚠️ Broadcast tagihan tanggal 28 tidak jalan', 'Gateway WhatsApp di pengaturan tidak dikenal (harus Baileys/Fonnte/Meta). Sisa kiriman dikejar jadwal berikutnya sesudah diperbaiki.', 'warning');
       return;
@@ -331,6 +450,7 @@ function startCronJobs() {
       const phoneId = String(getSetting('meta_phone_number_id', '') || '').trim();
       const token = String(getSetting('meta_access_token', '') || '').trim();
       if (!phoneId || !token) {
+        _bcBlocked('meta-credentials-missing');
         logger.warn('[CRON] Kredensial Meta API belum diisi, pengingat tagihan otomatis dilewati.');
         _bcNotify('skipped-meta', '⚠️ Broadcast tagihan tanggal 28 tidak jalan', 'Kredensial Meta API belum lengkap. Sisa kiriman dikejar jadwal berikutnya.', 'warning');
         return;
@@ -338,6 +458,7 @@ function startCronJobs() {
     } else if (gatewayType === 'fonnte') {
       const token = String(getSetting('fonnte_token', '') || '').trim();
       if (!token) {
+        _bcBlocked('fonnte-token-missing');
         logger.warn('[CRON] Token Fonnte belum diisi, pengingat tagihan otomatis dilewati.');
         _bcNotify('skipped-fonnte', '⚠️ Broadcast tagihan tanggal 28 tidak jalan', 'Token Fonnte belum diisi. Sisa kiriman dikejar jadwal berikutnya.', 'warning');
         return;
@@ -348,17 +469,24 @@ function startCronJobs() {
         const mod = await import('./whatsappBot.mjs');
         whatsappStatus = mod.whatsappStatus;
       } catch (e) {
+        _bcBlocked('wa-bot-load-failed');
         logger.error(`[CRON] Gagal load WhatsApp bot: ${e.message || e}`);
         _bcNotify('skipped-bot', '⚠️ Broadcast tagihan tanggal 28 tidak jalan', 'WhatsApp bot gagal dimuat. Sisa kiriman dikejar jadwal berikutnya.', 'warning');
         return;
       }
 
       if (!whatsappStatus || whatsappStatus.connection !== 'open') {
+        _bcBlocked('wa-not-connected');
         logger.warn('[CRON] WhatsApp bot belum terhubung, pengingat tagihan otomatis dilewati.');
         _bcNotify('skipped-wa', '⚠️ Broadcast tagihan tanggal 28 tidak jalan', 'WhatsApp belum terhubung/scan QR. Sisa kiriman dikejar jadwal berikutnya tanpa dobel.', 'warning');
         return;
       }
     }
+
+    // Pengaturan + WA lolos: sesi benar-benar jalan.
+    _bcProgress.lastBlockedReason = null;
+    _bcProgress.lastAttemptAt = new Date().toISOString();
+    _bcSaveProgress(false);
 
     const resolveBaseUrl = () => {
       const explicit = String(getSetting('public_base_url', '') || '').trim();
@@ -439,6 +567,9 @@ function startCronJobs() {
     for (const t of targetCustomers) {
       const freshCust = [];
       for (const gc of (t._groupCustomers || [t])) {
+        // Gagal permanen/gave-up sesi sebelumnya: terminal,
+        // tidak dicoba lagi dan tidak menahan campaign selesai.
+        if (_bcProgress.terminalFailedIds.has(Number(gc.id))) continue;
         const pk = m34bc.peekBroadcastRecipient(db, {
           campaign: 'broadcast28:' + _bcKey, customerId: gc.id, phone: gc.phone || t.phone });
         if (!pk.claimed) freshCust.push(gc);
@@ -453,19 +584,30 @@ function startCronJobs() {
 
     if (targetCustomers.length === 0) {
       logger.info('[CRON] Tidak ada pelanggan PPPoE aktif bernomor WA untuk broadcast hari ini.');
-      db.saveAppSetting(_bcKey,
-        isolirSchedule.serializeBroadcastProgress(_bcProgress.sentIds, true));
+      _bcProgress.lastBlockedReason = null;
+      _bcSaveProgress(true);
       _bcNotify('done-empty', '✅ Broadcast tagihan tanggal 28 selesai',
-        `Tidak ada nomor PPPoE aktif yang tersisa untuk dikirimi. Total tercatat menerima: ${_bcProgress.sentIds.size} pelanggan.`);
+        `Tidak ada nomor PPPoE aktif yang tersisa untuk dikirimi. Total tercatat menerima: ${_bcProgress.sentIds.size} pelanggan.` +
+        (_bcProgress.terminalFailedIds.size
+          ? ` Gagal permanen (tidak dikejar lagi): ${_bcProgress.terminalFailedIds.size} pelanggan (ID ${[..._bcProgress.terminalFailedIds].join(', ')}).`
+          : ''));
       return;
     }
 
     logger.info(`[CRON] Memulai broadcast tagihan tgl 28 ke ${targetCustomers.length} nomor pelanggan PPPoE aktif (semua, bukan hanya penunggak) dengan jeda anti-spam.`);
 
-    // Kirim pesan dengan smart rate limit
+    // Kirim pesan dengan smart rate limit.
+    // done campaign = !guardHeld && retryableFailed===0: gagal
+    // permanen penerima (terminalFailedIds) dan gave-up sesudah
+    // 3 sesi tidak menahan selesai, tetapi dilaporkan ke admin.
     let guardHeld = false;
+    let stopSession = false; // error sistemik/ambang sistemik
+    let retryableFailed = 0;
+    let terminalFailedSession = 0;
+    const sessionTerminalIds = [];
+    let sessionTerminalGroups = 0;
     for (let i = 0; i < targetCustomers.length; i++) {
-      if (guardHeld) break; // sisa dikejar jadwal berikutnya, bukan dipaksa sekarang
+      if (guardHeld || stopSession) break; // sisa dikejar jadwal berikutnya, bukan dipaksa sekarang
       const c = targetCustomers[i];
       let attemptCount = 0;
       const maxAttempts = 3;
@@ -511,11 +653,26 @@ function startCronJobs() {
                 const inv0 = d.invoices[0];
                 let code0 = Number(inv0.qris_unique_code || 0) || 0;
                 let amt0 = Number(inv0.qris_amount_unique || 0) || 0;
-                if ((!code0 || !amt0 || (amt0 - code0 !== d.total)) && Number(inv0.id) > 0) {
+                // Nominal lama yang totalnya sama TIDAK boleh
+                // langsung dipakai: cek dulu ketersediaannya
+                // (tabrakan voucher/topup/invoice lain/karantina).
+                // Tabrak = alokasi ulang aman lewat ensure (nominal
+                // tagihan tidak berubah, hanya kode uniknya).
+                let amtAvailable = false;
+                if (code0 > 0 && amt0 > 0 && (amt0 - code0 === d.total)) {
+                  try {
+                    amtAvailable = uniqueCodeService.isQrisAmountAvailable(
+                      amt0, { excludeInvoiceId: Number(inv0.id) || 0 });
+                  } catch (_) { amtAvailable = false; }
+                }
+                if (!amtAvailable && Number(inv0.id) > 0) {
                   try {
                     const ensured = uniqueCodeService.ensureInvoiceQrisUnique(inv0, false, { campaign: bcCampaign });
                     code0 = ensured.uniqueCode; amt0 = ensured.amountUnique;
                   } catch (e) {
+                    // Alokasi gagal: nominal lama yang belum
+                    // terbukti bebas TIDAK dikirim sebagai QR.
+                    code0 = 0; amt0 = 0;
                     logger.error(`[CRON] Gagal alokasi kode QRIS: ${e?.message || e}`);
                   }
                 }
@@ -698,8 +855,7 @@ function startCronJobs() {
                 phone: gc.phone || c.phone }));
             if (!c._bcClaims35.some((cl) => cl.claimed)) {
               for (const gc of groupCustomers) _bcProgress.sentIds.add(Number(gc.id));
-              db.saveAppSetting(_bcKey,
-                isolirSchedule.serializeBroadcastProgress(_bcProgress.sentIds, false));
+              _bcSaveProgress(false);
               break; // semua sudah pernah claim: tidak kirim ulang
             }
           }
@@ -791,7 +947,7 @@ function startCronJobs() {
               } else {
                 sent++; batchCount++;
                 for (const id of (c._groupIds || [c.id])) _bcProgress.sentIds.add(id);
-                db.saveAppSetting(_bcKey, isolirSchedule.serializeBroadcastProgress(_bcProgress.sentIds, false));
+                _bcSaveProgress(false);
                 break;
               }
             }
@@ -811,11 +967,11 @@ function startCronJobs() {
             batchCount++;
             for (const id of (targetIdsByCustomerId.get(Number(c.id)) || [Number(c.id)])) {
               _bcProgress.sentIds.add(id);
+              delete _bcProgress.attempts[id];
             }
             // Simpan progres tiap terkirim: crash/gagal sebagian
             // dikejar besok tanpa dobel ke yang sudah menerima.
-            db.saveAppSetting(_bcKey, isolirSchedule
-              .serializeBroadcastProgress(_bcProgress.sentIds, false));
+            _bcSaveProgress(false);
           } else {
             throw new Error('Gagal kirim pesan');
           }
@@ -832,12 +988,18 @@ function startCronJobs() {
           attemptCount++;
           const errorMsg = e.message || e.toString();
 
-          const uncertainSend = /uncertain|timeout|timed out|ECONNRESET|socket/i.test(errorMsg) &&
-            !/WA_GUARD_HELD/.test(errorMsg);
-          if (uncertainSend) {
-            // Error tak pasti: jangan retry (bisa dobel), claim tetap.
+          const failureKind = isolirSchedule.classifyBroadcastFailure(errorMsg);
+          const failureIds = (c._groupCustomers && c._groupCustomers.length
+            ? c._groupCustomers : [c]).map((gc) => Number(gc.id));
+          if (failureKind === 'uncertain') {
+            // Error tak pasti: jangan retry (bisa dobel), claim
+            // tetap; sesi berikutnya claim itu menandai terkirim.
+            // Menahan done sesi ini (retryable), bukan terminal.
             logger.warn(`[CRON] Broadcast uncertain, tidak di-retry: ${errorMsg}`);
+            retryableFailed += isolirSchedule.recordBroadcastFailure(
+              _bcProgress, failureIds, 'uncertain').retryableDelta;
             failed++;
+            _bcSaveProgress(false);
             break;
           }
           // Audit35 F2: held/gagal terbukti belum terkirim -> lepas
@@ -853,7 +1015,7 @@ function startCronJobs() {
           }
           try { db.prepare("UPDATE broadcast_send_log SET status='failed_proven', updated_at=(NOW_LOCAL()) WHERE dedupe_key=?")
             .run('broadcast28:' + _bcKey + ':' + isolirSchedule.broadcastPhoneKey(c.phone)); } catch (_) {}
-          if (/WA_GUARD_HELD/.test(errorMsg)) {
+          if (failureKind === 'guard-held') {
             // Ditahan anti-spam (pause/jam tenang/batas/pemutus arus):
             // berhenti total, pelanggan ini + sisa tidak ditandai
             // terkirim dan dikejar jadwal catch-up berikutnya.
@@ -862,19 +1024,66 @@ function startCronJobs() {
             failed++;
             break;
           }
-          // Cek apakah error permanent (tidak perlu retry)
-          if (isPermanentError(errorMsg)) {
-            logger.warn(`[CRON] SKIP: Error permanent untuk ${moneyPolicy.maskPhoneNormalized(c.phone)} - ${moneyPolicy.redactSensitiveText(errorMsg)}`);
+          if (failureKind === 'systemic') {
+            // Banned/blocked/400/404 = masalah pengirim/sistem:
+            // hentikan sesi, penerima TIDAK ditandai terminal.
+            logger.error(`[CRON] Broadcast berhenti karena error sistemik: ${moneyPolicy.redactSensitiveText(errorMsg)}`);
+            retryableFailed += isolirSchedule.recordBroadcastFailure(
+              _bcProgress, failureIds, 'systemic').retryableDelta;
             failed++;
-            break; // Skip retry langsung ke pelanggan berikutnya
+            stopSession = true;
+            _bcSaveProgress(false);
+            _bcNotify('systemic-stop', '⛔ Broadcast tagihan tanggal 28 berhenti (error sistemik)',
+              `Pengiriman dihentikan sesi ini karena error sistemik WhatsApp (${moneyPolicy.redactSensitiveText(errorMsg)}). Penerima yang gagal tidak ditandai permanen; sisa dikejar jadwal berikutnya dalam jendela ${isolirSchedule.BROADCAST_CATCHUP_MAX_AGE_DAYS} hari. Terkirim sesi ini ${sent} nomor.`,
+              'warning');
+            break;
+          }
+          if (failureKind === 'permanent') {
+            // Nomor invalid/tidak terdaftar: terminal per penerima
+            // (persisten), tidak menahan campaign selesai, tetap
+            // dilaporkan ke admin di ringkasan akhir.
+            const rec = isolirSchedule.recordBroadcastFailure(
+              _bcProgress, failureIds, 'permanent', {
+                sessionTerminalIds, sessionTerminalGroups,
+                targetTotal: targetCustomers.length });
+            failed++;
+            if (rec.action === 'threshold-rollback') {
+              // Terlalu banyak "permanen" dalam satu sesi (>10 atau
+              // >20% target): pola gangguan sistem, bukan nomor
+              // invalid massal. Batalkan terminal sesi ini,
+              // hentikan sesi, beri tahu admin.
+              terminalFailedSession = 0;
+              sessionTerminalIds.length = 0;
+              sessionTerminalGroups = 0;
+              retryableFailed += rec.retryableDelta;
+              stopSession = true;
+              _bcSaveProgress(false);
+              logger.error('[CRON] Broadcast berhenti: gagal permanen melewati ambang sistemik sesi ini, penanda terminal sesi dibatalkan.');
+              _bcNotify('systemic-threshold', '⛔ Broadcast tagihan tanggal 28 berhenti (ambang sistemik)',
+                `Gagal permanen dalam satu sesi melewati ambang sistemik (>10 atau >20% dari ${targetCustomers.length} nomor target), jadi penanda terminal sesi ini dibatalkan dan pengiriman dihentikan agar tidak menandai massal penerima secara keliru. Sisa dikejar jadwal berikutnya dalam jendela ${isolirSchedule.BROADCAST_CATCHUP_MAX_AGE_DAYS} hari sesudah WhatsApp dipastikan sehat.`,
+                'warning');
+              break;
+            }
+            sessionTerminalIds.push(...failureIds);
+            sessionTerminalGroups++;
+            terminalFailedSession += rec.terminalAdded.length;
+            logger.warn(`[CRON] SKIP terminal: nomor tidak bisa dikirimi ${moneyPolicy.maskPhoneNormalized(c.phone)} - ${moneyPolicy.redactSensitiveText(errorMsg)}`);
+            _bcSaveProgress(false);
+            break; // penerima berikutnya
           }
 
-          // Error temporary, bisa retry
+          // Error sementara: retry dalam sesi; gagal final sesi
+          // ini menaikkan attempts persisten (3 sesi -> gave-up).
           logger.error(`[CRON] Gagal kirim ke ${moneyPolicy.maskPhoneNormalized(c.phone)} (attempt ${attemptCount}/${maxAttempts}): ${moneyPolicy.redactSensitiveText(errorMsg)}`);
 
           if (attemptCount >= maxAttempts) {
             logger.warn(`[CRON] Max attempts tercapai untuk ${moneyPolicy.maskPhoneNormalized(c.phone)}`);
+            const rec = isolirSchedule.recordBroadcastFailure(
+              _bcProgress, failureIds, 'retryable');
+            retryableFailed += rec.retryableDelta;
+            terminalFailedSession += rec.terminalAdded.length;
             failed++;
+            _bcSaveProgress(false);
           } else {
             // Exponential backoff untuk retry
             const backoffDelay = getBackoffDelay(attemptCount);
@@ -885,13 +1094,34 @@ function startCronJobs() {
       }
     }
 
-    db.saveAppSetting(_bcKey, isolirSchedule
-      .serializeBroadcastProgress(_bcProgress.sentIds, failed === 0));
-    logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}`);
-    _bcNotify(failed === 0 ? 'done' : 'partial',
-      failed === 0 ? '✅ Broadcast tagihan tanggal 28 selesai' : '⚠️ Broadcast tagihan tanggal 28 belum tuntas',
-      `Target sesi ini ${targetCustomers.length} nomor, terkirim ${sent}, gagal/ditahan ${failed}, sisa dikejar ${Math.max(0, targetCustomers.length - sent)} nomor. Total tercatat menerima ${_bcProgress.sentIds.size} pelanggan. Jeda antar pesan minimal 15 detik.`,
-      failed === 0 ? 'info' : 'warning');
+    // Selesai hanya bila tidak ditahan waGuard dan tidak ada
+    // gagal yang masih bisa dikejar; gagal permanen/gave-up
+    // terminal tidak menahan, tetapi wajib terlihat admin.
+    const bcDone = !guardHeld && retryableFailed === 0;
+    _bcProgress.lastAttemptAt = new Date().toISOString();
+    if (bcDone) _bcProgress.lastBlockedReason = null;
+    _bcSaveProgress(bcDone);
+    logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}, retryable=${retryableFailed}, terminal=${_bcProgress.terminalFailedIds.size}, done=${bcDone}`);
+    _bcNotify(bcDone ? 'done' : 'partial',
+      bcDone ? '✅ Broadcast tagihan tanggal 28 selesai' : '⚠️ Broadcast tagihan tanggal 28 belum tuntas',
+      `Target sesi ini ${targetCustomers.length} nomor, terkirim ${sent}, gagal/ditahan ${failed}` +
+      (terminalFailedSession ? `, gagal permanen sesi ini ${terminalFailedSession} pelanggan` : '') +
+      `, sisa dikejar ${bcDone ? 0 : Math.max(0, targetCustomers.length - sent - sessionTerminalGroups)} nomor. Total tercatat menerima ${_bcProgress.sentIds.size} pelanggan.` +
+      (_bcProgress.terminalFailedIds.size
+        ? ` Gagal permanen total (tidak dikejar lagi): ${_bcProgress.terminalFailedIds.size} pelanggan (ID ${[..._bcProgress.terminalFailedIds].join(', ')}); periksa nomor WA mereka.`
+        : '') +
+      ` Jeda antar pesan minimal 15 detik.`,
+      bcDone && !_bcProgress.terminalFailedIds.size ? 'info' : 'warning');
+  };
+  scheduleJob('0 9 * * *', async () => {
+    if (bcRunning) {
+      logger.warn('[CRON] Broadcast tagihan sesi sebelumnya masih berjalan; pemanggilan ini dilewati agar tidak tumpang tindih.');
+      return;
+    }
+    bcRunning = true;
+    try { await runBroadcast28(); }
+    catch (e) { logger.error(`[CRON] Broadcast tagihan gagal: ${e?.message || e}`); }
+    finally { bcRunning = false; }
   });
 
   // 4. Jam Kalong (Night Speed) Start - Jam 00:00
@@ -1369,4 +1599,4 @@ function startCronJobs() {
   logger.info('[CRON] Semua tugas penjadwalan telah aktif.');
 }
 
-module.exports = { startCronJobs };
+module.exports = { startCronJobs, ensureBroadcastBaseline };

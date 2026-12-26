@@ -104,7 +104,7 @@ function parseIncomingEwalletAmount(text) {
     // saldo. Yang dibuang hanya saldo akhir/Anda/sekarang/sisa.
     const tail45 = ctxBefore.slice(-45);
     const incomingPhraseAt = Math.max(
-      tail45.search(/saldo(?:\s+\w+){0,3}?\s+(?:bertambah|masuk|ditambah(?:kan)?)\b/),
+      tail45.search(/saldo(?:\s+[\w-]+){0,3}?\s+(?:bertambah|masuk|ditambah(?:kan)?)\b/),
       tail45.search(/(?:bertambah|masuk|ditambah(?:kan)?)\s+(?:sebesar\s+)?$/));
     const balanceLabelAt = tail45.search(
       /(?:saldo\s+(?:akhir|kamu|anda|sekarang|terakhir|tersisa)|sisa\s+saldo|balance|sisa)\b/);
@@ -112,7 +112,13 @@ function parseIncomingEwalletAmount(text) {
       incomingPhraseAt > balanceLabelAt;
     const isBalance = !isIncomingBalancePhrase &&
       /(saldo|balance|sisa)/.test(ctxBefore.slice(-35));
-    const isFee = /(biaya|fee|admin)/.test(ctxBefore.slice(-35));
+    // Label biaya/cashback/bonus HANYA membuang nominal yang
+    // langsung dilabelinya ("cashback Rp1.000", "biaya admin
+    // sebesar Rp2.500"). Embel-embel promo di kalimat lain
+    // ("Bebas biaya admin! Saldo DANA bertambah Rp50.123")
+    // tidak boleh ikut membuang nominal masuk yang asli.
+    const isFee = /(?:biaya(?:\s+admin)?|fee|admin|cash\s*back|bonus|diskon|potongan)(?:\s+\w+){0,2}?\s*(?:sebesar\s*)?$/
+      .test(ctxBefore.trimEnd());
     if (isBalance || isFee) continue;
     // Angka polos kecil tanpa Rp & tanpa kata masuk = bukan nominal (OTP/tanggal).
     if (!hasRp && !incomingWords.test(ctx)) continue;
@@ -142,10 +148,126 @@ function looksLikeIncomingEwalletNotification(text) {
   const s = String(text || '');
   if (!s.trim()) return false;
   const lower = s.toLowerCase();
-  const incoming = /(saldo\s+(?:\w+\s+){0,3}?(?:bertambah|masuk)|uang\s+masuk|dana\s+masuk|transfer\s+masuk|pembayaran\s+(?:masuk|diterima)|diterima\s+dari|kamu\s+menerima|berhasil\s+menerima|top\s*up\s+berhasil|qris\s+(?:berhasil|sukses|masuk|diterima)|payment\s+received|credited)/i;
+  const incoming = /(saldo\s+(?:[\w-]+\s+){0,3}?(?:bertambah|masuk|ditambah(?:kan)?)|uang\s+masuk|dana\s+masuk|transfer\s+masuk|pembayaran\s+(?:masuk|diterima)|diterima\s+dari|kamu\s+menerima|berhasil\s+menerima|top\s*up\s+berhasil|qris\s+(?:berhasil|sukses|masuk|diterima)|payment\s+received|credited)/i;
   if (!incoming.test(lower)) return false;
   if (/(pembayaran\s+gagal|transaksi\s+gagal|saldo\s+(?:kamu\s+)?tidak\s+cukup)/i.test(lower)) return false;
   return /(?:rp\.?|idr)\s*[\d.,]+/i.test(s) || /\d{4,}/.test(s);
+}
+/**
+ * Satu sumber kebenaran frasa uang MASUK e-wallet (26 Des 2026):
+ * wrapper webhook dan saringan promo/chat memakai klasifikasi
+ * ini, bukan daftar frasa salinan yang bisa tertinggal dari
+ * parser inti. Contoh yang wajib terbaca: "Saldo DANA
+ * bertambah Rp50.123", "Saldo OVO kamu masuk Rp50.123" —
+ * nama layanan di antara "saldo" dan "bertambah/masuk"
+ * generik, bukan hanya "saldo bertambah"/"saldo kamu
+ * bertambah".
+ * Return { action, amount, strongIncoming, incomingApparent,
+ * reason }:
+ * - process: petunjuk masuk kuat + nominal jelas, aman lanjut
+ *   pencocokan (promo hanya embel-embel sesudahnya tidak
+ *   menghalangi).
+ * - review: tampak uang masuk tetapi chat/BC, bersyarat
+ *   promo, bertentangan arah keluar/gagal, atau nominal
+ *   ambigu — JANGAN kredit otomatis, JANGAN hilang: pemanggil
+ *   menulis log + Money Review.
+ * - ignore_log: promo/chat murni tanpa petunjuk masuk jelas
+ *   — tolak 422 tetapi pemanggil tetap menulis log.
+ * - ignore: bukan pembayaran masuk (uang keluar/gagal/tanpa
+ *   petunjuk), jalur normal pemanggil yang mencatat log.
+ */
+const STRONG_INCOMING_EWALLET = new RegExp([
+  // saldo + nama layanan/kata lain (maks 3) + bertambah/masuk
+  String.raw`\bsaldo(?:\s+[a-z0-9-]+){0,3}?\s+(?:bertambah|masuk|ditambah(?:kan)?)\b`,
+  String.raw`\b(?:uang|dana|transfer|pembayaran)\s+(?:masuk|diterima)\b`,
+  String.raw`\b(?:dana|transfer|uang)\s+diterima\b`,
+  String.raw`\b(?:telah\s+)?diterima\s+dari\b`,
+  String.raw`\bpembayaran\s+berhasil\s+diterima\b`,
+  String.raw`\b(?:kamu|berhasil)\s+menerima\b`,
+  String.raw`\bterima\s+(?:uang|transfer)\b`,
+  String.raw`\btransfer\s+dari\b`,
+  String.raw`\btop\s*up\s+berhasil\b`,
+  String.raw`\bberhasil\s+top\s*up\b`,
+  String.raw`\bqris\b[^.]{0,40}\b(?:diterima|masuk|sukses|berhasil)\b`,
+  String.raw`\b(?:diterima|masuk|sukses|berhasil)\b[^.]{0,40}\bqris\b`,
+  String.raw`\bmasuk\s+ke\s+rekening\b`,
+  String.raw`\bbertambah\s+(?:sebesar\s+)?(?:rp|idr)\b`,
+  String.raw`\b(?:telah\s+|berhasil\s+)?ditambahkan\s+(?:sebesar\s+)?(?:rp|idr)\b`,
+  String.raw`\bm-?transfer\b[^.]{0,60}\bcr\b`,
+  String.raw`\bcr\s+(?:rp|idr)\b`,
+  String.raw`\bpayment\s+received\b`,
+  String.raw`\bcredited\b`,
+].join('|'), 'i');
+const WEAK_INCOMING_EWALLET =
+  /\b(?:diterima|masuk|kamu\s+dap(?:a|e)t|menambahkan|ditambahkan)\b/i;
+const STRONG_OUTGOING_EWALLET = new RegExp([
+  String.raw`\b(?:mengirim|terkirim|telah\s+dikirim|berhasil\s+kirim)\b`,
+  String.raw`\btransfer\s+ke\b`,
+  String.raw`\bbayar\s+ke\b`,
+  String.raw`\b(?:pembelian|belanja|purchase)\b`,
+  String.raw`\bkamu\s+membayar\b`,
+  String.raw`\bberhasil\s+(?:membayar|bayar)\b`,
+  String.raw`\btransaksi\s+keluar\b`,
+  String.raw`\buang\s+keluar\b`,
+  String.raw`\bsaldo\s+(?:[\w-]+\s+){0,2}?berkurang\b`,
+  String.raw`\bdebit\b`,
+  String.raw`\btarik\s+tunai\b`,
+  String.raw`\bwithdraw(?:al)?\b`,
+  String.raw`\bdikenakan\s+biaya\b`,
+].join('|'), 'i');
+const FAILED_EWALLET =
+  /\b(?:pembayaran|transaksi)\s+gagal\b|\bgagal\s+bayar\b|\bsaldo\s+(?:\w+\s+){0,2}?tidak\s+(?:cukup|mencukupi)\b|\btidak\s+dapat\s+diproses\b/i;
+function classifyEwalletNotification(text, { promo = false, chat = false } = {}) {
+  const s = String(text || '').replace(/\u00A0/g, ' ').trim();
+  const lower = s.toLowerCase();
+  const amount = s ? parseIncomingEwalletAmount(s) : null;
+  const strongIncoming = STRONG_INCOMING_EWALLET.test(lower);
+  const weakIncoming = WEAK_INCOMING_EWALLET.test(lower);
+  const outgoing = STRONG_OUTGOING_EWALLET.test(lower);
+  const failed = FAILED_EWALLET.test(lower);
+  // Promo bersyarat SEBELUM nominal ("saldo bertambah hingga
+  // Rp50.000 bila klaim", "klaim sekarang saldo bertambah
+  // Rp...") bukan bukti uang masuk. Kata promo SESUDAH nominal
+  // asli ("Saldo bertambah Rp50.123. Klaim cashback!") hanya
+  // embel-embel dan tidak menghalangi proses.
+  const firstAmountAt = lower.search(/(?:rp\.?|idr)\s*\d/);
+  const beforeAmount = firstAmountAt >= 0 ? lower.slice(0, firstAmountAt) : lower;
+  // "bila/jika/hingga" di mana pun membuat frasa masuk
+  // bersyarat ("saldo bertambah Rp50.000 bila klaim");
+  // kata ajakan promo hanya bersyarat bila sebelum nominal.
+  const conditionalPromo = Boolean(promo) &&
+    (/\b(?:hingga|sampai\s+dengan|bila|jika)\b/.test(lower) ||
+     /\b(?:klaim|dapatkan|kesempatan|menangkan)\b/.test(beforeAmount));
+  const incomingApparent = strongIncoming || weakIncoming ||
+    looksLikeIncomingEwalletNotification(s);
+  const clearIncoming = strongIncoming && amount !== null &&
+    !outgoing && !failed && !conditionalPromo;
+  let action;
+  let reason;
+  if (chat) {
+    // BC/tagihan/chat yang diteruskan tidak pernah mengkredit
+    // otomatis walau isinya meniru notifikasi pembayaran.
+    if (amount !== null && incomingApparent) {
+      action = 'review'; reason = 'chat_menyerupai_pembayaran_masuk';
+    } else { action = 'ignore_log'; reason = 'chat_bukan_pembayaran_masuk'; }
+  } else if (promo) {
+    if (clearIncoming) { action = 'process'; reason = 'masuk_kuat_promo_embel'; }
+    else if (incomingApparent && (amount !== null ||
+        /(?:rp\.?|idr)\s*[\d.,]+/i.test(s))) {
+      action = 'review'; reason = conditionalPromo
+        ? 'promo_bersyarat_menyerupai_masuk' : 'promo_menyerupai_masuk_ambigu';
+    } else { action = 'ignore_log'; reason = 'promo_murni'; }
+  } else if (clearIncoming ||
+      (amount !== null && weakIncoming && !outgoing && !failed)) {
+    action = 'process'; reason = 'masuk_jelas';
+  } else if (incomingApparent && !failed &&
+      (amount !== null || /(?:rp\.?|idr)\s*[\d.,]+/i.test(s))) {
+    // Bertentangan arah keluar / nominal ambigu: jangan kredit
+    // tebakan, jangan hilang.
+    action = 'review'; reason = 'masuk_ambigu_atau_bertentangan';
+  } else { action = 'ignore'; reason = 'bukan_pembayaran_masuk'; }
+  return { action, amount, strongIncoming, weakIncoming, outgoing,
+    failed, conditionalPromo, incomingApparent, reason };
 }
 function fingerprint(parts) {
   const norm = (Array.isArray(parts) ? parts : [parts]).map(x => String(x ?? '').trim().toLowerCase().replace(/\s+/g, ' ')).join('|');
@@ -577,7 +699,8 @@ module.exports = {
   MAX_MONEY, CASHIER_DAILY_CUSTOMER_BALANCE_MAX, CASHIER_DAILY_VOUCHER_MAX, CASHIER_DAILY_VOUCHER_COUNT_MAX,
   getDb, tableExists, columns, hasCol, nowLocal, strictMoney, moneyError,
   normalizeGuardKey, parseRupiahToken, parseIncomingEwalletAmount,
-  looksLikeIncomingEwalletNotification, fingerprint,
+  looksLikeIncomingEwalletNotification, classifyEwalletNotification,
+  fingerprint,
   ensureMoneyAudit32Schema, claimDedupe, queueReview, queueReviewAndAlert, alertAdminReview,
   recordPaymentLink, paymentLinkState, reusablePaymentLink,
   cashierDailyUsage, assertAndRecordCashierMoney, reserveCashierMoney,

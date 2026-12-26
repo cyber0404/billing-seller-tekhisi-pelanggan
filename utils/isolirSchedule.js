@@ -53,33 +53,182 @@ function broadcastKey(year, month1to12) {
 }
 
 /**
- * Broadcast keseluruhan tanggal 28 pukul 09.00 (cron harian 09.00
- * yang memanggil), isinya tagihan BULAN DEPAN. Server mati
- * tanggal 28: dikejar 29-akhir bulan, dan bila masih belum
- * terkirim juga dikejar SETIAP hari bulan berikutnya pukul 09.00
- * — lewat tanggal 1 Januari pun tetap dikejar, tidak hangus
- * hanya karena server mati melewati tanggal 1. Bulan lama yang
- * belum selesai didahulukan dari campaign bulan berjalan
- * (mis. server hidup lagi 28 Jan: campaign Des dikejar dulu,
- * campaign Jan menyusul hari berikutnya), supaya tidak ada
- * campaign yang hilang. Kunci+progres per bulan mencegah kirim
- * dobel; bulan yang sudah done tidak dikirim lagi.
- * Mengembalikan { due, key, catchUp } — key = bulan broadcastnya.
+ * Perbaikan catch-up basi 26 Des 2026: campaign BC28 hanya boleh
+ * dikejar paling lama 14 hari kalender sejak tanggal 28 campaign
+ * itu (28 Des s.d. 11 Jan); lewat itu campaign ditutup
+ * expired/skipped, bukan dikirim basi berminggu-minggu kemudian
+ * dan bukan memblokir campaign bulan berjalan. Baseline adalah
+ * campaign pertama yang sah untuk instalasi ini; campaign
+ * sebelum baseline tidak pernah dikejar (mis. sisa sebagian
+ * Nov 2026 tidak boleh terkirim 26/27 Des, dan instalasi segar
+ * Feb 2027 tidak mengejar Jan).
  */
-function broadcastDue(now, doneKeys) {
-  const done = doneKeys instanceof Set ? doneKeys : new Set(doneKeys || []);
+const BROADCAST_CATCHUP_MAX_AGE_DAYS = 14;
+const BROADCAST_BASELINE_KEY = 'gobesnet_bc28_baseline';
+
+function broadcastMonthIndex(year, month1to12) {
+  return Number(year) * 12 + Number(month1to12);
+}
+
+/** 'YYYY-MM' sah -> {year, month, index}; selain itu null. */
+function parseBroadcastBaseline(raw) {
+  const hit = /^(\d{4})-(\d{2})$/.exec(String(raw || '').trim());
+  if (!hit) return null;
+  const year = Number(hit[1]);
+  const month = Number(hit[2]);
+  if (month < 1 || month > 12) return null;
+  return { year, month, index: broadcastMonthIndex(year, month),
+    label: hit[1] + '-' + hit[2] };
+}
+
+function broadcastBaselineLabel(year, month1to12) {
+  return year + '-' + String(month1to12).padStart(2, '0');
+}
+
+/** Umur kalender (hari) campaign sejak tanggal 28-nya ke `now`. */
+function broadcastCampaignAgeDays(now, year, month1to12) {
+  const a = Date.UTC(year, month1to12 - 1, 28);
+  const b = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((b - a) / 86400000);
+}
+
+function progressFromMap(progressByKey, key) {
+  if (!progressByKey) return parseBroadcastProgress(null);
+  const raw = progressByKey instanceof Map
+    ? progressByKey.get(key) : progressByKey[key];
+  return parseBroadcastProgress(raw === undefined ? null : raw);
+}
+
+/**
+ * Keputusan BC28 murni. Campaign layak hanya bila >= baseline
+ * (baseline kosong/invalid = tanpa batas bawah, khusus wrapper
+ * kompatibel broadcastDue; cron selalu men-seed baseline dulu),
+ * belum done/skipped, dan umur kalender sejak tgl 28 campaign
+ * 0..14 hari. Tanggal >=28 hanya campaign bulan berjalan yang
+ * dipertimbangkan (bulan lalu tidak memblokir); tanggal 1-27
+ * hanya campaign bulan lalu bila layak.
+ * Mengembalikan { due, key, catchUp, reason, closeKeys }:
+ * closeKeys = campaign bulan lalu (dan campaign berjalan bila
+ * pra-baseline pada tgl >=28) yang pra-baseline/lewat umur dan
+ * belum terminal, untuk ditutup expired/skipped oleh pemanggil
+ * tanpa menghapus sentIds.
+ */
+function broadcastDecision(now, opts = {}) {
+  const baseline = parseBroadcastBaseline(opts.baseline);
+  const progressByKey = opts.progressByKey || {};
   const y = now.getFullYear();
   const m = now.getMonth() + 1;
   const prev = m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 };
+  const curKey = broadcastKey(y, m);
   const prevKey = broadcastKey(prev.y, prev.m);
+  const terminal = (p) => p.done === true || p.skipped === true;
+  const closeKeys = [];
+  const maybeClose = (key, cy, cm) => {
+    if (terminal(progressFromMap(progressByKey, key))) return;
+    const idx = broadcastMonthIndex(cy, cm);
+    const praBaseline = baseline && idx < baseline.index;
+    const expired = broadcastCampaignAgeDays(now, cy, cm) >
+      BROADCAST_CATCHUP_MAX_AGE_DAYS;
+    if ((praBaseline || expired) && !closeKeys.includes(key)) {
+      closeKeys.push(key);
+    }
+  };
+  maybeClose(prevKey, prev.y, prev.m);
+
   if (now.getDate() >= 28) {
-    if (!done.has(prevKey)) return { due: true, key: prevKey, catchUp: true };
-    const key = broadcastKey(y, m);
-    return { due: !done.has(key), key, catchUp: now.getDate() > 28 };
+    maybeClose(curKey, y, m);
+    const prog = progressFromMap(progressByKey, curKey);
+    if (baseline && broadcastMonthIndex(y, m) < baseline.index) {
+      return { due: false, key: curKey, catchUp: false,
+        reason: 'before-baseline', closeKeys };
+    }
+    if (terminal(prog)) {
+      return { due: false, key: curKey, catchUp: false,
+        reason: prog.skipped ? 'skipped' : 'already-done', closeKeys };
+    }
+    return { due: true, key: curKey, catchUp: now.getDate() > 28,
+      reason: now.getDate() > 28 ? 'catch-up' : 'scheduled', closeKeys };
   }
-  // Tanggal 1-27: hanya kejar campaign bulan lalu yang belum
-  // tercatat selesai (server mati / gagal sebagian / WA putus).
-  return { due: !done.has(prevKey), key: prevKey, catchUp: true };
+
+  // Tanggal 1-27: hanya campaign bulan lalu, itu pun bila layak.
+  const prog = progressFromMap(progressByKey, prevKey);
+  if (baseline && broadcastMonthIndex(prev.y, prev.m) < baseline.index) {
+    return { due: false, key: prevKey, catchUp: false,
+      reason: 'before-baseline', closeKeys };
+  }
+  if (terminal(prog)) {
+    return { due: false, key: prevKey, catchUp: false,
+      reason: prog.skipped ? 'skipped' : 'already-done', closeKeys };
+  }
+  const age = broadcastCampaignAgeDays(now, prev.y, prev.m);
+  if (age < 0 || age > BROADCAST_CATCHUP_MAX_AGE_DAYS) {
+    return { due: false, key: prevKey, catchUp: false,
+      reason: 'expired', closeKeys };
+  }
+  return { due: true, key: prevKey, catchUp: true,
+    reason: 'catch-up', closeKeys };
+}
+
+/**
+ * Wrapper kompatibel pemanggil/tes lama: tanpa baseline/progres
+ * rinci, hanya himpunan kunci yang sudah done. Semantik baru:
+ * tidak mengejar campaign basi/pra-jadwal — 26/27 Des due:false,
+ * 28 Des due:true kunci Des, 30 Des/1 Jan due:true kunci Des,
+ * 15 Jan due:false (lewat jendela 14 hari).
+ */
+function broadcastDue(now, doneKeys) {
+  const done = doneKeys instanceof Set ? doneKeys : new Set(doneKeys || []);
+  const progressByKey = {};
+  for (const k of done) {
+    progressByKey[k] = { exists: true, started: true, done: true, sentIds: [] };
+  }
+  return broadcastDecision(now, { baseline: null, progressByKey });
+}
+
+/**
+ * Rencana seed baseline (murni; cron yang menulis ke DB):
+ * - baseline sah yang sudah ada dipertahankan (idempoten);
+ * - belum ada: '2026-12' bila ada penanda campaign 2026-11/12
+ *   atau sekarang <= 11 Jan 2027 (instalasi GobesNet yang sedang
+ *   berjalan menuju BC 28 Des 2026), selain itu bulan berjalan
+ *   (instalasi segar tidak mengejar campaign sebelum ia ada).
+ * closeKeys = campaign pra-baseline yang harus ditutup tanpa
+ * menghapus sentIds: bulan lalu, bulan berjalan bila pra-baseline,
+ * dan khusus 2026-11 bila baseline 2026-12 (walau seed baru jalan
+ * Januari). Campaign >= baseline tidak disentuh seed.
+ */
+function planBroadcastBaseline(now, opts = {}) {
+  const existing = parseBroadcastBaseline(opts.existingBaseline);
+  const progressByKey = opts.progressByKey || {};
+  let baseline = existing ? existing.label : null;
+  if (!baseline) {
+    const hasMarker = progressFromMap(progressByKey, broadcastKey(2026, 11)).exists ||
+      progressFromMap(progressByKey, broadcastKey(2026, 12)).exists;
+    const notAfter11Jan2027 = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) <=
+      Date.UTC(2027, 0, 11);
+    baseline = (hasMarker || notAfter11Jan2027)
+      ? '2026-12'
+      : broadcastBaselineLabel(now.getFullYear(), now.getMonth() + 1);
+  }
+  const base = parseBroadcastBaseline(baseline);
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const prev = m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 };
+  const candidates = [
+    { key: broadcastKey(prev.y, prev.m), y: prev.y, m: prev.m },
+    { key: broadcastKey(y, m), y, m }
+  ];
+  if (baseline === '2026-12') {
+    candidates.push({ key: broadcastKey(2026, 11), y: 2026, m: 11 });
+  }
+  const closeKeys = [];
+  for (const c of candidates) {
+    if (broadcastMonthIndex(c.y, c.m) >= base.index) continue;
+    const prog = progressFromMap(progressByKey, c.key);
+    if (prog.done === true || prog.skipped === true) continue;
+    if (!closeKeys.includes(c.key)) closeKeys.push(c.key);
+  }
+  return { baseline, seeded: !existing, closeKeys };
 }
 
 /** Bulan campaign dari kunci broadcast; null bila kunci asing. */
@@ -128,32 +277,110 @@ function broadcastServiceWindow({ isolateDay, fallbackDay,
   };
 }
 
+function emptyBroadcastProgress() {
+  return {
+    sentIds: new Set(), done: false, skipped: false,
+    exists: false, started: false, corrupt: false,
+    startedAt: null, lastAttemptAt: null, lastBlockedReason: null,
+    closedReason: null, closedAt: null,
+    terminalFailedIds: new Set(), terminalReasons: {}, attempts: {}
+  };
+}
+
+function idSetFrom(value) {
+  const arr = value instanceof Set ? [...value]
+    : (Array.isArray(value) ? value : []);
+  return new Set(arr.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0));
+}
+
+function attemptsFrom(value) {
+  const out = {};
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      const id = Number(k);
+      const n = Number(v);
+      if (Number.isSafeInteger(id) && id > 0 &&
+          Number.isSafeInteger(n) && n > 0) out[id] = n;
+    }
+  }
+  return out;
+}
+
+function reasonsFrom(value) {
+  const out = {};
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      const id = Number(k);
+      if (Number.isSafeInteger(id) && id > 0 && v) out[id] = String(v);
+    }
+  }
+  return out;
+}
+
+function progressFromObject(obj) {
+  const p = emptyBroadcastProgress();
+  p.exists = Object.prototype.hasOwnProperty.call(obj, 'exists')
+    ? obj.exists === true : true;
+  // JSON lama {sentIds, done} tidak punya kolom started: campaign
+  // itu jelas pernah dimulai. Format baru menulis started eksplisit
+  // (campaign yang ditutup expired sebelum sempat jalan tetap
+  // started:false).
+  p.started = Object.prototype.hasOwnProperty.call(obj, 'started')
+    ? obj.started === true : true;
+  p.sentIds = idSetFrom(obj.sentIds);
+  p.done = obj.done === true;
+  p.skipped = obj.skipped === true;
+  p.corrupt = obj.corrupt === true;
+  p.startedAt = obj.startedAt ? String(obj.startedAt) : null;
+  p.lastAttemptAt = obj.lastAttemptAt ? String(obj.lastAttemptAt) : null;
+  p.lastBlockedReason = obj.lastBlockedReason
+    ? String(obj.lastBlockedReason) : null;
+  p.closedReason = obj.closedReason ? String(obj.closedReason) : null;
+  p.closedAt = obj.closedAt ? String(obj.closedAt) : null;
+  p.terminalFailedIds = idSetFrom(obj.terminalFailedIds);
+  p.terminalReasons = reasonsFrom(obj.terminalReasons);
+  p.attempts = attemptsFrom(obj.attempts);
+  return p;
+}
+
 /**
  * Catatan progres broadcast tersimpan di app_settings kunci bulan:
- * - string ISO lama = bulan itu sudah selesai (kompatibel mundur);
- * - JSON {sentIds:[...], done:bool} = progres per pelanggan, supaya
- *   kegagalan sebagian dikejar tanpa mengirim dobel ke yang sudah
- *   menerima.
+ * - belum ada kunci (null/kosong) = exists:false, started:false;
+ * - string ISO lama = bulan itu sudah selesai (kompatibel mundur),
+ *   exists/started/done true;
+ * - JSON lama {sentIds, done} = exists/started true;
+ * - JSON rusak = corrupt:true, started:true, exists:true, belum
+ *   done (campaign pernah dimulai tetapi catatannya hilang;
+ *   anti-dobel penerima tetap dijaga claim persisten per nomor);
+ * - JSON baru membawa started/skipped/closedReason,
+ *   lastAttemptAt/lastBlockedReason, terminalFailedIds dan
+ *   attempts per penerima.
  */
 function parseBroadcastProgress(raw) {
-  if (!raw) return { sentIds: new Set(), done: false };
-  if (typeof raw === 'object') {
-    return {
-      sentIds: new Set((raw.sentIds || []).map(Number)),
-      done: raw.done === true
-    };
+  if (raw === null || raw === undefined || raw === '') {
+    return emptyBroadcastProgress();
   }
+  if (typeof raw === 'object') return progressFromObject(raw);
   const text = String(raw).trim();
+  if (!text) return emptyBroadcastProgress();
   if (text.startsWith('{')) {
     try {
       const obj = JSON.parse(text);
-      return {
-        sentIds: new Set((obj.sentIds || []).map(Number)),
-        done: obj.done === true
-      };
-    } catch (_) { return { sentIds: new Set(), done: false }; }
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        const p = emptyBroadcastProgress();
+        p.exists = true; p.started = true; p.corrupt = true;
+        return p;
+      }
+      return progressFromObject(obj);
+    } catch (_) {
+      const p = emptyBroadcastProgress();
+      p.exists = true; p.started = true; p.corrupt = true;
+      return p;
+    }
   }
-  return { sentIds: new Set(), done: true }; // kunci lama = selesai
+  const p = emptyBroadcastProgress();
+  p.exists = true; p.started = true; p.done = true; // kunci lama = selesai
+  return p;
 }
 
 /**
@@ -201,12 +428,161 @@ function groupBroadcastRecipients(customers, sentIds) {
   return { targets, alreadyNotifiedIds };
 }
 
-function serializeBroadcastProgress(sentIds, done) {
-  return JSON.stringify({
-    sentIds: [...sentIds].map(Number),
+/**
+ * Serialisasi progres. Bentuk lama (sentIds, done) tetap sah;
+ * bentuk baru (sentIds, done, extra) / (progressObject, done)
+ * membawa started/skipped/closedReason, lastAttemptAt/
+ * lastBlockedReason, terminalFailedIds, terminalReasons dan
+ * attempts supaya penanda itu tidak hilang setiap penyimpanan
+ * progres per penerima.
+ */
+function serializeBroadcastProgress(sentIds, done, extra) {
+  let base = {};
+  let ids = sentIds;
+  if (sentIds && typeof sentIds === 'object' &&
+      !(sentIds instanceof Set) && !Array.isArray(sentIds)) {
+    base = sentIds;
+    ids = sentIds.sentIds;
+    if (done === undefined) done = sentIds.done;
+  }
+  const x = { ...base, ...(extra || {}) };
+  const out = {
+    sentIds: [...idSetFrom(ids)],
     done: done === true,
+    started: Object.prototype.hasOwnProperty.call(x, 'started')
+      ? x.started === true : true,
     at: new Date().toISOString()
-  });
+  };
+  if (x.skipped === true) out.skipped = true;
+  if (x.startedAt) out.startedAt = String(x.startedAt);
+  if (x.lastAttemptAt) out.lastAttemptAt = String(x.lastAttemptAt);
+  if (x.lastBlockedReason) out.lastBlockedReason = String(x.lastBlockedReason);
+  if (x.closedReason) out.closedReason = String(x.closedReason);
+  if (x.closedAt) out.closedAt = String(x.closedAt);
+  const terminal = [...idSetFrom(x.terminalFailedIds)];
+  if (terminal.length) out.terminalFailedIds = terminal;
+  const reasons = reasonsFrom(x.terminalReasons);
+  if (Object.keys(reasons).length) out.terminalReasons = reasons;
+  const attempts = attemptsFrom(x.attempts);
+  if (Object.keys(attempts).length) out.attempts = attempts;
+  return JSON.stringify(out);
+}
+
+/**
+ * Klasifikasi gagal kirim BC28:
+ * - 'guard-held': ditahan waGuard anti-spam, berhenti sesi ini;
+ * - 'uncertain': mungkin sudah sampai, jangan retry sesi ini;
+ * - 'permanent': penerima itu sendiri tidak bisa dikirimi
+ *   (nomor invalid/tidak terdaftar) -> terminal per penerima,
+ *   tidak menahan campaign selesai;
+ * - 'systemic': banned/blocked/400/404 = masalah pengirim/sistem,
+ *   hentikan sesi, penerima TIDAK ditandai terminal;
+ * - 'retryable': gagal sementara lain, attempts persisten.
+ */
+function classifyBroadcastFailure(errorMessage) {
+  const msg = String(errorMessage || '');
+  if (/WA_GUARD_HELD/.test(msg)) return 'guard-held';
+  if (/uncertain|timeout|timed out|ECONNRESET|socket/i.test(msg)) {
+    return 'uncertain';
+  }
+  if (/banned|blocked|\b400\b|\b404\b/i.test(msg)) return 'systemic';
+  if (/invalid.*(number|phone)|number.*not.*(found|registered|exist)|phone.*not.*(exist|registered)|not.*registered|user.*not.*found|not a whatsapp|no whatsapp|recipient.*not.*found|invalid.*recipient/i.test(msg)) {
+    return 'permanent';
+  }
+  return 'retryable';
+}
+
+/** Ambang sistemik sesi: gagal permanen >10 atau >20% target. */
+function broadcastSystemicThresholdExceeded(sessionTerminalCount, targetTotal) {
+  const n = Number(sessionTerminalCount) || 0;
+  const total = Number(targetTotal) || 0;
+  return n > 10 || (total > 0 && n > total * 0.2);
+}
+
+const BROADCAST_MAX_SESSION_ATTEMPTS = 3;
+
+/**
+ * Catat satu kegagalan penerima (satu nomor, bisa banyak id)
+ * ke progres persisten. Mengembalikan aksi untuk pemanggil:
+ * { action, retryableDelta, terminalAdded, rolledBack }.
+ * - permanent: id masuk terminalFailedIds; bila jumlah terminal
+ *   sesi ini melewati ambang sistemik, SEMUA terminal sesi ini
+ *   dibatalkan (rolledBack) dan sesi harus berhenti — pola itu
+ *   lebih mirip gangguan sistem daripada nomor invalid massal.
+ * - retryable: attempts per id naik sekali per sesi; mencapai
+ *   3 sesi -> terminal 'gave-up', tidak lagi menahan done.
+ * - systemic/guard-held/uncertain: tidak ada terminal/attempts.
+ * done campaign = !guardHeld && retryableFailed===0, jadi
+ * systemic/uncertain/rollback menyumbang retryableDelta 1
+ * (rollback: sebanyak kelompok penerima yang dibatalkan).
+ */
+function recordBroadcastFailure(progress, ids, kind, opts = {}) {
+  const idList = [...idSetFrom(ids)];
+  const result = { action: kind, retryableDelta: 0,
+    terminalAdded: [], rolledBack: [] };
+  if (!progress || !idList.length) return result;
+  if (!(progress.terminalFailedIds instanceof Set)) {
+    progress.terminalFailedIds = idSetFrom(progress.terminalFailedIds);
+  }
+  if (!progress.terminalReasons || typeof progress.terminalReasons !== 'object') {
+    progress.terminalReasons = {};
+  }
+  if (!progress.attempts || typeof progress.attempts !== 'object') {
+    progress.attempts = {};
+  }
+  if (kind === 'permanent') {
+    for (const id of idList) {
+      if (!progress.terminalFailedIds.has(id)) {
+        progress.terminalFailedIds.add(id);
+        result.terminalAdded.push(id);
+      }
+      progress.terminalReasons[id] = 'permanent-recipient';
+    }
+    const sessionIds = [...idSetFrom(opts.sessionTerminalIds), ...idList];
+    const sessionGroups = (Number(opts.sessionTerminalGroups) || 0) + 1;
+    if (broadcastSystemicThresholdExceeded(sessionGroups, opts.targetTotal)) {
+      for (const id of sessionIds) {
+        if (progress.terminalFailedIds.delete(id)) result.rolledBack.push(id);
+        delete progress.terminalReasons[id];
+      }
+      result.action = 'threshold-rollback';
+      result.terminalAdded = [];
+      result.retryableDelta = sessionGroups;
+    } else {
+      result.action = 'terminal';
+    }
+    return result;
+  }
+  if (kind === 'retryable') {
+    let stillRetryable = false;
+    for (const id of idList) {
+      progress.attempts[id] = (Number(progress.attempts[id]) || 0) + 1;
+      if (progress.attempts[id] >= BROADCAST_MAX_SESSION_ATTEMPTS) {
+        if (!progress.terminalFailedIds.has(id)) {
+          progress.terminalFailedIds.add(id);
+          result.terminalAdded.push(id);
+        }
+        progress.terminalReasons[id] = 'gave-up';
+      } else {
+        stillRetryable = true;
+      }
+    }
+    result.action = stillRetryable ? 'retryable' : 'gave-up';
+    result.retryableDelta = stillRetryable ? 1 : 0;
+    return result;
+  }
+  if (kind === 'systemic') {
+    result.action = 'systemic-stop';
+    result.retryableDelta = 1;
+    return result;
+  }
+  if (kind === 'uncertain') {
+    result.action = 'uncertain';
+    result.retryableDelta = 1;
+    return result;
+  }
+  result.action = 'guard-held';
+  return result;
 }
 
 
@@ -244,6 +620,16 @@ module.exports = {
   prepaidIsolationDue,
   broadcastKey,
   broadcastDue,
+  broadcastDecision,
+  planBroadcastBaseline,
+  parseBroadcastBaseline,
+  broadcastCampaignAgeDays,
+  BROADCAST_CATCHUP_MAX_AGE_DAYS,
+  BROADCAST_BASELINE_KEY,
+  BROADCAST_MAX_SESSION_ATTEMPTS,
+  classifyBroadcastFailure,
+  broadcastSystemicThresholdExceeded,
+  recordBroadcastFailure,
   parseBroadcastKey,
   broadcastServiceWindow,
   parseBroadcastProgress,

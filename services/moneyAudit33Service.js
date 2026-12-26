@@ -544,6 +544,17 @@ function creditGatewayTopup(dbIn, { kind, requestId, creditAmount,
   const run = () => {
     const row = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(rid);
     if (!row) throw moneyError('Pengajuan topup tidak ditemukan.', 404);
+    // Anomali 26 Des #2: refund mendahului lunas (review, order
+    // sama) menahan kredit callback ini; alert antre sesudah
+    // transaksi di bawah agar tidak terkirim bila rollback.
+    const pendingReversal = require('./moneyReversalService')
+      .pendingReversalReview(db, { kind, entityId: rid,
+        orderId: row.payment_order_id || '' });
+    if (pendingReversal) {
+      out = { claimed: false, duplicate: false, reversalReview: true,
+        requestId: rid, amount: amt };
+      return;
+    }
     const claim = (isCustomer && qrisPaidNotifId !== null &&
         hasCol(db, table, 'qris_paid_notif_id'))
       ? db.prepare(`UPDATE ${table} SET status='paid', paid_at=(NOW_LOCAL()),
@@ -597,6 +608,12 @@ function creditGatewayTopup(dbIn, { kind, requestId, creditAmount,
     if (typeof afterClaim === 'function') afterClaim(db, out);
   };
   if (typeof db.transaction === 'function') db.transaction(run)(); else run();
+  if (out && out.reversalReview) {
+    try {
+      require('./moneyReversalService').guardPaidAgainstPendingReversal(db,
+        { kind, entityId: rid, amount: amt });
+    } catch (_) {}
+  }
   return out;
 }
 

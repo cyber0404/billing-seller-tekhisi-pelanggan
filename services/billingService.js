@@ -853,6 +853,33 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
     return { changes: 0, alreadyPaid: false, deferredOwnerMissing: true,
       error: 'Pembayaran di dalam transaksi luar wajib dibungkus withDeferredPaidEffects agar efek lunas tidak tertahan; tidak ada perubahan yang ditulis.' };
   }
+  // Anomali 26 Des #2: refund gateway yang mendahului lunas
+  // (money_reversals review, order sama) menahan pelunasan ini
+  // + Money Review mendesak; invoice tidak lunas bersih di atas
+  // dana yang sudah dikembalikan gateway.
+  try {
+    const invOrderRow = db.prepare('SELECT payment_order_id FROM invoices WHERE id=?').get(invId);
+    const guard = require('./moneyReversalService')
+      .guardPaidAgainstPendingReversal(db, { kind: 'invoice', entityId: invId,
+        orderId: (actor && actor.gatewayOrderId) ||
+          (invOrderRow && invOrderRow.payment_order_id) || '' });
+    if (guard.blocked) {
+      return { changes: 0, alreadyPaid: false, reversalReview: true,
+        error: 'Pelunasan ditahan: refund/chargeback order ini masuk sebelum lunas dan masih Money Review mendesak. Tagihan tidak dilunaskan; periksa review refund admin.' };
+    }
+  } catch (e) {
+    if (e && /no such column/i.test(String(e.message))) {
+      // Skema lama tanpa payment_order_id: cek tanpa order.
+      try {
+        const guard = require('./moneyReversalService')
+          .guardPaidAgainstPendingReversal(db, { kind: 'invoice', entityId: invId });
+        if (guard.blocked) {
+          return { changes: 0, alreadyPaid: false, reversalReview: true,
+            error: 'Pelunasan ditahan: refund/chargeback order ini masuk sebelum lunas dan masih Money Review mendesak. Tagihan tidak dilunaskan; periksa review refund admin.' };
+        }
+      } catch (_) {}
+    }
+  }
   let existing = null;
   let result = null;
   let finalNotes = '';
@@ -1433,6 +1460,13 @@ function deleteInvoice(id, actor = null, reason = '') {
       ip_address: a.ip || null,
       user_agent: a.userAgent || null,
     });
+    // Anomali 26 Des #3: nominal unik tagihan yang dihapus
+    // dikarantina 3 hari dalam transaksi yang sama; QR lama
+    // tidak langsung mengkredit orang lain.
+    if (inv.qris_amount_unique) {
+      uniqueCodeService.quarantineUniqueAmount(
+        inv.qris_amount_unique, 'invoice-delete:' + invId);
+    }
     const result = db.prepare(
       "DELETE FROM invoices WHERE id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'"
     ).run(invId);

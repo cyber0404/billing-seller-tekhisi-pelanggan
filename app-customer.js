@@ -819,79 +819,61 @@ function isAdOrPromoNotification(content) {
   return AD_AND_PROMO_PATTERNS.some((pattern) => pattern.test(text));
 }
 
-function parseRupiahAmountFromNotification(content) {
-  const text = String(content || '').replace(/\u00A0/g, ' ').trim();
-  if (!text) return null;
-
-  const lower = text.toLowerCase();
-
-  // Filter notifikasi iklan, promo, diskon, cashback, atau pinjaman
-  if (isAdOrPromoNotification(text)) {
-    return null;
-  }
-
-  // Deteksi chat/reaksi/kutipan tagihan yang bukan transaksi finansial asli
-  const chatOrInvoiceHints = [
-    'bereaksi', 'reacted', 'membalas', 'tagihan manual', 'kode bayar qris',
-    'rincian tagihan', 'portal pelanggan', 'silakan scan', 'mohon scan',
-    'link login', 'pengingat tagihan', 'halo pelanggan', 'yth. pelanggan',
-    'paket internet anda', 'sebelum tanggal jatuh tempo'
-  ];
-  if (chatOrInvoiceHints.some((h) => lower.includes(h))) {
-    return null;
-  }
-
-  const outgoingHints = [
-    'mengirim', 'terkirim', 'telah dikirim', 'berhasil kirim', 'transfer ke',
-    'bayar ke', 'pembelian', 'belanja', 'purchase', 'kamu membayar',
-    'transaksi keluar', 'debit', 'dikenakan biaya', 'potongan'
-  ];
-
-  const isIncomingOverride = lower.includes('diterima') ||
-    lower.includes('masuk') ||
-    lower.includes('kamu menerima') ||
-    lower.includes('berhasil menerima') ||
-    lower.includes('terima transfer') ||
-    lower.includes('ditambahkan') ||
-    lower.includes('pembayaran berhasil diterima');
-
-  const hasOutgoingHint = outgoingHints.some((hint) => {
-    if (isIncomingOverride && (hint === 'pembayaran berhasil' || hint === 'berhasil bayar')) return false;
-    return lower.includes(hint);
-  });
-  if (hasOutgoingHint) {
-    return null;
-  }
-
-  const incomingHints = [
-    'pembayaran masuk', 'pembayaran diterima', 'uang masuk', 'transfer masuk',
-    'dana masuk', 'saldo masuk', 'saldo bertambah', 'berhasil top up',
-    'top up berhasil', 'topup berhasil', 'terima uang', 'telah diterima dari',
-    'diterima dari', 'qris berhasil', 'qris sukses', 'qr berhasil', 'qr sukses',
-    'payment received', 'kamu menerima', 'berhasil menerima', 'menambahkan', 'ditambahkan',
-    'telah ditambahkan', 'berhasil ditambahkan', 'telah diterima sebesar', 'uang diterima', 'diterima', 'terima transfer',
-    'transfer dari', 'kamu dapat', 'kamu dapet', 'masuk ke rekening', 'masuk'
-  ];
-
-  const hasQrisIncoming = lower.includes('qris') && (
-    lower.includes('masuk') || lower.includes('diterima') || lower.includes('sukses') ||
-    lower.includes('berhasil') || lower.includes('payment') || lower.includes('transaksi') ||
-    lower.includes('rp') || lower.includes('cr') || lower.includes('dana') || lower.includes('uang')
-  );
-
-  const hasBcaIncoming = lower.includes('m-transfer') && (lower.includes('cr') || lower.includes('qris'));
-
-  const hasIncomingHint = incomingHints.some((hint) => lower.includes(hint)) || hasQrisIncoming || hasBcaIncoming;
-
-  // WAJIB: Harus ada indikator uang masuk dan TIDAK BOLEH ada indikator uang keluar
-  if (!hasIncomingHint) {
-    return null;
-  }
-
-  // Audit32: parser nominal masuk bersama (saldo akhir/biaya
-  // diabaikan, 50,123=50123, batas atas, ambigu ditolak).
+// Petunjuk chat/BC/kutipan tagihan: isinya tidak pernah
+// mengkredit otomatis, walau meniru notifikasi pembayaran.
+const CHAT_OR_INVOICE_HINTS = [
+  'bereaksi', 'reacted', 'membalas', 'tagihan manual', 'kode bayar qris',
+  'rincian tagihan', 'portal pelanggan', 'silakan scan', 'mohon scan',
+  'link login', 'pengingat tagihan', 'halo pelanggan', 'yth. pelanggan',
+  'paket internet anda', 'sebelum tanggal jatuh tempo'
+];
+function hasChatOrInvoiceHint(content) {
+  const lower = String(content || '').toLowerCase();
+  return CHAT_OR_INVOICE_HINTS.some((h) => lower.includes(h));
+}
+// Satu sumber kebenaran dengan parser inti moneyAudit32:
+// wrapper tidak lagi punya daftar frasa masuk sendiri yang
+// tertinggal (mis. "Saldo DANA bertambah Rp..." dulu ditolak
+// wrapper padahal parser inti membacanya). Promo hanya
+// embel-embel sesudah petunjuk masuk kuat tetap diproses;
+// promo/chat ambigu menjadi review/log di handler, bukan
+// hilang dan bukan kredit palsu.
+function classifyPaymentNotification(content, { chatService = false } = {}) {
   return require('./services/moneyAudit32Service')
-    .parseIncomingEwalletAmount(text);
+    .classifyEwalletNotification(content, {
+      promo: isAdOrPromoNotification(content),
+      chat: chatService || hasChatOrInvoiceHint(content)
+    });
+}
+function parseRupiahAmountFromNotification(content) {
+  const cls = classifyPaymentNotification(content);
+  return cls.action === 'process' ? cls.amount : null;
+}
+// Log tambahan untuk notifikasi yang tersaring promo/chat
+// atau duplicate pembayaran kedua: satu baris per
+// layanan+isi per hari WIB agar retry APK (422 dicoba lagi
+// berkali-kali) tidak menumpuk log, tetapi kejadian hari
+// berikutnya tetap tercatat. Tanpa event_id karena indeks
+// unik event_id sudah dipakai baris pembayaran pertama.
+function insertAuxWebhookPaymentLog({ service, content, amount, parsedOk, ip, ua }) {
+  try {
+    const existing = db.prepare(`SELECT id FROM webhook_payment_notifs
+      WHERE service = ? AND content = ?
+        AND substr(created_at, 1, 10) = substr(NOW_LOCAL(), 1, 10)
+      LIMIT 1`).get(String(service || ''), String(content || ''));
+    if (existing) return { logged: false, duplicateLog: true, id: existing.id };
+    const r = insertWebhookPaymentNotif.run(String(service || ''),
+      String(content || ''), amount != null ? amount : null,
+      parsedOk ? 1 : 0, String(ip || ''), String(ua || ''));
+    return { logged: true, duplicateLog: false, id: Number(r?.lastInsertRowid || 0) || null };
+  } catch (e) {
+    logger.error(`[WEBHOOK][payment-notif] DB aux log insert failed: ${e && e.message ? e.message : String(e)}`);
+    return { logged: false, duplicateLog: false, id: null };
+  }
+}
+function jakartaDayKey(nowMs = Date.now()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(nowMs));
 }
 
 
@@ -1046,7 +1028,32 @@ async function trySendWaPaymentSuccess(settings, invoiceId, methodLabel, extraIn
 
     let finalMsg = msg;
     const extraIds = (Array.isArray(extraInvoiceIds)?extraInvoiceIds:[]).filter(id=>Number(id)>0&&Number(id)!==Number(invoiceId));
-    if (extraIds.length) { const rows = extraIds.map(id=>billingSvc.getInvoiceById(id)).filter(Boolean); if (rows.length) finalMsg += '\n\nPembayaran ini juga melunasi: ' + rows.map(r=>'INV-'+r.id+' periode '+whatsappService.formatIndonesianPeriod(r.period_month,r.period_year)).join(', ') + '. Semua periode tersebut sudah lunas, tidak perlu dibayar lagi.'; }
+    if (extraIds.length) {
+      // Anomali 26 Des #7: sebut HANYA yang terbukti lunas;
+      // yang gagal dilunasi (Money Review) disebut jujur belum
+      // lunas, bukan ikut dinyatakan semua lunas. Total nominal
+      // gabungan = jumlah tagihan yang benar-benar lunas.
+      const rows = extraIds.map(id=>billingSvc.getInvoiceById(id)).filter(Boolean);
+      const isPaidRow = (r) => ['paid','lunas'].includes(String(r.status || '').trim().toLowerCase());
+      const paidRows = rows.filter(isPaidRow);
+      const unpaidRows = rows.filter((r) => !isPaidRow(r));
+      const labelRow = (r) => 'INV-' + r.id + ' periode ' +
+        whatsappService.formatIndonesianPeriod(r.period_month, r.period_year) +
+        ' Rp ' + Number(r.amount || 0).toLocaleString('id-ID');
+      if (paidRows.length) {
+        const totalGabungan = Number(inv.amount || 0) +
+          paidRows.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+        finalMsg += '\n\nPembayaran ini juga melunasi: ' +
+          paidRows.map(labelRow).join(', ') +
+          '. Total tagihan yang lunas dari pembayaran gabungan ini Rp ' +
+          totalGabungan.toLocaleString('id-ID') + '.';
+      }
+      if (unpaidRows.length) {
+        finalMsg += '\n\nCatatan: ' + unpaidRows.map(labelRow).join(', ') +
+          ' BELUM tercatat lunas dan sedang diperiksa admin. ' +
+          'Mohon jangan bayar ulang sebelum ada kabar dari admin.';
+      }
+    }
     const sentRes = await sendWA(phone, finalMsg, { category: 'payment', recipientRole: 'customer', customerName: inv.customer_name || '', customerContext: 'payment_success', dedupeKey: 'payment:invoice:' + invoiceId });
     if (!moneyPolicy.normalizeWaSendResult(sentRes).sent) {
       throw new Error('WA sukses pembayaran tidak terkirim');
@@ -1263,7 +1270,7 @@ function paymentNotifPreAuth(req, res, next) {
     logger.warn('[WEBHOOK][payment-notif] Ditolak: secret di query tidak diterima, pakai header/body.');
     return res.status(403).json({ ok: false, error: 'Forbidden', reason: 'secret_in_query_rejected' });
   }
-  const expected = String(getSettingsWithCache().webhook_secret || process.env.MY_WEBHOOK_SECRET || '').trim();
+  const expected = String(getSettingsWithCache().webhook_secret || '').trim() || String(process.env.MY_WEBHOOK_SECRET || '').trim();
   if (!expected) {
     logger.warn('[WEBHOOK][payment-notif] Ditolak: webhook_secret belum dikonfigurasi.');
     return res.status(503).json({ ok: false, error: 'Webhook secret belum dikonfigurasi', reason: 'secret_not_configured' });
@@ -1327,8 +1334,8 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
     req.get('x-webhook-key') ??
     bearerToken;
 
-  const serverSecret = getSettingsWithCache().webhook_secret || process.env.MY_WEBHOOK_SECRET;
-  const expectedTrim = typeof serverSecret === 'string' ? serverSecret.trim() : '';
+  const expectedTrim = String(getSettingsWithCache().webhook_secret || '').trim() ||
+    String(process.env.MY_WEBHOOK_SECRET || '').trim();
   const gotTrim = String(secret_key || '').trim();
 
   // Hanya secret terkonfigurasi, perbandingan timing-safe. Potongan
@@ -1341,16 +1348,16 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
     return res.status(403).json({ ok: false, error: 'Forbidden', reason: 'secret_key_mismatch' });
   }
 
-  // Tolak langsung aplikasi chat / pesan instan (WhatsApp, Telegram, SMS chat pribadi)
+  // Aplikasi chat / pesan instan (WhatsApp, Telegram, SMS chat
+  // pribadi) tidak pernah mengkredit otomatis. Isinya tetap
+  // diklasifikasi di bawah: yang menyerupai pembayaran masuk
+  // masuk log + Money Review, bukan hilang tanpa jejak.
   const serviceLower = String(service || '').toLowerCase();
   const blockedServices = [
     'whatsapp', 'com.whatsapp', 'telegram', 'org.telegram', 'facebook',
     'orca', 'instagram', 'messaging', 'mms', 'line', 'wechat', 'viber'
   ];
-  if (blockedServices.some(b => serviceLower.includes(b))) {
-    logger.warn(`[WEBHOOK][payment-notif] Ignored: chat/social messaging service detected (${serviceLower})`);
-    return res.status(422).json({ status: 'ignored', reason: 'chat_service_ignored', service: serviceLower });
-  }
+  const isChatService = blockedServices.some(b => serviceLower.includes(b));
 
   // Isi notifikasi/header/query TIDAK ditulis ke log (data keuangan
   // dan rahasia); cukup service + hasil parse di log berikutnya.
@@ -1395,35 +1402,75 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
 
   logger.info(`[WEBHOOK][payment-notif] IN service=${String(service || '-').slice(0, 80)}`);
 
-  const rawLower = rawText.toLowerCase();
-  const chatOrInvoiceHints = [
-    'bereaksi', 'reacted', 'membalas', 'tagihan manual', 'kode bayar qris',
-    'rincian tagihan', 'portal pelanggan', 'silakan scan', 'mohon scan',
-    'link login', 'pengingat tagihan', 'halo pelanggan', 'yth. pelanggan',
-    'paket internet anda', 'sebelum tanggal jatuh tempo'
-  ];
-  if (chatOrInvoiceHints.some((h) => rawLower.includes(h))) {
-    logger.warn('[WEBHOOK][payment-notif] Ignored: chat/invoice quoting content detected');
-    return res.status(422).json({ status: 'ignored', reason: 'chat_or_invoice_quoted_ignored' });
-  }
-
-  if (isAdOrPromoNotification(rawText)) {
-    logger.warn('[WEBHOOK][payment-notif] Ignored: ad/promotional notification detected');
-    return res.status(422).json({ status: 'ignored', reason: 'ad_or_promo_filtered', message: 'Notifikasi iklan/promo otomatis diabaikan' });
+  // Klasifikasi satu sumber (moneyAudit32): promo hanya
+  // embel-embel sesudah petunjuk masuk kuat + nominal jelas
+  // LANJUT pencocokan; promo/chat ambigu yang tampak uang
+  // masuk masuk log + Money Review; promo/chat murni tetap
+  // 422 tetapi tercatat log. BC/tagihan/chat WA yang
+  // diteruskan tidak pernah mengkredit palsu.
+  const eventIdRaw = (typeof body === 'object' && body
+    ? (body.event_id ?? body.eventId ?? body.idempotency_key ?? body.idempotencyKey) : null) ??
+    req.get('x-event-id') ?? req.get('idempotency-key') ?? '';
+  const eventId = String(eventIdRaw || '').trim().slice(0, 200);
+  // Maintenance restore menahan juga log/review saringan;
+  // pengirim retry sesudah maintenance selesai, tidak hilang.
+  try { require('./services/moneyAudit34Service').assertNotMaintenance(db, 'callback e-wallet'); }
+  catch (e) { return res.status(503).json({ ok: false, maintenance: true, message: e.message }); }
+  const notifCls = classifyPaymentNotification(rawText,
+    { chatService: isChatService });
+  const filteredByPromoOrChat = isChatService ||
+    hasChatOrInvoiceHint(rawText) || isAdOrPromoNotification(rawText);
+  if (filteredByPromoOrChat && notifCls.action !== 'process') {
+    const ipF = effectiveClientIp(req);
+    const uaF = String(req.get('user-agent') || '');
+    // Chat tanpa nominal sama sekali tidak dicatat (bukan
+    // pembayaran, cegah log spam); promo/chat bernominal
+    // selalu tercatat, dedupe isi+hari di helper.
+    const hasRpAmount = /(?:rp\.?|idr)\s*[\d.,]+/i.test(rawText);
+    let auxLog = { logged: false, duplicateLog: false, id: null };
+    if (!isChatService || hasRpAmount || notifCls.amount != null) {
+      auxLog = insertAuxWebhookPaymentLog({ service, content: rawText,
+        amount: notifCls.amount, parsedOk: notifCls.action === 'review',
+        ip: ipF, ua: uaF });
+    }
+    if (notifCls.action === 'review') {
+      try {
+        const coreF = require('./services/moneyAudit32Service');
+        coreF.queueReviewAndAlert(db, {
+          kind: 'ewallet_filtered_incoming_review',
+          entityType: 'ewallet_event',
+          entityId: eventId || '',
+          amount: notifCls.amount,
+          reason: `Notifikasi ${String(service || 'tanpa nama layanan').slice(0, 80)} tersaring ${isChatService || hasChatOrInvoiceHint(rawText) ? 'chat/BC/tagihan' : 'promo'} tetapi tampak uang masuk${notifCls.amount != null ? ' Rp ' + Number(notifCls.amount).toLocaleString('id-ID') : ''} (${notifCls.reason}); TIDAK dikredit otomatis agar chat/promo tidak mengkredit palsu. Periksa Log E-Wallet dan mutasi: bila pembayaran asli, kredit manual.`,
+          payload: { service: String(service || '').slice(0, 80),
+            filterReason: notifCls.reason, notifId: auxLog.id },
+          // Dedupe per isi+hari: retry APK tidak spam review,
+          // kejadian sama hari berikutnya tetap terangkat.
+          dedupeKey: 'ewallet-filtered-review:' + coreF.fingerprint(
+            [service || '', rawText, notifCls.amount, jakartaDayKey()]) });
+      } catch (_) {}
+      logger.warn('[WEBHOOK][payment-notif] Filtered incoming; log + Money Review');
+      return res.status(422).json({ status: 'review',
+        reason: 'filtered_incoming_payment_review', review: true,
+        parsed: false, amount: notifCls.amount,
+        logged: auxLog.logged || auxLog.duplicateLog });
+    }
+    logger.warn('[WEBHOOK][payment-notif] Ignored filtered promo/chat; tercatat log');
+    return res.status(422).json({ status: 'ignored',
+      reason: isChatService ? 'chat_service_ignored'
+        : hasChatOrInvoiceHint(rawText) ? 'chat_or_invoice_quoted_ignored'
+        : 'ad_or_promo_filtered',
+      message: 'Notifikasi promo/chat otomatis diabaikan dan tercatat di Log E-Wallet',
+      logged: auxLog.logged || auxLog.duplicateLog });
   }
 
   try {
-    const amount = parseRupiahAmountFromNotification(rawText);
+    // Hanya klasifikasi process yang boleh dicocokkan/dikredit;
+    // review/ignore nominalnya tidak dipakai matching.
+    const amount = notifCls.action === 'process' ? notifCls.amount : null;
     const ip = effectiveClientIp(req);
     const ua = String(req.get('user-agent') || '');
     let notifId = null;
-    // Dedupe server bila pengirim menyertakan event_id/idempotency key:
-    // indeks unik menolak salinan kedua SEBELUM matching pembayaran
-    // dijalankan lagi. Tanpa event_id perilaku lama tidak berubah.
-    const eventIdRaw = (typeof body === 'object' && body
-      ? (body.event_id ?? body.eventId ?? body.idempotency_key ?? body.idempotencyKey) : null) ??
-      req.get('x-event-id') ?? req.get('idempotency-key') ?? '';
-    let eventId = String(eventIdRaw || '').trim().slice(0, 200);
     // Audit33 S2: fingerprint isi TIDAK dikonsumsi sebelum
     // matching. Hanya hasil terkredit yang mengonsumsi (jendela
     // anti-redelivery); ambigu/no-candidate bisa dikirim ulang
@@ -1443,8 +1490,18 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
       const claim34 = require('./services/moneyAudit35Service').claimEwalletEvent35(db, {
         eventId, fingerprintValue: ewalletFp, amount, service });
       if (!claim34.claimed) {
+        // Pembayaran kedua identik yang masuk review wajib
+        // berbaris log (dedupe isi+hari: retry tidak spam,
+        // hari berikutnya tercatat lagi). Duplicate retry
+        // wajar tidak menulis log baru; baris aslinya ada.
+        let dupLog = null;
+        if (claim34.review && claim34.logDuplicate) {
+          dupLog = insertAuxWebhookPaymentLog({ service, content: rawText,
+            amount, parsedOk: true, ip, ua });
+        }
         return res.json({ ok: true, duplicate: !claim34.review,
           review: Boolean(claim34.review), status: claim34.status || 'processing',
+          logged: dupLog ? (dupLog.logged || dupLog.duplicateLog) : undefined,
           message: claim34.message ||
             'Notifikasi e-wallet sama sedang/sudah terkredit; tidak diproses paralel/dobel.' });
       }

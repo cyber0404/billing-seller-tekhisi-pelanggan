@@ -107,8 +107,10 @@ ok('writeResult fsync+rename', read('services/gobesnetUpdateService.js').include
 
 /* --- (3) Mask secret + QRIS + WA pengirim --- */
 const settingsView = read('views/admin/settings.ejs');
-ok('secret MacroDroid tidak ditanam', !settingsView.includes('MY_WEBHOOK_SECRET') &&
-  settingsView.includes('secret_key=••••••'));
+ok('secret MacroDroid tidak ditanam dan tidak di URL', !settingsView.includes('MY_WEBHOOK_SECRET') &&
+  !settingsView.includes('secret_key=') &&
+  settingsView.includes("'/api/webhook/v1/payment-notif'") &&
+  settingsView.includes('x-webhook-token'));
 ok('salin via endpoint admin', settingsView.includes('/admin/api/settings/macro-webhook-url') &&
   /\/api\/settings\/macro-webhook-url', requireAdminSession, restrictToAdmin/.test(admin));
 ok('endpoint salin no-store', admin.includes("res.set('Cache-Control', 'no-store')"));

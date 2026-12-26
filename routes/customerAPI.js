@@ -2341,7 +2341,8 @@ router.post('/app/admin/isolate-customer', requireAdminApiAuth, requireAdminOnly
   }
 });
 
-// Admin: Buka Isolir Pelanggan & Ganti Status ke "DITANGGUHKAN"
+// Admin: Buka Isolir Pelanggan (status AKTIF; anomali 26 Des #4:
+// tidak lagi DITANGGUHKAN yang lolos cron isolir berikutnya)
 router.post('/app/admin/unisolate-customer', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
   try {
     // Audit39 #2: buka isolir manual ditahan selama maintenance.
@@ -2350,17 +2351,21 @@ router.post('/app/admin/unisolate-customer', requireAdminApiAuth, requireAdminOn
     const customerId = moneyStatus42.strictPositiveId44(req.body.customerId ?? req.body.id) ?? 0; // Audit45 #5
     if (!customerId) return res.status(400).json({ success: false, message: 'ID Pelanggan tidak valid' });
 
-    // Aktifkan kembali profil normal di MikroTik dan set status ke 'ditangguhkan'
-    // Status 'ditangguhkan' TIDAK akan terkena cron auto-isolir walau tagihan belum lunas
+    // Anomali 26 Des #4: buka manual = AKTIF, bukan
+    // ditangguhkan yang lolos cron isolir berikutnya bila masih
+    // menunggak jatuh tempo. Bulan depan saja tidak menahan.
+    const dueUnpaid = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND (period_year*12+period_month) <= (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12+CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))").get(customerId)?.cnt || 0;
     const act42 = require('../utils/activateResult')
       .interpretActivateResult(
-        await customerSvc.activateCustomer(customerId, 'ditangguhkan'));
+        await customerSvc.activateCustomer(customerId, 'active'));
     const updated = customerSvc.getCustomerById(customerId);
 
     res.json({
       success: act42.ok,
+      dueUnpaidCount: dueUnpaid,
       message: act42.ok
-        ? `Isolir dibuka! Pelanggan "${updated?.name || customerId}" kembali ONLINE dengan status DITANGGUHKAN (Bebas auto-isolir harian).`
+        ? `Isolir dibuka! Pelanggan "${updated?.name || customerId}" kembali ONLINE dengan status AKTIF.` +
+          (dueUnpaid > 0 ? ' Masih ada tunggakan jatuh tempo; cron isolir berikutnya bisa mengisolir lagi.' : '')
         : `Buka isolir belum terbukti untuk "${updated?.name || customerId}": ${act42.message}`,
       status: updated?.status || 'unknown',
       unisolateStatus: act42.status, mikrotikOk: act42.mikrotikOk,
@@ -5870,8 +5875,19 @@ router.get('/app/map/data', requireTechApiAuth, requireTechCheckedIn, (req, res)
 // basi. Token Telegram/payload QRIS tetap tidak dikirim. Simpan lewat
 // settingsManager.saveSettings + validasi settingsValidator, bukan
 // tulis settings.json langsung (cache/watcher tetap sinkron).
+// Secret webhook EFEKTIF sama dengan yang diterima endpoint
+// payment-notif: settings, atau env MY_WEBHOOK_SECRET bila
+// settings kosong. Dulu secret env-only tidak pernah sampai
+// ke APK sehingga listener tidak bisa sinkron. Hanya dipakai
+// payload admin utama (requireAdminOnlyApiAuth) dan uji
+// webhook admin utama; tidak ditulis ke log.
+function effectiveWebhookSecret(settings) {
+  const fromSettings = String(settings?.webhook_secret || '').trim();
+  return fromSettings || String(process.env.MY_WEBHOOK_SECRET || '').trim();
+}
 function adminSettingsPayload() {
   const s = getSettingsWithCache();
+  const webhookSecret = effectiveWebhookSecret(s);
   const backupSvc = require('../services/backupService');
   // Nilai hilang/rusak = null (belum terbaca), bukan default yang
   // siap disimpan ulang menimpa pengaturan asli.
@@ -5927,8 +5943,8 @@ function adminSettingsPayload() {
     pause: { waGuardPaused, waSendPaused, paused: waGuardPaused || waSendPaused },
     maintenance: maintenance35,
     moneyMaintenance: maintenance35,
-    webhook_configured: Boolean(String(s.webhook_secret || '').trim()),
-    webhook_secret: String(s.webhook_secret || ''),
+    webhook_configured: Boolean(webhookSecret),
+    webhook_secret: webhookSecret,
     voice_api_token: String(s.voice_api_token || '')
   };
 }
@@ -6147,7 +6163,7 @@ router.get('/app/admin/webhook/logs', requireAdminApiAuth, requireAdminOnlyApiAu
 router.post('/app/admin/webhook/test', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
     const s = getSettingsWithCache();
-    const secret = String(s.webhook_secret || '').trim();
+    const secret = effectiveWebhookSecret(s);
     // Uji nyata: tabel log webhook bisa dibaca + secret terisi +
     // gateway terkonfigurasi. Tidak ada = gagal jujur, bukan
     // "berhasil" palsu. Tidak mengubah logika matching pembayaran.

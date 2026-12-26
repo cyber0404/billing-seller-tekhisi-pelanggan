@@ -4166,12 +4166,16 @@ router.post('/customers/:id/unisolate', requireAdminSession, async (req, res) =>
       .assertNotMaintenance(db, 'aktivasi pelanggan manual');
     const customer = customerSvc.getCustomerById(req.params.id);
     if (!customer) throw new Error('Pelanggan tidak ditemukan');
-    const unpaid = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'").get(req.params.id)?.cnt || 0;
-    const targetStatus = unpaid > 0 ? 'ditangguhkan' : 'active';
+    // Anomali 26 Des #4: buka manual = AKTIF (bukan ditangguhkan
+    // lolos cron); hanya tunggakan jatuh tempo yang relevan.
+    const dueUnpaid = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND (period_year*12+period_month) <= (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12+CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))").get(req.params.id)?.cnt || 0;
+    const targetStatus = 'active';
     const act42 = require('../utils/activateResult')
       .interpretActivateResult(
         await customerSvc.activateCustomer(req.params.id, targetStatus));
-    const statusLabel = targetStatus === 'ditangguhkan' ? 'DITANGGUHKAN (Bebas auto-isolir sampai awal bulan berikutnya)' : 'AKTIF';
+    const statusLabel = dueUnpaid > 0
+      ? 'AKTIF (masih ada tunggakan jatuh tempo; cron isolir berikutnya bisa mengisolir lagi)'
+      : 'AKTIF';
     req.session._msg = act42.ok
       ? { type: 'success', text: `Layanan pelanggan "${customer.name}" berhasil diaktifkan kembali (${statusLabel}).` }
       : { type: 'warning', text: `Buka isolir "${customer.name}" belum terbukti: ${act42.message}` };
@@ -5732,7 +5736,10 @@ router.post('/billing/:id/pay', requireAdminSession, express.urlencoded({ extend
     }
     let actWarn42 = '';
     if (customer && require('../utils/moneyStatus').isCustomerIsolatedLegacyStatus(customer.status)) { // Audit44 integrasi
-      const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'").get(inv.customer_id)?.cnt || 0;
+      // Anomali 26 Des #4: hanya tunggakan JATUH TEMPO (periode
+      // <= bulan berjalan) menahan buka isolir; tagihan bulan
+      // depan yang sudah digenerate tidak menahan.
+      const unpaidCount = db.prepare("SELECT COUNT(*) as cnt FROM invoices WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid' AND (period_year*12+period_month) <= (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12+CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))").get(inv.customer_id)?.cnt || 0;
       if (unpaidCount === 0) {
         actWarn42 = require('../utils/activateResult')
           .activateWarningText(await customerSvc.activateCustomer(inv.customer_id));
@@ -5800,6 +5807,8 @@ router.post('/billing/:id/qris-clear', requireAdminSession, (req, res) => {
     if (String(inv.status || '').trim().toLowerCase() !== 'unpaid')
       throw new Error('Kode QRIS hanya bisa dihapus dari tagihan belum bayar (status: ' + inv.status + ').');
     if (!inv.qris_amount_unique) throw new Error('Tagihan ini tidak punya kode QRIS; tidak ada yang dihapus.');
+    // Anomali 26 Des #3: karantina nominal 3 hari sebelum bebas.
+    uniqueCodeService.quarantineUniqueAmount(inv.qris_amount_unique, 'invoice-qris-clear:' + invId);
     const r = db.prepare(`
       UPDATE invoices
       SET qris_unique_code=NULL, qris_amount_unique=NULL, qris_assigned_at=NULL
@@ -7016,21 +7025,44 @@ router.post('/api/settings/mikrotik-interface-role', requireAdminSession, restri
   }
 });
 
-// URL webhook MacroDroid lengkap (berisi secret_key) TIDAK ditanam di HTML.
-// Tombol salin mengambilnya dari endpoint admin terautentikasi ini sesaat
-// sebelum menyalin; respons no-store agar tidak mengendap di cache.
+// Konfigurasi webhook MacroDroid TIDAK ditanam di HTML dan
+// secret TIDAK pernah di URL/query (pre-auth payment-notif
+// menolak secret query karena masuk log URL/riwayat). Tombol
+// salin mengambil konfigurasi dari endpoint admin
+// terautentikasi ini sesaat sebelum menyalin; respons
+// no-store. MacroDroid: URL bersih di kolom URL, secret di
+// header x-webhook-token (atau field secret_key di body JSON).
 router.get('/api/settings/macro-webhook-url', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('settings'), (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const secret = String(getSetting('webhook_secret', '') || process.env.MY_WEBHOOK_SECRET || '').trim();
+  const secret = String(getSetting('webhook_secret', '') || '').trim() || String(process.env.MY_WEBHOOK_SECRET || '').trim();
   if (!secret) {
     return res.status(404).json({ ok: false, error: 'Secret webhook belum dikonfigurasi di server.' });
   }
   const settings = getSettings();
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const base = String(settings.public_base_url || settings.app_url || `${protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  const url = base + '/api/webhook/v1/payment-notif';
+  const bodyTemplate = {
+    service: 'DANA',
+    content: '{notification}',
+    secret_key: secret
+  };
+  const instructions = [
+    'MacroDroid HTTP Request (POST):',
+    'URL: ' + url,
+    'Header: x-webhook-token: ' + secret,
+    'Content-Type: application/json',
+    'Body JSON: ' + JSON.stringify(bodyTemplate),
+    'Ganti {notification} dengan variabel isi notifikasi MacroDroid dan service dengan nama e-wallet/bank. JANGAN taruh secret di URL/query.'
+  ].join('\n');
   return res.json({
     ok: true,
-    url: base + '/api/webhook/v1/payment-notif?secret_key=' + encodeURIComponent(secret)
+    method: 'POST',
+    url,
+    headers: { 'x-webhook-token': secret, 'Content-Type': 'application/json' },
+    bodyTemplate,
+    instructions,
+    clipboardText: instructions
   });
 });
 

@@ -49,6 +49,59 @@ function recordDebt(db, ownerType, ownerId, amount, reason, dedupeKey) {
   } catch (_) { return null; }
 }
 
+/**
+ * Anomali 26 Des #2: refund/chargeback yang mendahului callback
+ * lunas tercatat money_reversals status 'review'. Callback/
+ * pelunasan berikutnya untuk order yang sama TIDAK boleh
+ * mengkredit bersih diam-diam (dana sudah dikembalikan gateway
+ * tetapi invoice/saldo/voucher ikut lunas). Guard ini menahan
+ * pelunasan + antrean Money Review mendesak + alert admin;
+ * admin menyelesaikan review (refund memang sah -> entitas
+ * tetap belum lunas; refund keliru -> selesaikan review lalu
+ * pelunasan boleh diulang). Refund yang dikirim ulang sesudah
+ * entitas lunas tetap memproses reversal sungguhan (reclaim).
+ */
+function pendingReversalReview(dbIn, { kind, entityId, orderId } = {}) {
+  const db = core.getDb(dbIn); core.ensureMoneyAudit32Schema(db);
+  const eid = require('../utils/moneyStatus').strictPositiveId44(entityId) ?? 0;
+  if (!kind || !Number.isSafeInteger(eid) || eid <= 0) return null;
+  let rows = [];
+  try {
+    rows = db.prepare(`SELECT * FROM money_reversals
+      WHERE entity_type=? AND entity_id=?
+        AND LOWER(TRIM(COALESCE(status,'')))='review'
+      ORDER BY id DESC`).all(String(kind), String(eid));
+  } catch (_) { return null; }
+  const wantedOrder = String(orderId || '').trim();
+  for (const row of rows) {
+    const rowOrder = String(row.order_id || '').trim();
+    // Order sama persis; order pelunasan tidak diketahui =
+    // konservatif cocok semua review entitas ini.
+    if (!wantedOrder || !rowOrder || rowOrder === wantedOrder) return row;
+  }
+  return null;
+}
+function guardPaidAgainstPendingReversal(dbIn, { kind, entityId, orderId, amount } = {}) {
+  const db = core.getDb(dbIn);
+  const pending = pendingReversalReview(db, { kind, entityId, orderId });
+  if (!pending) return { blocked: false, reversal: null };
+  const eid = Number(entityId);
+  try {
+    core.queueReviewAndAlert(db, {
+      kind: 'refund_pending_paid_blocked', entityType: kind, entityId: eid,
+      orderId: pending.order_id || orderId || '',
+      amount: Number(pending.amount) || amount || 0,
+      reason: `MENDESAK: refund/chargeback gateway untuk ${entityLabel38(kind)} #${eid} ` +
+        `sebesar Rp ${Number(pending.amount || 0).toLocaleString('id-ID')} masuk SEBELUM lunas ` +
+        `dan masih review, tetapi pelunasan order yang sama datang. Pelunasan DITAHAN ` +
+        `(tidak dikredit bersih) agar dana refund tidak dobel lunas. Periksa gateway: ` +
+        `bila refund sah biarkan belum lunas; bila refund keliru selesaikan review ini ` +
+        `lalu ulangi pelunasan.`,
+      dedupeKey: `refund-pending-paid:${kind}:${eid}:${pending.order_id || orderId || ''}` });
+  } catch (_) { /* penahanan tetap berlaku walau antre alert gagal */ }
+  return { blocked: true, reversal: pending };
+}
+
 function reverseGatewayPayment(dbIn, { kind, entityId, orderId, amount, gateway, reason, actor } = {}) {
   const db = core.getDb(dbIn); core.ensureMoneyAudit32Schema(db);
   require('./moneyAudit34Service').assertNotMaintenance(db, 'refund gateway');
@@ -372,6 +425,23 @@ function reverseGatewayPayment(dbIn, { kind, entityId, orderId, amount, gateway,
     out = { duplicate: false, changes: detail.transitioned ? 1 : 0,
       review: !detail.transitioned, reversalKey, detail };
   })();
+  if (out && !out.duplicate && out.review) {
+    // Anomali 26 Des #2: refund mendahului lunas WAJIB alert
+    // admin saat itu juga (dulu hanya antre review diam-diam).
+    // Dedupe sama dengan antrean review-nya: kirim ulang refund
+    // yang sama (duplicate) tidak mengalert lagi.
+    try {
+      core.alertAdminReview(db, {
+        kind: 'refund_before_paid', entityType: kind, entityId: eid, orderId,
+        amount: amt,
+        reason: `Refund/chargeback gateway Rp ${amt.toLocaleString('id-ID')} untuk ` +
+          `${entityLabel38(kind)} #${eid} masuk SEBELUM entitas lunas ` +
+          `(status ${statusLabel38(out.detail && out.detail.alreadyNotPaid)}). ` +
+          `Belum ada yang dibalik; pelunasan order ini berikutnya akan ditahan ` +
+          `review mendesak, tidak dikredit bersih. Periksa gateway sekarang.`,
+        dedupeKey: `refund-review:${kind}:${eid}:not-paid` });
+    } catch (_) {}
+  }
   if (out && !out.duplicate && out.detail && out.detail.transitioned) {
     core.queueReviewAndAlert(db, { kind: 'gateway_refund_done', entityType: kind, entityId: eid, orderId, amount: amt,
       reason: `Pengembalian dana gerbang pembayaran sudah dibalik otomatis (${entityLabel38(kind)} #${eid}).` +
@@ -394,6 +464,16 @@ function decideManualPayment(dbIn, { entityType, entityId, decision, actor, reas
   if (!actorName) throw moneyError('Pelaku (actor) wajib tercatat.', 400);
   const why = String(reason || '').trim().slice(0, 500);
   if (!approve && why.length < 3) throw moneyError('Alasan tolak wajib diisi (minimal 3 karakter).', 400);
+  if (approve) {
+    // Anomali 26 Des #2: approve manual/auto e-wallet juga
+    // ditahan bila refund order ini mendahului lunas.
+    const guard = guardPaidAgainstPendingReversal(db,
+      { kind: entityType, entityId: eid });
+    if (guard.blocked) {
+      const e = moneyError('Approve ditahan: refund/chargeback order ini masuk sebelum lunas dan masih Money Review mendesak; selesaikan review refund dulu, saldo/tagihan tidak dikredit.', 409);
+      e.reversalReview = true; throw e;
+    }
+  }
   let out = null;
   const runDecide = () => db.transaction(() => {
     if (entityType === 'agent_topup' || entityType === 'customer_topup') {
@@ -627,4 +707,6 @@ function payInvoiceWithCustomerBalance(dbIn, { customerId, invoiceId, actor } = 
   return out;
 }
 
-module.exports = { reverseGatewayPayment, decideManualPayment, payInvoiceWithCustomerBalance, deductBalance };
+module.exports = { reverseGatewayPayment, decideManualPayment,
+  payInvoiceWithCustomerBalance, deductBalance,
+  pendingReversalReview, guardPaidAgainstPendingReversal };

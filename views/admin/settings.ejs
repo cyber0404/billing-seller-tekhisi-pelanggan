@@ -1099,16 +1099,16 @@
             <div style="margin-top: 15px; border-top: 1px dashed rgba(0,0,0,0.1); padding-top: 15px;">
               <h6 style="font-size:11px; margin-bottom: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px;"><i class="bi bi-phone"></i> Webhook Notifikasi SMS/E-Wallet (MacroDroid)</h6>
               <div class="fg">
-                <label class="fl">Tautan Webhook MacroDroid (URL POST)</label>
+                <label class="fl">Webhook MacroDroid (URL POST, secret di header/body)</label>
                 <div style="display:flex;gap:8px">
                   <%
                     const macroBase = settings.public_base_url ? settings.public_base_url.replace(/\/+$/, '') : '';
-                    const macroWebhookMasked = macroBase + '/api/webhook/v1/payment-notif?secret_key=••••••';
+                    const macroWebhookMasked = macroBase + '/api/webhook/v1/payment-notif';
                   %>
                   <input class="fc" id="macro_webhook_url" readonly value="<%= macroWebhookMasked %>">
-                  <button aria-label="Salin URL lengkap (termasuk kunci rahasia)" type="button" class="btn btn-g" title="Salin URL lengkap (termasuk kunci rahasia)" onclick="copyMacroWebhookUrl()"><i class="bi bi-copy"></i></button>
+                  <button aria-label="Salin konfigurasi MacroDroid (URL, header secret, body JSON)" type="button" class="btn btn-g" title="Salin konfigurasi MacroDroid (URL, header secret, body JSON)" onclick="copyMacroWebhookUrl()"><i class="bi bi-copy"></i></button>
                 </div>
-                <div style="font-size:10px; color:var(--muted); margin-top:4px">Kunci rahasia tidak ditampilkan di halaman ini. Pencet tombol salin untuk menyalin URL lengkap ke MacroDroid Anda; URL lengkap diambil sesaat dari server khusus admin yang sedang login.</div>
+                <div style="font-size:10px; color:var(--muted); margin-top:4px">Kunci rahasia tidak ditampilkan di halaman ini dan tidak boleh ditaruh di URL. Pencet tombol salin untuk menyalin konfigurasi MacroDroid (URL bersih, header x-webhook-token, dan body JSON); konfigurasi diambil sesaat dari server khusus admin yang sedang login.</div>
               </div>
             </div>
           </div>
@@ -1257,12 +1257,13 @@ async function copyMacroWebhookUrl() {
   try {
     const res = await fetch('/admin/api/settings/macro-webhook-url', { credentials: 'same-origin', cache: 'no-store' });
     const data = await res.json().catch(() => null);
-    if (!res.ok || !data || !data.url) throw new Error(gobesErrorText(data && data.error, 'Gagal mengambil URL webhook'));
+    if (!res.ok || !data || !data.url) throw new Error(gobesErrorText(data && data.error, 'Gagal mengambil konfigurasi webhook'));
+    const clipboardText = data.clipboardText || data.instructions || data.url;
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(data.url);
+      await navigator.clipboard.writeText(clipboardText);
     } else {
       const ta = document.createElement('textarea');
-      ta.value = data.url;
+      ta.value = clipboardText;
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
@@ -1270,9 +1271,9 @@ async function copyMacroWebhookUrl() {
       if (!document.execCommand('copy')) throw new Error('Browser menolak menyalin otomatis; salin manual.');
       ta.remove();
     }
-    alert('Tautan Webhook MacroDroid berhasil disalin!');
+    alert('Konfigurasi MacroDroid berhasil disalin! Isi URL, header x-webhook-token, dan body JSON sesuai teks salinan. Jangan taruh secret di URL.');
   } catch (e) {
-    alert('Gagal menyalin Tautan Webhook: ' + gobesErrorText(e));
+    alert('Gagal menyalin konfigurasi Webhook: ' + gobesErrorText(e));
   }
 }
 /* Audit34 R1: mengaku berhasil hanya bila benar tersalin. */

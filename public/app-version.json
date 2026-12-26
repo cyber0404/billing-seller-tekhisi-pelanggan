@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 52,
-    "versionName": "1.7.0",
+    "versionCode": 53,
+    "versionName": "1.7.1",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v170.apk",
-    "sha256": "25c17ad2092b358a9ff869a95f70a342bd59737c08edf0cb19b5d72b67d4b37a",
+    "apkFileName": "GobesNet-Billing-v171.apk",
+    "sha256": "233870d8270c214d19a3f99818d056adcb0c08e21fad1466fe91206c27ff7062",
     "forceUpdate": false,
-    "releaseNotes": "Centang jangan kirim Broadcast Tagihan per pelanggan, briefing dan pesan tagihan lebih sopan. Created by Cyber 004."
+    "releaseNotes": "Perbaikan BC tagihan tidak terkirim dini, pembayaran QR DANA lebih andal. Created by Cyber 004."
   },
-  "releaseNotes": "Centang jangan kirim Broadcast Tagihan per pelanggan, briefing dan pesan tagihan lebih sopan. Created by Cyber 004."
+  "releaseNotes": "Perbaikan BC tagihan tidak terkirim dini, pembayaran QR DANA lebih andal. Created by Cyber 004."
 }

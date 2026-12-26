@@ -229,9 +229,11 @@ function notify(ev) {
   const tgBaseKey = String(ev.telegramDedupeKey || ('admin-notify:' + dedupeKey)).slice(0, 300);
   const tgText = String(ev.telegramText || [title, body].filter(Boolean).join('\n')).slice(0, 8000);
   const fingerprint = telegramFingerprint(type, severity, title, tgText, ev.immediate === true);
-  // Kunci sama isi BEDA tidak tertelan: outbox memakai kunci
-  // ber-fingerprint bila baris lama fingerprint-nya lain.
-  let tgKey = tgBaseKey;
+  // Anomali 26 Des #1: SATU kejadian (dedupeKey sama) = SATU
+  // popup/Telegram/WA. Isi/fingerprint berbeda pada panggilan
+  // ulang TIDAK membuat kunci Telegram baru (dulu dobel);
+  // panggilan pertama yang menang, ulangan ditelan dedupe.
+  const tgKey = tgBaseKey;
   let created = false;
   let outboxQueued = false;
   const tx = db.transaction(() => {
@@ -247,17 +249,17 @@ function notify(ev) {
     }
     if (ev.telegram === false || !tgText.trim()) return;
     const prevFingerprint = existing ? String(existing.tg_fingerprint || '') : '';
-    if (existing && prevFingerprint === fingerprint) {
-      // Isi sama: hanya pulihkan outbox yang hilang (crash lama),
-      // tanpa mengirim ulang yang sudah terbukti terkirim.
-      const pending = db.prepare(
-        'SELECT dedupe_key FROM admin_notify_telegram_outbox WHERE dedupe_key = ?').get(tgKey);
-      if (!pending && prevFingerprint) return; // sudah terkirim & terhapus
-    } else if (existing && !prevFingerprint) {
-      db.prepare('UPDATE admin_notifications SET tg_fingerprint = ? WHERE dedupe_key = ?')
-        .run(fingerprint, dedupeKey);
-    } else if (existing && prevFingerprint !== fingerprint) {
-      tgKey = `${tgBaseKey}:${fingerprint}`;
+    if (existing && prevFingerprint) {
+      // Kejadian ini sudah pernah diantre Telegram (isi sama
+      // ATAU beda): jangan antre/kirim kedua. Outbox yang masih
+      // pending tetap dikirim flush berkala; yang sudah terhapus
+      // berarti terbukti terkirim. Fingerprint lama TIDAK
+      // ditimpa agar ulangan berikutnya tetap tertelan.
+      return;
+    }
+    if (existing && !prevFingerprint) {
+      // Baris lama sebelum kolom fingerprint: catat sidik isi
+      // pertama ini lalu antre sekali di bawah.
       db.prepare('UPDATE admin_notifications SET tg_fingerprint = ? WHERE dedupe_key = ?')
         .run(fingerprint, dedupeKey);
     }
@@ -266,18 +268,8 @@ function notify(ev) {
       VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`)
       .run(tgKey, type, severity, title, tgText, ev.immediate === true ? 1 : 0, ts, fingerprint);
     outboxQueued = info.changes > 0;
-    if (!outboxQueued) {
-      // Baris outbox lama belum terkirim tetapi isinya beda:
-      // perbarui isi + reset retry, jangan telan diam-diam.
-      const row = db.prepare(
-        'SELECT fingerprint FROM admin_notify_telegram_outbox WHERE dedupe_key = ?').get(tgKey);
-      if (row && String(row.fingerprint || '') !== fingerprint) {
-        db.prepare(`UPDATE admin_notify_telegram_outbox SET type=?, severity=?, title=?,
-          text=?, immediate=?, attempts=0, next_retry_ts=0, fingerprint=? WHERE dedupe_key=?`)
-          .run(type, severity, title, tgText, ev.immediate === true ? 1 : 0, fingerprint, tgKey);
-        outboxQueued = true;
-      }
-    }
+    // Outbox kunci sama sudah ada (kejadian sama dari jalur
+    // lain): isi pertama dipertahankan, tidak ditimpa/dobel.
   });
   tx();
   if (outboxQueued) flushTelegramOutbox(tgKey);

@@ -108,11 +108,24 @@ class SelfHealingService {
    */
   async _healBillingCustomerStatus(result, autoRepair) {
     try {
-      // Cari pelanggan yang statusnya isolated/suspended tetapi TIDAK punya invoice unpaid
+      // Anomali 26 Des #4: hanya tunggakan JATUH TEMPO (periode
+      // <= bulan berjalan WIB) menahan buka isolir; tagihan
+      // bulan depan yang sudah digenerate tidak menahan.
+      // Status invoice lain yang jatuh tempo tetap menahan
+      // (belum terbaca lunas), yang periode depan tidak.
       const query = `
         SELECT c.id, c.name, c.status, c.pppoe_username, c.router_id,
-               COUNT(CASE WHEN LOWER(TRIM(COALESCE(i.status,''))) = 'unpaid' THEN 1 END) as unpaid_count,
-               COUNT(CASE WHEN i.id IS NOT NULL AND LOWER(TRIM(COALESCE(i.status,''))) NOT IN ('paid','lunas','unpaid') THEN 1 END) as other_count
+               COUNT(CASE WHEN LOWER(TRIM(COALESCE(i.status,''))) = 'unpaid'
+                 AND (i.period_year*12+i.period_month) <=
+                   (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12
+                    +CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))
+                 THEN 1 END) as unpaid_count,
+               COUNT(CASE WHEN i.id IS NOT NULL
+                 AND LOWER(TRIM(COALESCE(i.status,''))) NOT IN ('paid','lunas','unpaid')
+                 AND (i.period_year*12+i.period_month) <=
+                   (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12
+                    +CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))
+                 THEN 1 END) as other_count
         FROM customers c
         LEFT JOIN invoices i ON c.id = i.customer_id
         WHERE LOWER(TRIM(COALESCE(c.status,''))) IN ('isolated', 'suspended', 'isolir')
@@ -123,7 +136,7 @@ class SelfHealingService {
 
       for (const cust of falseIsolated) {
         result.stats.anomaliesFound++;
-        const desc = `Pelanggan #${cust.id} (${cust.name}) berstatus '${cust.status}' padahal seluruh tagihannya telah LUNAS.`;
+        const desc = `Pelanggan #${cust.id} (${cust.name}) berstatus '${cust.status}' padahal tidak ada tunggakan jatuh tempo (tagihan bulan depan tidak menahan).`;
         result.issues.push({ type: 'false_isolation', customerId: cust.id, name: cust.name, description: desc });
 
         if (autoRepair) {
@@ -135,7 +148,7 @@ class SelfHealingService {
               await mikrotikService.unisolateCustomerPppoe(cust.router_id, cust.pppoe_username).catch(() => {});
             }
             result.stats.anomaliesRepaired++;
-            result.repairs.push(`[Billing] Buka isolir & aktifkan pelanggan #${cust.id} (${cust.name}) karena tagihan sudah lunas.`);
+            result.repairs.push(`[Billing] Buka isolir & aktifkan pelanggan #${cust.id} (${cust.name}) karena tidak ada tunggakan jatuh tempo.`);
           } catch (e) {
             result.stats.failedRepairs++;
             result.errors.push(`Gagal memulihkan status pelanggan #${cust.id}: ${e.message}`);

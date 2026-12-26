@@ -4318,6 +4318,9 @@ router.post('/payment/callback', express.json({
             message: 'Top-up belum terbukti masuk saldo; coba lagi.' });
         }
         if (!topupClaimed) {
+          if (topupCredit && topupCredit.reversalReview) {
+            return res.json({ success: true, review: true, reversalReview: true });
+          }
           alertCallbackReview({ kind: 'Top-up saldo pelanggan', reason: 'already_paid',
             expectedAmount: topupReq.amount, storedStatus: 'paid' });
           return res.json({ success: true, review: true });
@@ -4437,6 +4440,9 @@ router.post('/payment/callback', express.json({
             message: 'Top-up seller belum terbukti masuk saldo; coba lagi.' });
         }
         if (!agentTopupClaimed) {
+          if (agentTopupCredit && agentTopupCredit.reversalReview) {
+            return res.json({ success: true, review: true, reversalReview: true });
+          }
           alertCallbackReview({ kind: 'Top-up deposit seller', reason: 'already_paid',
             expectedAmount: creditAmount, storedStatus: 'paid' });
           return res.json({ success: true, review: true });
@@ -4501,6 +4507,15 @@ router.post('/payment/callback', express.json({
           return res.status(500).json({ success: false, uncertain: true,
             maintenance: true,
             message: 'Sistem sedang pemeliharaan; callback voucher ditahan untuk dicoba lagi.' });
+        }
+
+        // Anomali 26 Des #2: refund mendahului lunas menahan
+        // pelunasan/fulfillment voucher order yang sama.
+        const voucherReversalGuard = require('../services/moneyReversalService')
+          .guardPaidAgainstPendingReversal(db, { kind: 'voucher_order',
+            entityId: orderId, orderId: gatewayOrderId, amount: order.price });
+        if (voucherReversalGuard.blocked) {
+          return res.json({ success: true, review: true, reversalReview: true });
         }
 
         logger.info(`[Webhook] Pembayaran diterima via ${gateway} untuk Voucher Order ID: ${orderId}`);

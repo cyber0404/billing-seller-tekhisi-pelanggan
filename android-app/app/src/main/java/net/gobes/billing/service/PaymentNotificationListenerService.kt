@@ -588,7 +588,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             "telah dikirim", "berhasil kirim", "transfer ke", "bayar ke",
             "pembelian", "belanja", "kamu membayar", "transaksi keluar",
             "dikenakan biaya", "pembayaran berhasil", "berhasil bayar",
-            "berhasil membayar", "saldo berkurang", "uang keluar"
+            "berhasil membayar", "saldo berkurang", "uang keluar",
+            "transfer keluar"
         )
         // Frasa masuk SPESIFIK, bukan kata tunggal umum.
         val incomingPhrases = listOf(
@@ -601,16 +602,31 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             "uang diterima", "masuk ke rekening", "dana diterima",
             "transfer diterima", "saldo kamu bertambah"
         )
+        // Generik saldo + nama layanan + bertambah/masuk:
+        // "Saldo DANA bertambah Rp...", "Saldo OVO kamu masuk
+        // Rp...", "Saldo e-wallet LinkAja ditambahkan Rp...".
+        // Daftar frasa persis saja menolak bentuk ini (bug
+        // 26 Des 2026). Nominal Rp/CR tetap wajib di atas dan
+        // arah keluar kuat tetap menang di bawah; promo
+        // bersyarat yang ikut terkirim disaring server
+        // (log/review, tidak kredit palsu).
+        val saldoServiceIncoming = Regex(
+            "\\bsaldo(?:\\s+[a-z0-9-]+){0,3}?\\s+(?:bertambah|masuk|ditambah(?:kan)?)\\b"
+        ).containsMatchIn(lower)
         val hasIncoming = incomingPhrases.any { lower.contains(it) } ||
+            saldoServiceIncoming ||
             (lower.contains("qris") && (lower.contains("diterima") ||
-                lower.contains("masuk") || hasCreditMarker)) ||
+                lower.contains("masuk") || lower.contains("bertambah") ||
+                hasCreditMarker)) ||
             (lower.contains("m-transfer") && hasCreditMarker)
         if (!hasIncoming) return false
         // Keluar menang kecuali frasa masuk spesifik juga ada dan
         // penanda keluarnya hanya "pembayaran berhasil" generik.
         val strongOutgoing = outgoingHints.filter {
             it != "pembayaran berhasil" && it != "berhasil bayar"
-        }.any { lower.contains(it) }
+        }.any { lower.contains(it) } ||
+            Regex("\\bsaldo(?:\\s+[a-z0-9-]+){0,3}?\\s+berkurang\\b")
+                .containsMatchIn(lower)
         if (strongOutgoing) return false
         return true
     }
@@ -637,9 +653,10 @@ class PaymentNotificationListenerService : NotificationListenerService() {
      * Ambil webhook_secret dari server yang sedang dikonfigurasi lewat
      * endpoint settings admin yang sama di server upstream Gobes Net maupun
      * GobesNet (GET /api/customer/app/admin/settings, Bearer token admin).
-     * Tidak ada secret bawaan/hardcoded di APK: bila server belum punya
-     * secret di settings (mis. hanya diatur lewat .env MY_WEBHOOK_SECRET)
-     * atau token tidak berhak, kembalikan "" dan admin mengisi manual di
+     * Tidak ada secret bawaan/hardcoded di APK: server mengirim
+     * secret efektif (settings atau .env MY_WEBHOOK_SECRET) khusus
+     * admin utama. Bila server belum punya secret atau token tidak
+     * berhak, kembalikan "" dan admin mengisi manual di
      * menu Auto-Payment Gateway (tersimpan lokal per server).
      */
     private fun fetchSecretFromServer(snapshot: Snapshot): String {
