@@ -5803,7 +5803,13 @@ router.post('/billing/:id/qris-clear', requireAdminSession, (req, res) => {
       throw new Error('Kode QRIS hanya bisa dihapus dari tagihan belum bayar (status: ' + inv.status + ').');
     if (!inv.qris_amount_unique) throw new Error('Tagihan ini tidak punya kode QRIS; tidak ada yang dihapus.');
     // QR tersebar tidak mati: riwayat snapshot asli + karantina.
-    uniqueCodeService.preserveIssuedInvoiceQr(inv, inv.customer_id);
+    // P1 26 Des: preserve gagal (legacy tanpa snapshot) =
+    // karantina 45 hari + Money Review, bukan bebas 3 hari;
+    // karantina pun gagal = kode tidak dihapus.
+    const keptClear = uniqueCodeService.preserveOrQuarantineIssuedQr(
+      inv, inv.customer_id, 'invoice-qris-clear');
+    if (!keptClear.preserved && !keptClear.quarantined)
+      throw new Error('QR lama gagal dicatat riwayat dan gagal dikarantina; kode QRIS tidak dihapus agar nominalnya tidak dipakai pelanggan lain.');
     uniqueCodeService.quarantineUniqueAmount(inv.qris_amount_unique, 'invoice-qris-clear:' + invId);
     const r = db.prepare(`
       UPDATE invoices
@@ -5815,7 +5821,9 @@ router.post('/billing/:id/qris-clear', requireAdminSession, (req, res) => {
       action: 'QRIS_CLEAR', entity_type: 'invoice', entity_id: String(invId),
       actor_type: sessionRole(req) || 'admin', actor_name: resolvePaidByName(req, 'Admin'),
       details: { previousAmountUnique: inv.qris_amount_unique } }); } catch (_) {}
-    req.session._msg = { type: 'success', text: 'Kode QRIS dihapus dari tagihan.' };
+    req.session._msg = { type: 'success', text: keptClear.preserved
+      ? 'Kode QRIS dihapus dari tagihan.'
+      : 'Kode QRIS dihapus dari tagihan. QR lama gagal dicatat riwayat, nominalnya dikarantina 45 hari + masuk Money Review agar tidak dipakai pelanggan lain.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menghapus kode QRIS: ' + e.message };
   }

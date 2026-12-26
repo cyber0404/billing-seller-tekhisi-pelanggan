@@ -306,7 +306,13 @@ function quarantineUniqueAmount(amount, source = '', opts = {}) {
   if (amt === null || amt <= 0) return false;
   const nowMs = Number.isFinite(Number(opts.nowMs)) && opts.nowMs
     ? Number(opts.nowMs) : Date.now();
-  const until = nowMs + UNIQUE_AMOUNT_QUARANTINE_MS;
+  // P1 26 Des: QR legacy yang gagal dicatat riwayat dikarantina
+  // 45 hari (opts.durationMs), bukan 3 hari; karantina biasa
+  // tetap 3 hari. Durasi tidak sah = bawaan 3 hari.
+  const durationMs = Number.isFinite(Number(opts.durationMs)) &&
+    Number(opts.durationMs) > 0
+    ? Number(opts.durationMs) : UNIQUE_AMOUNT_QUARANTINE_MS;
+  const until = nowMs + durationMs;
   ensureQuarantineTable();
   db.prepare(`INSERT INTO unique_amount_quarantine
       (amount, quarantined_until_ms, source, updated_at)
@@ -635,6 +641,44 @@ function preserveIssuedInvoiceQr(row, customerId) {
   return recordQrisAmountHistory({ amount: amt, invoiceId: invId,
     customerId: Number(customerId) || 0, uniqueCode: code,
     snapshotIds: ids, snapshotTotal: total });
+}
+/**
+ * P1 26 Des — QR lama legacy tanpa snapshot terbukti: preserve
+ * gagal TIDAK boleh berakhir nominal bebas sesudah karantina
+ * 3 hari lalu diberikan ke pelanggan lain (pembayaran QR lama
+ * bisa mengkredit orang salah). Gagal catat riwayat = nominal
+ * dikarantina 45 hari (seumur riwayat QR) + Money Review/alert
+ * admin; pembayaran QR lama itu masuk review manual, bukan
+ * kredit tebakan. Pemanggil yang bisa mempertahankan kolom
+ * sibling wajib tidak meng-clear bila preserved=false.
+ * Nominal yang sudah lunas tidak lewat sini; sesudah karantina
+ * lewat nominal boleh dipakai lagi pelanggan lain.
+ */
+function preserveOrQuarantineIssuedQr(row, customerId, source = '') {
+  const amt = strictInt44(row && row.qris_amount_unique) || 0;
+  const invId = strictInt44(row && row.id) || 0;
+  let preserved = false;
+  try { preserved = preserveIssuedInvoiceQr(row, customerId) === true; }
+  catch (_) { preserved = false; }
+  if (preserved) return { preserved: true, quarantined: false, amount: amt };
+  if (!amt) return { preserved: false, quarantined: false, amount: 0 };
+  let quarantined = false;
+  try {
+    quarantined = quarantineUniqueAmount(amt,
+      'qris-legacy-preserve-failed:' + (invId || '-') +
+        (source ? ':' + String(source).slice(0, 60) : ''),
+      { durationMs: QRIS_HISTORY_TTL_MS }) === true;
+  } catch (_) { quarantined = false; }
+  try {
+    require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'qris_legacy_preserve_failed', entityType: 'invoice',
+      entityId: invId || '', amount: amt,
+      reason: `QR lama tagihan INV-${invId || '-'} Rp ${amt.toLocaleString('id-ID')} gagal dicatat ke riwayat (snapshot legacy tidak terbukti/gagal tulis); nominal dikarantina 45 hari dan TIDAK diberikan ke pelanggan lain. Bila QR lama itu dibayar, pembayaran masuk Money Review untuk kredit manual ke pemiliknya.`,
+      payload: { customerId: Number(customerId) || 0,
+        source: String(source || '').slice(0, 80), quarantined },
+      dedupeKey: 'qris-legacy-preserve-failed:' + amt + ':' + (invId || '-') });
+  } catch (_) { /* karantina persisten bukti utama; review best-effort */ }
+  return { preserved: false, quarantined, amount: amt };
 }
 /**
  * Nominal ini masih karantina? SEMUA jalur pembebasan nominal
@@ -1163,9 +1207,19 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
     for (const r of siblings || []) {
       const amt = strictInt44(r.qris_amount_unique) || 0;
       if (!amt) continue;
-      preserveIssuedInvoiceQr(r, custId);
-      if (amt !== keepAmount)
+      // Nominal sama persis QR anchor yang masih hidup: nominal
+      // itu tetap milik pelanggan ini, sibling cukup dibersihkan
+      // tanpa karantina (mengarantina nominal anchor hidup hanya
+      // memicu alokasi ulang sia-sia).
+      if (amt !== keepAmount) {
+        const kept = preserveOrQuarantineIssuedQr(r, custId,
+          'invoice-anchor');
+        // Preserve gagal: kolom sibling JANGAN di-clear. QR lama
+        // tetap kandidat pemiliknya (belum lunas jangan dipakai
+        // ulang) + nominal karantina 45 hari + review admin.
+        if (!kept.preserved) continue;
         quarantineUniqueAmount(amt, 'invoice-anchor:' + r.id);
+      }
       db.prepare(`UPDATE invoices SET qris_unique_code=NULL, qris_amount_unique=NULL,
         qris_snapshot_ids=NULL, qris_snapshot_total=NULL WHERE id=?`).run(r.id);
     }
@@ -1207,9 +1261,16 @@ function ensureInvoiceQrisUnique(inv, force = false, opts = {}) {
   }
   // QR anchor lama yang ditimpa dicatat riwayat snapshot
   // aslinya SEBELUM alokasi baru; nominal lamanya tidak dipakai
-  // ulang untuk komposisi/total baru.
-  if (currentAmount > 0 && currentCode > 0)
-    preserveIssuedInvoiceQr(anchor, custId);
+  // ulang untuk komposisi/total baru. Preserve gagal (legacy
+  // tanpa snapshot) = karantina 45 hari + review, bukan bebas
+  // sesudah 3 hari. Karantina pun gagal = QR baru tidak
+  // diterbitkan daripada menimpa nominal tanpa perlindungan.
+  if (currentAmount > 0) {
+    const keptAnchor = preserveOrQuarantineIssuedQr(anchor, custId,
+      'invoice-realloc');
+    if (!keptAnchor.preserved && !keptAnchor.quarantined)
+      throw new Error('QR lama gagal dicatat riwayat dan gagal dikarantina; QR baru tidak diterbitkan agar nominal lama tidak dipakai pelanggan lain. Coba lagi/hubungi admin.');
+  }
   const prefCode = (custId > 0) ? ((custId % 499 === 0) ? 499 : (custId % 499)) : null;
   const { uniqueCode, amountUnique } = allocateUniqueCode(baseAmount, {
     preferredCode: prefCode, randomize: false, excludeInvoiceId: anchorId,
@@ -1287,7 +1348,7 @@ module.exports = {
   isQrisHistoryAmountTaken, QRIS_HISTORY_TTL_MS,
   periodIdxOf, qrisBasisMaxIdx, invoiceQrisBasis,
   gatewayInvoiceBasisGuard, mergeQrisHistoryCandidates,
-  preserveIssuedInvoiceQr, qrisBasisError,
+  preserveIssuedInvoiceQr, preserveOrQuarantineIssuedQr, qrisBasisError,
   UNIQUE_AMOUNT_QUARANTINE_MS,
   VOUCHER_ORDER_EXPIRY_MS,
   TOPUP_ORDER_EXPIRY_MS

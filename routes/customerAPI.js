@@ -9011,7 +9011,8 @@ router.get('/dashboard', requireCustomerApiAuth, async (req, res) => {
   for (const token of tokenCandidates) {
     try {
       liveDevice = await Promise.race([
-        customerDevice.getCustomerDeviceData(token),
+        customerDevice.getCustomerDeviceData(token,
+          { expectedCustomerId: customer.id }),
         new Promise(resolve => setTimeout(() => resolve(null), 5000))
       ]);
       if (liveDevice && liveDevice.status !== 'Tidak ditemukan') break;
@@ -9121,7 +9122,8 @@ router.get('/wifi', requireCustomerApiAuth, async (req, res) => {
   for (const token of tokenCandidates) {
     try {
       liveDevice = await Promise.race([
-        customerDevice.getCustomerDeviceData(token),
+        customerDevice.getCustomerDeviceData(token,
+          { expectedCustomerId: customer.id }),
         new Promise(resolve => setTimeout(() => resolve(null), 5000))
       ]);
       if (liveDevice && liveDevice.status !== 'Tidak ditemukan') break;
@@ -9165,12 +9167,23 @@ router.post('/wifi/change-ssid', requireCustomerApiAuth, async (req, res) => {
     String(customer.id)
   ].map(v => String(v || '').trim()).filter(Boolean)));
 
+  // P1-4: nomor WA bersama/ID numerik tetap kandidat terakhir,
+  // tetapi kepemilikan modem wajib terbukti persis milik akun
+  // ini sebelum menulis; ambigu ditolak jujur, tidak ditebak.
   let result = null;
+  let ownershipResult = null;
   for (const token of tokens) {
     try {
-      result = await customerDevice.updateSSID(token, newSsid);
+      result = await customerDevice.updateSSID(token, newSsid,
+        { type: 'customer', id: customer.id, customerId: customer.id });
+      if (result && result.ownershipRejected && !ownershipResult) {
+        ownershipResult = result;
+      }
       if (result && (result.ok || result.partial)) break;
     } catch (_) {}
+  }
+  if (!(result && (result.ok || result.partial)) && ownershipResult) {
+    result = ownershipResult;
   }
 
   if (result && (result.ok || result.partial)) {
@@ -9216,11 +9229,19 @@ router.post('/wifi/change-password', requireCustomerApiAuth, async (req, res) =>
   ].map(v => String(v || '').trim()).filter(Boolean)));
 
   let result = null;
+  let ownershipResult = null;
   for (const token of tokens) {
     try {
-      result = await customerDevice.updatePassword(token, newPass);
+      result = await customerDevice.updatePassword(token, newPass,
+        { type: 'customer', id: customer.id, customerId: customer.id });
+      if (result && result.ownershipRejected && !ownershipResult) {
+        ownershipResult = result;
+      }
       if (result && (result.ok || result.partial)) break;
     } catch (_) {}
+  }
+  if (!(result && (result.ok || result.partial)) && ownershipResult) {
+    result = ownershipResult;
   }
 
   if (result && (result.ok || result.partial)) {
@@ -9254,11 +9275,19 @@ router.post('/wifi/reboot', requireCustomerApiAuth, async (req, res) => {
   // Audit 30: objek {ok:false} truthy — dulu token pertama
   // selalu dianggap sukses dan token lain tidak pernah dicoba.
   let result = null;
+  let ownershipResult = null;
   for (const token of tokens) {
     try {
-      result = await customerDevice.requestReboot(token);
+      result = await customerDevice.requestReboot(token,
+        { type: 'customer', id: customer.id, customerId: customer.id });
+      if (result && result.ownershipRejected && !ownershipResult) {
+        ownershipResult = result;
+      }
       if (result && result.ok === true) break;
     } catch (_) {}
+  }
+  if (!(result && result.ok === true) && ownershipResult) {
+    result = ownershipResult;
   }
 
   if (result && result.ok === true) {
@@ -10190,10 +10219,10 @@ router.post('/agent/topup/create', requireAgentApiAuth, express.json(), async (r
       for (const pr of pendRows) {
         let expMs = null;
         if (pr.payment_expires_at) {
-          const rawExp = String(pr.payment_expires_at);
-          expMs = new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(rawExp) ? rawExp : rawExp.replace(' ', 'T') + '+07:00').getTime();
+          expMs = customerSvc.parseWibDateTimeMs(pr.payment_expires_at);
+          if (!Number.isFinite(expMs)) expMs = null;
         }
-        const createdMs = new Date(String(pr.created_at || '').replace(' ', 'T') + '+07:00').getTime();
+        const createdMs = customerSvc.parseWibDateTimeMs(pr.created_at);
         if ((expMs && expMs <= Date.now()) || (!expMs && createdMs && Date.now() - createdMs > 7 * 86400000)) {
           db.prepare(`UPDATE agent_topup_requests SET status='expired', updated_at=(NOW_LOCAL())
             WHERE id=? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending'`).run(pr.id);
@@ -10984,7 +11013,7 @@ router.post('/invoices/:id/pay', requireCustomerApiAuth, async (req, res) => {
   // Reuse link aktif method sama belum kedaluwarsa (bucket apa pun).
   if (inv.payment_link && inv.payment_gateway === selectedGateway &&
       (!inv.payment_method || String(inv.payment_method).toUpperCase() === payMethod) &&
-      inv.payment_expires_at && new Date(inv.payment_expires_at).getTime() > Date.now()) {
+      inv.payment_expires_at && customerSvc.parseWibDateTimeMs(inv.payment_expires_at) > Date.now()) {
     return res.json({ success: true, reused: true, data: {
       invoiceId: inv.id, gateway: selectedGateway, method: payMethod,
       orderId: inv.payment_order_id, paymentLink: inv.payment_link,
@@ -10994,7 +11023,7 @@ router.post('/invoices/:id/pay', requireCustomerApiAuth, async (req, res) => {
     const claim = moneyIdemStore.claim(payIdemScope, String(inv.amount));
     if (claim.state === 'done') {
       const exp = claim.result?.data?.expiresAt;
-      if (exp && new Date(exp).getTime() <= Date.now()) {
+      if (exp && customerSvc.parseWibDateTimeMs(exp) <= Date.now()) {
         // Link bucket kedaluwarsa tidak dikembalikan; buat scope baru.
         return res.status(409).json({ success: false, expiredLink: true,
           message: 'Link pembayaran sebelumnya kedaluwarsa. Muat ulang lalu buat link baru.' });

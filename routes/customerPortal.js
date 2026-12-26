@@ -241,7 +241,9 @@ const waSendDedup = new Map();
 function normalizeWaDigits(input) {
   let digits = String(input || '').replace(/\D/g, '');
   if (!digits) return '';
+  // P1-4: 08../628../+628../812.. adalah nomor yang sama.
   if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+  else if (digits.startsWith('8')) digits = '62' + digits;
   if (digits.length < 8) return '';
   return digits;
 }
@@ -261,7 +263,11 @@ function shouldSendWa(key, ttlMs = 15000) {
 
 function buildCustomerDeviceTokens(loginId, profile) {
   const tokenCandidates = [];
-  // Prioritaskan PPPoE username dan GenieACS tag di awal karena merupakan ID perangkat utama di GenieACS
+  // Prioritaskan PPPoE username dan GenieACS tag di awal karena merupakan ID perangkat utama di GenieACS.
+  // P1-4: nomor WA/loginId tetap kandidat terakhir (modem lama
+  // bertag nomor), tetapi customerDeviceService wajib membuktikan
+  // kepemilikan persis sebelum menulis/menampilkan; nomor yang
+  // dipakai bersama tidak pernah ditebak jadi modem pertama.
   for (const value of [profile?.pppoe_username, profile?.genieacs_tag, profile?.mac_address, loginId, profile?.phone]) {
     const token = String(value ?? '').replace(/[\r\n\t]+/g, '').trim();
     if (token && !tokenCandidates.includes(token)) tokenCandidates.push(token);
@@ -2101,10 +2107,15 @@ router.post('/login', loginRateLimiter, async (req, res) => {
     // Cari secara paralel dengan timeout 4.0s agar tidak menggantung jika GenieACS offline/lambat
     const acsSearchPromise = (async () => {
       const results = await Promise.allSettled(searchTokens.map(async (token) => {
-        let d = await customerDevice.resolveDeviceToken(token);
+        let d = await customerDevice.resolveDeviceToken(token,
+          { expectedCustomerId: customer.id });
+        if (d && !customerDevice.assessDeviceOwnership(d, customer.id).ok) d = null;
         if (!d) {
           const variants = await customerDevice.findDeviceWithTagVariants(token);
-          if (variants) d = variants.device;
+          if (variants && customerDevice
+              .assessDeviceOwnership(variants.device, customer.id).ok) {
+            d = variants.device;
+          }
         }
         return d;
       }));
@@ -2130,7 +2141,8 @@ router.post('/login', loginRateLimiter, async (req, res) => {
           customerDevice.findDeviceWithTagVariants(phone),
           new Promise(resolve => setTimeout(() => resolve(null), 1500))
         ]);
-        if (directResult && directResult.device) {
+        if (directResult && directResult.device && customerDevice
+            .assessDeviceOwnership(directResult.device, customer.id).ok) {
           device = directResult.device;
           if (device.pppoeUsername && !pppoeUsername) {
             pppoeUsername = device.pppoeUsername;
@@ -2408,7 +2420,8 @@ router.get('/dashboard', async (req, res) => {
   // 5 detik per kandidat sehingga dashboard bisa menggantung puluhan detik).
   const deviceResults = await Promise.all(uniqueCandidates.map((token) =>
     Promise.race([
-      Promise.resolve().then(() => getCustomerDeviceData(token)).catch(() => null),
+      Promise.resolve().then(() => getCustomerDeviceData(token,
+        { expectedCustomerId: profile.id })).catch(() => null),
       new Promise(resolve => setTimeout(() => resolve(null), 5000))
     ])
   ));
@@ -2731,9 +2744,17 @@ router.post('/change-ssid', async (req, res) => {
   ].map(v => String(v || '').trim()).filter(Boolean)));
 
   let result = null;
+  let ownershipResult = null;
   for (const token of tokenCandidates) {
-    result = await updateSSID(token, ssid);
+    result = await updateSSID(token, ssid,
+      { type: 'customer', id: profile.id, customerId: profile.id });
+    if (result && result.ownershipRejected && !ownershipResult) {
+      ownershipResult = result;
+    }
     if (result && (result.ok || result.partial)) break;
+  }
+  if (!(result && (result.ok || result.partial)) && ownershipResult) {
+    result = ownershipResult;
   }
   const ok = !!(result && result.ok);
 
@@ -2798,9 +2819,17 @@ router.post('/change-password', async (req, res) => {
   ].map(v => String(v || '').trim()).filter(Boolean)));
 
   let result = null;
+  let ownershipResult = null;
   for (const token of tokenCandidates) {
-    result = await updatePassword(token, password);
+    result = await updatePassword(token, password,
+      { type: 'customer', id: profile.id, customerId: profile.id });
+    if (result && result.ownershipRejected && !ownershipResult) {
+      ownershipResult = result;
+    }
     if (result && (result.ok || result.partial)) break;
+  }
+  if (!(result && (result.ok || result.partial)) && ownershipResult) {
+    result = ownershipResult;
   }
   const ok = !!(result && result.ok);
 
@@ -2840,10 +2869,14 @@ router.post('/reboot', async (req, res) => {
   const profile = sessionProfile(req);
   if (!profile) return res.redirect('/customer/login');
   let r = { ok: false, message: 'Perangkat tidak ditemukan.' };
+  let ownershipResult = null;
   for (const token of buildCustomerDeviceTokens(profile.phone, profile)) {
-    r = await requestReboot(token);
+    r = await requestReboot(token,
+      { type: 'customer', id: profile.id, customerId: profile.id });
+    if (r && r.ownershipRejected && !ownershipResult) ownershipResult = r;
     if (r.ok) break;
   }
+  if (!r.ok && ownershipResult) r = ownershipResult;
   
   req.session._msg = r.ok
     ? { type: 'success', text: 'Perangkat berhasil direboot. Silakan tunggu beberapa menit.' }
@@ -2862,16 +2895,22 @@ router.post('/api/device/refresh', async (req, res) => {
   ].map(v => String(v || '').trim()).filter(Boolean)));
 
   let result = null;
+  let ownershipResult = null;
   for (const token of tokenCandidates) {
     result = await customerDevice.requestRefresh(token, {
       type: 'customer',
       id: profile?.id || null,
+      customerId: profile?.id || null,
       name: profile?.name || loginId,
       ip: req.ip,
       userAgent: req.headers['user-agent']
     });
+    if (result && result.ownershipRejected && !ownershipResult) {
+      ownershipResult = result;
+    }
     if (result && result.ok) break;
   }
+  if (!(result && result.ok) && ownershipResult) result = ownershipResult;
 
   if (!result) {
     result = { ok: false, message: 'Perangkat tidak ditemukan.' };
@@ -2890,7 +2929,8 @@ router.get('/api/device/sync-status', async (req, res) => {
   ].map(v => String(v || '').trim()).filter(Boolean)));
 
   const syncResults = await Promise.all(tokenCandidates.map((token) =>
-    Promise.resolve().then(() => customerDevice.getCustomerDeviceData(token)).catch(() => null)
+    Promise.resolve().then(() => customerDevice.getCustomerDeviceData(token,
+      { expectedCustomerId: profile.id })).catch(() => null)
   ));
   const deviceData = syncResults.find(Boolean) || null;
 
@@ -2919,7 +2959,8 @@ router.post('/change-tag', async (req, res) => {
   const settings = getSettingsWithCache();
 
   if (!newTag || newTag === oldTag) {
-    const data = await getCustomerDeviceData(oldTag);
+    const data = await getCustomerDeviceData(oldTag,
+      { expectedCustomerId: sessionProfile(req)?.id });
     const ownProfile = sessionProfile(req);
     const invoices = ownProfile ? billingSvc.getInvoicesByCustomerId(ownProfile.id) : [];
     const states = sidebarMenuSvc.getStoredMenuStates();
@@ -2968,7 +3009,8 @@ router.post('/change-tag', async (req, res) => {
   } else if (collision) {
     notif = dashboardNotif('ID/Tag itu sudah dipakai pelanggan lain. Pilih ID/Tag yang berbeda.', 'danger');
   } else {
-    const tagResult = await updateCustomerTag(oldTag, newTag);
+    const tagResult = await updateCustomerTag(oldTag, newTag,
+      { expectedCustomerId: ownProfile?.id });
     if (!tagResult.ok) {
       notif = dashboardNotif(tagResult.message || 'Gagal mengubah ID/Tag pelanggan.', 'danger');
     } else if (ownProfile) {
@@ -2996,14 +3038,17 @@ router.post('/change-tag', async (req, res) => {
       } catch (dbErr) {
         logger.error(`[Portal] Gagal simpan tag ke DB: ${dbErr.message}`);
         // Kembalikan tag ACS agar tidak setengah berubah; sesi tetap lama.
-        try { await updateCustomerTag(newTag, oldTag); } catch (_) {}
+        try { await updateCustomerTag(newTag, oldTag,
+          { expectedCustomerId: ownProfile.id,
+            deviceId: tagResult.deviceId }); } catch (_) {}
         notif = dashboardNotif('ID/Tag belum berubah: ' + dbErr.message, 'danger');
       }
     } else {
       notif = dashboardNotif('Sesi tidak valid. Silakan login ulang.', 'danger');
     }
   }
-  const deviceData = await getCustomerDeviceData(resolvedPhone);
+  const deviceData = await getCustomerDeviceData(resolvedPhone,
+    { expectedCustomerId: req.session.customerId });
   const profile = customerSvc.getCustomerById(req.session.customerId) || null;
   const invoices = profile ? billingSvc.getInvoicesByCustomerId(profile.id) : [];
   const tickets = profile ? withTicketEta(ticketSvc.getTicketsByCustomerId(profile.id), profile.id) : [];
@@ -3205,13 +3250,13 @@ router.post('/public/payment/create/:invoiceId', publicRateLimiter, async (req, 
     const storedMethod = String(inv.payment_method || '').toUpperCase();
     const methodMatches = !storedMethod || storedMethod === selectedMethod;
     if (inv.payment_link && inv.payment_gateway === gateway && methodMatches) {
-      let expiresAtMs = inv.payment_expires_at ? new Date(inv.payment_expires_at).getTime() : 0;
+      let expiresAtMs = inv.payment_expires_at ? customerSvc.parseWibDateTimeMs(inv.payment_expires_at) : 0;
       let payloadExpiresAt = null;
       if (inv.payment_payload) {
         try {
           const parsedPayload = typeof inv.payment_payload === 'string' ? JSON.parse(inv.payment_payload) : inv.payment_payload;
           payloadExpiresAt = resolvePaymentExpiresAt(inv.payment_gateway, { payload: parsedPayload });
-          const ms = payloadExpiresAt ? new Date(payloadExpiresAt).getTime() : 0;
+          const ms = payloadExpiresAt ? customerSvc.parseWibDateTimeMs(payloadExpiresAt) : 0;
           if (Number.isFinite(ms) && ms > 0) expiresAtMs = ms;
         } catch {}
       }
@@ -3661,13 +3706,13 @@ router.post('/payment/create/:invoiceId', publicRateLimiter, async (req, res) =>
     const storedMethod = String(inv.payment_method || '').toUpperCase();
     const methodMatches = !storedMethod || storedMethod === methodRaw;
     if (inv.payment_link && inv.payment_gateway === gateway && methodMatches) {
-      let expiresAtMs = inv.payment_expires_at ? new Date(inv.payment_expires_at).getTime() : 0;
+      let expiresAtMs = inv.payment_expires_at ? customerSvc.parseWibDateTimeMs(inv.payment_expires_at) : 0;
       let payloadExpiresAt = null;
       if (inv.payment_payload) {
         try {
           const parsedPayload = typeof inv.payment_payload === 'string' ? JSON.parse(inv.payment_payload) : inv.payment_payload;
           payloadExpiresAt = resolvePaymentExpiresAt(inv.payment_gateway, { payload: parsedPayload });
-          const ms = payloadExpiresAt ? new Date(payloadExpiresAt).getTime() : 0;
+          const ms = payloadExpiresAt ? customerSvc.parseWibDateTimeMs(payloadExpiresAt) : 0;
           if (Number.isFinite(ms) && ms > 0) expiresAtMs = ms;
         } catch {}
       }
@@ -5306,7 +5351,7 @@ router.get('/topup/pay/:id', async (req, res) => {
       return res.redirect('/customer/topup?info=' + encodeURIComponent('Top-up ini sudah berhasil dibayar.'));
     }
     if (String(topup.status || '').trim().toLowerCase() !== 'pending' ||
-        (topup.payment_expires_at && new Date(topup.payment_expires_at).getTime() <= Date.now())) {
+        (topup.payment_expires_at && customerSvc.parseWibDateTimeMs(topup.payment_expires_at) <= Date.now())) {
       return res.redirect('/customer/topup?err=' + encodeURIComponent('Top-up ini sudah kedaluwarsa/dibatalkan. Buat top-up baru.'));
     }
     if (!['qris_static', ''].includes(String(topup.payment_gateway || '').toLowerCase())) {
@@ -5457,6 +5502,7 @@ router.post('/poll-onu', async (req, res) => {
       Promise.resolve().then(() => customerDevice.requestRefresh(token, {
         type: 'customer',
         id: profile.id,
+        customerId: profile.id,
         name: profile.name,
         ip: req.ip,
         userAgent: req.headers['user-agent']
@@ -5466,7 +5512,10 @@ router.post('/poll-onu', async (req, res) => {
   ));
   const ok = results.find((r) => r && r.ok);
   if (ok) return res.json({ ok: true, message: 'Permintaan poll ONU terkirim.' });
-  return res.json({ ok: false, message: 'Perangkat tidak ditemukan atau sedang offline.' });
+  const ownershipResult = results.find((r) => r && r.ownershipRejected);
+  return res.json({ ok: false, message: ownershipResult
+    ? ownershipResult.message
+    : 'Perangkat tidak ditemukan atau sedang offline.' });
 });
 
 // ─── RECONNECT / REFRESH INTERNET INSTAN ───────────────────────────────────

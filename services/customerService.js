@@ -22,6 +22,72 @@ function todayLocalYmd() {
 }
 
 /**
+ * P1-3 26 Des 2026: parse tanggal-jam TANPA zona sebagai jam
+ * dinding WIB (Asia/Jakarta) eksplisit, apa pun TZ server.
+ * expired_at / payment_expires_at naif di DB adalah jam dinding
+ * WIB; `new Date('2027-01-02 12:00:00')` di server TZ=UTC
+ * menggeser momennya +7 jam, sehingga WA isolir prabayar yang
+ * sah dibatalkan dan retry bisa membuka isolir yang masa
+ * aktifnya sudah berakhir. String berzona (Z / +07:00 dst)
+ * dihormati apa adanya. Tanggal kalender tidak sah (30 Feb,
+ * jam 24) = NaN, tidak digeser diam-diam ke hari lain.
+ * Offset diambil dari Intl Asia/Jakarta, bukan zona server.
+ */
+function wibWallMs(y, mo, d, hh, mm, ss, ms) {
+  const dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > dim ||
+      hh > 23 || mm > 59 || ss > 59) return NaN;
+  const utcGuess = Date.UTC(y, mo - 1, d, hh, mm, ss, ms || 0);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit',
+      day: '2-digit', hour: '2-digit', minute: '2-digit',
+      second: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date(utcGuess));
+    const o = {};
+    for (const x of parts) o[x.type] = Number(x.value);
+    const wallAsUtc = Date.UTC(o.year, o.month - 1, o.day,
+      o.hour, o.minute, o.second);
+    const offset = wallAsUtc - (utcGuess - (ms || 0));
+    return utcGuess - offset;
+  } catch (_) {
+    // Asia/Jakarta = UTC+7 tetap (tanpa DST) bila Intl gagal.
+    return utcGuess - 7 * 3600000;
+  }
+}
+function parseWibDateTimeMs(value) {
+  if (value === null || value === undefined || value === '') return NaN;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+  const text = String(value).trim();
+  if (!text) return NaN;
+  const naive = text.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/);
+  if (naive) {
+    return wibWallMs(Number(naive[1]), Number(naive[2]), Number(naive[3]),
+      naive[4] === undefined ? 0 : Number(naive[4]),
+      naive[5] === undefined ? 0 : Number(naive[5]),
+      naive[6] === undefined ? 0 : Number(naive[6]),
+      naive[7] === undefined ? 0 : Number(naive[7].padEnd(3, '0')));
+  }
+  // Berzona eksplisit (Z / offset) atau format lain yang sah:
+  // momennya sudah pasti, zona server tidak ikut campur.
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)) return Date.parse(text);
+  return NaN;
+}
+/** expired_at tanggal saja berarti akhir hari itu 23.59.59 WIB
+ *  (sama normalizeExpiredAt42); selain itu parse WIB di atas. */
+function parseExpiredAtWibMs(value) {
+  const text = String(value ?? '').trim();
+  const dateOnly = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) {
+    return wibWallMs(Number(dateOnly[1]), Number(dateOnly[2]),
+      Number(dateOnly[3]), 23, 59, 59, 0);
+  }
+  return parseWibDateTimeMs(value);
+}
+
+/**
  * Tunggakan yang benar-benar menahan buka isolir: momen isolir
  * pelanggan (tanggal inputnya, fallback setting isolir_day)
  * pukul 12.00 WIB sudah lewat. Zona WIB eksplisit, bukan zona
@@ -44,15 +110,15 @@ function blockingUnpaidCountWib(customer) {
  * yang membayar saat WA antre waGuard tidak boleh menerima
  * WA isolir berisi QR lama.
  */
-function isolirWaStillDue(customer) {
+function isolirWaStillDue(customer, nowMs = Date.now()) {
   if (!customer) return false;
   const pkg = customer.package_id
     ? getPackageById(customer.package_id) : null;
   if (moneyStatus42.isPrepaidBillingType(pkg && pkg.billing_type)) {
-    const exp = customer.expired_at
-      ? new Date(String(customer.expired_at).replace(' ', 'T')) : null;
-    return Boolean(exp && !isNaN(exp.getTime()) &&
-      exp.getTime() <= Date.now());
+    // P1-3: expired_at jam dinding WIB vs momen sekarang nyata;
+    // hasil sama di TZ=UTC maupun TZ=Asia/Jakarta.
+    const expMs = parseExpiredAtWibMs(customer.expired_at);
+    return Number.isFinite(expMs) && expMs <= nowMs;
   }
   return blockingUnpaidCountWib(customer) > 0;
 }
@@ -137,13 +203,18 @@ function getEffectiveRouterId(customerRouterId) {
 
 // ─── CUSTOMERS ───────────────────────────────────────────────
 function calculateExpiredAt(startDateStr, durationDays = 30) {
-  const d = startDateStr ? new Date(startDateStr) : new Date();
-  if (isNaN(d.getTime())) return null;
-  d.setDate(d.getDate() + (parseInt(durationDays, 10) || 30));
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day} 23:59:59`;
+  // P1-3: hitung dari komponen tanggal kalender (WIB) saja;
+  // parse/setDate zona server bisa menggeser hari di TZ lain.
+  const text = String(startDateStr || todayLocalYmd()).trim();
+  const m0 = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m0) return null;
+  const y0 = Number(m0[1]); const mo0 = Number(m0[2]); const d0 = Number(m0[3]);
+  if (!Number.isFinite(wibWallMs(y0, mo0, d0, 0, 0, 0, 0))) return null;
+  const d = new Date(Date.UTC(y0, mo0 - 1, d0) +
+    (parseInt(durationDays, 10) || 30) * 86400000);
+  const pad = (v) => String(v).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-` +
+    `${pad(d.getUTCDate())} 23:59:59`;
 }
 
 function getAllCustomers(search = '', routerId = null, filterStatus = '', filterArea = '') {
@@ -1401,8 +1472,10 @@ function deletePackage(id) {
 }
 
 function normalizePhoneDigits(v) {
+  // P1-4: 08../628../+628../812.. nomor yang sama.
   let d = String(v || '').replace(/\D/g, '');
   if (d.startsWith('0')) d = '62' + d.slice(1);
+  else if (d.startsWith('8')) d = '62' + d;
   return d;
 }
 
@@ -1929,7 +2002,7 @@ async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
     // broadcast28 (periode depan tidak masuk total/QRIS).
     const unpaidInvoices = require('./moneyAudit33Service')
       .dueInvoices(billingSvc.getUnpaidInvoicesByCustomerId(customer.id) || [],
-        new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })));
+        getWibNow());
     const summary = formatUnpaidInvoicesSummary(unpaidInvoices);
     const totalTagihan = summary.totalAmount;
     const displayPeriode = summary.isMultiple
@@ -2437,8 +2510,7 @@ async function activateCustomerInner(id, targetStatus = 'active') {
     // yang lolos cron isolir berikutnya. Bulan depan saja
     // tidak mengubah apa pun di sini.
     try {
-      const nowWib = new Date(new Date().toLocaleString('en-US',
-        { timeZone: 'Asia/Jakarta' }));
+      const nowWib = getWibNow(); // P1-3: jam dinding WIB eksplisit
       const curIdx = nowWib.getFullYear() * 12 + (nowWib.getMonth() + 1);
       const dueRow = db.prepare(`SELECT COUNT(*) c FROM invoices
         WHERE customer_id=? AND LOWER(TRIM(COALESCE(status,'')))='unpaid'
@@ -2788,6 +2860,7 @@ module.exports = {
   scheduleIsolirWaRetry, clearIsolirWaRetry, isolirWaRetryDecision,
   isIsolirWaQuietHours, nextIsolirWaQuietEndMs, sendIsolirWhatsApp,
   isolirWaStillDue,
+  parseWibDateTimeMs, parseExpiredAtWibMs, calculateExpiredAt,
   attemptIsolirWaRetry,
   ISOLIR_WA_MAX_ATTEMPTS,
   findCustomerByAny, findCustomersBySharedPhone, updateCustomerCablePath,

@@ -1566,6 +1566,39 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
     let matchedVoucherOrderId = null;
     let matchedDonationOrderId = null;
     let matchedTopupRequestId = null;
+    // P1 26 Des — kredit gagal tidak boleh hilang diam-diam:
+    // kandidat tepat-satu tetapi kredit gagal/throw dulu dijawab
+    // 200 processed kosong dan APK menganggap selesai. Sekarang
+    // semua jalur (invoice/topup pelanggan/topup seller/voucher/
+    // donasi/exception matching) satu pintu: Money Review +
+    // alert admin selalu, lalu respons jujur ke APK —
+    // retryable (throw/maintenance, mungkin pulih) = 503 agar
+    // APK retry antrean yang sama; penolakan pasti (sudah
+    // lunas/berubah/refund-duluan) = 422 review terminal.
+    // Klaim event diselesaikan 'failed' (bukan credited) di
+    // bawah, jadi retry sesudah server pulih/restart bisa
+    // diproses lagi, tidak terblokir dedupe permanen.
+    let creditFailure = null;
+    let ewalletSingleCandidate = false;
+    const noteCreditFailure = ({ entityType, entityId, label,
+      retryable, detail }) => {
+      if (creditFailure) return creditFailure;
+      creditFailure = { entityType, entityId, label,
+        retryable: Boolean(retryable), detail: String(detail || '') };
+      logger.error(`[WEBHOOK][payment-notif] Kredit gagal ${label} id=${entityId} amount=${amount} retryable=${creditFailure.retryable}: ${creditFailure.detail}`);
+      try { require('./services/moneyAudit32Service').queueReviewAndAlert(db, {
+        kind: 'ewallet_credit_failed', entityType, entityId, amount,
+        reason: `Pembayaran e-wallet Rp ${Number(amount).toLocaleString('id-ID')} cocok tepat satu ${label} #${entityId} tetapi kredit GAGAL (${creditFailure.detail || 'tanpa rincian'}); uang belum terkredit ke ${label} itu.${creditFailure.retryable ? ' Server menjawab 503 agar aplikasi gateway mengulang notifikasi yang sama; bila pengulangan berikutnya terbukti lunas/terkredit, tutup review ini.' : ' Periksa mutasi dan kredit/refund manual.'}`,
+        payload: { service: String(service || '').slice(0, 80),
+          notifId, retryable: creditFailure.retryable },
+        // Dedupe per sidik jari+entitas: retry APK tidak spam
+        // review/alert; review ter-resolve hidup lagi bila
+        // kejadian sama terulang.
+        dedupeKey: 'ewallet-credit-failed:' +
+          (ewalletFp || notifId || amount) + ':' + entityType +
+          ':' + entityId }); } catch (_) {}
+      return creditFailure;
+    };
     if (amount != null) {
       try {
         let invCandidates = selectInvoiceByUniqueAmount.all(amount);
@@ -1624,6 +1657,7 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
         }
 
         if (totalCandidates === 1) {
+          ewalletSingleCandidate = true;
           if (Array.isArray(invCandidates) && invCandidates.length === 1) {
             const inv = invCandidates[0];
           const invId = Number(inv.id || 0);
@@ -1662,14 +1696,27 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
             const settledCombined = [{ id: invId, amount: inv.amount,
               period_month: inv.period_month, period_year: inv.period_year }];
             let invPaid = null;
+            let invPaidError = null;
             // Audit39 #1: qrisPaidNotifId dicatat atomik di
             // invoice agar kode unik terbukti masuk kas riil.
             try { invPaid = billingSvc.markAsPaid(invId, 'QRIS', noteLine,
               { type: 'ewallet', name: 'E-Wallet ' + String(service || 'QRIS'),
                 qrisPaidNotifId: notifId, deferNotify: isCombinedPayment,
-                expectedCustomerId: custId, expectedAmount: inv.amount }); } catch (_) {}
+                expectedCustomerId: custId, expectedAmount: inv.amount }); }
+            catch (e) { invPaidError = e; }
             if (!invPaid || !invPaid.changes) {
-              logger.info('[WEBHOOK][payment-notif] Invoice sudah berubah/lunas, notif dobel diabaikan.');
+              // P1: gagal lunas bukan "notif dobel diabaikan".
+              // Throw/maintenance mungkin pulih -> 503 retry APK;
+              // sudah lunas/berubah/refund-duluan = review terminal
+              // (uang masuk bisa kelebihan, admin yang memutuskan).
+              noteCreditFailure({ entityType: 'invoice', entityId: invId,
+                label: 'tagihan',
+                retryable: Boolean(invPaidError || invPaid?.maintenance),
+                detail: invPaidError
+                  ? String(invPaidError.message || invPaidError)
+                  : invPaid?.alreadyPaid
+                    ? 'tagihan sudah lunas/berubah sebelum kredit e-wallet ini'
+                    : String(invPaid?.error || 'tagihan berubah saat dilunasi') });
             } else {
             matchedInvoiceId = invId;
 
@@ -1814,9 +1861,16 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
             const ord = vCandidates[0];
             const ordId = Number(ord.id || 0);
             if (ordId > 0) {
-              const vClaim = markVoucherPaid.run(notifId || null, ordId);
-              if (vClaim.changes !== 1) {
-                logger.info('[WEBHOOK][payment-notif] Voucher order sudah berubah, notif dobel diabaikan.');
+              let vClaim = null; let vClaimError = null;
+              try { vClaim = markVoucherPaid.run(notifId || null, ordId); }
+              catch (e) { vClaimError = e; }
+              if (!vClaim || vClaim.changes !== 1) {
+                noteCreditFailure({ entityType: 'voucher_order',
+                  entityId: ordId, label: 'order voucher',
+                  retryable: Boolean(vClaimError),
+                  detail: vClaimError
+                    ? String(vClaimError.message || vClaimError)
+                    : 'order voucher sudah berubah/bukan pending sebelum kredit e-wallet ini' });
               } else {
               matchedVoucherOrderId = ordId;
               logger.info(`[WEBHOOK][payment-notif] MATCH voucher_order=${ordId} amount=${amount}`);
@@ -1826,7 +1880,15 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
               try {
                 await fulfillVoucherOrder(getSettingsWithCache(), ordId);
               } catch (e) {
+                // Kredit sudah terjadi (order paid) tetapi voucher
+                // belum terkirim: review+alert, bukan diam. Respons
+                // tetap matched agar APK tidak retry kredit dobel.
                 logger.error(`[WEBHOOK][payment-notif] Voucher fulfill error: ${e?.message || e}`);
+                try { require('./services/moneyAudit32Service').queueReviewAndAlert(db, {
+                  kind: 'ewallet_voucher_fulfill_failed', entityType: 'voucher_order',
+                  entityId: ordId, amount,
+                  reason: `Order voucher #${ordId} sudah terbayar e-wallet Rp ${Number(amount).toLocaleString('id-ID')} tetapi voucher gagal dibuat/dikirim (${String(e?.message || e)}); tindak lanjuti manual, jangan kredit ulang.`,
+                  dedupeKey: 'ewallet-voucher-fulfill-failed:' + ordId }); } catch (_) {}
               }
 
               // Kirim notifikasi suara TTS ke Telegram Admin untuk Voucher Hotspot
@@ -1865,9 +1927,16 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
             const don = dCandidates[0];
             const donId = Number(don.id || 0);
             if (donId > 0) {
-              const dClaim = markDonationPaid.run(notifId || null, donId);
-              if (dClaim.changes !== 1) {
-                logger.info('[WEBHOOK][payment-notif] Donasi sudah berubah, notif dobel diabaikan.');
+              let dClaim = null; let dClaimError = null;
+              try { dClaim = markDonationPaid.run(notifId || null, donId); }
+              catch (e) { dClaimError = e; }
+              if (!dClaim || dClaim.changes !== 1) {
+                noteCreditFailure({ entityType: 'donation_order',
+                  entityId: donId, label: 'order donasi',
+                  retryable: Boolean(dClaimError),
+                  detail: dClaimError
+                    ? String(dClaimError.message || dClaimError)
+                    : 'order donasi sudah berubah/bukan pending sebelum kredit e-wallet ini' });
               } else {
               matchedDonationOrderId = donId;
               logger.info(`[WEBHOOK][payment-notif] MATCH donation_order=${donId} amount=${amount}`);
@@ -1922,6 +1991,8 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
               // saldo dua kali. Matching nominal tidak diubah.
               let updatedBalance = 0;
               let topupClaimed = false;
+              let topupCredit = null;
+              let topupError = null;
               try {
                 if (!Number.isSafeInteger(baseAmount) || baseAmount <= 0) {
                   throw new Error('Nominal top-up tidak sah; saldo tidak diubah.');
@@ -1954,10 +2025,26 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                 // Klaim hanya diakui SESUDAH transaksi commit; throw
                 // di dalam transaksi = rollback + uncertain, tidak
                 // pernah dilaporkan sukses/dinotify.
+                topupCredit = credit;
                 topupClaimed = credit.claimed === true;
               } catch (e) {
                 topupClaimed = false;
+                topupError = e;
                 logger.error(`[WEBHOOK][payment-notif] Top-up claim/saldo error: ${e?.message || e}`);
+              }
+              if (!topupClaimed) {
+                // P1: saldo gagal terkredit bukan 200 diam. Throw
+                // (rollback, mungkin pulih) = 503 retry APK;
+                // claimed=false pasti (sudah berubah/refund-duluan)
+                // = review terminal. Keduanya Money Review+alert.
+                noteCreditFailure({ entityType: 'customer_topup',
+                  entityId: topupId, label: 'topup saldo pelanggan',
+                  retryable: Boolean(topupError),
+                  detail: topupError
+                    ? String(topupError.message || topupError)
+                    : topupCredit?.reversalReview
+                      ? 'kredit ditahan refund/chargeback yang mendahului lunas (Money Review)'
+                      : 'topup sudah berubah/bukan pending sebelum kredit e-wallet ini' });
               }
               if (topupClaimed) {
               matchedTopupRequestId = topupId;
@@ -2032,12 +2119,16 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
                 entityType: 'agent_topup', entityId: aTop.id, decision: 'approve',
                 actor: { type: 'ewallet', name: 'E-Wallet ' + String(service || 'QRIS') } });
               if (decided.changes) { matchedTopupRequestId = aTop.id; logger.info(`[WEBHOOK][payment-notif] MATCH agent_topup=${aTop.id} amount=${amount}`); }
+              else noteCreditFailure({ entityType: 'agent_topup',
+                entityId: aTop.id, label: 'topup saldo seller',
+                retryable: false,
+                detail: 'topup seller sudah berubah/bukan pending sebelum kredit e-wallet ini' });
             } catch (e) {
               logger.error(`[WEBHOOK][payment-notif] Agent topup match error: ${e?.message || e}`);
-              try { require('./services/moneyAudit32Service').queueReviewAndAlert(db, {
-                kind: 'ewallet_agent_topup_failed', entityType: 'agent_topup', entityId: aTop.id,
-                amount, reason: 'Topup seller cocok nominal unik tetapi kredit gagal; review admin.',
-                dedupeKey: 'ewallet-agent-topup-failed:' + (notifId || aTop.id) }); } catch (_) {}
+              noteCreditFailure({ entityType: 'agent_topup',
+                entityId: aTop.id, label: 'topup saldo seller',
+                retryable: true,
+                detail: String(e?.message || e) });
             }
           }
         } else if (totalCandidates > 1) {
@@ -2060,11 +2151,37 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
         }
       } catch (e) {
         logger.error(`[WEBHOOK][payment-notif] MATCH error: ${e && e.message ? e.message : String(e)}`);
+        // P1: exception matching sebelum kredit apa pun bukan
+        // 200 diam — review+alert + 503 agar APK mengulang
+        // notifikasi yang sama sesudah server pulih. Bila kredit
+        // sudah terbukti (matched terisi), exception sesudahnya
+        // tidak membatalkan kredit itu.
+        if (!matchedInvoiceId && !matchedVoucherOrderId &&
+            !matchedDonationOrderId && !matchedTopupRequestId)
+          noteCreditFailure({ entityType: 'ewallet_event',
+            entityId: eventId || notifId || '', label: 'pembayaran e-wallet',
+            retryable: true,
+            detail: 'exception saat pencocokan: ' +
+              String(e && e.message ? e.message : e) });
       }
     }
 
+    // Jaring pengaman kelas sama: kandidat tepat-satu tetapi
+    // tidak ada kredit dan belum ada creditFailure (ID/nominal
+    // kandidat tidak sah) tetap review, bukan 200 kosong.
+    if (ewalletSingleCandidate && !creditFailure &&
+        !matchedInvoiceId && !matchedVoucherOrderId &&
+        !matchedDonationOrderId && !matchedTopupRequestId)
+      noteCreditFailure({ entityType: 'ewallet_event',
+        entityId: eventId || notifId || '', label: 'pembayaran e-wallet',
+        retryable: false,
+        detail: 'kandidat tepat-satu tetapi data kreditnya tidak sah/berubah' });
     if (matchedInvoiceId || matchedVoucherOrderId || matchedDonationOrderId || matchedTopupRequestId)
       ewalletOutcome = 'credited';
+    // Kredit gagal: klaim event selesai 'failed' (dapat diklaim
+    // ulang), bukan credited — retry APK sesudah gagal/restart
+    // bisa lunas, tidak terblokir dedupe permanen.
+    else if (creditFailure) ewalletOutcome = 'failed';
     if (ewalletClaimKey) {
       try { require('./services/moneyAudit34Service').finishEwalletEvent(db, ewalletClaimKey,
         ewalletOutcome, { entityType: matchedInvoiceId ? 'invoice' : matchedVoucherOrderId ? 'voucher_order'
@@ -2080,6 +2197,27 @@ app.post('/api/webhook/v1/payment-notif', paymentNotifPreAuth, paymentNotifUploa
     }
     if (amount != null) {
       logger.info(`[WEBHOOK][payment-notif] PARSED service=${String(service || '-')} amount=${amount}`);
+      // P1: kandidat tepat-satu tetapi kredit gagal TIDAK dijawab
+      // 200 processed kosong (APK menganggap selesai, uang hilang
+      // diam-diam). Retryable = 503 (APK retry antrean sama,
+      // tanpa ubah APK); pasti = 422 review terminal. Keduanya
+      // sudah masuk Money Review + alert di noteCreditFailure.
+      if (creditFailure && !matchedInvoiceId && !matchedVoucherOrderId &&
+          !matchedDonationOrderId && !matchedTopupRequestId) {
+        if (creditFailure.retryable)
+          return res.status(503).json({ status: 'error',
+            reason: 'credit_failed_retry', review: true, parsed: true,
+            amount, matched_invoice_id: null,
+            matched_voucher_order_id: null,
+            matched_donation_order_id: null,
+            matched_topup_request_id: null });
+        return res.status(422).json({ status: 'review',
+          reason: 'credit_failed_review', review: true, parsed: true,
+          amount, matched_invoice_id: null,
+          matched_voucher_order_id: null,
+          matched_donation_order_id: null,
+          matched_topup_request_id: null });
+      }
       return res.status(200).json({ status: 'processed', parsed: true, amount, matched_invoice_id: matchedInvoiceId, matched_voucher_order_id: matchedVoucherOrderId, matched_donation_order_id: matchedDonationOrderId, matched_topup_request_id: matchedTopupRequestId });
     }
 

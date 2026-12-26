@@ -120,9 +120,208 @@ async function fetchFullDevice(tag) {
   }
 }
 
-async function resolveDeviceToken(input) {
+/**
+ * P1-4 26 Des 2026: guard kepemilikan modem persis.
+ * Token pelanggan bisa berupa nomor WA yang dipakai bersama
+ * atau ID numerik; resolver lama mengambil baris pertama
+ * (LIMIT 1) dan modem pertama bertag nomor itu, sehingga
+ * ganti SSID/password/reboot bisa mengenai modem pelanggan
+ * lain senomor. Sekarang: kepemilikan wajib terbukti dari
+ * identitas persis (PPPoE/tag/hotspot/serial/MAC utuh, atau
+ * nomor WA/ID yang hanya milik satu pelanggan). Ambigu atau
+ * terbukti milik orang lain = tolak jujur, jangan tebak.
+ * Nomor dinormalisasi 08/628/+62/812 menjadi 628...
+ */
+function normalizePhoneIdDigits(value) {
+  let d = String(value || '').replace(/\D/g, '');
+  if (d.startsWith('62')) { /* sudah 628... */ }
+  else if (d.startsWith('0')) d = '62' + d.slice(1);
+  else if (d.startsWith('8')) d = '62' + d;
+  return /^628\d{7,12}$/.test(d) ? d : null;
+}
+function loadCustomerIdentityRows() {
+  try {
+    return db.prepare(`SELECT id, phone, pppoe_username, genieacs_tag,
+      mac_address, hotspot_username, onu_sn FROM customers`).all();
+  } catch (e) {
+    if (!/no such column/i.test(String(e && e.message || e))) throw e;
+    return db.prepare(`SELECT id, phone, pppoe_username, genieacs_tag,
+      mac_address FROM customers`).all();
+  }
+}
+/** Semua pelanggan yang identitas persisnya sama dengan token. */
+function tokenOwnerIds(token, rows) {
+  const clean = String(token ?? '').replace(/[\r\n\t]+/g, '').trim();
+  const owners = new Set();
+  if (!clean) return owners;
+  const { normalizeMacFull } = require('../utils/techAudit32Guard');
+  const lower = clean.toLowerCase();
+  const mac = normalizeMacFull(clean);
+  const phone = normalizePhoneIdDigits(clean);
+  for (const r of rows || []) {
+    const fields = [r.pppoe_username, r.genieacs_tag,
+      r.hotspot_username, r.onu_sn];
+    const exact = fields.some((v) =>
+      String(v || '').trim() !== '' &&
+      String(v).trim().toLowerCase() === lower);
+    const macHit = mac !== null &&
+      (normalizeMacFull(r.mac_address) === mac ||
+        fields.some((v) => normalizeMacFull(v) === mac));
+    const phoneHit = phone !== null &&
+      normalizePhoneIdDigits(r.phone) === phone;
+    const idHit = String(r.id) === clean;
+    if (exact || macHit || phoneHit || idHit) owners.add(Number(r.id));
+  }
+  return owners;
+}
+function deviceIdentityTokens(device) {
+  if (!device || typeof device !== 'object') return [];
+  const guard32 = require('../utils/techAudit32Guard');
+  const raw = [
+    device._id,
+    ...(Array.isArray(device._tags) ? device._tags : []),
+    ...guard32.deviceSerialNumbers(device),
+    ...guard32.devicePppoeUsernames(device),
+    ...guard32.deviceMacAddresses(device),
+    extractPppoeUser(device)
+  ];
+  const seen = new Map();
+  for (const v of raw) {
+    const t = String(v || '').trim();
+    if (t && t !== '-' && t.toLowerCase() !== 'n/a' &&
+        !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+  }
+  return [...seen.values()];
+}
+/**
+ * Nilai kepemilikan perangkat terhadap satu pelanggan:
+ * ok hanya bila ada identitas yang HANYA milik pelanggan itu
+ * dan tidak ada identitas yang hanya milik pelanggan lain.
+ * Tag nomor bersama saja = ambigu; PPPoE unik pelanggan itu
+ * tetap membuktikan modemnya walau tag nomornya bersama.
+ */
+function assessDeviceOwnership(device, expectedCustomerId, rows) {
+  const expected = Number(expectedCustomerId);
+  const list = rows || loadCustomerIdentityRows();
+  let proofOwn = false; let proofOther = false; let sharedOwn = false;
+  for (const token of deviceIdentityTokens(device)) {
+    const owners = tokenOwnerIds(token, list);
+    if (owners.size === 1 && owners.has(expected)) proofOwn = true;
+    else if (owners.size > 0 && !owners.has(expected)) proofOther = true;
+    else if (owners.size > 1 && owners.has(expected)) sharedOwn = true;
+  }
+  return {
+    ok: proofOwn && !proofOther,
+    ambiguous: !proofOwn && sharedOwn && !proofOther,
+    mismatch: proofOther,
+    unproven: !proofOwn && !sharedOwn && !proofOther
+  };
+}
+function expectedCustomerIdOf(actorOrOptions) {
+  if (!actorOrOptions || typeof actorOrOptions !== 'object') return null;
+  const raw = actorOrOptions.expectedCustomerId ??
+    actorOrOptions.customerId ??
+    (actorOrOptions.type === 'customer' ? actorOrOptions.id : null);
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+/**
+ * Keputusan sebelum MENULIS ke modem (SSID/password/reboot/
+ * refresh/tag). Pemanggil pelanggan wajib memberi
+ * expectedCustomerId (actor {type:'customer', id} juga sah).
+ * Tanpa pelanggan tertentu (admin/teknisi): token yang sama
+ * dipakai >1 pelanggan tetap ditolak ambigu, dan modem yang
+ * terbukti milik pelanggan lain dari token tunggal ditolak.
+ */
+function guardDeviceWrite({ token, device, expectedCustomerId = null,
+    action = 'Perintah' } = {}) {
+  let rows;
+  try { rows = loadCustomerIdentityRows(); }
+  catch (_) {
+    return { ok: false, ambiguous: false, ownershipRejected: true,
+      message: 'Data kepemilikan modem belum terbaca, jadi ' +
+        action.toLowerCase() + ' tidak dikirim agar tidak mengenai ' +
+        'modem pelanggan lain. Hubungi admin.' };
+  }
+  const tokenOwners = tokenOwnerIds(token, rows);
+  const expected = Number(expectedCustomerId) || null;
+  const reject = (kind, message) => ({ ok: false,
+    ambiguous: kind === 'ambiguous', ownershipRejected: true,
+    reason: kind, message });
+  if (expected) {
+    if (tokenOwners.size > 0 && !tokenOwners.has(expected)) {
+      return reject('mismatch',
+        'Identitas modem ini bukan milik akun Anda, jadi ' +
+        action.toLowerCase() + ' tidak dikirim agar tidak mengenai ' +
+        'modem pelanggan lain. Hubungi admin untuk memeriksa data modem.');
+    }
+    const verdict = assessDeviceOwnership(device, expected, rows);
+    if (verdict.ok) return { ok: true };
+    if (verdict.ambiguous) {
+      return reject('ambiguous',
+        'Nomor/identitas ini dipakai lebih dari satu pelanggan, ' +
+        'jadi modem tujuan tidak bisa dipastikan. ' + action +
+        ' tidak dikirim agar tidak mengenai modem pelanggan lain; ' +
+        'hubungi admin untuk memakai username PPPoE/tag modem yang unik.');
+    }
+    if (verdict.mismatch) {
+      return reject('mismatch',
+        'Modem yang ditemukan tidak terbukti milik akun ini, jadi ' +
+        action.toLowerCase() + ' tidak dikirim agar tidak mengenai ' +
+        'modem pelanggan lain. Hubungi admin untuk memeriksa data modem.');
+    }
+    return reject('unproven',
+      'Kepemilikan modem belum terbukti dari data pelanggan ' +
+      '(username PPPoE/tag/serial belum cocok), jadi ' +
+      action.toLowerCase() + ' tidak dikirim. Hubungi admin untuk ' +
+      'memeriksa data modem.');
+  }
+  if (tokenOwners.size > 1) {
+    return reject('ambiguous',
+      'Nomor/identitas ini dipakai lebih dari satu pelanggan, ' +
+      'jadi modem tujuan tidak bisa dipastikan. ' + action +
+      ' tidak dikirim agar tidak mengenai modem pelanggan lain; ' +
+      'pakai username PPPoE/tag modem pelanggan yang dimaksud.');
+  }
+  if (tokenOwners.size === 1) {
+    const onlyOwner = [...tokenOwners][0];
+    const verdict = assessDeviceOwnership(device, onlyOwner, rows);
+    if (verdict.mismatch) {
+      return reject('mismatch',
+        'Modem yang ditemukan terbukti milik pelanggan lain dari ' +
+        'identitas yang diminta, jadi ' + action.toLowerCase() +
+        ' tidak dikirim. Periksa kembali data modem pelanggan.');
+    }
+  }
+  return { ok: true };
+}
+
+async function resolveDeviceToken(input, options = {}) {
   const token = String(input ?? '').replace(/[\r\n\t]+/g, '').trim();
   if (!token) return null;
+  const expectedId = expectedCustomerIdOf(options);
+  let identityRows = null;
+  const rowsOnce = () => {
+    if (!identityRows) {
+      try { identityRows = loadCustomerIdentityRows(); }
+      catch (_) { identityRows = []; }
+    }
+    return identityRows;
+  };
+  // Mode pelanggan tertentu: modem pertama bertag nomor bersama
+  // belum tentu miliknya; simpan sebagai bukti penolakan guard,
+  // tetapi tetap cari modem miliknya sendiri lewat identitas
+  // uniknya sebelum menyerah.
+  let firstFound = null;
+  const acceptFound = (device) => {
+    if (!device || !device._id) return null;
+    if (!expectedId) return device;
+    if (assessDeviceOwnership(device, expectedId, rowsOnce()).ok) {
+      return device;
+    }
+    if (!firstFound) firstFound = device;
+    return null;
+  };
 
   // 1. FAST SINGLE COMBINED QUERY: Cek _id, _tags, serial number, dan seluruh parameter PPPoE sekaligus dalam 1 query GenieACS
   const combinedKeys = [
@@ -139,47 +338,69 @@ async function resolveDeviceToken(input) {
   try {
     const query = { $or: combinedKeys.map(k => ({ [k]: token })) };
     const direct = await searchDeviceAcrossServers(query, true);
-    if (direct && direct._id) return direct;
+    const accepted = acceptFound(direct);
+    if (accepted) return accepted;
   } catch (e) {
     logger.debug(`[resolveDeviceToken] Fast combined query error: ${e.message}`);
   }
 
   // 2. Fallback: varian prefix tag/nomor (misal 62 vs 08)
   const found = await findDeviceWithTagVariants(token);
-  if (found && found.device && found.device._id) return found.device;
+  const acceptedVariant = acceptFound(found && found.device);
+  if (acceptedVariant) return acceptedVariant;
 
-  // 3. Fallback: Cari di database billing customers (jika token berupa ID, phone, PPPoE, atau MAC)
+  // 3. Fallback database billing: HANYA baris yang persis
+  // terbukti pemilik token. Token dipakai >1 pelanggan tanpa
+  // pelanggan tertentu = ambigu, tidak ada LIMIT 1 tebakan.
+  // Dengan pelanggan tertentu, kandidat hanya identitas
+  // pelanggan itu sendiri dan kandidat yang ikut dipakai
+  // pelanggan lain (mis. nomor bersama) dilewati.
   try {
-    const db = require('../config/database');
-    const cust = db.prepare(`
-      SELECT pppoe_username, genieacs_tag, mac_address, phone 
-      FROM customers 
-      WHERE phone = ? OR id = ? OR pppoe_username = ? OR genieacs_tag = ? OR mac_address = ?
-      LIMIT 1
-    `).get(token, token, token, token, token);
-
-    if (cust) {
+    const rows = rowsOnce();
+    const owners = tokenOwnerIds(token, rows);
+    let custRows = [];
+    if (expectedId) {
+      if (owners.has(expectedId)) {
+        custRows = rows.filter((r) => Number(r.id) === expectedId);
+      }
+    } else if (owners.size === 1) {
+      custRows = rows.filter((r) => owners.has(Number(r.id)));
+    }
+    for (const cust of custRows) {
       const candidates = Array.from(new Set([
         cust.pppoe_username,
         cust.genieacs_tag,
         cust.mac_address,
+        cust.onu_sn,
+        cust.hotspot_username,
         cust.phone
-      ].map(v => String(v || '').trim()).filter(v => v && v !== token)));
-
+      ].map(v => String(v || '').trim()).filter(v => v && v !== token)))
+        .filter((cand) => {
+          const candOwners = tokenOwnerIds(cand, rows);
+          return [...candOwners].every((id) => id === Number(cust.id));
+        });
       for (const cand of candidates) {
         try {
-          const direct = await searchDeviceAcrossServers({ $or: combinedKeys.map(k => ({ [k]: cand })) }, true);
-          if (direct && direct._id) return direct;
+          const direct = await searchDeviceAcrossServers(
+            { $or: combinedKeys.map(k => ({ [k]: cand })) }, true);
+          const accepted = acceptFound(direct);
+          if (accepted) return accepted;
         } catch (_) {}
         const f = await findDeviceWithTagVariants(cand);
-        if (f && f.device && f.device._id) return f.device;
+        const acceptedF = acceptFound(f && f.device);
+        if (acceptedF) return acceptedF;
       }
     }
   } catch (e) {
     logger.debug(`[resolveDeviceToken] Customer DB fallback error: ${e.message}`);
   }
 
-  return null;
+  // Pelanggan tertentu tetapi modemnya sendiri tidak terbukti:
+  // kembalikan modem pertama yang ditemukan agar guard tulis
+  // menolak dengan alasan jujur (ambigu/milik orang lain),
+  // bukan pesan "tidak ditemukan" yang menyesatkan. Pembaca
+  // data pelanggan menyaringnya lagi di getCustomerDeviceData.
+  return firstFound;
 }
 
 const parameterPaths = {
@@ -937,9 +1158,14 @@ function mapDeviceData(device, tag, isPppoeActive = false) {
   };
 }
 
-async function getCustomerDeviceData(tag) {
-  const base = await resolveDeviceToken(tag);
+async function getCustomerDeviceData(tag, options = {}) {
+  const base = await resolveDeviceToken(tag, options);
   if (!base || !base._id) return null;
+  // P1-4: data modem pelanggan lain senomor tidak ditampilkan
+  // ke akun ini; hanya modem yang terbukti miliknya.
+  const expectedId = expectedCustomerIdOf(options);
+  if (expectedId &&
+      !assessDeviceOwnership(base, expectedId).ok) return null;
   const hasFullData = Boolean(base.InternetGatewayDevice || base.Device || base.VirtualParameters);
   const device = hasFullData ? base : (await fetchFullDevice(base._id) || base);
   
@@ -1088,8 +1314,16 @@ async function updateSSID(tag, newSSID, actor = null) {
   const ssid = checked.ssid;
   const ssid5g = fiveGSsidFor(ssid);
   try {
-    const device = await resolveDeviceToken(tag);
+    const device = await resolveDeviceToken(tag,
+      { expectedCustomerId: expectedCustomerIdOf(actor) });
     if (!device) return wifiFailResult('Perangkat modem tidak ditemukan di TR-069.', { ssid, ssid5g: null });
+    // P1-4: kepemilikan persis sebelum menulis ke modem.
+    const ownGuard = guardDeviceWrite({ token: tag, device,
+      expectedCustomerId: expectedCustomerIdOf(actor),
+      action: 'Perubahan nama WiFi' });
+    if (!ownGuard.ok) return wifiFailResult(ownGuard.message,
+      { ssid, ssid5g: null, ambiguous: ownGuard.ambiguous === true,
+        ownershipRejected: true });
     const deviceId = encodeURIComponent(device._id);
 
     const server = device._acs_server_id ? genieacsApi.getACSServer(device._acs_server_id) : genieacsApi.getACSServer('legacy');
@@ -1172,24 +1406,26 @@ async function updateSSID(tag, newSSID, actor = null) {
     // sukses 5GHz saja tidak boleh menimpa nama utama tercatat.
     if (mainApplied) {
       try {
-        const db = require('../config/database');
-        const pppoeUser = extractPppoeUser(device);
-        const tagCandidate = (device._tags && device._tags[0]) || null;
-        const snCandidate = device._deviceId?._SerialNumber || null;
-        const idCandidate = device._id || null;
-
-        const cust = db.prepare(`
-          SELECT id FROM customers
-          WHERE id = ?
-             OR (pppoe_username IS NOT NULL AND pppoe_username != '' AND (pppoe_username = ? OR pppoe_username = ?))
-             OR (genieacs_tag IS NOT NULL AND genieacs_tag != '' AND (genieacs_tag = ? OR genieacs_tag = ?))
-             OR (mac_address IS NOT NULL AND mac_address != '' AND (mac_address = ? OR mac_address = ? OR mac_address = ?))
-             OR phone = ?
-          LIMIT 1
-        `).get(tag, tag, pppoeUser, tag, tagCandidate, tag, snCandidate, idCandidate, tag);
-
-        if (cust && cust.id) {
-          db.prepare('UPDATE customers SET wifi_ssid = ? WHERE id = ?').run(ssid, cust.id);
+        // P1-4: baris DB yang disinkronkan wajib pemilik persis
+        // yang sama dengan guard tulis; ambigu = tidak ada baris
+        // yang ditebak (dulu LIMIT 1 bisa mengenai senomor lain).
+        const rows = loadCustomerIdentityRows();
+        const expectedId = expectedCustomerIdOf(actor);
+        let syncId = null;
+        if (expectedId) {
+          if (assessDeviceOwnership(device, expectedId, rows).ok) {
+            syncId = expectedId;
+          }
+        } else {
+          const owners = new Set();
+          for (const identity of [tag, ...deviceIdentityTokens(device)]) {
+            for (const id of tokenOwnerIds(identity, rows)) owners.add(id);
+          }
+          if (owners.size === 1) syncId = [...owners][0];
+        }
+        if (syncId) {
+          db.prepare('UPDATE customers SET wifi_ssid = ? WHERE id = ?')
+            .run(ssid, syncId);
         }
       } catch (err) {
         logger.debug(`[updateSSID] Failed to sync customer wifi_ssid: ${err.message}`);
@@ -1238,11 +1474,19 @@ async function updatePassword(tag, newPassword, actor = null) {
     return wifiFailResult('Password WiFi wajib 8-63 karakter (spasi di awal/akhir tidak dihitung).');
   }
   try {
-    const device = await resolveDeviceToken(tag);
+    const device = await resolveDeviceToken(tag,
+      { expectedCustomerId: expectedCustomerIdOf(actor) });
     if (!device) {
       logger.warn(`[updatePassword] Device not found for tag ${tag}`);
       return wifiFailResult('Perangkat modem tidak ditemukan di TR-069.');
     }
+    // P1-4: kepemilikan persis sebelum menulis ke modem.
+    const ownGuard = guardDeviceWrite({ token: tag, device,
+      expectedCustomerId: expectedCustomerIdOf(actor),
+      action: 'Perubahan password WiFi' });
+    if (!ownGuard.ok) return wifiFailResult(ownGuard.message,
+      { ambiguous: ownGuard.ambiguous === true,
+        ownershipRejected: true });
     const deviceId = encodeURIComponent(device._id);
 
     const server = device._acs_server_id ? genieacsApi.getACSServer(device._acs_server_id) : genieacsApi.getACSServer('legacy');
@@ -1356,10 +1600,16 @@ async function updatePassword(tag, newPassword, actor = null) {
 
 async function requestRefresh(tag, actor = null) {
   try {
-    const device = await resolveDeviceToken(tag);
+    const device = await resolveDeviceToken(tag,
+      { expectedCustomerId: expectedCustomerIdOf(actor) });
     if (!device || !device._id) {
       return { ok: false, message: 'Perangkat tidak ditemukan.' };
     }
+    const ownGuard = guardDeviceWrite({ token: tag, device,
+      expectedCustomerId: expectedCustomerIdOf(actor),
+      action: 'Sinkronisasi modem' });
+    if (!ownGuard.ok) return { ok: false, message: ownGuard.message,
+      ambiguous: ownGuard.ambiguous === true, ownershipRejected: true };
 
     const server = device._acs_server_id
       ? genieacsApi.getACSServer(device._acs_server_id)
@@ -1424,8 +1674,14 @@ async function requestRefresh(tag, actor = null) {
 }
 
 async function requestReboot(tag, actor = null) {
-  const device = await resolveDeviceToken(tag);
+  const device = await resolveDeviceToken(tag,
+    { expectedCustomerId: expectedCustomerIdOf(actor) });
   if (!device || !device._id) return { ok: false, message: 'Perangkat tidak ditemukan.' };
+  const ownGuard = guardDeviceWrite({ token: tag, device,
+    expectedCustomerId: expectedCustomerIdOf(actor),
+    action: 'Perintah restart modem' });
+  if (!ownGuard.ok) return { ok: false, message: ownGuard.message,
+    ambiguous: ownGuard.ambiguous === true, ownershipRejected: true };
   
   const server = device._acs_server_id ? genieacsApi.getACSServer(device._acs_server_id) : genieacsApi.getACSServer('legacy');
   if (!server) return { ok: false, message: 'Server ACS tidak ditemukan.' };
@@ -1601,13 +1857,25 @@ async function listAllDevices(limit = 999999, acsId = null) {
   };
 }
 
-async function updateCustomerTag(oldTag, newTag) {
+async function updateCustomerTag(oldTag, newTag, options = {}) {
   const cleanNew = String(newTag || '').trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(cleanNew)) {
     return { ok: false, message: 'Format ID/Tag tidak valid.' };
   }
   const device = await findDeviceByTag(oldTag);
   if (!device || !device._id) return { ok: false, message: 'Perangkat tidak ditemukan.' };
+  // P1-4: tag lama bisa nomor bersama; modem pertama bertag itu
+  // belum tentu milik akun ini. Rollback memakai deviceId yang
+  // sama persis dengan perangkat yang baru saja diubah.
+  const sameDeviceRollback = options && options.deviceId &&
+    String(options.deviceId) === String(device._id);
+  if (!sameDeviceRollback) {
+    const ownGuard = guardDeviceWrite({ token: oldTag, device,
+      expectedCustomerId: expectedCustomerIdOf(options),
+      action: 'Perubahan ID/Tag modem' });
+    if (!ownGuard.ok) return { ok: false, message: ownGuard.message,
+      ambiguous: ownGuard.ambiguous === true, ownershipRejected: true };
+  }
   // Tag baru tidak boleh sudah menempel di perangkat LAIN.
   const clash = await findDeviceByTag(cleanNew);
   if (clash && clash._id && String(clash._id) !== String(device._id)) {
@@ -1627,7 +1895,7 @@ async function updateCustomerTag(oldTag, newTag) {
       `/devices/${encodeURIComponent(device._id)}`,
       { _id: device._id, _tags: tags }
     );
-    return { ok: true };
+    return { ok: true, deviceId: device._id };
   } catch (e) {
     return { ok: false, message: 'Gagal mengubah tag.' };
   }
@@ -1659,5 +1927,9 @@ module.exports = {
   listAllDevices,
   expandTagCandidates,
   findDeviceWithTagVariants,
-  phoneFromPnJid
+  phoneFromPnJid,
+  normalizePhoneIdDigits,
+  tokenOwnerIds,
+  assessDeviceOwnership,
+  guardDeviceWrite
 };
