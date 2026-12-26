@@ -58,6 +58,21 @@ class AgentHomeFragment : Fragment() {
     private var availablePrices = mutableListOf<JSONObject>()
     private var pricesSkipped = 0
     private var fetchSeq = 0
+    private val sellVoucherScope = "seller-voucher"
+    private var resolvingSellVoucher = false
+
+    private enum class SellResolve { DONE_SHOWN, CLEARED, STILL_PENDING, CHECK_FAILED }
+
+    /** Nomor pembeli satu bentuk: 08/+62/spasi/strip sama. */
+    private fun normalizeBuyerPhone(raw: String): String {
+        val d = raw.filter { it.isDigit() }
+        return when {
+            d.startsWith("62") -> d
+            d.startsWith("0") -> "62" + d.drop(1)
+            d.startsWith("8") -> "62" + d
+            else -> d
+        }
+    }
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -111,6 +126,10 @@ class AgentHomeFragment : Fragment() {
 
         updatePrinterBadge()
         fetchAgentDashboard()
+        // Penjualan sebelumnya yang jawabannya hilang dicek ke
+        // server otomatis: sudah terjual -> struk tampil, belum
+        // sampai -> kunci dilepas. Seller tidak memeriksa manual.
+        view.post { if (isAdded) resolvePendingSellVoucherOnOpen() }
         if (arguments?.getBoolean("open_topup", false) == true) {
             arguments?.remove("open_topup")
             view.post { if (isAdded) showTopupDialog() }
@@ -228,8 +247,9 @@ class AgentHomeFragment : Fragment() {
             val view = inflater.inflate(R.layout.item_agent_voucher, container, false)
             val pId = cleanStr(priceObj, "price_key").ifBlank { cleanStr(priceObj, "priceKey") }
             val profile = cleanStr(priceObj, "profile_name").ifBlank { "Paket belum terbaca" }
+            val validityRaw = cleanStr(priceObj, "validity")
             val validity = cleanStr(priceObj, "validity_label")
-                .ifBlank { cleanStr(priceObj, "validity") }
+                .ifBlank { validityRaw }
                 .ifBlank { "masa aktif belum terbaca" }
             val router = cleanStr(priceObj, "router_name").ifBlank { "router belum terbaca" }
             // Harga hanya dari server dan wajib positif; hilang/rusak/
@@ -256,7 +276,7 @@ class AgentHomeFragment : Fragment() {
             btnSell.text = if (priceKnown) btnSell.text else "Harga Belum Terbaca"
             btnSell.setOnClickListener {
                 if (sellPrice != null && buyPrice != null) {
-                    showSellVoucherDialog(pId, profile, validity, sellPrice, buyPrice)
+                    showSellVoucherDialog(pId, profile, validity, validityRaw.ifBlank { validity }, sellPrice, buyPrice)
                 } else {
                     Toast.makeText(ctx, "Harga voucher belum terbaca dari server. Tarik untuk muat ulang.", Toast.LENGTH_LONG).show()
                 }
@@ -266,7 +286,7 @@ class AgentHomeFragment : Fragment() {
         }
     }
 
-    private fun showSellVoucherDialog(priceId: String, profile: String, validity: String, sellPrice: Long, buyPrice: Long) {
+    private fun showSellVoucherDialog(priceId: String, profile: String, validity: String, validityRaw: String, sellPrice: Long, buyPrice: Long) {
         val ctx = context ?: return
 
         if (!balanceLoaded) {
@@ -360,7 +380,7 @@ class AgentHomeFragment : Fragment() {
         // Kunci idempotency STABIL per dialog + dialog menunggu
         // hasil: retry dialog yang sama tidak memotong saldo dua
         // kali, isian terkunci sesudah kirim pertama.
-        val sellScope = "seller-voucher"
+        val sellScope = sellVoucherScope
         val sellDialog = AlertDialog.Builder(ctx)
             .setTitle("🎫 Konfirmasi Jual Voucher")
             .setView(layout)
@@ -377,29 +397,86 @@ class AgentHomeFragment : Fragment() {
             val saveBtn = sellDialog.getButton(AlertDialog.BUTTON_POSITIVE)
             val cancelBtn = sellDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
             saveBtn.setOnClickListener {
-                val buyerPhone = etBuyerPhone.text.toString().trim()
-                val idempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
-                    sellScope, "$priceId:$profile:$sellPrice:$validity:$buyerPhone",
-                    "apk-seller-voucher-")
-                if (idempotencyKey == null) {
-                    Toast.makeText(ctx, net.gobes.billing.util.PendingSubmit.BLOCKED_HINT,
-                        Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
+                val buyerPhone = normalizeBuyerPhone(etBuyerPhone.text.toString())
+                // Sidik isian sama dengan server: paket + nomor
+                // ternormalisasi. Label masa aktif/harga tampilan
+                // tidak ikut, jadi format label tidak mengunci.
+                val fingerprint = "$priceId:$buyerPhone"
+                val metadata = JSONObject()
+                    .put("price_id", priceId).put("profile", profile)
+                    .put("sell_price", sellPrice)
+                    .put("validity", validityRaw)
+                    .put("validity_label", validity)
+                    .put("buyer_phone", buyerPhone)
                 sellDialog.setCancelable(false)
                 sellDialog.setCanceledOnTouchOutside(false)
                 saveBtn.isEnabled = false; cancelBtn.isEnabled = false
-                saveBtn.text = "Membuat…"
                 DialogInputs.lock(layout)
-                executeGenerateVoucher(priceId, profile, sellPrice, validity, buyerPhone, idempotencyKey) { outcome ->
-                    net.gobes.billing.util.PendingSubmit.clear(sellScope, outcome)
-                    if (outcome == SubmitOutcome.SUCCESS) { if (sellDialog.isShowing) sellDialog.dismiss() }
-                    else {
-                        if (outcome == SubmitOutcome.REJECTED) DialogInputs.unlock(layout)
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val pending = net.gobes.billing.util.PendingSubmit.peek(sellScope)
+                    if (pending != null && pending.fingerprintHash !=
+                        net.gobes.billing.util.PendingSubmit.fingerprintHash(fingerprint)) {
+                        // Isian berbeda dari kiriman belum pasti:
+                        // cek server otomatis, jangan suruh seller
+                        // memeriksa riwayat / mengulang isian persis.
+                        saveBtn.text = "Memeriksa…"
+                        when (resolvePendingSellVoucher(pending)) {
+                            SellResolve.DONE_SHOWN -> {
+                                net.gobes.billing.util.PendingSubmit.clearProven(sellScope)
+                                if (sellDialog.isShowing) sellDialog.dismiss()
+                                return@launch
+                            }
+                            SellResolve.CLEARED ->
+                                net.gobes.billing.util.PendingSubmit.clearProven(sellScope)
+                            SellResolve.STILL_PENDING -> {
+                                Toast.makeText(ctx,
+                                    "Penjualan sebelumnya masih diproses server. Tunggu sebentar, lalu tekan Buat & Cetak lagi.",
+                                    Toast.LENGTH_LONG).show()
+                                DialogInputs.unlock(layout)
+                                sellDialog.setCancelable(true)
+                                sellDialog.setCanceledOnTouchOutside(true)
+                                saveBtn.isEnabled = true; cancelBtn.isEnabled = true
+                                saveBtn.text = "Buat & Cetak"
+                                return@launch
+                            }
+                            SellResolve.CHECK_FAILED -> {
+                                Toast.makeText(ctx,
+                                    "Gagal memeriksa penjualan sebelumnya ke server. Periksa koneksi, lalu tekan Buat & Cetak lagi.",
+                                    Toast.LENGTH_LONG).show()
+                                DialogInputs.unlock(layout)
+                                sellDialog.setCancelable(true)
+                                sellDialog.setCanceledOnTouchOutside(true)
+                                saveBtn.isEnabled = true; cancelBtn.isEnabled = true
+                                saveBtn.text = "Buat & Cetak"
+                                return@launch
+                            }
+                        }
+                    }
+                    val idempotencyKey = net.gobes.billing.util.PendingSubmit.keyFor(
+                        sellScope, fingerprint, "apk-seller-voucher-", metadata)
+                    if (idempotencyKey == null) {
+                        Toast.makeText(ctx,
+                            "Sesi seller belum terbaca. Masuk lagi, lalu coba jual voucher.",
+                            Toast.LENGTH_LONG).show()
+                        DialogInputs.unlock(layout)
                         sellDialog.setCancelable(true)
                         sellDialog.setCanceledOnTouchOutside(true)
                         saveBtn.isEnabled = true; cancelBtn.isEnabled = true
-                        saveBtn.text = "Coba Lagi"
+                        saveBtn.text = "Buat & Cetak"
+                        return@launch
+                    }
+                    saveBtn.text = "Membuat…"
+                    executeGenerateVoucher(priceId, profile, sellPrice, validityRaw,
+                        buyerPhone, idempotencyKey, fingerprint, metadata) { outcome ->
+                        net.gobes.billing.util.PendingSubmit.clear(sellScope, outcome)
+                        if (outcome == SubmitOutcome.SUCCESS) { if (sellDialog.isShowing) sellDialog.dismiss() }
+                        else {
+                            if (outcome == SubmitOutcome.REJECTED) DialogInputs.unlock(layout)
+                            sellDialog.setCancelable(true)
+                            sellDialog.setCanceledOnTouchOutside(true)
+                            saveBtn.isEnabled = true; cancelBtn.isEnabled = true
+                            saveBtn.text = "Coba Lagi"
+                        }
                     }
                 }
             }
@@ -407,7 +484,121 @@ class AgentHomeFragment : Fragment() {
         sellDialog.show()
     }
 
-    private fun executeGenerateVoucher(priceId: String, profile: String, sellPrice: Long, validity: String, buyerPhone: String, idempotencyKey: String, onResult: (SubmitOutcome) -> Unit = {}) {
+    /**
+     * Tampilkan struk dari jawaban server apa adanya. Paket/masa
+     * aktif/harga TIDAK dibandingkan dengan label dialog: label
+     * "7 jam (7h)" vs validity server "7h" dulu membuat penjualan
+     * yang sudah berhasil dianggap belum pasti dan mengunci seller.
+     * Yang wajib lengkap: kode, kata sandi, paket, masa aktif,
+     * harga jual positif, status Berhasil.
+     */
+    private fun showReceiptFromServerJson(json: JSONObject, buyerPhone: String): Boolean {
+        val data = json.optJSONObject("data") ?: return false
+        val code = cleanStr(data, "voucherCode").ifBlank { cleanStr(data, "code") }
+        val pass = cleanStr(data, "voucherPass").ifBlank { cleanStr(data, "password") }
+        val prof = cleanStr(data, "profile").ifBlank { cleanStr(data, "packageName") }
+        val valStr = cleanStr(data, "validity_label").ifBlank { cleanStr(data, "validity") }
+        val dataSellPrice = longOrNull(data, "sellPrice")?.takeIf { it > 0 }
+        val qrPayload = cleanStr(data, "qrPayload").ifBlank { cleanStr(data, "loginUrl") }
+        val duplicateFlag = net.gobes.billing.util.JsonRows.strictBoolean(json, "duplicate")
+        val complete = code.isNotBlank() && pass.isNotBlank() && prof.isNotBlank() &&
+            valStr.isNotBlank() && dataSellPrice != null &&
+            cleanStr(data, "status").equals("Berhasil", true) &&
+            (!json.has("duplicate") || duplicateFlag != null) &&
+            (qrPayload.isBlank() || qrPayload.contains(code))
+        if (!complete) return false
+        val priceFmt = cleanStr(data, "priceFormatted")
+            .ifBlank { formatRupiah(dataSellPrice!!) }
+        val newBal = longOrNull(data, "newBalance")
+        if (newBal != null) {
+            agentBalance = newBal; balanceLoaded = true
+            if (_binding != null) binding.tvAgentBalance.text = formatRupiah(agentBalance)
+        } else {
+            fetchAgentDashboard()
+        }
+        showVoucherReceiptDialog(code, pass, prof, valStr, priceFmt,
+            buyerPhone, cleanStr(data, "waStatus"), qrPayload, duplicateFlag == true)
+        return true
+    }
+
+    /** Satu kali cek status kiriman lama ke server. */
+    private suspend fun checkSellVoucherStatus(idempotencyKey: String): Pair<Int?, JSONObject?> {
+        val bodyJson = JSONObject().put("idempotency_key", idempotencyKey).toString()
+        return withContext(Dispatchers.IO) {
+            try {
+                val req = Request.Builder()
+                    .url("${getBaseUrl()}/api/customer/agent/buy-voucher/status")
+                    .addHeader("Authorization", "Bearer ${getToken()}")
+                    .post(bodyJson.toRequestBody("application/json".toMediaType()))
+                    .build()
+                val resp = httpClient().newCall(req).execute()
+                val text = resp.body?.string()
+                Pair(resp.code, text?.let { JSONObject(it) })
+            } catch (_: Exception) { Pair(null, null) }
+        }
+    }
+
+    /**
+     * Selesaikan kiriman belum pasti lewat server (poll singkat):
+     * sudah terjual -> struk yang sama tampil; belum sampai/terbukti
+     * tanpa efek -> CLEARED; masih diproses -> STILL_PENDING.
+     */
+    private suspend fun resolvePendingSellVoucher(
+        pending: net.gobes.billing.util.PendingSubmit.Pending
+    ): SellResolve {
+        val buyerPhone = pending.metadata?.let { cleanStr(it, "buyer_phone") } ?: ""
+        repeat(6) { attempt ->
+            val (httpCode, json) = checkSellVoucherStatus(pending.key)
+            if (httpCode != null && httpCode in 200..299 && json != null) {
+                val state = cleanStr(json, "idempotency_state")
+                    .ifBlank { cleanStr(json.optJSONObject("data"), "state") }
+                when (state) {
+                    "done" -> return if (showReceiptFromServerJson(json, buyerPhone))
+                        SellResolve.DONE_SHOWN else SellResolve.STILL_PENDING
+                    "cancelled", "retryable" -> return SellResolve.CLEARED
+                    "pending", "uncertain" -> {
+                        if (attempt < 5) delay(2000)
+                    }
+                    else -> return SellResolve.CHECK_FAILED
+                }
+            } else {
+                if (attempt < 2) delay(1500) else return SellResolve.CHECK_FAILED
+            }
+        }
+        return SellResolve.STILL_PENDING
+    }
+
+    private fun resolvePendingSellVoucherOnOpen() {
+        if (resolvingSellVoucher) return
+        val pending = net.gobes.billing.util.PendingSubmit.peek(sellVoucherScope)
+            ?: return
+        resolvingSellVoucher = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                when (resolvePendingSellVoucher(pending)) {
+                    SellResolve.DONE_SHOWN ->
+                        net.gobes.billing.util.PendingSubmit.clearProven(sellVoucherScope)
+                    SellResolve.CLEARED -> {
+                        net.gobes.billing.util.PendingSubmit.clearProven(sellVoucherScope)
+                        context?.let {
+                            Toast.makeText(it,
+                                "Penjualan voucher sebelumnya belum sampai server, saldo belum dipotong. Silakan jual lagi.",
+                                Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    else -> Unit // masih diproses/gagal cek: diam, dicek lagi saat menjual
+                }
+            } finally {
+                resolvingSellVoucher = false
+            }
+        }
+    }
+
+    private fun executeGenerateVoucher(priceId: String, profile: String, sellPrice: Long,
+        validity: String, buyerPhone: String, idempotencyKey: String,
+        fingerprint: String, metadata: JSONObject,
+        autoRetried: Boolean = false,
+        onResult: (SubmitOutcome) -> Unit = {}) {
         val ctx = context ?: run { onResult(SubmitOutcome.REJECTED); return }
 
         lifecycleScope.launch {
@@ -432,77 +623,86 @@ class AgentHomeFragment : Fragment() {
                 } catch (_: Exception) { Pair(null, null) }
             }
 
-            if (respStr != null) {
-                try {
-                    val json = JSONObject(respStr)
-                    if (httpCode != null &&
-                        net.gobes.billing.util.JsonRows.httpSuccess(httpCode, json)) {
-                        val data = json.optJSONObject("data")
-                        val code = cleanStr(data, "voucherCode")
-                            .ifBlank { cleanStr(data, "code") }
-                        // Password TIDAK ditebak sama dengan username.
-                        val pass = cleanStr(data, "voucherPass")
-                            .ifBlank { cleanStr(data, "password") }
-                        // Paket/masa aktif dari server apa adanya;
-                        // hilang = belum terbaca, bukan pilihan client.
-                        val prof = cleanStr(data, "profile")
-                            .ifBlank { cleanStr(data, "packageName") }
-                        val valStr = cleanStr(data, "validity_label")
-                            .ifBlank { cleanStr(data, "validity") }
-                        val duplicateFlag = net.gobes.billing.util.JsonRows.strictBoolean(json, "duplicate")
-                        val duplicate = duplicateFlag == true
-                        // Payload QR dari server apa adanya (tidak dikarang).
-                        val qrPayload = cleanStr(data, "qrPayload")
-                            .ifBlank { cleanStr(data, "loginUrl") }
-                        val dataSellPrice = longOrNull(data, "sellPrice")
-                        val voucherMatches = code.isNotBlank() && pass.isNotBlank() &&
-                            prof.equals(profile.trim(), true) &&
-                            valStr.equals(validity.trim(), true) &&
-                            dataSellPrice == sellPrice &&
-                            cleanStr(data, "status").equals("Berhasil", true) &&
-                            (!json.has("duplicate") || duplicateFlag != null) &&
-                            (qrPayload.isBlank() || qrPayload.contains(code))
-                        val priceFmt = cleanStr(data, "priceFormatted")
-                            .ifBlank { longOrNull(data, "sellPrice")
-                                ?.takeIf { it > 0 }?.let { formatRupiah(it) } ?: "" }
-                        val waStatus = cleanStr(data, "waStatus")
-                        val newBal = longOrNull(data, "newBalance")
-                        if (newBal != null) {
-                            agentBalance = newBal; balanceLoaded = true
-                            if (_binding != null)
-                                binding.tvAgentBalance.text = formatRupiah(agentBalance)
+            // Hasil belum pasti (timeout/409/5xx/jawaban rusak):
+            // cek server otomatis, bukan menyuruh seller memeriksa
+            // riwayat. Sudah terjual -> struk sama; belum sampai ->
+            // kirim ulang sekali dengan kunci baru (kiriman lama
+            // dibatalkan server, saldo tidak dobel).
+            suspend fun resolveUnknown(): Boolean {
+                val pending = net.gobes.billing.util.PendingSubmit.Pending(
+                    idempotencyKey,
+                    net.gobes.billing.util.PendingSubmit.fingerprintHash(fingerprint),
+                    metadata)
+                return when (resolvePendingSellVoucher(pending)) {
+                    SellResolve.DONE_SHOWN -> { onResult(SubmitOutcome.SUCCESS); true }
+                    SellResolve.CLEARED -> {
+                        net.gobes.billing.util.PendingSubmit.clearProven(sellVoucherScope)
+                        if (!autoRetried) {
+                            val newKey = net.gobes.billing.util.PendingSubmit.keyFor(
+                                sellVoucherScope, fingerprint,
+                                "apk-seller-voucher-", metadata)
+                            if (newKey != null) {
+                                executeGenerateVoucher(priceId, profile, sellPrice,
+                                    validity, buyerPhone, newKey, fingerprint,
+                                    metadata, autoRetried = true, onResult = onResult)
+                                true
+                            } else {
+                                Toast.makeText(ctx,
+                                    "Penjualan sebelumnya belum sampai server, saldo belum dipotong. Tekan Buat & Cetak lagi.",
+                                    Toast.LENGTH_LONG).show()
+                                onResult(SubmitOutcome.REJECTED); true
+                            }
                         } else {
-                            fetchAgentDashboard()
-                        }
-                        if (!voucherMatches) {
-                            // Sukses tapi kode hilang: saldo mungkin
-                            // sudah terpotong. Jangan buat lagi, jangan
-                            // tampilkan struk kosong.
                             Toast.makeText(ctx,
-                                "⚠️ Voucher dilaporkan berhasil tetapi rinciannya belum terbaca cocok (paket/harga/masa aktif/kode). Jangan buat lagi dari dialog ini; periksa riwayat transaksi/saldo dulu.",
+                                "Penjualan belum sampai server, saldo belum dipotong. Tekan Buat & Cetak lagi.",
                                 Toast.LENGTH_LONG).show()
-                            onResult(SubmitOutcome.UNKNOWN)
-                            return@launch
+                            onResult(SubmitOutcome.REJECTED); true
                         }
-                        onResult(SubmitOutcome.SUCCESS)
-                        showVoucherReceiptDialog(code, pass, prof, valStr, priceFmt,
-                            buyerPhone, waStatus, qrPayload, duplicate)
-                    } else {
-                        val err = net.gobes.billing.util.JsonRows.clean(json, "message").ifBlank { "Gagal membuat voucher" }
-                        val outcome = SubmitOutcomeClassifier.classify(httpCode,
-                            net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
-                        Toast.makeText(ctx, "⚠️ $err" +
-                            if (outcome == SubmitOutcome.UNKNOWN) " " + SubmitOutcomeClassifier.UNKNOWN_HINT else "",
-                            Toast.LENGTH_LONG).show()
-                        onResult(outcome)
                     }
-                } catch (e: Exception) {
-                    Toast.makeText(ctx, SubmitOutcomeClassifier.UNKNOWN_HINT, Toast.LENGTH_LONG).show()
-                    onResult(SubmitOutcome.UNKNOWN)
+                    SellResolve.STILL_PENDING -> {
+                        Toast.makeText(ctx,
+                            "Penjualan masih diproses server. Tunggu sebentar, lalu tekan Coba Lagi; saldo tidak dipotong dua kali.",
+                            Toast.LENGTH_LONG).show()
+                        onResult(SubmitOutcome.UNKNOWN); true
+                    }
+                    SellResolve.CHECK_FAILED -> {
+                        Toast.makeText(ctx,
+                            "Gagal memeriksa hasil penjualan ke server. Periksa koneksi, lalu tekan Coba Lagi; saldo tidak dipotong dua kali.",
+                            Toast.LENGTH_LONG).show()
+                        onResult(SubmitOutcome.UNKNOWN); true
+                    }
                 }
+            }
+
+            if (respStr == null) {
+                resolveUnknown()
+                return@launch
+            }
+            val json = try { JSONObject(respStr) } catch (_: Exception) { null }
+            if (json == null) {
+                resolveUnknown()
+                return@launch
+            }
+            if (httpCode != null &&
+                net.gobes.billing.util.JsonRows.httpSuccess(httpCode, json)) {
+                if (showReceiptFromServerJson(json, buyerPhone)) {
+                    onResult(SubmitOutcome.SUCCESS)
+                } else {
+                    // Sukses tetapi rincian belum lengkap: cek status
+                    // server untuk hasil yang sama, jangan buat lagi.
+                    resolveUnknown()
+                }
+                return@launch
+            }
+            val outcome = SubmitOutcomeClassifier.classify(httpCode,
+                net.gobes.billing.util.JsonRows.strictBoolean(json, "success"))
+            if (outcome == SubmitOutcome.UNKNOWN) {
+                resolveUnknown()
             } else {
-                Toast.makeText(ctx, SubmitOutcomeClassifier.UNKNOWN_HINT, Toast.LENGTH_LONG).show()
-                onResult(SubmitOutcome.UNKNOWN)
+                val err = net.gobes.billing.util.JsonRows.clean(json, "message")
+                    .ifBlank { "Gagal membuat voucher" }
+                Toast.makeText(ctx, "⚠️ $err", Toast.LENGTH_LONG).show()
+                onResult(outcome)
             }
         }
     }

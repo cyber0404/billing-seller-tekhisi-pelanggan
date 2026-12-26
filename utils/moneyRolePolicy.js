@@ -358,6 +358,27 @@ function createIdempotencyStore({ maxEntries = 5000 } = {}) {
       });
       return { state: 'new' };
     },
+    lookup(key) {
+      const k = String(key || '').trim();
+      const e = map.get(k);
+      if (!e) return null;
+      return { state: e.done ? 'done' : (e.cancelled ? 'cancelled' :
+          (e.retryable ? 'retryable' : (e.effectStarted ? 'uncertain' : 'pending'))),
+        fingerprint: e.fingerprint, result: e.done ? e.result : null,
+        created_at: e.at, updated_at: e.at };
+    },
+    // Cek status kiriman yang belum sampai server: pasang batu
+    // nisan atomik agar kiriman lama yang terlambat tiba tidak
+    // bisa menjalankan efek sesudah client melepas kunci lokal.
+    cancelIfAbsent(key) {
+      const k = String(key || '').trim();
+      if (!k) return null;
+      if (!map.has(k)) {
+        map.set(k, { fingerprint: '__cancelled__', at: Date.now(),
+          done: false, cancelled: true, effectStarted: false, result: null });
+      }
+      return this.lookup(k);
+    },
     beginEffect(key) {
       const e = map.get(String(key || '').trim());
       if (!e || e.done || e.effectStarted) {
@@ -522,6 +543,33 @@ function createDbIdempotencyStore(db) {
         return { state: 'pending', uncertain: true };
       }
       return { state: 'pending', uncertain: row.state === 'uncertain' };
+    },
+    lookup(key) {
+      const k = String(key || '').trim();
+      if (!k) return null;
+      const row = db.prepare(`SELECT fingerprint, state, result_json,
+          created_at, updated_at FROM money_idempotency_keys
+        WHERE scope_key = ?`).get(k);
+      if (!row) return null;
+      let result = null;
+      if (row.state === 'done') {
+        try { result = JSON.parse(row.result_json || 'null'); } catch (_) {}
+      }
+      return { state: row.state, fingerprint: row.fingerprint,
+        result, created_at: row.created_at, updated_at: row.updated_at };
+    },
+    // Seperti in-memory: kiriman belum sampai = batu nisan
+    // 'cancelled' atomik; kiriman lama terlambat lalu konflik
+    // fingerprint dan TIDAK menjalankan efek/saldo dobel.
+    cancelIfAbsent(key) {
+      const k = String(key || '').trim();
+      if (!k) return null;
+      const now = Date.now();
+      db.prepare(`INSERT OR IGNORE INTO money_idempotency_keys
+        (scope_key, fingerprint, state, result_json, created_at, updated_at)
+        VALUES (?, '__cancelled__', 'cancelled', NULL, ?, ?)`)
+        .run(k, now, now);
+      return this.lookup(k);
     },
     beginEffect(key) {
       const k = String(key || '').trim();

@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 57,
-    "versionName": "1.7.5",
+    "versionCode": 58,
+    "versionName": "1.7.6",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v175.apk",
-    "sha256": "a9d524ff170a6fbc3dae94ca948c13af3344d5fd1c476803fd8b09d182b2bc0d",
+    "apkFileName": "GobesNet-Billing-v176.apk",
+    "sha256": "77ff0d9642c67ed6660b2f339878ed147708266bc81ec6099993a4948d107de9",
     "forceUpdate": false,
-    "releaseNotes": "Antrean pembayaran diperkuat: klasifikasi hasil gateway, retry/backoff, scope server, bangun antrean sesudah simpan server/sinkron secret. Created by Cyber 004."
+    "releaseNotes": "Seller jual voucher tidak terkunci kiriman belum pasti: cek otomatis server, saldo tidak dobel potong. Hapus Permanen pelanggan tampil lagi untuk Admin. Created by Cyber 004."
   },
-  "releaseNotes": "Antrean pembayaran diperkuat: klasifikasi hasil gateway, retry/backoff, scope server, bangun antrean sesudah simpan server/sinkron secret. Created by Cyber 004."
+  "releaseNotes": "Seller jual voucher tidak terkunci kiriman belum pasti: cek otomatis server, saldo tidak dobel potong. Hapus Permanen pelanggan tampil lagi untuk Admin. Created by Cyber 004."
 }

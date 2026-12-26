@@ -116,6 +116,7 @@
     </div>
 
 <% const _isCashierOnly = typeof session !== 'undefined' && session && session.isCashier && !session.isAdmin; %>
+<% const _isAdminLogin = typeof session !== 'undefined' && session && session.isAdmin; %>
     <!-- Search & Add -->
     <div class="card">
       <div class="card-hd">
@@ -131,7 +132,7 @@
           <% if (!_isCashierOnly) { %><a href="/admin/onu-stickers" class="btn btn-g btn-sm" title="Cetak Stiker Modem / ONU"><i class="bi bi-qr-code-scan"></i> Stiker ONU</a>
           <a href="/admin/customers/export" class="btn btn-g btn-sm"><i class="bi bi-file-earmark-excel"></i> <%= t('admin.customers.export_excel', 'Ekspor Excel') %></a>
           <button class="btn btn-g btn-sm" onclick="openModal('importModal')"><i class="bi bi-file-earmark-arrow-up"></i> <%= t('admin.customers.import_excel', 'Impor Excel') %></button>
-          <% if (typeof session !== 'undefined' && session && session.isAdmin) { %><button type="button" class="btn btn-g btn-sm" id="pppoe-sync-btn" onclick="checkPppoeSync()"><i class="bi bi-arrow-left-right"></i> Cek Sinkron PPPoE</button><% } %>
+          <% if (_isAdminLogin) { %><button type="button" class="btn btn-g btn-sm" id="pppoe-sync-btn" onclick="checkPppoeSync()"><i class="bi bi-arrow-left-right"></i> Cek Sinkron PPPoE</button><% } %>
           <button class="btn btn-p btn-sm" onclick="openModal('addModal')"><i class="bi bi-plus-lg"></i> <%= t('admin.customers.add', 'Tambah Pelanggan') %></button><% } %>
         </div>
       </div>
@@ -229,11 +230,11 @@
               <td class="cust-conn-cell" data-username="<%= String(c.pppoe_username || c.hotspot_username || '').trim().toLowerCase() %>">
                 <% 
                   const username = String(c.pppoe_username || c.hotspot_username || '').trim().toLowerCase();
-                  const session = username && typeof activeSessionsMap !== 'undefined' && activeSessionsMap && activeSessionsMap.get ? activeSessionsMap.get(username) : null;
-                  const isOnline = !!session;
+                  const _mtSession = username && typeof activeSessionsMap !== 'undefined' && activeSessionsMap && activeSessionsMap.get ? activeSessionsMap.get(username) : null;
+                  const isOnline = !!_mtSession;
                   
-                  const rxBytes = session && session.bytesIn ? session.bytesIn : (c.bytes_in || 0);
-                  const txBytes = session && session.bytesOut ? session.bytesOut : (c.bytes_out || 0);
+                  const rxBytes = _mtSession && _mtSession.bytesIn ? _mtSession.bytesIn : (c.bytes_in || 0);
+                  const txBytes = _mtSession && _mtSession.bytesOut ? _mtSession.bytesOut : (c.bytes_out || 0);
                   
                   function fmtB(b) {
                     const num = Number(b) || 0;
@@ -249,10 +250,10 @@
                     <i class="bi bi-circle-fill" style="font-size:7px;margin-right:4px"></i>TERHUBUNG
                   </span>
                   <div style="font-size:12px;font-weight:800;color:var(--text);margin-top:3px">
-                    <i class="bi bi-clock-history text-success me-1"></i><span class="conn-uptime"><%= session.uptime %></span>
+                    <i class="bi bi-clock-history text-success me-1"></i><span class="conn-uptime"><%= _mtSession.uptime %></span>
                   </div>
                   <div style="font-size:10px;color:var(--muted)">
-                    <span class="conn-ip"><%= session.ip %></span><% if (session.type) { %> (<%= session.type.toUpperCase() %>)<% } %>
+                    <span class="conn-ip"><%= _mtSession.ip %></span><% if (_mtSession.type) { %> (<%= _mtSession.type.toUpperCase() %>)<% } %>
                   </div>
                 <% } else { %>
                   <span class="badge" style="background:rgba(148,163,184,0.12);color:var(--muted);border:1px solid var(--border)">
@@ -312,7 +313,7 @@
                 <button aria-label="<%= t('admin.customers.actions.generate_invoice', 'Buat Tagihan') %>" class="btn btn-s btn-icon btn-sm" title="<%= t('admin.customers.actions.generate_invoice', 'Buat Tagihan') %>" data-idx="<%= i %>" onclick="openGenInvoice(+this.dataset.idx)"><i class="bi bi-lightning-charge"></i></button>
                 <button aria-label="<%= t('admin.customers.actions.pay_invoice', 'Bayar Tagihan') %>" class="btn btn-p btn-icon btn-sm" title="<%= t('admin.customers.actions.pay_invoice', 'Bayar Tagihan') %>" data-idx="<%= i %>" onclick="openPayInvoice(+this.dataset.idx)"><i class="bi bi-cash-coin"></i></button>
                 <button aria-label="Kelola / Isi Saldo Dompet" class="btn btn-g btn-icon btn-sm" title="Kelola / Isi Saldo Dompet" data-idx="<%= i %>" onclick="openTopupModal(+this.dataset.idx)" style="color:var(--success-text);"><i class="bi bi-wallet2"></i></button>
-                <% if (typeof session !== 'undefined' && session && !session.isCashier) { %>
+                <% if (!_isCashierOnly) { %>
                 <% if (c.package_id && (c.package_promo_cycles || 0) > 0) { %>
                 <form method="POST" action="/admin/customers/<%= c.id %>/billing/reset-promo-cycles" style="display:inline" data-confirm-msg="<%- JSON.stringify("Reset counter siklus promo pelanggan \u201c"+c.name+"\u201d? Tagihan berikutnya akan memakai harga promo lagi sesuai pengaturan paket.").replace(/</g,"\\u003c").replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><input type="hidden" name="confirm_money_settings" value="1">
                   <button aria-label="Atur ulang siklus promo" type="submit" class="btn btn-g btn-icon btn-sm" title="Atur ulang siklus promo"><i class="bi bi-arrow-counterclockwise"></i></button>
@@ -324,11 +325,11 @@
                 </form>
                 <% } %>
                 <% } %>
-                <% if (!_isCashierOnly) { %><button aria-label="<%= t('common.edit', 'Ubah') %>" class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Ubah') %>" data-idx="<%= i %>" onclick="editCust(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
+                <% if (!_isCashierOnly) { %><button aria-label="<%= t('common.edit', 'Ubah') %>" class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Ubah') %>" data-idx="<%= i %>" data-pppoe-username="<%= c.pppoe_username || '' %>" onclick="editCust(+this.dataset.idx, this)"><i class="bi bi-pencil"></i></button>
                 <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify('Nonaktifkan pelanggan \u201c'+c.name+'\u201d ('+(c.pppoe_username||c.hotspot_username||'-')+')? Tagihan, saldo, dan riwayat pelanggan tetap utuh.').replace(/</g,'\\u003c').replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><input type="hidden" name="confirm_money_settings" value="1">
                   <button aria-label="Nonaktifkan pelanggan" class="btn btn-d btn-icon btn-sm" title="Nonaktifkan pelanggan"><i class="bi bi-person-dash"></i></button>
                 </form>
-                <% if (typeof session !== 'undefined' && session && session.isAdmin) { %><button type="button" aria-label="Hapus permanen pelanggan" class="btn btn-d btn-icon btn-sm" title="Hapus permanen pelanggan" data-idx="<%= i %>" onclick="openDeletePermanent(+this.dataset.idx)"><i class="bi bi-trash3"></i></button><% } %><% } %>
+                <% if (_isAdminLogin) { %><button type="button" aria-label="Hapus permanen pelanggan" class="btn btn-d btn-sm" title="Hapus permanen pelanggan" data-idx="<%= i %>" onclick="openDeletePermanent(+this.dataset.idx)" style="white-space:nowrap"><i class="bi bi-trash3"></i> Hapus Permanen</button><% } %><% } %>
               </td>
             </tr>
           <% }) %>
@@ -340,7 +341,7 @@
   </div>
 </div>
 
-<% if (typeof session !== 'undefined' && session && session.isAdmin) { %>
+<% if (_isAdminLogin) { %>
 <!-- Modal Hapus Permanen Pelanggan (Admin saja, ketik nama) -->
 <div class="mo" id="deletePermanentModal">
   <div class="mb" style="max-width:520px;">
@@ -786,7 +787,7 @@
             <div class="form-row" style="background:rgba(59,130,246,0.04); padding:12px 14px; border-radius:10px; border:1px solid rgba(59,130,246,0.15);">
               <div class="fg">
                 <label class="fl" style="font-weight:700; color:var(--primary);"><i class="bi bi-person-fill"></i> Nama Pengguna PPPoE *</label>
-                <input autocomplete="off" class="fc" name="pppoe_username" id="e_pppoe" list="e_pppoe_list" placeholder="Nama Pengguna PPPoE" required>
+                <input autocomplete="off" autocapitalize="none" spellcheck="false" class="fc" name="pppoe_username" id="e_pppoe" list="e_pppoe_list" placeholder="Nama Pengguna PPPoE" required>
                 <datalist id="e_pppoe_list"></datalist>
                 <div class="hint" id="e_pppoe_hint"></div>
               </div>
@@ -1817,7 +1818,7 @@ function syncExpiredReason(){
   reasonEl.required = extended;
 }
 document.getElementById('e_expired_at')?.addEventListener('change', syncExpiredReason);
-function editCust(idx) {
+function editCust(idx, btn) {
   const c = customersData[idx];
   if (!c) return;
   currentEditCustomerId = c.id || '';
@@ -1839,7 +1840,20 @@ function editCust(idx) {
   })();
   document.getElementById('e_router_id').value=c.router_id||'';
   document.getElementById('e_connection_type').value=c.connection_type||'pppoe';
-  document.getElementById('e_pppoe').value=c.pppoe_username||'';
+  // Nama pengguna PPPoE tersimpan: dari data pelanggan, cadangan
+  // dari tombol baris yang diklik (data yang sama dirender server).
+  // Tidak ditebak dari nama/tag/password. Kosong di database =
+  // hint jujur, bukan diisi karangan.
+  const _storedPppoe = String(c.pppoe_username || (btn && btn.dataset ? btn.dataset.pppoeUsername : '') || '').trim();
+  const _pppoeInput = document.getElementById('e_pppoe');
+  _pppoeInput.value = _storedPppoe;
+  _pppoeInput.dataset.storedPppoe = _storedPppoe;
+  const _pppoeHint = document.getElementById('e_pppoe_hint');
+  if (_pppoeHint) _pppoeHint.textContent = _storedPppoe
+    ? ('Tersimpan: ' + _storedPppoe + ' — penulisan harus persis sama agar isolir tidak tertukar.')
+    : ((c.connection_type || 'pppoe') === 'pppoe'
+      ? 'Nama pengguna PPPoE belum terisi di database. Isi persis nama secret MikroTik pelanggan ini; jangan menebak dari nama/tag.'
+      : '');
   if (document.getElementById('e_pppoe_password')) document.getElementById('e_pppoe_password').value=''; // kosong = password tersimpan tetap
   if (document.getElementById('e_pppoe_password_display')) document.getElementById('e_pppoe_password_display').value =
     c.pppoe_password_hashed ? 'Ter-hash — reset di kolom bawah' : (c.pppoe_password_display || '-');
@@ -1878,6 +1892,18 @@ function editCust(idx) {
   document.getElementById('e_isolate_day').value=(c.isolate_day >= 1 && c.isolate_day <= 31 ? c.isolate_day : ''); // kosong = tanggal lama tetap
   toggleConnectionFields('edit');
   openModal('editModal');
+  // Penjaga autofill browser: bila kolom dikosongkan browser
+  // sesaat sesudah modal dibuka, kembalikan nama tersimpan.
+  // Hanya bila admin belum mengetik apa pun di kolom itu.
+  if (_storedPppoe) {
+    let _typed = false;
+    _pppoeInput.addEventListener('input', function _mark(){ _typed = true; _pppoeInput.removeEventListener('input', _mark); });
+    [0, 150, 500].forEach(function(ms){ setTimeout(function(){
+      if (!_typed && !_pppoeInput.value && document.getElementById('editModal').classList.contains('show')) {
+        _pppoeInput.value = _storedPppoe;
+      }
+    }, ms); });
+  }
   loadRouterLists('edit', c.router_id || '', c.id || '');
 }
 

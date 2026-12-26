@@ -9933,6 +9933,36 @@ router.post('/agent/pay-invoice', requireAgentApiAuth, express.json(), async (re
   }
 });
 
+// Cek otomatis hasil jual voucher seller yang jawabannya hilang
+// di jalan (APK timeout/proses mati): server yang menjawab, seller
+// tidak disuruh memeriksa riwayat manual.
+// - done: hasil penjualan yang sama dikembalikan (kode sama,
+//   saldo tidak dipotong lagi).
+// - pending/uncertain: masih diproses/belum terbukti, kunci tetap.
+// - retryable: terbukti tanpa efek, kunci lokal boleh dilepas.
+// - belum sampai server: batu nisan 'cancelled' dipasang atomik,
+//   kiriman lama yang terlambat tiba konflik dan tidak berefek,
+//   jadi APK boleh melepas kunci lokal dan menjual isian baru.
+router.post('/agent/buy-voucher/status', requireAgentApiAuth, express.json(), (req, res) => {
+  if (!requireIdemKey(req, res)) return;
+  const idemKey = moneyPolicy.idempotencyKeyOf(req);
+  const idemScope = 'api-agent-buy:' + req.agent.agentId + ':' + idemKey;
+  try {
+    let row = moneyIdemStore.lookup(idemScope);
+    if (!row) row = moneyIdemStore.cancelIfAbsent(idemScope);
+    const state = row ? row.state : 'uncertain';
+    if (state === 'done' && row.result && typeof row.result === 'object') {
+      return res.json({ ...row.result, duplicate: true,
+        idempotency_state: 'done' });
+    }
+    return res.json({ success: true, idempotency_state: state,
+      data: { state, updated_at: row ? row.updated_at : null } });
+  } catch (e) {
+    return res.status(500).json({ success: false,
+      message: 'Gagal memeriksa penjualan sebelumnya ke server. Coba lagi.' });
+  }
+});
+
 // Beli & Cetak voucher hotspot via agen
 router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (req, res) => {
   if (!requireIdemKey(req, res)) return;
@@ -9940,7 +9970,11 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
   const idemScope = idemKey ? 'api-agent-buy:' + req.agent.agentId + ':' + idemKey : '';
   let idemEffectDone = false;
   try {
-    const { price_id, priceId, price_key, priceKey, buyer_phone } = req.body || {};
+    const { price_id, priceId, price_key, priceKey } = req.body || {};
+    // Nomor pembeli dinormalisasi satu bentuk (08/+62/spasi/strip
+    // sama) agar retry tidak dianggap isian berbeda.
+    const buyer_phone = moneyPolicy.normalizePhoneId(
+      (req.body || {}).buyer_phone || '');
     const agentSvc = require('../services/agentService');
     const pId = String(price_key || priceKey || price_id || priceId || '').trim();
     if (idemScope) {
@@ -10017,6 +10051,7 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
       sellPrice, buyPrice,
       profitFormatted: profit !== null ? moneyPolicy.moneyLabel(profit) : null,
       profit, validity: val,
+      validity_label: val ? formatVoucherValidity(val) : null,
       hotspotDns: hotspotDns || null,
       loginUrl: voucherLoginUrl, qrPayload: voucherQr,
       waStatus, status: 'Berhasil', newBalance: balanceNow()

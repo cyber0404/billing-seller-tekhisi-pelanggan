@@ -3634,9 +3634,16 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
 
     if (connectionType === 'pppoe') {
       const routerId = req.body.router_id ? Number(req.body.router_id) : null;
-      const username = String(req.body.pppoe_username || '').trim();
+      let username = String(req.body.pppoe_username || '').trim();
+      if (!username) {
+        // Form edit kosong (mis. autofill browser mengosongkan)
+        // tidak boleh menghapus/menukar secret: pakai nama
+        // pengguna tersimpan pelanggan ini persis apa adanya.
+        const prevCust = customerSvc.getCustomerById(customerId);
+        username = String((prevCust && prevCust.pppoe_username) || '').trim();
+      }
       req.body.pppoe_username = username;
-      if (!username) throw new Error('PPPoE Username tidak boleh kosong');
+      if (!username) throw new Error('Nama pengguna PPPoE belum terisi di database. Isi persis nama secret MikroTik pelanggan ini; jangan menebak dari nama/tag.');
       
       // Router validation - required only if multi-router mode is active
       const effectiveRouterId = multiRouterMode ? routerId : (routerId || customerSvc.getEffectiveRouterId(null));

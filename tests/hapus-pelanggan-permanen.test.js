@@ -182,7 +182,7 @@ test('maintenance + username kosong + router tak jelas', async () => {
 test('permukaan web/APK/route: admin saja, ketik nama, jalur lama tetap Nonaktifkan', () => {
   const web = read('views/admin/customers.ejs');
   assert.match(web, /aria-label="Hapus permanen pelanggan"[\s\S]{0,220}onclick="openDeletePermanent/);
-  assert.match(web, /session\.isAdmin[\s\S]{0,200}Hapus permanen pelanggan/);
+  assert.match(web, /_isAdminLogin[\s\S]{0,200}Hapus permanen pelanggan/);
   assert.match(web, /id="deletePermanentConfirmName" name="confirm_name"/);
   assert.match(web, /Riwayat tagihan, tiket, dan top-up ikut terhapus dari laporan/);
   assert.match(web, /aria-label="Nonaktifkan pelanggan"/);
