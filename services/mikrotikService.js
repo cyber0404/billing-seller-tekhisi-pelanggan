@@ -704,7 +704,10 @@ async function getPppoeSecrets(routerId = null) {
     logger.error('Error getting PPPoE secrets:', e);
     // Return cached data if available, even if expired
     const staleCache = listCache.get(ck);
-    if (staleCache && staleCache.data) {
+    // Cache basi berbatas 2 menit; lewat itu kosong jujur, bukan
+    // roster/sesi lama tanpa batas umur seolah segar.
+    if (staleCache && staleCache.data &&
+        Date.now() - staleCache.ts <= 120000) {
       logger.warn('[MikroTik] Returning stale cache due to error');
       return staleCache.data;
     }
@@ -1018,7 +1021,10 @@ async function getPppoeActive(routerId = null) {
     logger.error('Error getting active PPPoE sessions:', e);
     // Return cached data if available, even if expired
     const staleCache = listCache.get(ck);
-    if (staleCache && staleCache.data) {
+    // Cache basi berbatas 2 menit; lewat itu kosong jujur, bukan
+    // roster/sesi lama tanpa batas umur seolah segar.
+    if (staleCache && staleCache.data &&
+        Date.now() - staleCache.ts <= 120000) {
       logger.warn('[MikroTik] Returning stale active sessions cache due to error');
       return staleCache.data;
     }
@@ -1208,8 +1214,26 @@ async function getAllActiveSessionsMap(forceRefresh = false) {
 
   if (sessionsMap.size > 0 || !activeSessionsMapCache.data || activeSessionsMapCache.data.size === 0) {
     activeSessionsMapCache = { ts: now, data: sessionsMap };
+    sessionsMap.stale = false;
+    sessionsMap.ageMs = 0;
+    sessionsMap.fetchedAt = now;
     return sessionsMap;
   }
+  // Semua router gagal/kosong: sesi terakhir hanya boleh dipakai
+  // <=2 menit berlabel stale+umur; lewat itu kosong jujur
+  // (belum terbaca), bukan online beku tanpa batas umur.
+  const ageMs = Math.max(0, now - activeSessionsMapCache.ts);
+  if (ageMs > 120000) {
+    const empty = new Map();
+    empty.stale = true;
+    empty.expired = true;
+    empty.ageMs = ageMs;
+    empty.fetchedAt = activeSessionsMapCache.ts;
+    return empty;
+  }
+  activeSessionsMapCache.data.stale = true;
+  activeSessionsMapCache.data.ageMs = ageMs;
+  activeSessionsMapCache.data.fetchedAt = activeSessionsMapCache.ts;
   return activeSessionsMapCache.data;
 }
 

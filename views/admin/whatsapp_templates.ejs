@@ -182,7 +182,7 @@
             <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_otp','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{kode}}, {{masa_berlaku}} — jangan hapus {{kode}}') %></div>
           </div>
           <div class="fg" style="margin-top:20px">
-            <label class="fl" for="whatsapp_birthday_message"><%= t('admin.wa_templates.label_birthday','Ulang Tahun Pelanggan') %> <span class="badge-off"><%= t('admin.wa_templates.birthday_off','Nonaktif — tidak dikirim') %></span></label>
+            <label class="fl" for="whatsapp_birthday_message"><%= t('admin.wa_templates.label_birthday','Ulang Tahun Pelanggan') %> <span class="badge-off"><%= t('admin.wa_templates.birthday_on','Aktif — dikirim 07.00 WIB') %></span></label>
             <textarea class="fc" style="width:100%" id="whatsapp_birthday_message" name="whatsapp_birthday_message" rows="7"><%= templates.whatsapp_birthday_message %></textarea>
             <div style="font-size:11px;color:var(--muted);margin-top:6px"><%= t('admin.wa_templates.vars_birthday','Variabel: {{sapaan}}, {{waktu_sapaan}}, {{nama}}, {{rincian}}') %></div>
           </div>

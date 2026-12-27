@@ -159,6 +159,138 @@ const pendingByRouter = new Map(); // routerId -> Promise (dedupe poll bersamaan
 const lastGoodPppoeByRouter = new Map(); // routerId -> {clients, at}
 const lastGoodHotspotByRouter = new Map(); // routerId -> {clients, at}
 const CACHE_TTL_MS = 1000; // 1 second cache
+// Batas umur data MikroTik basi: presence pelanggan/AP hanya sah
+// <=2 menit (sejalan lastGood/customerPresence); menu secret/user
+// basi sesudah query gagal hanya boleh tampil berlabel <=2 menit,
+// bukti statis (route/NAT/dll) <=10 menit. Lewat batas = belum
+// terbaca, bukan angka lama seolah segar, dan tidak pernah jadi
+// dasar pengumuman offline (secret yang sudah dihapus tidak boleh
+// diumumkan offline dari roster basi).
+const MIKROTIK_PRESENCE_MAX_AGE_MS = 120000;
+const MENU_STALE_MAX_MS = {
+  pppSecrets: MIKROTIK_PRESENCE_MAX_AGE_MS,
+  hotspotUsers: MIKROTIK_PRESENCE_MAX_AGE_MS,
+  hotspotServers: MIKROTIK_PRESENCE_MAX_AGE_MS
+};
+const MENU_STALE_DEFAULT_MAX_MS = 600000;
+function menuResultAgeMs(res, now = Date.now()) {
+  const at = Number(res && res.fetchedAt);
+  return Number.isFinite(at) && at > 0
+    ? Math.max(0, now - at) : null;
+}
+function isStaleMenuResult(res, now = Date.now(),
+    maxAgeMs = MIKROTIK_PRESENCE_MAX_AGE_MS) {
+  if (!res || !res.ok) return true;
+  if (res.stale === true) return true;
+  const ageMs = menuResultAgeMs(res, now);
+  return ageMs !== null && ageMs > maxAgeMs;
+}
+function fmtDataAgeLabel(ageMs) {
+  const ms = Number(ageMs);
+  if (!Number.isFinite(ms) || ms < 0) return 'umur belum terbaca';
+  if (ms < 60000) return Math.max(1, Math.round(ms / 1000)) + ' detik';
+  if (ms < 3600000) return Math.floor(ms / 60000) + ' menit';
+  const jam = Math.floor(ms / 3600000);
+  const menit = Math.floor((ms % 3600000) / 60000);
+  return jam + ' jam' + (menit ? ' ' + menit + ' menit' : '');
+}
+/**
+ * Salinan payload cache dengan umur dihitung ulang saat disajikan:
+ * presence pelanggan kedaluwarsa >2 menit menjadi belum terbaca
+ * (bukan Terhubung/Terputus beku), AP/PPPoE/hotspot berlabel
+ * stale+umur, event presence >10 menit dibuang. Payload asal di
+ * cache tidak diubah.
+ */
+function customerPresenceShape(available, at, onlineUsernames,
+    now = Date.now()) {
+  const atMs = Number(at) > 0 ? Number(at) : null;
+  const ageMs = atMs ? Math.max(0, now - atMs) : null;
+  const expired = ageMs === null ||
+    ageMs > MIKROTIK_PRESENCE_MAX_AGE_MS;
+  return {
+    available: Boolean(available) && !expired,
+    at: atMs,
+    ageMs,
+    stale: expired || ageMs > 30000,
+    expired,
+    label: expired
+      ? 'status PPPoE belum terbaca (data terakhir ' +
+        fmtDataAgeLabel(ageMs) + ' lalu, basi)'
+      : 'status PPPoE per ' + fmtDataAgeLabel(ageMs) + ' lalu',
+    onlineUsernames: expired ? [] : [...(onlineUsernames || [])]
+  };
+}
+function apAgeStale(ageMs) {
+  return Number.isFinite(Number(ageMs)) &&
+    Number(ageMs) > MIKROTIK_PRESENCE_MAX_AGE_MS;
+}
+function withPayloadAge(payload, now = Date.now()) {
+  if (!payload || typeof payload !== 'object') return payload;
+  const ts = Number(payload.timestamp);
+  const ageMs = Number.isFinite(ts) && ts > 0
+    ? Math.max(0, now - ts) : null;
+  const clients = payload.clients && typeof payload.clients === 'object'
+    ? { ...payload.clients } : payload.clients;
+  if (clients) {
+    const presence = clients.customerPresence;
+    if (presence && typeof presence === 'object') {
+      const at = Number(presence.at);
+      const presenceAgeMs = Number.isFinite(at) && at > 0
+        ? Math.max(0, now - at) : null;
+      const expired = presenceAgeMs === null ||
+        presenceAgeMs > MIKROTIK_PRESENCE_MAX_AGE_MS;
+      clients.customerPresence = {
+        ...presence,
+        available: Boolean(presence.available) && !expired,
+        ageMs: presenceAgeMs,
+        stale: expired || presenceAgeMs > 30000,
+        expired,
+        label: expired
+          ? 'status PPPoE belum terbaca (data terakhir ' +
+            fmtDataAgeLabel(presenceAgeMs) + ' lalu, basi)'
+          : 'status PPPoE per ' + fmtDataAgeLabel(presenceAgeMs) +
+            ' lalu',
+        onlineUsernames: expired ? []
+          : (Array.isArray(presence.onlineUsernames)
+            ? presence.onlineUsernames : [])
+      };
+    }
+    for (const key of ['pppoe', 'hotspot', 'voucher']) {
+      const c = clients[key];
+      if (!c || typeof c !== 'object') continue;
+      const fetchedAt = Number(c.fetchedAt);
+      const cAgeMs = Number.isFinite(fetchedAt) && fetchedAt > 0
+        ? Math.max(0, now - fetchedAt) : ageMs;
+      const stale = c.stale === true ||
+        (cAgeMs !== null && cAgeMs > MIKROTIK_PRESENCE_MAX_AGE_MS);
+      clients[key] = { ...c, stale,
+        staleAgeMs: stale ? cAgeMs : (c.staleAgeMs ?? null),
+        staleLabel: stale
+          ? 'data terakhir ' + fmtDataAgeLabel(cAgeMs) + ' lalu (basi)'
+          : (c.staleLabel ?? null),
+        ...(key === 'pppoe' && Array.isArray(c.presenceEvents)
+          ? { presenceEvents: c.presenceEvents.filter(e =>
+              now - Number(e && e.at) <= 10 * 60 * 1000) }
+          : {}) };
+    }
+    if (clients.apVoucher && typeof clients.apVoucher === 'object') {
+      const ap = clients.apVoucher;
+      const apAt = Number(ap.fetchedAt || ap.snapshotTs || ts);
+      const apAgeMs = Number.isFinite(apAt) && apAt > 0
+        ? Math.max(0, now - apAt) : ageMs;
+      const apStale = ap.stale === true ||
+        (apAgeMs !== null && apAgeMs > MIKROTIK_PRESENCE_MAX_AGE_MS);
+      clients.apVoucher = { ...ap, stale: apStale, ageMs: apAgeMs,
+        staleLabel: apStale
+          ? 'data AP terakhir ' + fmtDataAgeLabel(apAgeMs) +
+            ' lalu (basi)'
+          : (ap.staleLabel ?? null) };
+    }
+  }
+  return { ...payload, clients, cached: true, stale: true, ageMs,
+    staleLabel: 'data terakhir ' + fmtDataAgeLabel(ageMs) +
+      ' lalu (basi)' };
+}
 
 const isFixtureProcess = /[\\/]scripts[\\/]test-[^\\/]+\.js$/.test(String(process.argv[1] || ''));
 const trafficStatsStore = createTrafficStatsStore({
@@ -290,8 +422,12 @@ function pppoeCustomerLabels(now) {
 function feedPresenceTracker(pppoeBundle, now) {
   const activeRes = pppoeBundle && pppoeBundle.results.pppActive;
   const secretsRes = pppoeBundle && pppoeBundle.results.pppSecrets;
+  // Roster secret basi (query gagal, cache lama) tidak boleh
+  // memberi makan pelacak: secret yang sudah dihapus/dinonaktifkan
+  // sesudah bacaan terakhir akan tampak offline dan diumumkan.
   if (!pppoeBundle || !pppoeBundle.connected ||
-      !activeRes || !activeRes.ok || !secretsRes || !secretsRes.ok) {
+      isStaleMenuResult(activeRes, now) ||
+      isStaleMenuResult(secretsRes, now)) {
     return presenceTracker.recentEvents(now);
   }
   const labels = pppoeCustomerLabels(now);
@@ -333,7 +469,8 @@ function feedTopPanels(pppoeBundle, pppoeIfaces, apVoucher, now) {
   const activeRes = pppoeBundle && pppoeBundle.results.pppActive;
   const secretsRes = pppoeBundle && pppoeBundle.results.pppSecrets;
   if (!pppoeBundle || !pppoeBundle.connected ||
-      !activeRes || !activeRes.ok || !secretsRes || !secretsRes.ok) {
+      isStaleMenuResult(activeRes, now) ||
+      isStaleMenuResult(secretsRes, now)) {
     return topPanelsTracker.panels(now);
   }
   const labels = pppoeCustomerLabels(now);
@@ -814,6 +951,33 @@ function settle(promise, startedAt) {
  * (termasuk dobel); orphanActive = user aktif tanpa secret.
  * Fetch gagal -> field terkait null, bukan 0.
  */
+function summarizeStaleFields(results, meta = {}) {
+  const now = Number(meta.now) || Date.now();
+  let stale = false;
+  let staleAgeMs = null;
+  let fetchedAt = null;
+  for (const res of results || []) {
+    if (!res || !res.ok) continue;
+    const ageMs = menuResultAgeMs(res, now);
+    if (res.stale === true ||
+        (ageMs !== null && ageMs > MIKROTIK_PRESENCE_MAX_AGE_MS)) {
+      stale = true;
+      if (ageMs !== null) {
+        staleAgeMs = staleAgeMs === null ? ageMs
+          : Math.max(staleAgeMs, ageMs);
+      }
+    }
+    const at = Number(res.fetchedAt);
+    if (Number.isFinite(at) && at > 0) {
+      fetchedAt = fetchedAt === null ? at : Math.min(fetchedAt, at);
+    }
+  }
+  return { stale, staleAgeMs,
+    staleLabel: stale
+      ? 'data terakhir ' + fmtDataAgeLabel(staleAgeMs) + ' lalu (basi)'
+      : null,
+    fetchedAt };
+}
 function summarizePppoe(activeRes, secretsRes, meta = {}) {
   const base = {
     available: toBool(activeRes && activeRes.ok && secretsRes && secretsRes.ok),
@@ -823,7 +987,8 @@ function summarizePppoe(activeRes, secretsRes, meta = {}) {
     routerName: meta.routerName || null,
     active: null, activeUsers: null, sessions: null, orphanActive: null,
     disabledActive: null,
-    offline: null, disabled: null, enabled: null, total: null, activePercent: null
+    offline: null, disabled: null, enabled: null, total: null, activePercent: null,
+    ...summarizeStaleFields([activeRes, secretsRes], meta)
   };
   if (meta.configured === false || meta.connected === false) return base;
 
@@ -903,7 +1068,8 @@ function summarizeHotspot(activeRes, usersRes, meta = {}) {
     routerId: meta.routerId !== undefined ? meta.routerId : null,
     routerName: meta.routerName || null,
     active: null, activeSessions: null, activeUsers: null,
-    total: null, enabled: null, disabled: null, activePercent: null
+    total: null, enabled: null, disabled: null, activePercent: null,
+    ...summarizeStaleFields([activeRes, usersRes], meta)
   };
   if (meta.configured === false || meta.connected === false) {
     base.available = false;
@@ -2593,6 +2759,27 @@ const MENU_PRIORITY = ['resource', 'interfaces', 'pppActive',
   'bridgePorts', 'vlans'];
 const BUNDLE_DEADLINE_MS = 10000;
 const menuCache = new Map();
+/**
+ * Hasil menu dari cache lama sesudah query gagal/deadline.
+ * Berbatas umur: lewat batas menu itu hasilnya GAGAL jujur
+ * (belum terbaca) berlabel stale+umur, bukan ok dengan data
+ * lama tanpa batas yang tampil seolah segar.
+ */
+function staleMenuResult(key, hit, now = Date.now(), cause = null) {
+  if (!hit) return null;
+  const ageMs = Math.max(0, now - hit.at);
+  const maxAgeMs = MENU_STALE_MAX_MS[key] ??
+    MENU_STALE_DEFAULT_MAX_MS;
+  if (ageMs > maxAgeMs) {
+    return { ok: false, data: null, cached: true, stale: true,
+      expired: true, fetchedAt: hit.at, ageMs, maxAgeMs,
+      error: 'Data MikroTik terakhir sudah basi (' +
+        fmtDataAgeLabel(ageMs) + ' lalu) dan bacaan baru gagal' +
+        (cause ? ': ' + cause : '') };
+  }
+  return { ok: true, data: structuredClone(hit.data), error: null,
+    cached: true, stale: true, fetchedAt: hit.at, ageMs, maxAgeMs };
+}
 async function fetchRouterBundle(routerId, needs) {
   let conn;
   try {
@@ -2633,17 +2820,16 @@ async function fetchRouterBundle(routerId, needs) {
       const cacheKey = `${routerId}|${key}`;
       const hit = ttl ? menuCache.get(cacheKey) : null;
       if (hit && Date.now() - hit.at < ttl) {
-        results[key] = { ok: true, data: structuredClone(hit.data), error: null, cached: true, fetchedAt: hit.at };
+        results[key] = { ok: true, data: structuredClone(hit.data),
+          error: null, cached: true, stale: false, fetchedAt: hit.at,
+          ageMs: Math.max(0, Date.now() - hit.at) };
         continue;
       }
       const remainingMs = deadlineAt - Date.now();
       if (remainingMs <= 500) {
-        // Deadline bundle: menu sisa jujur belum terbaca (atau
-        // cache lama bila ada), payload inti tetap terkirim.
-        if (hit) {
-          results[key] = { ok: true, data: structuredClone(hit.data),
-            error: null, cached: true, stale: true, fetchedAt: hit.at };
-        }
+        // Deadline bundle: cache lama hanya bila masih dalam
+        // batas umur menu itu; lewat batas = belum terbaca.
+        if (hit) results[key] = staleMenuResult(key, hit);
         continue;
       }
       results[key] = await settle(
@@ -2651,10 +2837,10 @@ async function fetchRouterBundle(routerId, needs) {
       if (ttl && results[key].ok) {
         menuCache.set(cacheKey, { at: Date.now(), data: structuredClone(results[key].data) });
       } else if (!results[key].ok && hit) {
-        // Query gagal: data menu terakhir lebih jujur daripada
-        // panel kosong, berlabel stale + waktu bacaan asal.
-        results[key] = { ok: true, data: structuredClone(hit.data),
-          error: null, cached: true, stale: true, fetchedAt: hit.at };
+        // Query gagal: data menu terakhir hanya dalam batas
+        // umur, berlabel stale + umur; lewat batas gagal jujur.
+        results[key] = staleMenuResult(key, hit, Date.now(),
+          results[key].error);
         continue;
       }
       if (!results[key].ok) {
@@ -2946,7 +3132,8 @@ async function buildOfflinePayload(effectiveRouterId, err, roles) {
       voucher: hotspot,
       voucherSource: nocVoucherSource(dashboardSnapshot),
       billing: withBillingSessionOnline(customerStats, null),
-      apVoucher: { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] },
+      customerPresence: customerPresenceShape(false, null, [], now),
+      apVoucher: { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [], stale: true, ageMs: null, staleLabel: 'data AP belum terbaca' },
       categories: {
         billingCustomers: withBillingSessionOnline(customerStats, null),
         apVoucher: { available: false, total: null, online: null, offline: null },
@@ -3016,8 +3203,7 @@ async function getNocData(routerId = null, isUserRequest = true) {
     // terakhir ada. Umur jujur dikirim agar header bisa
     // menandai DATA BASI bila refresh terlalu lama.
     pending.catch(() => {});
-    const ageMs = Math.max(0, Date.now() - cached.time);
-    return { ...cached.payload, cached: true, stale: true, ageMs };
+    return withPayloadAge(cached.payload);
   }
   return pending;
 }
@@ -3071,13 +3257,16 @@ async function fetchNocData(effectiveRouterId) {
     if (stale && stale.payload && stale.payload.ok !== false) {
       const staleAlerts = (Array.isArray(stale.payload.alerts)
         ? stale.payload.alerts : []).map(a => ({ ...a, stale: true }));
+      const aged = withPayloadAge(stale.payload);
       return {
-        ...stale.payload,
+        ...aged,
         ok: false,
         offline: true,
         cached: true,
+        stale: true,
         alerts: staleAlerts,
-        warning: 'Koneksi MikroTik terputus (menampilkan data terakhir)',
+        warning: 'Koneksi MikroTik terputus (menampilkan ' +
+          aged.staleLabel + ')',
         health: { status: 'offline', degraded: true,
           reasons: [...new Set(['noc-offline',
             ...staleAlerts.map(a => a.type)])],
@@ -3219,7 +3408,8 @@ async function fetchNocData(effectiveRouterId) {
       configured: Boolean(roles.pppoe),
       connected: toBool(pppoeBundle && pppoeBundle.connected),
       routerId: pppoeId,
-      routerName: roles.pppoe ? roles.pppoe.name : null
+      routerName: roles.pppoe ? roles.pppoe.name : null,
+      now
     }
   );
   // Bacaan sesi jatuh 0/parsial berkala tidak boleh menimpa angka sehat:
@@ -3244,6 +3434,10 @@ async function fetchNocData(effectiveRouterId) {
   }
   pppoeClients.presenceEvents = pppoePartialDrop ? [] : feedPresenceTracker(pppoeBundle, now);
   pppoeClients.presence = presenceTracker.snapshot();
+  if (pppoeClients.stale) {
+    warnings.push('Data secret PPPoE ' + pppoeClients.staleLabel +
+      '; pengumuman offline ditahan sampai bacaan segar');
+  }
   const hotspotClients = summarizeHotspot(
     voucherBundle ? voucherBundle.results.hotspotActive : null,
     voucherBundle ? voucherBundle.results.hotspotUsers : null,
@@ -3251,7 +3445,8 @@ async function fetchNocData(effectiveRouterId) {
       configured: Boolean(roles.voucher),
       connected: toBool(voucherBundle && voucherBundle.connected),
       routerId: voucherId,
-      routerName: roles.voucher ? roles.voucher.name : null
+      routerName: roles.voucher ? roles.voucher.name : null,
+      now
     }
   );
   // Waktu bacaan online voucher selalu menyertai angkanya, supaya
@@ -3274,6 +3469,10 @@ async function fetchNocData(effectiveRouterId) {
       });
       warnings.push('Data user voucher sesaat belum terbaca, menampilkan data terakhir');
     }
+  }
+
+  if (hotspotClients.stale) {
+    warnings.push('Data user voucher ' + hotspotClients.staleLabel);
   }
 
   // --- Traffic terpisah: WAN / PPPoE / Voucher (total = WAN, bukan
@@ -3448,9 +3647,11 @@ async function fetchNocData(effectiveRouterId) {
     { id: effectiveRouterId, name: mainRouterName || null },
     mainRole
   );
+  // AP presence tidak diproses dari roster secret basi: secret AP
+  // yang sudah dihapus tidak boleh diumumkan offline.
   const apVerified = toBool(pppoeBundle && pppoeBundle.connected &&
-    pppoeBundle.results.pppActive && pppoeBundle.results.pppActive.ok &&
-    pppoeBundle.results.pppSecrets && pppoeBundle.results.pppSecrets.ok);
+    !isStaleMenuResult(pppoeBundle.results.pppActive, now) &&
+    !isStaleMenuResult(pppoeBundle.results.pppSecrets, now));
   const apVoucher = apVerified
     ? apVoucherService.summarizeFromNoc({
         routerKey: pppoeId, routerName: roles.pppoe ? roles.pppoe.name : null,
@@ -3466,6 +3667,15 @@ async function fetchNocData(effectiveRouterId) {
           ? (voucherBundle.results.hotspotServers.data || []) : []
       })
     : { available: false, total: null, enabled: null, online: null, offline: null, disabled: null, items: [] };
+  if (apVoucher.available) {
+    const secretsRes = pppoeBundle.results.pppSecrets;
+    apVoucher.fetchedAt = Number(secretsRes.fetchedAt) || now;
+    apVoucher.ageMs = Math.max(0, now - apVoucher.fetchedAt);
+    apVoucher.stale = apAgeStale(apVoucher.ageMs);
+    apVoucher.staleLabel = apVoucher.stale
+      ? 'data AP terakhir ' + fmtDataAgeLabel(apVoucher.ageMs) +
+        ' lalu (basi)' : null;
+  }
   const customerStatsOnline = withBillingSessionOnline(customerStats, apVoucher);
   // Stok voucher dari snapshot bersama yang sama dengan
   // Dashboard/APK (timeout + label sebagian identik), bukan race
@@ -3615,12 +3825,12 @@ async function fetchNocData(effectiveRouterId) {
       // Presence per pelanggan untuk Peta PPPoE: nama sesi aktif
       // terverifikasi bundle; belum terbaca = available false,
       // bukan semua pelanggan offline.
-      customerPresence: {
-        available: Boolean(activePppoeRows) ||
-          (lastActivePppoeNames.at > 0 && now - lastActivePppoeNames.at <= 120000),
-        at: lastActivePppoeNames.at || null,
-        onlineUsernames: [...activePppoeNames]
-      },
+      customerPresence: customerPresenceShape(
+        Boolean(activePppoeRows) ||
+          (lastActivePppoeNames.at > 0 &&
+            now - lastActivePppoeNames.at <=
+              MIKROTIK_PRESENCE_MAX_AGE_MS),
+        lastActivePppoeNames.at || null, activePppoeNames, now),
       apVoucher,
       categories: {
         billingCustomers: customerStatsOnline,
@@ -4093,6 +4303,10 @@ function publicClientAggregate(x) {
     disabledActive: x.disabledActive ?? null,
     orphanActive: x.orphanActive ?? null,
     onlineFetchedAt: x.onlineFetchedAt || null,
+    stale: toBool(x.stale),
+    staleAgeMs: x.staleAgeMs ?? null,
+    staleLabel: x.staleLabel || null,
+    fetchedAt: x.fetchedAt || null,
     presenceEvents: (Array.isArray(x.presenceEvents) ? x.presenceEvents : []).map(e => ({
       id: e.id, type: e.type, label: 'Pelanggan', at: e.at,
       ...(e.count !== undefined ? { count: e.count } : {})
@@ -4459,10 +4673,16 @@ module.exports = {
       if (entry && entry.payload && (!best || entry.time > best.time)) best = entry;
     }
     if (!best) return null;
+    const ageMs = Math.max(0,
+      Date.now() - (best.payload.timestamp || best.time));
     return {
-      payload: best.payload,
+      payload: withPayloadAge(best.payload),
       cachedAt: best.time,
-      ageMs: Math.max(0, Date.now() - (best.payload.timestamp || best.time))
+      ageMs,
+      stale: ageMs > MIKROTIK_PRESENCE_MAX_AGE_MS,
+      staleLabel: 'data terakhir ' + fmtDataAgeLabel(ageMs) +
+        ' lalu' + (ageMs > MIKROTIK_PRESENCE_MAX_AGE_MS
+          ? ' (basi)' : '')
     };
   },
   getMikrotikInterfaceSetup,
@@ -4528,6 +4748,12 @@ module.exports = {
     hasRoleKeyword,
     withOltPonAge,
     refreshOltPonHealth,
+    staleMenuResult,
+    isStaleMenuResult,
+    withPayloadAge,
+    customerPresenceShape,
+    fmtDataAgeLabel,
+    MIKROTIK_PRESENCE_MAX_AGE_MS,
     getOltPonHealth,
     _setOltPonCacheForTest: (cache) => { oltPonCache = cache; },
     _getOltPonCacheForTest: () => oltPonCache,

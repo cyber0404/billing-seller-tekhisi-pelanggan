@@ -4,6 +4,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 let Database = null;
 try { Database = require('better-sqlite3'); } catch (_) { Database = null; }
 let logger = console;
@@ -73,6 +74,190 @@ function telegramArchiveInFlight(fileName) {
 // Pastikan direktori backup ada
 if (!fs.existsSync(backupDir)) {
   fs.mkdirSync(backupDir, { recursive: true });
+}
+
+/**
+ * Enkripsi arsip backup Telegram (audit 2026-12-27 #4).
+ * Dulu tar.gz berisi database + settings (secret plaintext) +
+ * sesi WA dikirim apa adanya ke Telegram: siapa pun yang memegang
+ * berkas/akses chat itu memegang seluruh isi server. Sekarang
+ * arsip dienkripsi AES-256-GCM sebelum dikirim; yang terkirim
+ * hanya berkas .enc.
+ *
+ * Kunci TIDAK dikarang baru dan tidak pernah ditampilkan:
+ * 1. env SETTINGS_MASTER_KEY bila terisi kuat (bukan nilai bawaan
+ *    publik di kode), atau
+ * 2. session_secret persisten yang sudah ada di settings.json
+ *    (dibuat acak 64 hex oleh settingsManager).
+ * Tanpa kunci kuat, kirim Telegram DIBATALKAN (gagal tertutup),
+ * bukan diam-diam mengirim plaintext; panel + notifikasi jujur.
+ * Restore: unggah .enc di menu Backup & Pemulihan (server
+ * mendekripsi dengan kunci yang sama), atau skrip darurat
+ * scripts/decrypt-gobesnet-backup.js di server baru dengan kunci
+ * dari env. Imam wajib menyimpan salinan kunci itu di tempat
+ * aman terpisah dari Telegram untuk pemulihan server baru.
+ * Format: baris header JSON + ciphertext + tag GCM 16 byte.
+ */
+const BACKUP_ENC_MAGIC = 'GOBESNET-BACKUP-ENC';
+const BACKUP_ENC_INFO = 'gobesnet-backup-v1';
+const INSECURE_BACKUP_KEYS = new Set([
+  '', 'default-master-key-change-this-in-production',
+  'change-this-to-random-secret-key',
+  'rahasia-portal-pelanggan-default-ganti-ini',
+  'rahasia-api-pelanggan-gobesnet-default',
+  'your-session-secret', 'secret', 'session-secret'
+]);
+function readPersistedSettings() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+  } catch (_) { return {}; }
+}
+/** Kandidat kunci yang sudah ada, terkuat/utama dulu. Nilai kunci
+ * hanya dipakai internal; jangan dicatat/ditampilkan. */
+function backupKeyCandidates(options = {}) {
+  const env = options.env || process.env;
+  const settings = options.settings || readPersistedSettings();
+  const out = [];
+  const envKey = String(env.SETTINGS_MASTER_KEY || '').trim();
+  if (envKey && !INSECURE_BACKUP_KEYS.has(envKey) && envKey.length >= 16) {
+    out.push({ keyMaterial: envKey, source: 'env SETTINGS_MASTER_KEY' });
+  }
+  const sessionSecret = String(settings.session_secret || '').trim();
+  if (sessionSecret && !INSECURE_BACKUP_KEYS.has(sessionSecret) &&
+      sessionSecret.length >= 32) {
+    out.push({ keyMaterial: sessionSecret, source: 'session_secret pengaturan server' });
+  }
+  // Skrip darurat server baru: kunci yang sama dimasukkan Imam
+  // lewat env, bukan argumen baris perintah (riwayat shell).
+  const rescueKey = String(env.GOBESNET_BACKUP_KEY || '').trim();
+  if (rescueKey && !INSECURE_BACKUP_KEYS.has(rescueKey) && rescueKey.length >= 16 &&
+      !out.some(c => c.keyMaterial === rescueKey)) {
+    out.push({ keyMaterial: rescueKey, source: 'env GOBESNET_BACKUP_KEY' });
+  }
+  return out;
+}
+function backupEncryptionStatus(options = {}) {
+  const candidates = backupKeyCandidates(options);
+  if (candidates.length) {
+    return { ready: true, source: candidates[0].source,
+      reason: `Arsip Telegram terenkripsi AES-256-GCM, kunci dari ${candidates[0].source} (nilai kunci tidak ditampilkan). Simpan salinan kunci itu di tempat aman terpisah dari Telegram untuk pemulihan server baru.` };
+  }
+  return { ready: false, source: null,
+    reason: 'Kunci enkripsi backup belum kuat: env SETTINGS_MASTER_KEY belum terisi dan session_secret persisten belum memenuhi syarat. Kirim Telegram dibatalkan agar database/settings/sesi WA tidak terkirim plaintext; backup lokal tetap dibuat.' };
+}
+function deriveBackupKey(keyMaterial, salt) {
+  return Buffer.from(crypto.hkdfSync('sha256',
+    Buffer.from(String(keyMaterial), 'utf8'), salt, BACKUP_ENC_INFO, 32));
+}
+async function encryptBackupFile(inPath, outPath, options = {}) {
+  const candidates = options.keyCandidates || backupKeyCandidates(options);
+  if (!candidates.length) {
+    throw new Error(backupEncryptionStatus(options).reason);
+  }
+  const { keyMaterial, source } = candidates[0];
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const header = JSON.stringify({
+    magic: BACKUP_ENC_MAGIC, version: 1, alg: 'aes-256-gcm',
+    kdf: 'hkdf-sha256', info: BACKUP_ENC_INFO,
+    salt: salt.toString('base64'), iv: iv.toString('base64'),
+    keySource: source, createdAt: new Date().toISOString()
+  }) + '\n';
+  const cipher = crypto.createCipheriv('aes-256-gcm',
+    deriveBackupKey(keyMaterial, salt), iv);
+  const tmpPath = outPath + '.tmp-' + process.pid;
+  try {
+    await new Promise((resolve, reject) => {
+      const out = fs.createWriteStream(tmpPath, { mode: 0o600 });
+      out.on('error', reject);
+      out.write(header);
+      const input = fs.createReadStream(inPath);
+      input.on('error', reject);
+      cipher.on('error', reject);
+      input.pipe(cipher).pipe(out, { end: false });
+      cipher.on('end', () => {
+        out.end(cipher.getAuthTag(), resolve);
+      });
+    });
+    fs.renameSync(tmpPath, outPath);
+    return { fileName: path.basename(outPath), keySource: source,
+      size: fs.statSync(outPath).size };
+  } catch (e) {
+    try { fs.unlinkSync(tmpPath); } catch (_) {}
+    throw e;
+  }
+}
+function readBackupEncHeader(filePath) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(4096);
+    const read = fs.readSync(fd, buf, 0, buf.length, 0);
+    const nl = buf.indexOf(0x0a, 0);
+    if (nl < 0 || nl >= read) throw new Error('Header enkripsi backup tidak terbaca.');
+    const header = JSON.parse(buf.toString('utf8', 0, nl));
+    if (!header || header.magic !== BACKUP_ENC_MAGIC || header.version !== 1 ||
+        header.alg !== 'aes-256-gcm' || header.kdf !== 'hkdf-sha256') {
+      throw new Error('Berkas bukan arsip backup terenkripsi Gobes Net yang dikenal.');
+    }
+    return { header, headerBytes: nl + 1 };
+  } finally { fs.closeSync(fd); }
+}
+function isEncryptedBackupData(buffer) {
+  try {
+    const nl = buffer.indexOf(0x0a);
+    if (nl < 0 || nl > 4096) return false;
+    const header = JSON.parse(buffer.toString('utf8', 0, nl));
+    return Boolean(header && header.magic === BACKUP_ENC_MAGIC && header.version === 1);
+  } catch (_) { return false; }
+}
+async function decryptBackupFile(inPath, outPath, options = {}) {
+  const { header, headerBytes } = readBackupEncHeader(inPath);
+  const size = fs.statSync(inPath).size;
+  if (size <= headerBytes + 16) throw new Error('Arsip backup terenkripsi rusak/terpotong.');
+  const salt = Buffer.from(String(header.salt || ''), 'base64');
+  const iv = Buffer.from(String(header.iv || ''), 'base64');
+  if (salt.length !== 16 || iv.length !== 12) {
+    throw new Error('Header enkripsi backup tidak sah.');
+  }
+  const tagFd = fs.openSync(inPath, 'r');
+  const tag = Buffer.alloc(16);
+  try { fs.readSync(tagFd, tag, 0, 16, size - 16); } finally { fs.closeSync(tagFd); }
+  let candidates = options.keyCandidates || backupKeyCandidates(options);
+  // Petunjuk sumber kunci di header didahulukan; kandidat lain
+  // tetap dicoba (mis. kunci dipindah dari session_secret ke env).
+  candidates = [...candidates].sort((a, b) =>
+    (b.source === header.keySource) - (a.source === header.keySource));
+  if (!candidates.length) {
+    throw new Error('Kunci dekripsi backup tidak tersedia di server ini (env SETTINGS_MASTER_KEY / session_secret pengaturan). Arsip tidak bisa dibuka tanpa kunci yang sama saat backup dibuat.');
+  }
+  let lastErr = null;
+  for (const candidate of candidates) {
+    const tmpPath = outPath + '.tmp-' + process.pid;
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm',
+        deriveBackupKey(candidate.keyMaterial, salt), iv);
+      decipher.setAuthTag(tag);
+      await new Promise((resolve, reject) => {
+        const input = fs.createReadStream(inPath,
+          { start: headerBytes, end: size - 16 - 1 });
+        const out = fs.createWriteStream(tmpPath, { mode: 0o600 });
+        input.on('error', reject);
+        decipher.on('error', reject);
+        out.on('error', reject);
+        out.on('finish', resolve);
+        input.pipe(decipher).pipe(out);
+      });
+      fs.renameSync(tmpPath, outPath);
+      return { fileName: path.basename(outPath), keySource: candidate.source,
+        size: fs.statSync(outPath).size };
+    } catch (e) {
+      lastErr = e;
+      try { fs.unlinkSync(tmpPath); } catch (_) {}
+    }
+  }
+  throw new Error('Dekripsi backup gagal: kunci tidak cocok atau berkas rusak/diubah (' +
+    String(lastErr && lastErr.message || 'auth gagal') + ').');
 }
 
 /**
@@ -830,6 +1015,157 @@ function restoreUploadsFromTar(backupFileName, options = {}) {
 }
 
 /**
+ * Pulihkan arsip backup Telegram terenkripsi (.enc) yang diunggah
+ * admin. Dekripsi dengan kunci server yang sama, lalu:
+ * - database + settings dikeluarkan ke folder backups/ sebagai
+ *   berkas restore terdaftar (admin memulihkannya lewat tombol
+ *   Restore yang sudah ada, dengan semua pagar rekonsiliasi/
+ *   field terlindungi yang berlaku; tidak langsung menimpa live),
+ * - public/uploads dipulihkan lewat restoreUploadsFromTar
+ *   (payment_proofs/qris tetap tidak ditimpa),
+ * - sesi WA TIDAK dipulihkan otomatis (scan ulang/manual),
+ *   dilaporkan jujur.
+ * Arsip plaintext hasil dekripsi hanya berkas sementara dan
+ * selalu dihapus sesudahnya.
+ */
+async function restoreEncryptedBackup(backupFileName, options = {}) {
+  const { execFileSync } = require('child_process');
+  const srcDir = path.resolve(options.backupDir || backupDir);
+  const safeName = path.basename(String(backupFileName || ''));
+  const encPath = path.join(srcDir, safeName);
+  if (!safeName || !fs.existsSync(encPath) || !fs.statSync(encPath).isFile()) {
+    return { success: false, error: `File backup tidak ditemukan: ${safeName}` };
+  }
+  const stamp = Date.now();
+  const tmpTarName = `.restore-enc-${process.pid}-${stamp}.tar.gz`;
+  const tmpTarPath = path.join(srcDir, tmpTarName);
+  const tmpDir = path.join(srcDir, `.restore-enc-dir-${process.pid}-${stamp}`);
+  try {
+    await decryptBackupFile(encPath, tmpTarPath, options);
+    const listOut = execFileSync('tar', ['-tzf', tmpTarPath],
+      { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    const rawMembers = String(listOut).split('\n')
+      .map(s => s.trim()).filter(Boolean);
+    const members = rawMembers.map(s => s.replace(/^\.\//, ''));
+    const rawMemberOf = (stripped) =>
+      rawMembers[members.indexOf(stripped)] || stripped;
+    for (const name of members) {
+      if (name.includes('\\') || name.includes('\0') || path.isAbsolute(name) ||
+          name.split('/').some(seg => seg === '..')) {
+        return { success: false, error: `Arsip ditolak: path tidak aman "${name}".` };
+      }
+    }
+    const dbMember = members.find(m =>
+      /^backups\/(billing_db_.+\.db)$/.test(m));
+    const settingsMember = members.find(m =>
+      /^backups\/(settings_.+\.json)$/.test(m));
+    const hasUploads = members.some(m =>
+      m === 'public/uploads' || m.startsWith('public/uploads/'));
+    const hasWaSession = members.some(m =>
+      /(^|\/)auth_info_baileys(\/|$)/.test(m) || /whatsapp.*session/i.test(m));
+    if (!dbMember && !settingsMember && !hasUploads) {
+      return { success: false,
+        error: 'Arsip terenkripsi terbuka, tetapi tidak berisi database/settings/uploads Gobes Net.' };
+    }
+    // Member database/settings wajib berkas biasa, bukan tautan.
+    if (dbMember || settingsMember) {
+      const verboseOut = execFileSync('tar', ['-tvzf', tmpTarPath],
+        { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+      for (const line of String(verboseOut).split('\n')) {
+        const isWanted = (dbMember && line.includes(dbMember)) ||
+          (settingsMember && line.includes(settingsMember));
+        if (isWanted && line.charAt(0) !== '-') {
+          return { success: false,
+            error: 'Arsip ditolak: database/settings bukan berkas biasa.' };
+        }
+      }
+    }
+    let databaseFile = null, settingsFile = null;
+    const extractOne = (member, prefix) => {
+      fs.mkdirSync(tmpDir, { recursive: true });
+      execFileSync('tar',
+        ['-xzf', tmpTarPath, '-C', tmpDir,
+          '--no-same-owner', '--no-same-permissions', '--', rawMemberOf(member)],
+        { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+      const extracted = path.join(tmpDir, ...member.split('/'));
+      const st = fs.lstatSync(extracted);
+      if (!st.isFile() || st.isSymbolicLink()) {
+        throw new Error(`Arsip ditolak: "${member}" bukan berkas biasa.`);
+      }
+      if (st.size > 1024 * 1024 * 1024) {
+        throw new Error(`Arsip ditolak: "${member}" melebihi 1 GB.`);
+      }
+      const destName = `${prefix}_${stamp}_${path.basename(member)}`;
+      const destPath = path.join(srcDir, destName);
+      fs.copyFileSync(extracted, destPath);
+      try { fs.chmodSync(destPath, 0o600); } catch (_) {}
+      return destName;
+    };
+    if (dbMember) {
+      databaseFile = extractOne(dbMember, 'uploaded_db');
+      const head = Buffer.alloc(16);
+      const fd = fs.openSync(path.join(srcDir, databaseFile), 'r');
+      try { fs.readSync(fd, head, 0, 16, 0); } finally { fs.closeSync(fd); }
+      if (head.toString('utf8') !== 'SQLite format 3\0') {
+        try { fs.unlinkSync(path.join(srcDir, databaseFile)); } catch (_) {}
+        return { success: false,
+          error: 'Database di dalam arsip bukan SQLite yang valid. Restore dibatalkan.' };
+      }
+    }
+    if (settingsMember) {
+      settingsFile = extractOne(settingsMember, 'uploaded_settings');
+      try {
+        const parsed = JSON.parse(
+          fs.readFileSync(path.join(srcDir, settingsFile), 'utf8'));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('bukan objek JSON');
+        }
+      } catch (e) {
+        try { fs.unlinkSync(path.join(srcDir, settingsFile)); } catch (_) {}
+        if (databaseFile) {
+          try { fs.unlinkSync(path.join(srcDir, databaseFile)); } catch (_) {}
+        }
+        return { success: false,
+          error: 'Settings di dalam arsip tidak valid (' + e.message + '). Restore dibatalkan.' };
+      }
+    }
+    let uploads = null;
+    if (hasUploads) {
+      uploads = restoreUploadsFromTar(tmpTarName,
+        { backupDir: srcDir, uploadsRoot: options.uploadsRoot });
+      if (!uploads.success && !databaseFile && !settingsFile) {
+        return { success: false, error: uploads.error };
+      }
+    }
+    logger.info(`[Backup] Arsip terenkripsi dibuka: db=${databaseFile || '-'} ` +
+      `settings=${settingsFile || '-'} uploads=${uploads ? uploads.restored : 0} ` +
+      `sesiWA=${hasWaSession ? 'tidak dipulihkan otomatis' : 'tidak ada'}`);
+    return {
+      success: true, encryptedRestore: true, fileName: safeName,
+      databaseFile, settingsFile,
+      restored: uploads ? uploads.restored : 0,
+      skippedProtected: uploads ? uploads.skippedProtected : 0,
+      uploadsError: uploads && !uploads.success ? uploads.error : null,
+      waSessionSkipped: hasWaSession,
+      timestamp: getNowLocalISO(),
+      message: 'Arsip terenkripsi berhasil dibuka.' +
+        (databaseFile ? ` Database siap dipulihkan dari daftar backup: ${databaseFile}.` : '') +
+        (settingsFile ? ` Pengaturan siap dipulihkan dari daftar backup: ${settingsFile}.` : '') +
+        (uploads && uploads.success
+          ? ` ${uploads.restored} file uploads dipulihkan, ${uploads.skippedProtected} file payment/qris sengaja tidak ditimpa.` : '') +
+        (uploads && !uploads.success ? ` Uploads gagal dipulihkan: ${uploads.error}` : '') +
+        (hasWaSession ? ' Sesi WhatsApp tidak dipulihkan otomatis; scan ulang bila perlu.' : '')
+    };
+  } catch (e) {
+    logger.error(`[Backup] Gagal membuka arsip terenkripsi: ${e.message}`);
+    return { success: false, error: e.message };
+  } finally {
+    try { fs.unlinkSync(tmpTarPath); } catch (_) {}
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+
+/**
  * Parse timestamp dari nama file backup secara fleksibel
  */
 function parseBackupTimestamp(fileName, stats) {
@@ -1009,9 +1345,11 @@ function rotateLocalBackups(options = {}) {
   let staleArchives = 0;
   try {
     for (const f of fs.readdirSync(backupDir)) {
-      const isTar = /^gobesnet-backup-.+\.tar\.gz(\.part-\d+)?$/.test(f);
-      const isRestoreTmp = /^\.restore-test-.+\.db(-wal|-shm)?$/.test(f);
-      const isUploadedTar = /^uploaded_uploads_\d+_.+\.(tar|tar\.gz|tgz)$/i.test(f);
+      const isTar = /^gobesnet-backup-.+\.tar\.gz(\.enc)?(\.part-\d+)?$/.test(f);
+      const isRestoreTmp = /^\.restore-test-.+\.db(-wal|-shm)?$/.test(f) ||
+        /^\.restore-enc-.+\.tar\.gz$/.test(f);
+      const isUploadedTar = /^uploaded_uploads_\d+_.+\.(tar|tar\.gz|tgz)$/i.test(f) ||
+        /^uploaded_backup_\d+_.+\.enc$/i.test(f);
       if ((!isTar && !isRestoreTmp && !isUploadedTar) || protect.has(f)) continue;
       const fp = path.join(backupDir, f);
       try {
@@ -1121,6 +1459,7 @@ let installedSchedule = null; // {schedule, timezone} yang benar-benar terpasang
 let lastScheduledRun = null;  // {at, ok, detail, telegramState}
 let catchUpTimer = null;
 let catchUpScheduledAt = null; // backup lokal sekali kejar ketertinggalan (bukan mengubah setting)
+let pendingTelegramRetry = null; // {timer, nextRetryAt, attempt, files, missing, encName, resultFileName}
 function autoBackupEnabledValue(value) {
   return parseBooleanSetting(value, true);
 }
@@ -1215,6 +1554,9 @@ function getAutoBackupStatus() {
     localKeepPairs: LOCAL_BACKUP_KEEP_PAIRS,
     localMaxMB: LOCAL_BACKUP_MAX_MB,
     localPolicy: `Backup utama ke Telegram; lokal hanya ${LOCAL_BACKUP_KEEP_PAIRS} pasang terbaru, maks ${LOCAL_BACKUP_MAX_MB} MB`,
+    backupEncryption: backupEncryptionStatus(),
+    telegramRetryPending: Boolean(pendingTelegramRetry),
+    telegramRetryAt: pendingTelegramRetry ? pendingTelegramRetry.nextRetryAt : null,
     lastTelegram
   };
 }
@@ -1228,6 +1570,137 @@ function recordTelegramBackup(ok, detail, state) {
       detail: String(detail || '').slice(0, 200)
     });
   } catch (_) {}
+}
+
+/**
+ * Kirim bagian-bagian arsip ke chat admin dengan retry hanya
+ * untuk pasangan (bagian, chat) yang belum berhasil — chat yang
+ * sudah menerima bagian itu tidak dikirim ulang (audit #8).
+ * parts: [{name, filePath, caption}]; sender(filePath, caption,
+ * {targets}) -> false | {sentChats, failedChats, errors}.
+ * missing awal (dari retry tertunda) membatasi tujuan per bagian.
+ */
+async function sendBackupParts(parts, sender, options = {}) {
+  const delays = Array.isArray(options.retryDelaysMs)
+    ? options.retryDelaysMs : [0, 3000, 10000];
+  // missing: Map nama bagian -> Set chat yang belum menerima,
+  // atau null = belum tahu (kirim ke semua chat).
+  const missing = new Map();
+  for (const part of parts) {
+    const prior = (options.missing || []).find(m => m.name === part.name);
+    missing.set(part.name, prior && !prior.unknown
+      ? new Set((prior.chats || []).map(String)) : null);
+  }
+  let sentCount = 0;
+  const errors = [];
+  for (let round = 0; round < delays.length; round++) {
+    const todo = parts.filter(p => {
+      const m = missing.get(p.name);
+      return m === null || m.size > 0;
+    });
+    if (!todo.length) break;
+    if (delays[round] > 0) {
+      await new Promise(r => setTimeout(r, delays[round]));
+    }
+    for (const part of todo) {
+      const m = missing.get(part.name);
+      const result = await sender(part.filePath, part.caption,
+        m === null ? {} : { targets: [...m] });
+      if (!result) {
+        // Telegram nonaktif/tidak terkonfigurasi di tengah jalan:
+        // tujuan belum diketahui tetap null agar retry berikutnya
+        // mencoba semua chat lagi, bukan terkunci sentinel.
+        errors.push('Telegram tidak terkirim (nonaktif/belum terkonfigurasi)');
+        continue;
+      }
+      sentCount += (result.sentChats || []).length;
+      for (const e of result.errors || []) errors.push(e);
+      missing.set(part.name, new Set((result.failedChats || []).map(String)));
+    }
+  }
+  const missingList = parts
+    .map(p => {
+      const m = missing.get(p.name);
+      return m === null
+        ? { name: p.name, chats: [], unknown: true }
+        : { name: p.name, chats: [...m] };
+    })
+    .filter(m => m.unknown || m.chats.length);
+  const failedCount = missingList.reduce(
+    (s, m) => s + (m.unknown ? 1 : m.chats.length), 0);
+  return { ok: failedCount === 0, sentCount, failedCount,
+    errors: [...new Set(errors)].slice(0, 3), missing: missingList };
+}
+function cleanupTelegramArchiveFiles(names) {
+  for (const name of names || []) {
+    try { fs.unlinkSync(path.join(backupDir, path.basename(name))); } catch (_) {}
+    unmarkTelegramArchiveInFlight(name);
+  }
+}
+function cancelPendingTelegramRetry(reason) {
+  if (!pendingTelegramRetry) return;
+  clearTimeout(pendingTelegramRetry.timer);
+  cleanupTelegramArchiveFiles(pendingTelegramRetry.files);
+  logger.info('[Backup] Retry Telegram tertunda dibatalkan: ' + reason);
+  pendingTelegramRetry = null;
+}
+/** Gagal kirim sesudah retry cepat: coba lagi berkas terenkripsi
+ * yang sama 15 menit kemudian (maks 2x), hanya pasangan
+ * (bagian, chat) yang belum berhasil. Berkas dilindungi dari
+ * rotasi selama menunggu; restart proses membatalkannya dan
+ * catatan panel tetap jujur gagal/tertunda. */
+function scheduleTelegramRetry(state, options = {}) {
+  const delayMs = Number.isFinite(Number(options.telegramRetryDelayMs))
+    ? Math.max(0, Number(options.telegramRetryDelayMs)) : 15 * 60 * 1000;
+  const maxRetries = Number.isFinite(Number(options.telegramRetryMax))
+    ? Math.max(0, Number(options.telegramRetryMax)) : 2;
+  if (state.attempt >= maxRetries) return false;
+  const nextRetryAt = new Date(Date.now() + delayMs).toISOString();
+  const timer = setTimeout(async () => {
+    const current = pendingTelegramRetry;
+    pendingTelegramRetry = null;
+    if (!current) return;
+    try {
+      const { sendAdminDocument } = require('./telegramBot');
+      const parts = current.parts.filter(p =>
+        fs.existsSync(p.filePath));
+      if (parts.length !== current.parts.length) {
+        throw new Error('Berkas arsip retry Telegram hilang dari disk; backup lokal tetap ada, kiriman Telegram malam itu gagal.');
+      }
+      const sent = await sendBackupParts(parts, sendAdminDocument,
+        { missing: current.missing });
+      if (sent.ok) {
+        recordTelegramBackup(true, current.encName, 'sent');
+        lastScheduledRun = { at: new Date().toISOString(), ok: true,
+          detail: current.resultFileName, telegramState: 'sent' };
+        logger.info('[Backup] Retry tertunda berhasil: arsip terenkripsi terkirim ke Telegram.');
+        cleanupTelegramArchiveFiles(current.files);
+      } else if (scheduleTelegramRetry(
+          { ...current, attempt: current.attempt + 1, missing: sent.missing,
+            sentSoFar: (current.sentSoFar || 0) + sent.sentCount },
+          options)) {
+        recordTelegramBackup(null,
+          `${current.encName} — sebagian/gagal terkirim, retry berikutnya ${pendingTelegramRetry.nextRetryAt}`,
+          'retry');
+      } else {
+        const partial = (current.sentSoFar || 0) + sent.sentCount > 0;
+        recordTelegramBackup(false,
+          `${current.encName} — gagal terkirim ke ${sent.failedCount} tujuan sesudah retry: ${sent.errors.join('; ') || 'sebab tidak diketahui'}`,
+          partial ? 'partial' : 'failed');
+        lastScheduledRun = { at: new Date().toISOString(), ok: true,
+          detail: current.resultFileName,
+          telegramState: partial ? 'partial' : 'failed' };
+        try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:telegram:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup lokal berhasil, kirim Telegram gagal sesudah retry', body: sent.errors.join('; ') || 'Telegram tidak terkirim', speech: 'Peringatan. Backup lokal berhasil, tetapi kirim ke Telegram gagal sesudah dicoba lagi.' }); } catch (_) {}
+        cleanupTelegramArchiveFiles(current.files);
+      }
+    } catch (e) {
+      recordTelegramBackup(false, e.message, 'failed');
+      cleanupTelegramArchiveFiles(current.files);
+    }
+  }, delayMs);
+  if (timer.unref) timer.unref();
+  pendingTelegramRetry = { ...state, timer, nextRetryAt };
+  return true;
 }
 
 let scheduledBackupRunning = false;
@@ -1271,11 +1744,18 @@ async function runScheduledBackupInner(options = {}) {
     return { ...result, telegramState: 'skipped', telegramReason: reason };
   }
 
+  // Backup baru menggantikan retry tertunda backup lama.
+  cancelPendingTelegramRetry('digantikan backup terjadwal baru');
   const tarName = `gobesnet-backup-${getBackupTimestamp()}-${process.pid}.tar.gz`;
   const tarPath = path.join(backupDir, tarName);
-  // Tandai SEBELUM tar dibuat: rotasi bersamaan tidak menghapus
-  // tar/part selama pembuatan + pengiriman Telegram berjalan.
+  const encName = tarName + '.enc';
+  const encPath = path.join(backupDir, encName);
+  // Tandai SEBELUM arsip dibuat: rotasi bersamaan tidak menghapus
+  // tar/enc/part selama pembuatan + pengiriman Telegram berjalan.
   markTelegramArchiveInFlight(tarName);
+  markTelegramArchiveInFlight(encName);
+  let archiveFiles = [tarName, encName];
+  let keepForRetry = false;
   try {
     const { execFileSync } = require('child_process');
     // Folder sesi WA hanya yang sah di dalam aplikasi; nilai
@@ -1287,23 +1767,54 @@ async function runScheduledBackupInner(options = {}) {
     const items = [path.join('backups', result.database.fileName), path.join('backups', result.settings.fileName), waFolder, path.join('public','uploads')]
       .filter(x => x && !x.startsWith('..') && fs.existsSync(path.join(projectRoot, x)));
     execFileSync('tar', ['-czf', tarPath, '-C', projectRoot, ...items]);
+    // Audit #4: yang dikirim hanya arsip terenkripsi. Tanpa kunci
+    // kuat encryptBackupFile menolak (gagal tertutup), plaintext
+    // tidak pernah dikirim; tar plaintext lokal langsung dihapus
+    // sesudah enkripsi jadi.
+    const encrypted = await encryptBackupFile(tarPath, encPath);
+    try { fs.unlinkSync(tarPath); } catch (_) {}
+    unmarkTelegramArchiveInFlight(tarName);
+    archiveFiles = [encName];
     const { sendAdminDocument } = require('./telegramBot');
-    const size = fs.statSync(tarPath).size;
-    if (size <= 45 * 1024 * 1024) {
-      const sent = await sendAdminDocument(tarPath, `💾 Backup harian Gobes Net ${tarName}`);
-      if (!sent) throw new Error('Telegram tidak terkirim');
+    let parts;
+    if (encrypted.size <= 45 * 1024 * 1024) {
+      parts = [{ name: encName, filePath: encPath,
+        caption: `💾 Backup harian Gobes Net (terenkripsi) ${encName}\nPulihkan lewat menu Backup & Pemulihan: unggah berkas .enc ini.` }];
     } else {
-      execFileSync('split', ['-b', '45M', '-d', '-a', '3', tarPath, tarPath + '.part-']);
-      const parts = fs.readdirSync(backupDir).filter(f => f.startsWith(tarName + '.part-')).sort();
-      for (const part of parts) markTelegramArchiveInFlight(part);
-      for (let i = 0; i < parts.length; i++) {
-        const sent = await sendAdminDocument(path.join(backupDir, parts[i]), `💾 Backup Gobes Net bagian ${i + 1}/${parts.length}: ${parts[i]}`);
-        if (!sent) throw new Error('Telegram tidak terkirim bagian ' + (i + 1));
-      }
+      execFileSync('split', ['-b', '45M', '-d', '-a', '3', encPath, encPath + '.part-']);
+      const partNames = fs.readdirSync(backupDir)
+        .filter(f => f.startsWith(encName + '.part-')).sort();
+      for (const part of partNames) markTelegramArchiveInFlight(part);
+      archiveFiles = [encName, ...partNames];
+      parts = partNames.map((name, i) => ({ name,
+        filePath: path.join(backupDir, name),
+        caption: `💾 Backup Gobes Net (terenkripsi) bagian ${i + 1}/${partNames.length}: ${name}\nGabungkan semua bagian berurutan, lalu unggah berkas .enc hasil gabungan di menu Backup & Pemulihan.` }));
     }
-    recordTelegramBackup(true, tarName, 'sent');
-    lastScheduledRun = { at: new Date().toISOString(), ok: true, detail: result.fileName, telegramState: 'sent' };
-    return { ...result, telegramState: 'sent' };
+    const sent = await sendBackupParts(parts, sendAdminDocument,
+      { retryDelaysMs: options.telegramRetryDelaysMs });
+    if (sent.ok) {
+      recordTelegramBackup(true, encName, 'sent');
+      lastScheduledRun = { at: new Date().toISOString(), ok: true, detail: result.fileName, telegramState: 'sent' };
+      return { ...result, telegramState: 'sent' };
+    }
+    const failDetail = `${encName} — terkirim ${sent.sentCount} tujuan, gagal ${sent.failedCount} tujuan: ${sent.errors.join('; ') || 'sebab tidak diketahui'}`;
+    if (scheduleTelegramRetry({
+        attempt: 0, parts, missing: sent.missing, files: archiveFiles,
+        encName, resultFileName: result.fileName, sentSoFar: sent.sentCount
+      }, options)) {
+      keepForRetry = true;
+      recordTelegramBackup(null,
+        `${failDetail}; retry berikutnya ${pendingTelegramRetry.nextRetryAt}`, 'retry');
+      lastScheduledRun = { at: new Date().toISOString(), ok: true, detail: result.fileName, telegramState: 'retry' };
+      logger.warn('[Backup] Kirim Telegram belum lengkap, retry tertunda dijadwalkan: ' + failDetail);
+      return { ...result, telegramState: 'retry', telegramError: failDetail };
+    }
+    const partial = sent.sentCount > 0;
+    recordTelegramBackup(false, failDetail, partial ? 'partial' : 'failed');
+    lastScheduledRun = { at: new Date().toISOString(), ok: true, detail: result.fileName, telegramState: partial ? 'partial' : 'failed' };
+    logger.warn('[Backup] Backup lokal berhasil, gagal kirim Telegram: ' + failDetail);
+    try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:telegram:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup lokal berhasil, kirim Telegram gagal', body: failDetail, speech: 'Peringatan. Backup lokal berhasil, tetapi kirim ke Telegram gagal.' }); } catch (_) {}
+    return { ...result, telegramState: partial ? 'partial' : 'failed', telegramError: failDetail };
   } catch (e) {
     recordTelegramBackup(false, e.message, 'failed');
     lastScheduledRun = { at: new Date().toISOString(), ok: true, detail: result.fileName, telegramState: 'failed' };
@@ -1311,21 +1822,13 @@ async function runScheduledBackupInner(options = {}) {
     try { require('./adminNotifyService').notify({ dedupeKey: 'backup_failed:telegram:' + new Date().toISOString().slice(0,10), type: 'backup_failed', severity: 'critical', title: '🚨 Backup lokal berhasil, kirim Telegram gagal', body: e.message, speech: 'Peringatan. Backup lokal berhasil, tetapi kirim ke Telegram gagal.' }); } catch (_) {}
     return { ...result, telegramState: 'failed', telegramError: e.message };
   } finally {
-    // Arsip tar hanya kendaraan kirim; salinan lokal database+pengaturan
-    // tetap ada. Dihapus hanya SESUDAH pengiriman selesai/gagal
-    // terbukti (finally ini), bukan saat masih dikirim. Tanda
-    // in-flight dilepas sesudah file bersih agar rotasi berikutnya
-    // tetap bisa menyapu sisa bila penghapusan di sini gagal.
+    // Arsip hanya kendaraan kirim; salinan lokal database+pengaturan
+    // tetap ada. Dihapus SESUDAH pengiriman selesai/gagal terbukti,
+    // kecuali retry tertunda masih membutuhkannya (dilindungi
+    // tanda in-flight dari rotasi selama menunggu).
+    if (!keepForRetry) cleanupTelegramArchiveFiles(archiveFiles);
     try { fs.unlinkSync(tarPath); } catch (_) {}
-    try {
-      for (const f of fs.readdirSync(backupDir)) {
-        if (f.startsWith(tarName + '.part-')) { try { fs.unlinkSync(path.join(backupDir, f)); } catch (_) {} }
-      }
-    } catch (_) {}
     unmarkTelegramArchiveInFlight(tarName);
-    for (const f of [...telegramArchivesInFlight]) {
-      if (f.startsWith(tarName + '.part-')) unmarkTelegramArchiveInFlight(f);
-    }
   }
 }
 
@@ -1485,6 +1988,13 @@ module.exports = {
   restoreSettings,
   mergeRestoredSettings,
   restoreUploadsFromTar,
+  restoreEncryptedBackup,
+  encryptBackupFile,
+  decryptBackupFile,
+  isEncryptedBackupData,
+  backupKeyCandidates,
+  backupEncryptionStatus,
+  sendBackupParts,
   listBackups,
   classifyBackupFile,
   cleanupOldBackups,

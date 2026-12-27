@@ -1087,7 +1087,11 @@ function publicSummary(summary) {
     available: Boolean(summary.available), total: summary.total ?? null,
     enabled: summary.enabled ?? null, online: summary.online ?? null,
     offline: summary.offline ?? null, disabled: summary.disabled ?? null,
-    disabledWithSession: summary.disabledWithSession ?? null
+    disabledWithSession: summary.disabledWithSession ?? null,
+    stale: Boolean(summary.stale),
+    ageMs: summary.ageMs ?? null,
+    fetchedAt: summary.fetchedAt ?? summary.snapshotTs ?? null,
+    staleLabel: summary.staleLabel || null
   };
 }
 function stripSales(summary) {

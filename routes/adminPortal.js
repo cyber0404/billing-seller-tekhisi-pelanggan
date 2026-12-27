@@ -38,6 +38,9 @@ const os = require('os');
 const XLSX = require('xlsx');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
+// Arsip backup Telegram terenkripsi satu berkas maks 45 MB (bagian
+// Telegram); batas unggah restore backup 50 MB, khusus admin.
+const backupUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 const qrisUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
 
 // Promo slides upload storage
@@ -408,6 +411,7 @@ const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
 const sidebarMenuSvc = require('../services/sidebarMenuService');
+const { createMenuRouteGate } = require('../utils/menuRouteGate');
 const areaSvc = require('../services/areaService');
 const axios = require('axios');
 const _jimpMod = require('jimp');
@@ -649,6 +653,19 @@ function routerContextMiddleware(req, res, next) {
 
 router.use(routerContextMiddleware);
 router.use(cashierAdminOnlyGuard);
+// Audit 2026-12-27 #10: gerbang status menu untuk SEMUA method.
+// Menu disembunyikan/terkunci premium tidak boleh dilewati POST
+// langsung (mis. self-heal monitoring). Pembayaran/BC/isolir,
+// Cindy/soundbox, dan lookup baca bersama dikecualikan tertulis
+// di utils/menuRouteGate.js; peran tetap guard yang sudah ada.
+router.use(createMenuRouteGate({
+  getStates: () => sidebarMenuSvc.getStoredMenuStates(),
+  getLabel: (key) => {
+    const def = sidebarMenuSvc.getMenuDefinition(key);
+    return def ? def.labelDefault : key;
+  },
+  contactPhone: () => sidebarMenuSvc.getFeatureContactPhone()
+}));
 
 // ─── Kebijakan uang per peran (utils/moneyRolePolicy) ───
 const { generateUniqueVoucherCodes, resolveVoucherCodeOptions,
@@ -1422,7 +1439,11 @@ router.get('/api/customers/live-sessions', requireAdminSession, async (req, res)
     for (const [uname, session] of activeMap.entries()) {
       sessionsObj[uname] = session;
     }
-    return res.json({ ok: true, sessions: sessionsObj });
+    return res.json({ ok: true, sessions: sessionsObj,
+      stale: Boolean(activeMap.stale),
+      expired: Boolean(activeMap.expired),
+      ageMs: activeMap.ageMs ?? null,
+      fetchedAt: activeMap.fetchedAt ?? null });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message });
   }
@@ -1911,7 +1932,10 @@ router.get('/api/ap-voucher/summary', requireAdminSession, restrictToAdmin, asyn
       // PPPoE, agar auto-refresh peta tidak menebak online/offline
       // dari sumber lain. Belum terbaca = available false.
       customerPresence: data.clients ? (data.clients.customerPresence || null) : null,
-      timestamp: data.timestamp || null
+      timestamp: data.timestamp || null,
+      stale: Boolean(data.stale),
+      ageMs: data.ageMs ?? null,
+      staleLabel: data.staleLabel || null
     }});
   } catch (e) {
     res.status(500).json({ success: false, message: 'Data AP voucher belum terbaca.' });
@@ -7835,7 +7859,7 @@ router.post('/backup/restore', requireAdminSession, restrictToAdmin, requireSide
   res.redirect('/admin/backup');
 });
 
-router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), upload.single('backupFile'), async (req, res) => {
+router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('backup'), backupUpload.single('backupFile'), async (req, res) => {
   try {
     const file = req.file;
     if (!file || !file.buffer || !file.originalname) {
@@ -7855,7 +7879,20 @@ router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requ
     let savedFileName = '';
     let savedPath = '';
 
-    if (originalName.toLowerCase().endsWith('.tar.gz') ||
+    if (ext === '.enc') {
+      // Arsip backup Telegram terenkripsi: server mendekripsi
+      // dengan kunci yang sama (env/session_secret), database +
+      // settings dikeluarkan ke daftar backup untuk dipulihkan
+      // lewat tombol Restore, uploads dipulihkan, sesi WA tidak
+      // dipulihkan otomatis.
+      if (!backupSvc.isEncryptedBackupData(file.buffer)) {
+        throw new Error('Isi file bukan arsip backup terenkripsi Gobes Net yang valid. Restore dibatalkan.');
+      }
+      savedFileName = `uploaded_backup_${timestamp}_${originalName}`;
+      savedPath = path.join(backupDir, savedFileName);
+      fs.writeFileSync(savedPath, file.buffer);
+      result = await backupSvc.restoreEncryptedBackup(savedFileName);
+    } else if (originalName.toLowerCase().endsWith('.tar.gz') ||
         originalName.toLowerCase().endsWith('.tgz') || ext === '.tar') {
       const isGzip = file.buffer[0] === 0x1f && file.buffer[1] === 0x8b;
       const isTar = file.buffer.length > 262 &&
@@ -7897,20 +7934,28 @@ router.post('/backup/upload-restore', requireAdminSession, restrictToAdmin, requ
       fs.writeFileSync(savedPath, file.buffer);
       result = backupSvc.restoreSettings(savedFileName);
     } else {
-      throw new Error('Format file tidak didukung. Harap upload file .db (database), .json (settings), atau .tar.gz (uploads).');
+      throw new Error('Format file tidak didukung. Harap upload file .enc (backup Telegram terenkripsi), .db (database), .json (settings), atau .tar.gz (uploads).');
     }
 
     if (result && result.success) {
-      // Arsip tar unggahan hanya kendaraan restore, jangan menumpuk disk.
-      if (savedFileName.startsWith('uploaded_uploads_') && savedPath) {
+      // Arsip tar/enc unggahan hanya kendaraan restore, jangan
+      // menumpuk disk; database/settings hasil dekripsi tetap
+      // terdaftar dan dilindungi rotasi.
+      if ((savedFileName.startsWith('uploaded_uploads_') ||
+           savedFileName.startsWith('uploaded_backup_')) && savedPath) {
         try { fs.unlinkSync(savedPath); } catch (_) {}
+        if (result.encryptedRestore) {
+          try { backupSvc.rotateLocalBackups({ protect: [result.databaseFile, result.settingsFile].filter(Boolean) }); } catch (_) {}
+        }
       } else {
         try { backupSvc.rotateLocalBackups({ protect: [savedFileName, result.preRestoreBackup].filter(Boolean) }); } catch (_) {}
       }
       const reloadInfo = result.isPm2 ? ' Layanan aplikasi sedang dimuat ulang oleh PM2.' : '';
       req.session._msg = {
         type: 'success',
-        text: result.restored !== undefined
+        text: result.encryptedRestore
+          ? `File backup "${originalName}" berhasil dibuka. ${result.message || ''}`
+          : result.restored !== undefined
           ? `File backup "${originalName}" berhasil di-upload: ${result.restored} file uploads dipulihkan, ${result.skippedProtected || 0} file payment/qris sengaja tidak ditimpa. Database/settings tidak disentuh.`
           : `File backup "${originalName}" berhasil di-upload dan di-restore! Backup keselamatan sebelum restore telah dibuat (${result.preRestoreBackup || '-'}).${reloadInfo}` +
             (result.changedKeys ? restoreSettingsSummary(result) : '')

@@ -216,6 +216,125 @@ function ensureBroadcastBaseline(nowArg) {
   return { baseline: plan.baseline, seeded: plan.seeded, closed };
 }
 
+/**
+ * Ucapan ulang tahun pelanggan via WA, 07.00 WIB (keputusan Imam:
+ * sopan, anti-dobel, tanpa promo). Penanda per pelanggan per tahun
+ * di app_settings hanya ditulis sesudah kiriman terbukti terkirim
+ * (atau hasil tidak pasti, agar tidak dobel); kiriman ditahan
+ * penjaga (pause/jam tenang) TIDAK ditandai. Pelanggan lahir
+ * 29 Feb diucapkan 28 Feb pada tahun non-kabisat. Dependensi bisa
+ * disuntik untuk uji fixture lokal tanpa mengirim WA asli.
+ */
+let birthdayGreetingsRunning = false;
+async function runBirthdayGreetings(opts = {}) {
+  const summary = { today: null, candidates: 0, sent: 0,
+    skippedDuplicate: 0, skippedInvalid: 0, held: 0, uncertain: 0,
+    failed: 0, alreadyRunning: false };
+  if (birthdayGreetingsRunning) {
+    summary.alreadyRunning = true;
+    return summary;
+  }
+  birthdayGreetingsRunning = true;
+  try {
+    const database = opts.db || db;
+    const now = opts.now ? new Date(opts.now) : new Date();
+    const today = now.toLocaleDateString('en-CA',
+      { timeZone: 'Asia/Jakarta' });
+    summary.today = today;
+    const mmdd = today.slice(5);
+    const year = today.slice(0, 4);
+    const mmdds = [mmdd];
+    if (mmdd === '02-28' &&
+        new Date(Number(year), 1, 29).getMonth() !== 1) {
+      mmdds.push('02-29');
+    }
+    const rows = database.prepare(
+      `SELECT id,name,phone,birth_date FROM customers
+       WHERE substr(birth_date,6,5) IN (${mmdds.map(() => '?').join(',')})
+         AND TRIM(COALESCE(phone,''))<>''
+         AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_')
+             IN ('active','aktif')
+       ORDER BY id`).all(...mmdds);
+    summary.candidates = rows.length;
+    const waSvc = opts.waService || require('./whatsappService');
+    const render = opts.render ||
+      ((values) => waSvc.renderCustomerTemplateMessage(
+        'whatsapp_birthday_message', values));
+    const send = opts.send ||
+      ((phone, msg, sendOpts) =>
+        waSvc.sendWhatsAppMessage(phone, msg, sendOpts));
+    for (const c of rows) {
+      const birthDate = String(c.birth_date || '').trim();
+      const age = Number(year) - Number(birthDate.slice(0, 4));
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(birthDate) &&
+        Number(birthDate.slice(5, 7)) >= 1 &&
+        Number(birthDate.slice(5, 7)) <= 12 &&
+        Number(birthDate.slice(8, 10)) >= 1 &&
+        Number(birthDate.slice(8, 10)) <= 31 &&
+        age >= 1 && age <= 120;
+      if (!validDate) { summary.skippedInvalid++; continue; }
+      const key = `birthday_${c.id}_${year}`;
+      const done = database.prepare(
+        'SELECT value FROM app_settings WHERE key=?').get(key);
+      if (done) { summary.skippedDuplicate++; continue; }
+      let msg = render({ nama: c.name || '',
+        rincian: ` yang ke-${age}` });
+      // Tanpa promo (keputusan Imam): templat tersimpan yang
+      // menyelipkan promo/diskon/voucher gratis tidak dikirim apa
+      // adanya; jatuh ke ucapan sopan bawaan tanpa promo.
+      if (/promo|diskon|voucher\s+gratis|gratis\s+.*voucher/i
+          .test(String(msg || ''))) {
+        msg = 'Assalamualaikum, selamat pagi Kak ' +
+          `${c.name || ''}.\n\n🎂 *Selamat Ulang Tahun, Kak ` +
+          `${c.name || ''}!*\n\nKeluarga besar Gobes Net ` +
+          `mengucapkan selamat ulang tahun yang ke-${age}. ` +
+          'Semoga panjang umur, sehat selalu, rezeki lancar, ' +
+          'dan semua harapan baik terkabul. 🙏\n\nTerima kasih ' +
+          'sudah menjadi pelanggan setia Gobes Net.\n\nSalam,\n' +
+          'Tim Gobes Net';
+      }
+      try {
+        const ok = await send(c.phone, msg,
+          { category: 'notification', recipientRole: 'customer',
+            customerName: c.name || '', customerContext: 'birthday',
+            dedupeKey: `birthday:${c.id}:${year}` });
+        if (ok && ok.sent === true) {
+          database.prepare(
+            'INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)')
+            .run(key, today);
+          summary.sent++;
+        } else {
+          summary.failed++;
+          logger.error('[CRON-BIRTHDAY] kiriman ke ' + c.name +
+            ' belum terbukti terkirim; penanda tidak ditulis.');
+        }
+      } catch (e) {
+        const text = String((e && (e.code || e.message)) || e);
+        if (/WA_SEND_UNCERTAIN/.test(text) || (e && e.uncertain)) {
+          // Mungkin sudah terkirim: tandai agar tidak dobel.
+          database.prepare(
+            'INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)')
+            .run(key, 'uncertain:' + today);
+          summary.uncertain++;
+          logger.warn('[CRON-BIRTHDAY] hasil kirim ke ' + c.name +
+            ' tidak pasti; ditandai agar tidak dobel.');
+        } else if (/WA_GUARD_HELD/.test(text) || (e && e.heldReason)) {
+          summary.held++;
+          logger.warn('[CRON-BIRTHDAY] kiriman ke ' + c.name +
+            ' ditahan penjaga WA; penanda tidak ditulis.');
+        } else {
+          summary.failed++;
+          logger.error('[CRON-BIRTHDAY] gagal kirim ke ' + c.name +
+            ': ' + (e && e.message ? e.message : text));
+        }
+      }
+    }
+    return summary;
+  } finally {
+    birthdayGreetingsRunning = false;
+  }
+}
+
 function startCronJobs() {
   // Seed baseline BC28 paling awal: sisa campaign pra-baseline
   // (Nov 2026) ditutup sebelum jadwal apa pun bisa mengejarnya.
@@ -1943,34 +2062,18 @@ function startCronJobs() {
     }
   });
 
-  // Ucapan ulang tahun pelanggan via WA DIMATIKAN (Imam 22 Des:
-  // WA hanya brute-force, briefing pagi, BC tagihan tgl 28,
-  // pembayaran lunas, isolir + respons OTP/balasan bot/manual).
-  // Jadwal dipertahankan nonaktif agar mudah diaudit, tidak mengirim.
+  // Ucapan ulang tahun pelanggan via WA 07.00 WIB (keputusan
+  // Imam: sopan, anti-dobel per pelanggan per tahun, tanpa promo;
+  // lewat waGuard kategori notification, jam tenang tidak kena
+  // karena 07.00 di luar 21.00-06.00).
   scheduleJob('0 7 * * *', async () => {
-    return; // eslint-disable-line no-unreachable
     try {
-      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-      const mmdd = today.slice(5);
-      const year = today.slice(0,4);
-      const mmdds = [mmdd];
-      if (mmdd === '02-28' && new Date(Number(year),1,29).getMonth() !== 1) mmdds.push('02-29');
-      const rows = db.prepare(`SELECT id,name,phone,birth_date FROM customers WHERE substr(birth_date,6,5) IN (${mmdds.map(()=>'?').join(',')}) AND phone<>'' AND LOWER(TRIM(COALESCE(status,'')))='active'`).all(...mmdds);
-      const waSvc = require('./whatsappService');
-      for (const c of rows) {
-        const key = `birthday_${c.id}_${year}`;
-        const done = db.prepare("SELECT value FROM app_settings WHERE key=?").get(key);
-        if (done) continue;
-        const age = Number(year) - Number(String(c.birth_date).slice(0,4));
-        const msg = waSvc.renderCustomerTemplateMessage(
-          'whatsapp_birthday_message',
-          { nama: c.name || '', rincian: ` yang ke-${age}` });
-        try {
-          const ok = await waSvc.sendWhatsAppMessage(c.phone, msg,
-            { category: 'notification', recipientRole: 'customer',
-              customerName: c.name || '', customerContext: 'birthday' });
-          if (ok && ok.sent === true) db.prepare("INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)").run(key, today);
-        } catch (e) { logger.error('[CRON-BIRTHDAY] gagal kirim ke ' + c.name + ': ' + e.message); }
+      const r = await runBirthdayGreetings();
+      if (r.candidates || r.sent || r.failed || r.held || r.uncertain) {
+        logger.info('[CRON-BIRTHDAY] ' + r.today + ': kandidat=' +
+          r.candidates + ' terkirim=' + r.sent + ' dobel-dilewati=' +
+          r.skippedDuplicate + ' ditahan=' + r.held +
+          ' tidak-pasti=' + r.uncertain + ' gagal=' + r.failed);
       }
     } catch (e) { logger.error('[CRON-BIRTHDAY] ' + e.message); }
   });
@@ -2006,4 +2109,5 @@ function startCronJobs() {
 }
 
 module.exports = { startCronJobs, ensureBroadcastBaseline,
-  broadcastRecheckDecision, runBroadcastSendGuarded };
+  broadcastRecheckDecision, runBroadcastSendGuarded,
+  runBirthdayGreetings };

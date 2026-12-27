@@ -1812,18 +1812,42 @@ function getTelegramBotStatus() {
   };
 }
 
-async function sendAdminDocument(filePath, caption = '') {
+/**
+ * Kirim dokumen ke semua chat admin. Audit 2026-12-27 (8):
+ * gagal di satu chat tidak menghentikan chat lain dan tidak
+ * membuat chat yang sudah menerima dikirim ulang saat pemanggil
+ * retry — hasil rinci per chat dikembalikan, pemanggil retry
+ * hanya chat yang gagal (options.targets membatasi tujuan).
+ * Kembali false hanya bila Telegram nonaktif/tidak terkonfigurasi;
+ * selain itu { ok, sentChats, failedChats, errors }.
+ * ID chat tidak dicatat di log/laporan, hanya jumlah + sebab.
+ */
+async function sendAdminDocument(filePath, caption = '', options = {}) {
   try {
     // Telegram nonaktif = jangan kirim apa pun, walau token/admin ID lama
     // masih tersimpan. Backup lokal tidak bergantung pada kiriman ini.
     if (!telegramEnabled()) return false;
-    const targets = telegramNotificationChatIds();
+    const allTargets = telegramNotificationChatIds();
+    const targets = Array.isArray(options.targets) && options.targets.length
+      ? allTargets.filter(t => options.targets.map(String).includes(String(t)))
+      : allTargets;
     if (!targets.length) return false;
-    let activeBot = bot;
+    let activeBot = options.bot || bot;
     if (!activeBot) { const token = getSetting('telegram_bot_token', ''); if (token) activeBot = new TelegramBot(token, { request: { family: 4 } }); }
     if (!activeBot) return false;
-    for (const t of targets) await activeBot.sendDocument(t, filePath, { caption });
-    return true;
+    const sentChats = [], failedChats = [], errors = [];
+    for (const t of targets) {
+      try {
+        await activeBot.sendDocument(t, filePath, { caption });
+        sentChats.push(String(t));
+      } catch (err) {
+        failedChats.push(String(t));
+        errors.push(String(err && err.message || err).slice(0, 200));
+        logger.warn('[TelegramBot] sendAdminDocument gagal ke satu chat admin: ' +
+          String(err && err.message || err).slice(0, 200));
+      }
+    }
+    return { ok: failedChats.length === 0, sentChats, failedChats, errors };
   } catch (err) { logger.warn('[TelegramBot] sendAdminDocument error: ' + err.message); return false; }
 }
 

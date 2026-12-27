@@ -80,7 +80,7 @@
         <div><b>Cadangan terakhir</b><br><%= _fmtBackupDate(typeof lastBackup !== 'undefined' && lastBackup ? (lastBackup.modified || lastBackup.createdDate) : null) %><% if (_age != null) { %> <span style="color:<%= _age > 36 ? 'var(--danger)' : _age > 26 ? 'var(--warning)' : 'var(--success)' %>;font-weight:700">(umur <%= String(_age).replace('.', ',') %> jam<%= _age > 36 ? ' — basi' : '' %>)</span><% } %><br><span class="text-muted">Database terakhir: <%= _fmtBackupDate(typeof lastDatabaseBackup !== 'undefined' && lastDatabaseBackup ? (lastDatabaseBackup.modified || lastDatabaseBackup.createdDate) : null) %><% if (_ab && _ab.lastBackupFileName) { %> • <%= _ab.lastBackupFileName %><% } %></span></div>
         <div><b>Telegram admin</b><br><%= _ab && _ab.telegramState === 'ready' ? 'Siap kirim' : _ab && _ab.telegramState === 'not_configured' ? 'Aktif, belum terkonfigurasi' : 'Nonaktif' %><br>
           <span class="text-muted"><%= _ab && _ab.telegramReason ? _ab.telegramReason : '' %></span><br>
-          <span class="text-muted"><% if (_ab && _ab.lastTelegram && _ab.lastTelegram.at) { %>Catatan terakhir: <%= _ab.lastTelegram.state === 'skipped' ? 'dilewati' : _ab.lastTelegram.ok ? 'berhasil' : 'gagal' %> <%= _fmtBackupDate(_ab.lastTelegram.at) %><% if (_ab.lastTelegram.detail) { %> — <%= _ab.lastTelegram.detail %><% } %><% } else { %>Belum ada catatan kirim Telegram dari backup terjadwal.<% } %></span></div>
+          <span class="text-muted"><% if (_ab && _ab.backupEncryption) { %><%= _ab.backupEncryption.ready ? '🔒 ' : '⚠️ ' %><%= _ab.backupEncryption.reason %><br><% } %><% if (_ab && _ab.telegramRetryPending) { %>Retry kirim Telegram berikutnya: <%= _fmtBackupDate(_ab.telegramRetryAt) %>.<br><% } %><% if (_ab && _ab.lastTelegram && _ab.lastTelegram.at) { %>Catatan terakhir: <%= _ab.lastTelegram.state === 'skipped' ? 'dilewati' : _ab.lastTelegram.state === 'partial' ? 'sebagian terkirim' : _ab.lastTelegram.state === 'retry' ? 'belum lengkap, menunggu retry' : _ab.lastTelegram.ok ? 'berhasil' : 'gagal' %> <%= _fmtBackupDate(_ab.lastTelegram.at) %><% if (_ab.lastTelegram.detail) { %> — <%= _ab.lastTelegram.detail %><% } %><% } else { %>Belum ada catatan kirim Telegram dari backup terjadwal.<% } %></span></div>
         <div><b>Folder backup update</b><br><%= typeof updateCount !== 'undefined' ? updateCount : 0 %> folder • <%= ((typeof updateSize !== 'undefined' ? updateSize : 0) / 1048576).toFixed(1).replace('.',',') %> MB<br><span class="text-muted">Untuk rollback updater; disimpan 2 folder terbaru saja agar disk tidak penuh.</span></div>
       </div>
     </div>
@@ -140,9 +140,9 @@
         <div class="card-bd">
           <form id="uploadRestoreForm" action="/admin/backup/upload-restore" method="POST" enctype="multipart/form-data">
             <div class="fg">
-              <label class="fl">Pilih Berkas Cadangan (.db / .json / .tar / .tar.gz)</label>
-              <input type="file" class="fc" id="backupFileInput" name="backupFile" accept=".db,.sqlite,.json,.tar,.tar.gz,.tgz" required style="padding: 6px 10px;" aria-label="Pilih berkas cadangan">
-              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">Berkas .db/.sqlite (basis data), .json (pengaturan), atau .tar/.tar.gz/.tgz (uploads — hanya folder uploads yang dipulihkan)</small>
+              <label class="fl">Pilih Berkas Cadangan (.enc / .db / .json / .tar / .tar.gz)</label>
+              <input type="file" class="fc" id="backupFileInput" name="backupFile" accept=".enc,.db,.sqlite,.json,.tar,.tar.gz,.tgz" required style="padding: 6px 10px;" aria-label="Pilih berkas cadangan">
+              <small class="text-muted" style="font-size: 10px; display: block; margin-top: 4px;">Berkas .enc (backup Telegram terenkripsi — database &amp; pengaturan dikeluarkan ke daftar backup, uploads dipulihkan, sesi WA tidak dipulihkan otomatis), .db/.sqlite (basis data), .json (pengaturan), atau .tar/.tar.gz/.tgz (uploads — hanya folder uploads yang dipulihkan)</small>
               <small id="backupFileHint" role="status" aria-live="polite" style="font-size:12px;display:block;margin-top:6px;color:var(--muted)">Pilih berkas cadangan yang valid dulu, tombol Unggah &amp; Pulihkan aktif sesudahnya.</small>
             </div>
             <button type="submit" id="uploadRestoreBtn" class="btn btn-s w-100" disabled aria-describedby="backupFileHint" title="Pilih berkas cadangan yang valid dulu">
@@ -250,9 +250,9 @@
       var f = input.files && input.files[0];
       if (!f) return 'Pilih berkas cadangan yang valid dulu, tombol Unggah & Pulihkan aktif sesudahnya.';
       if (!f.size) return 'Berkas kosong (0 byte), pilih berkas cadangan lain.';
-      if (!/\.(db|sqlite|json|tar|tgz)$/i.test(f.name) &&
+      if (!/\.(enc|db|sqlite|json|tar|tgz)$/i.test(f.name) &&
           !/\.tar\.gz$/i.test(f.name)) {
-        return 'Jenis berkas tidak didukung. Pakai .db, .sqlite, .json, .tar, .tar.gz, atau .tgz.';
+        return 'Jenis berkas tidak didukung. Pakai .enc, .db, .sqlite, .json, .tar, .tar.gz, atau .tgz.';
       }
       return '';
     }

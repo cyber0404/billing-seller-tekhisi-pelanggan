@@ -481,8 +481,9 @@ guard._state.sentGlobal.length = 0;
        read('services/cronService.js').includes("category: 'broadcast'") &&
        read('utils/waGuard.js').includes('Math.max(15000'),
       'BC cron target semua PPPoE + jeda anti-spam broadcast >=15 dtk');
-    ok(read('services/cronService.js').includes('Ucapan ulang tahun pelanggan via WA DIMATIKAN'),
-      'WA ulang tahun dimatikan di luar daftar Imam');
+    ok(read('services/cronService.js').includes("scheduleJob('0 7 * * *'") &&
+       read('services/cronService.js').includes('runBirthdayGreetings'),
+      'WA ulang tahun aktif 07.00 WIB anti-dobel tanpa promo');
 
     const upd = require('../services/gobesnetUpdateService');
     ok(upd.discoverPermanentFiles(root).includes('utils/telegramGuard.js') &&

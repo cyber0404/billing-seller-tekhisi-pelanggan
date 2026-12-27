@@ -1172,7 +1172,7 @@
       "meta_copy": "Salin Teks Meta",
       "close": "Tutup",
       "preview": "Pratinjau hasil akhir (contoh)",
-      "birthday_off": "Nonaktif — tidak dikirim",
+      "birthday_on": "Aktif — dikirim 07.00 WIB",
       "ticket_heading": "Templat Tiket Keluhan ke Pelanggan (Chat + WhatsApp)",
       "other_heading": "Templat Sapaan Sopan Kelompok Lainnya",
       "voucher_vars": "Kode/user voucher: {{kode}} • Kata sandi voucher: {{password}} • Harga: {{harga}} • Paket: {{paket}} • Masa aktif/kedaluwarsa: {{masa_aktif}} • Nama pembeli: {{nama}}",

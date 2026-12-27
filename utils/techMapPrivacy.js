@@ -203,7 +203,11 @@ function safeTechCustomerPresence(presence, registered, apSummary) {
   return {
     available: Boolean(presence.available),
     at: presence.at || null,
-    onlineUsernames
+    ageMs: presence.ageMs ?? null,
+    stale: Boolean(presence.stale),
+    expired: Boolean(presence.expired),
+    label: presence.label || null,
+    onlineUsernames: presence.expired ? [] : onlineUsernames
   };
 }
 function safeTechMapSettings(settings) {

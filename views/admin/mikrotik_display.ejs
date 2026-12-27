@@ -7426,9 +7426,18 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
           pulse.style.color = 'var(--rose)';
         } else if (data.stale && Number(data.ageMs) > 15000) {
           // Payload terakhir dari cache server selagi refresh latar
-          // berjalan: panel tetap terisi, header jujur DATA BASI.
-          pulseText.textContent = 'DATA BASI';
-          pulseText.title = 'Menampilkan data terakhir, refresh NOC sedang berjalan';
+          // berjalan: panel tetap terisi, header jujur DATA BASI
+          // beserta umurnya, bukan seolah segar.
+          const ageMsBasi = Number(data.ageMs);
+          const umurBasi = ageMsBasi < 60000
+            ? Math.round(ageMsBasi / 1000) + ' detik'
+            : ageMsBasi < 3600000
+            ? Math.floor(ageMsBasi / 60000) + ' menit'
+            : Math.floor(ageMsBasi / 3600000) + ' jam ' +
+              Math.floor((ageMsBasi % 3600000) / 60000) + ' menit';
+          pulseText.textContent = 'DATA BASI ' + umurBasi;
+          pulseText.title = 'Menampilkan data terakhir ' + umurBasi +
+            ' lalu (basi), refresh NOC sedang berjalan';
           pulse.style.color = 'var(--amber)';
         } else if (healthStatus === 'degraded') {
           pulseText.textContent = 'GANGGUAN SEBAGIAN';

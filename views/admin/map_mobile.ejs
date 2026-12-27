@@ -1014,7 +1014,17 @@
         const jam = new Date(data.timestamp || Date.now())
           .toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false });
         const presence = data.customerPresence;
-        if (presence && presence.available && Array.isArray(presence.onlineUsernames)) {
+        const dataAgeMs = Number.isFinite(Number(data.ageMs)) && data.ageMs !== null
+          ? Number(data.ageMs)
+          : (data.timestamp ? Math.max(0, Date.now() - Number(data.timestamp)) : null);
+        const presenceAgeMs = presence && presence.ageMs !== null &&
+            presence.ageMs !== undefined ? Number(presence.ageMs)
+          : (presence && presence.at
+            ? Math.max(0, Date.now() - Number(presence.at)) : null);
+        const presenceFresh = Boolean(presence && presence.available &&
+          !presence.expired &&
+          (presenceAgeMs === null || presenceAgeMs <= 120000));
+        if (presenceFresh && Array.isArray(presence.onlineUsernames)) {
           const onlineSet = new Set(presence.onlineUsernames.map(u => String(u || '').trim().toLowerCase()));
           customers.forEach(cust => {
             const uname = String(cust.pppoe_username || '').trim().toLowerCase();
@@ -1027,7 +1037,19 @@
           });
         }
         updateMapMobileStatusCounts();
-        if (ageEl) ageEl.textContent = (presence && presence.available)
+        const fmtAge = (ms) => ms === null || !Number.isFinite(ms)
+          ? 'umur belum terbaca'
+          : ms < 60000 ? Math.max(1, Math.round(ms / 1000)) + ' detik'
+          : ms < 3600000 ? Math.floor(ms / 60000) + ' menit'
+          : Math.floor(ms / 3600000) + ' jam ' +
+            Math.floor((ms % 3600000) / 60000) + ' menit';
+        const staleData = (data.stale && dataAgeMs !== null &&
+            dataAgeMs > 15000) || (presence && presence.expired);
+        if (ageEl) ageEl.textContent = staleData
+          ? 'DATA BASI — status terakhir per ' + jam + ' WIB (umur ' +
+            fmtAge(dataAgeMs !== null ? dataAgeMs : presenceAgeMs) +
+            '), status terakhir dipertahankan, mencoba lagi 30 dtk'
+          : presenceFresh
           ? 'status per ' + jam + ' WIB, diperbarui otomatis 30 dtk'
           : 'status belum terbaca per ' + jam + ' WIB, status terakhir dipertahankan, mencoba lagi 30 dtk';
       } catch (e) {

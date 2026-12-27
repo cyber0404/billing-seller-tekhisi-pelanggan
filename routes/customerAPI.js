@@ -5703,7 +5703,10 @@ router.get('/app/map/ap-voucher/summary', async (req, res) => {
       apVoucher,
       categories,
       customerPresence,
-      timestamp: data.timestamp || null
+      timestamp: data.timestamp || null,
+      stale: Boolean(data.stale),
+      ageMs: data.ageMs ?? null,
+      staleLabel: data.staleLabel || null
     }});
   } catch (e) {
     res.status(500).json({ success: false, message: 'Data AP voucher belum terbaca.' });

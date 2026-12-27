@@ -865,7 +865,7 @@
     <div class="topo-panel is-collapsed" id="topo-panel" aria-label="Panel topologi Server OLT ODP AP">
       <div class="topo-panel-head">
         <span class="topo-panel-title">🧭 Topologi &amp; Layer</span>
-        <span class="topo-panel-hint">ODP <%= odps.filter(o=>o.node_kind!=='odc').length %> • ODC <%= odps.filter(o=>o.node_kind==='odc').length %> • AP <%= (typeof apItems!=='undefined'?apItems:[]).length %> (<span id="map-ap-online-count"><%= (typeof apItems!=='undefined'?apItems:[]).filter(a=>a.status==='online').length %></span> online) • ONU/Pelanggan <%= customers.length %> — <span id="map-status-age">status diperbarui otomatis 30 dtk<%= (typeof apStatusAt!=='undefined'&&apStatusAt) ? ', data per ' + new Date(apStatusAt).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour12:false}) + ' WIB' : '' %></span> — buka untuk layer, kabel, dan ringkasan</span>
+        <span class="topo-panel-hint">ODP <%= odps.filter(o=>o.node_kind!=='odc').length %> • ODC <%= odps.filter(o=>o.node_kind==='odc').length %> • AP <%= (typeof apItems!=='undefined'?apItems:[]).length %> (<span id="map-ap-online-count"><%= (typeof apItems!=='undefined'?apItems:[]).filter(a=>a.status==='online').length %></span> online) • ONU/Pelanggan <%= customers.length %> — <span id="map-status-age"><%= (typeof apStatusAt!=='undefined'&&apStatusAt&&Date.now()-Number(apStatusAt)>120000) ? 'DATA BASI — status terakhir per ' + new Date(apStatusAt).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour12:false}) + ' WIB (umur ' + Math.floor((Date.now()-Number(apStatusAt))/60000) + ' menit), mencoba lagi 30 dtk' : 'status diperbarui otomatis 30 dtk' + ((typeof apStatusAt!=='undefined'&&apStatusAt) ? ', data per ' + new Date(apStatusAt).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour12:false}) + ' WIB' : '') %></span> — buka untuk layer, kabel, dan ringkasan</span>
         <button type="button" class="btn btn-g topo-panel-toggle" id="btn-toggle-topo-panel" aria-expanded="false" aria-controls="topo-panel-body">⌄ Buka Panel</button>
       </div>
       <div class="topo-panel-body" id="topo-panel-body">
@@ -3233,7 +3233,17 @@
         .toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false });
       let changed = false;
       const presence = data.customerPresence;
-      if (presence && presence.available && Array.isArray(presence.onlineUsernames)) {
+      const dataAgeMs = Number.isFinite(Number(data.ageMs)) && data.ageMs !== null
+        ? Number(data.ageMs)
+        : (data.timestamp ? Math.max(0, Date.now() - Number(data.timestamp)) : null);
+      const presenceAgeMs = presence && presence.ageMs !== null &&
+          presence.ageMs !== undefined ? Number(presence.ageMs)
+        : (presence && presence.at
+          ? Math.max(0, Date.now() - Number(presence.at)) : null);
+      const presenceFresh = Boolean(presence && presence.available &&
+        !presence.expired &&
+        (presenceAgeMs === null || presenceAgeMs <= 120000));
+      if (presenceFresh && Array.isArray(presence.onlineUsernames)) {
         const onlineSet = new Set(presence.onlineUsernames.map(u => String(u || '').trim().toLowerCase()));
         customers.forEach(cust => {
           const uname = String(cust.pppoe_username || '').trim().toLowerCase();
@@ -3247,7 +3257,11 @@
         });
       }
       const ap = data.apVoucher;
-      if (ap && ap.available && Array.isArray(ap.items)) {
+      const apAgeMs = ap && ap.ageMs !== null && ap.ageMs !== undefined
+        ? Number(ap.ageMs) : dataAgeMs;
+      const apFresh = Boolean(ap && ap.available &&
+        (apAgeMs === null || apAgeMs <= 120000));
+      if (apFresh && Array.isArray(ap.items)) {
         const bySecret = {};
         ap.items.forEach(i => { bySecret[String(i.secretName || '').toLowerCase()] = i; });
         apItems.forEach(a => {
@@ -3277,8 +3291,22 @@
       } else if (changed) {
         scheduleDeclutterLabels();
       }
-      const readable = (presence && presence.available) || (ap && ap.available);
-      if (ageEl) ageEl.textContent = readable
+      const readable = presenceFresh || apFresh;
+      const fmtAge = (ms) => ms === null || !Number.isFinite(ms)
+        ? 'umur belum terbaca'
+        : ms < 60000 ? Math.max(1, Math.round(ms / 1000)) + ' detik'
+        : ms < 3600000 ? Math.floor(ms / 60000) + ' menit'
+        : Math.floor(ms / 3600000) + ' jam ' +
+          Math.floor((ms % 3600000) / 60000) + ' menit';
+      const staleData = (data.stale && dataAgeMs !== null &&
+          dataAgeMs > 15000) ||
+        (presence && presence.expired) ||
+        (ap && ap.stale && apAgeMs !== null && apAgeMs > 120000);
+      if (ageEl) ageEl.textContent = staleData
+        ? 'DATA BASI — status terakhir per ' + jam + ' WIB (umur ' +
+          fmtAge(dataAgeMs !== null ? dataAgeMs : presenceAgeMs) +
+          '), status terakhir dipertahankan, mencoba lagi 30 dtk'
+        : readable
         ? 'status per ' + jam + ' WIB, diperbarui otomatis 30 dtk'
         : 'status belum terbaca per ' + jam + ' WIB, status terakhir dipertahankan, mencoba lagi 30 dtk';
     } catch (e) {

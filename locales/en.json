@@ -1172,7 +1172,7 @@
       "meta_copy": "Copy Meta Text",
       "close": "Close",
       "preview": "Final result preview (example)",
-      "birthday_off": "Disabled — not sent",
+      "birthday_on": "Active — sent 07.00 WIB",
       "ticket_heading": "Customer Ticket Templates (Chat + WhatsApp)",
       "other_heading": "Other Polite Greeting Templates",
       "voucher_vars": "Voucher code/user: {{kode}} • Voucher password: {{password}} • Price: {{harga}} • Package: {{paket}} • Active period/expiry: {{masa_aktif}} • Buyer name: {{nama}}",

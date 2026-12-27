@@ -77,14 +77,55 @@ function ensureTable() {
       last_error TEXT NOT NULL DEFAULT '',
       created_ts INTEGER NOT NULL,
       next_retry_ts INTEGER NOT NULL DEFAULT 0,
-      sent_ts INTEGER NOT NULL DEFAULT 0
+      sent_ts INTEGER NOT NULL DEFAULT 0,
+      sent_chats TEXT NOT NULL DEFAULT '',
+      dead_chats TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX IF NOT EXISTS idx_tg_notif_status
       ON telegram_notifications(status, next_retry_ts, created_ts);
     CREATE INDEX IF NOT EXISTS idx_tg_notif_hash
       ON telegram_notifications(text_hash, created_ts);
   `);
+  // Audit 2026-12-27 (8): progres per chat persisten. Tabel lama
+  // (sudah ada di server) ditambah kolomnya; chat yang sudah
+  // menerima pesan tidak dikirim ulang saat retry chat lain gagal.
+  const cols = db().prepare(
+    `PRAGMA table_info(telegram_notifications)`).all().map(c => c.name);
+  if (!cols.includes('sent_chats')) {
+    db().exec(`ALTER TABLE telegram_notifications
+      ADD COLUMN sent_chats TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!cols.includes('dead_chats')) {
+    db().exec(`ALTER TABLE telegram_notifications
+      ADD COLUMN dead_chats TEXT NOT NULL DEFAULT ''`);
+  }
   tableReady = true;
+}
+function parseChatList(raw) {
+  try {
+    const arr = JSON.parse(String(raw || '[]'));
+    return Array.isArray(arr) ? arr.map(String).filter(Boolean) : [];
+  } catch (_) { return []; }
+}
+/** Gagal permanen per chat (bot diblokir/dikeluarkan, chat tidak
+ * ada, user nonaktif, grup naik supergroup): mengulang ke chat itu
+ * tidak akan pernah berhasil sampai admin membetulkan chat-nya,
+ * jadi chat lain tidak ikut tertahan dan pesan tidak dobel.
+ * 401 (token salah) BUKAN permanen per chat: betulkan token lalu
+ * antrean hidup lagi. 429 rate limit juga bukan permanen. */
+function isPermanentChatError(err) {
+  const body = err && err.response && err.response.body;
+  const code = Number((body && body.error_code) || (err && err.code) || 0);
+  const msg = String((body && body.description) || (err && err.message) || err || '');
+  if (code === 401 || code === 429) return false;
+  if (code === 403) return true;
+  if (code === 400 && /chat not found|user is deactivated|group chat was upgraded|peer_id_invalid|chat_id is empty/i.test(msg)) return true;
+  return /bot was blocked|bot is not a member|bot was kicked|chat not found|user is deactivated|group chat was upgraded to a supergroup|peer_id_invalid/i.test(msg);
+}
+function retryAfterMs(err) {
+  const body = err && err.response && err.response.body;
+  const secs = Number(body && body.parameters && body.parameters.retry_after);
+  return Number.isFinite(secs) && secs > 0 ? Math.min(secs, 3600) * 1000 : 0;
 }
 
 // ── Konfigurasi existing (tanpa menampilkan token) ──────────────────
@@ -110,11 +151,13 @@ const normStatusSql = (col = 'status') =>
   `REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col},''))),'-','_'),' ','_'),'__','_'),'__','_')`;
 function status() {
   const cfg = config();
-  let pending = 0;
+  let pending = 0, failed = 0;
   try {
     ensureTable();
     pending = db().prepare(
       `SELECT COUNT(*) c FROM telegram_notifications WHERE ${normStatusSql()}='pending'`).get().c;
+    failed = db().prepare(
+      `SELECT COUNT(*) c FROM telegram_notifications WHERE ${normStatusSql()}='failed'`).get().c;
   } catch (_) {}
   let polling = null;
   try {
@@ -131,6 +174,7 @@ function status() {
     polling,
     chatCount: cfg.chats.length,
     pending,
+    failed,
     sent: state.stats.sent,
     held: state.stats.held,
     quietHours: isQuietHours(),
@@ -275,6 +319,24 @@ function enqueueNow(item) {
     .run(dedupeKey, String(item.type || 'internal'), text, hash,
       String(item.severity || 'info'), now);
   if (!info.changes) {
+    // Audit 2026-12-27 (8): kejadian sama muncul lagi sesudah
+    // antreannya berhenti permanen (failed) = jalan hidup lagi,
+    // bukan ditolak dedupe selamanya. Chat yang sudah menerima
+    // (sent_chats) tetap tidak dikirim ulang; dead_chats dibersihkan
+    // karena pemicunya kejadian baru (chat mungkin sudah dibetulkan).
+    const existing = db().prepare(
+      `SELECT id, status FROM telegram_notifications WHERE dedupe_key=?`)
+      .get(dedupeKey);
+    if (existing && String(existing.status || '').trim().toLowerCase() === 'failed') {
+      db().prepare(
+        `UPDATE telegram_notifications
+         SET status='pending', attempts=0, next_retry_ts=0,
+             dead_chats='', last_error=''
+         WHERE id=?`).run(existing.id);
+      kick();
+      return { queued: true, revived: true, id: Number(existing.id),
+        reason: 'antrean lama yang berhenti permanen dihidupkan lagi' };
+    }
     state.stats.held++;
     return { queued: false, duplicate: true, reason: 'kunci dedupe sudah ada' };
   }
@@ -393,10 +455,30 @@ async function processQueue(limit = 50) {
         held++;
         continue;
       }
-      let okAll = true, lastErr = '';
+      // Audit 2026-12-27 (8): progres per chat. Dulu gagal di chat
+      // ke-2 membuat retry mengirim ulang ke chat ke-1 (dobel),
+      // dan 20x gagal berhenti permanen tanpa jalan hidup lagi.
+      // Sekarang: chat sukses dicatat persisten SEBELUM lanjut ke
+      // chat berikutnya, retry hanya ke chat yang belum menerima,
+      // chat permanen gagal (bot diblokir/chat tidak ada) tidak
+      // menahan chat lain, dan failed bisa dihidupkan lagi
+      // (reviveFailed saat start / kejadian sama masuk lagi).
+      const sentChats = new Set(parseChatList(row.sent_chats));
+      const deadChats = new Set(parseChatList(row.dead_chats));
+      const persistProgress = () => {
+        try {
+          db().prepare(
+            `UPDATE telegram_notifications SET sent_chats=?, dead_chats=?
+             WHERE id=?`)
+            .run(JSON.stringify([...sentChats]), JSON.stringify([...deadChats]), row.id);
+        } catch (_) {}
+      };
+      let lastErr = '', rateHeld = false, retryAfter = 0;
+      let transientFail = false;
       for (const chatId of cfg.chats) {
+        if (sentChats.has(String(chatId)) || deadChats.has(String(chatId))) continue;
         const wait = rateWaitMs(chatId, nowMs());
-        if (wait >= 60 * 1000) { okAll = false; lastErr = 'rate limit Telegram, ditunda'; break; }
+        if (wait >= 60 * 1000) { rateHeld = true; continue; }
         if (wait > 0) await new Promise(r => setTimeout(r, wait));
         try {
           const sender = senderOverride || defaultSender;
@@ -407,24 +489,41 @@ async function processQueue(limit = 50) {
           state.lastSentAt = t;
           (state.sentByChat.get(chatId) || state.sentByChat.set(chatId, []).get(chatId)).push(t);
           state.sentGlobal.push(t);
+          sentChats.add(String(chatId));
+          persistProgress();
         } catch (e) {
-          okAll = false;
           lastErr = String(e.message || e).slice(0, 300);
-          break;
+          if (isPermanentChatError(e)) {
+            deadChats.add(String(chatId));
+            persistProgress();
+            logger.warn(`[TelegramGuard] Chat tujuan permanen gagal untuk #${row.id} (${row.type}): ${lastErr}. Chat lain tetap dikirim, chat ini tidak diulang.`);
+            continue;
+          }
+          const ra = retryAfterMs(e);
+          if (ra) { rateHeld = true; retryAfter = Math.max(retryAfter, ra); continue; }
+          transientFail = true;
+          // Chat lain tetap dicoba putaran ini; yang gagal saja
+          // yang diulang putaran berikutnya.
         }
       }
-      if (okAll) {
+      const remaining = cfg.chats.filter(c =>
+        !sentChats.has(String(c)) && !deadChats.has(String(c)));
+      if (!remaining.length) {
+        const deadNote = deadChats.size
+          ? `${deadChats.size} chat tujuan permanen gagal (bot diblokir/chat tidak ada); chat lain sudah menerima`
+          : '';
         db().prepare(
           `UPDATE telegram_notifications SET status='sent', sent_ts=?,
-           attempts=attempts+1, last_error='' WHERE id=?`).run(Date.now(), row.id);
+           attempts=attempts+1, last_error=? WHERE id=?`)
+          .run(Date.now(), deadNote, row.id);
         state.stats.sent++;
         sent++;
-      } else if (/rate limit/.test(lastErr)) {
+      } else if (!transientFail && rateHeld) {
         db().prepare(
           'UPDATE telegram_notifications SET next_retry_ts=?, last_error=? WHERE id=?')
-          .run(nowMs() + 60 * 1000, lastErr, row.id);
+          .run(nowMs() + Math.max(60 * 1000, retryAfter),
+            'rate limit Telegram, ditunda (chat yang sudah menerima tidak dikirim ulang)', row.id);
         held++;
-        break;
       } else {
         const attempts = Number(row.attempts || 0) + 1;
         const giveUp = attempts >= 20;
@@ -432,16 +531,38 @@ async function processQueue(limit = 50) {
           `UPDATE telegram_notifications SET status=?, attempts=?,
            last_error=?, next_retry_ts=? WHERE id=?`)
           .run(giveUp ? 'failed' : 'pending', attempts,
-            lastErr + ' (tanpa fallback WA)',
+            (lastErr || 'Pengiriman Telegram gagal') + ' (tanpa fallback WA)',
             nowMs() + Math.min(attempts, 15) * 60 * 1000, row.id);
         failed++;
-        logger.warn(`[TelegramGuard] Gagal kirim #${row.id} (${row.type}) percobaan ${attempts}: ${lastErr}. Tanpa fallback WA.`);
+        logger.warn(`[TelegramGuard] Gagal kirim #${row.id} (${row.type}) percobaan ${attempts}: ${lastErr}. Chat yang sudah menerima tidak dikirim ulang. Tanpa fallback WA.`);
       }
     }
   } finally {
     state.processing = false;
   }
   return { sent, failed, held };
+}
+/**
+ * Hidupkan lagi antrean yang berhenti permanen (failed sesudah
+ * 20 percobaan / baseline). Dipanggil saat server start (token/
+ * chat mungkin sudah dibetulkan) dan bisa dipanggil manual.
+ * sent_chats dipertahankan agar tidak dobel; dead_chats
+ * dibersihkan agar chat yang sudah dibetulkan menerima lagi.
+ * Kabar pulih lama tetap disaring purgePreRestartRecovery
+ * sesudahnya di start(), jadi tidak diumumkan massal.
+ */
+function reviveFailed() {
+  ensureTable();
+  const info = db().prepare(
+    `UPDATE telegram_notifications
+     SET status='pending', attempts=0, next_retry_ts=0, dead_chats=''
+     WHERE ${normStatusSql()}='failed'
+       AND last_error NOT LIKE 'Baseline restart%'`).run();
+  if (info.changes) {
+    logger.warn(`[TelegramGuard] ${info.changes} antrean Telegram yang berhenti permanen dihidupkan lagi.`);
+    kick();
+  }
+  return info.changes;
 }
 function kick() {
   const run = () => processQueue().catch(e =>
@@ -455,6 +576,9 @@ function start() {
   state.startedAt = Date.now();
   try {
     ensureTable();
+    // Hidupkan yang berhenti permanen DULU, lalu saring kabar
+    // pulih lama pra-restart agar tidak diumumkan massal.
+    reviveFailed();
     purgePreRestartRecovery(state.startedAt);
   } catch (_) {}
   const t = setInterval(() => { kick(); }, 60 * 1000);
@@ -466,7 +590,8 @@ function start() {
 
 module.exports = {
   enqueue, enqueueNow, flushBatch, flushAllBatches, processQueue, kick, start,
-  purgeStale, purgePreRestartRecovery, status, config, configured,
+  purgeStale, purgePreRestartRecovery, reviveFailed, isPermanentChatError,
+  status, config, configured,
   routeFor, waInternalAllowed, isCritical, isQuietHours,
   STALE_MS, DEDUPE_MS, MIN_GAP_PER_CHAT_MS, MASS_THRESHOLD,
   __setSenderForTest, __setConfigForTest, __setBatchWindowForTest, __setNowForTest,
