@@ -387,6 +387,9 @@ class TechAttendanceFragment : Fragment() {
         checkPermissions()
         restoreSelfieAsync()
         fetchAttendance()
+        // Titik lama/basi jangan membuat check-in macet diam:
+        // langsung cari titik GPS segar saat layar dibuka.
+        if (getCurrentLocation() == null) requestFreshFix()
         gpsHandler.removeCallbacks(gpsTicker)
         gpsHandler.postDelayed(gpsTicker, 15_000L)
     }
@@ -743,13 +746,26 @@ class TechAttendanceFragment : Fragment() {
                     Toast.LENGTH_LONG).show() }
             }
         }
-        btnCapturePhoto?.isEnabled = !submitting &&
-            !(lastKnownStatus == "checked_in" && dailyReportSubmitted != true)
+        // Tombol foto/absen TIDAK mati diam (Imam 2026-12-27:
+        // menu terbuka tapi tidak bisa check-in foto). Tombol
+        // selalu bisa diketuk; label + toast menyebut langkah
+        // yang kurang (foto/GPS/laporan), bukan tombol abu-abu
+        // tanpa sebab.
+        btnCapturePhoto?.isEnabled = !submitting
         val btn = btnSubmitAttendance ?: return
-        btn.isEnabled = !submitting && capturedSelfieBitmap != null && loc != null &&
-            (lastKnownStatus in setOf("none", "checked_in", "checked_out") ||
-                (lastKnownStatus == "unknown" && statusOfflineUnknown))
+        btn.isEnabled = !submitting
         btn.alpha = 1f
+        val checkout = lastKnownStatus == "checked_in"
+        btn.text = when {
+            submitting -> "⏳ Mengirim Absensi…"
+            capturedSelfieBitmap == null && checkout ->
+                "📸 Ambil Foto Dulu untuk Absen Pulang"
+            capturedSelfieBitmap == null ->
+                "📸 Ambil Foto Dulu untuk Absen Masuk"
+            loc == null -> "📡 GPS Belum Sah — Ketuk untuk Periksa GPS"
+            checkout -> "🏁 Selesai Tugas / Absen Pulang"
+            else -> "🟢 Absen Masuk Sekarang"
+        }
     }
 
     private fun addGeotagWatermark(
@@ -1201,7 +1217,8 @@ class TechAttendanceFragment : Fragment() {
             return
         }
         if (capturedSelfieBitmap == null) {
-            Toast.makeText(ctx, "Foto selfie dari kamera wajib sebelum absensi", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, "Foto selfie dari kamera wajib sebelum absensi. Kamera dibuka sekarang.", Toast.LENGTH_LONG).show()
+            btnCapturePhoto?.performClick()
             return
         }
         if (!selfieStillValid()) {
@@ -1215,6 +1232,7 @@ class TechAttendanceFragment : Fragment() {
         if (loc == null) {
             Toast.makeText(ctx, "📍 " + lastGpsReason.ifBlank { "GPS belum sah, absensi tidak dikirim." }, Toast.LENGTH_LONG).show()
             refreshSubmitEnabled()
+            requestFreshFix()
             return
         }
 

@@ -84,6 +84,30 @@ ok(server.includes('addTextChangedListener'), 'ketik manual memperbarui status')
 ok(server.includes('Simpan Perubahan (belum tersimpan)'),
   'tombol simpan ikut menandai belum tersimpan');
 
+// 7. Teknisi: menu kerja tidak terbuka sebelum check-in foto
+// (Imam 2026-12-27), tombol foto/absen tidak mati diam.
+ok(main.includes('Satu pintu gerbang teknisi'), 'gerbang teknisi satu pintu navigasi');
+ok(main.includes('fragment is TechHomeFragment'), 'layar kerja teknisi digerbang pusat');
+ok(main.includes('forcedAttendance'), 'restore layar tugas dipaksa ke absensi');
+ok(main.includes('techVerifiedDate != todayWib()'), 'status absen teknisi pulihan hanya hari sama');
+ok(main.includes('sess.isTech() ->\n                                if (guardTechAttendance())'),
+  'Back Cindy teknisi digerbang');
+const techAtt = read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechAttendanceFragment.kt');
+ok(techAtt.includes('btnCapturePhoto?.isEnabled = !submitting'),
+  'tombol foto teknisi tidak mati diam');
+ok(techAtt.includes('btn.isEnabled = !submitting'),
+  'tombol absen teknisi selalu bisa diketuk untuk sebab pasti');
+ok(techAtt.includes('Ambil Foto Dulu untuk Absen Masuk'),
+  'label absen menyebut foto yang kurang');
+ok(techAtt.includes('GPS Belum Sah — Ketuk untuk Periksa GPS'),
+  'label absen menyebut GPS yang kurang');
+ok(techAtt.includes('Kamera dibuka sekarang'), 'absen tanpa foto membuka kamera');
+ok(techAtt.includes('if (getCurrentLocation() == null) requestFreshFix()'),
+  'GPS segar dicari otomatis saat absensi dibuka');
+const face = read('android-app/app/src/main/java/net/gobes/billing/util/FaceGuard.kt');
+ok(face.includes('conf < 0.30f') && face.includes('count > 1'),
+  'wajah tepat satu, ambang tidak terlalu ketat');
+
 // Versi naik dari v178 (code 60).
 const gradle = read('android-app/app/build.gradle.kts');
 ok(/versionCode = 61/.test(gradle), 'versionCode 61');

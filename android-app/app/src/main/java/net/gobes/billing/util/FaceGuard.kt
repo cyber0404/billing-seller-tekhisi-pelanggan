@@ -46,10 +46,10 @@ object FaceGuard {
                     // Jarak mata relatif lebar foto: wajah cukup besar.
                     val eyeRatio = face.eyesDistance() / bmp.width.toFloat()
                     when {
-                        conf < 0.35f -> Result(false, 1, conf,
+                        conf < 0.30f -> Result(false, 1, conf,
                             "Wajah kurang jelas terdeteksi. Dekatkan wajah " +
                                 "ke kamera dan pastikan cahaya cukup.")
-                        eyeRatio < 0.08f -> Result(false, 1, conf,
+                        eyeRatio < 0.06f -> Result(false, 1, conf,
                             "Wajah terlalu jauh/kecil. Dekatkan HP ke wajah lalu foto ulang.")
                         else -> Result(true, 1, conf, "")
                     }

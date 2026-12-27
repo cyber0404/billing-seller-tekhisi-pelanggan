@@ -195,6 +195,9 @@ class MainActivity : AppCompatActivity() {
             cashierCheckedIn = savedInstanceState.getBoolean("cashier_checked_in", false)
             cashierVerifiedDate = savedInstanceState.getString("cashier_verified_date", "") ?: ""
             // Status pulihan hanya berlaku hari WIB yang sama.
+            if (techVerifiedDate != todayWib()) {
+                techCheckedIn = false; techVerifiedDate = ""
+            }
             if (cashierVerifiedDate != todayWib()) {
                 cashierCheckedIn = false; cashierVerifiedDate = ""
             }
@@ -249,7 +252,8 @@ class MainActivity : AppCompatActivity() {
                         val sess = CustomerApplication.sessionManager
                         when {
                             sess.isTech() ->
-                                showNativeFragment(0, TechHomeFragment())
+                                if (guardTechAttendance())
+                                    showNativeFragment(0, TechHomeFragment())
                             sess.getPortalType() ==
                                 SessionManager.PORTAL_AGENT ->
                                 showNativeFragment(0, AgentHomeFragment())
@@ -1129,13 +1133,20 @@ class MainActivity : AppCompatActivity() {
                 binding.navItem4.setOnClickListener { if (guardTechAttendance()) showNativeFragment(3, TechTr069Fragment()) }
                 binding.navItem5.setOnClickListener { showNativeFragment(4, TechAttendanceFragment()) }
 
+                var forcedAttendance = false
                 if (!restoring) {
                     // Mulai terkunci di Absensi; terbuka otomatis bila sudah check-in hari ini.
                     techGateGeneration++
                     techCheckedIn = false
                     showNativeFragment(4, TechAttendanceFragment())
+                } else if (!(techCheckedIn && techVerifiedDate == todayWib())) {
+                    // Recreate/rotasi/ganti tema: layar tugas pulihan
+                    // tidak boleh terbuka sebelum absen hari ini
+                    // terverifikasi ulang ke server.
+                    forcedAttendance = true
+                    showNativeFragment(4, TechAttendanceFragment())
                 }
-                checkTechAttendance(navigateHomeIfCheckedIn = !restoring)
+                checkTechAttendance(navigateHomeIfCheckedIn = !restoring || forcedAttendance)
             }
             SessionManager.PORTAL_COLLECTOR -> {
                 binding.navIcon1.setImageResource(net.gobes.billing.R.drawable.ic_nav_bill)
@@ -1293,7 +1304,8 @@ class MainActivity : AppCompatActivity() {
     private fun guardTechAttendance(): Boolean {
         val session = CustomerApplication.sessionManager
         if (session.getPortalType() != SessionManager.PORTAL_TECH) return true
-        if (techCheckedIn) return true
+        if (techCheckedIn && techVerifiedDate == todayWib()) return true
+        techCheckedIn = false; techVerifiedDate = ""
         Toast.makeText(
             this,
             "🔒 Absen masuk wajib dulu (foto kamera + GPS) sebelum membuka tugas dan laporan kegiatan.",
@@ -1690,6 +1702,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showNativeFragment(idx: Int, fragment: Fragment) {
+        // Satu pintu gerbang teknisi (Imam 2026-12-27: menu
+        // teknisi terbuka padahal belum check-in foto): semua
+        // jalan menuju layar kerja teknisi — tab, Back Cindy,
+        // notifikasi, restore — melewati cek absen yang sama.
+        // Absensi + Pengaturan (tema/tulisan/update) tetap boleh.
+        if (CustomerApplication.sessionManager.getPortalType() ==
+                SessionManager.PORTAL_TECH &&
+            (fragment is TechHomeFragment ||
+                fragment is TechMonitorFragment ||
+                fragment is TechMikrotikFragment ||
+                fragment is TechTr069Fragment) &&
+            !guardTechAttendance()) return
         // Ketuk tab yang sama: jangan buat ulang fragment (state/scroll
         // hilang). AgentHome tab Saldo (open_topup) tetap dibuka.
         val key = fragment.javaClass.name + ":" +
