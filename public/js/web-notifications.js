@@ -69,6 +69,19 @@
     '.gobes-notif-toast.kritis{border-left-color:#dc2626;border-color:rgba(220,38,38,.6)}' +
     '.gobes-notif-toast b{display:block;font-size:14.5px;line-height:1.35}' +
     '.gobes-notif-toast span{display:block;font-size:13px;opacity:.88;line-height:1.45;margin-top:3px}' +
+    '.gobes-notif-close{display:none}' +
+    /* HP: popup ringkas di atas nav bawah, tidak menutup layar.
+       Desktop tidak diubah (berisik di desktop aman kata Imam). */
+    '@media (max-width:767px){' +
+    '#gobesNotifToasts{left:10px;right:10px;width:auto;gap:6px;' +
+    'bottom:calc(76px + env(safe-area-inset-bottom))}' +
+    '.gobes-notif-toast{position:relative;padding:9px 38px 9px 12px;border-radius:11px}' +
+    '.gobes-notif-toast b{font-size:13px;line-height:1.3}' +
+    '.gobes-notif-toast span{font-size:12px;line-height:1.35;margin-top:1px;' +
+    'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}' +
+    '.gobes-notif-close{display:grid;place-items:center;position:absolute;top:4px;right:4px;' +
+    'width:32px;height:32px;border:0;border-radius:50%;background:transparent;' +
+    'color:#cbd5e1;font-size:17px;line-height:1;cursor:pointer;padding:0}}' +
     '@media print{#gobesNotifBell,#gobesNotifPanel,#gobesNotifToasts{display:none!important}}';
   document.head.appendChild(style);
 
@@ -227,15 +240,28 @@
     el.className = 'gobes-notif-toast' + (kritis ? ' kritis' : '');
     el.setAttribute('role', 'alert');
     el.innerHTML = '<b>' + esc(n.title || 'Notifikasi') + '</b>' +
-      (toastBody(n) ? '<span>' + esc(toastBody(n)) + '</span>' : '');
+      (toastBody(n) ? '<span>' + esc(toastBody(n)) + '</span>' : '') +
+      '<button type="button" class="gobes-notif-close" ' +
+      'aria-label="Tutup notifikasi">×</button>';
+    el.querySelector('.gobes-notif-close')
+      .addEventListener('click', function (e) {
+        e.stopPropagation();
+        el.remove();
+      });
     el.addEventListener('click', function () {
       var target = webPathOf(n);
       if (target) location.href = target;
       el.remove();
     });
     toasts.appendChild(el);
-    while (toasts.children.length > 3) toasts.firstChild.remove();
-    setTimeout(function () { el.remove(); }, kritis ? 30000 : 12000);
+    /* HP maks 2 popup ringkas; desktop tetap 3. */
+    var mobile = window.matchMedia &&
+      window.matchMedia('(max-width:767px)').matches;
+    while (toasts.children.length > (mobile ? 2 : 3)) {
+      toasts.firstChild.remove();
+    }
+    setTimeout(function () { el.remove(); },
+      mobile ? (kritis ? 15000 : 8000) : (kritis ? 30000 : 12000));
     return true;
   }
   /* ── Antrean jam tenang: popup normal yang lahir 21.00-06.00

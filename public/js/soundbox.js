@@ -95,6 +95,19 @@
     const ga = audio();
     if (ga && ev.type !== 'test' &&
         !ga.claimPopup(ga.keysForSoundboxEvent(ev))) return;
+    /* HP: toast ringkas di atas nav bawah, tidak menutup layar.
+       Desktop tidak diubah. */
+    if (!document.getElementById('gobesSoundboxMobileStyle')) {
+      const st = document.createElement('style');
+      st.id = 'gobesSoundboxMobileStyle';
+      st.textContent = '@media (max-width:767px){' +
+        '#soundboxToastContainer{left:10px!important;right:10px!important;' +
+        'bottom:calc(76px + env(safe-area-inset-bottom))!important;' +
+        'max-width:none!important;gap:6px!important}' +
+        '.soundbox-toast-card{padding:9px 12px!important;gap:9px!important;' +
+        'border-radius:11px!important}}';
+      document.head.appendChild(st);
+    }
     let container = document.getElementById('soundboxToastContainer');
     if (!container) {
       container = document.createElement('div');
@@ -177,8 +190,12 @@
       </button>
     `;
 
-    // Maksimal 3 toast tampil sekaligus; yang tertua dibuang.
-    while (container.children.length >= 3) container.firstElementChild.remove();
+    // Maksimal 3 toast desktop / 2 toast HP; yang tertua dibuang.
+    const maxToast = window.matchMedia &&
+      window.matchMedia('(max-width:767px)').matches ? 2 : 3;
+    while (container.children.length >= maxToast) {
+      container.firstElementChild.remove();
+    }
     container.appendChild(toast);
 
     // Animasi slide in

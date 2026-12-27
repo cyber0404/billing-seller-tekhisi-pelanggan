@@ -1440,3 +1440,7 @@ html[data-theme="dim"] .bn-item.active i{
   #pagination-controls{flex:1 1 100%;justify-content:stretch}
  }
 }
+/* HP kecil: label nav bawah satu baris, tidak terpotong tengah kata */
+@media(max-width:480px){
+ .bn-item{font-size:9px;letter-spacing:0;padding:6px 1px;overflow-wrap:normal;word-break:keep-all}
+}
