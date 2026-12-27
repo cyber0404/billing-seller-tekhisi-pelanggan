@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.27.221939",
-  "notes": "semua sensor dibuka khusus admin utama web APK v180; kasir teknisi seller portal publik tetap tersamar; pembayaran tidak disentuh",
+  "version": "2026.12.27.222605",
+  "notes": "semua sensor dibuka khusus admin utama web APK v180 jalur voice root dan password APK; kasir teknisi seller portal publik tetap tersamar; pembayaran tidak disentuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "7f4cc5da45e14cd3d92b559c0f58e962bbdfb0ade42068fde033f08622c03ccd",
-      "size": 211189
+      "sha256": "b39e5c0950b62e3ad23b4bef34da106e72c74e4306adcb96316ff612ced4cdd1",
+      "size": 211773
     },
     {
       "path": "config/customerTag.js",
@@ -494,8 +494,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "8d8d0dfc5b69e51286a35fc0a58542b90609a3d88cefc9a51fc70842dc7559dc",
-      "size": 739774
+      "sha256": "19b9a88978cd4f1a433bded9b574c47fee2fa2087d8c595a2774d58f8dfd2934",
+      "size": 741530
     },
     {
       "path": "routes/customerPortal.js",
