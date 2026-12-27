@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.27.013337",
-  "notes": "update online APK v178 penandatangan arsip dua flag sebab jujur pembayaran tidak disentuh",
+  "version": "2026.12.27.114706",
+  "notes": "popup notifikasi web admin HP ringkas desktop tidak diubah pembayaran tidak disentuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -339,8 +339,8 @@
     },
     {
       "path": "public/css/admin.css",
-      "sha256": "7ec8911b497a32eaab66f7a2810204b0d5f0f0206e5bf7591c6f123956e77ee7",
-      "size": 79874
+      "sha256": "e3db2cfc81e45d86b8db3d5508ed167d1b5d1b5f7a4e918ecf16a031dbc8052e",
+      "size": 80072
     },
     {
       "path": "public/css/style.css",
@@ -424,13 +424,13 @@
     },
     {
       "path": "public/js/soundbox.js",
-      "sha256": "efbf79b339a827f2cf40767251efe469e534aaed0dc3c589dd3eb3876310f513",
-      "size": 13666
+      "sha256": "a598d0d316a26abf4e3554b85bbbc369cc7ed823d9d973f8f3547b1eafc9ad9d",
+      "size": 14470
     },
     {
       "path": "public/js/web-notifications.js",
-      "sha256": "a743af973d61f2752ded3b9ce2748bd2fa8e14cca63a6bd17d27b91591264a13",
-      "size": 19895
+      "sha256": "1d43624bd4cc6a35265333921cc9480751ce7c72b0d271e73096adecc2fcc600",
+      "size": 21287
     },
     {
       "path": "public/kebijakan-privasi.html",
