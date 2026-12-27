@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.27.184807",
-  "notes": "form ubah pelanggan secret PPPoE hanya belum dipakai persis AliJaya tersimpan terpilih pembayaran tidak disentuh",
+  "version": "2026.12.27.200511",
+  "notes": "nomor HP utuh khusus admin Log Aktivitas pencarian global money review; kasir publik tetap tersamar; pembayaran tidak disentuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "0098725c738742da2ac0b56d710b7db26805dc3416887e8f79c11a69928acfbd",
-      "size": 674288
+      "sha256": "fa41f2f88fbeffaf19b1b6612f4b404d172e63635c7764b352677451b45bf062",
+      "size": 674592
     },
     {
       "path": "routes/agentPortal.js",
@@ -494,8 +494,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "0f599da0926117c350f3c947d6c138db897bc505e026c5a080c13e6000b101b8",
-      "size": 739755
+      "sha256": "8d8d0dfc5b69e51286a35fc0a58542b90609a3d88cefc9a51fc70842dc7559dc",
+      "size": 739774
     },
     {
       "path": "routes/customerPortal.js",
@@ -1919,8 +1919,8 @@
     },
     {
       "path": "services/auditTrailService.js",
-      "sha256": "f7a90b7fd73b0ee256d7b509507ec355e1cd8a0f513e5b356d65bda06cc2cc62",
-      "size": 28520
+      "sha256": "c331a43b81fd937f58359c83bc1f6add5ef49ac20f2f6dd684d05167f32a9064",
+      "size": 28645
     },
     {
       "path": "services/backupService.js",
@@ -2029,8 +2029,8 @@
     },
     {
       "path": "services/moneyAudit34Service.js",
-      "sha256": "cac2e78e2c6792b7d14d87e8fca247b9af8790d50216fbd6bffe83101a2f24d2",
-      "size": 67529
+      "sha256": "c43e935e5a3844faa7384b0a7a17ecee7255844a61d103cdc611d3d1911acf5a",
+      "size": 67646
     },
     {
       "path": "services/moneyAudit35Service.js",
