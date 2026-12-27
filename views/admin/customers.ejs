@@ -2155,7 +2155,6 @@ function buildEditPppoeOptions(users, selectedValue, storedValue) {
     const parts = [name];
     if (u.profile) parts.push('profil ' + u.profile);
     if (stored && name === stored) parts.push('tersimpan pelanggan ini');
-    else if (u.used_by && u.used_by.name) parts.push('dipakai ' + u.used_by.name);
     else parts.push('belum dipakai pelanggan');
     if (u.disabled) parts.push('nonaktif di MikroTik');
     addOption(name, parts.join(' — '));
@@ -2224,7 +2223,7 @@ async function loadPppoeEdit(routerId = '', excludeCustomerId = '') {
   try {
     const qs = new URLSearchParams();
     if (routerId) qs.set('routerId', String(routerId));
-    qs.set('withUsage', '1');
+    qs.set('onlyUnused', '1');
     if (excludeCustomerId) qs.set('excludeCustomerId', String(excludeCustomerId));
     const res = await fetch(`/admin/api/mikrotik/users?${qs.toString()}`);
     const users = await res.json().catch(() => null);
@@ -2235,8 +2234,8 @@ async function loadPppoeEdit(routerId = '', excludeCustomerId = '') {
     buildEditPppoeOptions(users, selectedBefore || stored, stored);
     if (reload) reload.style.display = 'none';
     if (hint) hint.innerText = users.length
-      ? `${users.length} secret PPPoE dari router terpilih, tinggal cocokkan.${stored ? ' Tersimpan: ' + stored + ' — penulisan harus persis sama agar isolir tidak tertukar.' : ''}`
-      : 'Tidak ada secret PPPoE di router terpilih.';
+      ? `Tersedia ${users.length} user PPPoE (yang belum dipakai).${stored ? ' Tersimpan: ' + stored + ' — penulisan harus persis sama agar isolir tidak tertukar.' : ''}`
+      : 'Tidak ada user PPPoE yang tersedia.';
   } catch (e) {
     if (seq !== _editPppoeLoadSeq) return;
     console.error('Failed to load MikroTik users', e);

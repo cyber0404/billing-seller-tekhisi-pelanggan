@@ -1,6 +1,6 @@
 'use strict';
-/* Form Ubah Pelanggan: Nama Pengguna PPPoE = dropdown SEMUA
-   secret MikroTik router terpilih, tersimpan terpilih
+/* Form Ubah Pelanggan: Nama Pengguna PPPoE = dropdown secret PPPoE belum dipakai persis AliJaya
+   (onlyUnused + excludeCustomerId), tersimpan terpilih
    (Imam 2026-12-27). Fixture saja, tanpa MikroTik live. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -41,20 +41,19 @@ function loadBuilder(sel) {
   return new Function('document', src + '; return buildEditPppoeOptions;')(document);
 }
 
-test('dropdown memuat semua secret, tersimpan terpilih, label pemakai', () => {
+test('dropdown hanya belum dipakai + tersimpan terpilih, tanpa label pemakai lain', () => {
   const sel = fakeSelect();
   const build = loadBuilder(sel);
   build([
-    { name: '@TMPS-ANNISA', profile: '2-BRONZE', used_by: { id: 7, name: 'ANNISA' } },
-    { name: '@AP-VOUCHER1', profile: 'default', used_by: null },
-    { name: '@BUDI', profile: '1-SILVER', used_by: { id: 9, name: 'BUDI' } },
-    { name: '@MATI', profile: 'isolir', disabled: true, used_by: null }
+    { name: '@TMPS-ANNISA', profile: '2-BRONZE' },
+    { name: '@AP-VOUCHER1', profile: 'default' },
+    { name: '@MATI', profile: 'isolir', disabled: true }
   ], '@TMPS-ANNISA', '@TMPS-ANNISA');
-  assert.equal(sel.children.length, 4, 'semua secret tampil, bukan hanya belum dipakai');
+  assert.equal(sel.children.length, 3, 'hanya belum dipakai + tersimpan pelanggan ini');
   assert.equal(sel.value, '@TMPS-ANNISA', 'tersimpan terpilih');
   const labels = sel.children.map(o => o.textContent).join(' | ');
   assert.match(labels, /@TMPS-ANNISA.*tersimpan pelanggan ini/);
-  assert.match(labels, /@BUDI.*dipakai BUDI/);
+  assert.doesNotMatch(labels, /dipakai (?!pelanggan)/);
   assert.match(labels, /@AP-VOUCHER1.*belum dipakai pelanggan/);
   assert.match(labels, /@MATI.*nonaktif di MikroTik/);
 });
@@ -62,7 +61,7 @@ test('dropdown memuat semua secret, tersimpan terpilih, label pemakai', () => {
 test('tersimpan belum ada di router tetap tampil terpilih di atas', () => {
   const sel = fakeSelect();
   const build = loadBuilder(sel);
-  build([{ name: '@LAIN', profile: 'x', used_by: null }], '@TMPS-ANNISA', '@TMPS-ANNISA');
+  build([{ name: '@LAIN', profile: 'x' }], '@TMPS-ANNISA', '@TMPS-ANNISA');
   assert.equal(sel.children[0].value, '@TMPS-ANNISA');
   assert.match(sel.children[0].textContent, /belum ada di MikroTik router terpilih/);
   assert.equal(sel.value, '@TMPS-ANNISA');
@@ -71,17 +70,18 @@ test('tersimpan belum ada di router tetap tampil terpilih di atas', () => {
 test('tanpa tersimpan ada placeholder pilih secret', () => {
   const sel = fakeSelect();
   const build = loadBuilder(sel);
-  build([{ name: '@LAIN', used_by: null }], '', '');
+  build([{ name: '@LAIN' }], '', '');
   assert.equal(sel.children[0].value, '');
   assert.match(sel.children[0].textContent, /Pilih secret PPPoE MikroTik/);
 });
 
-test('form edit select dropdown, muat semua secret router terpilih', () => {
+test('form edit select dropdown, muat onlyUnused persis AliJaya', () => {
   assert.match(ejs, /<select class="fs" name="pppoe_username" id="e_pppoe" required><\/select>/);
   assert.doesNotMatch(ejs, /id="e_pppoe_list"/);
   const load = ejs.slice(ejs.indexOf('async function loadPppoeEdit'));
-  assert.match(load.slice(0, 1600), /qs\.set\('withUsage', '1'\)/);
-  assert.doesNotMatch(load.slice(0, 1600), /onlyUnused/);
+  assert.match(load.slice(0, 1600), /qs\.set\('onlyUnused', '1'\)/);
+  assert.match(load.slice(0, 1600), /excludeCustomerId/);
+  assert.doesNotMatch(load.slice(0, 1600), /withUsage/);
   // Router diganti -> daftar secret dimuat ulang router itu.
   assert.match(ejs, /id="e_router_id" onchange="loadRouterLists\('edit', this\.value\)"/);
   // Gagal muat tidak mengosongkan tersimpan + ada muat ulang.
@@ -92,10 +92,11 @@ test('form edit select dropdown, muat semua secret router terpilih', () => {
   assert.match(ejs, /toggleEditPppoeManual/);
 });
 
-test('API withUsage semua secret berlabel pemakai tanpa password', () => {
-  assert.match(api, /const withUsage = String\(req\.query\.withUsage \|\| ''\) === '1'/);
-  assert.match(api, /used_by:/);
-  assert.match(api, /!req\.session\?\.isAdmin \|\| withUsage\) delete safe\.password/);
-  // Jalur onlyUnused form tambah tidak berubah.
-  assert.match(api, /if \(!onlyUnused\) return res\.json\(users\);/);
+test('API onlyUnused menyembunyikan dipakai pelanggan lain, tersimpan sendiri lolos', () => {
+  assert.doesNotMatch(api, /withUsage/);
+  assert.doesNotMatch(api, /used_by:/);
+  assert.match(api, /const onlyUnused = String\(req\.query\.onlyUnused \|\| ''\) === '1'/);
+  assert.match(api, /excludeCustomerId/);
+  assert.match(api, /id != \?/);
+  assert.match(api, /!used\.has\(String\(u\.name\)\.trim\(\)\)/);
 });
