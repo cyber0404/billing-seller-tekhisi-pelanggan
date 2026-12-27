@@ -200,6 +200,7 @@ const AUDIT_DETAIL_LABELS = {
   suppressed_count: 'Kejadian serupa yang digabung', ip: 'IP',
   device: 'Perangkat', router: 'Router', customer: 'Pelanggan',
   customer_id: 'ID pelanggan', ticket_id: 'Tiket', invoice_id: 'Tagihan',
+  phone: 'Nomor HP',
   period: 'Periode', paid_by: 'Dicatat oleh', notes: 'Catatan',
   title: 'Judul', body: 'Isi', type: 'Jenis'
 };
@@ -620,12 +621,13 @@ function stopAuditRetentionSchedule() {
 }
 
 const _loginFailThrottle = new Map();
+// Keputusan Imam 2026-12-27: nomor HP jangan disensor di Log
+// Aktivitas — halaman/API audit khusus Admin utama
+// (restrictToAdmin / requireAdminOnlyApiAuth), jadi identifier
+// login gagal dicatat utuh agar admin bisa mengenali/menghubungi.
+// Nama fungsi dipertahankan untuk pemanggil/tes lama.
 function maskLoginIdentifier(value, portal) {
   const clean = String(value || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
-  const digits = clean.replace(/\D/g, '');
-  if ((portal === 'customer' || portal === 'customer_api') && digits.length >= 8) {
-    return digits.slice(0, 4) + '••••' + digits.slice(-3);
-  }
   return clean || '-';
 }
 // Audit satu percobaan login gagal. Password/OTP tidak pernah diterima

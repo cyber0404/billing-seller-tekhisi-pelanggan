@@ -1863,8 +1863,8 @@ router.post('/app/admin/whatsapp/send', requireAdminApiAuth, async (req, res) =>
           result,
           templateKey: auditBase?.templateKey || '',
           customerId: auditBase?.customerId || null,
-          phone: auditBase?.phone
-            ? moneyPolicy.maskIdForLog(auditBase.phone) : '',
+          // Log Aktivitas khusus Admin: nomor HP utuh (Imam 2026-12-27).
+          phone: auditBase?.phone || '',
           ...extra,
         },
         ip_address: req.ip || '',

@@ -3295,7 +3295,9 @@ router.get('/customers/:id/sticker-onu', requireAdminSession, async (req, res) =
 });
 
 // ─── CUSTOMERS ─────────────────────────────────────────────────────────────
-// Pencarian pelanggan global Ctrl+K: SELECT sempit, tanpa NIK/password/WA penuh.
+// Pencarian pelanggan global Ctrl+K: SELECT sempit, tanpa NIK/password.
+// Nomor HP utuh khusus Admin utama (keputusan Imam 2026-12-27);
+// kasir tetap tersamar.
 router.get('/api/global-search', requireAdminSession, requireSidebarMenuAccess('customers'), (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 60);
   if (q.length < 2) return res.json({ customers: [] });
@@ -3305,7 +3307,7 @@ router.get('/api/global-search', requireAdminSession, requireSidebarMenuAccess('
       SELECT id, name, phone, pppoe_username, area, status FROM customers
       WHERE name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR pppoe_username LIKE ? ESCAPE '\\'
       ORDER BY name ASC LIMIT 8`).all(like, like, like)
-      .map((c) => ({ id: c.id, name: c.name, href: moneyPolicy.globalSearchHref(c.id), phoneMasked: c.phone ? String(c.phone).replace(/(\d{4})\d+(\d{3})$/, '$1•••$2') : '', pppoe: c.pppoe_username || '', area: c.area || '', status: c.status || 'status belum terbaca' }));
+      .map((c) => ({ id: c.id, name: c.name, href: moneyPolicy.globalSearchHref(c.id), phone: req.session?.isAdmin ? (c.phone || '') : '', phoneMasked: c.phone ? (req.session?.isAdmin ? String(c.phone) : String(c.phone).replace(/(\d{4})\d+(\d{3})$/, '$1•••$2')) : '', pppoe: c.pppoe_username || '', area: c.area || '', status: c.status || 'status belum terbaca' }));
     res.json({ customers });
   } catch (_) { res.status(500).json({ customers: null, error: 'Pencarian pelanggan gagal dimuat. Coba lagi.' }); }
 });
@@ -5190,7 +5192,9 @@ router.get('/api/money-review', requireAdminSession, restrictToAdmin, (req, res)
             return { ...safe, approvable: true,
             packageName: r.profile_name || '', ownerName: maskedName,
             buyerNameMasked: maskedName,
-            buyerPhoneMasked: m34.maskPhone(buyer_phone), at: r.created_at,
+            // Money Review khusus Admin: nomor HP utuh (Imam 2026-12-27).
+            buyerPhone: buyer_phone || '',
+            buyerPhoneMasked: buyer_phone || '', at: r.created_at,
             baseAmount: (r.price === null || r.price === undefined ||
               !Number.isFinite(Number(r.price))) ? null : Number(r.price),
             uniqueCode: Number(r.qris_unique_code || 0) || 0,
@@ -11038,8 +11042,8 @@ router.post('/api/whatsapp/send-direct', requireAdminSession, restrictToAdmin, r
         actor_id: actorId,
         actor_name: actorId,
         details: { result, templateKey: '', customerId: null,
-          phone: normalizedPhone
-            ? moneyPolicy.maskIdForLog(normalizedPhone) : '',
+          // Log Aktivitas khusus Admin: nomor HP utuh (Imam 2026-12-27).
+          phone: normalizedPhone || '',
           source: 'live_chat_web' },
         ip_address: req.ip || '',
         user_agent: req.headers['user-agent'] || '',

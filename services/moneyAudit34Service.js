@@ -786,7 +786,9 @@ function sanitizeReviewFacts(row = {}) {
     entityId: row.entity_id || '', orderId: row.order_id || '',
     ownerName: row.owner_name || payload.ownerName || '',
     buyerName: row.buyer_name || payload.buyerName || '',
-    buyerPhoneMasked: maskPhone(row.buyer_phone || payload.buyerPhone || ''),
+    // Money Review khusus Admin: nomor HP utuh (Imam 2026-12-27).
+    buyerPhone: row.buyer_phone || payload.buyerPhone || '',
+    buyerPhoneMasked: row.buyer_phone || payload.buyerPhone || '',
     baseAmount: base, uniqueCode: uniq,
     totalTransfer: total !== null ? total : (base !== null ? base + uniq : null),
     method: row.method || payload.method || row.payment_gateway || '',
