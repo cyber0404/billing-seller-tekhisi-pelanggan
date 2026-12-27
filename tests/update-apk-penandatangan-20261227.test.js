@@ -37,6 +37,6 @@ ok(helper.includes('archive.packageName != activity.packageName'),
   'nama paket tetap dibandingkan');
 // Versi APK naik dari v177 (code 59).
 const gradle = read('android-app/app/build.gradle.kts');
-ok(/versionCode = 60/.test(gradle), 'versionCode 60');
-ok(/versionName = "1\.7\.8"/.test(gradle), 'versionName 1.7.8');
+ok(/versionCode = 61/.test(gradle), 'versionCode 61');
+ok(/versionName = "1\.7\.9"/.test(gradle), 'versionName 1.7.9');
 console.log(`update-apk-penandatangan: ${n} pemeriksaan lulus`);

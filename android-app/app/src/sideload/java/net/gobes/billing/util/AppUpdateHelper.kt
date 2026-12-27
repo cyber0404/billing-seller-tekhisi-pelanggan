@@ -126,8 +126,11 @@ object AppUpdateHelper {
                 System.currentTimeMillis() - prefs.getLong("shown_at", 0L) < 24L * 60 * 60 * 1000
             if (serverVersionCode > currentVersionCode && !recentlyShown &&
                 !activity.isFinishing && !activity.isDestroyed) {
-                prefs.edit().putInt("shown_code", serverVersionCode.toInt())
-                    .putLong("shown_at", System.currentTimeMillis()).apply()
+                // Audit APK 2026-12-27: "sudah tampil" HANYA
+                // dicatat sesudah dialog benar-benar tampil
+                // (onShow di bawah). Dulu dicatat sebelum show(),
+                // jadi dialog yang gagal tampil tetap
+                // disembunyikan 24 jam untuk versi yang sama.
                 val scroll = android.widget.ScrollView(activity).apply {
                     val tv = android.widget.TextView(activity).apply {
                         text = releaseNotes + "\n\nApakah Anda ingin mengunduh dan memasang pembaruan sekarang?"
@@ -144,15 +147,32 @@ object AppUpdateHelper {
                     }
                     .setCancelable(!forceUpdate)
                 if (!forceUpdate) builder.setNegativeButton("Nanti", null)
+                var shownOk = false
                 try {
                     if (!activity.isFinishing && !activity.isDestroyed &&
                         dialogShowing.compareAndSet(false, true)) {
                         val dlg = builder.create()
                         dlg.setOnDismissListener { dialogShowing.set(false) }
+                        dlg.setOnShowListener {
+                            prefs.edit()
+                                .putInt("shown_code", serverVersionCode.toInt())
+                                .putLong("shown_at", System.currentTimeMillis())
+                                .apply()
+                        }
                         dlg.show()
+                        shownOk = dlg.isShowing
+                        if (!shownOk) dialogShowing.set(false)
                     }
                 } catch (_: Exception) { dialogShowing.set(false) }
-            } else if (showToastIfLatest) {
+                if (!shownOk && showToastIfLatest) {
+                    Toast.makeText(activity,
+                        "Dialog pembaruan gagal tampil; tekan Periksa " +
+                        "Pembaruan lagi. Versi baru v" + versionName +
+                        " tersedia di server.",
+                        Toast.LENGTH_LONG).show()
+                }
+            } else if (showToastIfLatest &&
+                serverVersionCode <= currentVersionCode) {
                 Toast.makeText(activity, "Aplikasi Anda sudah versi terbaru (v" +
                     (try { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName }
                      catch (_: Exception) { versionName }) + ")",

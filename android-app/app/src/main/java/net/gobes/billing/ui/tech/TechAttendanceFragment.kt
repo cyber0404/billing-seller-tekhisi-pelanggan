@@ -854,7 +854,7 @@ class TechAttendanceFragment : Fragment() {
             // Teknisi wajib bisa membuka Pengaturan Aplikasi (izin Jangan
             // Ganggu, popup kritis, update, logout) tanpa menunggu absen.
             contentContainer.addView(Button(ctx).apply {
-                text = "⚙️ Pengaturan Aplikasi & Notifikasi"
+                text = "⚙️ Pengaturan Aplikasi (Tema, Tulisan, Update, Notifikasi)"
                 textSize = 14f; typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
                 backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0F766E"))

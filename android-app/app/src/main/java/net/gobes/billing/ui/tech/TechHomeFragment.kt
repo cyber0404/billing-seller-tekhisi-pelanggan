@@ -176,6 +176,14 @@ class TechHomeFragment : Fragment() {
                 .addToBackStack(null).commit()
         }
 
+        binding.btnTechSettings.setOnClickListener {
+            if (!navGuard()) return@setOnClickListener
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.fragment_container,
+                    net.gobes.billing.ui.profile.ProfileFragment())
+                .addToBackStack(null).commit()
+        }
+
         binding.btnTechAttendance.setOnClickListener {
             if (!navGuard()) return@setOnClickListener
             parentFragmentManager.beginTransaction()

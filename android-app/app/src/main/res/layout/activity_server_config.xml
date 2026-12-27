@@ -165,6 +165,20 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <!-- Audit APK 2026-12-27: preset hanya mengisi kolom;
+             status tersimpan/belum wajib tertulis jelas. -->
+        <TextView
+            android:id="@+id/tv_unsaved_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="#1e293b"
+            android:padding="10dp"
+            android:text="✓ Tersimpan: alamat &amp; peran di atas yang sedang dipakai."
+            android:textColor="#4ADE80"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
         <!-- 2. PILIHAN PERAN -->
         <TextView
             android:layout_width="wrap_content"

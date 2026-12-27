@@ -241,6 +241,24 @@ pm2 status billing-rtrw
 curl http://127.0.0.1:3001/health
 ```
 
+Di STB lambat, unit systemd bawaan PM2 (`TimeoutStartSec=8`) bisa
+membunuh `pm2 resurrect` saat boot (`start operation timed out`) dan
+aplikasi pulih `stopped`. Pasang drop-in permanen ini sekali, simpan
+keadaan online, lalu buktikan reboot tanpa `pm2 restart` manual:
+
+```bash
+mkdir -p /etc/systemd/system/pm2-root.service.d
+cat > /etc/systemd/system/pm2-root.service.d/override.conf <<'EOF'
+[Service]
+TimeoutStartSec=180
+RestartSec=5
+EOF
+systemctl daemon-reload
+systemctl show pm2-root -p TimeoutStartUSec
+pm2 save
+reboot
+```
+
 ### Update
 
 Menu admin **Update GobesNet** > **Cek Update** > **Update GobesNet Sekarang**.

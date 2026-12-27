@@ -83,6 +83,12 @@ class MainActivity : AppCompatActivity() {
     // check-in/check-out yang lebih baru.
     private var techGateGeneration: Int = 0
     private var techGateCheckingGen: Int = 0
+    // Audit APK 2026-12-27: status absen kasir ikut disimpan saat
+    // layar dibuat ulang (tema/tulisan/rotasi) seperti teknisi;
+    // dulu hilang sehingga kasir yang sudah absen ditendang ke
+    // Absensi lalu layarnya berpindah sendiri sesudah cek server.
+    private var cashierVerifiedDate: String = ""
+    private var cashierGateGeneration: Int = 0
     private var pendingMonitorCustomerId: Long = 0L
     private var pendingOpenMonitoring: Boolean = false
     private var topBarSetupDone = false
@@ -186,6 +192,12 @@ class MainActivity : AppCompatActivity() {
             prevTabWasNative = savedInstanceState.getBoolean("prev_tab_native", true)
             techCheckedIn = savedInstanceState.getBoolean("tech_checked_in", false)
             techVerifiedDate = savedInstanceState.getString("tech_verified_date", "") ?: ""
+            cashierCheckedIn = savedInstanceState.getBoolean("cashier_checked_in", false)
+            cashierVerifiedDate = savedInstanceState.getString("cashier_verified_date", "") ?: ""
+            // Status pulihan hanya berlaku hari WIB yang sama.
+            if (cashierVerifiedDate != todayWib()) {
+                cashierCheckedIn = false; cashierVerifiedDate = ""
+            }
             // Audit 16 #18: data lama besar dipotong saat restore.
             restoredFormTexts = savedInstanceState.getStringArrayList("form_texts")
                 ?.take(50)?.map { it.take(2000) }
@@ -241,7 +253,10 @@ class MainActivity : AppCompatActivity() {
                             sess.getPortalType() ==
                                 SessionManager.PORTAL_AGENT ->
                                 showNativeFragment(0, AgentHomeFragment())
-                            sess.isCashier() || sess.isAdmin() ->
+                            sess.isCashier() ->
+                                if (guardCashierAttendance())
+                                    showNativeFragment(0, AdminHomeFragment())
+                            sess.isAdmin() ->
                                 showNativeFragment(0, AdminHomeFragment())
                             else -> showNativeFragment(0, HomeFragment())
                         }
@@ -256,6 +271,13 @@ class MainActivity : AppCompatActivity() {
             CustomerApplication.sessionManager.getPortalType() ==
                 SessionManager.PORTAL_TECH) {
             checkTechAttendance(navigateHomeIfCheckedIn = false)
+        } else if (restoring &&
+            CustomerApplication.sessionManager.getPortalType() ==
+                SessionManager.PORTAL_CASHIER) {
+            // Recreate: verifikasi ulang di latar TANPA mengganti
+            // layar yang dipulihkan (status tersimpan di atas
+            // menjaga gerbang selama cek berjalan).
+            checkCashierAttendance(navigateHomeIfCheckedIn = false)
         }
         supportFragmentManager.addOnBackStackChangedListener {
             if (supportFragmentManager.backStackEntryCount == 0 && currentTabIdx == 99) {
@@ -423,6 +445,8 @@ class MainActivity : AppCompatActivity() {
         outState.putBoolean("prev_tab_native", prevTabWasNative)
         outState.putBoolean("tech_checked_in", techCheckedIn)
         outState.putString("tech_verified_date", techVerifiedDate.take(50))
+        outState.putBoolean("cashier_checked_in", cashierCheckedIn)
+        outState.putString("cashier_verified_date", cashierVerifiedDate.take(50))
         // Isi form programatik (tanpa id) ikut disimpan agar ganti
         // tema/tulisan tidak mengosongkan ketikan. Kolom sandi tidak
         // pernah disimpan.
@@ -565,6 +589,8 @@ class MainActivity : AppCompatActivity() {
         return current is AdminVoiceAssistantFragment ||
             current is net.gobes.billing.ui.tech.TechOpsFragment ||
             current is TechAttendanceFragment ||
+            current is net.gobes.billing.ui.admin.CashierAttendanceFragment ||
+            current is CollectorAttendanceFragment ||
             current is net.gobes.billing.ui.map.NetworkMapFragment ||
             current is CollectorMapFragment
     }
@@ -685,13 +711,19 @@ class MainActivity : AppCompatActivity() {
             binding.btnPrinterStatus.setColorFilter(pal.muted)
         }
 
-        val voiceAllowed = session.isAdmin() || session.isTech()
+        // Audit APK 2026-12-27: SATU aturan mic (voiceAllowedNow)
+        // untuk semua jalan. Dulu setupTopBar hanya admin/teknisi
+        // sedangkan listener layout/scroll/fragment memakai
+        // voiceAllowedNow (termasuk kasir/seller), jadi mic
+        // kasir/seller hilang sesudah ganti tema (setupTopBar lagi).
+        val voiceAllowed = voiceAllowedNow()
         // Mic hanya satu: FAB melayang kecil. Ikon mic header dihilangkan
         // agar tidak dobel membingungkan.
         binding.btnVoiceAssistant.visibility = View.GONE
         setMicVisible(voiceAllowed && !micHiddenForCurrentFragment())
         binding.btnVoiceAssistant.setOnClickListener {
-            if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
+            if (guardAttendanceForVoice())
+                showNativeFragment(99, AdminVoiceAssistantFragment())
         }
 
         if (!firstSetup) { fetchServerHeader(); return }
@@ -731,7 +763,8 @@ class MainActivity : AppCompatActivity() {
                 binding.root.getWindowVisibleDisplayFrame(rect)
                 val keyboardOpen = binding.root.rootView.height - rect.bottom >
                     binding.root.rootView.height * 0.18
-                if (!keyboardOpen && !micHiddenForCurrentFragment())
+                if (!keyboardOpen && voiceAllowedNow() &&
+                    !micHiddenForCurrentFragment())
                     setMicVisible(true)
                 else setMicVisible(false)
             }
@@ -930,7 +963,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         fab.setOnClickListener {
-            if (guardTechAttendance()) showNativeFragment(99, AdminVoiceAssistantFragment())
+            if (guardAttendanceForVoice())
+                showNativeFragment(99, AdminVoiceAssistantFragment())
         }
     }
 
@@ -1071,8 +1105,9 @@ class MainActivity : AppCompatActivity() {
                 if (!restoring) {
                     if (session.getPortalType() == SessionManager.PORTAL_CASHIER) {
                         cashierCheckedIn = false
+                        cashierVerifiedDate = ""
                         showNativeFragment(4, net.gobes.billing.ui.admin.CashierAttendanceFragment())
-                        checkCashierAttendance()
+                        checkCashierAttendance(navigateHomeIfCheckedIn = true)
                     } else showNativeFragment(0, AdminHomeFragment())
                 }
             }
@@ -1159,33 +1194,48 @@ class MainActivity : AppCompatActivity() {
     private fun guardCashierAttendance(): Boolean {
         val session = CustomerApplication.sessionManager
         if (session.getPortalType() != SessionManager.PORTAL_CASHIER) return true
-        if (cashierCheckedIn) return true
+        if (cashierCheckedIn && cashierVerifiedDate == todayWib()) return true
+        cashierCheckedIn = false; cashierVerifiedDate = ""
         Toast.makeText(this,
             "🔒 Absen masuk wajib dulu (selfie wajah + GPS aktif) sebelum membuka menu kasir.",
             Toast.LENGTH_LONG).show()
         showNativeFragment(4, net.gobes.billing.ui.admin.CashierAttendanceFragment())
-        checkCashierAttendance()
+        checkCashierAttendance(navigateHomeIfCheckedIn = true)
         return false
     }
 
+    /** Cindy/mic: gerbang absen teknisi DAN kasir sama-sama
+     *  dihormati (audit APK 2026-12-27: dulu hanya teknisi,
+     *  kasir belum absen bisa membuka Cindy lewat mic). */
+    private fun guardAttendanceForVoice(): Boolean =
+        guardTechAttendance() && guardCashierAttendance()
+
     fun onCashierAttendanceChanged(checkedIn: Boolean) {
+        // Absen lokal lebih baru dari cek gerbang mana pun yang
+        // sedang terbang; hasil cek lama dibuang (generasi).
+        cashierGateGeneration++
         cashierCheckedIn = checkedIn
+        cashierVerifiedDate = if (checkedIn) todayWib() else ""
         if (checkedIn) {
             Toast.makeText(this, "✅ Absen masuk tercatat. Menu kasir terbuka.", Toast.LENGTH_SHORT).show()
-            showNativeFragment(0, AdminHomeFragment())
+            if (!replayPendingDeepLink())
+                showNativeFragment(0, AdminHomeFragment())
         } else {
             Toast.makeText(this, "🏁 Absen pulang tercatat. Menu kasir terkunci.", Toast.LENGTH_SHORT).show()
             showNativeFragment(4, net.gobes.billing.ui.admin.CashierAttendanceFragment())
         }
     }
 
-    private fun checkCashierAttendance() {
+    private fun checkCashierAttendance(navigateHomeIfCheckedIn: Boolean) {
         val session = CustomerApplication.sessionManager
         if (session.getPortalType() != SessionManager.PORTAL_CASHIER) return
+        val myGateGen = ++cashierGateGeneration
         val base = session.getServerBaseUrl().removeSuffix("/")
         val token = session.getAuthToken()
+        val scopeSnapshot = session.accountScopeKey()
         lifecycleScope.launch(Dispatchers.IO) {
             var checkedIn = false
+            var verified = false
             try {
                 val client = OkHttpClient.Builder()
                     .connectTimeout(10, TimeUnit.SECONDS)
@@ -1198,15 +1248,43 @@ class MainActivity : AppCompatActivity() {
                     if (resp.isSuccessful && !body.isNullOrBlank()) {
                         val today = JSONObject(body).optJSONObject("data")
                             ?.optJSONObject("today")
+                        verified = today != null ||
+                            JSONObject(body).optJSONObject("data") != null
                         checkedIn = today != null &&
                             net.gobes.billing.util.JsonRows.clean(today, "status") == "checked_in"
                     }
                 }
             } catch (_: Exception) { /* gagal verifikasi = tetap terkunci */ }
             withContext(Dispatchers.Main) {
+                if (myGateGen != cashierGateGeneration) return@withContext
                 if (isFinishing || isDestroyed) return@withContext
-                cashierCheckedIn = checkedIn
-                if (checkedIn) showNativeFragment(0, AdminHomeFragment())
+                if (CustomerApplication.sessionManager.accountScopeKey() !=
+                    scopeSnapshot) return@withContext
+                if (!verified && cashierCheckedIn &&
+                    cashierVerifiedDate == todayWib()) {
+                    // Sudah terverifikasi absen hari ini, hanya gagal
+                    // jaringan sesaat (mis. recreate): layar tidak
+                    // diganti, gerbang tetap terbuka hari ini.
+                    return@withContext
+                }
+                cashierCheckedIn = verified && checkedIn
+                cashierVerifiedDate = if (cashierCheckedIn) todayWib() else ""
+                if (cashierCheckedIn) {
+                    if (replayPendingDeepLink()) {
+                        // route notifikasi diputar ulang sesudah absen terbukti
+                    } else if (navigateHomeIfCheckedIn) {
+                        showNativeFragment(0, AdminHomeFragment())
+                    }
+                    // navigateHome=false (recreate): layar pulihan
+                    // dibiarkan, tidak berpindah sendiri.
+                } else {
+                    val current = supportFragmentManager
+                        .findFragmentById(binding.fragmentContainer.id)
+                    if (current !is net.gobes.billing.ui.admin.CashierAttendanceFragment) {
+                        showNativeFragment(4,
+                            net.gobes.billing.ui.admin.CashierAttendanceFragment())
+                    }
+                }
             }
         }
     }
@@ -1273,6 +1351,24 @@ class MainActivity : AppCompatActivity() {
                 pendingDeepEmployeeType = intent?.getStringExtra("deep_link_employee_type").orEmpty()
                 showNativeFragment(4, TechAttendanceFragment())
                 checkTechAttendance(navigateHomeIfCheckedIn = false)
+                return
+            }
+            // Audit APK 2026-12-27: ketuk notifikasi kasir sama
+            // terkuncinya dengan tab — dulu route notifikasi
+            // membuka menu kasir tanpa absen. Route absensi
+            // sendiri tetap boleh; tujuan lain disimpan dan
+            // diputar ulang sesudah absen terbukti.
+            if (role == SessionManager.PORTAL_CASHIER &&
+                !(cashierCheckedIn && cashierVerifiedDate == todayWib()) &&
+                route != "attendance") {
+                pendingDeepRoute = route
+                pendingDeepTicketId = intent?.getLongExtra("deep_link_ticket_id", 0) ?: 0
+                pendingDeepInvoiceId = intent?.getLongExtra("deep_link_invoice_id", 0) ?: 0
+                pendingDeepCustomerId = intent?.getLongExtra("deep_link_customer_id", 0) ?: 0
+                pendingDeepEmployeeId = intent?.getLongExtra("deep_link_employee_id", 0) ?: 0
+                pendingDeepEmployeeType = intent?.getStringExtra("deep_link_employee_type").orEmpty()
+                showNativeFragment(4, net.gobes.billing.ui.admin.CashierAttendanceFragment())
+                checkCashierAttendance(navigateHomeIfCheckedIn = false)
                 return
             }
             // Parameter item deep-link diteruskan ke fragment tujuan
@@ -1410,7 +1506,10 @@ class MainActivity : AppCompatActivity() {
         if (intent?.getBooleanExtra("open_admin_dashboard", false) == true) {
             // Intent dashboard admin hanya untuk Admin/Kasir; role lain
             // (pelanggan/seller/kolektor/teknisi) tidak boleh diarahkan.
-            if (role == SessionManager.PORTAL_ADMIN || role == SessionManager.PORTAL_CASHIER) {
+            if (role == SessionManager.PORTAL_ADMIN) {
+                showNativeFragment(0, AdminHomeFragment())
+            } else if (role == SessionManager.PORTAL_CASHIER &&
+                guardCashierAttendance()) {
                 showNativeFragment(0, AdminHomeFragment())
             }
             return

@@ -309,6 +309,21 @@
             android:textSize="14.5sp"
             android:textStyle="bold" />
 
+        <!-- Audit APK 2026-12-27: teknisi wajib punya jalan jelas
+             ke tema/ukuran tulisan/cek update manual (Profil),
+             tidak hanya tersembunyi di layar Absensi. -->
+        <Button
+            android:id="@+id/btn_tech_settings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="56dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#0F766E"
+            android:text="⚙️ Pengaturan Aplikasi (Tema, Tulisan, Update)"
+            android:textColor="#FFFFFF"
+            android:textSize="14.5sp"
+            android:textStyle="bold" />
+
         <TextView
             android:id="@+id/tv_sering_terputus"
             android:layout_width="match_parent"

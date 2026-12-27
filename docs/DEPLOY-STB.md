@@ -79,6 +79,26 @@ pm2 save
 curl http://127.0.0.1:3001/health
 ```
 
+Wajib di STB lambat: unit systemd bawaan PM2 hanya memberi
+`TimeoutStartSec=8`, sehingga saat boot `pm2 resurrect` bisa dibunuh
+systemd (`start operation timed out`) dan aplikasi pulih dalam keadaan
+`stopped` sampai `pm2 restart` manual. Pasang drop-in permanen ini
+(bertahan walau `pm2 startup` dijalankan lagi), lalu simpan keadaan
+online dan buktikan dengan reboot sekali tanpa `pm2 restart`:
+
+```bash
+mkdir -p /etc/systemd/system/pm2-root.service.d
+cat > /etc/systemd/system/pm2-root.service.d/override.conf <<'EOF'
+[Service]
+TimeoutStartSec=180
+RestartSec=5
+EOF
+systemctl daemon-reload
+systemctl show pm2-root -p TimeoutStartUSec
+pm2 save
+reboot
+```
+
 Buka `http://IP-STB:3001/admin/login`. Database SQLite dibuat otomatis di
 `database/billing.db`. Buat paket dan pelanggan uji dulu; jangan langsung
 menghubungkan automasi ke pelanggan asli.

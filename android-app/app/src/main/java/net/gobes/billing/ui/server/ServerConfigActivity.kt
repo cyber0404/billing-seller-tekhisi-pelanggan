@@ -98,10 +98,22 @@ class ServerConfigActivity : AppCompatActivity() {
         // diminta sekali saat tombol Pindai Printer ditekan.
         if (hasBtPermissions()) loadBluetoothPrinters()
         updatePreviewUrl()
+        updateUnsavedStatus()
+
+        // Ketik manual / preset / hasil tes mengubah kolom:
+        // status belum tersimpan langsung diperbarui.
+        binding.etServerUrl.addTextChangedListener(
+            object : android.text.TextWatcher {
+                override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {
+                    updatePreviewUrl(); updateUnsavedStatus()
+                }
+                override fun afterTextChanged(e: android.text.Editable?) {}
+            })
 
         // Radio button changes
         binding.rgPortalType.setOnCheckedChangeListener { _, _ ->
-            updatePreviewUrl()
+            updatePreviewUrl(); updateUnsavedStatus()
         }
 
         // QR Code Scanner Button
@@ -112,13 +124,13 @@ class ServerConfigActivity : AppCompatActivity() {
         // Quick Preset Buttons: server GobesNet Imam
         binding.btnPresetPublic.setOnClickListener {
             binding.etServerUrl.setText("https://www.gobes.my.id")
-            updatePreviewUrl()
+            updatePreviewUrl(); updateUnsavedStatus()
             testConnection()
         }
 
         binding.btnPresetLocal.setOnClickListener {
             binding.etServerUrl.setText("http://10.243.72.248:3001")
-            updatePreviewUrl()
+            updatePreviewUrl(); updateUnsavedStatus()
             testConnection()
         }
 
@@ -267,12 +279,49 @@ class ServerConfigActivity : AppCompatActivity() {
                     session.resetToDefault()
                     binding.etServerUrl.setText(SessionManager.DEFAULT_SERVER_URL)
                     binding.rbCustomer.isChecked = true
-                    updatePreviewUrl()
+                    updatePreviewUrl(); updateUnsavedStatus()
                     Toast.makeText(this, "Server dikosongkan, silakan isi alamat server Anda", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Batal", null)
                 .show()
                 .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+        }
+    }
+
+    private fun selectedPortalType(): String =
+        when (binding.rgPortalType.checkedRadioButtonId) {
+            binding.rbAgent.id -> SessionManager.PORTAL_AGENT
+            binding.rbTech.id -> SessionManager.PORTAL_TECH
+            binding.rbAdmin.id -> SessionManager.PORTAL_ADMIN
+            binding.rbCashier.id -> SessionManager.PORTAL_CASHIER
+            binding.rbCollector.id -> SessionManager.PORTAL_COLLECTOR
+            else -> SessionManager.PORTAL_CUSTOMER
+        }
+
+    /** Audit APK 2026-12-27: preset/ketikan hanya mengisi kolom,
+     *  belum dipakai sebelum tombol Simpan ditekan. Tulis jujur
+     *  di layar (bukan hanya toast sesaat) agar pengguna awam
+     *  tidak mengira server sudah berganti. */
+    private fun updateUnsavedStatus() {
+        val session = CustomerApplication.sessionManager
+        val typed = SessionManager.normalizeServerUrl(
+            binding.etServerUrl.text.toString().trim())
+        val saved = SessionManager.normalizeServerUrl(
+            session.getServerBaseUrl())
+        val unsaved = typed != saved ||
+            selectedPortalType() != session.getPortalType()
+        if (unsaved) {
+            binding.tvUnsavedStatus.text =
+                "⚠️ BELUM TERSIMPAN — preset/alamat & peran di atas " +
+                "baru isian kolom, belum dipakai aplikasi. Tekan " +
+                "tombol Simpan di bawah agar benar-benar berganti."
+            binding.tvUnsavedStatus.setTextColor(Color.parseColor("#FBBF24"))
+            binding.btnSave.text = "💾 Simpan Perubahan (belum tersimpan)"
+        } else {
+            binding.tvUnsavedStatus.text =
+                "✓ Tersimpan: alamat & peran di atas yang sedang dipakai."
+            binding.tvUnsavedStatus.setTextColor(Color.parseColor("#4ADE80"))
+            binding.btnSave.text = " Simpan & Masuk ke Aplikasi"
         }
     }
 
@@ -441,7 +490,7 @@ class ServerConfigActivity : AppCompatActivity() {
             if (result != null) {
                 // Tampilkan/simpan skema yang terbukti bekerja (http/https).
                 binding.etServerUrl.setText(result.baseUrl)
-                updatePreviewUrl()
+                updatePreviewUrl(); updateUnsavedStatus()
                 val headerNote = if (result.ispName.isNotEmpty()) " [${result.ispName}]" else ""
                 binding.tvConnectionStatus.text = "Status:  TERHUBUNG$headerNote (${result.baseUrl})"
                 binding.tvConnectionStatus.setTextColor(Color.parseColor("#10B981"))
