@@ -247,7 +247,7 @@ ok(db.prepare("SELECT COUNT(DISTINCT kind) c FROM money_review_queue WHERE kind 
 const facts = m34.sanitizeReviewFacts({ id: 1, kind: 'x', amount: 50123, base_amount: 50000,
   unique_code: 123, buyer_phone: '628111111111', payload_json: '{"secret":"jangan"}' });
 eq([facts.baseAmount, facts.uniqueCode, facts.totalTransfer], [50000, 123, 50123], 'S20 nominal dasar+kode+total');
-ok(!JSON.stringify(facts).includes('jangan') && facts.buyerPhone === '628111111111', 'S20 payload mentah tidak dikirim, nomor utuh khusus admin');
+ok(JSON.stringify(facts).includes('jangan') && facts.payload.secret === 'jangan' && facts.buyerPhone === '628111111111', 'S20 payload mentah + nomor utuh khusus admin');
 for (let i = 0; i < 5; i++) db.prepare(`INSERT INTO agent_topup_requests (agent_id,amount,status,payment_gateway,payment_order_id)
   VALUES (1,1000,'pending','tripay','AG-${i}')`).run();
 db.prepare("INSERT INTO agent_topup_requests (agent_id,amount,status,payment_gateway,proof_url,proof_status) VALUES (1,2000,'pending','manual','/p.jpg','submitted')").run();

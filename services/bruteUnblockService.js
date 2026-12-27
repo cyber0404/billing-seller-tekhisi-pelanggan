@@ -105,6 +105,20 @@ function maskBlockTarget(t) {
   if (t && t.mac) bits.push('MAC ' + maskMac(t.mac));
   return bits.join(' + ') || 'sasaran •••';
 }
+/* Keputusan Imam 2026-12-27: BUKA hanya boleh admin
+   terverifikasi (handleBukaBlokir menolak non-admin sebelum
+   eksekusi), jadi balasan BUKA menampilkan IP/MAC UTUH.
+   maskIp/maskMac/maskBlockTarget dipertahankan untuk
+   permukaan non-admin. */
+function blockTargetLabel(t) {
+  const bits = [];
+  const ips = [...new Set([...(t && t.ips || []), t && t.ip].filter(Boolean))];
+  const macs = [...new Set([...(t && t.macs || []), t && t.mac]
+    .filter(Boolean).map(normMac))];
+  for (const ip of ips) bits.push('IP ' + ip);
+  for (const mac of macs) bits.push('MAC ' + mac);
+  return bits.join(' + ') || 'sasaran belum terbaca';
+}
 /** Parse sasaran dari teks peringatan. Label IP/MAC didahulukan;
  * banyak sasaran berbeda = ambigu, format rusak ditandai.
  * Format peringatan asli watchdog (25 Des 2026, balas BUKA
@@ -481,7 +495,7 @@ async function handleBukaBlokir(dbIn, opts = {}) {
             '; sasaran belum bisa dipastikan sudah terbuka. Buka blokir belum dijalankan, kirim BUKA lagi sesudah router terbaca.',
             { executed: false, held: true, partial: true });
         }
-        return done('ℹ️ ' + maskBlockTarget(target) +
+        return done('ℹ️ ' + blockTargetLabel(target) +
           ' tidak ada di daftar blokir aktif (mungkin sudah dibuka). Tidak ada yang dijalankan.',
           { executed: false, notActive: true });
       }
@@ -528,20 +542,20 @@ async function handleBukaBlokir(dbIn, opts = {}) {
           db.prepare("UPDATE brute_alert_messages SET status='unblocked' WHERE mac=?").run(mac);
         db.prepare('DELETE FROM brute_unblock_pending WHERE phone=?').run(phone);
       } catch (_) {}
-      return done('✅ Blokir dibuka: ' + maskBlockTarget(target) +
+      return done('✅ Blokir dibuka: ' + blockTargetLabel(target) +
         '. Perangkat itu sudah boleh mencoba login lagi.',
         { executed: true, results });
     }
     if (okParts.length) {
       // Parsial: jujur, klaim dilepas agar retry aman membuka sisa.
       return release('⚠️ Buka blokir SEBAGIAN: ' +
-        okParts.map((r) => (r.kind === 'ip' ? 'IP ' + maskIp(r.value) : 'MAC ' + maskMac(r.value)) + ' terbuka').join(', ') +
+        okParts.map((r) => (r.kind === 'ip' ? 'IP ' + r.value : 'MAC ' + normMac(r.value)) + ' terbuka').join(', ') +
         '; ' +
-        badParts.map((r) => (r.kind === 'ip' ? 'IP ' + maskIp(r.value) : 'MAC ' + maskMac(r.value)) + ' GAGAL').join(', ') +
+        badParts.map((r) => (r.kind === 'ip' ? 'IP ' + r.value : 'MAC ' + normMac(r.value)) + ' GAGAL').join(', ') +
         '. Belum berhasil penuh. Kirim BUKA lagi untuk mencoba membuka sisanya.',
         { executed: true, partial: true, results });
     }
-    return release('❌ Buka blokir ' + maskBlockTarget(target) +
+    return release('❌ Buka blokir ' + blockTargetLabel(target) +
       ' gagal di MikroTik (' + String(badParts[0].error || badParts[0].message || 'tidak diketahui').slice(0, 140) +
       '). Belum ada yang terbuka; kirim BUKA lagi untuk mencoba ulang.',
       { executed: false, failed: true, results });
@@ -600,7 +614,7 @@ async function handleBukaBlokir(dbIn, opts = {}) {
     }
     return executeTarget(target);
   }
-  // Tanpa quote: daftar bernomor tersamar.
+  // Tanpa quote: daftar bernomor IP/MAC utuh (admin saja).
   let active = null;
   try { active = await listActive(); }
   catch (e) {
@@ -623,7 +637,7 @@ async function handleBukaBlokir(dbIn, opts = {}) {
     VALUES (?,?,?) ON CONFLICT(phone) DO UPDATE SET
       items_json=excluded.items_json, created_at_ms=excluded.created_at_ms`)
     .run(phone, JSON.stringify(items), nowMs);
-  const lines = items.map((b, i) => (i + 1) + '. ' + maskBlockTarget(b) +
+  const lines = items.map((b, i) => (i + 1) + '. ' + blockTargetLabel(b) +
     (b.label ? ' (' + String(b.label).slice(0, 40) + ')' : ''));
   return done('🔓 *Blokir brute-force aktif:*\n' + lines.join('\n') +
     '\n\nBalas *BUKA 1* untuk membuka nomor 1 (berlaku 10 menit).',
@@ -635,7 +649,7 @@ module.exports = {
   ensureBruteUnblockSchema, bruteMaintenanceActive,
   BUKA_HINT, BUKA_HINT_WEBHOOK, BUKA_HINT_NOMOR,
   parseBukaCommand, validIpv4, validMac, normMac,
-  maskIp, maskMac, maskBlockTarget, parseBruteAlertTargets,
+  maskIp, maskMac, maskBlockTarget, blockTargetLabel, parseBruteAlertTargets,
   extractQuotedAlert, recordBruteAlertMessage, bruteAlertHintText, isBukaAdminRole,
   groupActiveBlocks, handleBukaBlokir, claimBruteUnblock,
 };

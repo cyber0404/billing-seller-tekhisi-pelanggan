@@ -83,7 +83,7 @@ test('nama salah / saldo / pending / stok / duplikat / AP memblokir sebelum Mikr
   }
 });
 
-test('sukses: secret dihapus, riwayat ikut terhapus, arsip snapshot tanpa rahasia', async () => {
+test('sukses: secret dihapus, riwayat ikut terhapus, arsip snapshot utuh khusus admin', async () => {
   const db = fixture(); addCustomer(db);
   db.prepare("INSERT INTO invoices (id,customer_id,period_month,period_year,amount,status) VALUES (1,1,12,2026,150000,'paid'),(2,1,1,2027,150000,'unpaid')").run();
   db.prepare("INSERT INTO collector_payment_requests VALUES (1,1,1,'approved')").run();
@@ -110,10 +110,16 @@ test('sukses: secret dihapus, riwayat ikut terhapus, arsip snapshot tanpa rahasi
   assert.ok(arch.deleted_at);
   const snap = arch.snapshot_json;
   assert.ok(snap.includes('Budi Santoso') && snap.includes('150000'));
-  assert.ok(!snap.includes('rahasia-pppoe'), 'password tidak diarsipkan');
-  assert.ok(!snap.includes('3201234567890001'), 'NIK tidak diarsipkan');
-  assert.ok(!snap.includes('1990-01-01'), 'tanggal lahir tidak diarsipkan');
-  assert.ok(!snap.includes('081234567890'), 'nomor penuh tidak diarsipkan');
+  // Imam 2026-12-27: arsip khusus admin utuh.
+  assert.ok(snap.includes('rahasia-pppoe'), 'password utuh di arsip admin');
+  assert.ok(snap.includes('3201234567890001'), 'NIK utuh di arsip admin');
+  assert.ok(snap.includes('1990-01-01'), 'tanggal lahir utuh di arsip admin');
+  assert.ok(snap.includes('081234567890'), 'nomor penuh utuh di arsip admin');
+  const snapObj = JSON.parse(snap);
+  assert.equal(snapObj.customer.phone, '081234567890');
+  assert.equal(snapObj.customer.nik, '3201234567890001');
+  assert.equal(snapObj.customer.birth_date, '1990-01-01');
+  assert.equal(snapObj.customer.password, 'rahasia-pppoe');
   // Klik dobel: sudah terhapus, bukan error membingungkan.
   const again = await svc.deleteCustomerPermanent({ db, id: 1,
     confirmName: 'Budi Santoso', deleteSecretVerified: okMt });

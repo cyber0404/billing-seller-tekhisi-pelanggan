@@ -25,6 +25,31 @@ function toolDeclarationsFor(isAdmin, role) {
   return isAdmin ? (adminToolDeclarations || []) : [];
 }
 
+// Admin utama Cindy (keputusan Imam 2026-12-27): hanya admin yang
+// terautentikasi server (sesi web admin, token staf admin/root,
+// nomor WA admin, chat pribadi Telegram admin) yang jawabannya
+// TIDAK disensor password/token/OTP/PIN/kode voucher/email/HP/NIK/
+// MAC/IP/nominal. NOC publik/TV tanpa login (contextSource noc_*),
+// teknisi/kasir/seller/kolektor/pelanggan, dan token layanan
+// (voice_service/restrictDangerousTools) BUKAN admin utama: tetap
+// tersamar persis seperti sebelumnya. Peran kosong hanya sah bila
+// pemanggil server sendiri yang menyatakan isAdmin (Telegram/WA
+// admin); peran asing tidak pernah dinaikkan jadi admin utama.
+const MAIN_ADMIN_ROLES = new Set(['', 'admin', 'owner', 'noc', 'root', 'superadmin']);
+function isMainAdminCindy(isAdmin, role, extraContext = {}) {
+  if (!isAdmin) return false;
+  const r = String(role || '').toLowerCase();
+  if (!MAIN_ADMIN_ROLES.has(r)) return false;
+  if (/^noc(_|$)/.test(String(extraContext?.contextSource || ''))) return false;
+  if (extraContext?.restrictDangerousTools) return false;
+  if (extraContext?.req?.voiceServiceToken) return false;
+  if (extraContext?.req?.voiceAiAuthorized &&
+      !extraContext?.req?.session?.isAdmin && r !== 'admin' && r !== 'root') {
+    return false;
+  }
+  return true;
+}
+
 // Cache untuk dokumen knowledge base
 let cachedKnowledge = null;
 let lastLoadTime = 0;
@@ -81,7 +106,7 @@ Fitur Utama:
 /**
  * Ambil status live seluruh pelanggan, MikroTik, dan GenieACS untuk Admin WhatsApp / Telegram
  */
-async function getAdminGlobalContext(userQuestion) {
+async function getAdminGlobalContext(userQuestion, mainAdmin = false) {
   try {
     const db = require('../config/database');
     const customerDevice = require('./customerDeviceService');
@@ -206,20 +231,51 @@ async function getAdminGlobalContext(userQuestion) {
         const pppoeUser = (mc.pppoe_username || '').toLowerCase();
         const pppoeSession = pppoeUser ? activeSessionsMap.get(pppoeUser) : null;
 
+        // Detail persis hanya pelanggan yang disebut (maks 3) dan
+        // hanya di konteks admin utama ini: email/NIK/MAC/password
+        // PPPoE tidak disensor untuk admin, tetapi juga tidak
+        // disebar untuk seluruh pelanggan di direktori di atas.
+        // Kolom tambahan dibaca terpisah agar DB lama yang belum
+        // punya kolomnya tidak menggagalkan seluruh konteks.
+        let mcDetail = {};
+        if (mainAdmin === true) try {
+          mcDetail = db.prepare(
+            'SELECT email, nik, mac_address, pppoe_password, address ' +
+            'FROM customers WHERE id = ?').get(mc.id) || {};
+        } catch (_) {
+          try {
+            mcDetail = db.prepare(
+              'SELECT nik, address FROM customers WHERE id = ?')
+              .get(mc.id) || {};
+          } catch (_) { mcDetail = {}; }
+        }
         contextText += `\n>> PELANGGAN: ${mc.name} (ID: ${mc.id})\n`;
         contextText += `  - No HP: ${mc.phone || '-'}\n`;
+        contextText += `  - Email: ${mcDetail.email || '-'}\n`;
+        contextText += `  - NIK: ${mcDetail.nik || '-'}\n`;
+        contextText += `  - Alamat: ${mcDetail.address || '-'}\n`;
+        contextText += `  - MAC Address: ${mcDetail.mac_address || '-'}\n`;
         contextText += `  - Status Billing: ${mc.status}\n`;
         contextText += `  - Area: ${mc.area || '-'}\n`;
         contextText += `  - Paket: ${mc.package_name || '-'} (Rp ${Number(mc.package_price || 0).toLocaleString('id-ID')}/bulan)\n`;
         contextText += `  - Akun PPPoE: ${mc.pppoe_username || '-'}\n`;
+        contextText += `  - Password PPPoE: ${mcDetail.pppoe_password || '-'}\n`;
         contextText += `  - Status PPPoE MikroTik: ${pppoeSession ? `ONLINE (IP: ${pppoeSession.ip}, Uptime: ${pppoeSession.uptime}, Router: ${pppoeSession.routerName || '-'})` : 'OFFLINE / Belum dial'}\n`;
 
         if (onuData) {
           contextText += `  - Status Modem ONU: ${onuData.status || 'Unknown'}\n`;
           contextText += `  - Redaman Optical (RX Power): ${onuData.rxPower ? onuData.rxPower + ' dBm' : '-'}\n`;
           contextText += `  - Nama WiFi (SSID): ${onuData.ssid || '-'}\n`;
+          if (mainAdmin === true) {
+            contextText += `  - Serial Number ONT: ${onuData.serialNumber || '-'}\n`;
+            contextText += `  - IP PPPoE Modem: ${onuData.pppoeIP || '-'}\n`;
+          }
           contextText += `  - ONU Uptime: ${onuData.uptime || '-'}\n`;
           contextText += `  - Pengguna WiFi Terhubung: ${onuData.totalAssociations || 0} user\n`;
+          if (mainAdmin === true && Array.isArray(onuData.connectedUsers) &&
+              onuData.connectedUsers.length) {
+            contextText += `  - Perangkat Terhubung (MAC/IP): ${onuData.connectedUsers.slice(0, 10).map(u => `${u.mac || '-'}${u.ip ? ' / ' + u.ip : ''}`).join(', ')}\n`;
+          }
         } else {
           contextText += `  - Status Modem ONU: (Data modem belum terhubung/tag GenieACS belum diisi)\n`;
         }
@@ -343,6 +399,13 @@ ${contextSource === 'telegram_admin' ? `6. FORMAT JAWABAN TELEGRAM ADMIN (MARKDO
    - Jika data yang ditanyakan berjumlah banyak (seperti daftar penunggak, pelanggan aktif, dll.), DILARANG KERAS menyebutkan puluhan nama satu per satu karena akan terlalu panjang dan melelahkan saat didengarkan.
    - CUKUP SEBUTKAN total jumlahnya, total nilai nominalnya, dan sebutkan 3 sampai 5 nama teratas sebagai perwakilan.
    - Akhiri dengan tawaran santun, misalnya: "Jika Anda ingin mengecek rincian pelanggan tertentu, Anda cukup sebutkan namanya."
+   - Penyederhanaan ini TIDAK BOLEH memotong atau menyamarkan nilai persis yang diminta admin (lihat aturan 8).
+
+${options.mainAdmin === true ? `8. TANPA SENSOR UNTUK ADMIN UTAMA TERAUTENTIKASI:
+   - Sesi ini adalah admin utama GobesNet yang sudah terautentikasi di server, BUKAN layar publik/NOC TV dan BUKAN teknisi/kasir/seller/pelanggan. Aturan penyensoran untuk publik/peran lain TIDAK berlaku di sesi ini.
+   - DILARANG menyensor, menyamarkan, memotong, atau menolak menampilkan password, token, OTP, PIN, kode voucher, email, nomor HP/WA, NIK, alamat MAC, alamat IP, dan nominal uang yang ada di DATA OPERASIONAL LIVE atau hasil tool. Tulis nilai itu PERSIS apa adanya, termasuk huruf besar/kecil, angka, dan simbolnya; jangan diganti bintang, titik-titik, "[disembunyikan]", atau hanya sebagian digit.
+   - Tulis tiap nilai persis itu di antara tanda backtick satu baris, contoh: password PPPoE \`nilai-persisnya\`, agar tidak rusak oleh pembersih tampilan/suara. Pengecualian ini mengalahkan larangan simbol/markdown pada aturan format lisan di atas, khusus untuk nilai persis tersebut; kalimat penjelas tetap natural.
+   - Bila nilai yang diminta TIDAK ada di data/tool, katakan jujur belum terbaca/tidak tercatat. Jangan mengarang password/token/OTP/PIN/kode voucher/NIK/MAC/IP/nominal apa pun.` : ''}
 
 DATA OPERASIONAL LIVE (ADMIN ACCESS):
 ${adminContext || '(Tidak ada data kontekstual khusus)'}
@@ -550,12 +613,13 @@ async function callOpenAiCompatibleApi({
   adminContext = null,
   contextSource = "",
   role = "",
+  mainAdmin = false,
   systemInstructionOverride = null,
   history = [],
   maxOutputTokens = null
 }) {
   const systemInstruction = systemInstructionOverride
-    || buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource, { role });
+    || buildSystemInstruction(isAdmin, customerContext, adminContext, senderName, contextSource, { role, mainAdmin });
   const cleanBaseUrl = String(baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
   const url = `${cleanBaseUrl}/chat/completions`;
 
@@ -824,10 +888,18 @@ function getOfflineAnswer(question, customerContext = null, isAdmin = false, adm
 }
 
 /**
- * Membersihkan jawaban AI agar tampil bersih tanpa simbol, emoji, atau header/footer formal
+ * Membersihkan jawaban AI agar tampil bersih tanpa simbol, emoji, atau header/footer formal.
+ * Khusus admin utama terautentikasi (options.mainAdmin dari server):
+ * teks dikembalikan utuh agar password/token/OTP/PIN/kode voucher/
+ * email/HP/NIK/MAC/IP/nominal tidak rusak/terpotong pembersih ini.
+ * Jalur lain tetap dibersihkan seperti sebelumnya, tetapi nilai di
+ * antara backtick satu baris (cara model menulis nilai persis)
+ * dilindungi dari penghapusan simbol di bawah lalu dikembalikan
+ * apa adanya — pembersih tampilan bukan penyensor nilai.
  */
-function cleanAiResponse(text) {
+function cleanAiResponse(text, options = {}) {
   if (!text || typeof text !== 'string') return '';
+  if (options && options.mainAdmin === true) return text.trim();
   let cleaned = text.trim();
 
   // 1. Hapus pembungkus code block markdown
@@ -835,7 +907,11 @@ function cleanAiResponse(text) {
     cleaned = cleaned.replace(/^```[a-zA-Z]*\n?/, '').replace(/\n?```$/, '').trim();
   }
   cleaned = cleaned.replace(/```[\s\S]*?```/g, ' ');
-  cleaned = cleaned.replace(/`([^`]+)`/g, '$1');
+  const exactValues = [];
+  cleaned = cleaned.replace(/`([^`\n]+)`/g, (m, value) => {
+    exactValues.push(value);
+    return `\u0001${exactValues.length - 1}\u0002`;
+  });
 
   // 2. Hapus header garis / separator
   cleaned = cleaned.replace(/^[─—\-_=]{2,}\s*/gm, '');
@@ -865,6 +941,8 @@ function cleanAiResponse(text) {
   cleaned = cleaned.replace(/,\s*,+/g, ',');
   cleaned = cleaned.replace(/\.\s*\.+/g, '.');
 
+  cleaned = cleaned.replace(/\u0001(\d+)\u0002/g,
+    (m, i) => exactValues[Number(i)] ?? m);
   return cleaned.trim();
 }
 
@@ -906,6 +984,9 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
     'customer', 'pelanggan', 'agent', 'seller', 'collector',
     'kolektor'].includes(actorRole);
   const effectiveAdmin = Boolean(isAdmin) && !nonAdminRole;
+  // Tanpa sensor hanya admin utama terautentikasi; peran lain
+  // dan NOC publik tetap tersamar (lihat isMainAdminCindy).
+  const mainAdmin = isMainAdminCindy(effectiveAdmin, actorRole, extraContext);
   if (isTech) customerContext = null;
   // Konfirmasi aksi berbahaya ditukar server SEBELUM pesan masuk ke
   // model: kode sekali pakai terikat admin+saluran+usulan persis.
@@ -918,7 +999,7 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
         senderName, adminName: extraContext?.adminName || senderName
       });
       return extraContext?.contextSource === 'telegram_admin'
-        ? String(result) : cleanAiResponse(result);
+        ? String(result) : cleanAiResponse(result, { mainAdmin });
     }
   }
 
@@ -937,7 +1018,7 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
     });
     if (short && short.handled) {
       return extraContext?.contextSource === 'telegram_admin'
-        ? short.reply : cleanAiResponse(short.reply);
+        ? short.reply : cleanAiResponse(short.reply, { mainAdmin });
     }
   } catch (err) {
     logger.warn(`[TelegramAI] Perintah pendek Cindy gagal: ${moneyPolicy.redactSensitiveText(err.message)}`);
@@ -946,7 +1027,7 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
   let adminContext = null;
   if (effectiveAdmin) {
     try {
-      adminContext = await getAdminGlobalContext(cleanQ);
+      adminContext = await getAdminGlobalContext(cleanQ, mainAdmin);
     } catch (err) {
       logger.error(`[TelegramAI] Gagal build admin context: ${moneyPolicy.redactSensitiveText(err.message)}`);
     }
@@ -959,7 +1040,7 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
     const apiKey = getSetting('gemini_api_key', '');
     if (apiKey && apiKey.trim()) {
       try {
-        aiReply = await callGeminiApi(apiKey.trim(), cleanQ, senderName, customerContext, effectiveAdmin, adminContext, extraContext?.contextSource || "", { role: actorRole });
+        aiReply = await callGeminiApi(apiKey.trim(), cleanQ, senderName, customerContext, effectiveAdmin, adminContext, extraContext?.contextSource || "", { role: actorRole, mainAdmin });
       } catch (err) {
         logger.error(`[TelegramAI] Gagal call Gemini API: ${moneyPolicy.redactSensitiveText(err.message)}. Menggunakan fallback jawaban lokal.`);
       }
@@ -1004,7 +1085,8 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
           isAdmin: effectiveAdmin,
           adminContext,
           contextSource: extraContext?.contextSource || "",
-          role: actorRole
+          role: actorRole,
+          mainAdmin
         });
       } catch (err) {
         logger.error(`[TelegramAI] Gagal call AI (${provider}): ${moneyPolicy.redactSensitiveText(err.message)}`);
@@ -1013,7 +1095,7 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
         if (geminiKey && geminiKey.trim()) {
           try {
             logger.info('[TelegramAI] Mencoba fallback ke Gemini API...');
-            aiReply = await callGeminiApi(geminiKey.trim(), cleanQ, senderName, customerContext, effectiveAdmin, adminContext, extraContext?.contextSource || "", { role: actorRole });
+            aiReply = await callGeminiApi(geminiKey.trim(), cleanQ, senderName, customerContext, effectiveAdmin, adminContext, extraContext?.contextSource || "", { role: actorRole, mainAdmin });
           } catch (geminiErr) {
             logger.error(`[TelegramAI] Fallback ke Gemini juga gagal: ${moneyPolicy.redactSensitiveText(geminiErr.message)}`);
           }
@@ -1043,19 +1125,19 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
       if (isTgAdmin) {
         return typeof toolResult === 'string' ? toolResult : JSON.stringify(toolResult, null, 2);
       }
-      return cleanAiResponse(toolResult);
+      return cleanAiResponse(toolResult, { mainAdmin });
     }
     if (typeof aiReply === 'object' && aiReply?.type === 'text') {
       if (isTgAdmin) {
         return aiReply.text;
       }
-      return cleanAiResponse(aiReply.text);
+      return cleanAiResponse(aiReply.text, { mainAdmin });
     }
     const rawOut = typeof aiReply === 'string' ? aiReply : (aiReply?.text || JSON.stringify(aiReply));
     if (isTgAdmin) {
       return rawOut;
     }
-    return cleanAiResponse(rawOut);
+    return cleanAiResponse(rawOut, { mainAdmin });
   }
 
   // Jika API key belum diatur atau semua panggilan API gagal, gunakan offline knowledge base
@@ -1063,7 +1145,7 @@ async function askAi({ question, senderName, customerContext = null, isAdmin = f
   if (extraContext?.contextSource === 'telegram_admin') {
     return offlineAns;
   }
-  return cleanAiResponse(offlineAns);
+  return cleanAiResponse(offlineAns, { mainAdmin });
 }
 
 /**
@@ -1361,5 +1443,6 @@ module.exports = {
   getOfflineAnswer,
   getAdminGlobalContext,
   _internals: { isNonPublicIp, isBlockedDiagHostname, validatePingUrl,
-    publicOnlyLookup, DNS_RECORD_TYPES }
+    publicOnlyLookup, DNS_RECORD_TYPES, isMainAdminCindy,
+    buildSystemInstruction }
 };

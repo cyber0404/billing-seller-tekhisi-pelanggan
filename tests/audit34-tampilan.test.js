@@ -103,15 +103,18 @@ test('S6+S7+S10+R4 settings pencarian, draf tanpa kata sandi, unggah QRIS, secre
   assert.match(s, /Unggah gambar QRIS gagal/);
   assert.match(s, /settingsSearchCard/);
   assert.match(s, /tb\.offsetHeight \+ 8/);
-  assert.equal((s.match(/secretSaved\./g) || []).length, 14);
-  assert.match(s, /•••••• tersimpan — kosong = tetap/);
-  assert.match(s, /Kosong = tetap memakai nilai tersimpan bila ada/);
+  // Imam 2026-12-27: secret tampil utuh khusus admin utama
+  // (type text + nilai), bukan placeholder tersamar.
+  assert.ok((s.match(/type="text"[^>]*name="(telegram_bot_token|gemini_api_key|admin_password|tripay_api_key)"/g) || []).length >= 3);
+  assert.match(s, /settings\.telegram_bot_token/);
+  assert.match(s, /settings\.qris_static_payload/);
+  assert.match(s, /tampil <b>utuh khusus admin utama<\/b>/);
 });
 
-test('S8+R2 money review identitas tersamar + waktu, locale semua peta', () => {
+test('S8+R2 money review identitas utuh admin + waktu, locale semua peta', () => {
   const s = read('views/admin/money_review.ejs');
-  for (const f of ['buyer_name_masked', 'buyer_phone_masked', 'proof_submitted_at',
-    'submitted_at', 'created_at', 'piutangTotal', 'totalAmount']) {
+  for (const f of ['buyerName', 'buyerPhone', 'voucher_code', 'voucher_password',
+    'proof_submitted_at', 'submitted_at', 'created_at', 'piutangTotal', 'totalAmount']) {
     assert.ok(s.includes(f), f);
   }
   assert.doesNotMatch(s, /packageOf\(r\)\.replace\(\/\^ • \/, ''\) \+ ' • '/);

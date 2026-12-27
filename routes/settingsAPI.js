@@ -6,9 +6,8 @@ const express = require('express');
 const router = express.Router();
 const { logger } = require('../config/logger');
 const { getSetting, getSettings, saveSettings } = require('../config/settingsManager');
-const { getMaskedSettings } = require('../config/settingsEncryption');
 const { getAllRules } = require('../config/settingsValidator');
-const { getChangeHistory, getAuditStats, exportAuditLog } = require('../config/settingsAudit');
+const { getChangeHistory, getAuditStats, exportAuditLog, logSettingsChange } = require('../config/settingsAudit');
 const {
   requireSuperAdmin,
   validateSettingsMiddleware,
@@ -22,18 +21,40 @@ router.use(rateLimitSettings);
 router.use(maskSensitiveValues);
 router.use(logSettingsAccess);
 
+// Perubahan settings dicatat UTUH (oldValue/newValue apa
+// adanya, termasuk secret) khusus admin utama (Imam
+// 2026-12-27). saveSettings() mengembalikan boolean.
+function settingsChangesFull(before, updates) {
+  const changes = {};
+  for (const [field, newValue] of Object.entries(updates || {})) {
+    const oldValue = before ? before[field] : undefined;
+    if (JSON.stringify(oldValue ?? null) !== JSON.stringify(newValue ?? null)) {
+      changes[field] = { oldValue: oldValue ?? null, newValue: newValue ?? null };
+    }
+  }
+  return changes;
+}
+function saveSettingsFull(req, updates) {
+  const before = getSettings();
+  const ok = saveSettings(updates);
+  const changes = ok ? settingsChangesFull(before, updates) : {};
+  if (ok && Object.keys(changes).length) {
+    logSettingsChange(req.session?.adminUser || req.session?.username || 'admin',
+      changes, { ip: req.ip, userAgent: req.get('user-agent') });
+  }
+  return { ok, changes };
+}
+
 /**
  * GET /api/settings
- * Get all settings (masked)
+ * Semua settings UTUH khusus admin utama (requireSuperAdmin);
+ * kasir/teknisi/seller/portal/publik ditolak 403.
  */
 router.get('/', requireSuperAdmin, (req, res) => {
   try {
-    const settings = getSettings();
-    const masked = getMaskedSettings(settings);
-
     return res.json({
       success: true,
-      settings: masked
+      settings: getSettings()
     });
   } catch (error) {
     logger.error(`[settings-api] Error getting settings: ${error.message}`);
@@ -57,124 +78,6 @@ router.get('/rules', requireSuperAdmin, (req, res) => {
     });
   } catch (error) {
     logger.error(`[settings-api] Error getting rules: ${error.message}`);
-    return res.status(500).json({
-      error: 'Internal server error'
-    });
-  }
-});
-
-/**
- * GET /api/settings/:field
- * Get single setting (masked)
- */
-router.get('/:field', requireSuperAdmin, (req, res) => {
-  try {
-    const { field } = req.params;
-    const value = getSetting(field);
-
-    if (value === null || value === undefined) {
-      return res.status(404).json({
-        error: 'Setting not found'
-      });
-    }
-
-    const { getMaskedSettings } = require('../config/settingsEncryption');
-    const masked = getMaskedSettings({ [field]: value });
-
-    return res.json({
-      success: true,
-      field,
-      value: masked[field]
-    });
-  } catch (error) {
-    logger.error(`[settings-api] Error getting setting: ${error.message}`);
-    return res.status(500).json({
-      error: 'Internal server error'
-    });
-  }
-});
-
-/**
- * POST /api/settings
- * Update settings dengan validation & encryption
- */
-router.post('/', requireSuperAdmin, validateSettingsMiddleware, (req, res) => {
-  try {
-    const settings = req.validatedSettings;
-    const actor = req.session?.username || 'unknown';
-    const metadata = {
-      ip: req.ip,
-      userAgent: req.get('user-agent')
-    };
-
-    const result = saveSettings(settings, actor, metadata);
-
-    if (!result.success) {
-      return res.status(400).json({
-        error: 'Failed to save settings',
-        errors: result.errors
-      });
-    }
-
-    return res.json({
-      success: true,
-      message: 'Settings saved successfully',
-      changes: result.changes
-    });
-  } catch (error) {
-    logger.error(`[settings-api] Error saving settings: ${error.message}`);
-    return res.status(500).json({
-      error: 'Internal server error'
-    });
-  }
-});
-
-/**
- * PUT /api/settings/:field
- * Update single setting
- */
-router.put('/:field', requireSuperAdmin, (req, res) => {
-  try {
-    const { field } = req.params;
-    const { value } = req.body;
-
-    if (value === undefined) {
-      return res.status(400).json({
-        error: 'Value is required'
-      });
-    }
-
-    // Audit43 #6: PUT satu field tidak boleh melewati validasi
-    // boolean (dulu boolean asing tersimpan apa adanya).
-    const norm43 = require('../utils/moneyStatus')
-      .normalizeBooleanSetting(field, value);
-    if (!norm43.ok) {
-      return res.status(400).json({
-        error: `${field} harus berupa boolean (true/false); nilai tidak dikenal ditolak, pengaturan lama tidak diubah.`
-      });
-    }
-    const settings = { [field]: norm43.value };
-    const actor = req.session?.username || 'unknown';
-    const metadata = {
-      ip: req.ip,
-      userAgent: req.get('user-agent')
-    };
-
-    const result = saveSettings(settings, actor, metadata);
-
-    if (!result.success) {
-      return res.status(400).json({
-        error: 'Failed to save setting',
-        errors: result.errors
-      });
-    }
-
-    return res.json({
-      success: true,
-      message: `Setting ${field} updated successfully`
-    });
-  } catch (error) {
-    logger.error(`[settings-api] Error updating setting: ${error.message}`);
     return res.status(500).json({
       error: 'Internal server error'
     });
@@ -252,6 +155,106 @@ router.get('/audit/export', requireSuperAdmin, (req, res) => {
     });
   } catch (error) {
     logger.error(`[settings-api] Error exporting audit: ${error.message}`);
+    return res.status(500).json({
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * GET /api/settings/:field
+ * Satu setting UTUH khusus admin utama.
+ */
+router.get('/:field', requireSuperAdmin, (req, res) => {
+  try {
+    const { field } = req.params;
+    const value = getSetting(field);
+
+    if (value === null || value === undefined) {
+      return res.status(404).json({
+        error: 'Setting not found'
+      });
+    }
+
+    return res.json({
+      success: true,
+      field,
+      value
+    });
+  } catch (error) {
+    logger.error(`[settings-api] Error getting setting: ${error.message}`);
+    return res.status(500).json({
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * POST /api/settings
+ * Update settings dengan validation & encryption
+ */
+router.post('/', requireSuperAdmin, validateSettingsMiddleware, (req, res) => {
+  try {
+    const result = saveSettingsFull(req, req.validatedSettings);
+
+    if (!result.ok) {
+      return res.status(400).json({
+        error: 'Failed to save settings'
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Settings saved successfully',
+      changes: result.changes
+    });
+  } catch (error) {
+    logger.error(`[settings-api] Error saving settings: ${error.message}`);
+    return res.status(500).json({
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * PUT /api/settings/:field
+ * Update single setting
+ */
+router.put('/:field', requireSuperAdmin, (req, res) => {
+  try {
+    const { field } = req.params;
+    const { value } = req.body;
+
+    if (value === undefined) {
+      return res.status(400).json({
+        error: 'Value is required'
+      });
+    }
+
+    // Audit43 #6: PUT satu field tidak boleh melewati validasi
+    // boolean (dulu boolean asing tersimpan apa adanya).
+    const norm43 = require('../utils/moneyStatus')
+      .normalizeBooleanSetting(field, value);
+    if (!norm43.ok) {
+      return res.status(400).json({
+        error: `${field} harus berupa boolean (true/false); nilai tidak dikenal ditolak, pengaturan lama tidak diubah.`
+      });
+    }
+    const result = saveSettingsFull(req, { [field]: norm43.value });
+
+    if (!result.ok) {
+      return res.status(400).json({
+        error: 'Failed to save setting'
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: `Setting ${field} updated successfully`,
+      changes: result.changes
+    });
+  } catch (error) {
+    logger.error(`[settings-api] Error updating setting: ${error.message}`);
     return res.status(500).json({
       error: 'Internal server error'
     });

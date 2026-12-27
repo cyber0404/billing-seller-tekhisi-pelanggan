@@ -5,7 +5,6 @@
 const fs = require('fs');
 const path = require('path');
 const { logger } = require('./logger');
-const { isSensitiveField, maskValue } = require('./settingsEncryption');
 
 // Sel CSV aman sama persis ekspor lain (routes/adminPortal
 // csvCell, audit putaran 17/23): formula injection diawali
@@ -37,17 +36,12 @@ function logSettingsChange(actor, changes, metadata = {}) {
   try {
     const timestamp = new Date().toISOString();
     
-    // Mask sensitive values
+    // Log perubahan settings secret UTUH (Imam 2026-12-27):
+    // oldValue/newValue dicatat apa adanya khusus admin utama
+    // (riwayat hanya dibaca lewat API requireSuperAdmin).
     const maskedChanges = {};
     Object.keys(changes).forEach(field => {
-      if (isSensitiveField(field)) {
-        maskedChanges[field] = {
-          oldValue: maskValue(changes[field].oldValue),
-          newValue: maskValue(changes[field].newValue)
-        };
-      } else {
-        maskedChanges[field] = changes[field];
-      }
+      maskedChanges[field] = changes[field];
     });
 
     const logEntry = {

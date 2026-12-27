@@ -112,12 +112,12 @@ test('pelanggan berriwayat QRIS bisa dihapus, nominal masuk karantina s.d. akhir
   const until124 = quarantineUntil(db, 150124);
   assert.ok(until124 >= now + 20 * DAY - 5000, 'karantina 150124 s.d. akhir riwayat');
   assert.equal(quarantineUntil(db, 150125), null, 'nominal pelanggan lain tidak dikarantina');
-  // Arsip tetap tanpa rahasia.
+  // Arsip khusus admin utuh (Imam 2026-12-27).
   const arch = db.prepare('SELECT * FROM deleted_customers_archive').get();
   assert.equal(arch.status, 'deleted');
-  assert.ok(!arch.snapshot_json.includes('rahasia-pppoe'));
-  assert.ok(!arch.snapshot_json.includes('3201234567890001'));
-  assert.ok(!arch.snapshot_json.includes('081234567890'));
+  assert.ok(arch.snapshot_json.includes('rahasia-pppoe'));
+  assert.ok(arch.snapshot_json.includes('3201234567890001'));
+  assert.ok(arch.snapshot_json.includes('081234567890'));
   db.close();
 });
 

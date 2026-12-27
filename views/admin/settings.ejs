@@ -94,7 +94,7 @@
         <div class="ew-meta">
           <span class="hint">Endpoint MacroDroid: <span class="mono">POST /api/webhook/v1/payment-notif</span></span>
           <span class="hint" id="ew_counts"></span>
-          <span class="hint">Belum cocok bisa transfer pribadi, nominal tidak dikenal, atau ambigu. Bukan pembayaran (promo/keamanan/OTP/lainnya) hanya klasifikasi tampilan; kode OTP disamarkan.</span>
+          <span class="hint">Belum cocok bisa transfer pribadi, nominal tidak dikenal, atau ambigu. Bukan pembayaran (promo/keamanan/OTP/lainnya) hanya klasifikasi tampilan; khusus admin tampil utuh, kasir tetap tersamar.</span>
           <span class="hint" id="ew_notif_hint"></span>
         </div>
         <div class="tbl-wrap" style="max-height:min(60vh,560px);overflow:auto">
@@ -138,7 +138,7 @@
     </div>
     <form method="POST" action="/admin/settings" id="settingsForm">
     <div class="alert alert-s" style="margin-bottom:16px"><i class="bi bi-shield-lock"></i>
-      Token, API key, private key, payload QRIS, dan password login admin tidak ditampilkan lagi demi keamanan; password operasional perangkat tampil penuh khusus admin. Kolom secret yang dikosongkan berarti <b>tetap memakai nilai tersimpan</b>; isi hanya bila ingin mengganti, atau isi <code>__HAPUS__</code> untuk mengosongkannya.
+      Token, API key, private key, payload QRIS, dan password tampil <b>utuh khusus admin utama</b> di halaman ini. Kolom secret yang dikosongkan berarti <b>tetap memakai nilai tersimpan</b>; ubah isinya bila ingin mengganti, atau isi <code>__HAPUS__</code> untuk mengosongkannya.
     </div>
 
         <div class="card mb16">
@@ -172,7 +172,7 @@
             <div class="fg">
               <label class="fl"><%= t('admin.settings.telegram.bot_token', 'Telegram Bot Token') %></label>
               <div style="display:flex;gap:8px">
-                <input autocomplete="new-password" type="password" class="fc" name="telegram_bot_token" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.telegram_bot_token) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                <input autocomplete="off" type="text" class="fc" name="telegram_bot_token" value="<%= settings.telegram_bot_token || '' %>" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
                 <button type="button" class="btn btn-g" onclick="syncTelegram()" title="<%= t('admin.settings.telegram.sync_title', 'Sinkronkan / Hapus Webhook Lama') %>"><i class="bi bi-arrow-repeat"></i> <%= t('admin.settings.telegram.sync', 'Sinkronkan') %></button>
               </div>
             </div>
@@ -313,7 +313,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">Google Gemini API Key (Gratis)</label>
-                  <input autocomplete="new-password" type="password" class="fc" name="gemini_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.gemini_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                  <input autocomplete="off" type="text" class="fc" name="gemini_api_key" value="<%= settings.gemini_api_key || '' %>" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan gratis di <strong>aistudio.google.com</strong>. Auto fallback: gemini-3.5-flash / gemini-3.6-flash / gemini-3.1-flash-lite. Kosongkan jika ingin mode offline.</div>
                 </div>
               </div>
@@ -324,7 +324,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">OpenAI API Key</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="openai_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.openai_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                  <input autocomplete="off" class="fc" type="text" name="openai_api_key" value="<%= settings.openai_api_key || '' %>" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan dari platform.openai.com/api-keys</div>
                 </div>
                 <div class="fg">
@@ -340,7 +340,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">DeepSeek API Key</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="deepseek_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.deepseek_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                  <input autocomplete="off" class="fc" type="text" name="deepseek_api_key" value="<%= settings.deepseek_api_key || '' %>" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan dari platform.deepseek.com</div>
                 </div>
                 <div class="fg">
@@ -356,7 +356,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">Groq API Key (Inference Sangat Cepat)</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="groq_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.groq_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                  <input autocomplete="off" class="fc" type="text" name="groq_api_key" value="<%= settings.groq_api_key || '' %>" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan gratis di console.groq.com/keys</div>
                 </div>
                 <div class="fg">
@@ -372,7 +372,7 @@
               <div class="form-row">
                 <div class="fg">
                   <label class="fl">OpenRouter API Key</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="openrouter_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.openrouter_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                  <input autocomplete="off" class="fc" type="text" name="openrouter_api_key" value="<%= settings.openrouter_api_key || '' %>" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
                   <div style="font-size:11px;color:var(--muted);margin-top:4px">Dapatkan dari openrouter.ai/keys</div>
                 </div>
                 <div class="fg">
@@ -400,7 +400,7 @@
               <div class="form-row" style="margin-top:10px">
                 <div class="fg">
                   <label class="fl">API Key (Opsional)</label>
-                  <input autocomplete="new-password" class="fc" type="password" name="custom_ai_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.custom_ai_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                  <input autocomplete="off" class="fc" type="text" name="custom_ai_api_key" value="<%= settings.custom_ai_api_key || '' %>" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
                 </div>
               </div>
             </div>
@@ -838,12 +838,13 @@
             </div>
             <div class="fg">
               <label class="fl">Kata Sandi Admin</label>
-              <input autocomplete="new-password" class="fc" type="password" name="admin_password" value="" placeholder="Kosong = kata sandi admin tidak diubah">
+              <input autocomplete="off" class="fc" type="text" name="admin_password" value="<%= settings.admin_password || '' %>" placeholder="Kosong = kata sandi admin tidak diubah">
+              <div style="font-size:10px; color:var(--muted); margin-top:4px">Nilai tersimpan tampil utuh khusus admin utama (bila sudah ter-hash, yang tampil hash tersimpan apa adanya). Biarkan apa adanya/kosong = tidak diubah; ketik kata sandi baru untuk mengganti.</div>
             </div>
           </div>
           <div class="fg">
             <label class="fl">Admin API Key (Untuk akses luar)</label>
-            <input autocomplete="new-password" type="password" class="fc" name="admin_api_key" value="" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.admin_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+            <input autocomplete="off" type="text" class="fc" name="admin_api_key" value="<%= settings.admin_api_key || '' %>" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
           </div>
         </div>
 
@@ -953,8 +954,8 @@
             </div>
             <div class="fg" style="margin-top:10px">
               <label class="fl">Payload QRIS Pembayaran WiFi (String)</label>
-              <textarea class="fc" name="qris_static_payload" rows="3" autocomplete="off" placeholder="<%= (typeof qrisStaticPayloadSaved !== 'undefined' && qrisStaticPayloadSaved) ? 'Payload tersimpan (••••••) — kosongkan bila tidak diubah' : '000201010211...6304XXXX' %>"></textarea>
-              <div style="font-size:10px; color:var(--muted); margin-top:4px">Payload tidak ditampilkan lagi demi keamanan. Kosong = tetap memakai payload tersimpan; isi payload baru hanya bila ingin mengganti, atau isi <code>__HAPUS__</code> untuk mengosongkannya. Jika payload terisi, sistem membuat QRIS dinamis per transaksi (nominal langsung terisi saat scan).</div>
+              <textarea class="fc" name="qris_static_payload" rows="3" autocomplete="off" placeholder="000201010211...6304XXXX"><%= settings.qris_static_payload || '' %></textarea>
+              <div style="font-size:10px; color:var(--muted); margin-top:4px">Payload tampil utuh khusus admin utama. Kosong = tetap memakai payload tersimpan; ubah isinya bila ingin mengganti, atau isi <code>__HAPUS__</code> untuk mengosongkannya. Jika payload terisi, sistem membuat QRIS dinamis per transaksi (nominal langsung terisi saat scan).</div>
             </div>
             <div style="margin-top:14px;border-top:1px dashed rgba(0,0,0,0.1);padding-top:12px">
               <h6 style="font-size:12px; margin-bottom: 10px;">QRIS Donasi Aktivasi Premium Gobes Net (Created by Cyber 004) <span style="color:var(--muted);font-weight:400">· bukan pembayaran WiFi</span></h6>
@@ -978,8 +979,8 @@
               </div>
               <div class="fg" style="margin-top:10px">
                 <label class="fl">Payload QRIS Donasi Imam (String)</label>
-                <textarea class="fc" name="donation_qris_payload" rows="3" autocomplete="off" placeholder="<%= (typeof donationQrisPayloadSaved !== 'undefined' && donationQrisPayloadSaved) ? 'Payload tersimpan (••••••) — kosongkan bila tidak diubah' : '000201010211...6304XXXX' %>"></textarea>
-                <div style="font-size:10px; color:var(--muted); margin-top:4px">Payload tidak ditampilkan lagi demi keamanan. Kosong = tetap memakai payload tersimpan; isi <code>__HAPUS__</code> untuk mengosongkannya. QRIS donasi bawaan sudah terpasang: Mutiara Computer System, NMID ID1020048396748. Isi payload/URL di sini hanya bila ingin menggantinya.</div>
+                <textarea class="fc" name="donation_qris_payload" rows="3" autocomplete="off" placeholder="000201010211...6304XXXX"><%= settings.donation_qris_payload || '' %></textarea>
+                <div style="font-size:10px; color:var(--muted); margin-top:4px">Payload tampil utuh khusus admin utama. Kosong = tetap memakai payload tersimpan; isi <code>__HAPUS__</code> untuk mengosongkannya. QRIS donasi bawaan sudah terpasang: Mutiara Computer System, NMID ID1020048396748. Isi payload/URL di sini hanya bila ingin menggantinya.</div>
               </div>
               <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:12px">
                 <img alt="QRIS Donasi Gobes Net" src="/img/qris-donasi-gobesnet.jpg" loading="lazy" style="width:132px;height:auto;border-radius:12px;background:#fff;padding:4px;box-sizing:border-box">
@@ -1126,11 +1127,11 @@
               </div>
               <div class="fg">
                 <label class="fl">Tripay API Key</label>
-                <input autocomplete="new-password" class="fc" name="tripay_api_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.tripay_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                <input autocomplete="off" class="fc" name="tripay_api_key" value="<%= settings.tripay_api_key || '' %>" type="text" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
               </div>
               <div class="fg">
                 <label class="fl">Tripay Private Key</label>
-                <input autocomplete="new-password" class="fc" name="tripay_private_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.tripay_private_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                <input autocomplete="off" class="fc" name="tripay_private_key" value="<%= settings.tripay_private_key || '' %>" type="text" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
               </div>
             </div>
             <div class="form-row3">
@@ -1161,7 +1162,7 @@
               </div>
               <div class="fg">
                 <label class="fl">Midtrans Server Key</label>
-                <input autocomplete="new-password" class="fc" name="midtrans_server_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.midtrans_server_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                <input autocomplete="off" class="fc" name="midtrans_server_key" value="<%= settings.midtrans_server_key || '' %>" type="text" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
               </div>
               <div class="fg">
                 <label class="fl">Midtrans Mode</label>
@@ -1186,12 +1187,12 @@
               </div>
               <div class="fg">
                 <label class="fl">Xendit Secret API Key</label>
-                <input autocomplete="new-password" class="fc" name="xendit_api_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.xendit_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                <input autocomplete="off" class="fc" name="xendit_api_key" value="<%= settings.xendit_api_key || '' %>" type="text" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
               </div>
             </div>
             <div class="fg" style="margin-top:10px;">
               <label class="fl">Token Panggilan Balik Xendit (dari dashboard Xendit)</label>
-              <input autocomplete="new-password" class="fc" name="xendit_callback_token" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.xendit_callback_token) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+              <input autocomplete="off" class="fc" name="xendit_callback_token" value="<%= settings.xendit_callback_token || '' %>" type="text" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
               <div style="font-size: 10px; color: var(--muted); margin-top: 4px;">Wajib sama dengan callback token di dashboard Xendit; tanpa ini callback pembayaran Xendit ditolak server. Nilai tersimpan tidak ditampilkan.</div>
             </div>
           </div>
@@ -1213,7 +1214,7 @@
               </div>
               <div class="fg">
                 <label class="fl">Duitku API Key</label>
-                <input autocomplete="new-password" class="fc" name="duitku_api_key" value="" type="password" placeholder="<%= (typeof secretSaved !== 'undefined' && secretSaved && secretSaved.duitku_api_key) ? '•••••• tersimpan — kosong = tetap memakai nilai tersimpan' : 'Kosong = tetap memakai nilai tersimpan bila ada; isi hanya bila mengganti' %>">
+                <input autocomplete="off" class="fc" name="duitku_api_key" value="<%= settings.duitku_api_key || '' %>" type="text" placeholder="Belum diisi — kosong = tetap memakai nilai tersimpan; __HAPUS__ = mengosongkan">
               </div>
             </div>
             <div class="form-row2">
@@ -2054,7 +2055,10 @@ setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.st
       'meta_verify_token','meta_app_secret','webhook_secret','digiflazz_webhook_secret'];
     var changed=secretNames.some(function(n){
       var el=settingsFormEl.querySelector('[name="'+n+'"]');
-      return el&&String(el.value||'').trim()!=='';});
+      /* Kolom secret kini berisi nilai tersimpan utuh khusus
+         admin: berubah hanya bila isinya beda dari nilai
+         awal tampil (defaultValue), bukan sekadar terisi. */
+      return el&&String(el.value||'').trim()!==String(el.defaultValue||'').trim();});
     if(changed&&!a.checked){
       e.preventDefault();
       alert('Anda mengisi secret gerbang pembayaran/webhook baru. Centang konfirmasi perubahan pengaturan pembayaran lalu simpan lagi. Pengaturan lama belum diubah.');

@@ -106,7 +106,10 @@ const { DatabaseSync } = require('node:sqlite');
   eq(e.classifyEwalletLog({ parsed_ok: 1 }).status, 'belum_cocok', 'transfer pribadi belum cocok');
   eq(e.classifyEwalletLog({ parsed_ok: 0, content: 'Promo cashback' }).status, 'bukan_pembayaran', 'promo bukan pembayaran');
   const otp = e.decorateEwalletLog({ parsed_ok: 0, content: 'Kode OTP 123456 jangan berikan' });
-  ok('OTP diredaksi tampilan', !otp.content_display.includes('123456'));
+  ok('OTP utuh tampilan admin', otp.content_display.includes('123456'));
+  const otpMasked = e.decorateEwalletLog(
+    { parsed_ok: 0, content: 'Kode OTP 123456 jangan berikan' }, { maskSensitive: true });
+  ok('OTP diredaksi tampilan non-admin', !otpMasked.content_display.includes('123456'));
   ok('filter status ewallet', read('views/admin/settings.ejs').includes('ew_status'));
   ok('badge TOPUP', read('views/admin/settings.ejs').includes('TOPUP#'));
   ok('live hanya pembayaran terparse', read('views/admin/settings.ejs').includes("Number(newest?.parsed_ok || 0) === 1"));

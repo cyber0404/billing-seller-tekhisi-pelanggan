@@ -209,7 +209,7 @@
         <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">Sandi baru (kosong = tidak diganti)</label>
         <div style="display:flex; gap:8px;">
           <div style="position:relative; flex:1;">
-            <input autocomplete="new-password" type="password" id="modalWifiPassword" class="fc" placeholder="Sandi baru (min 8 karakter)..." style="width:100%; font-size:13px; padding-right:46px;">
+            <input autocomplete="off" type="text" id="modalWifiPassword" class="fc" placeholder="Sandi tampil utuh khusus admin (min 8 karakter)..." style="width:100%; font-size:13px; padding-right:46px;">
             <button type="button" id="toggleWifiPass" onclick="toggleWifiPassVisibility()" aria-label="Tampilkan sandi Wi-Fi" aria-pressed="false" title="Tampilkan sandi Wi-Fi" style="position:absolute; right:2px; top:50%; transform:translateY(-50%); width:40px; height:40px; display:inline-flex; align-items:center; justify-content:center; background:none; border:0; cursor:pointer; color:var(--muted); font-size:16px;"><i class="bi bi-eye" aria-hidden="true"></i></button>
           </div>
           <button type="button" id="btnSavePassword" class="btn btn-s" onclick="submitChangePassword()" style="font-size:12px; padding:8px 14px; white-space:nowrap; background:#047857; color:white;">
@@ -238,11 +238,11 @@ function openWifiModal(deviceId, currentSsid, sn, pppoeUser, currentPasswordEnco
     document.getElementById('modalWifiDeviceId').value = deviceId || '';
     document.getElementById('modalWifiPppoeUser').value = pppoeUser || '';
     document.getElementById('modalWifiSsid').value = currentSsid || '';
-    document.getElementById('modalWifiPassword').value = '';
     let currentPassword = '';
     try { currentPassword = decodeURIComponent(currentPasswordEncoded || ''); } catch (e) { currentPassword = ''; }
     const currentEl = document.getElementById('modalWifiPasswordCurrent');
     if (currentEl) currentEl.value = currentPassword || 'belum terbaca dari modem';
+    document.getElementById('modalWifiPassword').value = currentPassword || '';
     
     document.getElementById('modalWifiPppoe').textContent = pppoeUser || '-';
     document.getElementById('modalWifiDeviceSn').textContent = sn || deviceId || '-';

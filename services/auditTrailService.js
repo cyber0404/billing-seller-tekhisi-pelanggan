@@ -162,9 +162,17 @@ const AUDIT_REASON_LABELS = {
   otp_salah: 'OTP salah',
   otp_terlalu_banyak_percobaan: 'OTP terlalu banyak percobaan'
 };
-/* IP tidak tampil mentah di Log Aktivitas: dua oktet pertama
-   cukup untuk mengenali jaringan (LAN/publik), sisanya disamarkan.
-   IPv6 hanya kelompok pertama yang ditampilkan. */
+/* Keputusan Imam 2026-12-27: semua sensor dibuka khusus admin
+   utama. Log Aktivitas hanya dibaca admin utama (web
+   restrictToAdmin, API requireAdminOnlyApiAuth), jadi IP dan
+   detail tampil UTUH di sana. maskIpAddress dipertahankan
+   sebagai helper penyamaran untuk permukaan non-admin
+   (kasir/teknisi/seller/portal/publik tetap tersamar). */
+function fullIpAddress(value) {
+  const s = String(value || '').trim().replace(/^::ffff:/i, '');
+  if (!s || /^(false|null|undefined|-)$/i.test(s)) return '-';
+  return s;
+}
 function maskIpAddress(value) {
   const s = String(value || '').trim().replace(/^::ffff:/i, '');
   if (!s || /^(false|null|undefined|-)$/i.test(s)) return '-';
@@ -174,9 +182,11 @@ function maskIpAddress(value) {
   if (s.includes(':')) return s.split(':')[0] + ':••••';
   return 'Alamat belum terbaca';
 }
-function maskIpsInText(text) {
+// Teks detail admin utuh (IP/MAC/nomor tidak disamarkan);
+// hanya kata false/null/undefined mentah yang dibersihkan
+// agar UI tidak menampilkan nilai kosong mentah.
+function cleanAuditText(text) {
   return String(text || '')
-    .replace(/\b(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}\b/g, '$1.$2.••.••')
     .replace(/\b(false|null|undefined)\b/gi, '')
     .replace(/\s{2,}/g, ' ').trim();
 }
@@ -184,20 +194,25 @@ function auditMessageLabel(details) {
   const raw = typeof details === 'string' ? details
     : (details && typeof details.message === 'string' ? details.message : '');
   if (!raw || /^(false|null|undefined)$/i.test(raw.trim())) return '';
-  return maskIpsInText(raw
+  return cleanAuditText(raw
     .replace(/\(([a-z0-9_]+)\):\s*([a-z0-9_]+)\s*$/i, (m, portal, reason) =>
       '(' + auditActorLabel(portal) + '): ' + (AUDIT_REASON_LABELS[reason] ||
         humanizeAuditCode(reason, 'alasan belum terbaca').toLowerCase()))
     .replace(/->/g, '→'));
 }
-/* Ringkasan detail satu bahasa untuk tampilan: nilai false/null/
-   kosong/JSON mentah tidak pernah tampil, kunci diterjemahkan,
-   IP di dalam teks disamarkan. */
+/* Ringkasan detail satu bahasa untuk tampilan admin: nilai
+   false/null/kosong/JSON mentah tidak pernah tampil, kunci
+   diterjemahkan, tetapi ISI detail utuh (IP/MAC/nomor/password
+   operasional tidak disamarkan, nilai bersarang diratakan
+   agar ikut tampil, tidak dipotong). */
 const AUDIT_DETAIL_LABELS = {
   message: 'Pesan', reason: 'Alasan', portal: 'Portal', status: 'Status',
   version: 'Versi', from: 'Dari', to: 'Menjadi', amount: 'Nominal',
   name: 'Nama', username: 'Pengguna', count: 'Jumlah',
   suppressed_count: 'Kejadian serupa yang digabung', ip: 'IP',
+  mac: 'MAC', mac_address: 'MAC', nik: 'NIK', birth_date: 'Tanggal lahir',
+  password: 'Password', pppoe_password: 'Password PPPoE',
+  hotspot_password: 'Password Hotspot', wifi_password: 'Password WiFi',
   device: 'Perangkat', router: 'Router', customer: 'Pelanggan',
   customer_id: 'ID pelanggan', ticket_id: 'Tiket', invoice_id: 'Tagihan',
   phone: 'Nomor HP',
@@ -209,29 +224,44 @@ function auditDetailsLabel(details) {
   if (pesan) return pesan;
   if (!details || typeof details !== 'object') return '';
   const bagian = [];
-  for (const [k, v] of Object.entries(details)) {
-    if (v === null || v === undefined || v === false || v === '' ||
-        typeof v === 'object') continue;
-    if (typeof v === 'string' && /^(false|null|undefined)$/i.test(v.trim())) continue;
-    const label = AUDIT_DETAIL_LABELS[k] ||
-      humanizeAuditCode(k, 'Keterangan lain');
-    let nilai;
-    if (v === true) nilai = 'Ya';
-    else if (k === 'amount' && Number.isFinite(Number(v))) {
-      nilai = 'Rp ' + Number(v).toLocaleString('id-ID');
-    } else if (k === 'ip') nilai = maskIpAddress(v);
-    else if (k === 'reason') {
-      nilai = AUDIT_REASON_LABELS[v] ||
-        humanizeAuditCode(String(v), 'alasan belum terbaca').toLowerCase();
-    } else if (k === 'portal') nilai = auditActorLabel(String(v));
-    else {
-      nilai = maskIpsInText(String(v));
-      if (/^[a-z0-9_]+$/.test(nilai) && nilai.includes('_')) {
-        nilai = humanizeAuditCode(nilai, 'belum terbaca').toLowerCase();
+  const jalan = (obj, awalan, depth) => {
+    if (depth > 4) return;
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === null || v === undefined || v === false || v === '') continue;
+      if (typeof v === 'string' && /^(false|null|undefined)$/i.test(v.trim())) continue;
+      const labelKunci = AUDIT_DETAIL_LABELS[k] ||
+        humanizeAuditCode(k, k);
+      const label = awalan ? awalan + ' ' + labelKunci : labelKunci;
+      if (Array.isArray(v)) {
+        const isi = v.filter((x) => x !== null && x !== undefined && x !== '');
+        if (!isi.length) continue;
+        if (isi.every((x) => typeof x !== 'object')) {
+          bagian.push(label + ': ' + isi.map((x) => cleanAuditText(String(x))).join(', '));
+        } else isi.forEach((x, i) => {
+          if (x && typeof x === 'object') jalan(x, label + ' ' + (i + 1), depth + 1);
+        });
+        continue;
       }
+      if (typeof v === 'object') { jalan(v, label, depth + 1); continue; }
+      let nilai;
+      if (v === true) nilai = 'Ya';
+      else if (k === 'amount' && Number.isFinite(Number(v))) {
+        nilai = 'Rp ' + Number(v).toLocaleString('id-ID');
+      } else if (k === 'ip' || k === 'ip_address') nilai = fullIpAddress(v);
+      else if (k === 'reason') {
+        nilai = AUDIT_REASON_LABELS[v] ||
+          humanizeAuditCode(String(v), 'alasan belum terbaca').toLowerCase();
+      } else if (k === 'portal') nilai = auditActorLabel(String(v));
+      else {
+        nilai = cleanAuditText(String(v));
+        if (/^[a-z0-9_]+$/.test(nilai) && nilai.includes('_')) {
+          nilai = humanizeAuditCode(nilai, nilai).toLowerCase();
+        }
+      }
+      if (nilai) bagian.push(label + ': ' + nilai);
     }
-    if (nilai) bagian.push(label + ': ' + nilai.slice(0, 160));
-  }
+  };
+  jalan(details, '', 0);
   return bagian.join(' • ');
 }
 /* Dedupe TAMPILAN saja (baris database tidak dihapus): kejadian
@@ -308,19 +338,21 @@ function summarizeUserAgent(userAgent) {
   return clean ? clean.slice(0, 60) : 'Peramban tidak dikenal';
 }
 
-// Detail audit tidak boleh menyimpan secret plaintext (mis. params provision
-// ONU berisi password WiFi/PPPoE/ACS, kode aktivasi, kode voucher).
-// Disamarkan saat ditulis DAN saat dibaca (baris lama ikut tersamar di UI).
-const SENSITIVE_AUDIT_KEY = /(password|passwd|secret|token|api_?key|private_?key|server_?key|community|authorization|voucher_?code|voucher_?password|activation_?serial)/i;
+// Keputusan Imam 2026-12-27: detail audit UTUH khusus admin
+// utama (satu-satunya pembaca Log Aktivitas: web
+// restrictToAdmin + API requireAdminOnlyApiAuth; kasir/
+// teknisi/seller/portal/publik tidak punya jalur membaca
+// audit_trail). Nama fungsi dipertahankan untuk pemanggil/tes
+// lama; isinya sekarang salinan dalam apa adanya, tanpa
+// penyamaran saat ditulis maupun dibaca, agar admin melihat
+// detail persis kejadian (params provision, kode, dsb).
 function redactAuditValue(value, depth = 0) {
   if (depth > 6 || value === null || value === undefined) return value;
   if (Array.isArray(value)) return value.map((v) => redactAuditValue(v, depth + 1));
   if (typeof value === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = SENSITIVE_AUDIT_KEY.test(k) && v !== '' && v !== null && v !== undefined
-        ? '••••••'
-        : redactAuditValue(v, depth + 1);
+      out[k] = redactAuditValue(v, depth + 1);
     }
     return out;
   }
@@ -472,9 +504,9 @@ function getAuditTrail(filters = {}) {
         ? created.replace(' ', 'T') + 'Z' : row.created_at;
       return {
         ...row, created_at, details, _dedupe_ip: row.ip_address,
-        /* IP mentah tidak keluar ke tampilan/API admin. */
-        ip_address: maskIpAddress(row.ip_address),
-        ip_address_label: maskIpAddress(row.ip_address),
+        /* Khusus admin utama: IP utuh (Imam 2026-12-27). */
+        ip_address: fullIpAddress(row.ip_address),
+        ip_address_label: fullIpAddress(row.ip_address),
         action_label: auditActionLabel(row.action),
         entity_label: auditEntityLabel(row.entity_type),
         actor_label: auditActorLabel(row.actor_type),
@@ -684,6 +716,7 @@ module.exports = {
   auditMessageLabel,
   auditDetailsLabel,
   maskIpAddress,
+  fullIpAddress,
   dedupeAuditRows,
   summarizeUserAgent,
   redactAuditValue,

@@ -8,8 +8,11 @@
  * sesi aktif diputus + diverifikasi, lalu baris pelanggan dihapus.
  *
  * Riwayat tagihan/tiket/collector/topup/usage IKUT TERHAPUS dari laporan
- * (jujur di UI). Sebelum dihapus, snapshot ringkasnya disimpan permanen di
- * deleted_customers_archive (tanpa password/NIK/tanggal lahir/nomor penuh).
+ * (jujur di UI). Sebelum dihapus, snapshotnya disimpan permanen di
+ * deleted_customers_archive UTUH termasuk nomor HP/NIK/tanggal
+ * lahir/password (keputusan Imam 2026-12-27: arsip khusus admin
+ * utama, jalur hapus permanen sendiri khusus admin; tidak ada
+ * jalur kasir/teknisi/seller/portal/publik membaca arsip ini).
  *
  * Pagar uang/barang: saldo bukan nol, pembayaran pending (collector/topup/
  * bukti bayar/PPOB), dan stok inventaris terpasang MEMBLOKIR hapus.
@@ -192,19 +195,33 @@ function cleanQrisHistoryAndQuarantine(db, customerId) {
   return untilByAmount.size;
 }
 
-function redactCustomer(c) {
-  const phone = String(c.phone || '').replace(/\D/g, '');
+/* Snapshot arsip UTUH khusus admin utama (Imam 2026-12-27):
+   nomor HP, NIK, tanggal lahir, dan password operasional
+   (PPPoE/hotspot/password kolom lama bila ada) disimpan apa
+   adanya agar pelanggan yang terhapus permanen tetap bisa
+   dikenali/dihubungi/dipasang lagi oleh admin. Allowlist
+   eksplisit: kolom tak dikenal (foto/blob/token) tidak ikut. */
+function archiveCustomerSnapshot(c) {
+  const utuh = (v) => (v === undefined || v === null || v === '' ? null : v);
   return {
     id: c.id,
     name: c.name,
+    nik: utuh(c.nik),
+    phone: utuh(c.phone),
+    email: utuh(c.email),
+    birth_date: utuh(c.birth_date || c.date_of_birth),
     pppoe_username: c.pppoe_username || null,
+    pppoe_password: utuh(c.pppoe_password),
     hotspot_username: c.hotspot_username || null,
+    hotspot_password: utuh(c.hotspot_password),
+    password: utuh(c.password),
+    mac_address: utuh(c.mac_address),
+    static_ip: utuh(c.static_ip),
     router_id: c.router_id == null ? null : String(c.router_id),
     package_id: c.package_id == null ? null : c.package_id,
     status: c.status || null,
     area: c.area || null,
     address: c.address || null,
-    phone_masked: phone ? ('***' + phone.slice(-4)) : null,
     balance: Number(c.balance) || 0,
     created_at: c.created_at || null,
   };
@@ -351,7 +368,7 @@ async function deleteCustomerPermanent(opts) {
   // Arsip intent dulu (saga): bila MikroTik/DB gagal di tengah, jejaknya ada
   // dan proses bisa dilanjutkan, bukan dinyatakan sukses.
   const countsBefore = historyCounts(db, id);
-  const snapshotBefore = { customer: redactCustomer(customer), invoices: invoiceSnapshot(db, id), counts: countsBefore };
+  const snapshotBefore = { customer: archiveCustomerSnapshot(customer), invoices: invoiceSnapshot(db, id), counts: countsBefore };
   let archive = db.prepare(
     "SELECT * FROM deleted_customers_archive WHERE customer_id = ? AND status != 'deleted' ORDER BY id DESC LIMIT 1"
   ).get(id);
@@ -413,7 +430,7 @@ async function deleteCustomerPermanent(opts) {
       // Riwayat QR dibersihkan + nominalnya dikarantina dalam transaksi
       // ini juga, sebelum tagihan dihapus; gagal = semua batal.
       counts.qris_amounts_quarantined = cleanQrisHistoryAndQuarantine(db, id);
-      const snapshot = { customer: redactCustomer(fresh), invoices: invoiceSnapshot(db, id), counts };
+      const snapshot = { customer: archiveCustomerSnapshot(fresh), invoices: invoiceSnapshot(db, id), counts };
       db.prepare(`UPDATE deleted_customers_archive SET customer_name=?, pppoe_username=?, router_id=?,
         status='deleted', actor=?, counts_json=?, snapshot_json=?, mikrotik_json=?,
         deleted_at=datetime('now','localtime') WHERE id=?`)
@@ -479,4 +496,5 @@ module.exports = {
   historyCounts,
   assertNoBlockers,
   deleteCustomerPermanent,
+  archiveCustomerSnapshot,
 };

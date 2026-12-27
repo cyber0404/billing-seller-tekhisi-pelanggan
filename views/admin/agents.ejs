@@ -133,7 +133,7 @@
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.agents.form.name', 'Nama') %></label><input type="text" name="name" class="fc" required></div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.username', 'Nama Pengguna') %></label><input autocomplete="off" type="text" name="username" class="fc" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label><input type="password" autocomplete="new-password" name="password" class="fc" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label><input type="text" autocomplete="off" name="password" class="fc" required></div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="tel" inputmode="tel" name="phone" class="fc" placeholder="08123456789"></div>
         <div class="fg">
           <label class="fl">Router Wilayah / Area</label>
@@ -170,12 +170,12 @@
           <label class="fl"><%= t('admin.agents.form.password', 'Kata Sandi') %></label>
           <div style="display:flex;gap:6px;align-items:center">
             <input autocomplete="off" type="text" id="ea-password-revealed" class="fc" readonly value="" placeholder="belum diisi" aria-label="Kata sandi tersimpan tampil penuh khusus admin" style="flex:1">
-            <input type="password" autocomplete="new-password" name="password" id="ea-password" class="fc" placeholder="Password baru/reset saja — kosong = tetap pakai yang tersimpan" style="flex:1">
+            <input type="text" autocomplete="off" name="password" id="ea-password" class="fc" placeholder="Kosong = tetap pakai yang tersimpan" style="flex:1">
             <% if (typeof session !== 'undefined' && session.isAdmin) { %>
             <button aria-label="Salin password tersimpan (khusus admin, tercatat audit)" type="button" class="btn btn-g" title="Salin password tersimpan (khusus admin, tercatat audit)" onclick="copyEditSellerPassword(this)"><i class="bi bi-clipboard"></i></button>
             <% } %>
           </div>
-          <div class="text-muted" id="ea-password-note" style="font-size:12px;margin-top:4px">Kata sandi tersimpan tampil penuh khusus admin dan tidak ikut terkirim saat Simpan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.</div>
+          <div class="text-muted" id="ea-password-note" style="font-size:12px;margin-top:4px">Kata sandi tersimpan tampil utuh khusus admin di kolom password. Biarkan apa adanya/kosong = tetap memakai password lama; ubah isinya bila ingin mengganti/reset.</div>
         </div>
         <div class="fg"><label class="fl"><%= t('admin.agents.form.phone', 'No. HP') %></label><input type="tel" inputmode="tel" name="phone" id="ea-phone" class="fc"></div>
         <div class="fg">
@@ -431,11 +431,11 @@ async function copyEditSellerPassword(btn) {
     reset.focus();
   } finally { if (btn) btn.disabled = false; }
 }
-function clearEditSellerPasswordReveal() {
+function clearEditSellerPasswordReveal(a) {
   const shown = document.getElementById('ea-password-revealed');
   if (shown) { shown.value = ''; }
   const reset = document.getElementById('ea-password');
-  if (reset) { reset.value = ''; reset.type = 'password'; }
+  if (reset) { reset.value = (a && !a.password_hashed) ? (a.password_display || '') : ''; reset.type = 'text'; }
 }
 
 function editAgent(a) {
@@ -443,13 +443,13 @@ function editAgent(a) {
   document.getElementById('editAgentForm').action = '/admin/agents/' + a.id + '/update';
   document.getElementById('ea-name').value = a.name || '';
   document.getElementById('ea-username').value = a.username || '';
-  clearEditSellerPasswordReveal(); // reset kosong = tetap pakai tersimpan
+  clearEditSellerPasswordReveal(a); // kolom password tampil utuh khusus admin; kosong = tetap
   document.getElementById('ea-password-revealed').value = a.password_hashed ? '' : (a.password_display || '');
   document.getElementById('ea-password-revealed').placeholder = a.password_hashed
     ? 'Ter-hash — reset di kolom password baru' : 'belum diisi';
   document.getElementById('ea-password-note').textContent = a.password_hashed
-    ? 'Password lama ter-hash sehingga tidak bisa dibaca. Isi password baru di kolom reset lalu Simpan untuk reset; kosong tetap memakai yang lama.'
-    : 'Kata sandi tersimpan tampil penuh khusus admin dan tidak ikut terkirim saat Simpan. Kolom password baru/reset kosong tetap memakai password lama; isi hanya bila ingin mengganti/reset.';
+    ? 'Password lama ter-hash sehingga tidak bisa dibaca. Isi password baru di kolom password lalu Simpan untuk reset; kosong tetap memakai yang lama.'
+    : 'Kata sandi tersimpan tampil utuh khusus admin di kolom password. Biarkan apa adanya/kosong = tetap memakai password lama; ubah isinya bila ingin mengganti/reset.';
   document.getElementById('ea-phone').value = a.phone || '';
   document.getElementById('ea-router-id').value = a.router_id || '';
   document.getElementById('ea-fee').value = Number(a.billing_fee || 0);

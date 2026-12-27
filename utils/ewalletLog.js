@@ -39,8 +39,11 @@ function classifyEwalletLog(row) {
   return { status: 'bukan_pembayaran', label: 'Bukan pembayaran', detail: kind, kind };
 }
 
-// Redaksi tampilan saja untuk kode keamanan/OTP. Baris pembayaran terparse
-// tidak diubah agar admin tetap bisa mencocokkan nominal/konten aslinya.
+// Redaksi tampilan kode keamanan/OTP untuk permukaan NON-admin
+// (kasir/teknisi/seller/portal/publik tetap tersamar).
+// Keputusan Imam 2026-12-27: log e-wallet khusus admin tampil
+// UTUH, jadi decorateEwalletLog bawaan tidak meredaksi; pemanggil
+// non-admin wajib memakai { maskSensitive: true }.
 function redactEwalletContent(row) {
   const content = String((row && row.content) || '');
   const cls = classifyEwalletLog(row);
@@ -107,14 +110,19 @@ function dedupeEwalletRows(rows, windowMs = 10 * 60 * 1000) {
   return out;
 }
 
-function decorateEwalletLog(row) {
+function decorateEwalletLog(row, opts = {}) {
   const cls = classifyEwalletLog(row);
+  // Bawaan = tampilan admin utama: isi utuh termasuk kode
+  // keamanan/OTP (Imam 2026-12-27). Non-admin: maskSensitive.
+  const isi = opts && opts.maskSensitive
+    ? redactEwalletContent(row)
+    : String((row && row.content) || '');
   return {
     ...row,
     log_status: cls.status,
     log_status_label: cls.label,
     log_status_detail: cls.detail || null,
-    content_display: dedupeEwalletTitle(redactEwalletContent(row))
+    content_display: dedupeEwalletTitle(isi)
   };
 }
 

@@ -422,17 +422,20 @@ class AdminWebhookGatewayFragment : Fragment() {
         cfgInner.addView(TextView(ctx).apply { text = "Kunci Rahasia Webhook (Token Keamanan):"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11.5f; setPaddingDp(0, 0, 0, 4) })
         cfgInner.addView(TextView(ctx).apply {
             text = when (serverWebhookConfigured) {
-                true -> "Kunci rahasia tersinkron dari server terkonfigurasi untuk Admin utama. Kolom di bawah tersamar; ubah manual hanya bila memang perlu."
+                true -> "Kunci rahasia tersinkron dari server terkonfigurasi untuk Admin utama. Kolom di bawah tampil utuh khusus admin utama; ubah manual hanya bila memang perlu."
                 false -> "⚠️ Server belum mengatur secret webhook. Atur dulu secret di server, lalu muat ulang agar tersinkron."
                 null -> "Status secret server belum terbaca; secret lama tidak dinyatakan tersinkron."
             }
             setTextColor(Color.parseColor("#64748B")); textSize = 11f; setPaddingDp(0, 0, 0, 6)
         })
         val etSecretKey = EditText(ctx).apply {
-            hint = "Kunci rahasia webhook (tersamar)"
+            hint = "Kunci rahasia webhook (tampil utuh khusus admin utama)"
             setHintTextColor(Color.parseColor("#64748B"))
             setText(currentSecret)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+            // Tampil utuh khusus admin utama; kasir tersamar.
+            inputType = if (net.gobes.billing.util.RoleGuard.isAdmin())
+                android.text.InputType.TYPE_CLASS_TEXT
+            else android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(Color.WHITE); textSize = 12f
             setBackgroundColor(Color.parseColor("#0F172A"))

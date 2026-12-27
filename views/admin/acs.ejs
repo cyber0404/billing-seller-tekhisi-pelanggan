@@ -356,6 +356,7 @@
                                                 data-name="<%= s.name %>"
                                                 data-url="<%= s.url %>"
                                                 data-username="<%= s.username || '' %>"
+                                                data-password="<%= s.password || '' %>"
                                                 data-location="<%= s.location || '' %>"
                                             >
                                                 <i class="bi bi-pencil-square"></i>
@@ -446,7 +447,7 @@
         <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">Sandi baru (kosong = tidak diganti)</label>
         <div style="display:flex; gap:8px;">
           <div style="position:relative; flex:1;">
-            <input autocomplete="new-password" type="password" id="modalWifiPassword" class="fc" placeholder="Sandi baru (min 8 karakter)..." style="width:100%; font-size:13px; padding-right:46px;">
+            <input autocomplete="off" type="text" id="modalWifiPassword" class="fc" placeholder="Sandi tampil utuh khusus admin (min 8 karakter)..." style="width:100%; font-size:13px; padding-right:46px;">
             <button type="button" id="toggleWifiPass" onclick="toggleWifiPassVisibility()" aria-label="Tampilkan sandi Wi-Fi" aria-pressed="false" title="Tampilkan sandi Wi-Fi" style="position:absolute; right:2px; top:50%; transform:translateY(-50%); width:40px; height:40px; display:inline-flex; align-items:center; justify-content:center; background:none; border:0; cursor:pointer; color:var(--muted); font-size:16px;"><i class="bi bi-eye" aria-hidden="true"></i></button>
           </div>
           <button type="button" id="btnSavePassword" class="btn btn-s" onclick="submitChangePassword()" style="font-size:12px; padding:8px 14px; white-space:nowrap; background:#047857; color:white;">
@@ -682,7 +683,7 @@
           </div>
           <div class="fg" style="margin:0">
             <label class="fl">Kata Sandi</label>
-            <input autocomplete="new-password" type="password" id="sPass" class="fc" placeholder="Opsional">
+            <input autocomplete="off" type="text" id="sPass" class="fc" placeholder="Opsional — tampil utuh khusus admin">
             <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted);font-weight:600">
               <input type="checkbox" id="sClearPass" style="width:16px;height:16px">
               Kosongkan password
@@ -743,7 +744,7 @@ function openEditServerModal(btn) {
     document.getElementById('sName').value = btn.dataset.name || '';
     document.getElementById('sUrl').value = btn.dataset.url || '';
     document.getElementById('sUser').value = btn.dataset.username || '';
-    document.getElementById('sPass').value = '';
+    document.getElementById('sPass').value = btn.dataset.password || '';
     document.getElementById('sLoc').value = btn.dataset.location || '';
     document.getElementById('sClearUser').checked = false;
     document.getElementById('sClearPass').checked = false;
@@ -758,7 +759,7 @@ function openEditLegacyAcsModal() {
     document.getElementById('sName').value = 'ACS Eksternal (NBI)';
     document.getElementById('sUrl').value = <%- JSON.stringify((typeof settings !== "undefined" && settings.genieacs_url) ? String(settings.genieacs_url) : "").replace(/</g, "\\u003c") %>;
     document.getElementById('sUser').value = <%- JSON.stringify((typeof settings !== "undefined" && settings.genieacs_username) ? String(settings.genieacs_username) : "").replace(/</g, "\\u003c") %>;
-    document.getElementById('sPass').value = '';
+    document.getElementById('sPass').value = <%- JSON.stringify((typeof settings !== "undefined" && settings.genieacs_password) ? String(settings.genieacs_password) : "").replace(/</g, "\\u003c") %>;
     document.getElementById('sLoc').value = '';
     document.getElementById('sClearUser').checked = false;
     document.getElementById('sClearPass').checked = false;
@@ -1272,11 +1273,11 @@ function openWifiModal(deviceId, currentSsid, sn, customerName, pppoeUser, curre
     document.getElementById('modalWifiDeviceId').value = deviceId || '';
     document.getElementById('modalWifiPppoeUser').value = pppoeUser || '';
     document.getElementById('modalWifiSsid').value = currentSsid || '';
-    document.getElementById('modalWifiPassword').value = '';
     let currentPassword = '';
     try { currentPassword = decodeURIComponent(currentPasswordEncoded || ''); } catch (e) { currentPassword = ''; }
     const currentEl = document.getElementById('modalWifiPasswordCurrent');
     if (currentEl) currentEl.value = currentPassword || 'belum terbaca dari modem';
+    document.getElementById('modalWifiPassword').value = currentPassword || '';
     
     document.getElementById('modalWifiCustomer').textContent = customerName || '-';
     document.getElementById('modalWifiPppoe').textContent = pppoeUser || '-';

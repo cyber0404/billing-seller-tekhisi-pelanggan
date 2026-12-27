@@ -523,6 +523,16 @@ function isRealAdminActor(extraContext = {}) {
   // (termasuk sesi isAdmin yang dipetakan toolActorRole).
   return ['admin', 'owner', 'noc', 'root', 'superadmin'].includes(role);
 }
+// Admin utama Cindy (keputusan Imam 2026-12-27): jawaban tool untuk
+// admin asli terautentikasi TIDAK menyensor password/token/OTP/PIN/
+// kode voucher/email/HP/NIK/MAC/IP/nominal. Non-admin/token layanan
+// tetap tersamar. Log server (logger.*) tetap teredaksi: log bukan
+// jawaban Cindy dan tidak boleh jadi tempat rahasia menumpuk.
+function tampilPersisUntukAdmin(text, extraContext = {}) {
+  const out = String(text ?? '');
+  return isRealAdminActor(extraContext)
+    ? out : moneyPolicy.redactSensitiveText(out);
+}
 /**
  * Lingkup wilayah Cindy teknisi (audit 25 #2). Admin asli
  * global (null = tanpa saring); teknisi terbatas hanya
@@ -593,16 +603,18 @@ function adminIdentityKey(extraContext = {}) {
   ].join('|');
 }
 
-function redactToolArgs(args) {
+function redactToolArgs(args, extraContext = {}) {
   const clean = {};
+  const exact = isRealAdminActor(extraContext);
   for (const [k, v] of Object.entries(args || {})) {
-    clean[k] = /pass|secret|token|key/i.test(k) ? '[disembunyikan]' : v;
+    clean[k] = !exact && /pass|secret|token|key/i.test(k)
+      ? '[disembunyikan]' : v;
   }
   return clean;
 }
 
-function summarizeToolProposal(toolName, args) {
-  const clean = redactToolArgs(args);
+function summarizeToolProposal(toolName, args, extraContext = {}) {
+  const clean = redactToolArgs(args, extraContext);
   const parts = Object.entries(clean)
     .filter(([, v]) => v !== undefined && v !== null && String(v) !== '')
     .map(([k, v]) => `${k}: ${String(v).slice(0, 80)}`);
@@ -616,7 +628,8 @@ function summarizeToolProposal(toolName, args) {
 // router aktif pertama yang bisa router Voucher), username +
 // password PPPoE wajib eksplisit dari admin (bukan password =
 // username / acak diam-diam). Ringkasan konfirmasi menyebut
-// semuanya; password sendiri tidak pernah ditampilkan.
+// semuanya; password tampil persis hanya di ringkasan admin
+// utama, tersamar tanpa konteks admin asli.
 function packageIsActiveAi(pkg) {
   const v = pkg ? pkg.is_active : undefined;
   return !(v === 0 || v === false || v === '0' ||
@@ -739,8 +752,11 @@ const periodAi = (m, y) => `${String(m).padStart(2, '0')}/${y}`;
  * bukan nama bebas yang bisa bergeser arti saat konfirmasi.
  * Ambigu/tidak ditemukan = error, tidak ada pending yang dibuat.
  */
-function resolveToolProposal(toolName, args) {
+function resolveToolProposal(toolName, args, extraContext = {}) {
   const a = { ...(args || {}) };
+  // Ringkasan usulan hanya dibuat sesudah gate admin asli di
+  // executeAdminTool; tanpa konteks admin tetap tersamar.
+  const exactAdmin = isRealAdminActor(extraContext);
   const customerTools = {
     reboot_onu: 'Reboot modem',
     update_wifi_password: 'Ganti sandi WiFi',
@@ -753,18 +769,21 @@ function resolveToolProposal(toolName, args) {
     if (!target) return { error: 'Mohon sebutkan target pelanggan (ID, nama, no HP, atau PPPoE).' };
     const r = resolveCustomerTarget(target);
     if (r.ambiguous) return { error: ambiguousCustomerMessage(target, r.candidates) };
+    const extra = toolName === 'update_wifi_ssid' ? ` menjadi "${String(a.newSsid || '').slice(0, 40)}"`
+      : toolName === 'update_wifi_password'
+        ? (exactAdmin
+          ? ` menjadi "${String(a.newPassword || '')}"`
+          : ' (sandi baru disembunyikan)') : '';
     if (!r.customer) {
       if (['isolate_customer', 'unisolate_customer'].includes(toolName)) {
         return { error: `Pelanggan "${target}" tidak ditemukan. Aksi tidak dijalankan.` };
       }
       // Reboot/WiFi bisa menunjuk tag perangkat ACS yang belum cocok
       // pelanggan billing: tampilkan apa adanya, jangan diklaim pelanggan.
-      return { args: a, summary: `${customerTools[toolName]} target perangkat "${target}" ` +
+      return { args: a, summary: `${customerTools[toolName]} target perangkat "${target}"${extra} ` +
         '(belum cocok dengan pelanggan di billing)' };
     }
     const cust = r.customer;
-    const extra = toolName === 'update_wifi_ssid' ? ` menjadi "${String(a.newSsid || '').slice(0, 40)}"`
-      : toolName === 'update_wifi_password' ? ' (sandi baru disembunyikan)' : '';
     return {
       args: { ...a, target: String(cust.id),
         __resolvedSnapshot: { kind: 'customer', id: Number(cust.id),
@@ -976,17 +995,19 @@ function resolveToolProposal(toolName, args) {
         pkgLabel +
         ` di MikroTik PPPoE ID ${router.id} ${String(router.name).slice(0, 60)}` +
         (odp ? ` ODP ID ${odp.id} ${odp.name}` : '') +
-        ` PPPoE ${cred.username} (password eksplisit dari admin, disembunyikan, bukan default username)` +
+        ` PPPoE ${cred.username} (password eksplisit dari admin${exactAdmin ? ': ' + cred.password : ', disembunyikan'}, bukan default username)` +
         (toolName === 'quick_provision_customer_ont'
           ? ` serial ONT ${quickFields.serialNumber || '(belum diisi)'} SSID WiFi ${quickFields.wifiSsid || '(tidak diset)'}` +
             (quickFields.wifiPassword
-              ? ' (password WiFi eksplisit, disembunyikan)' : '')
+              ? (exactAdmin
+                ? ` (password WiFi eksplisit: ${quickFields.wifiPassword})`
+                : ' (password WiFi eksplisit, disembunyikan)') : '')
           : '') +
         (a.area ? ` area ${String(a.area).slice(0, 40)}` : '') +
         (a.address ? ` alamat ${String(a.address).slice(0, 80)}` : ''),
     };
   }
-  return { args: a, summary: summarizeToolProposal(toolName, a) };
+  return { args: a, summary: summarizeToolProposal(toolName, a, extraContext) };
 }
 
 /** Snapshot usulan dicek ulang saat konfirmasi dieksekusi. */
@@ -1139,7 +1160,7 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
     const serverConfirmed = extraContext.__serverConfirmedTool === toolName &&
       Boolean(extraContext.__confirmationId);
     if (!serverConfirmed) {
-      const proposal = resolveToolProposal(toolName, args);
+      const proposal = resolveToolProposal(toolName, args, extraContext);
       if (proposal.error) return proposal.error;
       const code = createPendingConfirmation(toolName, proposal.args, extraContext);
       return `Usulan aksi belum dijalankan: ${proposal.summary}. ` +
@@ -1220,8 +1241,8 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
           });
           secretOk = true;
         } catch (err) {
-          secretError = moneyPolicy.redactSensitiveText(err.message);
-          logger.warn(`[Admin AI Tool] Buat secret mikrotik: ${secretError}`);
+          secretError = tampilPersisUntukAdmin(err.message, extraContext);
+          logger.warn(`[Admin AI Tool] Buat secret mikrotik: ${moneyPolicy.redactSensitiveText(err.message)}`);
         }
         let invoiceOk = false;
         try {
@@ -1232,7 +1253,7 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
         return `${partial ? 'SEBAGIAN: ' : ''}Pelanggan baru ID ${newId} atas nama ${newCustData.name} ` +
           `dengan nomor WhatsApp ${newCustData.phone} terdaftar paket aktif ${pkg.name} ` +
           `di MikroTik PPPoE ${routerRes.router.name}, username PPPoE ${cleanPppoe} ` +
-          `(password eksplisit tersimpan, tidak ditampilkan). ` +
+          `(password PPPoE: ${isRealAdminActor(extraContext) ? cleanPass : 'tersimpan, tidak ditampilkan'}). ` +
           (secretOk ? 'Secret PPPoE berhasil dibuat. '
             : `Secret PPPoE GAGAL dibuat (${secretError || 'router tidak terjangkau'}), wajib dibuat manual/diulang. `) +
           (invoiceOk ? 'Tagihan periode berjalan sudah dibuatkan.'
@@ -1304,9 +1325,37 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
           redamanDescription(onuData ? onuData.rxPower : null);
         const pppoeDesc = pppoeSession ? 'Koneksi internet terpantau online lancar.' : 'Akun internet terpantau belum dial up ke router.';
         const modemNormal = Boolean(pppoeSession) && redamanCls === 'ok';
-        return `Kondisi modem milik ${name} ${modemNormal
+        const modemSummary = `Kondisi modem milik ${name} ${modemNormal
           ? 'saat ini terpantau normal dan aktif.'
           : 'perlu perhatian.'} ${redamanDesc} ${pppoeDesc}`.trim();
+        if (!isRealAdminActor(extraContext)) return modemSummary;
+        // Admin utama: rincian persis tanpa sensor. Teknisi di atas
+        // tetap hanya ringkasan operasional tanpa data pribadi.
+        const sessionIp = pppoeSession
+          ? (pppoeSession.address || pppoeSession.ip ||
+             pppoeSession['remote-address'] || '') : '';
+        const sessionMac = pppoeSession
+          ? (pppoeSession['caller-id'] || pppoeSession.callerId ||
+             pppoeSession.mac || '') : '';
+        const detail = [
+          cust ? `HP ${cust.phone || '-'}` : '',
+          cust && cust.email ? `email ${cust.email}` : '',
+          cust && cust.nik ? `NIK ${cust.nik}` : '',
+          cust && cust.pppoe_username
+            ? `PPPoE ${cust.pppoe_username}` : '',
+          cust && cust.pppoe_password
+            ? `password PPPoE ${cust.pppoe_password}` : '',
+          sessionIp || (onuData && onuData.pppoeIP && onuData.pppoeIP !== '-')
+            ? `IP ${sessionIp || onuData.pppoeIP}` : '',
+          sessionMac || (cust && cust.mac_address)
+            ? `MAC ${sessionMac || cust.mac_address}` : '',
+          onuData && onuData.ssid ? `SSID ${onuData.ssid}` : '',
+          onuData && onuData.serialNumber && onuData.serialNumber !== '-'
+            ? `serial ONT ${onuData.serialNumber}` : ''
+        ].filter(Boolean);
+        return detail.length
+          ? `${modemSummary} Rincian admin: ${detail.join(', ')}.`
+          : modemSummary;
       }
 
       // 4. Reboot Modem ONU
@@ -1660,7 +1709,7 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
           const { exec } = require('child_process');
           const pm2Log = await new Promise((resolve) => {
             exec(`pm2 logs billing --lines ${maxLines} --nostream`, { timeout: 10000 }, (err, stdout, stderr) => {
-              resolve(moneyPolicy.redactSensitiveText(String(stdout || stderr || err?.message || 'Tidak ada log PM2.').trim()));
+              resolve(tampilPersisUntukAdmin(String(stdout || stderr || err?.message || 'Tidak ada log PM2.').trim(), extraContext));
             });
           });
           return `📋 *Log PM2 Billing (${maxLines} baris terakhir):*
@@ -1680,7 +1729,7 @@ ${pm2Log.slice(-3000)}
           let text = `📋 *Log Notifikasi Webhook Terakhir (${rows.length}):*
 `;
           rows.forEach(r => {
-            text += `• [${r.created_at}] ${moneyPolicy.redactSensitiveText(r.service)}: ${moneyPolicy.redactSensitiveText(r.content_display || r.content || '').slice(0, 80)} (Terbaca: ${r.parsed_amount || 'gagal'})\n`;
+            text += `• [${r.created_at}] ${tampilPersisUntukAdmin(r.service, extraContext)}: ${tampilPersisUntukAdmin(r.content_display || r.content || '', extraContext).slice(0, 80)} (Terbaca: ${r.parsed_amount || 'gagal'})\n`;
           });
           return text;
         }
@@ -1691,7 +1740,7 @@ ${pm2Log.slice(-3000)}
 
         const raw = fs.readFileSync(filePath, 'utf8');
         const linesArr = raw.split(/\r?\n/).filter(Boolean);
-        const tailLines = moneyPolicy.redactSensitiveText(linesArr.slice(-maxLines).join('\n'));
+        const tailLines = tampilPersisUntukAdmin(linesArr.slice(-maxLines).join('\n'), extraContext);
         return `📋 *${label} (${maxLines} baris terakhir):*
 \`\`\`
 ${tailLines.slice(-3000) || '(Log kosong)'}
@@ -1787,16 +1836,20 @@ ${tailLines.slice(-3000) || '(Log kosong)'}
           if (!res || res.length === 0) {
             return `Perintah ${apiPath} pada Router ${router.name || routerId} selesai (hasil kosong).`;
           }
-          // Sembunyikan field rahasia dari hasil baca.
+          // Field rahasia hasil baca: utuh untuk admin utama,
+          // tersamar untuk selainnya (tool ini sendiri berbahaya
+          // dan hanya jalan sesudah konfirmasi admin asli).
+          const exactCli = isRealAdminActor(extraContext);
           const safeRows = (Array.isArray(res) ? res : [res]).slice(0, 15).map((row) => {
             const out = {};
             for (const [k, v] of Object.entries(row || {})) {
-              out[k] = /pass|secret|token|key/i.test(k) ? '[disembunyikan]' : v;
+              out[k] = !exactCli && /pass|secret|token|key/i.test(k)
+                ? '[disembunyikan]' : v;
             }
             return out;
           });
           return `Hasil MikroTik CLI (${apiPath} - ${router.name || routerId}):\n` +
-            moneyPolicy.redactSensitiveText(JSON.stringify(safeRows, null, 2)).slice(0, 3000);
+            tampilPersisUntukAdmin(JSON.stringify(safeRows, null, 2), extraContext).slice(0, 3000);
         } catch (mErr) {
           return `Gagal menjalankan perintah pada MikroTik ${router.name || routerId}: ${mErr.message}`;
         }
@@ -2030,7 +2083,7 @@ ${tailLines.slice(-3000) || '(Log kosong)'}
             mtStatus = `✅ Dibuatkan di ${routerName} (Profil: ${pkg.name})`;
           } catch (err) {
             logger.warn(`[quick_provision] Gagal buat secret mikrotik: ${moneyPolicy.redactSensitiveText(err.message)}`);
-            mtStatus = `⚠️ Gagal otomatis: ${moneyPolicy.redactSensitiveText(err.message)}`;
+            mtStatus = `⚠️ Gagal otomatis: ${tampilPersisUntukAdmin(err.message, extraContext)}`;
           }
         }
 
@@ -2078,7 +2131,7 @@ ${tailLines.slice(-3000) || '(Log kosong)'}
             }
           } catch (err) {
             if (!err._acsOff) {
-              acsStatus = `⚠️ Gagal update tags ACS: ${moneyPolicy.redactSensitiveText(err.message)}`;
+              acsStatus = `⚠️ Gagal update tags ACS: ${tampilPersisUntukAdmin(err.message, extraContext)}`;
             }
           }
         }
@@ -2104,12 +2157,12 @@ ${tailLines.slice(-3000) || '(Log kosong)'}
                `• *Titik ODP:* ${odpData ? odpData.name : '-'}\n\n` +
                `🔐 *AKUN INTERNET PPPOE:*\n` +
                `• Username: \`${cleanPppoe}\`\n` +
-               `• Password: eksplisit dari admin, tersimpan dan tidak ditampilkan ulang\n` +
+               `• Password: ${isRealAdminActor(extraContext) ? cleanPass : 'eksplisit dari admin, tersimpan dan tidak ditampilkan ulang'}\n` +
                `• Status MikroTik: ${mtStatus}\n\n` +
                `📡 *MODEM / ONT TR-069:*\n` +
                `• Serial Number: \`${cleanSn || '(Belum diisi)'}\`\n` +
                `• Status ACS: ${acsStatus}\n` +
-               (quickFields.wifiSsid ? `• WiFi SSID: *${quickFields.wifiSsid}* (password WiFi tidak ditampilkan ulang)\n` : '') +
+               (quickFields.wifiSsid ? `• WiFi SSID: *${quickFields.wifiSsid}*${quickFields.wifiPassword ? (isRealAdminActor(extraContext) ? ` (password WiFi: ${quickFields.wifiPassword})` : ' (password WiFi tidak ditampilkan ulang)') : ''}\n` : '') +
                (invoiceOk ? `\n_Tagihan pertama periode berjalan sudah diterbitkan secara otomatis._`
                  : `\n⚠️ Tagihan pertama GAGAL diterbitkan otomatis, wajib dicek manual._`);
       }
@@ -2137,7 +2190,7 @@ ${tailLines.slice(-3000) || '(Log kosong)'}
     }
   } catch (err) {
     logger.error(`[Admin AI Tool] Error saat eksekusi ${toolName}: ${moneyPolicy.redactSensitiveText(err.message)}`);
-    return `Mohon maaf, terjadi kendala saat memproses permintaan: ${moneyPolicy.redactSensitiveText(err.message)}`;
+    return `Mohon maaf, terjadi kendala saat memproses permintaan: ${tampilPersisUntukAdmin(err.message, extraContext)}`;
   }
 }
 
@@ -2147,5 +2200,5 @@ module.exports = {
   confirmPendingAdminTool,
   extractConfirmationCode,
   isDangerousAdminTool,
-  _internals: { redamanDescription, pendingConfirmations, adminIdentityKey, isRealAdminActor, ADMIN_ONLY_READ_TOOLS, TECHNICIAN_READ_TOOLS, resolveCustomerTarget, resolveAgentTarget, resolveToolProposal, verifyResolvedSnapshot, activePackagesAi, resolvePppoeRouterAi, explicitPppoeCredentialsAi, ambiguousCustomerMessage, ambiguousAgentMessage, technicianAreaFilter, customerAreaClause }
+  _internals: { redamanDescription, pendingConfirmations, adminIdentityKey, isRealAdminActor, tampilPersisUntukAdmin, summarizeToolProposal, ADMIN_ONLY_READ_TOOLS, TECHNICIAN_READ_TOOLS, resolveCustomerTarget, resolveAgentTarget, resolveToolProposal, verifyResolvedSnapshot, activePackagesAi, resolvePppoeRouterAi, explicitPppoeCredentialsAi, ambiguousCustomerMessage, ambiguousAgentMessage, technicianAreaFilter, customerAreaClause }
 };

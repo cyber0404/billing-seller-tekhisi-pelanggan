@@ -908,8 +908,11 @@ function restrictToAdmin(req, res, next) {
 
 function company() { return getSetting('company_header', 'GobesNet'); }
 
-// Secret tidak pernah ditanam di HTML (termasuk type=password: nilainya tetap
-// terbaca di view-source). Form secret dikirim kosong = nilai tersimpan tetap;
+// Secret settings tampil UTUH khusus admin utama (Imam
+// 2026-12-27): halaman Pengaturan restrictToAdmin dan kolom
+// secret type=text berisi nilai tersimpan. Kasir/teknisi/
+// seller/portal/publik tetap tidak menerima nilai secret.
+// Form secret dikirim kosong = nilai tersimpan tetap;
 // isi "__HAPUS__" untuk benar-benar mengosongkan secret.
 const SECRET_SETTING_KEYS = [
   'telegram_bot_token', 'gemini_api_key', 'openai_api_key', 'deepseek_api_key',
@@ -921,20 +924,25 @@ const SECRET_SETTING_KEYS = [
   'fonnte_token', 'fonnte_webhook_secret', 'meta_access_token',
   'meta_verify_token', 'meta_app_secret', 'radius_secret',
   'olt_password',
-  // Payload QRIS: dimask di halaman Pengaturan (tidak ditanam di HTML);
-  // kosong = tetap memakai payload tersimpan, __HAPUS__ = mengosongkan.
+  // Payload QRIS tampil utuh di textarea Pengaturan khusus
+  // admin utama; kosong = tetap memakai payload tersimpan,
+  // __HAPUS__ = mengosongkan.
   'qris_static_payload', 'donation_qris_payload'
 ];
-function settingsForRender(settings) {
+function settingsForRender(settings, req) {
   const safe = { ...(settings || {}) };
+  // Khusus admin utama nilai secret ikut utuh; pemanggil
+  // tanpa req / sesi kasir tetap terbuang semua secretnya.
+  if (req && req.session && req.session.isAdmin) return safe;
   for (const key of SECRET_SETTING_KEYS) delete safe[key];
   for (const key of Object.keys(safe)) {
     if (/(password|secret|api_?key|private_?key|server_?key|access_?token|bot_?token|verify_?token)$/i.test(key)) delete safe[key];
   }
   return safe;
 }
-// Audit34 integrasi: flag boolean saja per field secret agar
-// placeholder "•••••• tersimpan" tampil; nilai TIDAK dikirim.
+// Flag boolean per field secret (penanda tersimpan); nilai
+// utuh khusus admin utama lewat settingsForRender(req) /
+// secretValues WhatsApp di bawah.
 const SECRET_SAVED_FIELDS = [
   'telegram_bot_token', 'gemini_api_key', 'openai_api_key',
   'deepseek_api_key', 'groq_api_key', 'openrouter_api_key',
@@ -949,6 +957,30 @@ function secretSavedFlags(settings) {
   for (const key of SECRET_SAVED_FIELDS)
     out[key] = Boolean(String((settings || {})[key] || '').trim());
   return out;
+}
+// Log perubahan settings secret UTUH (Imam 2026-12-27):
+// oldValue/newValue apa adanya di Log Aktivitas yang hanya
+// dibaca admin utama. Kunci dibatasi daftar yang diberikan.
+function settingsChangesFull(oldSettings, newSettings, keys) {
+  const changes = {};
+  for (const key of keys || []) {
+    if (!newSettings || !(key in newSettings)) continue;
+    const oldValue = oldSettings ? oldSettings[key] : undefined;
+    const newValue = newSettings[key];
+    if (JSON.stringify(oldValue ?? null) !== JSON.stringify(newValue ?? null)) {
+      changes[key] = { oldValue: oldValue ?? null, newValue: newValue ?? null };
+    }
+  }
+  return changes;
+}
+function logSettingsSecretChangeFull(req, entityId, changes) {
+  if (!changes || !Object.keys(changes).length) return;
+  try { require('../services/auditTrailService').logAuditTrail({
+    action: 'SETTINGS_SECRET_CHANGE', entity_type: 'settings',
+    entity_id: entityId, actor_type: 'admin',
+    actor_name: (req.session && req.session.adminUser) || 'Admin',
+    details: { changedKeys: Object.keys(changes), changes },
+    ip_address: req.ip, user_agent: req.get('user-agent') }); } catch (_) {}
 }
 function stripEmptySecrets(obj, keys) {
   for (const key of keys) {
@@ -5107,7 +5139,10 @@ router.get('/api/money-review', requireAdminSession, restrictToAdmin, (req, res)
     const m34 = require('../services/moneyAudit34Service');
     const decorateTopup = (rows, nameKey) => rows.map((r) => {
       const lane = money33.classifyTopupLane(r);
-      const { payment_payload, ...safe } = r; // S20: payload mentah tak dikirim
+      // Money Review khusus admin utama (restrictToAdmin):
+      // payload mentah tampil utuh (Imam 2026-12-27).
+      const { payment_payload } = r;
+      const safe = r;
       let facts = {};
       try { facts = JSON.parse(payment_payload || '{}'); } catch (_) {}
       // Audit36 integrasi: nominal null/rusak tetap null
@@ -5179,20 +5214,19 @@ router.get('/api/money-review', requireAdminSession, restrictToAdmin, (req, res)
             method: r.payment_gateway || '', at: r.created_at,
             periodLabel: money33.periodLabel(r.period_month, r.period_year) }; }); } catch (_) { return []; } })(),
       voucherProofs: (() => { try { return db.prepare(`SELECT id, profile_name, price, proof_url, proof_status,
-          buyer_phone, created_at, qris_unique_code, qris_amount_unique, payment_gateway
+          buyer_phone, created_at, qris_unique_code, qris_amount_unique, payment_gateway,
+          voucher_code, voucher_password, wa_error
         FROM public_voucher_orders WHERE LOWER(TRIM(COALESCE(status,'')))='pending'
           AND LOWER(TRIM(COALESCE(proof_status,''))) IN ('pending','submitted')
           AND COALESCE(proof_url,'')<>'' ORDER BY id DESC LIMIT 200`).all()
           .map((r) => { const { buyer_phone, buyer_name, ...safe } = r;
+            // Money Review khusus admin utama: identitas +
+            // kode/password voucher utuh (Imam 2026-12-27).
             const rawName = String(buyer_name || '').trim();
-            const maskedName = rawName
-              ? (rawName.split(/\s+/).length > 1
-                ? rawName.split(/\s+/)[0] + ' ***' : rawName.slice(0, 2) + '***')
-              : 'Pembeli voucher';
+            const fullName = rawName || 'Pembeli voucher';
             return { ...safe, approvable: true,
-            packageName: r.profile_name || '', ownerName: maskedName,
-            buyerNameMasked: maskedName,
-            // Money Review khusus Admin: nomor HP utuh (Imam 2026-12-27).
+            packageName: r.profile_name || '', ownerName: fullName,
+            buyerName: rawName, buyerNameMasked: fullName,
             buyerPhone: buyer_phone || '',
             buyerPhoneMasked: buyer_phone || '', at: r.created_at,
             baseAmount: (r.price === null || r.price === undefined ||
@@ -6996,7 +7030,7 @@ router.post('/sidebar-settings', requireAdminSession, restrictToAdmin, express.u
 
 router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('settings'), (req, res) => {
   const rawSettings = getSettings();
-  const settings = settingsForRender(rawSettings);
+  const settings = settingsForRender(rawSettings, req);
   // Nilai lama bisa tersimpan sebagai string "false"/"0": normalkan agar
   // pilihan Aktif/Nonaktif di form sama dengan yang dijalankan server.
   settings.auto_backup_enabled = backupSvc.parseBooleanSetting(rawSettings.auto_backup_enabled, true);
@@ -7038,8 +7072,8 @@ router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenu
     settings, msg: flashMsg(req),
     paymentWebhookUrl,
     telegramNotifyStatus: (() => { try { return require('../utils/telegramGuard').status(); } catch (_) { return null; } })(),
-    // Password operasional perangkat tampil penuh khusus admin;
-    // token/API key/QRIS/admin login tetap tidak ditanam.
+    // Semua secret (token/API key/payload QRIS/password admin)
+    // tampil utuh khusus admin utama lewat settings di atas.
     operationalPasswordDisplay: {
       genieacs_password: String(rawSettings.genieacs_password || ''),
       mikrotik_password: String(rawSettings.mikrotik_password || '')
@@ -7123,7 +7157,7 @@ router.get('/api/settings/macro-webhook-url', requireAdminSession, restrictToAdm
 
 router.get('/ewallet-logs', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('ewallet_logs'), (req, res) => {
   const rawSettings = getSettings();
-  const settings = settingsForRender(rawSettings);
+  const settings = settingsForRender(rawSettings, req);
   const protocol = req.headers['x-forwarded-proto'] || req.protocol;
   const host = req.get('host');
   const baseUrl = (settings && settings.app_url ? String(settings.app_url) : `${protocol}://${host}`).replace(/\/+$/, '');
@@ -7183,12 +7217,14 @@ router.post('/settings/qris-upload', requireAdminSession, restrictToAdmin, qrisU
     // Audit32: payload tidak terbaca = upload DITOLAK, gambar baru
     // tidak diaktifkan dengan payload lama (merchant bisa beda).
     if (!payload) throw new Error('Payload QRIS pada gambar tidak terbaca; upload ditolak dan QRIS lama tetap aktif. Gunakan gambar QRIS yang jelas.');
+    const oldQrisPayloadForLog = getSetting('qris_static_payload', '');
     const ok = saveSettings({ qris_static_qr_url: url, qris_static_enabled: true, qris_static_payload: payload });
     if (!ok) throw new Error('Gagal menyimpan pengaturan QRIS');
     try { require('../services/auditTrailService').logAuditTrail({
       action: 'QRIS_UPLOAD', entity_type: 'settings', entity_id: 'qris_static',
       actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
-      details: { url } }); } catch (_) {}
+      details: { url, changes: { qris_static_payload: {
+        oldValue: oldQrisPayloadForLog || null, newValue: payload } } } }); } catch (_) {}
     req.session._msg = { type: 'success', text: 'QRIS berhasil di-upload. Payload QRIS terbukti sah dan tersimpan.' };
   } catch (e) {
     if (writtenPath) { try { fs.unlinkSync(writtenPath); } catch (_) {} }
@@ -7657,6 +7693,7 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
       throw new Error('Perubahan pengaturan pembayaran (' + changedMoneyKeys.join(', ') +
         ') wajib konfirmasi: centang konfirmasi pengaturan pembayaran lalu simpan lagi. Pengaturan lama tidak diubah.');
     }
+    const oldSettingsForLog = getSettings();
     const success = saveSettings(newSettings);
     if (success && pendingMultiRouterAssign) {
       const defaultRouterId = newSettings.default_router_id ||
@@ -7672,7 +7709,12 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
       try { require('../services/auditTrailService').logAuditTrail({
         action: 'MONEY_SETTINGS_CHANGE', entity_type: 'settings', entity_id: 'payment',
         actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
-        details: { changedKeys: changedMoneyKeys } }); } catch (_) {}
+        details: { changedKeys: changedMoneyKeys,
+          changes: settingsChangesFull(oldSettingsForLog, newSettings, changedMoneyKeys) } }); } catch (_) {}
+    }
+    if (success) {
+      logSettingsSecretChangeFull(req, 'settings',
+        settingsChangesFull(oldSettingsForLog, newSettings, SECRET_SETTING_KEYS));
     }
     if (success) {
       // Ganti password/username admin mencabut sesi admin LAIN
@@ -9361,11 +9403,21 @@ router.get('/api/webhook/payment-notif/logs', requireAdminSession, (req, res) =>
     try { counts.semua = Number(db.prepare('SELECT COUNT(*) AS c FROM webhook_payment_notifs').get().c || 0); }
     catch (_) { counts.semua = null; }
     // Convert created_at to local timezone
-    const rowsWithLocalTime = ewalletLog.dedupeEwalletRows(rows).map(row => ewalletLog.decorateEwalletLog({
-      ...row,
-      created_at: row.created_at ? formatDateLocal(row.created_at) : null,
-      created_at_display: row.created_at ? formatDateWib(row.created_at) : '-'
-    }));
+    // Imam 2026-12-27: admin utama utuh; kasir tetap tersamar
+    // (isi OTP + IP), kolom content mentah tidak dikirim ke kasir.
+    const _ewAdmin = Boolean(req.session && req.session.isAdmin);
+    const rowsWithLocalTime = ewalletLog.dedupeEwalletRows(rows).map(row => {
+      const decorated = ewalletLog.decorateEwalletLog({
+        ...row,
+        created_at: row.created_at ? formatDateLocal(row.created_at) : null,
+        created_at_display: row.created_at ? formatDateWib(row.created_at) : '-'
+      }, { maskSensitive: !_ewAdmin });
+      if (!_ewAdmin) {
+        decorated.content = ewalletLog.redactEwalletContent(row);
+        if (decorated.ip) decorated.ip = String(decorated.ip).replace(/^(\d+\.\d+)\..*$/, '$1.••••');
+      }
+      return decorated;
+    });
 
     res.json({ ok: true, status, counts, rows: rowsWithLocalTime });
   } catch (e) {
@@ -10782,7 +10834,17 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
   // penanda tersimpan Fonnte/Meta benar-benar tampil benar.
   const fonnteTokenConfigured = Boolean(
     String(getSetting('fonnte_token', '') || '').trim());
-  const waSecretSaved35 = secretSavedFlags(getSettings());
+  const waSettingsRaw35 = getSettings();
+  const waSecretSaved35 = secretSavedFlags(waSettingsRaw35);
+  // Nilai secret WA utuh khusus admin utama; kasir menerima
+  // objek kosong (kolom tetap tersamar/kosong di view).
+  const waSecretValues35 = req.session?.isAdmin ? {
+    fonnte_token: waSettingsRaw35.fonnte_token || '',
+    fonnte_webhook_secret: waSettingsRaw35.fonnte_webhook_secret || '',
+    meta_access_token: waSettingsRaw35.meta_access_token || '',
+    meta_verify_token: waSettingsRaw35.meta_verify_token || '',
+    meta_app_secret: waSettingsRaw35.meta_app_secret || ''
+  } : {};
   if (metaWebhookSecretStatus &&
       metaWebhookSecretStatus.accessTokenConfigured === undefined) {
     metaWebhookSecretStatus.accessTokenConfigured =
@@ -10804,6 +10866,7 @@ router.get('/whatsapp', requireAdminSession, requireSidebarMenuAccess('whatsapp'
     fonnteWebhookSecretConfigured,
     fonnteTokenConfigured,
     secretSaved: waSecretSaved35,
+    secretValues: waSecretValues35,
     whatsappAiMode,
     waConnection: await whatsappConnectionSnapshot(),
     waGuardPaused: (() => { try { return require('../utils/backupSchedule').parseBooleanSetting(db.getAppSetting('wa_guard_paused', 0), false); } catch (_) { return false; } })(), // Audit44 #1 token boolean sama guard
@@ -10879,7 +10942,8 @@ router.post('/whatsapp/gateway-settings', requireAdminSession, restrictToAdmin, 
     }
     // Secret kosong = pertahankan tersimpan (stripEmptySecrets);
     // TIDAK ada token verify/secret bawaan yang ditulis saat kosong.
-    saveSettings(stripEmptySecrets({
+    const oldWaSettingsForLog = getSettings();
+    const waSettingsToSave = stripEmptySecrets({
       wa_gateway_type: gatewayType,
       meta_phone_number_id: String(meta_phone_number_id || '').trim(),
       meta_waba_id: String(meta_waba_id || '').trim(),
@@ -10892,12 +10956,14 @@ router.post('/whatsapp/gateway-settings', requireAdminSession, restrictToAdmin, 
       fonnte_api_url: fonnteUrlClean,
       fonnte_country_code: fonnteCountry
     }, ['meta_access_token', 'meta_verify_token', 'meta_app_secret',
-      'fonnte_token', 'fonnte_webhook_secret']));
+      'fonnte_token', 'fonnte_webhook_secret']);
+    saveSettings(waSettingsToSave);
     if (changedWaSecrets.length) {
       try { require('../services/auditTrailService').logAuditTrail({
         action: 'MONEY_SETTINGS_CHANGE', entity_type: 'settings', entity_id: 'wa_gateway_secret',
         actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
-        details: { changedKeys: changedWaSecrets } }); } catch (_) {}
+        details: { changedKeys: changedWaSecrets,
+          changes: settingsChangesFull(oldWaSettingsForLog, waSettingsToSave, changedWaSecrets) } }); } catch (_) {}
     }
 
     // Simpan pengaturan tidak memaksa bot/QR jalan; bot mulai dari
@@ -11310,7 +11376,13 @@ router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, requireVoiceMe
         req
       }
     });
-    const cleanDisplay = typeof telegramAi.cleanAiResponse === 'function' ? telegramAi.cleanAiResponse(answer) : answer;
+    // Admin utama: jawaban Cindy tampil utuh tanpa sensor dan
+    // tanpa pembersih simbol yang merusak nilai persis. Peran
+    // lain/token layanan tetap dibersihkan seperti sebelumnya.
+    const cleanDisplay = voiceRole === 'admin'
+      ? String(answer ?? '')
+      : (typeof telegramAi.cleanAiResponse === 'function'
+        ? telegramAi.cleanAiResponse(answer) : answer);
     const speechText = voiceTts.cleanTextForSpeech(cleanDisplay);
     const payload = { ok: true, text: cleanDisplay, speechText };
     if (dedupe.complete) dedupe.complete(payload);
@@ -11328,11 +11400,17 @@ async function handleVoiceTts(req, res) {
     const rawText = typeof (req.body?.text ?? req.query?.text) === 'string'
       ? (req.body?.text ?? req.query?.text).trim() : '';
     if (!rawText) return res.status(400).send('Teks kosong');
-    const blocked = nocAiChat.classifyBlocked(rawText);
+    // Admin utama terautentikasi (voiceRole dari sesi/token staf
+    // admin di requireAdminOrVoiceToken, bukan field klien): teks
+    // dibacakan utuh tanpa sensor. NOC publik tidak lewat route
+    // ini; teknisi/kasir/seller/kolektor/token layanan tetap
+    // seketat TTS publik.
+    const adminUtama = req.voiceRole === 'admin';
+    const blocked = nocAiChat.classifyBlocked(rawText, { adminUtama });
     if (blocked.blocked && ['secret', 'injection', 'wrongdoing', 'internal'].includes(blocked.category)) {
       return res.status(403).json({ ok: false, error: 'Teks itu tidak bisa dibacakan.' });
     }
-    const text = nocAiChat.redactSensitiveOutput(rawText);
+    const text = nocAiChat.redactSensitiveOutput(rawText, { adminUtama });
     if (text.length > nocAiChat.LIMITS.ttsTextMax) {
       return res.status(413).json({
         ok: false,

@@ -183,17 +183,18 @@ ok(read('views/admin/onu_provision.ejs').includes('type="text" autocomplete="off
 ok(routers.includes("empty: (typeof session !== 'undefined' && session && session.isAdmin) ? 'belum diisi' : 'khusus admin'"),
   'router: non-admin jujur khusus admin, bukan belum diisi');
 
-// Token/API key/private/QRIS/admin login/OTP tetap tersamar.
+// Imam 2026-12-27: token/API key/private/QRIS/admin login
+// tampil UTUH khusus admin utama (halaman restrictToAdmin);
+// OTP portal tetap tersamar.
 const settings = read('views/admin/settings.ejs');
 for (const name of ['telegram_bot_token', 'gemini_api_key', 'admin_password',
   'admin_api_key', 'tripay_private_key', 'midtrans_server_key']) {
   const line = settings.split('\n').find((l) => l.includes('name="' + name + '"')) || '';
-  ok(line.includes('type="password"') && line.includes('value=""'),
-    'tetap tersamar + tidak ditanam: ' + name);
+  ok(line.includes('type="text"') && line.includes('settings.' + name),
+    'tampil utuh khusus admin utama: ' + name);
 }
-ok(settings.includes('Payload tersimpan (••••••)') &&
-   !settings.includes('value="<%= settings.qris_static_payload'),
-  'payload QRIS tetap tidak ditampilkan');
+ok(settings.includes("<%= settings.qris_static_payload || '' %>"),
+  'payload QRIS tampil utuh khusus admin utama');
 ok(read('views/admin/login.ejs').includes('type="password" name="password"'),
   'login admin tetap type=password');
 ok(read('utils/ewalletLog.js').includes('redactEwalletContent') &&

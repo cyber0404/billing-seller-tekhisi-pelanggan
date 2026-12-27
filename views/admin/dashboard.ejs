@@ -495,7 +495,7 @@
     <div class="mh"><span class="mt"><i class="bi bi-key"></i> <%= t('admin.dashboard.edit_wifi_password', 'Ubah Kata Sandi WiFi') %></span><button aria-label="Tutup" class="mc" onclick="closeModal('passwordModal')">&times;</button></div>
     <div class="mbody">
       <input type="hidden" id="edit-pass-tag">
-      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_password', 'Kata Sandi Baru') %></label><input class="fc" id="new-password" type="password" autocomplete="new-password" placeholder="<%= t('admin.dashboard.new_password_placeholder', 'Minimal 8 karakter') %>"></div>
+      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_password', 'Kata Sandi Baru') %></label><input class="fc" id="new-password" type="<%= _isCashierOnly ? 'password' : 'text' %>" autocomplete="off" placeholder="<%= t('admin.dashboard.new_password_placeholder', 'Minimal 8 karakter') %>"></div>
     </div>
     <div class="mf">
       <button class="btn btn-g" onclick="closeModal('passwordModal')"><%= t('common.cancel', 'Batal') %></button>

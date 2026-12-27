@@ -123,15 +123,20 @@ async function checkAcsStatus({ builtinEnabled, builtinCount, sources }) {
     total: null, checkedAt, ageMs: 0, sources: sourceRows };
 }
 
-// Galat router diterjemahkan seperlunya; pesan mentah Inggris/JSON
-// tidak ditampilkan ke admin (rincian asli tetap di log server).
+// Galat router diterjemahkan seperlunya, DAN pesan mentah
+// aslinya ikut tampil utuh khusus admin utama (Imam
+// 2026-12-27: diagnostik admin tanpa sensor; halaman
+// Monitoring restrictToAdmin). Terjemahan di depan agar
+// mudah dibaca, rincian mentah dalam kurung.
 function pesanGalatRouter(err) {
+  const mentah = String((err && err.message) || err || '').trim();
   const teks = String((err && (err.code || err.message)) || '');
-  if (/ETIMEDOUT|timeout|timed out/i.test(teks)) return 'Waktu habis menunggu router';
-  if (/ECONNREFUSED/i.test(teks)) return 'Router menolak koneksi';
-  if (/EHOSTUNREACH|ENETUNREACH|ENOTFOUND/i.test(teks)) return 'Router tidak terjangkau dari server';
-  if (/auth|login|password|invalid user/i.test(teks)) return 'Login ke router ditolak';
-  return 'Koneksi gagal';
+  let label = 'Koneksi gagal';
+  if (/ETIMEDOUT|timeout|timed out/i.test(teks)) label = 'Waktu habis menunggu router';
+  else if (/ECONNREFUSED/i.test(teks)) label = 'Router menolak koneksi';
+  else if (/EHOSTUNREACH|ENETUNREACH|ENOTFOUND/i.test(teks)) label = 'Router tidak terjangkau dari server';
+  else if (/auth|login|password|invalid user/i.test(teks)) label = 'Login ke router ditolak';
+  return mentah && mentah !== label ? label + ' (' + mentah + ')' : label;
 }
 
 /**
@@ -198,7 +203,7 @@ async function checkDependencies() {
   } catch (err) {
     results.genieacs = {
       status: 'offline',
-      message: 'Belum bisa diperiksa (rincian di log server)'
+      message: 'Belum bisa diperiksa: ' + String((err && err.message) || err)
     };
   }
 
@@ -232,7 +237,7 @@ async function checkDependencies() {
   } catch (err) {
     results.whatsapp = {
       status: 'offline',
-      message: 'Belum bisa diperiksa (rincian di log server)'
+      message: 'Belum bisa diperiksa: ' + String((err && err.message) || err)
     };
   }
 
@@ -322,7 +327,8 @@ function formatErrorLogLine(line) {
       const obj = JSON.parse(teks);
       const ts = obj.timestamp || obj.time || obj.ts;
       if (ts) { const d = new Date(ts); if (!Number.isNaN(d.getTime())) waktu = d; }
-      teks = ambilPesan(obj) || '(rincian teknis di log server)';
+      // Admin utama: tanpa field pesan, JSON mentah tampil utuh.
+      teks = ambilPesan(obj) || teks;
     } catch (_) { /* bukan JSON utuh, lanjut jalur teks */ }
   }
   const m = teks.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(\.\d+)?(Z|[+-]\d{2}:?\d{2})?\s+/);
@@ -333,20 +339,12 @@ function formatErrorLogLine(line) {
     teks = teks.slice(m[0].length).trim();
   }
   teks = teks.replace(/^(error|warn|warning|info|debug)\s*:\s*/i, '');
-  // JSON mentah tidak ditampilkan: ambil field pesannya bila ada
-  // (termasuk bersarang), selain itu penanda rincian teknis.
-  teks = teks.replace(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, (json) => {
-    try {
-      const pesan = ambilPesan(JSON.parse(json));
-      return pesan ? String(pesan) : '(rincian teknis di log server)';
-    } catch (_) { return '(rincian teknis di log server)'; }
-  });
-  teks = teks
-    .replace(/\s+at\s+[\w$.<>[\]]+\s*\([^)]*\)/g, '')
-    .replace(/(?:\/[\w.@-]+)+\.[a-z0-9]+(?::\d+)?/gi, '[berkas sistem]')
-    .replace(/\b(password|passwd|token|secret|api[_-]?key|authorization)(\s*[:=]\s*)\S+/gi, '$1$2••••••')
-    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+/gi, 'Bearer ••••••')
-    .replace(/\s{2,}/g, ' ').trim();
+  // Keputusan Imam 2026-12-27: diagnostik khusus admin utama
+  // tampil UTUH — JSON mentah, jalur berkas, stack, dan nilai
+  // password/token/Bearer di baris log tidak disamarkan/
+  // disembunyikan lagi. Hanya spasi berlebih dirapikan;
+  // terjemahan frasa galat umum tetap agar mudah dibaca.
+  teks = teks.replace(/\s{2,}/g, ' ').trim();
   teks = terjemahPesanGalat(teks);
   if (!teks) teks = 'Galat tanpa pesan tercatat';
   if (!waktu) return `Waktu tidak tercatat — ${teks}`;
@@ -380,7 +378,7 @@ function getRecentErrors(limit = 10) {
     }
     return [...seen.values()].map(x => x.n > 1 ? x.line + ' (berulang ' + x.n + 'x)' : x.line);
   } catch (err) {
-    return [`Log galat belum bisa dibaca: ${pesanGalatRouter(err)}`];
+    return [`Log galat belum bisa dibaca: ${String((err && err.message) || err)}`];
   }
 }
 

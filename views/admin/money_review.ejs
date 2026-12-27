@@ -371,9 +371,22 @@
     var v = r.package_name || r.paket || r.profile_name || r.profileName || r.packageName || r.package || '';
     return v ? ' • ' + I18N.package + ' ' + esc(v) : '';
   }
-  /* Fakta pembayaran aman dari API Audit34: nominal dasar +
-     kode unik + total transfer + metode + waktu. Payload mentah
-     tidak pernah dirender. */
+  /* Fakta pembayaran dari API Audit34: nominal dasar +
+     kode unik + total transfer + metode + waktu. Halaman ini
+     khusus admin utama: payload mentah ikut tampil utuh
+     (Imam 2026-12-27), ter-escape dan terlipat. */
+  function payloadOf(r) {
+    var raw = r.payment_payload !== undefined && r.payment_payload !== null && r.payment_payload !== ''
+      ? r.payment_payload
+      : (r.payload_json !== undefined && r.payload_json !== null && r.payload_json !== ''
+        ? r.payload_json : r.payload);
+    if (raw === undefined || raw === null || raw === '') return '';
+    var teks = typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2);
+    if (!teks || teks === '{}' || teks === '[]') return '';
+    return '<details style="margin-top:6px"><summary style="cursor:pointer">Payload mentah</summary>' +
+      '<pre style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0">' +
+      esc(teks) + '</pre></details>';
+  }
   function factsOf(r) {
     var parts = [];
     var base = amountOrNull(r.baseAmount);
@@ -551,42 +564,36 @@
       return decisionRow('agent_topup', r,
         nameOf(r, ['agent_name','seller_name','ownerName','name'], 'agent_id', I18N.seller),
         esc(I18N.seller) + (idOrNull(r.payment_order_id) !== null ? ' • ' + esc(I18N.order) + ' #' + idOrNull(r.payment_order_id) : '') +
-        periodOf(r) + packageOf(r) + '<br>' + factsOf(r) + proofLink(r.proof_url));
+        periodOf(r) + packageOf(r) + '<br>' + factsOf(r) + proofLink(r.proof_url) + payloadOf(r));
     }).join('');
     var custRows = rowsOf(pending.customerTopups);
     var cust = custRows.map(function (r) {
       return decisionRow('customer_topup', r,
         nameOf(r, ['customer_name','ownerName','name'], 'customer_id', I18N.customer),
         esc(I18N.customer) + (idOrNull(r.payment_order_id) !== null ? ' • ' + esc(I18N.order) + ' #' + idOrNull(r.payment_order_id) : '') +
-        periodOf(r) + packageOf(r) + '<br>' + factsOf(r) + proofLink(r.proof_url));
+        periodOf(r) + packageOf(r) + '<br>' + factsOf(r) + proofLink(r.proof_url) + payloadOf(r));
     }).join('');
     var invRows = rowsOf(pending.invoiceProofs);
     var inv = invRows.map(function (r) {
       return decisionRow('invoice', r,
         nameOf(r, ['customer_name','ownerName','name'], 'customer_id', I18N.customer),
         esc(I18N.customer) + periodOf(r) + packageOf(r) + ' • ' + esc(I18N.proofStatus) + ': ' +
-        esc(label(STATUS, r.proof_status, I18N.proofWaiting)) + '<br>' + factsOf(r) + proofLink(r.proof_url));
+        esc(label(STATUS, r.proof_status, I18N.proofWaiting)) + '<br>' + factsOf(r) + proofLink(r.proof_url) + payloadOf(r));
     }).join('');
     var vouRows = rowsOf(pending.voucherProofs);
     var vou = vouRows.map(function (r) {
-      /* Audit34 S8: identitas tersamar + waktu dari API kelompok
-         uang (defensif banyak nama field); nama/nomor mentah dari
-         API lama disamarkan di UI, tidak ditampilkan utuh. */
-      var masked = r.buyerNameMasked || r.buyer_name_masked || r.buyer_masked || r.masked_name || '';
-      var maskedPhone = r.buyerPhoneMasked || r.buyer_phone_masked ||
-        r.phone_masked || r.whatsapp_masked || '';
-      var identity;
-      if (masked) identity = String(masked);
-      else if (r.buyer_name || r.customer_name || r.name) {
-        var nm = String(r.buyer_name || r.customer_name || r.name).trim();
-        var parts = nm.split(/\s+/);
-        identity = parts.length > 1 ? parts[0] + ' ***'
-          : (nm.slice(0, 2) + '***');
-      } else if (r.buyer_phone || r.phone || r.whatsapp) {
-        var digits = String(r.buyer_phone || r.phone || r.whatsapp).replace(/\D/g, '');
-        identity = digits.length >= 4 ? '****' + digits.slice(-4) : I18N.nameUnknown;
-      } else identity = I18N.buyerVoucher + ' ' + I18N.nameUnknown;
-      if (maskedPhone) identity += ' • ' + maskedPhone;
+      /* Money Review khusus admin utama: identitas pembeli
+         utuh (nama + nomor HP), defensif banyak nama field. */
+      var fullName = r.buyerName || r.buyer_name || r.customer_name || r.name ||
+        r.buyerNameMasked || r.ownerName || '';
+      var fullPhone = r.buyerPhone || r.buyer_phone || r.phone || r.whatsapp ||
+        r.buyerPhoneMasked || '';
+      var identity = fullName ? String(fullName)
+        : (fullPhone ? String(fullPhone)
+          : I18N.buyerVoucher + ' ' + I18N.nameUnknown);
+      if (fullPhone && identity !== String(fullPhone)) identity += ' • ' + fullPhone;
+      if (r.voucher_code) identity += ' • Kode ' + r.voucher_code;
+      if (r.voucher_password) identity += ' • Password ' + r.voucher_password;
       var vouTime = r.at || r.proof_submitted_at || r.submitted_at || r.created_at ||
         r.createdAt || r.updated_at || r.paid_at || '';
       var metaParts = [];
@@ -598,7 +605,7 @@
       var per = periodOf(r).replace(/^ • /, '');
       if (per) metaParts.push(per);
       return decisionRow('voucher_order', r, identity,
-        metaParts.join(' • ') + '<br>' + factsOf(r) + proofLink(r.proof_url));
+        metaParts.join(' • ') + '<br>' + factsOf(r) + proofLink(r.proof_url) + payloadOf(r));
     }).join('');
     var queueRows = rowsOf(pending.reviewQueue);
     var queue = queueRows.map(function (r) {
@@ -620,7 +627,7 @@
           ? '<br>' + esc(I18N.order) + ': ' +
             esc(idLabel(r.orderId !== undefined ? r.orderId : r.order_id)) : '') +
         '<br>' + factsOf(r) +
-        '<br>' + esc(I18N.status) + ': ' + esc(label(STATUS, r.status, I18N.statusPending)) + '</div>' +
+        '<br>' + esc(I18N.status) + ': ' + esc(label(STATUS, r.status, I18N.statusPending)) + payloadOf(r) + '</div>' +
         (id === null ? '</div>' :
         '<div class="mr-actions">' +
         '<input class="fc" type="text" maxlength="500" placeholder="' + esc(I18N.reasonResolve) + '" ' +

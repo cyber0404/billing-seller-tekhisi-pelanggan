@@ -81,10 +81,12 @@ ok(D.formatErrorLogLine('2026-12-21 06:12:31 error: Error getting devices')
 
 ok(D.formatErrorLogLine(JSON.stringify({ timestamp: '2026-12-22T08:05:06Z', message: '[OLT] SNMP timeout' }))
   .includes('15.05.06 WIB'), 'log JSON jam WIB tidak hilang');
+ok(D.formatErrorLogLine('2026-12-22 08:05:06 error: gagal {"error":{"message":"sesi putus"}}')
+  .includes('{"error":{"message":"sesi putus"}}'), 'JSON mentah utuh khusus admin');
 ok(!D.formatErrorLogLine('2026-12-22 08:05:06 error: gagal {"error":{"message":"sesi putus"}}')
   .includes('[object Object]'), 'JSON bersarang tidak object mentah');
 ok(D.formatErrorLogLine('2026-12-22 08:05:06 error: password=rahasia123 gagal')
-  .includes('password=••••••'), 'secret log teredaksi tampilan');
+  .includes('password=rahasia123'), 'secret log utuh khusus admin');
 ok(!D.formatErrorLogLine('2026-12-22 08:05:06 error: [MikroTik] Failed to get sessions: connect ETIMEDOUT')
   .match(/Failed|ETIMEDOUT/), 'galat MikroTik Inggris diterjemahkan');
 

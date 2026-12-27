@@ -8,7 +8,19 @@
  *   rahasia, dan tanpa perintah mengubah sistem,
  * - history dari klien adalah data tidak tepercaya: dibatasi 8 entri,
  *   peran system/tool dibuang, entri injeksi/rahasia dibuang.
+ *
+ * Pengecualian admin utama (keputusan Imam 2026-12-27): Cindy untuk
+ * admin utama yang terautentikasi TIDAK menyensor password/token/OTP/
+ * PIN/kode voucher/email/HP/NIK/MAC/IP/nominal. Pengecualian itu hanya
+ * lewat opsi { adminUtama: true } yang WAJIB diisi server dari sesi/
+ * token staf admin terbukti — tidak pernah dari field kiriman klien.
+ * Tanpa opsi itu (NOC publik/TV tanpa login, teknisi, kasir, seller,
+ * pelanggan, token layanan) semua fungsi di sini tetap tersamar
+ * persis seperti sebelumnya (fail-closed).
  */
+function isAdminUtamaOptions(options) {
+  return Boolean(options && options.adminUtama === true);
+}
 
 const LIMITS = Object.freeze({
   messageMax: 1000,
@@ -65,7 +77,13 @@ function isDefensive(q) {
  * cara restart modem di rumah, pengertian istilah) tetap lolos.
  * @returns {{blocked:boolean, category:string|null, reply:string|null}}
  */
-function classifyBlocked(rawMessage) {
+function classifyBlocked(rawMessage, options) {
+  // Admin utama terautentikasi: pertanyaan soal password/token/OTP/
+  // PIN/kode voucher/email/HP/NIK/MAC/IP/nominal tidak ditolak.
+  // Pemanggil publik/non-admin tidak mengisi opsi ini.
+  if (isAdminUtamaOptions(options)) {
+    return { blocked: false, category: null, reply: null };
+  }
   const q = normalizeText(rawMessage).toLowerCase();
   if (!q) return { blocked: false, category: null, reply: null };
   const block = (category) => ({ blocked: true, category, reply: REFUSALS[category] });
@@ -221,8 +239,15 @@ function validateAskBody(body) {
   };
 }
 
-/** Redaksi pertahanan terakhir pada jawaban model sebelum ditampilkan. */
-function redactSensitiveOutput(text) {
+/**
+ * Redaksi pertahanan terakhir pada jawaban model sebelum ditampilkan
+ * di jalur publik/non-admin. Untuk admin utama terautentikasi teks
+ * dikembalikan utuh apa adanya (tanpa sensor nilai persis).
+ */
+function redactSensitiveOutput(text, options) {
+  if (isAdminUtamaOptions(options)) {
+    return String(text == null ? '' : text).trim();
+  }
   let out = String(text == null ? '' : text);
   out = out.replace(/<pppoe-[^>\s]+>/gi, '[sesi PPPoE disembunyikan]');
   out = out.replace(/\b(password|kata sandi|token|api ?key|secret|otp|pin|kode voucher|voucher code|serial(?: number)?|sn)\b\s*[:=]\s*(?:"[^"]*"|'[^']*'|\S+(?:\s+\S+){0,2})/gi, '$1 [disembunyikan]');
@@ -517,6 +542,7 @@ function createRateLimiter({ windowMs, max, maxKeys = 10000 }) {
 module.exports = {
   LIMITS,
   REFUSALS,
+  isAdminUtamaOptions,
   normalizeText,
   truncateAtWord,
   classifyBlocked,

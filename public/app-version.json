@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 61,
-    "versionName": "1.7.9",
+    "versionCode": 62,
+    "versionName": "1.8.0",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v179.apk",
-    "sha256": "7d520dc3c3cd9cd0f9cb0ded3914a416d8a82e7bd801ed6e2f7447183ede0904",
+    "apkFileName": "GobesNet-Billing-v180.apk",
+    "sha256": "63c5f2b13ee901a809150994564f2905e899381cdd6c78770f720867961dd3fa",
     "forceUpdate": false,
-    "releaseNotes": "Perbaikan audit APK: kasir belum absen tidak bisa lewat notifikasi/Cindy, menu kerja teknisi terkunci sampai check-in foto selfie+GPS dan tombol foto/absen teknisi tidak mati diam (sebab GPS/foto jelas, kamera dibuka otomatis), teknisi ada tombol Pengaturan Aplikasi (tema, tulisan, update), dialog pembaruan tidak hilang diam-diam, mic Cindy kasir/seller tetap ada sesudah ganti tema, status absen kasir tidak hilang saat ganti tema/tulisan, preset server jelas bertuliskan BELUM TERSIMPAN sampai tombol Simpan ditekan. Absensi selfie wajah + GPS tetap wajib. Created by Cyber 004."
+    "releaseNotes": "Semua sensor dibuka khusus admin utama: IP, detail audit, OTP e-wallet, diagnostik, Cindy admin, BUKA WA IP/MAC, arsip terhapus, payload Money Review, secret pengaturan, kolom password form admin tampil utuh. Kasir/teknisi/seller/portal/publik tetap tersamar. Created by Cyber 004."
   },
-  "releaseNotes": "Perbaikan audit APK: kasir belum absen tidak bisa lewat notifikasi/Cindy, menu kerja teknisi terkunci sampai check-in foto selfie+GPS dan tombol foto/absen teknisi tidak mati diam (sebab GPS/foto jelas, kamera dibuka otomatis), teknisi ada tombol Pengaturan Aplikasi (tema, tulisan, update), dialog pembaruan tidak hilang diam-diam, mic Cindy kasir/seller tetap ada sesudah ganti tema, status absen kasir tidak hilang saat ganti tema/tulisan, preset server jelas bertuliskan BELUM TERSIMPAN sampai tombol Simpan ditekan. Absensi selfie wajah + GPS tetap wajib. Created by Cyber 004."
+  "releaseNotes": "Semua sensor dibuka khusus admin utama: IP, detail audit, OTP e-wallet, diagnostik, Cindy admin, BUKA WA IP/MAC, arsip terhapus, payload Money Review, secret pengaturan, kolom password form admin tampil utuh. Kasir/teknisi/seller/portal/publik tetap tersamar. Created by Cyber 004."
 }

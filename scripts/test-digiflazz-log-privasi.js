@@ -77,16 +77,16 @@ ok('redactLogText key=value/Bearer tersamar, user/profile utuh',
   logKv.includes('user=budi') && logKv.includes('profile=1Hari'));
 
 const auditSrc = read('services/auditTrailService.js');
-const m = auditSrc.match(/const SENSITIVE_AUDIT_KEY[\s\S]*?\n}\n/);
+const m = auditSrc.match(/function redactAuditValue[\s\S]*?\n}\n/);
 assert(m, 'redactAuditValue ditemukan');
 const redactAuditValue = eval(m[0] + '; redactAuditValue');
 const audited = redactAuditValue({ vendor: 'HSGQ', activation_serial: 'SER-123',
   params: { sn: 'SN1', wifiPassword: 'wifi12345', pppoePassword: 'pppoe123', nested: { api_key: 'k' } } });
-ok('audit detail secret tersamar (termasuk params provision & serial aktivasi)',
-  audited.activation_serial === '••••••' && audited.params.wifiPassword === '••••••' &&
-  audited.params.pppoePassword === '••••••' && audited.params.nested.api_key === '••••••' &&
+ok('audit detail utuh khusus admin (params provision & serial aktivasi)',
+  audited.activation_serial === 'SER-123' && audited.params.wifiPassword === 'wifi12345' &&
+  audited.params.pppoePassword === 'pppoe123' && audited.params.nested.api_key === 'k' &&
   audited.vendor === 'HSGQ' && audited.params.sn === 'SN1');
-ok('audit disamarkan saat tulis dan baca (baris lama ikut tersamar)',
+ok('audit detail utuh saat tulis dan baca admin',
   auditSrc.includes('JSON.stringify(redactAuditValue(data.details))') &&
   auditSrc.includes('redactAuditValue(JSON.parse(row.details))'));
 

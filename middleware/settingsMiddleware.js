@@ -8,11 +8,17 @@ const { getMaskedSettings } = require('../config/settingsEncryption');
 const { revokeStaleSessionRoles } = require('../utils/roleSession');
 
 /**
- * Require Super Admin untuk akses settings
+ * Admin utama = sesi isAdmin (akun admin tunggal Imam).
+ * isSuperAdmin tidak pernah diset login mana pun, jadi syarat
+ * lama membuat API settings selalu 403 untuk admin utama.
+ * Kasir (isCashier) tetap ditolak.
  */
+function isMainAdmin(req) {
+  return Boolean(req && req.session && req.session.isAdmin);
+}
 function requireSuperAdmin(req, res, next) {
   revokeStaleSessionRoles(req.session, ['admin']);
-  if (req.session?.isAdmin && req.session?.isSuperAdmin) {
+  if (isMainAdmin(req)) {
     return next();
   }
 
@@ -74,14 +80,16 @@ function validateSettingsMiddleware(req, res, next) {
 }
 
 /**
- * Mask sensitive values dalam response
+ * Secret settings tampil UTUH khusus admin utama (Imam
+ * 2026-12-27). Penyamaran hanya untuk sesi bukan admin
+ * utama; kasir/teknisi/seller/portal/publik tidak pernah
+ * menerima nilai secret dari API ini (requireSuperAdmin).
  */
 function maskSensitiveValues(req, res, next) {
-  // Override res.json untuk mask sensitive values
   const originalJson = res.json.bind(res);
 
   res.json = function(data) {
-    if (data && data.settings) {
+    if (data && data.settings && !isMainAdmin(req)) {
       data.settings = getMaskedSettings(data.settings);
     }
     return originalJson(data);
@@ -98,9 +106,13 @@ function logSettingsAccess(req, res, next) {
 
   res.json = function(data) {
     if (req.method === 'POST' || req.method === 'PUT') {
-      logger.info(`[settings] Settings ${req.method} by ${req.session?.username || 'unknown'}`, {
+      // Log perubahan settings secret UTUH khusus jalur admin
+      // utama (Imam 2026-12-27): nilai yang dikirim dicatat
+      // apa adanya, tidak disamarkan.
+      logger.info(`[settings] Settings ${req.method} by ${req.session?.adminUser || req.session?.username || 'unknown'}`, {
         ip: req.ip,
-        userAgent: req.get('user-agent')
+        userAgent: req.get('user-agent'),
+        changes: isMainAdmin(req) ? (req.validatedSettings || req.body || {}) : undefined
       });
     }
     return originalJson(data);
@@ -142,6 +154,7 @@ function rateLimitSettings(req, res, next) {
 }
 
 module.exports = {
+  isMainAdmin,
   requireSuperAdmin,
   validateSettingsMiddleware,
   maskSensitiveValues,

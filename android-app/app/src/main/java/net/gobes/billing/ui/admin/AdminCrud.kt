@@ -477,20 +477,34 @@ object AdminCrud {
                     })
                 }
                 else -> {
+                    var initialPasswordValue = ""
                     val input = EditText(ctx).apply {
                         hint = f.label
                         setTextColor(pal.text); setHintTextColor(pal.muted)
                         textSize = 15f; minHeight = d(52)
+                        // Password tampil UTUH khusus admin utama
+                        // (Imam 2026-12-27); kasir tetap tersamar.
+                        val passwordVisible = f.effectiveKind == Kind.PASSWORD &&
+                            net.gobes.billing.util.RoleGuard.isAdmin()
                         inputType = when (f.effectiveKind) {
                             Kind.NUMBER -> InputType.TYPE_CLASS_NUMBER
                             Kind.DECIMAL -> InputType.TYPE_CLASS_NUMBER or
                                 InputType.TYPE_NUMBER_FLAG_DECIMAL
-                            Kind.PASSWORD -> InputType.TYPE_CLASS_TEXT or
+                            Kind.PASSWORD -> if (passwordVisible)
+                                InputType.TYPE_CLASS_TEXT
+                            else InputType.TYPE_CLASS_TEXT or
                                 InputType.TYPE_TEXT_VARIATION_PASSWORD
                             else -> InputType.TYPE_CLASS_TEXT
                         }
-                        // Password tidak pernah diisi ulang dari server.
-                        if (f.effectiveKind != Kind.PASSWORD && current.isNotBlank()) {
+                        if (passwordVisible) {
+                            // Nilai tersimpan dari server bila dikirim
+                            // (password_display/password); kosong =
+                            // tidak diganti, tidak dikarang.
+                            val stored = clean(item, f.key + "_display")
+                                .ifBlank { current }
+                            initialPasswordValue = stored
+                            if (stored.isNotBlank()) setText(stored)
+                        } else if (f.effectiveKind != Kind.PASSWORD && current.isNotBlank()) {
                             val num = current.toDoubleOrNull()
                             setText(
                                 if (f.effectiveKind == Kind.NUMBER && num != null &&
@@ -533,6 +547,11 @@ object AdminCrud {
                                 }
                             }
                             Kind.PASSWORD -> when {
+                                // Tampil utuh & tidak diubah: tidak
+                                // dikirim ulang, validasi sandi baru
+                                // tidak mengunci edit kolom lain.
+                                raw.isNotEmpty() &&
+                                    raw == initialPasswordValue -> null to null
                                 raw.isEmpty() && f.required ->
                                     "${f.label} wajib diisi" to null
                                 raw.isEmpty() -> null to null // kosong = tidak diganti

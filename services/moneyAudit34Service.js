@@ -769,7 +769,7 @@ function queueCallbackReview(dbIn, { cause, entityType, entityId, orderId, amoun
     dedupeKey: `callback-review:${kind}:${orderId || entityId || ''}:${amount || ''}` });
 }
 
-/* ---------- S20 fakta Money Review aman ---------- */
+/* ---------- S20 fakta Money Review (khusus admin utama) ---------- */
 function maskPhone(phone) {
   const d = String(phone || '').replace(/\D/g, '');
   if (d.length < 7) return d ? '***' : '';
@@ -794,7 +794,11 @@ function sanitizeReviewFacts(row = {}) {
     method: row.method || payload.method || row.payment_gateway || '',
     at: row.created_at || row.at || '', reason: row.reason || '',
     status: row.status || 'pending',
-    // payment_payload mentah TIDAK pernah dikirim ke UI/API.
+    // Money Review hanya dibaca admin utama (restrictToAdmin):
+    // payload mentah utuh ikut tampil (Imam 2026-12-27).
+    payload,
+    payload_json: typeof row.payload_json === 'string'
+      ? row.payload_json : JSON.stringify(payload),
   };
 }
 /** Daftar topup per lane: gateway tertutup tidak menenggelamkan manual. */

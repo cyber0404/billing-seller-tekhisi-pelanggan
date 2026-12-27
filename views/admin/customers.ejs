@@ -506,7 +506,7 @@
               </div>
               <div class="fg">
                 <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> <%= isRadiusActive ? 'Kata Sandi PPPoE / RADIUS *' : 'Kata Sandi PPPoE *' %></label>
-                <input class="fc" type="password" autocomplete="new-password" name="pppoe_password" id="add_pppoe_password" placeholder="Masukkan password PPPoE" required>
+                <input class="fc" type="<%= _isAdminLogin ? 'text' : 'password' %>" autocomplete="off" name="pppoe_password" id="add_pppoe_password" placeholder="Masukkan password PPPoE" required>
                 <small class="text-muted" style="font-size:10px;display:block;margin-top:4px"><%= isRadiusActive ? 'Kata sandi tersimpan tidak ditampilkan; kosong = tetap. Isi hanya bila ingin mengganti.' : 'Kredensial login modem pelanggan untuk PPPoE MikroTik API.' %></small>
               </div>
             </div>
@@ -529,7 +529,7 @@
               </div>
               <div class="fg">
                 <label class="fl">Kata Sandi Hotspot</label>
-                <input class="fc" type="password" autocomplete="new-password" name="hotspot_password" placeholder="Kosong = sama dengan username">
+                <input class="fc" type="<%= _isAdminLogin ? 'text' : 'password' %>" autocomplete="off" name="hotspot_password" placeholder="Kosong = sama dengan username">
               </div>
             </div>
             <div class="form-row">
@@ -798,8 +798,8 @@
               <div class="fg">
                 <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> Kata Sandi PPPoE / RADIUS *</label>
                 <input autocomplete="off" class="fc" type="text" id="e_pppoe_password_display" readonly aria-label="Kata Sandi PPPoE tersimpan tampil penuh khusus admin">
-                <input class="fc" type="password" autocomplete="new-password" name="pppoe_password" id="e_pppoe_password" placeholder="Password baru/reset — kosong = tetap pakai yang tersimpan" style="margin-top:6px">
-                <small class="text-muted" style="font-size:10px;display:block;margin-top:4px">Kata sandi tersimpan tampil penuh khusus admin, tidak ikut terkirim. Isi kolom bawah hanya bila mengganti.</small>
+                <input class="fc" type="<%= _isAdminLogin ? 'text' : 'password' %>" autocomplete="off" name="pppoe_password" id="e_pppoe_password" placeholder="Kosong = tetap pakai yang tersimpan" style="margin-top:6px">
+                <small class="text-muted" style="font-size:10px;display:block;margin-top:4px">Kata sandi tersimpan tampil utuh khusus admin di kolom bawah; kasir tetap tersamar. Biarkan apa adanya/kosong = tetap, ubah bila mengganti.</small>
               </div>
             </div>
           </div>
@@ -822,7 +822,7 @@
               <div class="fg">
                 <label class="fl">Kata Sandi Hotspot</label>
                 <input autocomplete="off" class="fc" type="text" id="e_hotspot_password_display" readonly aria-label="Password hotspot tersimpan tampil penuh khusus admin">
-                <input class="fc" type="password" autocomplete="new-password" name="hotspot_password" id="e_hotspot_password" placeholder="Password baru/reset — kosong = tetap" style="margin-top:6px">
+                <input class="fc" type="<%= _isAdminLogin ? 'text' : 'password' %>" autocomplete="off" name="hotspot_password" id="e_hotspot_password" placeholder="Kosong = tetap pakai yang tersimpan" style="margin-top:6px">
               </div>
             </div>
             <div class="form-row">
@@ -1861,14 +1861,14 @@ function editCust(idx, btn) {
     : ((c.connection_type || 'pppoe') === 'pppoe'
       ? 'Nama pengguna PPPoE belum terisi di database. Pilih persis secret MikroTik pelanggan ini dari daftar; jangan menebak dari nama/tag.'
       : '');
-  if (document.getElementById('e_pppoe_password')) document.getElementById('e_pppoe_password').value=''; // kosong = password tersimpan tetap
+  if (document.getElementById('e_pppoe_password')) document.getElementById('e_pppoe_password').value = c.pppoe_password_hashed ? '' : (c.pppoe_password_display || ''); // tampil utuh khusus admin (kasir tidak menerima _display); kosong = tetap
   if (document.getElementById('e_pppoe_password_display')) document.getElementById('e_pppoe_password_display').value =
     c.pppoe_password_hashed ? 'Ter-hash — reset di kolom bawah' : (c.pppoe_password_display || '-');
   if (document.getElementById('e_is_radius')) document.getElementById('e_is_radius').value=(c.is_radius !== 0 ? '1' : '0');
   document.getElementById('e_static_ip').value=c.static_ip||'';
   document.getElementById('e_mac_address').value=c.mac_address||'';
   document.getElementById('e_hotspot_username').value=c.hotspot_username||'';
-  document.getElementById('e_hotspot_password').value=''; // kosong = password tersimpan tetap
+  document.getElementById('e_hotspot_password').value = c.hotspot_password_hashed ? '' : (c.hotspot_password_display || ''); // tampil utuh khusus admin; kosong = tetap
   if (document.getElementById('e_hotspot_password_display')) document.getElementById('e_hotspot_password_display').value =
     c.hotspot_password_hashed ? 'Ter-hash — reset di kolom bawah' : (c.hotspot_password_display || '-');
   document.getElementById('e_hotspot_profile').value=c.hotspot_profile||'';

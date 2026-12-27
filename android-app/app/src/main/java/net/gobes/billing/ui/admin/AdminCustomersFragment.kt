@@ -626,8 +626,8 @@ class AdminCustomersFragment : Fragment() {
         val etPppoe = EditText(ctx).apply { hint = "Nama pengguna PPPoE (wajib)" }
         val etPass = EditText(ctx).apply {
             hint = "Kata sandi PPPoE (wajib, min. 6 karakter, bukan 123456)"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            // Dialog khusus admin utama: sandi tampil utuh.
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
         }
         val etIsolDay = EditText(ctx).apply {
             hint = "Tgl Isolir Bulanan (1-31, kosong = tgl 2)"
@@ -810,10 +810,15 @@ class AdminCustomersFragment : Fragment() {
         val etPhone = EditText(ctx).apply { setText(clean(c, "phone")) }
         val etAddress = EditText(ctx).apply { setText(clean(c, "address")) }
         val etPppoe = EditText(ctx).apply { setText(clean(c, "pppoe_username")) }
+        // Nilai tersimpan tampil utuh khusus admin utama bila
+        // server mengirimnya; tidak berubah = tidak dikirim
+        // ulang (validasi sandi baru tidak mengunci edit lain).
+        val storedPass = clean(c, "pppoe_password_display")
+            .ifBlank { clean(c, "pppoe_password") }
         val etPass = EditText(ctx).apply {
             hint = "Kosongkan bila kata sandi tidak diubah"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            if (storedPass.isNotBlank()) setText(storedPass)
         }
         val curIsol = net.gobes.billing.util.JsonRows
             .strictCountInt(c, "isolate_day") ?: 0
@@ -907,7 +912,8 @@ class AdminCustomersFragment : Fragment() {
                 val name = etName.text.toString().trim()
                 val phone = etPhone.text.toString().trim()
                 val pppoe = etPppoe.text.toString().trim()
-                val pass = etPass.text.toString().trim()
+                val passRaw = etPass.text.toString().trim()
+                val pass = if (passRaw == storedPass) "" else passRaw
                 val addr = etAddress.text.toString().trim()
                 val isolRaw = etIsolDay.text.toString().trim()
                 val isolDay = isolRaw.takeIf { it.matches(Regex("^\\d{1,2}$")) }?.toIntOrNull()

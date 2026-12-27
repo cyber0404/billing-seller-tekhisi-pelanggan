@@ -57,6 +57,10 @@
          Flag boolean saja dari server, nilai tidak pernah dikirim:
          fonnteTokenConfigured / secretSaved.* (defensif). */
       const waSecretSaved = (typeof secretSaved !== 'undefined' && secretSaved) ? secretSaved : {};
+      /* Secret WA tampil UTUH type=text khusus admin utama;
+         kasir menerima secretValues kosong + type=password. */
+      const waIsAdmin = (typeof isAdmin !== 'undefined' && !!isAdmin);
+      const waSecretValues = waIsAdmin && (typeof secretValues !== 'undefined' && secretValues) ? secretValues : {};
       const fonnteWebhookSecretOk = !!((typeof fonnteWebhookSecretConfigured !== 'undefined' && fonnteWebhookSecretConfigured) || waSecretSaved.fonnte_webhook_secret);
       const fonnteTokenKnown = (typeof fonnteTokenConfigured !== 'undefined') ||
         ('fonnte_token' in waSecretSaved) ||
@@ -217,7 +221,7 @@
           <div class="form-row mb12">
             <div class="fg" style="flex: 2;">
               <label class="fl">Fonnte API Token / Device Key *</label>
-              <input class="fc" type="password" autocomplete="new-password" name="fonnte_token" id="fonnte_token" value="" placeholder="<%= savedPlaceholder(waSecretSaved.fonnte_token || fonnteTokenOk, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti token Fonnte') %>">
+              <input class="fc" type="<%= waIsAdmin ? 'text' : 'password' %>" autocomplete="off" name="fonnte_token" id="fonnte_token" value="<%= waIsAdmin ? (waSecretValues.fonnte_token || '') : '' %>" placeholder="<%= savedPlaceholder(waSecretSaved.fonnte_token || fonnteTokenOk, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti token Fonnte') %>">
             </div>
             <div class="fg" style="flex: 1;">
               <label class="fl">Country Code (Kode Negara)</label>
@@ -235,7 +239,7 @@
 
           <div class="fg mb12">
             <label class="fl">Fonnte Webhook Secret (untuk webhook masuk)</label>
-            <input class="fc" type="password" autocomplete="new-password" name="fonnte_webhook_secret" value="" placeholder="<%= savedPlaceholder(waSecretSaved.fonnte_webhook_secret || fonnteWebhookSecretOk, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti secret webhook Fonnte') %>">
+            <input class="fc" type="<%= waIsAdmin ? 'text' : 'password' %>" autocomplete="off" name="fonnte_webhook_secret" value="<%= waIsAdmin ? (waSecretValues.fonnte_webhook_secret || '') : '' %>" placeholder="<%= savedPlaceholder(waSecretSaved.fonnte_webhook_secret || fonnteWebhookSecretOk, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti secret webhook Fonnte') %>">
             <div style="font-size:11px; color:var(--muted); margin-top:4px">Kunci rahasia khusus webhook masuk Fonnte. Bila kosong, token Fonnte di atas dipakai sebagai cadangan; bila keduanya kosong webhook masuk ditolak server.</div>
           </div>
           <% if (currentWaGatewayType === 'fonnte' && !fonnteSecretOk && fonnteTokenKnown) { %>
@@ -288,18 +292,18 @@
 
           <div class="fg mb12">
             <label class="fl">Meta Permanent Access Token *</label>
-            <input class="fc" type="password" autocomplete="new-password" name="meta_access_token" value="" placeholder="<%= savedPlaceholder(waSecretSaved.meta_access_token || metaSecretStatus.accessTokenConfigured, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti Permanent Access Token Meta') %>">
+            <input class="fc" type="<%= waIsAdmin ? 'text' : 'password' %>" autocomplete="off" name="meta_access_token" value="<%= waIsAdmin ? (waSecretValues.meta_access_token || '') : '' %>" placeholder="<%= savedPlaceholder(waSecretSaved.meta_access_token || metaSecretStatus.accessTokenConfigured, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti Permanent Access Token Meta') %>">
           </div>
 
           <div class="fg mb12">
             <label class="fl">Token Verifikasi Webhook (Verify Token)</label>
-            <input class="fc" type="password" autocomplete="new-password" name="meta_verify_token" value="" placeholder="<%= savedPlaceholder(waSecretSaved.meta_verify_token || metaSecretStatus.verifyTokenConfigured, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti Verify Token') %>">
+            <input class="fc" type="<%= waIsAdmin ? 'text' : 'password' %>" autocomplete="off" name="meta_verify_token" value="<%= waIsAdmin ? (waSecretValues.meta_verify_token || '') : '' %>" placeholder="<%= savedPlaceholder(waSecretSaved.meta_verify_token || metaSecretStatus.verifyTokenConfigured, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti Verify Token') %>">
           </div>
 
           <div class="fg">
             <label class="fl">Meta App Secret (wajib untuk webhook masuk Meta)</label>
-            <input class="fc" type="password" autocomplete="new-password" name="meta_app_secret" value="" placeholder="<%= savedPlaceholder(waSecretSaved.meta_app_secret || metaSecretStatus.appSecretConfigured, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti App Secret Meta') %>">
-            <div style="font-size:11px; color:var(--muted); margin-top:4px">App Secret dari Meta Developer Portal, dipakai server memeriksa tanda tangan webhook Meta. Nilai tersimpan tidak pernah ditampilkan di halaman ini.</div>
+            <input class="fc" type="<%= waIsAdmin ? 'text' : 'password' %>" autocomplete="off" name="meta_app_secret" value="<%= waIsAdmin ? (waSecretValues.meta_app_secret || '') : '' %>" placeholder="<%= savedPlaceholder(waSecretSaved.meta_app_secret || metaSecretStatus.appSecretConfigured, 'Kosong = tetap pakai yang tersimpan; isi untuk mengganti App Secret Meta') %>">
+            <div style="font-size:11px; color:var(--muted); margin-top:4px">App Secret dari Meta Developer Portal, dipakai server memeriksa tanda tangan webhook Meta. Nilai tersimpan tampil utuh khusus admin utama di kolom ini.</div>
           </div>
           <% if (currentWaGatewayType === 'meta' && (!metaSecretStatus.appSecretConfigured || !metaSecretStatus.verifyTokenConfigured)) { %>
           <div role="alert" style="background:rgba(220,38,38,.12); border:2px solid #dc2626; color:var(--danger-text); padding:12px 14px; border-radius:10px; margin-top:12px; font-weight:700;">
@@ -336,7 +340,10 @@
               'meta_access_token', 'meta_verify_token', 'meta_app_secret'];
             var changed = secretNames.some(function (n) {
               var el = form.querySelector('[name="' + n + '"]');
-              return el && String(el.value || '').trim() !== '';
+              /* Kolom secret admin berisi nilai tersimpan utuh:
+                 berubah hanya bila beda dari nilai awal tampil. */
+              return el && String(el.value || '').trim() !==
+                String(el.defaultValue || '').trim();
             });
             var box = document.getElementById('confirmMoneySettingsWa');
             if (changed && box && !box.checked) {
