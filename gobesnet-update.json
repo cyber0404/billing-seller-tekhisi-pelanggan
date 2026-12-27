@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.27.184421",
-  "notes": "form ubah pelanggan dropdown semua secret PPPoE MikroTik router terpilih tersimpan terpilih patokan AliJaya pembayaran isolir tidak disentuh",
+  "version": "2026.12.27.184807",
+  "notes": "form ubah pelanggan secret PPPoE hanya belum dipakai persis AliJaya tersimpan terpilih pembayaran tidak disentuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "b7800e338e0df9a1d7e9941655ac296869e3bc49ac177d016a8b397f3a12697e",
-      "size": 675708
+      "sha256": "0098725c738742da2ac0b56d710b7db26805dc3416887e8f79c11a69928acfbd",
+      "size": 674288
     },
     {
       "path": "routes/agentPortal.js",
@@ -2699,8 +2699,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "bc8a5ca16256b10a59ac657adae59a94e72042f0adf9f53137204174145aab1f",
-      "size": 146871
+      "sha256": "3d72950f17d65baa68a8462842eedb5d15f368206d9cfc08894abf74d0d20d2e",
+      "size": 146771
     },
     {
       "path": "views/admin/dashboard.ejs",
