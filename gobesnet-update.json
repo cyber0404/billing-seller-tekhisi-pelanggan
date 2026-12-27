@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.27.131235",
-  "notes": "APK v179 perbaikan audit + teknisi menu terkunci sampai check-in foto selfie GPS tombol tidak mati diam; pembayaran tidak disentuh",
+  "version": "2026.12.27.160454",
+  "notes": "Web audit 4 backup Telegram terenkripsi 6 data MikroTik basi label umur 8 Telegram multi-chat tidak dobel 10 menu POST bypass tertutup 11 ulang tahun WA 07.00; pembayaran BC isolir tidak disentuh",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -51,8 +51,8 @@
   "files": [
     {
       "path": ".env.example",
-      "sha256": "29ada352fe4a1d4e1949ebae67a37dad469a05f9a38bf52e77e770b15e28a89e",
-      "size": 907
+      "sha256": "f4220effbd61423bcb705671234a4e10f95f254be5bffff9e6b98ea2594b7344",
+      "size": 1117
     },
     {
       "path": ".gitattributes",
@@ -291,8 +291,8 @@
     },
     {
       "path": "env-example.txt",
-      "sha256": "29ada352fe4a1d4e1949ebae67a37dad469a05f9a38bf52e77e770b15e28a89e",
-      "size": 907
+      "sha256": "f4220effbd61423bcb705671234a4e10f95f254be5bffff9e6b98ea2594b7344",
+      "size": 1117
     },
     {
       "path": "gobesnet-branding.sh",
@@ -304,12 +304,12 @@
     },
     {
       "path": "locales/en.json",
-      "sha256": "19c10b71ac8866c6a0851224e08cfb437798496c6fb6349c5d300581d4d39d74",
-      "size": 73280
+      "sha256": "f47cfe222b5e4f2957fa6d95ffb20f63c9be0a2df0b1a6533cd87c83f070aca9",
+      "size": 73283
     },
     {
       "path": "locales/id.json",
-      "sha256": "8b261c3c46a6763ca1103172cb11239231303acda5a12f0149d30ded23bd9f1c",
+      "sha256": "7f70b7326430195c605babf1563ba5802f760e02e5988b62bde2a936a2ec3bf3",
       "size": 75043
     },
     {
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "c8d0e53d636be02d711c0ae37bc494e97490c5cf6e8ef14862f660c15dfa5e89",
-      "size": 672147
+      "sha256": "3b8885d09a6fde0d7b4ce4ef558932fb623a482eecfac79b515ee8ff2757c1bb",
+      "size": 674571
     },
     {
       "path": "routes/agentPortal.js",
@@ -494,8 +494,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "0d05598f39a6a8dc2370f81da2116890024b352f92d2b8e57e91f3bec2f653a2",
-      "size": 739645
+      "sha256": "0f599da0926117c350f3c947d6c138db897bc505e026c5a080c13e6000b101b8",
+      "size": 739755
     },
     {
       "path": "routes/customerPortal.js",
@@ -516,6 +516,11 @@
       "path": "routes/techPortal.js",
       "sha256": "1a0612d06a4585032f9e1da283d7580076cf9530cac9baf68217ca067381b3f9",
       "size": 113177
+    },
+    {
+      "path": "scripts/decrypt-gobesnet-backup.js",
+      "sha256": "645e940d0241c9efa7a9d42324da208a800acb1ee584dc4dd806d258ab7fb286",
+      "size": 1818
     },
     {
       "path": "scripts/generate-activation-code.js",
@@ -1378,6 +1383,11 @@
       "size": 8286
     },
     {
+      "path": "scripts/test-menu-route-gate.js",
+      "sha256": "4a9449f34dd28c794546bdd350ca6de095812a7685cf43d5de8f32ebaa48419e",
+      "size": 11972
+    },
+    {
       "path": "scripts/test-monitoring-label-desimal-wib.js",
       "sha256": "1850689d31e52f0876ac997e2b4f4e1eed01fe95258bcc7d1ab0ea97feeec972",
       "size": 9709
@@ -1714,8 +1724,8 @@
     },
     {
       "path": "scripts/test-telegram-routing-anti-spam.js",
-      "sha256": "8b8a308dd0748889b237718ab1282c9cc41ae1c7a0b8a2fb17b43a9a30e54591",
-      "size": 28125
+      "sha256": "2c94095acea397e23125d601eb04959c170ccdda1f47610dbd31b9a0a28eef4a",
+      "size": 28187
     },
     {
       "path": "scripts/test-telepon-wa-pelanggan.js",
@@ -1894,8 +1904,8 @@
     },
     {
       "path": "services/apVoucherService.js",
-      "sha256": "8b254fdde565a9781e1b9212b2ea567c4eab0dfe4fd5dfdd792dcbd3e8892f0d",
-      "size": 53779
+      "sha256": "f208a12238ca5bebe26eb4cca2fcc89300f7b0beb1ddc85c2dd083818ce1fb71",
+      "size": 53956
     },
     {
       "path": "services/areaService.js",
@@ -1914,8 +1924,8 @@
     },
     {
       "path": "services/backupService.js",
-      "sha256": "3809474179b691aef4f991f7b1bbdde260b760520b305699cac8bfe4b4578ed7",
-      "size": 68191
+      "sha256": "244db9706ecc9634127b885eaff895643a6adbc68026938c428025c65983e7a8",
+      "size": 93175
     },
     {
       "path": "services/billingService.js",
@@ -1934,8 +1944,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "51a6a01db323b7b8fd93d93a600d8e9fe1519ac60500af04ea7addaa4351c0c0",
-      "size": 103921
+      "sha256": "e9d228a851c766a0405b314d7b59c993f2aceeb5a01d46f8d22720ec062b66de",
+      "size": 107985
     },
     {
       "path": "services/customerDeviceService.js",
@@ -1984,8 +1994,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "d53df1629b51e0f3d6c69515de2ff88465129e5fae4eae77b6b624e39c580e00",
-      "size": 78639
+      "sha256": "c215161532351f493950438601129a0e4bac46012d2a5c8399cb8f65cd096215",
+      "size": 78744
     },
     {
       "path": "services/hourlyReportService.js",
@@ -2004,8 +2014,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "e9d3670b156cb7cc4cbe7aafd9b100d28294650d87cbdd6c37cbd60ebb26bdab",
-      "size": 104643
+      "sha256": "1d6b6e47b3356a3f2ee5d202d77a03602a69b7b9679a74eaf02790a3dc6c66c5",
+      "size": 105674
     },
     {
       "path": "services/moneyAudit32Service.js",
@@ -2044,8 +2054,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "11a6be5e933cc360a3dc3f2b62fa7fd50130a9d04c691d24679165139ddec4bc",
-      "size": 208061
+      "sha256": "b07d7728598342959241cc5873d7d0fcad5676c3fc7212de01587256e814fb53",
+      "size": 217059
     },
     {
       "path": "services/nocVoiceService.js",
@@ -2194,8 +2204,8 @@
     },
     {
       "path": "services/telegramBot.js",
-      "sha256": "e78a9ab103fe5b33c4166f56798ec6f720225947ff24b6834bf0b2e4ab3eb44e",
-      "size": 82233
+      "sha256": "c24036a61a75ab3656a22d5092eef0a2761d76184e2b5610064053826c4f29cb",
+      "size": 83406
     },
     {
       "path": "services/ticketChatArchiveService.js",
@@ -2373,6 +2383,11 @@
       "size": 35519
     },
     {
+      "path": "utils/menuRouteGate.js",
+      "sha256": "762ea0cdba9920b97aef00f84b63b5d2ea85b76c425b2032ebafcefdf654e320",
+      "size": 10753
+    },
+    {
       "path": "utils/mikhmonParser.js",
       "sha256": "9b99e54b6917674386a616bc6e181c561c6b1b007e6a1bfd66c5e583b5977ef0",
       "size": 11261
@@ -2504,8 +2519,8 @@
     },
     {
       "path": "utils/techMapPrivacy.js",
-      "sha256": "a351ad03c58d99c204a0edabe99f22ea4dfb3e600a68f9059c99f1deda3ba554",
-      "size": 25787
+      "sha256": "9f9f68001c349bffd10280aaba57196427513fec172d5122ff2045674d9a546f",
+      "size": 25974
     },
     {
       "path": "utils/techSopChecklist.js",
@@ -2514,8 +2529,8 @@
     },
     {
       "path": "utils/telegramGuard.js",
-      "sha256": "b0532289a2616b7acd33a1ad977799dd3b55ce0a558a9e718b15baba0747d083",
-      "size": 20308
+      "sha256": "240c80bd1071eaa2bf64eed2433e8d8b97f72c3b43a7833b87d1d5f6dcc5120e",
+      "size": 26720
     },
     {
       "path": "utils/ticketAgeReminder.js",
@@ -2644,8 +2659,8 @@
     },
     {
       "path": "views/admin/backup.ejs",
-      "sha256": "e1b936cdc3bf2f0cd41cc13a02184bb5670be77e7e6e349a21578117e2f31185",
-      "size": 19328
+      "sha256": "65d75bbaab9134f122c7dda67efed2c29f394ec5772f91ebc3f33a64af87e74c",
+      "size": 19903
     },
     {
       "path": "views/admin/billing.ejs",
@@ -2719,13 +2734,13 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "82c7ddbc085bc61280641bb2b8b234b3bb98724e98dd8d6892b78ea840d74489",
-      "size": 204810
+      "sha256": "d3a1445425ac0ef1082e6bbfa3baa5e22ef838293815a49841f2f7bc56642163",
+      "size": 206632
     },
     {
       "path": "views/admin/map_mobile.ejs",
-      "sha256": "d0265412898bd8ff1f37ac463575a2d55414ef5e1509890a90027c38b298f064",
-      "size": 58236
+      "sha256": "eef245eb8dfdcd7dc7856be889f12fb32fbe3698a904881338d6320c2af0e455",
+      "size": 59513
     },
     {
       "path": "views/admin/mikrotik.ejs",
@@ -2734,8 +2749,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "32fd740d3107716676b80e985b5ab7df8bfab3a00b9c539500909445354240b2",
-      "size": 430862
+      "sha256": "5f6057c87cbe9aae6f7f1e5b97224630ed920f814bd027a3d16136caa5f9a939",
+      "size": 431326
     },
     {
       "path": "views/admin/money_review.ejs",
@@ -2904,7 +2919,7 @@
     },
     {
       "path": "views/admin/whatsapp_templates.ejs",
-      "sha256": "9bb6161afa443c16d240bf76fd9eb614a3e282fa8fc9b4820a2c31c4b35f10b9",
+      "sha256": "13a87e00d6b17093127a895294364d20baa61c2c4f727ebc530420760f2d3cce",
       "size": 39503
     },
     {
