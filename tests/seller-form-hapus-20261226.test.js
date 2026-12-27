@@ -159,8 +159,8 @@ test('form edit PPPoE: nama tersimpan tampil, kosong tidak menghapus', () => {
   const ejs = read('views/admin/customers.ejs');
   assert.match(ejs, /function editCust\(idx, btn\)/);
   assert.match(ejs, /c\.pppoe_username \|\| \(btn && btn\.dataset \? btn\.dataset\.pppoeUsername/);
-  assert.match(ejs, /_pppoeInput\.value = _storedPppoe/);
-  assert.match(ejs, /belum terisi di database\. Isi persis nama secret MikroTik/);
+  assert.match(ejs, /buildEditPppoeOptions\(\[\], _storedPppoe, _storedPppoe\)/);
+  assert.match(ejs, /belum terisi di database\. Pilih persis secret MikroTik/);
   assert.match(ejs, /penulisan harus persis sama agar isolir tidak tertukar/);
   const route = read('routes/adminPortal.js');
   assert.match(route, /prevCust\.pppoe_username/);

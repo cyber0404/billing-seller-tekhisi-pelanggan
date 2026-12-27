@@ -9047,9 +9047,28 @@ router.get('/api/mikrotik/users', requireAdmin, async (req, res) => {
     // eksplisit dihormati apa adanya.
     const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
     const onlyUnused = String(req.query.onlyUnused || '') === '1';
+    const withUsage = String(req.query.withUsage || '') === '1';
     const excludeCustomerId = req.query.excludeCustomerId ? Number(req.query.excludeCustomerId) : null;
     const users = (await mikrotikService.getPppoeUsers(routerId) || [])
-      .map(u => { const safe = { ...u }; if (!req.session?.isAdmin) delete safe.password; return safe; });
+      .map(u => { const safe = { ...u }; if (!req.session?.isAdmin || withUsage) delete safe.password; return safe; });
+    if (withUsage) {
+      // Form Ubah Pelanggan: SEMUA secret router terpilih tampil
+      // untuk dicocokkan, berlabel pelanggan pemakainya. Pelanggan
+      // legacy router_id NULL/0 milik router PPPoE settings.
+      const legacyUsage = routerId === 'settings_json' || routerId === null;
+      const usageRows = legacyUsage
+        ? db.prepare("SELECT id, name, pppoe_username FROM customers WHERE (router_id IS NULL OR router_id = 0) AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all()
+        : db.prepare("SELECT id, name, pppoe_username FROM customers WHERE router_id IS ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(routerId);
+      const usageByName = new Map();
+      for (const r of usageRows) {
+        const key = String(r.pppoe_username).trim();
+        if (key && !usageByName.has(key)) usageByName.set(key, { id: r.id, name: r.name });
+      }
+      return res.json(users.map(u => ({
+        ...u,
+        used_by: (u && u.name && usageByName.get(String(u.name).trim())) || null
+      })));
+    }
     if (!onlyUnused) return res.json(users);
 
     // Pelanggan legacy router_id NULL/0 milik router PPPoE settings.

@@ -787,9 +787,13 @@
             <div class="form-row" style="background:rgba(59,130,246,0.04); padding:12px 14px; border-radius:10px; border:1px solid rgba(59,130,246,0.15);">
               <div class="fg">
                 <label class="fl" style="font-weight:700; color:var(--primary);"><i class="bi bi-person-fill"></i> Nama Pengguna PPPoE *</label>
-                <input autocomplete="off" autocapitalize="none" spellcheck="false" class="fc" name="pppoe_username" id="e_pppoe" list="e_pppoe_list" placeholder="Nama Pengguna PPPoE" required>
-                <datalist id="e_pppoe_list"></datalist>
+                <select class="fs" name="pppoe_username" id="e_pppoe" required></select>
+                <input autocomplete="off" autocapitalize="none" spellcheck="false" class="fc" id="e_pppoe_manual" placeholder="Ketik nama pengguna PPPoE baru..." style="display:none">
                 <div class="hint" id="e_pppoe_hint"></div>
+                <div style="margin-top:4px;display:flex;gap:12px">
+                  <a href="#" id="e_pppoe_manual_toggle" style="font-size:11px" onclick="toggleEditPppoeManual(event)">Ketik manual</a>
+                  <a href="#" id="e_pppoe_reload" style="font-size:11px;display:none" onclick="reloadEditPppoeSecrets(event)">Muat ulang secret MikroTik</a>
+                </div>
               </div>
               <div class="fg">
                 <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> Kata Sandi PPPoE / RADIUS *</label>
@@ -1846,13 +1850,16 @@ function editCust(idx, btn) {
   // hint jujur, bukan diisi karangan.
   const _storedPppoe = String(c.pppoe_username || (btn && btn.dataset ? btn.dataset.pppoeUsername : '') || '').trim();
   const _pppoeInput = document.getElementById('e_pppoe');
-  _pppoeInput.value = _storedPppoe;
   _pppoeInput.dataset.storedPppoe = _storedPppoe;
+  setEditPppoeManual(false);
+  // Tersimpan langsung terpilih sebelum daftar secret MikroTik
+  // selesai dimuat; kolom tidak pernah tampil kosong.
+  buildEditPppoeOptions([], _storedPppoe, _storedPppoe);
   const _pppoeHint = document.getElementById('e_pppoe_hint');
   if (_pppoeHint) _pppoeHint.textContent = _storedPppoe
-    ? ('Tersimpan: ' + _storedPppoe + ' — penulisan harus persis sama agar isolir tidak tertukar.')
+    ? ('Tersimpan: ' + _storedPppoe + ' — memuat semua secret PPPoE router terpilih untuk dicocokkan...')
     : ((c.connection_type || 'pppoe') === 'pppoe'
-      ? 'Nama pengguna PPPoE belum terisi di database. Isi persis nama secret MikroTik pelanggan ini; jangan menebak dari nama/tag.'
+      ? 'Nama pengguna PPPoE belum terisi di database. Pilih persis secret MikroTik pelanggan ini dari daftar; jangan menebak dari nama/tag.'
       : '');
   if (document.getElementById('e_pppoe_password')) document.getElementById('e_pppoe_password').value=''; // kosong = password tersimpan tetap
   if (document.getElementById('e_pppoe_password_display')) document.getElementById('e_pppoe_password_display').value =
@@ -1892,18 +1899,6 @@ function editCust(idx, btn) {
   document.getElementById('e_isolate_day').value=(c.isolate_day >= 1 && c.isolate_day <= 31 ? c.isolate_day : ''); // kosong = tanggal lama tetap
   toggleConnectionFields('edit');
   openModal('editModal');
-  // Penjaga autofill browser: bila kolom dikosongkan browser
-  // sesaat sesudah modal dibuka, kembalikan nama tersimpan.
-  // Hanya bila admin belum mengetik apa pun di kolom itu.
-  if (_storedPppoe) {
-    let _typed = false;
-    _pppoeInput.addEventListener('input', function _mark(){ _typed = true; _pppoeInput.removeEventListener('input', _mark); });
-    [0, 150, 500].forEach(function(ms){ setTimeout(function(){
-      if (!_typed && !_pppoeInput.value && document.getElementById('editModal').classList.contains('show')) {
-        _pppoeInput.value = _storedPppoe;
-      }
-    }, ms); });
-  }
   loadRouterLists('edit', c.router_id || '', c.id || '');
 }
 
@@ -2135,21 +2130,121 @@ async function loadPppoeAdd(routerId = '') {
   }
 }
 
+let _editPppoeLoadSeq = 0;
+function buildEditPppoeOptions(users, selectedValue, storedValue) {
+  const sel = document.getElementById('e_pppoe');
+  if (!sel) return;
+  const selected = String(selectedValue || '').trim();
+  const stored = String(storedValue || '').trim();
+  const list = (Array.isArray(users) ? users : [])
+    .filter(u => u && String(u.name || '').trim())
+    .slice()
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'id', { sensitivity: 'base' }));
+  sel.innerHTML = '';
+  const addOption = (value, label) => {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    sel.appendChild(opt);
+    return opt;
+  };
+  if (!selected && !stored) addOption('', '-- Pilih secret PPPoE MikroTik --');
+  let selectedFound = false;
+  for (const u of list) {
+    const name = String(u.name).trim();
+    const parts = [name];
+    if (u.profile) parts.push('profil ' + u.profile);
+    if (stored && name === stored) parts.push('tersimpan pelanggan ini');
+    else if (u.used_by && u.used_by.name) parts.push('dipakai ' + u.used_by.name);
+    else parts.push('belum dipakai pelanggan');
+    if (u.disabled) parts.push('nonaktif di MikroTik');
+    addOption(name, parts.join(' — '));
+    if (selected && name === selected) selectedFound = true;
+  }
+  // Nilai terpilih/tersimpan yang tidak ada di router ini tetap
+  // tampil terpilih, tidak hilang diam-diam.
+  const keep = selected || stored;
+  if (keep && !selectedFound) {
+    const opt = addOption(keep, keep + ' — tersimpan, belum ada di MikroTik router terpilih');
+    sel.insertBefore(opt, sel.firstChild);
+  }
+  sel.value = keep;
+}
+function setEditPppoeManual(manual) {
+  const sel = document.getElementById('e_pppoe');
+  const input = document.getElementById('e_pppoe_manual');
+  const toggle = document.getElementById('e_pppoe_manual_toggle');
+  if (!sel || !input) return;
+  if (manual) {
+    input.value = sel.value || '';
+    sel.removeAttribute('name');
+    sel.style.display = 'none';
+    input.setAttribute('name', 'pppoe_username');
+    input.required = true;
+    input.style.display = '';
+    if (toggle) toggle.textContent = 'Pilih dari daftar secret MikroTik';
+  } else {
+    sel.setAttribute('name', 'pppoe_username');
+    sel.style.display = '';
+    input.removeAttribute('name');
+    input.required = false;
+    input.style.display = 'none';
+    if (toggle) toggle.textContent = 'Ketik manual';
+  }
+}
+function toggleEditPppoeManual(ev) {
+  if (ev) ev.preventDefault();
+  const input = document.getElementById('e_pppoe_manual');
+  const manual = !(input && input.style.display !== 'none');
+  if (!manual) {
+    // Kembali ke daftar: nilai ketikan manual dipertahankan
+    // sebagai pilihan terpilih bila belum ada di daftar.
+    const sel = document.getElementById('e_pppoe');
+    const typed = String(input.value || '').trim();
+    if (sel && typed && ![...sel.options].some(o => o.value === typed)) {
+      buildEditPppoeOptions([], typed, sel.dataset.storedPppoe || '');
+      loadPppoeEdit(document.getElementById('e_router_id')?.value || '', currentEditCustomerId || '');
+    } else if (sel && typed) {
+      sel.value = typed;
+    }
+  }
+  setEditPppoeManual(manual);
+}
+function reloadEditPppoeSecrets(ev) {
+  if (ev) ev.preventDefault();
+  loadPppoeEdit(document.getElementById('e_router_id')?.value || '', currentEditCustomerId || '');
+}
 async function loadPppoeEdit(routerId = '', excludeCustomerId = '') {
+  const seq = ++_editPppoeLoadSeq;
+  const sel = document.getElementById('e_pppoe');
+  const hint = document.getElementById('e_pppoe_hint');
+  const reload = document.getElementById('e_pppoe_reload');
+  const stored = sel ? String(sel.dataset.storedPppoe || '').trim() : '';
+  const selectedBefore = sel ? String(sel.value || '').trim() : '';
   try {
     const qs = new URLSearchParams();
     if (routerId) qs.set('routerId', String(routerId));
-    qs.set('onlyUnused', '1');
+    qs.set('withUsage', '1');
     if (excludeCustomerId) qs.set('excludeCustomerId', String(excludeCustomerId));
-    const url = `/admin/api/mikrotik/users?${qs.toString()}`;
-    const res = await fetch(url);
-    if (!res.ok) return;
-    const users = await res.json();
-    buildPppoeList(document.getElementById('e_pppoe_list'), Array.isArray(users) ? users : []);
-    const hint = document.getElementById('e_pppoe_hint');
-    if (hint) hint.innerText = Array.isArray(users) && users.length ? `Tersedia ${users.length} user PPPoE (yang belum dipakai).` : 'Tidak ada user PPPoE yang tersedia.';
+    const res = await fetch(`/admin/api/mikrotik/users?${qs.toString()}`);
+    const users = await res.json().catch(() => null);
+    if (seq !== _editPppoeLoadSeq) return; // jawaban lama, abaikan
+    if (!res.ok || !Array.isArray(users)) {
+      throw new Error((users && users.error) || ('HTTP ' + res.status));
+    }
+    buildEditPppoeOptions(users, selectedBefore || stored, stored);
+    if (reload) reload.style.display = 'none';
+    if (hint) hint.innerText = users.length
+      ? `${users.length} secret PPPoE dari router terpilih, tinggal cocokkan.${stored ? ' Tersimpan: ' + stored + ' — penulisan harus persis sama agar isolir tidak tertukar.' : ''}`
+      : 'Tidak ada secret PPPoE di router terpilih.';
   } catch (e) {
+    if (seq !== _editPppoeLoadSeq) return;
     console.error('Failed to load MikroTik users', e);
+    // Gagal memuat tidak mengosongkan pilihan tersimpan.
+    buildEditPppoeOptions([], selectedBefore || stored, stored);
+    if (reload) reload.style.display = '';
+    if (hint) hint.innerText = 'Gagal memuat secret MikroTik: ' + (e && e.message ? e.message : 'tidak diketahui') +
+      (stored ? ' Pilihan tersimpan tetap: ' + stored + '.' : '');
   }
 }
 
