@@ -109,6 +109,40 @@ test('form admin web lain type text; login tetap password', () => {
   assert.ok(read('views/admin/agents.ejs').includes('reset.type = \'text\''));
 });
 
+test('API daftar orang/pelanggan: password_display khusus admin utama', () => {
+  const api = read('routes/customerAPI.js');
+  // Helper satu pintu: hanya token admin/root, nilai mentah
+  // dibuang, ter-hash tidak dikarang jadi _display.
+  assert.ok(api.includes('function withAdminPasswordDisplayApi(rows, req'));
+  assert.ok(api.includes("req.admin.role === 'admin' || req.admin.role === 'root'"));
+  assert.ok(api.includes('delete safe[field]'));
+  assert.ok(api.includes("safe[field + '_display'] = state.revealable"));
+  assert.ok(api.includes("if (!mainAdmin) return safe;"));
+  // Pelanggan: pppoe+hotspot _display (kolom edit APK admin),
+  // endpoint bersama kasir sehingga gate helper yang menentukan.
+  const custAt = api.indexOf("router.get('/app/admin/customers'");
+  const cust = api.slice(custAt, custAt + 3200);
+  assert.ok(cust.includes('c.pppoe_password, c.hotspot_password'));
+  assert.ok(cust.includes('withAdminPasswordDisplayApi('));
+  assert.ok(cust.includes("['pppoe_password', 'hotspot_password']"));
+  // Orang: teknisi/kasir/kolektor (admin-only) + seller.
+  for (const [route, table] of [
+    ["router.get('/app/admin/technicians'", 'technicians'],
+    ["router.get('/app/admin/cashiers'", 'cashiers'],
+    ["router.get('/app/admin/collectors'", 'collectors'],
+    ["router.get('/app/admin/agents'", 'agents']]) {
+    const at = api.indexOf(route);
+    assert.ok(at > 0, route);
+    const seg = api.slice(at, at + 1400);
+    assert.ok(seg.includes('username, password,'), table);
+    assert.ok(seg.includes('withAdminPasswordDisplayApi(rows, req)'), table);
+  }
+  // Seller ke kasir tetap daftar kosong.
+  const agentsAt = api.indexOf("router.get('/app/admin/agents'");
+  assert.ok(api.slice(agentsAt, agentsAt + 1400)
+    .includes("req.admin?.role === 'cashier' ? []"));
+});
+
 test('APK admin password tampil khusus admin utama; peran lain tetap tersamar', () => {
   const base = 'android-app/app/src/main/java/net/gobes/billing/';
   const crud = read(base + 'ui/admin/AdminCrud.kt');

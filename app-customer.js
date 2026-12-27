@@ -4245,7 +4245,14 @@ app.post(['/api/voice-assistant/ask', '/admin/api/voice-assistant/ask'], require
       throw askErr;
     }
 
-    const cleanDisplay = typeof telegramAi.cleanAiResponse === 'function' ? telegramAi.cleanAiResponse(answer) : answer;
+    // Jalur duplikat root Cindy sama adminPortal: admin utama
+    // terautentikasi (voiceIsAdmin hanya dari sesi admin/token
+    // staf admin/root di requireVoiceApiAuth) jawaban utuh tanpa
+    // sensor/pembersih simbol; kasir/seller/teknisi/token
+    // layanan tetap dibersihkan seperti sebelumnya.
+    const adminUtama = req.voiceIsAdmin === true;
+    const cleanDisplay = typeof telegramAi.cleanAiResponse === 'function'
+      ? telegramAi.cleanAiResponse(answer, { mainAdmin: adminUtama }) : answer;
     const speechText = voiceTts.cleanTextForSpeech ? voiceTts.cleanTextForSpeech(cleanDisplay) : cleanDisplay;
     const payload = { ok: true, text: cleanDisplay, speechText };
     if (dedupe.complete) dedupe.complete(payload);
@@ -4263,14 +4270,17 @@ app.get(['/api/voice-assistant/tts', '/admin/api/voice-assistant/tts'], requireV
     if (!rawText) {
       return res.status(400).send('Teks kosong');
     }
-    // Seketat TTS NOC untuk rahasia/injeksi; teks admin sah tetap
-    // dibacakan sesudah redaksi (nominal/nomor/IP/kata sandi hilang)
-    // dan dibatasi 600 karakter seperti NOC.
-    const blocked = nocAiChat.classifyBlocked(rawText);
+    // Admin utama terautentikasi (voiceIsAdmin dari sesi admin/
+    // token staf admin/root, bukan field klien): teks dibacakan
+    // utuh tanpa sensor, sama handleVoiceTts adminPortal.
+    // Non-admin/token layanan seketat TTS NOC publik. Batas
+    // 600 karakter tetap berlaku untuk semua.
+    const adminUtama = req.voiceIsAdmin === true;
+    const blocked = nocAiChat.classifyBlocked(rawText, { adminUtama });
     if (blocked.blocked && ['secret', 'injection', 'wrongdoing', 'internal'].includes(blocked.category)) {
       return res.status(403).json({ ok: false, error: 'Teks itu tidak bisa dibacakan.' });
     }
-    const text = nocAiChat.redactSensitiveOutput(rawText);
+    const text = nocAiChat.redactSensitiveOutput(rawText, { adminUtama });
     if (text.length > nocAiChat.LIMITS.ttsTextMax) {
       return res.status(413).json({
         ok: false,

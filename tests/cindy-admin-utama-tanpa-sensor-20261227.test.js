@@ -223,6 +223,32 @@ test('wiring route voice adminPortal + batas publik di sumber', () => {
   assert.ok(tts.includes("const adminUtama = req.voiceRole === 'admin';"));
   assert.ok(tts.includes('classifyBlocked(rawText, { adminUtama })'));
   assert.ok(tts.includes('redactSensitiveOutput(rawText, { adminUtama })'));
+  // Jalur duplikat root app-customer.js sama adminPortal:
+  // ask cleanAiResponse + TTS classifyBlocked/redact hanya
+  // tersamar untuk non-admin; admin utama utuh.
+  const app = read('app-customer.js');
+  const rootAskAt = app.indexOf("app.post(['/api/voice-assistant/ask'");
+  const rootTtsAt = app.indexOf("app.get(['/api/voice-assistant/tts'");
+  assert.ok(rootAskAt > 0 && rootTtsAt > rootAskAt);
+  const rootAsk = app.slice(rootAskAt, rootTtsAt);
+  assert.ok(rootAsk.includes('const adminUtama = req.voiceIsAdmin === true;'));
+  assert.ok(rootAsk.includes(
+    'cleanAiResponse(answer, { mainAdmin: adminUtama })'));
+  const rootTts = app.slice(rootTtsAt, rootTtsAt + 1600);
+  assert.ok(rootTts.includes('const adminUtama = req.voiceIsAdmin === true;'));
+  assert.ok(rootTts.includes('classifyBlocked(rawText, { adminUtama })'));
+  assert.ok(rootTts.includes('redactSensitiveOutput(rawText, { adminUtama })'));
+  // NOC publik di file yang sama tetap tanpa opsi adminUtama.
+  const nocAsk = app.slice(app.indexOf("app.post('/api/noc/ai-voice/ask'"),
+    app.indexOf("app.get('/api/noc/ai-voice/tts'"));
+  assert.ok(nocAsk.includes('classifyBlocked(message)'));
+  assert.ok(nocAsk.includes('redactSensitiveOutput(ai.text)'));
+  assert.ok(!nocAsk.includes('adminUtama'));
+  const nocTts = app.slice(app.indexOf("app.get('/api/noc/ai-voice/tts'"),
+    app.indexOf('// Notifikasi web'));
+  assert.ok(nocTts.includes('classifyBlocked(rawText).blocked'));
+  assert.ok(nocTts.includes('redactSensitiveOutput(rawText);'));
+  assert.ok(!nocTts.includes('adminUtama'));
   // Jalur publik askAi/askPublicNocAi tetap tanpa opsi adminUtama.
   const svc = read('services/telegramAiService.js');
   assert.ok(svc.includes('nocAiChat.classifyBlocked(cleanQ)'));

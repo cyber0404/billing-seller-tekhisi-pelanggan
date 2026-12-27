@@ -474,6 +474,34 @@ function requireAdminApiAuth(req, res, next) {
 
 function requireAdminOnlyApiAuth(req,res,next){ if(req.admin&&(req.admin.role==='admin'||req.admin.role==='root'))return next(); return res.status(403).json({success:false,message:'Hanya Admin utama.'}); }
 
+// Password operasional daftar orang/pelanggan tampil PENUH
+// khusus admin utama (Imam 2026-12-27, sama web
+// withAdminPasswordDisplay): field <field>_display hanya
+// ditambah untuk token admin/root agar kolom edit APK admin
+// terisi; kasir/peran lain tidak menerima field itu sama
+// sekali dan nilai mentah <field> tidak pernah dikirim.
+// Nilai ter-hash tidak dikarang: _display kosong +
+// _hashed true (APK/web minta reset).
+function isMainAdminApi(req) {
+  return Boolean(req && req.admin &&
+    (req.admin.role === 'admin' || req.admin.role === 'root'));
+}
+function withAdminPasswordDisplayApi(rows, req, fields = ['password']) {
+  const mainAdmin = isMainAdminApi(req);
+  const { sellerPasswordState } = require('../utils/sellerPasswordReveal');
+  return (rows || []).map((row) => {
+    const safe = { ...row };
+    for (const field of fields) delete safe[field];
+    if (!mainAdmin) return safe;
+    for (const field of fields) {
+      const state = sellerPasswordState(row ? row[field] : '');
+      safe[field + '_display'] = state.revealable ? String(row[field]) : '';
+      safe[field + '_hashed'] = Boolean(state.hasPassword && !state.revealable);
+    }
+    return safe;
+  });
+}
+
 // ─── Kebijakan uang per peran (utils/moneyRolePolicy) ───
 // Idempotency uang PERSISTEN tabel DB: restart server / lewat
 // 15 menit tidak membuat retry menggerakkan saldo dua kali.
@@ -1306,7 +1334,7 @@ router.get('/app/admin/customers', requireAdminApiAuth, (req, res) => {
     const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit, 10) || 150));
     const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
     let q = `
-      SELECT c.id, c.name, c.phone, c.address, c.status, c.pppoe_username, c.isolate_day, c.package_id, c.area, c.no_broadcast_tagihan,
+      SELECT c.id, c.name, c.phone, c.address, c.status, c.pppoe_username, c.pppoe_password, c.hotspot_password, c.isolate_day, c.package_id, c.area, c.no_broadcast_tagihan,
              c.balance as balance,
              p.name as package_name, p.price as package_price,
              (SELECT count(*) FROM invoices WHERE customer_id = c.id AND (LOWER(TRIM(COALESCE(status,''))) = 'unpaid')) as unpaid_count,
@@ -1329,7 +1357,11 @@ router.get('/app/admin/customers', requireAdminApiAuth, (req, res) => {
       `SELECT COUNT(*) AS c FROM customers c${search ? ' WHERE c.name LIKE ? OR c.phone LIKE ? OR c.pppoe_username LIKE ? OR c.address LIKE ?' : ''}`
     ).get(...params)?.c || 0;
     q += ` ORDER BY c.id DESC LIMIT ? OFFSET ?`;
-    const list = db.prepare(q).all(...params, limit, offset) || [];
+    // pppoe/hotspot_password_display utuh khusus admin utama
+    // (kolom edit APK admin); kasir tidak menerima fieldnya.
+    const list = withAdminPasswordDisplayApi(
+      db.prepare(q).all(...params, limit, offset) || [], req,
+      ['pppoe_password', 'hotspot_password']);
     res.json({
       success: true, data: list,
       meta: { ...moneyPolicy.paginationMeta(Number(total), list.length),
@@ -6224,8 +6256,8 @@ router.post('/app/admin/webhook/test', requireAdminApiAuth, requireAdminOnlyApiA
 // ─── ADMIN NATIVE: TEKNISI ──────────────────────────────────────────────────
 router.get('/app/admin/technicians', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
-    const rows = db.prepare(`SELECT id, name, username, phone, area, is_active, created_at FROM technicians ORDER BY id DESC`).all() || [];
-    res.json({ success: true, data: rows });
+    const rows = db.prepare(`SELECT id, name, username, password, phone, area, is_active, created_at FROM technicians ORDER BY id DESC`).all() || [];
+    res.json({ success: true, data: withAdminPasswordDisplayApi(rows, req) });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
@@ -6254,30 +6286,33 @@ router.get('/app/admin/tickets/:id/nearest-technicians', requireAdminApiAuth, re
 // ─── ADMIN NATIVE: KASIR ────────────────────────────────────────────────────
 router.get('/app/admin/cashiers', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
-    const rows = db.prepare(`SELECT id, name, username, phone, is_active, created_at FROM cashiers ORDER BY id DESC`).all() || [];
-    res.json({ success: true, data: rows });
+    const rows = db.prepare(`SELECT id, name, username, password, phone, is_active, created_at FROM cashiers ORDER BY id DESC`).all() || [];
+    res.json({ success: true, data: withAdminPasswordDisplayApi(rows, req) });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
 // ─── ADMIN NATIVE: KOLEKTOR ─────────────────────────────────────────────────
 router.get('/app/admin/collectors', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
-    const rows = db.prepare(`SELECT id, name, username, phone, area, is_active, created_at FROM collectors ORDER BY id DESC`).all() || [];
-    res.json({ success: true, data: rows });
+    const rows = db.prepare(`SELECT id, name, username, password, phone, area, is_active, created_at FROM collectors ORDER BY id DESC`).all() || [];
+    res.json({ success: true, data: withAdminPasswordDisplayApi(rows, req) });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
 // ─── ADMIN NATIVE: AGEN ─────────────────────────────────────────────────────
 router.get('/app/admin/agents', requireAdminApiAuth, (req, res) => {
   try {
-    const rows = db.prepare(`SELECT id, name, username, phone, balance, is_active, created_at FROM agents ORDER BY id DESC`).all() || [];
+    const rows = db.prepare(`SELECT id, name, username, password, phone, balance, is_active, created_at FROM agents ORDER BY id DESC`).all() || [];
     const balanceReconciliation = agentSvc.sellerBalanceReconciliation();
     const balanceByAgent = new Map((balanceReconciliation.sellers || [])
       .map(x => [Number(x.agentId), x]));
     // Kasir memakai daftar ini hanya untuk spinner seller voucher:
     // saldo & telepon seller khusus Admin.
     // Kasir tidak lagi memilih seller: daftar seller khusus Admin.
-    const data = req.admin?.role === 'cashier' ? [] : rows.map(r => ({
+    // password_display utuh khusus admin utama; kasir daftar
+    // kosong dan helper pun tidak memberi fieldnya ke non-admin.
+    const data = req.admin?.role === 'cashier' ? []
+      : withAdminPasswordDisplayApi(rows, req).map(r => ({
       ...r,
       balance_reconciliation: balanceByAgent.get(Number(r.id)) || null,
       ledger_balance: balanceByAgent.get(Number(r.id))?.ledgerBalance ?? null,
