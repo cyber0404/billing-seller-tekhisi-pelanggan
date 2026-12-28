@@ -175,7 +175,13 @@ class AgentHomeFragment : Fragment() {
             setPaddingDp(0, 14, 0, 0)
         }
         layout.addView(etCode)
-        layout.addView(tvResult)
+        val scroll = android.widget.ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (420 * resources.displayMetrics.density).toInt())
+            addView(tvResult)
+        }
+        layout.addView(scroll)
         val dialog = AlertDialog.Builder(ctx)
             .setTitle("🔎 Cari Kode Voucher")
             .setView(layout)
@@ -223,22 +229,39 @@ class AgentHomeFragment : Fragment() {
                         return@launch
                     }
                     val used = data.optBoolean("used", false)
+                    val online = data.optBoolean("online", false)
                     val sb = StringBuilder()
-                    sb.append(if (used) "✅ SUDAH TERPAKAI" else "🟢 BELUM TERPAKAI")
+                    sb.append(when {
+                        online -> "🟢 ONLINE (sedang dipakai)"
+                        used -> "✅ SUDAH TERPAKAI"
+                        else -> "🟢 BELUM TERPAKAI"
+                    })
+                    fun line(label: String, key: String) {
+                        cleanStr(data, key).takeIf { it.isNotBlank() }
+                            ?.let { sb.append("\n").append(label).append(": ").append(it) }
+                    }
                     sb.append("\nKode: ").append(cleanStr(data, "code").ifBlank { code })
-                    cleanStr(data, "used_at_display").takeIf { it.isNotBlank() }
-                        ?.let { sb.append("\nTercatat terpakai: ").append(it) }
+                    line("Status", "status_label")
+                    line("Paket", "profile_name")
+                    line("Batas durasi", "batas_durasi")
+                    line("Sudah terpakai", "sudah_terpakai")
+                    line("Sisa waktu", "sisa_waktu")
+                    line("Mulai login", "mulai_login_display")
+                    line("Berakhir", "berakhir_display")
+                    line("Tercatat terpakai", "used_at_display")
                     val batchId = data.optInt("batch_id", 0)
                     if (batchId > 0) sb.append("\nBatch: #").append(batchId)
-                    cleanStr(data, "profile_name").takeIf { it.isNotBlank() }
-                        ?.let { sb.append("\nProfil: ").append(it) }
-                    cleanStr(data, "seller_name").takeIf { it.isNotBlank() }
-                        ?.let { sb.append("\nSeller: ").append(it) }
-                    cleanStr(data, "mikrotik_uptime")
-                        .takeIf { it.isNotBlank() && it != "0s" }
-                        ?.let { sb.append("\nUptime MikroTik: ").append(it) }
-                    cleanStr(data, "mikrotik_comment").takeIf { it.isNotBlank() }
-                        ?.let { sb.append("\nComment MikroTik: ").append(it) }
+                    line("Seller", "seller_name")
+                    line("IP", "ip")
+                    line("MAC", "mac")
+                    line("Nama device", "device_name")
+                    line("Sesi berjalan", "session_uptime")
+                    line("Comment", "comment")
+                    if (cleanStr(data, "comment").isBlank()) {
+                        line("Comment MikroTik", "mikrotik_comment")
+                    }
+                    line("Waktu pengecekan", "checked_at_display")
+                    line("Terakhir sinkron", "last_sync_at_display")
                     cleanStr(data, "sync_note").takeIf { it.isNotBlank() }
                         ?.let { sb.append("\n\n").append(it) }
                     tvResult.text = sb.toString()

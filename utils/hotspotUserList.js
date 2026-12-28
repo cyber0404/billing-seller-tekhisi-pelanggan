@@ -53,7 +53,12 @@ function normalizeHotspotActive(row) {
     'mac-address': macAddress,
     uptime: str(r.uptime),
     server: str(r.server),
-    profile: str(r.profile)
+    profile: str(r.profile),
+    sessionTimeLeft: str(r.sessionTimeLeft || r['session-time-left']),
+    'session-time-left': str(r.sessionTimeLeft || r['session-time-left']),
+    loginBy: str(r.loginBy || r['login-by']),
+    'login-by': str(r.loginBy || r['login-by']),
+    idleTime: str(r.idleTime || r['idle-time'])
   };
 }
 

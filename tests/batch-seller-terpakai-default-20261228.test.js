@@ -91,7 +91,7 @@ test('APK seller Cari Kode Voucher: sinkron satu kode, batch seller lain disembu
   assert.match(kt, /\/api\/customer\/agent\/voucher-code\/search/);
   assert.match(kt, /SUDAH TERPAKAI/);
   assert.match(kt, /BELUM TERPAKAI/);
-  assert.match(kt, /Tercatat terpakai: /);
+  assert.match(kt, /line\("Tercatat terpakai", "used_at_display"\)/);
   const layout = read(
     'android-app/app/src/main/res/layout/fragment_agent_home.xml');
   assert.match(layout, /btn_search_voucher_code/);

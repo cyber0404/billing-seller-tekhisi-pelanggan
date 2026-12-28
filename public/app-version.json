@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 66,
-    "versionName": "1.8.4",
+    "versionCode": 67,
+    "versionName": "1.8.5",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v184.apk",
-    "sha256": "e8cd75ee123516f42e5b45ae9c47fc4e5704d94aef904572b356b554ad5f821e",
+    "apkFileName": "GobesNet-Billing-v185.apk",
+    "sha256": "24470a071926dd1ac0073c84f4f168ef5d79485852451a57cb5c1a4a1fb8ba54",
     "forceUpdate": false,
-    "releaseNotes": "Batch voucher: kolom Seller daftar web+APK dan pencarian seller, detail pill Seller + Terpakai/Sisa, status Belum/Sudah terpakai jelas; default generate Huruf & Angka jumlah 32; APK seller tombol Cari Kode Voucher sinkron satu kode ke MikroTik. Created by Cyber 004."
+    "releaseNotes": "Cari Kode Voucher seller sedetail Cek Status Voucher: status online/terpakai, paket, batas durasi, sudah terpakai, sisa waktu, mulai login, berakhir, IP, MAC, nama device, comment, waktu pengecekan dari MikroTik. Created by Cyber 004."
   },
-  "releaseNotes": "Batch voucher: kolom Seller daftar web+APK dan pencarian seller, detail pill Seller + Terpakai/Sisa, status Belum/Sudah terpakai jelas; default generate Huruf & Angka jumlah 32; APK seller tombol Cari Kode Voucher sinkron satu kode ke MikroTik. Created by Cyber 004."
+  "releaseNotes": "Cari Kode Voucher seller sedetail Cek Status Voucher: status online/terpakai, paket, batas durasi, sudah terpakai, sisa waktu, mulai login, berakhir, IP, MAC, nama device, comment, waktu pengecekan dari MikroTik. Created by Cyber 004."
 }

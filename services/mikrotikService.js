@@ -1753,6 +1753,48 @@ async function getHotspotUserByName(username, routerId = null) {
   }
 }
 
+// Sesi aktif SATU user hotspot (Cari Kode Voucher seller): query
+// nama persis, ringan. Null bila tidak online.
+async function getHotspotActiveByUser(username, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
+  const normalizedUsername = String(username || '').trim();
+  if (!normalizedUsername) throw new Error('Hotspot username wajib diisi');
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const rows = await conn.client.menu('/ip/hotspot/active')
+      .where('user', normalizedUsername).get();
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    return normalizeHotspotActive(rows[0]);
+  } finally {
+    if (conn && conn.api) conn.api.close();
+  }
+}
+
+// Nama device dari DHCP lease berdasarkan MAC (host-name yang
+// dilaporkan perangkat). Null bila tidak ada lease/nama.
+async function getDhcpLeaseByMac(macAddress, routerId = null) {
+  routerId = lockedVoucherRouterId(routerId);
+  const mac = String(macAddress || '').trim().toUpperCase();
+  if (!mac) return null;
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const rows = await conn.client.menu('/ip/dhcp-server/lease')
+      .where('mac-address', mac).get();
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const r = rows[0] || {};
+    return {
+      address: r.address || '',
+      macAddress: r['mac-address'] || r.macAddress || mac,
+      hostName: r['host-name'] || r.hostName || '',
+      status: r.status || ''
+    };
+  } finally {
+    if (conn && conn.api) conn.api.close();
+  }
+}
+
 async function setHotspotUserDisabled(username, disabled, routerId = null) {
   routerId = lockedVoucherRouterId(routerId);
   const normalizedUsername = String(username || '').trim();
@@ -2645,6 +2687,8 @@ module.exports = {
   updateHotspotUser,
   deleteHotspotUser,
   getHotspotUserByName,
+  getHotspotActiveByUser,
+  getDhcpLeaseByMac,
   setHotspotUserDisabled,
   upsertHotspotUser,
   getHotspotProfiles,

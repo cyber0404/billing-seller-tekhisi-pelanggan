@@ -9893,6 +9893,52 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
             day: '2-digit', month: 'short', year: 'numeric',
             hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
     };
+    // Detail sedetail Cek Status Voucher: sesi aktif (online, IP,
+    // MAC, sisa sesi), validity profil Mikhmon, nama device DHCP.
+    // Semua query satu kode/MAC persis, ringan; gagal terbaca =
+    // field kosong jujur, bukan karangan.
+    const { buildVoucherCodeDetail } = require('../utils/voucherCodeDetail');
+    const withMtTimeout = (p) => Promise.race([p,
+      new Promise((_, reject) => setTimeout(
+        () => reject(new Error('MikroTik lambat menjawab')), 10000))]);
+    const fetchDetail = async ({ mtUser, codeName, routerId,
+        batchValidity, usedDb }) => {
+      const checkedAt = new Date();
+      let active = null;
+      let validity = batchValidity || null;
+      if (mtUser) {
+        const jobs = [
+          withMtTimeout(mikrotikService.getHotspotActiveByUser(
+            codeName, routerId)).catch(() => null)
+        ];
+        if (!validity && mtUser.profile) {
+          jobs.push(withMtTimeout(
+            mikrotikService.getHotspotUserProfiles(routerId))
+            .then(profiles => {
+              const p = (Array.isArray(profiles) ? profiles : [])
+                .find(x => String(x.name || '') === mtUser.profile);
+              const meta = p && require('../utils/mikhmonParser')
+                .parseMikhmonOnLogin(p['on-login'] || p.onLogin || '',
+                  { allowZeroPrice: true });
+              return meta ? meta.validity : null;
+            }).catch(() => null));
+        }
+        const settled = await Promise.all(jobs);
+        active = settled[0] || null;
+        if (!validity && settled[1]) validity = settled[1];
+      }
+      let deviceName = null;
+      const mac = (active && active.macAddress) ||
+        (mtUser && mtUser.macAddress) || null;
+      if (mac) {
+        const lease = await withMtTimeout(
+          mikrotikService.getDhcpLeaseByMac(mac, routerId))
+          .catch(() => null);
+        deviceName = lease && lease.hostName ? lease.hostName : null;
+      }
+      return buildVoucherCodeDetail({ user: mtUser, active,
+        validity, deviceName, checkedAt, usedDb });
+    };
 
     const rows = db.prepare(`
       SELECT v.id, v.batch_id, v.router_id, v.code, v.profile_name,
@@ -9966,9 +10012,12 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
         'SELECT status, used_at, last_seen_comment, last_seen_uptime, last_seen_at FROM vouchers WHERE id = ?')
         .get(row.id) || row;
       const used = !!(fresh.used_at || String(fresh.status).toLowerCase() === 'used');
+      const detail = await fetchDetail({ mtUser, codeName: row.code,
+        routerId, batchValidity: row.validity || null, usedDb: used });
       return res.json({ success: true, data: {
         found: true, code: row.code,
-        used, usage_label: voucherUsageLabel(fresh),
+        used: used || detail.used, usage_label: voucherUsageLabel(fresh),
+        ...detail,
         used_at: fresh.used_at || null,
         used_at_display: fresh.used_at ? fmtWib(fresh.used_at) : null,
         batch_id: row.batch_id,
@@ -9999,9 +10048,20 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
         const { isUsedEvidence } = require('../utils/voucherBatchSync');
         const used = isUsedEvidence(u);
         const src = parseVoucherCommentSource(u.comment);
+        // Sensor peran: voucher fisik yang comment-nya jelas milik
+        // seller lain disembunyikan seperti tidak ditemukan.
+        if (src && src.name &&
+            !agentKeys.has(normSellerKey(src.name))) {
+          return res.json({ success: true, data: { found: false, code,
+            message: 'Kode voucher tidak ditemukan. Periksa lagi huruf/angkanya.' } });
+        }
+        const detail = await fetchDetail({ mtUser: u,
+          codeName: u.name || code, routerId: null,
+          batchValidity: (src && src.validity) || null, usedDb: used });
         return res.json({ success: true, data: {
-          found: true, code: u.name || code, used,
+          found: true, code: u.name || code, used: used || detail.used,
           usage_label: used ? 'Sudah terpakai' : 'Belum terpakai',
+          ...detail,
           used_at: null, used_at_display: null,
           batch_id: src && src.batchId ? src.batchId : null,
           profile_name: u.profile || null, validity: null, price: null,
