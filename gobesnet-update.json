@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.28.233219",
-  "notes": "Puncak Hari Ini noc rapi tidak terpotong; label histori kasir riwayat sendiri + auto-refresh; APK v186",
+  "version": "2026.12.28.235343",
+  "notes": "Papan RouterOS frekuensi CPU tampil di noc publik; voltase sensor varian; label suhu jujur; uptime tidak terpotong",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2054,8 +2054,8 @@
     },
     {
       "path": "services/nocService.js",
-      "sha256": "b07d7728598342959241cc5873d7d0fcad5676c3fc7212de01587256e814fb53",
-      "size": 217059
+      "sha256": "9d994618832847022689d6c54df60c2195558cfe809cac4035042e77916b4e07",
+      "size": 217631
     },
     {
       "path": "services/nocVoiceService.js",
@@ -2759,8 +2759,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "a57fe235283fa1a2005fdebf0d6f652682e92b26ff3f2bda6b7f6eccc2a2cc43",
-      "size": 433064
+      "sha256": "c454d05f48d5f252379f978f73c6439581d7b5853631509c36d220d6e143a5f4",
+      "size": 433955
     },
     {
       "path": "views/admin/money_review.ejs",
