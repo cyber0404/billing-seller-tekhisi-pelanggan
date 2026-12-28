@@ -10,46 +10,17 @@ const db = require('../config/database');
 const { normalizeHotspotUser, normalizeHotspotActive } = require('../utils/hotspotUserList');
 const { resolveVoucherRouterId, resolveVoucherPppoeRouters } = require('../utils/voucherRouterGuard');
 
-// Runtime patches for node-routeros to prevent uncaught exceptions under RouterOS v7
+// Runtime patches for node-routeros under RouterOS v7, termasuk
+// balasan "!empty" (hasil kosong) yang dulu ditolak sebagai
+// unknown reply dan menggagalkan Hapus Permanen pelanggan.
+// Rincian + fixture: utils/mikrotikChannelPatch.js,
+// tests/hapus-permanen-empty-reply-20261228.test.js.
 try {
   const { Channel } = require('node-routeros/dist/Channel');
   const { Receiver } = require('node-routeros/dist/connector/Receiver');
   const { RosException } = require('node-routeros/dist/RosException');
-
-  // 1. Prevent onUnknown from throwing a synchronous exception which crashes the process.
-  Channel.prototype.onUnknown = function(reply) {
-    logger.warn(`[MikroTik Channel] Received unknown reply: ${reply}`);
-  };
-
-  // 2. Reject the write promise when receiving an unknown reply, so it can be handled by try-catch.
-  const originalWrite = Channel.prototype.write;
-  Channel.prototype.write = function(params, isStream = false, returnPromise = true) {
-    if (returnPromise) {
-      this.streaming = isStream;
-      params.push('.tag=' + this.id);
-      this.on('data', (packet) => this.data.push(packet));
-      return new Promise((resolve, reject) => {
-        this.once('done', (data) => resolve(data));
-        this.once('trap', (data) => reject(new Error(data.message)));
-        this.once('unknown', (reply) => {
-          reject(new RosException('UNKNOWNREPLY', { reply: reply }));
-        });
-        this.readAndWrite(params);
-      });
-    }
-    return originalWrite.call(this, params, isStream, returnPromise);
-  };
-
-  // 3. Prevent sendTagData from throwing a synchronous exception when tag is unregistered.
-  Receiver.prototype.sendTagData = function(currentTag) {
-    const tag = this.tags.get(currentTag);
-    if (tag) {
-      tag.callback(this.currentPacket);
-    } else {
-      logger.warn(`[MikroTik Receiver] Received data for unregistered tag: ${currentTag}`);
-    }
-    this.cleanUp();
-  };
+  const { applyMikrotikChannelPatches } = require('../utils/mikrotikChannelPatch');
+  applyMikrotikChannelPatches({ Channel, Receiver, RosException, logger });
 } catch (e) {
   logger.error(`[MikroTik Patch] Failed to apply runtime patches: ${e.message}`);
 }
