@@ -23,6 +23,7 @@ import android.webkit.WebViewClient
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -550,7 +551,9 @@ class AdminVouchersFragment : Fragment() {
                 isEnabled = batchId > 0 && batchStatus !in
                     setOf("creating", "pending", "processing")
                 setOnClickListener {
-                    if (batchId > 0) confirmDeleteBatch(batchId, profileName)
+                    if (batchId > 0) confirmDeleteBatch(batchId, profileName,
+                        net.gobes.billing.util.JsonRows.strictCount(batch, "used_count") ?: batchSoldCount ?: 0,
+                        net.gobes.billing.util.JsonRows.strictCount(batch, "receivable_due") ?: 0)
                 }
             }
 
@@ -2489,43 +2492,111 @@ class AdminVouchersFragment : Fragment() {
     }
 
     // ─── DELETE BATCH ───────────────────────────────────────────────────────
-    private fun confirmDeleteBatch(batchId: Int, profileName: String) {
+    private fun confirmDeleteBatch(batchId: Int, profileName: String,
+                                   usedCount: Long = 0, receivableDue: Long = 0,
+                                   presetReason: String = "", notice: String = "") {
         if (net.gobes.billing.util.RoleGuard.isCashier()) return
         val ctx = context ?: return
-
+        val rp = NumberFormat.getNumberInstance(Locale("id", "ID"))
+        val layout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPaddingDp(24, 16, 24, 8)
+        }
+        layout.addView(TextView(ctx).apply {
+            text = "Voucher dalam paket \"$profileName\" pada batch ini akan " +
+                "dihapus dari sistem dan MikroTik, lalu diverifikasi hilang. " +
+                "Bila gagal, batch tidak dihapus."
+            setTextColor(Color.parseColor("#E2E8F0")); textSize = 14f
+        })
+        if (notice.isNotBlank()) layout.addView(TextView(ctx).apply {
+            text = notice; setTextColor(colorYellow); textSize = 13.5f
+            setPaddingDp(0, 12, 0, 0)
+        })
+        val reasonInput = EditText(ctx).apply {
+            hint = "Alasan hapus batch (wajib)"
+            setText(presetReason)
+            setTextColor(colorTextWhite); setHintTextColor(colorTextMuted)
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        layout.addView(reasonInput)
+        val confirmUsedBox = CheckBox(ctx).apply {
+            text = "Batch ini punya $usedCount voucher TERPAKAI; menghapusnya " +
+                "menghapus riwayat omzet. Saya paham dan tetap menghapus batch ini."
+            setTextColor(Color.parseColor("#E2E8F0")); textSize = 13.5f
+            visibility = if (usedCount > 0) View.VISIBLE else View.GONE
+        }
+        layout.addView(confirmUsedBox)
+        val confirmReceivableBox = CheckBox(ctx).apply {
+            text = "Batch ini masih piutang seller Rp ${rp.format(receivableDue)} " +
+                "belum setor. Menghapus batch akan menghapus/diikhlaskan piutang " +
+                "itu, dan penghapusan piutang akan tercatat. Saya setuju " +
+                "piutang itu dihapus/diikhlaskan."
+            setTextColor(Color.parseColor("#E2E8F0")); textSize = 13.5f
+            visibility = if (receivableDue > 0) View.VISIBLE else View.GONE
+        }
+        layout.addView(confirmReceivableBox)
+        val errorText = TextView(ctx).apply {
+            setTextColor(colorRed); textSize = 13.5f
+            visibility = View.GONE; setPaddingDp(0, 10, 0, 0)
+        }
+        layout.addView(errorText)
+        val scroll = ScrollView(ctx).apply { addView(layout) }
         val delDialog = AlertDialog.Builder(ctx)
             .setCustomTitle(createCustomDialogHeader(ctx, "Hapus Batch #$batchId?"))
-            .setMessage("Voucher dalam paket \"$profileName\" pada batch ini akan dihapus dari sistem dan MikroTik.")
-            .setPositiveButton("Hapus") { _, _ ->
-                executeDeleteBatch(batchId)
-            }
+            .setView(scroll)
+            .setPositiveButton("Hapus Batch", null)
             .setNegativeButton("Batal", null)
             .create()
-        delDialog.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(delDialog);
+        delDialog.setOnShowListener {
+            net.gobes.billing.util.ThemeManager.styleDialog(delDialog)
             styleDialog(delDialog, positiveColor = colorRed, negativeColor = colorTextMuted)
-            delDialog.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.parseColor("#E2E8F0"))
+            delDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val reason = reasonInput.text.toString().trim()
+                fun fail(msg: String) {
+                    errorText.text = msg; errorText.visibility = View.VISIBLE
+                }
+                when {
+                    reason.length < 3 ->
+                        fail("Alasan hapus batch wajib diisi (minimal 3 karakter). Batch tidak dihapus.")
+                    usedCount > 0 && !confirmUsedBox.isChecked ->
+                        fail("Centang persetujuan penghapusan riwayat omzet dulu, atau Batal.")
+                    receivableDue > 0 && !confirmReceivableBox.isChecked ->
+                        fail("Batch ini masih piutang seller Rp ${rp.format(receivableDue)} belum setor. Centang persetujuan penghapusan piutang dulu, atau Batal.")
+                    else -> {
+                        delDialog.dismiss()
+                        executeDeleteBatch(batchId, profileName, reason,
+                            confirmUsedBox.isChecked, confirmReceivableBox.isChecked,
+                            usedCount, receivableDue)
+                    }
+                }
+            }
         }
         delDialog.show()
     }
 
-    private fun executeDeleteBatch(batchId: Int) {
+    private fun executeDeleteBatch(batchId: Int, profileName: String, reason: String,
+                                   confirmUsed: Boolean, confirmReceivable: Boolean,
+                                   usedCount: Long, receivableDue: Long) {
         val ctx = context ?: return
         val progress = AlertDialog.Builder(ctx)
             .setMessage("Menghapus batch voucher...")
             .setCancelable(false)
             .create()
-        progress.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(progress);
-        }
+        progress.setOnShowListener { net.gobes.billing.util.ThemeManager.styleDialog(progress) }
         progress.show()
-
         lifecycleScope.launch {
             val url = "${getBaseUrl()}/api/customer/app/admin/vouchers/batch/$batchId"
+            val payload = JSONObject()
+                .put("reason", reason)
+                .put("confirm_used", if (confirmUsed) "1" else "")
+                .put("confirm_receivable_writeoff", if (confirmReceivable) "1" else "")
+                .toString()
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder()
                         .url(url)
                         .addHeader("Authorization", "Bearer ${getToken()}")
-                        .delete()
+                        .delete(payload.toRequestBody("application/json".toMediaType()))
                         .build()
                     httpClient().newCall(req).execute().use { resp ->
                         resp.code to resp.body?.string()
@@ -2534,9 +2605,7 @@ class AdminVouchersFragment : Fragment() {
                     null
                 }
             }
-
             progress.dismiss()
-
             val deleteJson = responseStr?.second?.let {
                 try { JSONObject(it) } catch (_: Exception) { null } }
             val data = deleteJson?.optJSONObject("data") ?: deleteJson
@@ -2551,6 +2620,20 @@ class AdminVouchersFragment : Fragment() {
             if (deleteOk) {
                 Toast.makeText(ctx, "Batch #$batchId berhasil dihapus dan terverifikasi hilang dari MikroTik", Toast.LENGTH_SHORT).show()
                 loadVouchers()
+            } else if (responseStr?.first == 409 && deleteJson != null &&
+                net.gobes.billing.util.JsonRows.clean(deleteJson, "code") in setOf(
+                    "BATCH_RECEIVABLE_WRITEOFF_CONFIRM_REQUIRED",
+                    "BATCH_USED_CONFIRM_REQUIRED",
+                    "BATCH_USED_MIKROTIK_CONFIRM_REQUIRED")) {
+                // Konfirmasi yang belum tampil: buka lagi dialog yang
+                // sama dengan centangnya, alasan tetap, tanpa toast mentah.
+                confirmDeleteBatch(batchId, profileName,
+                    maxOf(usedCount,
+                        net.gobes.billing.util.JsonRows.strictCount(deleteJson, "usedCount") ?: 0),
+                    maxOf(receivableDue,
+                        net.gobes.billing.util.JsonRows.strictCount(deleteJson, "receivableDue") ?: 0),
+                    presetReason = reason,
+                    notice = net.gobes.billing.util.JsonRows.clean(deleteJson, "message"))
             } else {
                 Toast.makeText(ctx,
                     net.gobes.billing.util.JsonRows.clean(deleteJson, "message")

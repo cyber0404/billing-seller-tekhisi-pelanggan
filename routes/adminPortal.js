@@ -9881,6 +9881,8 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
   res.json({
     rows: rows.map(r => ({
       ...r,
+      receivable_due: isCashierOnlySession(req) ? 0
+        : require('../services/moneyAudit35Service').batchReceivableDue(db, r),
       // Sama APK: pembuat/seller batch tidak bocor ke kasir.
       created_by: isCashierOnlySession(req) ? null : r.created_by,
       router_name: r.router_name || 'Router tidak tercatat',
@@ -9952,6 +9954,8 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
   res.json({
     batch: {
       ...batch,
+      receivable_due: isCashierOnlySession(req) ? 0
+        : require('../services/moneyAudit35Service').batchReceivableDue(db, batch),
       router_name: batch.router_name || 'Router tidak tercatat',
       legacy: batch.router_id === null || batch.router_id === undefined,
       status_label: voucherBatchStatusLabel(batch),
@@ -10355,7 +10359,7 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
       return res.status(400).json({ error: 'Alasan hapus batch wajib diisi (minimal 3 karakter).' });
     if (Number(stats?.used || 0) > 0 &&
         !['1', 'true', 'yes'].includes(String(req.body?.confirm_used || '').trim().toLowerCase())) {
-      return res.status(409).json({ error: `Batch punya ${stats.used} voucher TERPAKAI; menghapusnya menghapus riwayat omzet. Kirim confirm_used=1 + alasan bila memang disengaja.`,
+      return res.status(409).json({ error: `Batch punya ${stats.used} voucher TERPAKAI; menghapusnya menghapus riwayat omzet. Centang persetujuan penghapusan riwayat omzet di dialog bila memang disengaja.`,
         code: 'BATCH_USED_CONFIRM_REQUIRED', usedCount: stats.used });
     }
     require('../services/moneyAudit34Service').assertNotMaintenance(db, 'hapus batch voucher');
@@ -10366,7 +10370,7 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
       confirmReceivableWriteOff: ['1','true','yes'].includes(
         String(req.body?.confirm_receivable_writeoff || '').toLowerCase()) });
     if (!recvDec35.ok)
-      return res.status(409).json({ error: recvDec35.message, receivableDue: receivableDue35 });
+      return res.status(409).json({ error: recvDec35.message, code: 'BATCH_RECEIVABLE_WRITEOFF_CONFIRM_REQUIRED', needsConfirm: true, receivableDue: receivableDue35 });
     const vouchers = db.prepare('SELECT id, code, comment, profile_name, router_id, status, used_at FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
     // Audit34 S25: sinkron/cek MikroTik dulu; terpakai di MikroTik
     // walau DB masih 'created' wajib konfirmasi risiko.

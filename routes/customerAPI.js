@@ -4126,7 +4126,7 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
       SELECT b.id as batch_id, b.id, b.router_id, r.name AS router_name,
              b.profile_name, b.price, b.validity,
              b.qty_total as total_count, b.qty_total, b.qty_created, b.qty_failed,
-             b.prefix, b.code_length, b.charset, b.mode, b.status, b.created_by,
+             b.prefix, b.code_length, b.charset, b.mode, b.status, b.created_by, b.settlement_status,
              (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id
                 AND (v.used_at IS NOT NULL OR v.status = 'used')) as sold_count,
              (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id
@@ -4151,6 +4151,8 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
       sellerName: isCashierApi(req) ? null : sellerNameFromVoucherComment(b.comment, b.created_by),
       codeLength: b.code_length,
       used_count: b.sold_count,
+      receivable_due: isCashierApi(req) ? 0
+        : require('../services/moneyAudit35Service').batchReceivableDue(db, b),
       unsold_count: b.ready_count
     }));
     const recordedRow = db.prepare(`
@@ -5125,7 +5127,7 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
       WHERE batch_id=? AND (used_at IS NOT NULL OR LOWER(TRIM(COALESCE(status,'')))='used')`).get(batchId)?.c || 0);
     const confirmUsed = ['1','true','yes'].includes(String(req.body?.confirm_used || req.query?.confirm_used || '').toLowerCase());
     if (usedCount > 0 && !confirmUsed)
-      return res.status(409).json({ success: false, message: `Batch berisi ${usedCount} voucher terpakai; hapus akan menghilangkan riwayat omzet. Konfirmasi confirm_used=1 + alasan bila memang disengaja.` });
+      return res.status(409).json({ success: false, code: 'BATCH_USED_CONFIRM_REQUIRED', needsConfirm: true, usedCount, message: `Batch berisi ${usedCount} voucher terpakai; hapus akan menghilangkan riwayat omzet. Centang persetujuan penghapusan riwayat omzet di dialog bila memang disengaja.` });
     // Audit35 T7: piutang batch fisik tidak hilang diam-diam.
     const m35del = require('../services/moneyAudit35Service');
     const receivableDue35 = m35del.batchReceivableDue(db, batch);
@@ -5134,7 +5136,7 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
       confirmReceivableWriteOff: ['1','true','yes'].includes(
         String(req.body?.confirm_receivable_writeoff || req.query?.confirm_receivable_writeoff || '').toLowerCase()) });
     if (!recvDec35.ok)
-      return res.status(409).json({ success: false, message: recvDec35.message, receivableDue: receivableDue35 });
+      return res.status(409).json({ success: false, code: 'BATCH_RECEIVABLE_WRITEOFF_CONFIRM_REQUIRED', needsConfirm: true, message: recvDec35.message, receivableDue: receivableDue35 });
     const vouchers = db.prepare('SELECT id, code, comment, profile_name, router_id, status, used_at FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId) || [];
     try {
       const users34 = await mikrotikService.getHotspotUsers(batch.router_id ?? null);
@@ -5143,7 +5145,7 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
       const usedMikrotik = sync34.counts.usedNew + sync34.counts.keptUsed;
       const decision34 = require('../services/moneyAudit34Service').batchDeleteDecision({
         mikrotikSynced: true, usedCount: usedMikrotik, confirmRisk: confirmUsed });
-      if (!decision34.ok) return res.status(409).json({ success: false, message: decision34.message, usedCount: usedMikrotik });
+      if (!decision34.ok) return res.status(409).json({ success: false, code: 'BATCH_USED_MIKROTIK_CONFIRM_REQUIRED', needsConfirm: true, message: decision34.message, usedCount: usedMikrotik });
     } catch (e) {
       return res.status(502).json({ success: false, message: 'Status MikroTik batch belum tersinkron (' + e.message + '); hapus berhenti.' });
     }

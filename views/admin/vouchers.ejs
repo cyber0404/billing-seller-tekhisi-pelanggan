@@ -293,6 +293,13 @@
         <input class="fc" id="deleteBatchReason" type="text" maxlength="500" placeholder="Contoh: batch salah profil, belum dicetak">
         <div class="hint">Alasan tercatat di Log Aktivitas.</div>
       </div>
+      <div id="deleteBatchError" role="alert" style="display:none;font-size:13px;margin-bottom:12px;padding:10px 12px;border-radius:10px;border:1px solid rgba(239,68,68,.55);background:rgba(239,68,68,.12)"></div>
+      <div class="fg" id="deleteBatchReceivableWrap" style="display:none;padding:10px 12px;border-radius:10px;border:1px solid rgba(245,158,11,.55);background:rgba(245,158,11,.12)">
+        <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+          <input type="checkbox" id="deleteBatchConfirmReceivable" value="1" style="width:20px;height:20px;flex:none">
+          <span id="deleteBatchReceivableText"></span>
+        </label>
+      </div>
       <div class="fg" id="deleteBatchUsedWrap" style="display:none">
         <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
           <input type="checkbox" id="deleteBatchConfirmUsed" value="1" style="width:20px;height:20px;flex:none">
@@ -1121,7 +1128,7 @@
                 <button class="btn btn-p btn-sm sync-btn" onclick="syncBatch(${Number(b.id) || 0}, this)"><i class="bi bi-arrow-repeat"></i> Sinkron</button>
                 <a class="btn btn-g btn-sm" target="_blank" href="${printHref}"><i class="bi bi-printer"></i> ${I18N.actionPrint}</a>
                 <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${Number(b.id) || 0}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
-                <button class="btn btn-g btn-sm" data-label="${esc((b.profile_name||'Batch')+' • '+routerName+' • '+qty+' voucher')}" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}', this.dataset.label, ${Number(b.used_count || 0)})"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
+                <button class="btn btn-g btn-sm" data-label="${esc((b.profile_name||'Batch')+' • '+routerName+' • '+qty+' voucher')}" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}', this.dataset.label, ${Number(b.used_count || 0)}, ${Number(b.receivable_due || 0)})"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
               </td>
             </tr>`;
         }).join('');
@@ -1296,19 +1303,15 @@
   }
 
   let pendingDeleteBatch = null;
-  function deleteBatch(id, status, label, usedCount) {
-    if (String(status) === 'creating') {
-      return alert(I18N.deleteCreatingWarn);
-    }
-    pendingDeleteBatch = { id, usedCount: Number(usedCount || 0) };
-    document.getElementById('deleteBatchSummary').textContent =
-      `${I18N.deleteConfirmPrefix} #${id}${label ? ' \u201c' + label + '\u201d' : ''}?\n\n` +
-      `${I18N.deleteConfirmLine1}\n${I18N.deleteConfirmLine2}`;
-    document.getElementById('deleteBatchReason').value = '';
+  function showDeleteBatchError(msg) {
+    const el = document.getElementById('deleteBatchError');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.style.display = msg ? '' : 'none';
+  }
+  function syncDeleteBatchConfirmations() {
     const usedWrap = document.getElementById('deleteBatchUsedWrap');
-    const confirmUsed = document.getElementById('deleteBatchConfirmUsed');
-    confirmUsed.checked = false;
-    if (pendingDeleteBatch.usedCount > 0) {
+    if (pendingDeleteBatch && pendingDeleteBatch.usedCount > 0) {
       usedWrap.style.display = '';
       document.getElementById('deleteBatchUsedText').textContent =
         'Batch ini punya ' + pendingDeleteBatch.usedCount +
@@ -1317,21 +1320,62 @@
     } else {
       usedWrap.style.display = 'none';
     }
+    const recvWrap = document.getElementById('deleteBatchReceivableWrap');
+    if (pendingDeleteBatch && pendingDeleteBatch.receivableDue > 0) {
+      recvWrap.style.display = '';
+      document.getElementById('deleteBatchReceivableText').textContent =
+        'Batch ini masih piutang seller Rp ' +
+        pendingDeleteBatch.receivableDue.toLocaleString('id-ID') +
+        ' belum setor. Menghapus batch akan menghapus/diikhlaskan ' +
+        'piutang itu, dan penghapusan piutang akan tercatat. ' +
+        'Saya setuju piutang itu dihapus/diikhlaskan.';
+    } else {
+      recvWrap.style.display = 'none';
+    }
+  }
+  function deleteBatch(id, status, label, usedCount, receivableDue) {
+    if (String(status) === 'creating') {
+      return alert(I18N.deleteCreatingWarn);
+    }
+    pendingDeleteBatch = { id, usedCount: Number(usedCount || 0),
+      receivableDue: Math.max(0, Number(receivableDue || 0)) };
+    document.getElementById('deleteBatchSummary').textContent =
+      `${I18N.deleteConfirmPrefix} #${id}${label ? ' \u201c' + label + '\u201d' : ''}?\n\n` +
+      `${I18N.deleteConfirmLine1}\n${I18N.deleteConfirmLine2}`;
+    document.getElementById('deleteBatchReason').value = '';
+    document.getElementById('deleteBatchConfirmUsed').checked = false;
+    document.getElementById('deleteBatchConfirmReceivable').checked = false;
+    showDeleteBatchError('');
+    syncDeleteBatchConfirmations();
     openModal('deleteBatchModal');
     document.getElementById('deleteBatchReason').focus();
   }
 
   document.getElementById('deleteBatchSubmit')?.addEventListener('click', async function () {
     if (!pendingDeleteBatch || this.disabled) return;
-    const { id, usedCount } = pendingDeleteBatch;
+    const { id, usedCount, receivableDue } = pendingDeleteBatch;
     const reason = document.getElementById('deleteBatchReason').value.trim();
     if (reason.length < 3) {
-      return alert('Alasan hapus batch wajib diisi (minimal 3 karakter). Batch tidak dihapus.');
+      showDeleteBatchError('Alasan hapus batch wajib diisi (minimal 3 karakter). Batch tidak dihapus.');
+      document.getElementById('deleteBatchReason').focus();
+      return;
     }
     const confirmUsed = document.getElementById('deleteBatchConfirmUsed').checked;
     if (usedCount > 0 && !confirmUsed) {
-      return alert('Batch punya voucher terpakai. Centang konfirmasi penghapusan riwayat omzet dulu, atau Batal.');
+      showDeleteBatchError('Batch punya voucher terpakai. Centang persetujuan penghapusan riwayat omzet dulu, atau Batal.');
+      document.getElementById('deleteBatchConfirmUsed').focus();
+      return;
     }
+    const confirmReceivable =
+      document.getElementById('deleteBatchConfirmReceivable').checked;
+    if (receivableDue > 0 && !confirmReceivable) {
+      showDeleteBatchError('Batch ini masih piutang seller Rp ' +
+        receivableDue.toLocaleString('id-ID') + ' belum setor. ' +
+        'Centang persetujuan penghapusan piutang dulu, atau Batal.');
+      document.getElementById('deleteBatchConfirmReceivable').focus();
+      return;
+    }
+    showDeleteBatchError('');
     const routerId = getRouterId();
     const url = routerId ? `/admin/api/vouchers/batches/${id}/delete?routerId=${routerId}` : `/admin/api/vouchers/batches/${id}/delete`;
     this.disabled = true;
@@ -1339,9 +1383,36 @@
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason, confirm_used: confirmUsed ? '1' : '' })
+        body: JSON.stringify({ reason, confirm_used: confirmUsed ? '1' : '',
+          confirm_receivable_writeoff: confirmReceivable ? '1' : '' })
       });
       const data = await res.json().catch(() => null);
+      // Server minta konfirmasi yang belum tampil di dialog
+      // (piutang/terpakai berubah sesudah daftar dimuat): tampilkan
+      // centangnya di dialog ini juga, alasan tetap, tanpa alert.
+      if (res.status === 409 && data &&
+          data.code === 'BATCH_RECEIVABLE_WRITEOFF_CONFIRM_REQUIRED') {
+        pendingDeleteBatch.receivableDue =
+          Math.max(0, Number(data.receivableDue || 0));
+        document.getElementById('deleteBatchConfirmReceivable').checked = false;
+        syncDeleteBatchConfirmations();
+        showDeleteBatchError(gobesErrorText(data.error,
+          'Centang persetujuan penghapusan piutang dulu, atau Batal.'));
+        document.getElementById('deleteBatchConfirmReceivable').focus();
+        return;
+      }
+      if (res.status === 409 && data &&
+          (data.code === 'BATCH_USED_CONFIRM_REQUIRED' ||
+           data.code === 'BATCH_USED_MIKROTIK_CONFIRM_REQUIRED')) {
+        pendingDeleteBatch.usedCount =
+          Math.max(pendingDeleteBatch.usedCount, Number(data.usedCount || 0));
+        document.getElementById('deleteBatchConfirmUsed').checked = false;
+        syncDeleteBatchConfirmations();
+        showDeleteBatchError(gobesErrorText(data.error,
+          'Centang persetujuan penghapusan riwayat omzet dulu, atau Batal.'));
+        document.getElementById('deleteBatchConfirmUsed').focus();
+        return;
+      }
       const countsOk = data && ['deletedVouchers','usedCount','deletedMikrotikUsers','alreadyMissingMikrotikUsers','verifiedMissingMikrotikUsers']
         .every(k => Number.isSafeInteger(data[k]) && data[k] >= 0);
       if (!res.ok || !data || data.success !== true || data.deletedBatchId !== id ||
@@ -1354,7 +1425,7 @@
       await reloadBatches();
       alert(`${I18N.deleteSuccessPrefix} ${batchLabel(id)} ${I18N.deleteSuccessSuffix} ${I18N.deletedVouchersPrefix} ${angkaBatch(data.deletedVouchers)}. MikroTik terhapus: ${angkaBatch(data.deletedMikrotikUsers)}, sudah tidak ada: ${angkaBatch(data.alreadyMissingMikrotikUsers)}, terverifikasi hilang: ${angkaBatch(data.verifiedMissingMikrotikUsers)}. ${I18N.usedPrefix} ${angkaBatch(data.usedCount)}.`);
     } catch (e) {
-      alert(gobesErrorText(e));
+      showDeleteBatchError(gobesErrorText(e));
     } finally {
       this.disabled = false;
     }

@@ -425,7 +425,7 @@ function batchDeleteReceivableDecision({ receivableDue = 0, confirmReceivableWri
   const due = Number(receivableDue) || 0;
   if (due > 0 && confirmReceivableWriteOff !== true)
     return { ok: false, needsConfirm: true, receivableDue: due,
-      message: `Batch ini masih piutang seller Rp ${due.toLocaleString('id-ID')} belum setor; menghapus batch menghilangkan piutang itu. Kirim confirm_receivable_writeoff=1 + alasan bila memang dihapus/diikhlaskan, penghapusan piutang akan tercatat.` };
+      message: `Batch ini masih piutang seller Rp ${due.toLocaleString('id-ID')} belum setor. Menghapus batch akan menghapus/diikhlaskan piutang itu, dan penghapusan piutang akan tercatat. Centang persetujuan penghapusan piutang di dialog bila memang disengaja.` };
   return { ok: true, receivableDue: due, writeOff: due > 0 };
 }
 /** Catat penghapusan piutang batch (audit + review) sebelum batch hilang. */
