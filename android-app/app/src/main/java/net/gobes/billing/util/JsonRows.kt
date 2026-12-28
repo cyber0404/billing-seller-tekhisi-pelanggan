@@ -150,8 +150,35 @@ object JsonRows {
         fun norm(v: String) = v.trim().replace(Regex("\\s+"), " ").lowercase()
         if (norm(clean(receipt, "customerName")) != norm(customerName) ||
             norm(customerName).isEmpty()) return false
-        if (norm(clean(receipt, "period")) != norm(period) ||
-            norm(period).isEmpty()) return false
+        // Periode APK "1/2027", struk server "Januari 2027" (+
+        // periodMonth/periodYear numerik): samakan sebagai
+        // (bulan, tahun), bukan teks persis — dulu selalu tidak
+        // cocok sehingga Bayar & Cetak menolak hasil lunas dan
+        // kunci idempotency tidak pernah dilepas.
+        fun parsePeriod(v: String): Pair<Int, Int>? {
+            val s = norm(v)
+            Regex("^(\\d{1,2})/(\\d{4})$").matchEntire(s)?.let {
+                val m = it.groupValues[1].toInt()
+                val y = it.groupValues[2].toInt()
+                return if (m in 1..12 && y in 2000..2100) m to y else null
+            }
+            val months = listOf("januari", "februari", "maret", "april",
+                "mei", "juni", "juli", "agustus", "september",
+                "oktober", "november", "desember")
+            Regex("^([a-z]+) (\\d{4})$").matchEntire(s)?.let {
+                val m = months.indexOf(it.groupValues[1]) + 1
+                val y = it.groupValues[2].toInt()
+                return if (m in 1..12 && y in 2000..2100) m to y else null
+            }
+            return null
+        }
+        val expectedPeriod = parsePeriod(period) ?: return false
+        val rm = strictLong(receipt, "periodMonth")
+        val ry = strictLong(receipt, "periodYear")
+        val receiptPeriod = if (rm != null && ry != null &&
+            rm in 1..12 && ry in 2000..2100) rm.toInt() to ry.toInt()
+            else parsePeriod(clean(receipt, "period")) ?: return false
+        if (receiptPeriod != expectedPeriod) return false
         val receiptAmount = strictMoney(receipt, "amount") ?: return false
         if (amount != null && receiptAmount != amount) return false
         return true

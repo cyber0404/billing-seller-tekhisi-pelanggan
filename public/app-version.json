@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 62,
-    "versionName": "1.8.0",
+    "versionCode": 63,
+    "versionName": "1.8.1",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v180.apk",
-    "sha256": "63c5f2b13ee901a809150994564f2905e899381cdd6c78770f720867961dd3fa",
+    "apkFileName": "GobesNet-Billing-v181.apk",
+    "sha256": "1b8c4ff74064f0ded02a24af9d374406130b588b8cf701150e9872c5d572df36",
     "forceUpdate": false,
-    "releaseNotes": "Semua sensor dibuka khusus admin utama: IP, detail audit, OTP e-wallet, diagnostik, Cindy admin, BUKA WA IP/MAC, arsip terhapus, payload Money Review, secret pengaturan, kolom password form admin tampil utuh. Kasir/teknisi/seller/portal/publik tetap tersamar. Created by Cyber 004."
+    "releaseNotes": "Histori pembayaran kasir terbaca dan bisa cetak ulang struk Bluetooth; Bayar & Cetak kasir/admin beres (periode struk Januari 2027 cocok 1/2027), printer bisa dipilih langsung. Created by Cyber 004."
   },
-  "releaseNotes": "Semua sensor dibuka khusus admin utama: IP, detail audit, OTP e-wallet, diagnostik, Cindy admin, BUKA WA IP/MAC, arsip terhapus, payload Money Review, secret pengaturan, kolom password form admin tampil utuh. Kasir/teknisi/seller/portal/publik tetap tersamar. Created by Cyber 004."
+  "releaseNotes": "Histori pembayaran kasir terbaca dan bisa cetak ulang struk Bluetooth; Bayar & Cetak kasir/admin beres (periode struk Januari 2027 cocok 1/2027), printer bisa dipilih langsung. Created by Cyber 004."
 }

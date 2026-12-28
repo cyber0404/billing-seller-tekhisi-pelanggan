@@ -1,5 +1,6 @@
 package net.gobes.billing.ui.admin
 
+import android.app.AlertDialog
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -26,12 +27,16 @@ import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.gobes.billing.util.dpPxF
+import net.gobes.billing.util.setMarginsDp
+import net.gobes.billing.util.setPaddingDp
 
 class AdminPaidHistoryFragment : Fragment() {
     private var _binding: FragmentAdminPaidHistoryBinding? = null
     private val binding get() = _binding!!
 
     private var paidInvoices = mutableListOf<JSONObject>()
+    private var paidSkipped = 0
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -54,6 +59,7 @@ class AdminPaidHistoryFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        MaintenanceBanner.attach(this)
 
         binding.swipeRefresh.setOnRefreshListener {
             loadPaidHistory(binding.etSearch.text.toString().trim())
@@ -63,6 +69,9 @@ class AdminPaidHistoryFragment : Fragment() {
             loadPaidHistory(binding.etSearch.text.toString().trim())
         }
 
+        // Kasir/admin bisa memilih printer langsung dari histori,
+        // tidak harus keluar ke pengaturan server dulu.
+        binding.tvPrinterStatus.setOnClickListener { showPrinterPicker(null) }
         updatePrinterStatus()
         loadPaidHistory()
     }
@@ -106,29 +115,45 @@ class AdminPaidHistoryFragment : Fragment() {
             if (responseStr != null) {
                 try {
                     val json = JSONObject(responseStr)
-                    if (json.optBoolean("success", true) == false) {
+                    if (!net.gobes.billing.util.JsonRows.successTrue(json)) {
+                        binding.tvTotalPaidSummary.text = "—"
                         binding.tvEmpty.text = "Riwayat lunas gagal dimuat: " +
-                            (json.optString("message").takeIf { it.isNotBlank() } ?: "server menolak.")
+                            (net.gobes.billing.util.JsonRows.clean(json, "message")
+                                .ifBlank { "server menolak/belum terbaca." })
                         binding.tvEmpty.visibility = View.VISIBLE
                         return@launch
                     }
-                    val arr = json.optJSONArray("data") ?: JSONArray()
+                    val arr = json.optJSONArray("data")
+                        ?: throw Exception("riwayat lunas belum terbaca")
+                    val (rows, skipped) = AdminCrud.objects(arr)
+                    paidSkipped = skipped
                     paidInvoices.clear()
                     var sumTotal = 0.0
-                    for (i in 0 until arr.length()) {
-                        val item = arr.getJSONObject(i)
+                    var unknownTotal = skipped
+                    for (item in rows) {
                         paidInvoices.add(item)
-                        sumTotal += item.optDouble("amount", 0.0)
+                        val amt = AdminCrud.moneyOrNull(item, "amount")
+                        if (amt == null) unknownTotal++ else sumTotal += amt
                     }
 
-                    val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
-                    binding.tvTotalPaidSummary.text = "${fmt.format(sumTotal)} (${paidInvoices.size} Transaksi)"
+                    val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
+                    val meta = json.optJSONObject("meta")
+                    val totalMeta = net.gobes.billing.util.JsonRows.strictCount(meta, "total")
+                    val truncNote = if (net.gobes.billing.util.JsonRows
+                            .strictBoolean(meta, "truncated") == true)
+                        " — menampilkan ${paidInvoices.size} terbaru" +
+                            (totalMeta?.let { " dari $it" } ?: "") +
+                            ", total hanya daftar ini" else ""
+                    binding.tvTotalPaidSummary.text = "${fmt.format(sumTotal)} (${paidInvoices.size} Transaksi)" +
+                        (if (unknownTotal > 0) " + $unknownTotal nominal/baris belum terbaca" else "") +
+                        truncNote
 
                     renderHistory()
                     return@launch
                 } catch (_: Exception) {}
             }
 
+            binding.tvTotalPaidSummary.text = "—"
             binding.tvEmpty.text = "Gagal memuat riwayat lunas. Periksa koneksi lalu tarik untuk muat ulang."
             binding.tvEmpty.visibility = View.VISIBLE
         }
@@ -141,25 +166,32 @@ class AdminPaidHistoryFragment : Fragment() {
         container.addView(binding.tvEmpty)
 
         if (paidInvoices.isEmpty()) {
+            binding.tvEmpty.text = if (paidSkipped > 0)
+                "$paidSkipped baris riwayat lunas belum terbaca dari server; ini bukan berarti belum ada pembayaran."
+                else "Belum ada riwayat pembayaran"
             binding.tvEmpty.visibility = View.VISIBLE
             return
         }
         binding.tvEmpty.visibility = View.GONE
 
         val ctx = context ?: return
-        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+        val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
 
         for (inv in paidInvoices) {
-            val invId = inv.optInt("id")
-            fun clean(k: String) = inv.optString(k, "").trim()
-                .takeUnless { it.equals("null", true) || it == "-" } ?: ""
+            val invId = net.gobes.billing.util.JsonRows.strictId(inv, "id") ?: 0
+            fun clean(k: String) =
+                net.gobes.billing.util.JsonRows.clean(inv, k)
             val cName = clean("customer_name").ifBlank { "Nama belum terbaca" }
             val phone = clean("customer_phone")
             val pkgName = clean("package_name").ifBlank { "Paket belum terbaca" }
-            val amount = inv.optDouble("amount", 0.0)
-            val period = if (inv.optInt("period_month") in 1..12 && inv.optInt("period_year") > 0)
-                "${inv.optInt("period_month")}/${inv.optInt("period_year")}" else "periode belum terbaca"
-            val paidAt = clean("paid_at").ifBlank { "waktu lunas belum terbaca" }
+            val amount = net.gobes.billing.util.JsonRows.strictMoney(inv, "amount")?.toDouble()
+            val invStatus = net.gobes.billing.util.JsonRows.invoiceStatus(inv)
+            val amountText = if (amount != null) fmt.format(amount) else "nominal belum terbaca"
+            val pm = net.gobes.billing.util.JsonRows.strictLong(inv, "period_month")
+            val py = net.gobes.billing.util.JsonRows.strictLong(inv, "period_year")
+            val period = if (pm != null && py != null && pm in 1..12 && py in 2000..2100)
+                "$pm/$py" else "periode belum terbaca"
+            val paidAt = net.gobes.billing.util.formatTanggalId(clean("paid_at"))
             val paidBy = clean("paid_by_name").ifBlank { "belum terbaca" }
 
             val card = CardView(ctx).apply {
@@ -167,15 +199,15 @@ class AdminPaidHistoryFragment : Fragment() {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    setMargins(0, 0, 0, 20)
+                    setMarginsDp(0, 0, 0, 20)
                 }
-                radius = 24f
+                radius = dpPxF(24f)
                 setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.card_dark))
             }
 
             val cardContent = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(32, 28, 32, 28)
+                setPaddingDp(24, 28, 24, 28)
             }
 
             // Top Row
@@ -186,15 +218,16 @@ class AdminPaidHistoryFragment : Fragment() {
 
             val tvTitle = TextView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text = "#INV-$invId • $cName"
+                text = (if (invId > 0) "#INV-$invId" else "nomor belum terbaca") + " • $cName"
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_white))
                 textSize = 14.5f
                 setTypeface(null, android.graphics.Typeface.BOLD)
             }
 
             val tvBadge = TextView(ctx).apply {
-                text = "\u2705 LUNAS"
-                setTextColor(ContextCompat.getColor(ctx, R.color.success))
+                text = if (invStatus == "paid") "LUNAS" else "STATUS BELUM TERBACA"
+                setTextColor(ContextCompat.getColor(ctx,
+                    if (invStatus == "paid") R.color.success else R.color.text_muted))
                 textSize = 11f
                 setTypeface(null, android.graphics.Typeface.BOLD)
             }
@@ -205,18 +238,21 @@ class AdminPaidHistoryFragment : Fragment() {
 
             // Info
             val tvDetails = TextView(ctx).apply {
-                text = "\uD83D\uDCB0 Jumlah: ${fmt.format(amount)} (Periode: $period)\n\uD83D\uDCE6 Paket: $pkgName | \uD83D\uDCF1 $phone\n\uD83D\uDCC5 Bayar: $paidAt ($paidBy)"
+                text = "\uD83D\uDCB0 Jumlah: $amountText (Periode: $period)\n\uD83D\uDCE6 Paket: $pkgName | \uD83D\uDCF1 ${phone.ifBlank { "nomor belum terbaca" }}\n\uD83D\uDCC5 Bayar: $paidAt ($paidBy)"
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
                 textSize = 11.5f
-                setPadding(0, 8, 0, 12)
+                setPaddingDp(0, 8, 0, 12)
             }
             cardContent.addView(tvDetails)
 
             // Reprint Button
             val btnReprint = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                visibility = if (invStatus == "paid" && invId > 0 && amount != null &&
+                    cName != "Nama belum terbaca" && period != "periode belum terbaca")
+                    View.VISIBLE else View.GONE
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    80
+                    net.gobes.billing.util.dpPx(52)
                 )
                 text = "\uD83D\uDDA8 Cetak Ulang Struk (Bluetooth)"
                 textSize = 11f
@@ -227,8 +263,9 @@ class AdminPaidHistoryFragment : Fragment() {
                         customerName = cName,
                         packageName = pkgName,
                         period = period,
-                        amountFormatted = fmt.format(amount),
-                        paymentDate = paidAt
+                        amountFormatted = amountText,
+                        paymentDate = paidAt + " (salinan)",
+                        collectorName = paidBy
                     )
                 }
             }
@@ -239,19 +276,51 @@ class AdminPaidHistoryFragment : Fragment() {
         }
     }
 
+    private fun showPrinterPicker(afterPick: (() -> Unit)?) {
+        val ctx = context ?: return
+        val printers = BluetoothPrinterHelper.getPairedPrinters()
+        if (printers.isEmpty()) {
+            Toast.makeText(ctx,
+                "Belum ada printer Bluetooth terpasang di HP. Pasangkan dulu di Bluetooth Android.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        val session = CustomerApplication.sessionManager
+        val names = printers.map { "${it.name} (${it.address})" }.toTypedArray()
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle("Pilih Printer Bluetooth")
+            .setItems(names) { _, which ->
+                val p = printers[which]
+                session.setPrinter(p.address, p.name, session.isPrinter80mm())
+                updatePrinterStatus()
+                afterPick?.invoke()
+            }
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.setOnShowListener {
+            net.gobes.billing.util.ThemeManager.styleDialog(dialog)
+        }
+        dialog.show()
+    }
+
     private fun printBluetoothReceipt(
         invoiceNumber: String,
         customerName: String,
         packageName: String,
         period: String,
         amountFormatted: String,
-        paymentDate: String
+        paymentDate: String,
+        collectorName: String = ""
     ) {
         val ctx = context ?: return
         val session = CustomerApplication.sessionManager
         val mac = session.getPrinterMac()
         if (mac.isEmpty()) {
-            Toast.makeText(ctx, "Pilih printer Bluetooth di menu Pengaturan terlebih dahulu", Toast.LENGTH_LONG).show()
+            showPrinterPicker {
+                printBluetoothReceipt(invoiceNumber, customerName,
+                    packageName, period, amountFormatted, paymentDate,
+                    collectorName)
+            }
             return
         }
 
@@ -268,13 +337,13 @@ class AdminPaidHistoryFragment : Fragment() {
                 packageName = packageName,
                 period = period,
                 amountFormatted = amountFormatted,
-                collectorName = "Admin / Kasir",
+                collectorName = collectorName.ifBlank { "penerima belum terbaca" },
                 paymentDate = paymentDate
             )
             if (res.isSuccess) {
                 Toast.makeText(ctx, "Struk berhasil dicetak!", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(ctx, "Gagal mencetak: ${res.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, "Gagal mencetak. Periksa printer Bluetooth lalu coba lagi.", Toast.LENGTH_LONG).show()
             }
         }
     }

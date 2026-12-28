@@ -24,6 +24,7 @@ const paymentSvc = require('../services/paymentService');
 const ticketSvc = require('../services/ticketService');
 const voucherPaymentSvc = require('../services/voucherPaymentService');
 const moneyPolicy = require('../utils/moneyRolePolicy');
+const cashierActorMatch = require('../utils/invoiceDisplay');
 const moneyStatus42 = require('../utils/moneyStatus');
 const adminSvc = require('../services/adminService');
 const agentSvc = require('../services/agentService');
@@ -2341,15 +2342,36 @@ router.get('/app/admin/paid-invoices', requireAdminApiAuth, (req, res) => {
       WHERE (LOWER(TRIM(COALESCE(i.status,''))) = 'paid' OR LOWER(TRIM(COALESCE(i.status,''))) = 'lunas')
     `;
     const params = [];
-    // Kasir hanya riwayat pembayaran yang ia catat sendiri.
-    const cashierPaid = isCashierApi(req);
-    if (cashierPaid) {
-      q += ` AND LOWER(TRIM(COALESCE(i.paid_by_name,''))) IN (?, ?)`;
-      params.push(String(req.admin?.name || '').trim().toLowerCase(),
-        String(req.admin?.username || '').trim().toLowerCase());
+    // Kasir hanya riwayat pembayaran yang ia catat sendiri, tetapi
+    // penerima tercatat dalam bentuk label sah "Kasir Nama
+    // (@username)" / "Kasir Nama" / nama saja (jalur bayar APK
+    // menulis bentuk pertama). Definisi pencocokan yang sama
+    // dengan Laporan Kasir (utils/invoiceDisplay) — dulu hanya
+    // cocok nama/username polos sehingga riwayat kasir kosong
+    // dan struk tidak bisa dicetak ulang, padahal admin terbaca.
+    // Kasir lain/admin/QRIS tidak ikut bocor: alias ambigu
+    // antar-kasir tidak diatribusikan ke kasir yang login.
+    let cashierWhere = '';
+    if (isCashierApi(req)) {
+      const allCashiers = adminSvc.getAllCashiers() || [];
+      const cashierId = Number(req.admin?.cashierId || req.admin?.id || 0);
+      const selectedCashier = allCashiers.find(
+        (c) => Number(c.id) === cashierId) || {
+        id: cashierId || null,
+        name: req.admin?.name || '',
+        username: req.admin?.username || ''
+      };
+      const actor = cashierActorMatch.cashierActorMatchSql(
+        'i.paid_by_name',
+        cashierActorMatch.cashierReportMatch(allCashiers, selectedCashier));
+      cashierWhere = ` AND ${actor.sql}`;
+      q += cashierWhere;
+      params.push(...actor.params);
     }
+    let searchWhere = '';
     if (search) {
-      q += ` AND (c.name LIKE ? OR c.phone LIKE ? OR c.pppoe_username LIKE ? OR i.id LIKE ?)`;
+      searchWhere = ` AND (c.name LIKE ? OR c.phone LIKE ? OR c.pppoe_username LIKE ? OR i.id LIKE ?)`;
+      q += searchWhere;
       const s = `%${search}%`;
       params.push(s, s, s, s);
     }
@@ -2358,8 +2380,7 @@ router.get('/app/admin/paid-invoices', requireAdminApiAuth, (req, res) => {
     const totalPaid = Number(db.prepare(
       `SELECT COUNT(*) AS c FROM invoices i JOIN customers c ON c.id = i.customer_id
        WHERE (LOWER(TRIM(COALESCE(i.status,''))) = 'paid' OR LOWER(TRIM(COALESCE(i.status,''))) = 'lunas')` +
-      (cashierPaid ? ` AND LOWER(TRIM(COALESCE(i.paid_by_name,''))) IN (?, ?)` : '') +
-      (search ? ` AND (c.name LIKE ? OR c.phone LIKE ? OR c.pppoe_username LIKE ? OR i.id LIKE ?)` : '')
+      cashierWhere + searchWhere
     ).get(...params)?.c || 0);
     res.json({ success: true, data: list,
       meta: { limit: 100, total: totalPaid, returned: list.length,
