@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.28.170431",
-  "notes": "histori kasir terbaca cetak ulang struk APK v181 bayar cetak periode cocok printer pilih langsung pembayaran tidak diubah",
+  "version": "2026.12.28.182952",
+  "notes": "hapus permanen pelanggan balasan kosong MikroTik RouterOS7 tidak error pembayaran tidak diubah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2014,8 +2014,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "1d6b6e47b3356a3f2ee5d202d77a03602a69b7b9679a74eaf02790a3dc6c66c5",
-      "size": 105674
+      "sha256": "9d478bdd98f593739ffc7226abf57c1275609545280e50f80c2e4847be90030a",
+      "size": 104624
     },
     {
       "path": "services/moneyAudit32Service.js",
@@ -2396,6 +2396,11 @@
       "path": "utils/mikhmonPrintTemplate.js",
       "sha256": "63cc863f654d05df74c3e1f8c5fafc7807dac14d5fe6743f61fb759848932f82",
       "size": 13415
+    },
+    {
+      "path": "utils/mikrotikChannelPatch.js",
+      "sha256": "9e71a8d41aeb4edb29cd7112efb36612ebecae1fc72dfae2d1dea1ee664bce74",
+      "size": 3486
     },
     {
       "path": "utils/mikrotikInterfaceRoles.js",
