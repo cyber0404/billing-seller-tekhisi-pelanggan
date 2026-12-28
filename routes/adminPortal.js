@@ -10371,7 +10371,7 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
         String(req.body?.confirm_receivable_writeoff || '').toLowerCase()) });
     if (!recvDec35.ok)
       return res.status(409).json({ error: recvDec35.message, code: 'BATCH_RECEIVABLE_WRITEOFF_CONFIRM_REQUIRED', needsConfirm: true, receivableDue: receivableDue35 });
-    const vouchers = db.prepare('SELECT id, code, comment, profile_name, router_id, status, used_at FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
+    const vouchers = db.prepare('SELECT id, code, password, comment, last_seen_comment, last_seen_uptime, profile_name, router_id, status, used_at FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
     // Audit34 S25: sinkron/cek MikroTik dulu; terpakai di MikroTik
     // walau DB masih 'created' wajib konfirmasi risiko.
     try {
@@ -10401,9 +10401,22 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
     let mikrotikResult;
     try {
       mikrotikResult = await deleteVoucherBatchUsers({
-        batch, vouchers, routerId, mikrotik: mikrotikService
+        batch, vouchers, routerId, mikrotik: mikrotikService,
+        // Voucher terpakai comment-nya berubah jadi kedaluwarsa
+        // Mikhmon; centang terpakai = bukti, jangan menghambat.
+        confirmUsed: ['1', 'true', 'yes'].includes(
+          String(req.body?.confirm_used || '').trim().toLowerCase()),
+        confirmSkipForeign: ['1', 'true', 'yes'].includes(
+          String(req.body?.confirm_skip_foreign || '').trim().toLowerCase())
       });
     } catch (e) {
+      if (e && e.code === 'BATCH_FOREIGN_USER_CONFIRM_REQUIRED') {
+        return res.status(409).json({
+          error: e.message, code: e.code, needsConfirm: true,
+          foreignCodes: (e.details && e.details.foreignCodes) || [],
+          details: e.details || null
+        });
+      }
       return res.status(502).json({
         error: e.message, code: e.code || 'VOUCHER_BATCH_DELETE_FAILED',
         details: e.details || null
@@ -10420,7 +10433,8 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
         action: 'DELETE_VOUCHER_BATCH', entity_type: 'voucher_batch', entity_id: String(batchId),
         actor_type: sessionRole(req) || 'admin', actor_name: resolvePaidByName(req, 'Admin'),
         details: { reason: deleteReason, profile: batch.profile_name, routerId: batch.router_id,
-          total: stats?.total || 0, used: stats?.used || 0 } }); } catch (_) {}
+          total: stats?.total || 0, used: stats?.used || 0,
+          skippedForeign: (mikrotikResult.skippedForeign || []).map(f => f.code) } }); } catch (_) {}
       db.prepare('DELETE FROM vouchers WHERE batch_id = ?').run(batchId);
       const del = db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId);
       if (del.changes !== 1) throw new Error('Batch berubah saat dihapus.');
@@ -10431,7 +10445,9 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
       deletedVouchers: stats?.total || 0, usedCount: stats?.used || 0,
       deletedMikrotikUsers: mikrotikResult.deleted,
       alreadyMissingMikrotikUsers: mikrotikResult.alreadyMissing,
-      verifiedMissingMikrotikUsers: mikrotikResult.verifiedMissing
+      verifiedMissingMikrotikUsers: mikrotikResult.verifiedMissing,
+      skippedForeignMikrotikUsers: mikrotikResult.skippedForeignCount || 0,
+      skippedForeignCodes: (mikrotikResult.skippedForeign || []).map(f => f.code)
     });
   } catch (e) {
     res.status(500).json({ error: e.message });

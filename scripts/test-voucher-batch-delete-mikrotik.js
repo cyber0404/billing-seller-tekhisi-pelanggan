@@ -15,7 +15,8 @@ const eq = (a, b, name) => {
 };
 const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
 const batch = { id: 9, profile_name: '7-Jam' };
-const vouchers = [{ code: '7haaa1' }, { code: '7hbbb2' }, { code: '7hccc3' }];
+const COMMENT = 'vc-9-12.22.26-Adhar 7h';
+const vouchers = [{ code: '7haaa1', comment: COMMENT }, { code: '7hbbb2', comment: COMMENT }, { code: '7hccc3', comment: COMMENT }];
 
 function fakeMikrotik(users, opts = {}) {
   const state = users.map(u => ({ ...u }));
@@ -40,9 +41,9 @@ function fakeMikrotik(users, opts = {}) {
 (async () => {
   // Sukses: 2 terhapus, 1 sudah tidak ada, verifikasi semua hilang.
   let mt = fakeMikrotik([
-    { id: '*1', name: '7haaa1', profile: '7-Jam' },
-    { id: '*2', name: '7hbbb2', profile: '7-Jam' },
-    { id: '*9', name: 'lainnya', profile: '7-Jam' }
+    { id: '*1', name: '7haaa1', profile: '7-Jam', comment: COMMENT },
+    { id: '*2', name: '7hbbb2', profile: '7-Jam', comment: COMMENT },
+    { id: '*9', name: 'lainnya', profile: '7-Jam', comment: 'vc-99-12.22.26-Lain 7h' }
   ]);
   let r = await deleteVoucherBatchUsers({ batch, vouchers, routerId: 2, mikrotik: mt });
   eq(r.deleted, 2, 'user MikroTik batch terhapus');
@@ -53,8 +54,8 @@ function fakeMikrotik(users, opts = {}) {
 
   // Gagal sebagian: error, tidak diklaim terhapus, retry aman.
   mt = fakeMikrotik([
-    { id: '*1', name: '7haaa1', profile: '7-Jam' },
-    { id: '*2', name: '7hbbb2', profile: '7-Jam' }
+    { id: '*1', name: '7haaa1', profile: '7-Jam', comment: COMMENT },
+    { id: '*2', name: '7hbbb2', profile: '7-Jam', comment: COMMENT }
   ], { failIds: ['*2'] });
   await assert.rejects(
     deleteVoucherBatchUsers({ batch, vouchers, routerId: 2, mikrotik: mt }),
@@ -64,7 +65,7 @@ function fakeMikrotik(users, opts = {}) {
     'yang gagal masih ada, yang berhasil sudah hilang untuk retry');
 
   // Hapus diam-diam tidak hilang: verifikasi menangkap.
-  mt = fakeMikrotik([{ id: '*1', name: '7haaa1', profile: '7-Jam' }],
+  mt = fakeMikrotik([{ id: '*1', name: '7haaa1', profile: '7-Jam', comment: COMMENT }],
     { keepIds: ['*1'] });
   await assert.rejects(
     deleteVoucherBatchUsers({ batch, vouchers: [vouchers[0]], routerId: 2, mikrotik: mt }),
@@ -78,8 +79,8 @@ function fakeMikrotik(users, opts = {}) {
     /profil MikroTik 1-Hari bukan 7-Jam/, 'profil beda ditolak');
   n++; console.log('ok - kode profil beda tidak dihapus');
   mt = fakeMikrotik([
-    { id: '*1', name: '7haaa1', profile: '7-Jam' },
-    { id: '*2', name: '7haaa1', profile: '7-Jam' }
+    { id: '*1', name: '7haaa1', profile: '7-Jam', comment: COMMENT },
+    { id: '*2', name: '7haaa1', profile: '7-Jam', comment: COMMENT }
   ]);
   await assert.rejects(
     deleteVoucherBatchUsers({ batch, vouchers: [vouchers[0]], routerId: 2, mikrotik: mt }),
@@ -105,7 +106,8 @@ function fakeMikrotik(users, opts = {}) {
     api.indexOf('// ─── ADMIN NATIVE: ROUTER MIKROTIK'));
   ok('API hapus MikroTik sebelum DB, error tidak ditelan',
     apiDelete.indexOf('deleteVoucherBatchUsers') < apiDelete.indexOf("DELETE FROM voucher_batches")
-    && apiDelete.includes('res.status(502)') && !apiDelete.includes('catch (_) {}'));
+    && apiDelete.includes('res.status(502)')
+    && apiDelete.includes('BATCH_FOREIGN_USER_CONFIRM_REQUIRED'));
   ok('UI konfirmasi jujur user MikroTik ikut dihapus',
     read('views/admin/vouchers.ejs').includes('ikut dihapus dan diverifikasi hilang')
     && !read('views/admin/vouchers.ejs').includes('TIDAK menghapus pengguna'));

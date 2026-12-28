@@ -300,6 +300,12 @@
           <span id="deleteBatchReceivableText"></span>
         </label>
       </div>
+      <div class="fg" id="deleteBatchForeignWrap" style="display:none;padding:10px 12px;border-radius:10px;border:1px solid rgba(245,158,11,.55);background:rgba(245,158,11,.12)">
+        <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+          <input type="checkbox" id="deleteBatchConfirmForeign" value="1" style="width:20px;height:20px;flex:none">
+          <span id="deleteBatchForeignText"></span>
+        </label>
+      </div>
       <div class="fg" id="deleteBatchUsedWrap" style="display:none">
         <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
           <input type="checkbox" id="deleteBatchConfirmUsed" value="1" style="width:20px;height:20px;flex:none">
@@ -1332,19 +1338,33 @@
     } else {
       recvWrap.style.display = 'none';
     }
+    const foreignWrap = document.getElementById('deleteBatchForeignWrap');
+    const foreignCodes = (pendingDeleteBatch && pendingDeleteBatch.foreignCodes) || [];
+    if (foreignCodes.length) {
+      foreignWrap.style.display = '';
+      document.getElementById('deleteBatchForeignText').textContent =
+        foreignCodes.length + ' kode di MikroTik comment-nya bukan milik ' +
+        'batch ini (' + foreignCodes.join(', ') + '). User itu TIDAK akan ' +
+        'dihapus; hanya batch Billing yang dihapus. Saya paham kode itu ' +
+        'tetap ada di MikroTik.';
+    } else {
+      foreignWrap.style.display = 'none';
+    }
   }
   function deleteBatch(id, status, label, usedCount, receivableDue) {
     if (String(status) === 'creating') {
       return alert(I18N.deleteCreatingWarn);
     }
     pendingDeleteBatch = { id, usedCount: Number(usedCount || 0),
-      receivableDue: Math.max(0, Number(receivableDue || 0)) };
+      receivableDue: Math.max(0, Number(receivableDue || 0)),
+      foreignCodes: [] };
     document.getElementById('deleteBatchSummary').textContent =
       `${I18N.deleteConfirmPrefix} #${id}${label ? ' \u201c' + label + '\u201d' : ''}?\n\n` +
       `${I18N.deleteConfirmLine1}\n${I18N.deleteConfirmLine2}`;
     document.getElementById('deleteBatchReason').value = '';
     document.getElementById('deleteBatchConfirmUsed').checked = false;
     document.getElementById('deleteBatchConfirmReceivable').checked = false;
+    document.getElementById('deleteBatchConfirmForeign').checked = false;
     showDeleteBatchError('');
     syncDeleteBatchConfirmations();
     openModal('deleteBatchModal');
@@ -1353,7 +1373,7 @@
 
   document.getElementById('deleteBatchSubmit')?.addEventListener('click', async function () {
     if (!pendingDeleteBatch || this.disabled) return;
-    const { id, usedCount, receivableDue } = pendingDeleteBatch;
+    const { id, usedCount, receivableDue, foreignCodes } = pendingDeleteBatch;
     const reason = document.getElementById('deleteBatchReason').value.trim();
     if (reason.length < 3) {
       showDeleteBatchError('Alasan hapus batch wajib diisi (minimal 3 karakter). Batch tidak dihapus.');
@@ -1375,6 +1395,15 @@
       document.getElementById('deleteBatchConfirmReceivable').focus();
       return;
     }
+    const confirmForeign =
+      document.getElementById('deleteBatchConfirmForeign').checked;
+    if ((foreignCodes || []).length && !confirmForeign) {
+      showDeleteBatchError('Kode ' + foreignCodes.join(', ') +
+        ' comment-nya bukan milik batch ini dan tidak akan dihapus. ' +
+        'Centang persetujuan membiarkan user itu di MikroTik dulu, atau Batal.');
+      document.getElementById('deleteBatchConfirmForeign').focus();
+      return;
+    }
     showDeleteBatchError('');
     const routerId = getRouterId();
     const url = routerId ? `/admin/api/vouchers/batches/${id}/delete?routerId=${routerId}` : `/admin/api/vouchers/batches/${id}/delete`;
@@ -1384,7 +1413,8 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason, confirm_used: confirmUsed ? '1' : '',
-          confirm_receivable_writeoff: confirmReceivable ? '1' : '' })
+          confirm_receivable_writeoff: confirmReceivable ? '1' : '',
+          confirm_skip_foreign: confirmForeign ? '1' : '' })
       });
       const data = await res.json().catch(() => null);
       // Server minta konfirmasi yang belum tampil di dialog
@@ -1402,6 +1432,17 @@
         return;
       }
       if (res.status === 409 && data &&
+          data.code === 'BATCH_FOREIGN_USER_CONFIRM_REQUIRED') {
+        pendingDeleteBatch.foreignCodes =
+          Array.isArray(data.foreignCodes) ? data.foreignCodes : [];
+        document.getElementById('deleteBatchConfirmForeign').checked = false;
+        syncDeleteBatchConfirmations();
+        showDeleteBatchError(gobesErrorText(data.error,
+          'Centang persetujuan membiarkan user itu di MikroTik dulu, atau Batal.'));
+        document.getElementById('deleteBatchConfirmForeign').focus();
+        return;
+      }
+      if (res.status === 409 && data &&
           (data.code === 'BATCH_USED_CONFIRM_REQUIRED' ||
            data.code === 'BATCH_USED_MIKROTIK_CONFIRM_REQUIRED')) {
         pendingDeleteBatch.usedCount =
@@ -1413,17 +1454,18 @@
         document.getElementById('deleteBatchConfirmUsed').focus();
         return;
       }
-      const countsOk = data && ['deletedVouchers','usedCount','deletedMikrotikUsers','alreadyMissingMikrotikUsers','verifiedMissingMikrotikUsers']
+      const countsOk = data && ['deletedVouchers','usedCount','deletedMikrotikUsers','alreadyMissingMikrotikUsers','verifiedMissingMikrotikUsers','skippedForeignMikrotikUsers']
         .every(k => Number.isSafeInteger(data[k]) && data[k] >= 0);
       if (!res.ok || !data || data.success !== true || data.deletedBatchId !== id ||
-          !countsOk || data.verifiedMissingMikrotikUsers !== data.deletedVouchers ||
-          data.deletedMikrotikUsers + data.alreadyMissingMikrotikUsers !== data.deletedVouchers) {
+          !countsOk ||
+          data.verifiedMissingMikrotikUsers + data.skippedForeignMikrotikUsers !== data.deletedVouchers ||
+          data.deletedMikrotikUsers + data.alreadyMissingMikrotikUsers + data.skippedForeignMikrotikUsers !== data.deletedVouchers) {
         throw new Error(gobesErrorText(data && data.error, 'Hasil hapus batch belum terbaca cocok; muat ulang daftar sebelum mencoba lagi.'));
       }
       closeModal('deleteBatchModal');
       pendingDeleteBatch = null;
       await reloadBatches();
-      alert(`${I18N.deleteSuccessPrefix} ${batchLabel(id)} ${I18N.deleteSuccessSuffix} ${I18N.deletedVouchersPrefix} ${angkaBatch(data.deletedVouchers)}. MikroTik terhapus: ${angkaBatch(data.deletedMikrotikUsers)}, sudah tidak ada: ${angkaBatch(data.alreadyMissingMikrotikUsers)}, terverifikasi hilang: ${angkaBatch(data.verifiedMissingMikrotikUsers)}. ${I18N.usedPrefix} ${angkaBatch(data.usedCount)}.`);
+      alert(`${I18N.deleteSuccessPrefix} ${batchLabel(id)} ${I18N.deleteSuccessSuffix} ${I18N.deletedVouchersPrefix} ${angkaBatch(data.deletedVouchers)}. MikroTik terhapus: ${angkaBatch(data.deletedMikrotikUsers)}, sudah tidak ada: ${angkaBatch(data.alreadyMissingMikrotikUsers)}, terverifikasi hilang: ${angkaBatch(data.verifiedMissingMikrotikUsers)}${data.skippedForeignMikrotikUsers ? ', dibiarkan di MikroTik (bukan milik batch): ' + angkaBatch(data.skippedForeignMikrotikUsers) : ''}. ${I18N.usedPrefix} ${angkaBatch(data.usedCount)}.`);
     } catch (e) {
       showDeleteBatchError(gobesErrorText(e));
     } finally {

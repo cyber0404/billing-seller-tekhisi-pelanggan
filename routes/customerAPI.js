@@ -5137,7 +5137,7 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
         String(req.body?.confirm_receivable_writeoff || req.query?.confirm_receivable_writeoff || '').toLowerCase()) });
     if (!recvDec35.ok)
       return res.status(409).json({ success: false, code: 'BATCH_RECEIVABLE_WRITEOFF_CONFIRM_REQUIRED', needsConfirm: true, message: recvDec35.message, receivableDue: receivableDue35 });
-    const vouchers = db.prepare('SELECT id, code, comment, profile_name, router_id, status, used_at FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId) || [];
+    const vouchers = db.prepare('SELECT id, code, password, comment, last_seen_comment, last_seen_uptime, profile_name, router_id, status, used_at FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId) || [];
     try {
       const users34 = await mikrotikService.getHotspotUsers(batch.router_id ?? null);
       const { classifyBatchSync } = require('../utils/voucherBatchSync');
@@ -5162,9 +5162,20 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
     let mikrotikResult;
     try {
       mikrotikResult = await deleteVoucherBatchUsers({
-        batch, vouchers, routerId, mikrotik: mikrotikService
+        batch, vouchers, routerId, mikrotik: mikrotikService,
+        confirmUsed,
+        confirmSkipForeign: ['1', 'true', 'yes'].includes(
+          String(req.body?.confirm_skip_foreign || req.query?.confirm_skip_foreign || '').toLowerCase())
       });
     } catch (e) {
+      if (e && e.code === 'BATCH_FOREIGN_USER_CONFIRM_REQUIRED') {
+        return res.status(409).json({
+          success: false, message: e.message, code: e.code,
+          needsConfirm: true,
+          foreignCodes: (e.details && e.details.foreignCodes) || [],
+          details: e.details || null
+        });
+      }
       return res.status(502).json({
         success: false, message: e.message,
         code: e.code || 'VOUCHER_BATCH_DELETE_FAILED', details: e.details || null
@@ -5185,7 +5196,7 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
       entity_id: String(batchId), actor_type: 'admin',
       actor_id: String(req.admin?.id || req.admin?.username || ''),
       actor_name: req.admin?.name || req.admin?.username || 'Admin',
-      details: { reason: deleteReason, usedCount, profile: batch.profile_name, price: batch.price, qty: vouchers.length },
+      details: { reason: deleteReason, usedCount, profile: batch.profile_name, price: batch.price, qty: vouchers.length, skippedForeign: (mikrotikResult.skippedForeign || []).map(f => f.code) },
       ip_address: req.ip || '', user_agent: req.headers['user-agent'] || '' }); } catch (_) {}
 
     res.json({
@@ -5196,7 +5207,9 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
         deletedVouchers: vouchers.length,
         deletedMikrotikUsers: mikrotikResult.deleted,
         alreadyMissingMikrotikUsers: mikrotikResult.alreadyMissing,
-        verifiedMissingMikrotikUsers: mikrotikResult.verifiedMissing
+        verifiedMissingMikrotikUsers: mikrotikResult.verifiedMissing,
+        skippedForeignMikrotikUsers: mikrotikResult.skippedForeignCount || 0,
+        skippedForeignCodes: (mikrotikResult.skippedForeign || []).map(f => f.code)
       }
     });
   } catch (e) {

@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 63,
-    "versionName": "1.8.1",
+    "versionCode": 65,
+    "versionName": "1.8.3",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v181.apk",
-    "sha256": "1b8c4ff74064f0ded02a24af9d374406130b588b8cf701150e9872c5d572df36",
+    "apkFileName": "GobesNet-Billing-v183.apk",
+    "sha256": "0f5569833c005ae047ae4cd407795010fe401c5bcd1266d9470e8fbea0824958",
     "forceUpdate": false,
-    "releaseNotes": "Histori pembayaran kasir terbaca dan bisa cetak ulang struk Bluetooth; Bayar & Cetak kasir/admin beres (periode struk Januari 2027 cocok 1/2027), printer bisa dipilih langsung. Created by Cyber 004."
+    "releaseNotes": "Hapus batch voucher: voucher terpakai comment kedaluwarsa Mikhmon tidak lagi menghambat sesudah centang terpakai+piutang; user comment batch lain tidak dihapus sembarangan. Created by Cyber 004."
   },
-  "releaseNotes": "Histori pembayaran kasir terbaca dan bisa cetak ulang struk Bluetooth; Bayar & Cetak kasir/admin beres (periode struk Januari 2027 cocok 1/2027), printer bisa dipilih langsung. Created by Cyber 004."
+  "releaseNotes": "Hapus batch voucher: voucher terpakai comment kedaluwarsa Mikhmon tidak lagi menghambat sesudah centang terpakai+piutang; user comment batch lain tidak dihapus sembarangan. Created by Cyber 004."
 }

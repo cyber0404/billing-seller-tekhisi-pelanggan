@@ -2494,7 +2494,10 @@ class AdminVouchersFragment : Fragment() {
     // ─── DELETE BATCH ───────────────────────────────────────────────────────
     private fun confirmDeleteBatch(batchId: Int, profileName: String,
                                    usedCount: Long = 0, receivableDue: Long = 0,
-                                   presetReason: String = "", notice: String = "") {
+                                   presetReason: String = "", notice: String = "",
+                                   foreignCodes: List<String> = emptyList(),
+                                   presetConfirmUsed: Boolean = false,
+                                   presetConfirmReceivable: Boolean = false) {
         if (net.gobes.billing.util.RoleGuard.isCashier()) return
         val ctx = context ?: return
         val rp = NumberFormat.getNumberInstance(Locale("id", "ID"))
@@ -2524,6 +2527,7 @@ class AdminVouchersFragment : Fragment() {
                 "menghapus riwayat omzet. Saya paham dan tetap menghapus batch ini."
             setTextColor(Color.parseColor("#E2E8F0")); textSize = 13.5f
             visibility = if (usedCount > 0) View.VISIBLE else View.GONE
+            isChecked = presetConfirmUsed
         }
         layout.addView(confirmUsedBox)
         val confirmReceivableBox = CheckBox(ctx).apply {
@@ -2533,8 +2537,18 @@ class AdminVouchersFragment : Fragment() {
                 "piutang itu dihapus/diikhlaskan."
             setTextColor(Color.parseColor("#E2E8F0")); textSize = 13.5f
             visibility = if (receivableDue > 0) View.VISIBLE else View.GONE
+            isChecked = presetConfirmReceivable
         }
         layout.addView(confirmReceivableBox)
+        val confirmForeignBox = CheckBox(ctx).apply {
+            text = "${foreignCodes.size} kode di MikroTik comment-nya bukan " +
+                "milik batch ini (${foreignCodes.joinToString(", ")}). User " +
+                "itu TIDAK akan dihapus; hanya batch Billing yang dihapus. " +
+                "Saya paham kode itu tetap ada di MikroTik."
+            setTextColor(Color.parseColor("#E2E8F0")); textSize = 13.5f
+            visibility = if (foreignCodes.isNotEmpty()) View.VISIBLE else View.GONE
+        }
+        layout.addView(confirmForeignBox)
         val errorText = TextView(ctx).apply {
             setTextColor(colorRed); textSize = 13.5f
             visibility = View.GONE; setPaddingDp(0, 10, 0, 0)
@@ -2562,11 +2576,13 @@ class AdminVouchersFragment : Fragment() {
                         fail("Centang persetujuan penghapusan riwayat omzet dulu, atau Batal.")
                     receivableDue > 0 && !confirmReceivableBox.isChecked ->
                         fail("Batch ini masih piutang seller Rp ${rp.format(receivableDue)} belum setor. Centang persetujuan penghapusan piutang dulu, atau Batal.")
+                    foreignCodes.isNotEmpty() && !confirmForeignBox.isChecked ->
+                        fail("Kode ${foreignCodes.joinToString(", ")} comment-nya bukan milik batch ini dan tidak akan dihapus. Centang persetujuan membiarkan user itu di MikroTik dulu, atau Batal.")
                     else -> {
                         delDialog.dismiss()
                         executeDeleteBatch(batchId, profileName, reason,
                             confirmUsedBox.isChecked, confirmReceivableBox.isChecked,
-                            usedCount, receivableDue)
+                            usedCount, receivableDue, confirmForeignBox.isChecked)
                     }
                 }
             }
@@ -2576,7 +2592,8 @@ class AdminVouchersFragment : Fragment() {
 
     private fun executeDeleteBatch(batchId: Int, profileName: String, reason: String,
                                    confirmUsed: Boolean, confirmReceivable: Boolean,
-                                   usedCount: Long, receivableDue: Long) {
+                                   usedCount: Long, receivableDue: Long,
+                                   confirmSkipForeign: Boolean = false) {
         val ctx = context ?: return
         val progress = AlertDialog.Builder(ctx)
             .setMessage("Menghapus batch voucher...")
@@ -2590,6 +2607,7 @@ class AdminVouchersFragment : Fragment() {
                 .put("reason", reason)
                 .put("confirm_used", if (confirmUsed) "1" else "")
                 .put("confirm_receivable_writeoff", if (confirmReceivable) "1" else "")
+                .put("confirm_skip_foreign", if (confirmSkipForeign) "1" else "")
                 .toString()
             val responseStr = withContext(Dispatchers.IO) {
                 try {
@@ -2612,19 +2630,26 @@ class AdminVouchersFragment : Fragment() {
             fun count(k: String) = net.gobes.billing.util.JsonRows.strictCount(data, k)
             val deletedCount = count("deletedVouchers") ?: count("deletedMikrotikUsers")
             val verified = count("verifiedMissingMikrotikUsers")
+            val skippedForeign = count("skippedForeignMikrotikUsers") ?: 0
             val deleteOk = responseStr != null &&
                 net.gobes.billing.util.JsonRows.httpSuccess(responseStr.first, deleteJson) &&
                 net.gobes.billing.util.JsonRows.strictId(data, "deletedBatchId") == batchId &&
                 deletedCount != null && verified != null &&
-                (count("deletedVouchers") == null || verified == count("deletedVouchers"))
+                (count("deletedVouchers") == null ||
+                    verified + skippedForeign == count("deletedVouchers"))
             if (deleteOk) {
-                Toast.makeText(ctx, "Batch #$batchId berhasil dihapus dan terverifikasi hilang dari MikroTik", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Batch #$batchId berhasil dihapus" +
+                    if (skippedForeign > 0)
+                        "; $skippedForeign kode bukan milik batch dibiarkan di MikroTik"
+                    else " dan terverifikasi hilang dari MikroTik",
+                    Toast.LENGTH_LONG).show()
                 loadVouchers()
             } else if (responseStr?.first == 409 && deleteJson != null &&
                 net.gobes.billing.util.JsonRows.clean(deleteJson, "code") in setOf(
                     "BATCH_RECEIVABLE_WRITEOFF_CONFIRM_REQUIRED",
                     "BATCH_USED_CONFIRM_REQUIRED",
-                    "BATCH_USED_MIKROTIK_CONFIRM_REQUIRED")) {
+                    "BATCH_USED_MIKROTIK_CONFIRM_REQUIRED",
+                    "BATCH_FOREIGN_USER_CONFIRM_REQUIRED")) {
                 // Konfirmasi yang belum tampil: buka lagi dialog yang
                 // sama dengan centangnya, alasan tetap, tanpa toast mentah.
                 confirmDeleteBatch(batchId, profileName,
@@ -2633,7 +2658,13 @@ class AdminVouchersFragment : Fragment() {
                     maxOf(receivableDue,
                         net.gobes.billing.util.JsonRows.strictCount(deleteJson, "receivableDue") ?: 0),
                     presetReason = reason,
-                    notice = net.gobes.billing.util.JsonRows.clean(deleteJson, "message"))
+                    notice = net.gobes.billing.util.JsonRows.clean(deleteJson, "message"),
+                    foreignCodes = deleteJson.optJSONArray("foreignCodes")?.let { arr ->
+                        (0 until arr.length()).mapNotNull {
+                            arr.optString(it).takeIf { c -> c.isNotBlank() } }
+                    } ?: emptyList(),
+                    presetConfirmUsed = confirmUsed,
+                    presetConfirmReceivable = confirmReceivable)
             } else {
                 Toast.makeText(ctx,
                     net.gobes.billing.util.JsonRows.clean(deleteJson, "message")
