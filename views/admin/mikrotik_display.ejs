@@ -4625,7 +4625,7 @@ html[data-app-theme="light"] .peak-up{color:#047857}
               <div class="hardware-vital"><span>Papan</span><strong id="hw-<%= hw.key %>-board">--</strong></div>
               <div class="hardware-vital"><span>RouterOS</span><strong id="hw-<%= hw.key %>-version">--</strong></div>
               <div class="hardware-vital"><span>Frekuensi CPU</span><strong id="hw-<%= hw.key %>-freq">--</strong></div>
-              <div class="hardware-vital"><span>Suhu Papan</span><strong id="hw-<%= hw.key %>-temp">--</strong></div>
+              <div class="hardware-vital"><span id="hw-<%= hw.key %>-temp-label">Suhu</span><strong id="hw-<%= hw.key %>-temp">--</strong></div>
               <div class="hardware-vital"><span>Voltase</span><strong id="hw-<%= hw.key %>-voltage">--</strong></div>
             </div>
           </section>
@@ -7515,9 +7515,16 @@ html[data-app-theme="light"] .peak-up{color:#047857}
           // 5 menit") memeras label peran panel sampai pecah per
           // huruf di fullscreen 1366x768. Bentuk penuh di title.
           const uptimeParts = { w: [' minggu ', 'mgg '], d: [' hari ', 'hr '],
-            h: [' jam ', 'j '], m: [' menit ', 'mnt '], s: ['', ''] };
-          const fmtUptime = (short) => String(hw.uptime)
-            .replace(/(\d+)([wdhms])/g, (_, n, u) => n + uptimeParts[u][short ? 1 : 0]).trim();
+            h: [' jam ', 'j '], m: [' menit ', 'mnt '], s: [' detik', 'dtk'] };
+          const fmtUptime = (short) => {
+            let raw = String(hw.uptime);
+            // Bentuk ringkas: detik dihilangkan bila sudah ada satuan
+            // jam/hari/minggu (bukan terpotong tanpa satuan); bentuk
+            // penuh tetap di title.
+            if (short && /\d+[wdh]/.test(raw)) raw = raw.replace(/\d+s/, '');
+            return raw.replace(/(\d+)([wdhms])/g,
+              (_, n, u) => n + uptimeParts[u][short ? 1 : 0]).trim();
+          };
           const uptimeFull = resourceKnown && hw.uptime ? fmtUptime(false) : '-';
           byId('uptime').textContent = 'Aktif: ' +
             (resourceKnown && hw.uptime ? fmtUptime(true) : '-');
@@ -7538,14 +7545,24 @@ html[data-app-theme="light"] .peak-up{color:#047857}
           byId('freq').title = resourceKnown && hw.cpuFrequency
             ? `Frekuensi CPU ${hw.cpuFrequency} MHz (${hw.cpuCount || 1} inti)`
             : 'Frekuensi CPU tidak terbaca';
+          // Label suhu jujur mengikuti sensor yang terbaca:
+          // cpu-temperature bukan suhu papan.
+          const tempSource = String(hw.temperatureSource || '');
+          const tempLabel = tempSource.includes('cpu') ? 'Suhu CPU'
+            : tempSource.includes('board') ? 'Suhu Papan' : 'Suhu';
+          byId('temp-label').textContent = tempLabel;
           byId('temp').textContent = connected && hw.temperature !== null && hw.temperature !== undefined
             ? `${fmtIdTrim(hw.temperature, 1)} °C` : '—';
           byId('temp').title = connected && hw.temperature !== null && hw.temperature !== undefined
-            ? 'Suhu Papan: ' + byId('temp').textContent : 'Suhu Papan tidak terbaca';
+            ? tempLabel + ': ' + byId('temp').textContent +
+              (tempSource ? ' (sensor ' + tempSource + ')' : '')
+            : tempLabel + ' tidak terbaca';
           byId('voltage').textContent = connected && hw.voltage !== null && hw.voltage !== undefined
             ? `${fmtIdNumber(hw.voltage, 1)} V` : 'belum terbaca';
           byId('voltage').title = connected && hw.voltage !== null && hw.voltage !== undefined
-            ? 'Voltase: ' + byId('voltage').textContent : 'Voltase tidak terbaca';
+            ? 'Voltase: ' + byId('voltage').textContent +
+              (hw.voltageSource ? ' (sensor ' + hw.voltageSource + ')' : '')
+            : 'Voltase tidak terbaca';
 
           const cpuVal = resourceKnown && hw.cpuLoad !== null && hw.cpuLoad !== undefined &&
             Number.isFinite(Number(hw.cpuLoad)) ? Math.round(Number(hw.cpuLoad)) : null;

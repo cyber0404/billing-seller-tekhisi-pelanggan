@@ -797,15 +797,21 @@ function parseHealth(healthRaw) {
     if (/^mv$/i.test(String(rawType || '').trim()) && Math.abs(value) >= 1000) {
       value = value / 1000;
     }
-    if (name === 'voltage' || /^psu\d*-voltage$/.test(name)) {
+    if (name.includes('voltage')) {
+      // Nama sensor voltase beda antar papan/RouterOS: voltage,
+      // psu1-voltage, input-voltage, supply-voltage, voltage-1, dll.
+      // Nilai mV tanpa field type (mis. 24100) dinormalkan ke volt.
+      if (value > 60 && value <= 60000) value = value / 1000;
       // Tegangan suplai MikroTik masuk akal 3..60 V (5V USB s.d. 57V PoE).
       if (value >= 3 && value <= 60) {
         voltageCandidates.push({ value, priority: name === 'voltage' ? 0 : 1, source: name });
       }
-    } else if (/^(temperature|board-temperature|cpu-temperature)\d*$/.test(name)) {
+    } else if (name.includes('temperature')) {
       // Suhu board/CPU router yang berjalan: >0..125 C. 0/-127 = sentinel.
+      // Prioritas sensor papan dulu, lalu umum, terakhir CPU, agar
+      // label jujur mengikuti sumber yang benar-benar terbaca.
       if (value > 0 && value <= 125) {
-        const priority = name.startsWith('temperature') ? 0 : (name.startsWith('board-temperature') ? 1 : 2);
+        const priority = name.includes('board') ? 0 : (name.includes('cpu') ? 2 : 1);
         temperatureCandidates.push({ value, priority, source: name });
       }
     }
@@ -4218,9 +4224,12 @@ function publicHardware(h) {
     id: x.id ?? null, name: x.name || null, role: x.role || null,
     configured: (x.configured === undefined || toBool(x.configured)) && Boolean(x.id !== null && x.id !== undefined), // Audit46 #5
     connected: toBool(x.connected), resourceAvailable: toBool(x.resourceAvailable),
-    boardName: 'MikroTik', model: 'RouterBOARD', version: '-',
+    // Keputusan Imam 28 Des 2026: papan, versi RouterOS, dan
+    // frekuensi CPU ditampilkan juga di /noc publik.
+    boardName: x.boardName || 'MikroTik', model: 'RouterBOARD',
+    version: x.version || '-',
     architecture: '-', cpuType: 'CPU',
-    cpuCount: x.cpuCount ?? null, cpuFrequency: null,
+    cpuCount: x.cpuCount ?? null, cpuFrequency: x.cpuFrequency ?? null,
     cpuLoad: x.cpuLoad ?? null,
     cpuLoadAvailable: x.cpuLoad !== null && x.cpuLoad !== undefined,
     totalMemory: x.totalMemory ?? null, freeMemory: x.freeMemory ?? null,
@@ -4228,7 +4237,9 @@ function publicHardware(h) {
     totalHdd: x.totalHdd ?? null, freeHdd: x.freeHdd ?? null,
     usedHdd: x.usedHdd ?? null, hddPercent: x.hddPercent ?? null,
     uptime: x.uptime || '-', voltage: x.voltage ?? null,
-    temperature: x.temperature ?? null
+    temperature: x.temperature ?? null,
+    voltageSource: x.voltageSource || null,
+    temperatureSource: x.temperatureSource || null
   };
 }
 function publicOntAlerts(list) {
