@@ -145,7 +145,7 @@
           </div>
           <div class="fg w160">
             <label class="fl"><%= t('admin.vouchers.create.qty', 'Jumlah') %></label>
-            <input class="fc" id="qty" type="number" min="1" max="5000" value="50">
+            <input class="fc" id="qty" type="number" min="1" max="5000" value="32">
           </div>
           <div class="fg w160">
             <label class="fl"><%= t('admin.vouchers.create.price', 'Harga (Rp)') %></label>
@@ -167,7 +167,7 @@
             <select class="fc" id="charset" onchange="onCharsetChanged()">
               <option value="numbers"><%= t('admin.vouchers.create.charset_numbers', 'Hanya Angka') %></option>
               <option value="letters"><%= t('admin.vouchers.create.charset_letters', 'Hanya Huruf (Kecil)') %></option>
-              <option value="mixed"><%= t('admin.vouchers.create.charset_mixed', 'Huruf & Angka') %></option>
+              <option value="mixed" selected><%= t('admin.vouchers.create.charset_mixed', 'Huruf & Angka') %></option>
             </select>
           </div>
           <div class="fg w120">
@@ -215,7 +215,7 @@
           <span id="print_a4_badge" class="hint" style="display:none;border:1px solid var(--border,#cbd5e1);border-radius:999px;padding:3px 10px;font-weight:700">A4 • 32 voucher/lembar (4×8)</span>
           <button class="btn btn-g btn-sm" onclick="openVoucherTemplateModal()"><i class="bi bi-layout-text-sidebar-reverse"></i> <%= t('admin.vouchers.template.btn', 'Templat Cetak') %></button>
           <div class="batch-tools">
-            <input class="fc" id="batchSearch" type="search" placeholder="Cari ID / profil / router…" aria-label="Cari batch: ID, profil, pembuat, atau router" oninput="onBatchSearch()">
+            <input class="fc" id="batchSearch" type="search" placeholder="Cari ID / profil / seller / router…" aria-label="Cari batch: ID, profil, seller, pembuat, atau router" oninput="onBatchSearch()">
             <select class="fc" id="batchPageSize" onchange="onBatchPageSize()" aria-label="Jumlah batch per halaman">
               <option value="10">10 / halaman</option>
               <option value="20" selected>20 / halaman</option>
@@ -233,6 +233,7 @@
               <th>ID</th>
               <th><%= t('admin.vouchers.table.router', 'Router') %></th>
               <th>Profil</th>
+              <th>Seller</th>
               <th>Terbuat / Total</th>
               <th><%= t('admin.vouchers.table.used', 'Terpakai') %></th>
               <th>Status</th>
@@ -241,7 +242,7 @@
             </tr>
           </thead>
           <tbody id="batches-list">
-            <tr><td colspan="8" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
+            <tr><td colspan="9" class="text-center text-muted"><%= t('common.loading', 'Memuat data...') %></td></tr>
           </tbody>
         </table>
       </div>
@@ -880,7 +881,7 @@
     const profile = document.getElementById('profileName')?.value;
     const qty = Number(document.getElementById('qty')?.value || 0);
     const codeLength = Number(document.getElementById('codeLength')?.value || 8);
-    const charset = document.getElementById('charset')?.value || 'numbers';
+    const charset = document.getElementById('charset')?.value || 'mixed';
     const prefix = cleanPrefixForCharset(document.getElementById('prefix')?.value || '', charset);
     const mode = document.getElementById('mode')?.value || 'voucher';
     const price = document.getElementById('price')?.value;
@@ -1104,7 +1105,7 @@
           : (Number(data.batchesAll || 0) > 0
             ? 'Tidak ada batch tercatat Billing pada filter router ini. Batch lama tercatat ada di router lain dan/atau tanpa router tercatat — buka Semua Router untuk melihatnya. Stok MikroTik di atas berasal dari pengguna hotspot, bukan dari batch Billing.'
             : 'Belum ada batch tercatat Billing. Stok MikroTik di atas berasal dari pengguna hotspot, bukan dari batch Billing.');
-        list.innerHTML = '<tr><td colspan="8" class="text-center text-muted">' +
+        list.innerHTML = '<tr><td colspan="9" class="text-center text-muted">' +
           esc(emptyText) + '</td></tr>';
       } else {
         list.innerHTML = batches.map(b => {
@@ -1116,7 +1117,17 @@
           const stClass = verifiedReady ? 's' : (status === 'failed' ? 'd' : 'w');
           const created = b.created_at_display || (b.created_at ? new Date(b.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB' : '-');
           const qty = `${b.qty_created || 0}/${b.qty_total || 0}`;
-          const used = `${b.used_count || 0}/${b.vouchers_count || 0}`;
+          // Terpakai jelas (Imam 2026-12-28): bukan angka polos 0/64,
+          // tapi terpakai + sisa + kapan terakhir sinkron MikroTik.
+          const usedN = Number(b.used_count || 0);
+          const totalN = Number(b.vouchers_count || 0);
+          const sisaN = (b.remaining_count !== undefined && b.remaining_count !== null)
+            ? Number(b.remaining_count) : Math.max(0, totalN - usedN);
+          const used = `${usedN} terpakai • ${sisaN} sisa`;
+          const syncHint = b.last_sync_at_display
+            ? `dari ${totalN} voucher • terakhir sinkron ${b.last_sync_at_display}`
+            : `dari ${totalN} voucher • belum pernah sinkron, tekan Sinkron`;
+          const sellerName = b.seller_name || b.sellerName || '';
           const routerName = b.router_name || 'Router tidak tercatat';
           const selectedStyle = normalizePrintStyle(document.getElementById('print_style')?.value);
           const printHref = `/admin/vouchers/batches/${b.id}/print?style=${encodeURIComponent(selectedStyle)}`;
@@ -1125,8 +1136,9 @@
               <td class="mono">#${esc(b.id)}</td>
               <td>${esc(routerName)}${b.legacy ? '<div class="hint">Batch lama: router tidak tercatat, stok belum terverifikasi</div>' : ''}</td>
               <td>${esc(b.profile_name || '-')}<div class="hint">${esc(b.validity_label || b.validity || '')} • Rp ${Number(b.price||0).toLocaleString('id-ID')}</div></td>
+              <td>${sellerName ? esc(sellerName) : '<span class="hint">Stok admin</span>'}</td>
               <td>${qty} terbuat<div class="hint">Siap terverifikasi ${Number(b.ready_count || 0)}${b.legacy ? ' (router tidak tercatat)' : ''}</div></td>
-              <td>${used}</td>
+              <td>${esc(used)}<div class="hint">${esc(syncHint)}</div></td>
               <td><span class="badge ${stClass}">${esc(statusLabel(status, b.status_label))}</span></td>
               <td>${esc(created)}</td>
               <td style="display:flex;gap:6px;flex-wrap:wrap">
@@ -1142,7 +1154,7 @@
       updateStats(batches, { batchesFiltered, vouchersFiltered, usedFiltered, readyFiltered });
     } catch (e) {
       document.getElementById('batches-list').innerHTML =
-        '<tr><td colspan="8" class="text-center text-muted">Gagal memuat: ' + esc(gobesErrorText(e)) + '</td></tr>';
+        '<tr><td colspan="9" class="text-center text-muted">Gagal memuat: ' + esc(gobesErrorText(e)) + '</td></tr>';
       updateVoucherSource(null);
       // Statistik batch gagal dimuat: "Belum terbaca", bukan 0/angka
       // lama yang bertentangan dengan pesan gagal di tabel.
@@ -1252,6 +1264,16 @@
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-clock"></i> <b>${esc(data.batch.validity_label || data.batch.validity || '-')}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-cash-coin"></i> <b>Rp ${Number(data.batch.price||0).toLocaleString('id-ID')}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-collection"></i> <b>${data.batch.qty_created || 0}/${data.batch.qty_total || 0}</b></span>`);
+    // Pill Seller + ringkasan Terpakai/Sisa (Imam 2026-12-28):
+    // seller tidak lagi ditebak dari comment mentah.
+    const detailSeller = data.batch.seller_name || data.batch.sellerName || '';
+    meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-person"></i> Seller <b>${esc(detailSeller || 'Stok admin')}</b></span>`);
+    const detailUsed = Number(data.batch.used_count || 0);
+    const detailTotal = Number(data.batch.vouchers_count || 0);
+    const detailSisa = (data.batch.remaining_count !== undefined && data.batch.remaining_count !== null)
+      ? Number(data.batch.remaining_count) : Math.max(0, detailTotal - detailUsed);
+    meta.insertAdjacentHTML('beforeend', `<span class="pill">Terpakai <b>${detailUsed} dari ${detailTotal}</b> • Sisa <b>${detailSisa}</b></span>`);
+    meta.insertAdjacentHTML('beforeend', `<span class="pill">${data.batch.last_sync_at_display ? 'Terakhir sinkron <b>' + esc(data.batch.last_sync_at_display) + '</b>' : 'Belum pernah sinkron — tekan Sinkron di daftar batch'}</span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill">Status <b>${esc(statusLabel(data.batch.status, data.batch.status_label))}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill">Siap terverifikasi <b>${Number(data.batch.ready_count || 0)}</b></span>`);
     meta.insertAdjacentHTML('beforeend', `<span class="pill"><i class="bi bi-calendar3"></i> Dibuat <b>${esc(data.batch.created_at_display || '-')}</b></span>`);
@@ -1269,7 +1291,7 @@
     }
     list.innerHTML = items.map(v => {
       const st = String(v.status || '-');
-      const usedAt = v.used_at_display || '-';
+      const usedAt = v.used_at_display || 'Belum terpakai';
       const seenAt = v.last_seen_at_display || '-';
       const seen = (v.last_seen_uptime || v.last_seen_comment) ? `${(v.last_seen_uptime || '-')}${v.last_seen_comment ? ' • ' + v.last_seen_comment : ''}` : '-';
       const stClass = st === 'used' ? 's' : (st === 'created' ? 'w' : (st === 'missing' ? 'd' : 'w'));

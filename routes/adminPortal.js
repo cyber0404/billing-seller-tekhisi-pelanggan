@@ -406,7 +406,7 @@ const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync } = require('../utils/voucherBatchSync');
 const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
-const { voucherStatusLabel, voucherBatchStatusLabel, reconcilePackageStock, pickPrintPhone, buildMikhmonVoucherComment, parseVoucherCommentSource } = require('../utils/voucherSourceSummary');
+const { voucherStatusLabel, voucherUsageLabel, batchSellerName, voucherBatchStatusLabel, reconcilePackageStock, pickPrintPhone, buildMikhmonVoucherComment, parseVoucherCommentSource } = require('../utils/voucherSourceSummary');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
@@ -9820,10 +9820,14 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const pageSize = Math.max(5, Math.min(100, Number(req.query.pageSize) || 20));
   const like = `%${q.replace(/[%_]/g, '')}%`;
+  // Pencarian ikut nama seller (Imam 2026-12-28): seller fisik
+  // pemilik batch (created_by_agent_id -> agents), bukan hanya
+  // ID/profil/pembuat/router.
   const where = `(? IS NULL OR b.router_id = ?)
     AND (? = '' OR b.profile_name LIKE ? OR CAST(b.id AS TEXT) LIKE ?
-      OR COALESCE(b.created_by,'') LIKE ? OR COALESCE(r.name,'') LIKE ?)`;
-  const params = [routerId, routerId, q, like, like, like, like];
+      OR COALESCE(b.created_by,'') LIKE ? OR COALESCE(r.name,'') LIKE ?
+      OR COALESCE(a.name,'') LIKE ? OR COALESCE(a.username,'') LIKE ?)`;
+  const params = [routerId, routerId, q, like, like, like, like, like, like];
   const filtered = db.prepare(`
     SELECT COUNT(DISTINCT b.id) AS batches_filtered,
       COUNT(v.id) AS vouchers_filtered,
@@ -9835,6 +9839,7 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
         THEN 1 ELSE 0 END) AS unverified_filtered
     FROM voucher_batches b
     LEFT JOIN routers r ON r.id = b.router_id
+    LEFT JOIN agents a ON a.id = b.created_by_agent_id
     LEFT JOIN vouchers v ON v.batch_id = b.id
     WHERE ${where}
   `).get(...params) || {};
@@ -9851,9 +9856,14 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
         AND b.router_id IS NOT NULL AND v.used_at IS NULL
         AND COALESCE(v.status,'') IN ('created','ready','seen','unused')) AS ready_count,
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
-        AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count
+        AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count,
+      a.name AS seller_agent_name, a.username AS seller_username,
+      (SELECT v.comment FROM vouchers v WHERE v.batch_id = b.id
+        AND COALESCE(v.comment,'') <> '' ORDER BY v.id ASC LIMIT 1) AS sample_comment,
+      (SELECT MAX(v.last_seen_at) FROM vouchers v WHERE v.batch_id = b.id) AS last_sync_at
     FROM voucher_batches b
     LEFT JOIN routers r ON r.id = b.router_id
+    LEFT JOIN agents a ON a.id = b.created_by_agent_id
     WHERE ${where}
     ORDER BY b.id DESC
     LIMIT ? OFFSET ?
@@ -9885,6 +9895,16 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
         : require('../services/moneyAudit35Service').batchReceivableDue(db, r),
       // Sama APK: pembuat/seller batch tidak bocor ke kasir.
       created_by: isCashierOnlySession(req) ? null : r.created_by,
+      // Kolom Seller daftar batch (Imam 2026-12-28): nama seller
+      // pemilik, atau null = Stok admin. Kasir tidak melihatnya.
+      seller_name: isCashierOnlySession(req) ? null : batchSellerName(r),
+      sellerName: isCashierOnlySession(req) ? null : batchSellerName(r),
+      seller_agent_name: isCashierOnlySession(req) ? null : (r.seller_agent_name || null),
+      seller_username: isCashierOnlySession(req) ? null : (r.seller_username || null),
+      sample_comment: isCashierOnlySession(req) ? null : (r.sample_comment || null),
+      remaining_count: Math.max(0,
+        Number(r.vouchers_count || 0) - Number(r.used_count || 0)),
+      last_sync_at_display: r.last_sync_at ? formatBatchCreatedWib(r.last_sync_at) : null,
       router_name: r.router_name || 'Router tidak tercatat',
       legacy: r.router_id === null || r.router_id === undefined,
       status_label: voucherBatchStatusLabel(r),
@@ -9936,9 +9956,14 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
         AND b.router_id IS NOT NULL AND v.used_at IS NULL
         AND COALESCE(v.status,'') IN ('created','ready','seen','unused')) AS ready_count,
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
-        AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count
+        AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count,
+      a.name AS seller_agent_name, a.username AS seller_username,
+      (SELECT v.comment FROM vouchers v WHERE v.batch_id = b.id
+        AND COALESCE(v.comment,'') <> '' ORDER BY v.id ASC LIMIT 1) AS sample_comment,
+      (SELECT MAX(v.last_seen_at) FROM vouchers v WHERE v.batch_id = b.id) AS last_sync_at
     FROM voucher_batches b
     LEFT JOIN routers r ON r.id = b.router_id
+    LEFT JOIN agents a ON a.id = b.created_by_agent_id
     WHERE b.id = ?
   `).get(batchId);
   if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
@@ -9956,13 +9981,27 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
       ...batch,
       receivable_due: isCashierOnlySession(req) ? 0
         : require('../services/moneyAudit35Service').batchReceivableDue(db, batch),
+      // Pill Seller + ringkasan Terpakai/Sisa detail (Imam 2026-12-28).
+      seller_name: isCashierOnlySession(req) ? null : batchSellerName(batch),
+      sellerName: isCashierOnlySession(req) ? null : batchSellerName(batch),
+      seller_agent_name: isCashierOnlySession(req) ? null : (batch.seller_agent_name || null),
+      seller_username: isCashierOnlySession(req) ? null : (batch.seller_username || null),
+      sample_comment: isCashierOnlySession(req) ? null : (batch.sample_comment || null),
+      remaining_count: Math.max(0,
+        Number(batch.vouchers_count || 0) - Number(batch.used_count || 0)),
+      last_sync_at_display: batch.last_sync_at ? formatBatchCreatedWib(batch.last_sync_at) : null,
       router_name: batch.router_name || 'Router tidak tercatat',
       legacy: batch.router_id === null || batch.router_id === undefined,
       status_label: voucherBatchStatusLabel(batch),
       validity_label: formatVoucherValidity(batch.validity),
       created_at_display: batch.created_at ? formatBatchCreatedWib(batch.created_at) : '-'
     },
-    vouchers: vouchers.map(v => ({ ...v, status_label: voucherStatusLabel(v.status), used_at_display: v.used_at ? formatDateWib(v.used_at) : '-', last_seen_at_display: v.last_seen_at ? formatDateWib(v.last_seen_at) : '-' })),
+    vouchers: vouchers.map(v => ({ ...v,
+      // Status bahasa jelas sudah/belum terpakai (Imam 2026-12-28),
+      // bukan "Terbuat" + Terpakai "-".
+      status_label: voucherUsageLabel(v),
+      used_at_display: v.used_at ? formatDateWib(v.used_at) : 'Belum terpakai',
+      last_seen_at_display: v.last_seen_at ? formatDateWib(v.last_seen_at) : '-' })),
     vouchersTotal: Number(batch.vouchers_count || 0),
     truncated: Number(batch.vouchers_count || 0) > vouchers.length,
     meta: moneyPolicy.paginationMeta(Number(batch.vouchers_count || 0), vouchers.length)

@@ -117,6 +117,10 @@ class AgentHomeFragment : Fragment() {
         }
 
 
+        binding.btnSearchVoucherCode.setOnClickListener {
+            showSearchVoucherCodeDialog()
+        }
+
         binding.btnGotoBilling.setOnClickListener {
             parentFragmentManager.beginTransaction()
                 .replace(R.id.fragment_container, AgentBillingFragment())
@@ -145,6 +149,103 @@ class AgentHomeFragment : Fragment() {
             binding.tvPrinterBadge.text = "Belum Terkoneksi"
             binding.tvPrinterBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted))
         }
+    }
+
+    /**
+     * Cari Kode Voucher (Imam 2026-12-28): ketik kode, server
+     * sinkron otomatis satu kode ke MikroTik, tampil sudah
+     * dipakai/belum + jam tercatat terpakai + batch + profil.
+     * Voucher fisik dan APK saling sinkron.
+     */
+    private fun showSearchVoucherCodeDialog() {
+        val ctx = context ?: return
+        val layout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPaddingDp(24, 16, 24, 8)
+        }
+        val etCode = EditText(ctx).apply {
+            hint = "Ketik kode voucher, contoh: 7dbyux"
+            setSingleLine(true)
+            textSize = 15f
+            setPaddingDp(16, 14, 16, 14)
+        }
+        val tvResult = TextView(ctx).apply {
+            text = "Kode dicari ke Billing lalu disinkronkan satu kode ke MikroTik."
+            textSize = 13f
+            setPaddingDp(0, 14, 0, 0)
+        }
+        layout.addView(etCode)
+        layout.addView(tvResult)
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle("🔎 Cari Kode Voucher")
+            .setView(layout)
+            .setPositiveButton("Cari", null)
+            .setNegativeButton("Tutup", null)
+            .create()
+        dialog.setOnShowListener {
+            net.gobes.billing.util.ThemeManager.styleDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                val code = etCode.text.toString().trim()
+                if (code.isEmpty()) {
+                    tvResult.text = "Ketik kode voucher dulu."
+                    return@setOnClickListener
+                }
+                tvResult.text = "Mencari \"$code\" dan sinkron ke MikroTik…"
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        try {
+                            val body = JSONObject().put("code", code).toString()
+                                .toRequestBody("application/json; charset=utf-8".toMediaType())
+                            val req = Request.Builder()
+                                .url("${getBaseUrl()}/api/customer/agent/voucher-code/search")
+                                .addHeader("Authorization", "Bearer ${getToken()}")
+                                .post(body).build()
+                            val resp = httpClient().newCall(req).execute()
+                            Pair(resp.code, resp.body?.string())
+                        } catch (e: Exception) { Pair(0, null) }
+                    }
+                    if (!dialog.isShowing) return@launch
+                    val json = try {
+                        if (result.second.isNullOrBlank()) null
+                        else JSONObject(result.second!!)
+                    } catch (_: Exception) { null }
+                    val data = json?.optJSONObject("data")
+                    if (json == null ||
+                        !net.gobes.billing.util.JsonRows.successTrue(json) ||
+                        data == null) {
+                        tvResult.text = cleanStr(json, "message")
+                            .ifBlank { "Pencarian belum terbaca dari server. Coba lagi." }
+                        return@launch
+                    }
+                    if (!data.optBoolean("found", false)) {
+                        tvResult.text = cleanStr(data, "message")
+                            .ifBlank { "Kode voucher tidak ditemukan." }
+                        return@launch
+                    }
+                    val used = data.optBoolean("used", false)
+                    val sb = StringBuilder()
+                    sb.append(if (used) "✅ SUDAH TERPAKAI" else "🟢 BELUM TERPAKAI")
+                    sb.append("\nKode: ").append(cleanStr(data, "code").ifBlank { code })
+                    cleanStr(data, "used_at_display").takeIf { it.isNotBlank() }
+                        ?.let { sb.append("\nTercatat terpakai: ").append(it) }
+                    val batchId = data.optInt("batch_id", 0)
+                    if (batchId > 0) sb.append("\nBatch: #").append(batchId)
+                    cleanStr(data, "profile_name").takeIf { it.isNotBlank() }
+                        ?.let { sb.append("\nProfil: ").append(it) }
+                    cleanStr(data, "seller_name").takeIf { it.isNotBlank() }
+                        ?.let { sb.append("\nSeller: ").append(it) }
+                    cleanStr(data, "mikrotik_uptime")
+                        .takeIf { it.isNotBlank() && it != "0s" }
+                        ?.let { sb.append("\nUptime MikroTik: ").append(it) }
+                    cleanStr(data, "mikrotik_comment").takeIf { it.isNotBlank() }
+                        ?.let { sb.append("\nComment MikroTik: ").append(it) }
+                    cleanStr(data, "sync_note").takeIf { it.isNotBlank() }
+                        ?.let { sb.append("\n\n").append(it) }
+                    tvResult.text = sb.toString()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun fetchAgentDashboard() {

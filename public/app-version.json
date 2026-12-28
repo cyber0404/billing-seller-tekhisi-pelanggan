@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 65,
-    "versionName": "1.8.3",
+    "versionCode": 66,
+    "versionName": "1.8.4",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v183.apk",
-    "sha256": "0f5569833c005ae047ae4cd407795010fe401c5bcd1266d9470e8fbea0824958",
+    "apkFileName": "GobesNet-Billing-v184.apk",
+    "sha256": "e8cd75ee123516f42e5b45ae9c47fc4e5704d94aef904572b356b554ad5f821e",
     "forceUpdate": false,
-    "releaseNotes": "Hapus batch voucher: voucher terpakai comment kedaluwarsa Mikhmon tidak lagi menghambat sesudah centang terpakai+piutang; user comment batch lain tidak dihapus sembarangan. Created by Cyber 004."
+    "releaseNotes": "Batch voucher: kolom Seller daftar web+APK dan pencarian seller, detail pill Seller + Terpakai/Sisa, status Belum/Sudah terpakai jelas; default generate Huruf & Angka jumlah 32; APK seller tombol Cari Kode Voucher sinkron satu kode ke MikroTik. Created by Cyber 004."
   },
-  "releaseNotes": "Hapus batch voucher: voucher terpakai comment kedaluwarsa Mikhmon tidak lagi menghambat sesudah centang terpakai+piutang; user comment batch lain tidak dihapus sembarangan. Created by Cyber 004."
+  "releaseNotes": "Batch voucher: kolom Seller daftar web+APK dan pencarian seller, detail pill Seller + Terpakai/Sisa, status Belum/Sudah terpakai jelas; default generate Huruf & Angka jumlah 32; APK seller tombol Cari Kode Voucher sinkron satu kode ke MikroTik. Created by Cyber 004."
 }

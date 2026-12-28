@@ -11,7 +11,7 @@ const { validateFinanceEntry } = require('../utils/financeValidation');
 const ewalletLog = require('../utils/ewalletLog');
 const auditTrail = require('../services/auditTrailService');
 const { formatVoucherValidity, voucherNameDurationMismatch, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
-const { buildMikhmonVoucherComment, parseVoucherCommentSource } = require('../utils/voucherSourceSummary');
+const { buildMikhmonVoucherComment, parseVoucherCommentSource, batchSellerName } = require('../utils/voucherSourceSummary');
 const { resolveHotspotHost, sanitizeVoucherPrefix, qrPayload, loginUrl, normalizeHost } = require('../utils/hotspotLoginQr');
 const { renderMikhmonPrint } = require('../utils/mikhmonPrintTemplate');
 const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
@@ -4127,6 +4127,8 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
              b.profile_name, b.price, b.validity,
              b.qty_total as total_count, b.qty_total, b.qty_created, b.qty_failed,
              b.prefix, b.code_length, b.charset, b.mode, b.status, b.created_by, b.settlement_status,
+             b.created_by_agent_id, a.name AS seller_agent_name, a.username AS seller_username,
+             (SELECT MAX(v.last_seen_at) FROM vouchers v WHERE v.batch_id = b.id) AS last_sync_at,
              (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id
                 AND (v.used_at IS NOT NULL OR v.status = 'used')) as sold_count,
              (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id
@@ -4139,6 +4141,7 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
              b.created_at, b.updated_at
       FROM voucher_batches b
       LEFT JOIN routers r ON r.id = b.router_id
+      LEFT JOIN agents a ON a.id = b.created_by_agent_id
       ORDER BY b.id DESC LIMIT 50
     `).all() || [];
     const batches = batchRows.map(b => ({
@@ -4147,10 +4150,17 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
       // Kasir lihat stok saja: comment seller/pembuat tidak dibocorkan.
       comment: isCashierApi(req) ? null : (b.comment || null),
       created_by: isCashierApi(req) ? null : b.created_by,
-      seller: isCashierApi(req) ? null : sellerNameFromVoucherComment(b.comment, b.created_by),
-      sellerName: isCashierApi(req) ? null : sellerNameFromVoucherComment(b.comment, b.created_by),
+      // Seller pemilik batch (Imam 2026-12-28): agent id/comment
+      // vc-, bukan nama admin pembuat. null = Stok admin.
+      seller: isCashierApi(req) ? null : batchSellerName(b),
+      sellerName: isCashierApi(req) ? null : batchSellerName(b),
+      seller_name: isCashierApi(req) ? null : batchSellerName(b),
+      seller_agent_name: isCashierApi(req) ? null : (b.seller_agent_name || null),
+      seller_username: isCashierApi(req) ? null : (b.seller_username || null),
       codeLength: b.code_length,
       used_count: b.sold_count,
+      remaining_count: Math.max(0,
+        Number(b.total_count || 0) - Number(b.sold_count || 0)),
       receivable_due: isCashierApi(req) ? 0
         : require('../services/moneyAudit35Service').batchReceivableDue(db, b),
       unsold_count: b.ready_count
@@ -4311,7 +4321,8 @@ router.get('/app/admin/vouchers/options', requireAdminApiAuth, requireAdminOnlyA
         companyPhone,
         hotspotDns,
         defaultComment,
-        voucherDefaults: { prefix: '', code_length: 8, codeLength: 8, charset: 'numbers' },
+        // Default generate Imam 2026-12-28: Huruf & Angka, jumlah 32.
+        voucherDefaults: { prefix: '', code_length: 8, codeLength: 8, charset: 'mixed', qty: 32 },
         charsetOptions: ['numbers', 'letters', 'mixed', 'alphanumeric_lower', 'alphanumeric_upper']
       }
     });
@@ -4811,8 +4822,15 @@ router.get('/app/admin/vouchers/batch/:id/vouchers', requireAdminApiAuth, requir
   try {
     const batchId = require('../utils/moneyStatus').strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
     const batchRow = db.prepare(`
-      SELECT b.*, r.name AS router_name
-      FROM voucher_batches b LEFT JOIN routers r ON r.id = b.router_id
+      SELECT b.*, r.name AS router_name,
+        a.name AS seller_agent_name, a.username AS seller_username,
+        (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id
+          AND (v.used_at IS NOT NULL OR v.status = 'used')) AS used_count,
+        (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id) AS vouchers_count,
+        (SELECT MAX(v.last_seen_at) FROM vouchers v WHERE v.batch_id = b.id) AS last_sync_at
+      FROM voucher_batches b
+      LEFT JOIN routers r ON r.id = b.router_id
+      LEFT JOIN agents a ON a.id = b.created_by_agent_id
       WHERE b.id = ?
     `).get(batchId);
     if (!batchRow) return res.status(404).json({ success: false, message: 'Batch tidak ditemukan' });
@@ -4830,12 +4848,17 @@ router.get('/app/admin/vouchers/batch/:id/vouchers', requireAdminApiAuth, requir
       ...batchRow,
       routerId: batchRow.router_id, routerName: batchRow.router_name || null,
       comment,
-      seller: sellerNameFromVoucherComment(comment, batchRow.created_by),
-      sellerName: sellerNameFromVoucherComment(comment, batchRow.created_by),
+      seller: batchSellerName({ ...batchRow, comment }),
+      sellerName: batchSellerName({ ...batchRow, comment }),
+      seller_name: batchSellerName({ ...batchRow, comment }),
+      remaining_count: Math.max(0,
+        Number(batchRow.vouchers_count || 0) - Number(batchRow.used_count || 0)),
       codeLength: batchRow.code_length
     };
+    const { voucherUsageLabel } = require('../utils/voucherSourceSummary');
     const vouchers = voucherRows.map(v => ({
-      ...v, loginUrl: loginUrl(hotspotDns, v.code, v.password)
+      ...v, status_label: voucherUsageLabel(v),
+      loginUrl: loginUrl(hotspotDns, v.code, v.password)
     }));
 
     res.json({
@@ -9823,6 +9846,183 @@ router.get('/agent/search', requireAgentApiAuth, (req, res) => {
     const invoices = (billingSvc.getInvoicesByAny ? billingSvc.getInvoicesByAny(q) : []) || [];
     // Seller hanya field minimum: tanpa alamat/IP/MAC/WA/tag/router.
     res.json({ success: true, data: invoices.slice(0, 20).map(r => moneyPolicy.sellerSearchSafe(r)) });
+  } catch (e) {
+    res.status(500).json({ success: false, message: e.message });
+  }
+});
+
+// Cari Kode Voucher seller (Imam 2026-12-28): ketik kode, tampil
+// sudah dipakai/belum + jam tercatat terpakai + batch + profil.
+// Sinkron otomatis SATU kode ke MikroTik saat dicari (query nama
+// persis, ringan, bukan tarik semua user): voucher fisik dan APK
+// saling sinkron. Hanya batch seller ini / stok admin; batch
+// seller lain tidak dibocorkan. Password tidak pernah dikirim.
+const voucherCodeSearchHits = new Map();
+router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), async (req, res) => {
+  try {
+    const code = String((req.body && req.body.code) || '').trim().slice(0, 64);
+    if (!code) {
+      return res.status(400).json({ success: false,
+        message: 'Ketik kode voucher dulu.' });
+    }
+    const nowMs = Date.now();
+    const hitKey = String(req.agent.agentId);
+    const hits = (voucherCodeSearchHits.get(hitKey) || [])
+      .filter(t => nowMs - t < 60000);
+    if (hits.length >= 30) {
+      return res.status(429).json({ success: false,
+        message: 'Terlalu sering mencari kode. Tunggu sebentar lalu coba lagi.' });
+    }
+    hits.push(nowMs); voucherCodeSearchHits.set(hitKey, hits);
+
+    const { voucherUsageLabel, batchSellerName, normSellerKey } =
+      require('../utils/voucherSourceSummary');
+    const { classifyBatchSync } = require('../utils/voucherBatchSync');
+    const { normalizeHotspotUser } = require('../utils/hotspotUserList');
+    const agentRow = db.prepare(
+      'SELECT id, name, username FROM agents WHERE id = ?')
+      .get(req.agent.agentId) || {};
+    const agentKeys = new Set([agentRow.name, agentRow.username,
+      String(agentRow.username || '').replace(/^@+/, '')]
+      .map(normSellerKey).filter(Boolean));
+    const fmtWib = (v) => {
+      if (!v) return null;
+      const d = new Date(String(v).replace(' ', 'T') + '+07:00');
+      return Number.isNaN(d.getTime()) ? String(v)
+        : d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta',
+            day: '2-digit', month: 'short', year: 'numeric',
+            hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
+    };
+
+    const rows = db.prepare(`
+      SELECT v.id, v.batch_id, v.router_id, v.code, v.profile_name,
+        v.comment, v.status, v.used_at, v.last_seen_comment,
+        v.last_seen_uptime, v.last_seen_at,
+        b.profile_name AS batch_profile, b.price, b.validity,
+        b.created_by_agent_id, a.name AS seller_agent_name,
+        a.username AS seller_username, r.name AS router_name
+      FROM vouchers v
+      JOIN voucher_batches b ON b.id = v.batch_id
+      LEFT JOIN agents a ON a.id = b.created_by_agent_id
+      LEFT JOIN routers r ON r.id = COALESCE(v.router_id, b.router_id)
+      WHERE v.code = ? OR LOWER(v.code) = LOWER(?)
+      ORDER BY v.id DESC LIMIT 10`).all(code, code);
+    // Milik seller ini, atau stok admin (tanpa seller). Batch
+    // seller lain disembunyikan seperti tidak ditemukan.
+    const own = rows.filter(r => {
+      if (Number(r.created_by_agent_id || 0) === Number(req.agent.agentId)) return true;
+      const seller = batchSellerName({ id: r.batch_id,
+        seller_agent_name: r.seller_agent_name, comment: r.comment });
+      if (!seller) return true;
+      return agentKeys.has(normSellerKey(seller));
+    });
+    const row = own[0] || null;
+
+    if (row) {
+      // Sinkron satu kode ke MikroTik tujuan batch (ringan).
+      let syncNote = 'Data Billing; MikroTik belum ditanya (router tidak tercatat).';
+      let mtUser = null;
+      const routerId = row.router_id || null;
+      if (routerId) {
+        try {
+          const raw = await Promise.race([
+            mikrotikService.getHotspotUserByName(row.code, routerId),
+            new Promise((_, reject) => setTimeout(
+              () => reject(new Error('MikroTik lambat menjawab')), 10000))
+          ]);
+          mtUser = raw ? normalizeHotspotUser(raw) : null;
+          const { actions } = classifyBatchSync(
+            [{ id: row.id, code: row.code, status: row.status, used_at: row.used_at }],
+            mtUser ? [mtUser] : [], row.batch_profile || row.profile_name);
+          const action = actions[0] ? actions[0].action : 'keep';
+          if (action === 'used') {
+            db.prepare(`UPDATE vouchers SET used_at=(NOW_LOCAL()), status='used',
+              last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL())
+              WHERE id=? AND used_at IS NULL
+                AND LOWER(TRIM(COALESCE(status,''))) <> 'used'`)
+              .run(mtUser.comment || '', mtUser.uptime || '', row.id);
+            syncNote = 'Baru tersinkron dari MikroTik: voucher ini sudah dipakai.';
+          } else if (action === 'seen') {
+            db.prepare(`UPDATE vouchers SET last_seen_comment=?,
+              last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=?`)
+              .run(mtUser.comment || '', mtUser.uptime || '', row.id);
+            syncNote = 'Tersinkron dari MikroTik barusan.';
+          } else if (action === 'missing') {
+            db.prepare(`UPDATE vouchers SET status='missing',
+              last_seen_at=(NOW_LOCAL()) WHERE id=? AND used_at IS NULL
+                AND LOWER(TRIM(COALESCE(status,''))) <> 'used'`).run(row.id);
+            syncNote = 'Tersinkron dari MikroTik: kode ini tidak ada lagi di MikroTik.';
+          } else {
+            syncNote = mtUser
+              ? 'Tersinkron dari MikroTik; profil/statusnya dibiarkan apa adanya.'
+              : 'Tersinkron dari MikroTik.';
+          }
+        } catch (e) {
+          syncNote = 'MikroTik belum terbaca (' + e.message +
+            '); yang tampil data Billing terakhir.';
+        }
+      }
+      const fresh = db.prepare(
+        'SELECT status, used_at, last_seen_comment, last_seen_uptime, last_seen_at FROM vouchers WHERE id = ?')
+        .get(row.id) || row;
+      const used = !!(fresh.used_at || String(fresh.status).toLowerCase() === 'used');
+      return res.json({ success: true, data: {
+        found: true, code: row.code,
+        used, usage_label: voucherUsageLabel(fresh),
+        used_at: fresh.used_at || null,
+        used_at_display: fresh.used_at ? fmtWib(fresh.used_at) : null,
+        batch_id: row.batch_id,
+        profile_name: row.batch_profile || row.profile_name,
+        validity: row.validity || null,
+        price: row.price === null || row.price === undefined ? null : Number(row.price),
+        seller_name: batchSellerName({ id: row.batch_id,
+          seller_agent_name: row.seller_agent_name, comment: row.comment }),
+        router_name: row.router_name || null,
+        mikrotik_comment: (mtUser && mtUser.comment) || fresh.last_seen_comment || null,
+        mikrotik_uptime: (mtUser && mtUser.uptime) || fresh.last_seen_uptime || null,
+        last_sync_at_display: fresh.last_seen_at ? fmtWib(fresh.last_seen_at) : null,
+        sync_note: syncNote
+      } });
+    }
+
+    // Tidak ada di batch Billing: mungkin voucher fisik generate
+    // langsung Mikhmon/APK satuan. Tanya satu kode ke MikroTik
+    // Voucher; tampil profil + dipakai/belum tanpa password.
+    try {
+      const raw = await Promise.race([
+        mikrotikService.getHotspotUserByName(code, null),
+        new Promise((_, reject) => setTimeout(
+          () => reject(new Error('MikroTik lambat menjawab')), 10000))
+      ]);
+      if (raw) {
+        const u = normalizeHotspotUser(raw);
+        const { isUsedEvidence } = require('../utils/voucherBatchSync');
+        const used = isUsedEvidence(u);
+        const src = parseVoucherCommentSource(u.comment);
+        return res.json({ success: true, data: {
+          found: true, code: u.name || code, used,
+          usage_label: used ? 'Sudah terpakai' : 'Belum terpakai',
+          used_at: null, used_at_display: null,
+          batch_id: src && src.batchId ? src.batchId : null,
+          profile_name: u.profile || null, validity: null, price: null,
+          seller_name: src && src.name ? src.name : null,
+          router_name: null,
+          mikrotik_comment: u.comment || null,
+          mikrotik_uptime: u.uptime || null,
+          last_sync_at_display: new Date().toLocaleString('id-ID',
+            { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short',
+              year: 'numeric', hour: '2-digit', minute: '2-digit',
+              hour12: false }) + ' WIB',
+          sync_note: 'Kode ini tidak tercatat di batch Billing (fisik/Mikhmon langsung); status dari MikroTik barusan.'
+        } });
+      }
+    } catch (e) {
+      return res.json({ success: true, data: { found: false, code,
+        message: 'Kode tidak ditemukan di Billing, dan MikroTik belum terbaca (' +
+          e.message + '). Periksa lagi kodenya.' } });
+    }
+    return res.json({ success: true, data: { found: false, code,
+      message: 'Kode voucher tidak ditemukan. Periksa lagi huruf/angkanya.' } });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }

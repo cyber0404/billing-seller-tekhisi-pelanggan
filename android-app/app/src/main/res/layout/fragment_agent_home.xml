@@ -178,6 +178,16 @@
 
 
                     <Button
+                        android:id="@+id/btn_search_voucher_code"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                        android:layout_weight="1"
+                        android:text="🔎 Cari Kode Voucher"
+                        android:textSize="11sp" />
+
+                    <Button
                         android:id="@+id/btn_goto_billing"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"

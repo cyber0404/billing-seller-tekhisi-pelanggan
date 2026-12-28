@@ -1595,6 +1595,47 @@ function voucherStatusLabel(status) {
 }
 
 /**
+ * Label pemakaian per voucher di Detail Batch (Imam 2026-12-28):
+ * "Terbuat" + Terpakai "-" tidak terbaca sudah dipakai/belum.
+ * Bahasa jelas: Sudah terpakai / Belum terpakai / Tidak ditemukan
+ * di MikroTik. used_at terisi selalu menang atas status lama.
+ */
+function voucherUsageLabel(voucher) {
+  const v = voucher || {};
+  const key = String(v.status || '').trim().toLowerCase();
+  if (v.used_at || key === 'used') return 'Sudah terpakai';
+  if (key === 'missing') return 'Tidak ditemukan di MikroTik';
+  if (['created', 'ready', 'seen', 'unused', 'new', 'active'].includes(key)) {
+    return 'Belum terpakai';
+  }
+  return voucherStatusLabel(key);
+}
+
+/**
+ * Nama seller pemilik batch untuk daftar/detail (Imam 2026-12-28):
+ * bukti terkuat created_by_agent_id -> nama agents; batch lama
+ * tanpa agent id dibaca dari comment vc-<batch>-<tgl>-<seller>.
+ * created_by (nama admin pembuat) BUKAN seller, tidak dipakai.
+ * Tanpa bukti seller = null (tampil "Stok admin"), tidak ditebak.
+ * Comment kedaluwarsa Mikhmon (voucher terpakai) tidak cocok pola
+ * vc-, jadi seller batch terpakai tetap dari agent id/comment
+ * voucher lain yang belum terpakai, bukan hilang.
+ */
+function batchSellerName(batch) {
+  const b = batch || {};
+  const agentName = String(b.seller_agent_name || b.agent_name || '').trim();
+  if (agentName) return agentName;
+  const src = parseVoucherCommentSource(b.comment || b.sample_comment || '');
+  if (src && src.name &&
+      (src.batchId === undefined || src.batchId === null ||
+       Number(src.batchId) === Number(b.id))) {
+    const name = String(src.name).trim();
+    if (name && normSellerKey(name) !== 'admin') return name;
+  }
+  return null;
+}
+
+/**
  * Label status BATCH: status 'ready' di DB artinya pembuatan
  * selesai, BUKAN stok terverifikasi di MikroTik. Batch lama tanpa
  * router tercatat (mis. #7/#8: 10/10 terbuat, siap terverifikasi 0)
@@ -1679,6 +1720,8 @@ module.exports = {
   sellerAttribution,
   reconcilePackageStock,
   voucherStatusLabel,
+  voucherUsageLabel,
+  batchSellerName,
   voucherBatchStatusLabel,
   normalizePrintPhone,
   pickPrintPhone,

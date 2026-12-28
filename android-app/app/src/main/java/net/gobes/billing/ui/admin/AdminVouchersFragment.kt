@@ -357,6 +357,14 @@ class AdminVouchersFragment : Fragment() {
                 .ifBlank { "masa aktif belum terbaca" }
             val totalCount = net.gobes.billing.util.JsonRows.strictCount(batch, "total_count")
             val batchSoldCount = net.gobes.billing.util.JsonRows.strictCount(batch, "sold_count")
+            // Seller pemilik batch (Imam 2026-12-28): tampil di kartu,
+            // kosong = Stok admin, tidak ditebak dari pembuat.
+            val batchSeller = net.gobes.billing.util.JsonRows.clean(batch, "sellerName")
+                .ifBlank { net.gobes.billing.util.JsonRows.clean(batch, "seller_name") }
+                .ifBlank { net.gobes.billing.util.JsonRows.clean(batch, "seller") }
+            val batchRemaining = net.gobes.billing.util.JsonRows.strictCount(batch, "remaining_count")
+                ?: if (totalCount != null && batchSoldCount != null)
+                    maxOf(0, totalCount - batchSoldCount) else null
             val createdAt = net.gobes.billing.util.JsonRows.clean(batch, "created_at")
             // Status batch wajib tampil; aksi cetak/salin hanya
             // siap/sebagian, hapus tidak saat sedang sinkron.
@@ -451,9 +459,10 @@ class AdminVouchersFragment : Fragment() {
                 totalCount > 0 && batchSoldCount <= totalCount)
                 ((batchSoldCount.toDouble() / totalCount) * 100).toInt() else null
             val tvProgress = TextView(ctx).apply {
-                text = "Status batch: $batchStatusLabel\n" +
-                    if (percent != null) "Terjual: $batchSoldCount / $totalCount voucher ($percent%)"
-                    else "Terjual: belum terbaca"
+                text = "Seller: " + batchSeller.ifBlank { "Stok admin" } + "\n" +
+                    "Status batch: $batchStatusLabel\n" +
+                    if (percent != null) "Terpakai: $batchSoldCount dari $totalCount voucher • Sisa ${batchRemaining ?: "?"} ($percent%)"
+                    else "Terpakai: belum terbaca"
                 setTextColor(colorTextMuted)
                 textSize = 11.5f
             }
@@ -1066,7 +1075,7 @@ class AdminVouchersFragment : Fragment() {
             setTextColor(colorTextWhite)
             inputType = InputType.TYPE_CLASS_NUMBER
             setPaddingDp(24, 20, 24, 20)
-            setText("50")
+            setText("32")
             textSize = 13.5f
         }
         batchContainer.addView(tvQtyLabel)
@@ -1099,7 +1108,7 @@ class AdminVouchersFragment : Fragment() {
             background = createInputBackground()
             setPaddingDp(16, 16, 16, 16)
             adapter = createDarkSpinnerAdapter(ctx, listOf("Angka Saja (123456)", "Huruf Kecil & Angka (ab12cd)", "Huruf Besar & Angka (AB12CD)"))
-            setSelection(0)
+            setSelection(1) // Default Imam: Huruf & Angka
         }
         batchContainer.addView(tvCharsetLabel)
         batchContainer.addView(spCharset)
