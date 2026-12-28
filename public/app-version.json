@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 67,
-    "versionName": "1.8.5",
+    "versionCode": 68,
+    "versionName": "1.8.6",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v185.apk",
-    "sha256": "24470a071926dd1ac0073c84f4f168ef5d79485852451a57cb5c1a4a1fb8ba54",
+    "apkFileName": "GobesNet-Billing-v186.apk",
+    "sha256": "e6f8a91359aebbeee26ea7b4ba322f20cbc83cee2d3debeeaf2901b1f7ec85df",
     "forceUpdate": false,
-    "releaseNotes": "Cari Kode Voucher seller sedetail Cek Status Voucher: status online/terpakai, paket, batas durasi, sudah terpakai, sisa waktu, mulai login, berakhir, IP, MAC, nama device, comment, waktu pengecekan dari MikroTik. Created by Cyber 004."
+    "releaseNotes": "Puncak Hari Ini /noc rapi tidak terpotong desktop/HP/TV; label histori kasir diperjelas total milik kasir sendiri dan auto-refresh saat dibuka kembali. Created by Cyber 004."
   },
-  "releaseNotes": "Cari Kode Voucher seller sedetail Cek Status Voucher: status online/terpakai, paket, batas durasi, sudah terpakai, sisa waktu, mulai login, berakhir, IP, MAC, nama device, comment, waktu pengecekan dari MikroTik. Created by Cyber 004."
+  "releaseNotes": "Puncak Hari Ini /noc rapi tidak terpotong desktop/HP/TV; label histori kasir diperjelas total milik kasir sendiri dan auto-refresh saat dibuka kembali. Created by Cyber 004."
 }

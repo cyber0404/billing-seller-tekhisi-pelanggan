@@ -2352,6 +2352,7 @@ router.get('/app/admin/paid-invoices', requireAdminApiAuth, (req, res) => {
     // Kasir lain/admin/QRIS tidak ikut bocor: alias ambigu
     // antar-kasir tidak diatribusikan ke kasir yang login.
     let cashierWhere = '';
+    let paidScopeLabel = 'Semua penerima';
     if (isCashierApi(req)) {
       const allCashiers = adminSvc.getAllCashiers() || [];
       const cashierId = Number(req.admin?.cashierId || req.admin?.id || 0);
@@ -2364,6 +2365,8 @@ router.get('/app/admin/paid-invoices', requireAdminApiAuth, (req, res) => {
       const actor = cashierActorMatch.cashierActorMatchSql(
         'i.paid_by_name',
         cashierActorMatch.cashierReportMatch(allCashiers, selectedCashier));
+      paidScopeLabel = 'Kasir ' + String(selectedCashier.name || req.admin?.name || '').trim() +
+        (selectedCashier.username ? ` (@${selectedCashier.username})` : '');
       cashierWhere = ` AND ${actor.sql}`;
       q += cashierWhere;
       params.push(...actor.params);
@@ -2384,7 +2387,9 @@ router.get('/app/admin/paid-invoices', requireAdminApiAuth, (req, res) => {
     ).get(...params)?.c || 0);
     res.json({ success: true, data: list,
       meta: { limit: 100, total: totalPaid, returned: list.length,
-        truncated: totalPaid > list.length } });
+        truncated: totalPaid > list.length,
+        scope: isCashierApi(req) ? 'cashier_own' : 'all',
+        scopeLabel: paidScopeLabel } });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }

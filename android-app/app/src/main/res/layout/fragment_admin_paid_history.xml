@@ -142,7 +142,8 @@
                     android:orientation="vertical">
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:id="@+id/tv_total_paid_label"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="Total Pembayaran Diterima"
                         android:textColor="@color/accent"

@@ -73,7 +73,34 @@ class AdminPaidHistoryFragment : Fragment() {
         // tidak harus keluar ke pengaturan server dulu.
         binding.tvPrinterStatus.setOnClickListener { showPrinterPicker(null) }
         updatePrinterStatus()
+        updateTotalLabel(null)
         loadPaidHistory()
+    }
+
+    private var firstResume = true
+    override fun onResume() {
+        super.onResume()
+        if (_binding == null) return
+        updatePrinterStatus()
+        // Auto-refresh saat halaman dibuka kembali (Imam 2026-12-28):
+        // pembayaran baru langsung tampil tanpa tarik manual.
+        // Resume pertama dilewati karena onViewCreated sudah memuat.
+        if (firstResume) { firstResume = false; return }
+        loadPaidHistory(binding.etSearch.text.toString().trim())
+    }
+
+    // Label total diperjelas: kasir hanya riwayatnya sendiri
+    // (keputusan Imam 2026-12-28), admin semua penerima.
+    private fun updateTotalLabel(scopeLabel: String?) {
+        if (_binding == null) return
+        val session = CustomerApplication.sessionManager
+        binding.tvTotalPaidLabel.text = when {
+            session.isCashier() && !scopeLabel.isNullOrBlank() ->
+                "Total Diterima $scopeLabel — riwayat sendiri"
+            session.isCashier() ->
+                "Total Diterima Kasir — riwayat sendiri"
+            else -> "Total Pembayaran Diterima — semua penerima"
+        }
     }
 
     private fun updatePrinterStatus() {
@@ -138,13 +165,18 @@ class AdminPaidHistoryFragment : Fragment() {
 
                     val fmt = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
                     val meta = json.optJSONObject("meta")
+                    updateTotalLabel(
+                        net.gobes.billing.util.JsonRows.clean(meta, "scopeLabel")
+                            .ifBlank { null })
                     val totalMeta = net.gobes.billing.util.JsonRows.strictCount(meta, "total")
                     val truncNote = if (net.gobes.billing.util.JsonRows
                             .strictBoolean(meta, "truncated") == true)
                         " — menampilkan ${paidInvoices.size} terbaru" +
                             (totalMeta?.let { " dari $it" } ?: "") +
                             ", total hanya daftar ini" else ""
-                    binding.tvTotalPaidSummary.text = "${fmt.format(sumTotal)} (${paidInvoices.size} Transaksi)" +
+                    val ownNote = if (CustomerApplication.sessionManager.isCashier())
+                        " • hanya pembayaran yang kasir ini terima" else ""
+                    binding.tvTotalPaidSummary.text = "${fmt.format(sumTotal)} (${paidInvoices.size} Transaksi)" + ownNote +
                         (if (unknownTotal > 0) " + $unknownTotal nominal/baris belum terbaca" else "") +
                         truncNote
 

@@ -4097,6 +4097,29 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
  .noc-chat-fab{right:12px;bottom:12px}
 }
 </style>
+<style>/* Puncak Hari Ini rapi (Imam 2026-12-28): nilai ↓/↑ tidak
+   terpotong tepi kartu di desktop/HP/TV. Tiap arah nowrap,
+   turun baris hanya di pemisah, font ikut lebar kolom. */
+.combined-stat:not(.speedometer) .combined-value{
+ white-space:normal;overflow:visible;text-overflow:clip;line-height:1.2}
+.peak-dir{white-space:nowrap;display:inline-block}
+.peak-down{color:#22d3ee}.peak-up{color:#34d399}
+.peak-sep{opacity:.55}
+html[data-app-theme="light"] .peak-down{color:#0369a1}
+html[data-app-theme="light"] .peak-up{color:#047857}
+@media screen and (min-width:1024px){
+ .combined-stat:not(.speedometer) .combined-value{
+  font-size:clamp(15px,1.45vw,23px)}
+ .combined-stat:not(.speedometer) .combined-sub{
+  white-space:normal;overflow:visible;text-overflow:clip}
+}
+@media screen and (max-width:1023px){
+ .combined-stat:not(.speedometer) .combined-value{
+  font-size:clamp(14px,4.4vw,20px)}
+ .combined-stat:not(.speedometer) .combined-label{
+  white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
+}
+</style>
 
 <style>/* Rombak NOC putaran 2: KPI tidak terpotong, header muat,
    PON sebaris, unit nilai speedometer kecil. */
@@ -7745,13 +7768,25 @@ html[data-app-theme="light"] .combined-stat.speedometer>.speedo-upload{color:#04
         if (peakStat) peakStat.classList.toggle('is-empty', !(peakToday && peakTotalMbps > 0));
         // Puncak ditampilkan terpisah unduh/unggah, bukan total RX+TX
         // yang terbaca seolah download 900 Mbps padahal gabungan arah.
-        document.getElementById('combined-peak').textContent = peakToday && peakTotalMbps > 0
-          ? `↓ ${fmtIdTrim(peakToday.rxMbps)} / ↑ ${fmtIdTrim(peakToday.txMbps)} Mbps`
-          : 'Belum tercatat';
+        // Tiap arah satu kesatuan tak terpotong; boleh turun baris
+        // di pemisah "/" saja, angka tidak pernah terbelah/terpotong
+        // tepi kartu (Imam 2026-12-28: ↓752,41 / ↑1… terpotong).
+        const peakEl = document.getElementById('combined-peak');
+        if (peakToday && peakTotalMbps > 0) {
+          peakEl.innerHTML = '<span class="peak-dir peak-down">↓ ' +
+            fmtIdTrim(peakToday.rxMbps) + '</span> <span class="peak-sep">/</span> ' +
+            '<span class="peak-dir peak-up">↑ ' + fmtIdTrim(peakToday.txMbps) +
+            ' Mbps</span>';
+          peakEl.title = 'Puncak unduh ' + fmtIdTrim(peakToday.rxMbps) +
+            ' Mbps, puncak unggah ' + fmtIdTrim(peakToday.txMbps) + ' Mbps';
+        } else {
+          peakEl.textContent = 'Belum tercatat';
+          peakEl.removeAttribute('title');
+        }
         const peakAtText = peakToday && peakToday.at
           ? new Date(peakToday.at).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : '';
         const peakDetailText = peakToday
-          ? `unduh/unggah terpisah${peakAtText ? ' pukul ' + peakAtText : ''} (jam ${peakToday.hourLabel || peakToday.label || ''})`
+          ? `Unduh/unggah terpisah${peakAtText ? ' • pukul ' + peakAtText : ''}${(peakToday.hourLabel || peakToday.label) ? ' • jam ' + (peakToday.hourLabel || peakToday.label) : ''}`
           : combinedKnown
             ? 'Jam puncak belum tercatat hari ini'
             : 'Puncak belum dicatat karena gabungan belum lengkap/terbaca';
