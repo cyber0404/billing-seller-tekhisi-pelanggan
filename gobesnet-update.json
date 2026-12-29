@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.29.200509",
-  "notes": "Fondasi voucher Mikhmon Remove Record scheduler masa kalender retry batch 500",
+  "version": "2026.12.29.204602",
+  "notes": "Voucher patokan Mikhmon remc owner omzet buat ulang gagal CSV siap resume startup satu sumber harga validity piutang sinkron",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "b39e5c0950b62e3ad23b4bef34da106e72c74e4306adcb96316ff612ced4cdd1",
-      "size": 211773
+      "sha256": "6d7c5d3c0d692f0caeae77b2dd04b4c05ca5cd5a73ddb3651c2e193fe0ddbe7e",
+      "size": 212285
     },
     {
       "path": "config/customerTag.js",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "2893f4499368f3c85957183a375973a8f22ed0bc5ab6538933bae3443bdd8b48",
-      "size": 691101
+      "sha256": "87caa40eca9b5a73d73fbd9eb04b51df54297150e3abd376fa383d1ecef0ce38",
+      "size": 693776
     },
     {
       "path": "routes/agentPortal.js",
@@ -494,8 +494,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "ef1eb286d529f385f45ba1761f3e831bb52778f4d0bee634bc10029d36c98724",
-      "size": 757594
+      "sha256": "b05972347728c4651381e7e0182fc1552dec654d1bd5a37100a18ee61419e7e2",
+      "size": 757874
     },
     {
       "path": "routes/customerPortal.js",
@@ -2024,8 +2024,8 @@
     },
     {
       "path": "services/moneyAudit33Service.js",
-      "sha256": "7cd283df2a43434187fe40eeaa57104cf7bc3c09bd4550b9040305e1cc6d4836",
-      "size": 36838
+      "sha256": "78636b450fd88b0a86d99bb14102b90c0cb922d57efc0c37ebd6692e2c422178",
+      "size": 37727
     },
     {
       "path": "services/moneyAudit34Service.js",
@@ -2389,8 +2389,8 @@
     },
     {
       "path": "utils/mikhmonParser.js",
-      "sha256": "9b99e54b6917674386a616bc6e181c561c6b1b007e6a1bfd66c5e583b5977ef0",
-      "size": 11261
+      "sha256": "835015d458becd17834787d8bcd4107594d50daf5e7dbd1762b208ce151c26a8",
+      "size": 11311
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
@@ -2564,13 +2564,13 @@
     },
     {
       "path": "utils/voucherBatchSync.js",
-      "sha256": "9ffae50d2bdbe57ba0b82716767b7855cc88dc1a82383ea351228b0b95418a41",
-      "size": 3974
+      "sha256": "ac8da49e42c1cef8ae7a33b83758118a873360b33287cfcfc8040e86bbee8262",
+      "size": 4948
     },
     {
       "path": "utils/voucherBatchWorker.js",
-      "sha256": "c9a52975e767140d1dc0d6fd09bfd273dffa85a33fb2a51c1c6093858ec25d9c",
-      "size": 10650
+      "sha256": "04ee56c50d67c0da95ae344db992ba0d2436c8285ce354f1fd24462c46b1313b",
+      "size": 11048
     },
     {
       "path": "utils/voucherCodeDetail.js",
@@ -2594,8 +2594,8 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "048019e11e6feba41e7b464d8767a4ce0cf02fa7f4aacaf24873e876f827abe1",
-      "size": 82202
+      "sha256": "1b1ac869dd956cd3b7963897caa7d82fbc4c4a2f0e8d3d592c04eb3a9dfddd26",
+      "size": 82684
     },
     {
       "path": "utils/waGuard.js",
@@ -2754,8 +2754,8 @@
     },
     {
       "path": "views/admin/mikrotik.ejs",
-      "sha256": "baf0d1678ecd85133dc7dc63413adc7bc17ce2ca304c961eef405aadc4ec1a32",
-      "size": 91431
+      "sha256": "c42614a784c7ad41d1a411649509261bbb8e62621336db15c17fd52ff3853226",
+      "size": 91721
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
@@ -2904,8 +2904,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "648532a5bbb0009635a9368da48aedca8736a7058677defe3b9d55a99e4b1d7a",
-      "size": 101854
+      "sha256": "49eb3bcc5ef57c9e69da9cbf8322acfdb5e5316008a034db1400a8b31f8a1ea6",
+      "size": 102748
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
