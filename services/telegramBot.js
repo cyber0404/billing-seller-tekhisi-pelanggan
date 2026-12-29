@@ -586,8 +586,9 @@ function initTelegram() {
         // atomik sama permukaan lain.
         require('./moneyAudit34Service')
           .assertNotMaintenance(db, 'nonaktifkan pelanggan');
+        let out43tg = null;
         const apply43tg = () => {
-          const out43tg = customerSvc.deactivateCustomer(custId);
+          out43tg = customerSvc.deactivateCustomer(custId);
           const ok43tg = require('./auditTrailService').logAuditTrail({
             action: 'PERSON_DEACTIVATE', entity_type: 'customer',
             entity_id: String(custId), actor_type: 'admin',
@@ -603,10 +604,13 @@ function initTelegram() {
         };
         if (typeof db.transaction === 'function') db.transaction(apply43tg)();
         else apply43tg();
+        const net43tg = out43tg ? await out43tg.syncPromise : null;
         const fresh43 = customerSvc.getCustomerById(custId);
         if (!fresh43 || String(fresh43.status || '').trim().toLowerCase() !== 'inactive')
           throw new Error('Status pelanggan belum terbaca nonaktif; periksa ulang sebelum mengulang.');
-        return bot.sendMessage(msg.chat.id, `⏸️ *PELANGGAN DINONAKTIFKAN*\n\nPelanggan *${cust.name}* (ID: #${custId}) kini nonaktif. Saldo, tagihan, dan riwayat tetap utuh dan dapat diaktifkan lagi.`, { parse_mode: 'Markdown', reply_to_message_id: msg.message_id });
+        return bot.sendMessage(msg.chat.id, net43tg && net43tg.syncError
+          ? `⚠️ *PELANGGAN DINONAKTIFKAN DI DATABASE*\n\nPelanggan *${cust.name}* (ID: #${custId}) nonaktif, TETAPI MikroTik gagal memutus layanan: ${net43tg.syncError}. Retry otomatis dijadwalkan. Saldo, tagihan, dan riwayat tetap utuh.`
+          : `⏸️ *PELANGGAN DINONAKTIFKAN*\n\nPelanggan *${cust.name}* (ID: #${custId}) kini nonaktif dan layanan terputus (offline). Saldo, tagihan, dan riwayat tetap utuh dan dapat diaktifkan lagi.`, { parse_mode: 'Markdown', reply_to_message_id: msg.message_id });
       } catch (err) {
         logger.error(`[TelegramBot] Gagal menonaktifkan pelanggan #${custId}: ${err.message}`);
         return bot.sendMessage(msg.chat.id, `❌ Gagal menonaktifkan pelanggan #${custId}: ${err.message}`, { reply_to_message_id: msg.message_id });

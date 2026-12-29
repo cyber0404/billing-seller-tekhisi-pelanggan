@@ -508,6 +508,12 @@ function startCronJobs() {
           if (r && r.isolated) logger.info(`[CRON] Retry isolir MikroTik pelanggan ${rid} berhasil.`);
         } catch (e) { logger.error(`[CRON] Retry isolir pelanggan ${rid}: ${e.message}`); }
       }
+      for (const rid of customerSvc.listMikrotikRetryIds('nonaktif')) {
+        try {
+          const r = await customerSvc.retryDeactivateMikrotik(rid);
+          if (r && r.deactivated) logger.info(`[CRON] Retry putus layanan nonaktif pelanggan ${rid} berhasil.`);
+        } catch (e) { logger.error(`[CRON] Retry nonaktif pelanggan ${rid}: ${e.message}`); }
+      }
       for (const rid of customerSvc.listMikrotikRetryIds('aktivasi')) {
         try {
           const r = await customerSvc.retryActivateMikrotik(rid);

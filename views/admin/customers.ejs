@@ -328,7 +328,7 @@
                 <% } %>
                 <% } %>
                 <% if (!_isCashierOnly) { %><button aria-label="<%= t('common.edit', 'Ubah') %>" class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Ubah') %>" data-idx="<%= i %>" data-pppoe-username="<%= c.pppoe_username || '' %>" onclick="editCust(+this.dataset.idx, this)"><i class="bi bi-pencil"></i></button>
-                <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify('Nonaktifkan pelanggan \u201c'+c.name+'\u201d ('+(c.pppoe_username||c.hotspot_username||'-')+')? Tagihan, saldo, dan riwayat pelanggan tetap utuh.').replace(/</g,'\\u003c').replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><input type="hidden" name="confirm_money_settings" value="1">
+                <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" data-confirm-msg="<%- JSON.stringify('Nonaktifkan pelanggan \u201c'+c.name+'\u201d ('+(c.pppoe_username||c.hotspot_username||'-')+')? Layanan internet akan diputus (offline, bukan isolir). Tagihan, saldo, dan riwayat pelanggan tetap utuh.').replace(/</g,'\\u003c').replace(/&/g,"&amp;").replace(/"/g,"&quot;") %>" onsubmit="return confirm(JSON.parse(this.dataset.confirmMsg))"><input type="hidden" name="confirm_money_settings" value="1">
                   <button aria-label="Nonaktifkan pelanggan" class="btn btn-d btn-icon btn-sm" title="Nonaktifkan pelanggan"><i class="bi bi-person-dash"></i></button>
                 </form>
                 <% if (_isAdminLogin) { %><button type="button" aria-label="Hapus permanen pelanggan" class="btn btn-d btn-sm" title="Hapus permanen pelanggan" data-idx="<%= i %>" onclick="openDeletePermanent(+this.dataset.idx)" style="white-space:nowrap"><i class="bi bi-trash3"></i> Hapus Permanen</button><% } %><% } %>
@@ -2493,7 +2493,7 @@ document.getElementById('bulkCustDeleteBtn')?.addEventListener('click', function
   if (selected.length === 0) return alert('Pilih minimal 1 pelanggan untuk dinonaktifkan.');
   
   const names = selected.slice(0,10).map(c=>c.name||('#'+c.id)).join(', ') + (selected.length>10 ? `, dan ${selected.length-10} lainnya` : '');
-  const confirmMsg = `Yakin ingin menonaktifkan ${selected.length} pelanggan terpilih: ${names}?\n\nTagihan, saldo, riwayat, dan akun PPPoE di MikroTik tetap utuh.`;
+  const confirmMsg = `Yakin ingin menonaktifkan ${selected.length} pelanggan terpilih: ${names}?\n\nLayanan internet mereka akan diputus (offline, bukan isolir). Tagihan, saldo, dan riwayat tetap utuh, akun MikroTik tidak dihapus.`;
   if (!confirm(confirmMsg)) return;
 
   const form = document.getElementById('bulkDeleteCustForm');

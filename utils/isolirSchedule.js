@@ -20,9 +20,15 @@ function lastDayOfMonth(year, month1to12) {
 
 /** Tanggal isolir efektif pelanggan pada bulan tertentu. */
 function effectiveIsolateDay(isolateDay, fallbackDay, year, month1to12) {
-  const raw = Number(isolateDay) > 0 ? Number(isolateDay)
-    : (Number(fallbackDay) > 0 ? Number(fallbackDay) : 2);
-  const day = Math.min(31, Math.max(1, Math.floor(raw)));
+  // Keputusan Imam 29 Des 2026: default tanggal 2 tiap bulan,
+  // kecuali request tanggal sah 1-31 per pelanggan. Nilai
+  // kosong/rusak (0, 32, pecahan, teks) tidak ditebak jadi
+  // tanggal lain: jatuh ke fallback sah, selain itu 2.
+  const validDay = (v) => {
+    const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+    return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
+  };
+  const day = validDay(isolateDay) ?? validDay(fallbackDay) ?? 2;
   // Tanggal 29/30/31 di bulan pendek jatuh di hari terakhir bulan itu,
   // bukan loncat ke bulan berikutnya / tidak pernah isolir.
   return Math.min(day, lastDayOfMonth(year, month1to12));

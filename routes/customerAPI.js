@@ -1515,7 +1515,8 @@ router.post('/app/admin/customers/update', requireAdminApiAuth, requireAdminOnly
       isolate_day !== undefined && isolate_day !== null && String(isolate_day).trim() !== '';
     const parsedIsolate = hasIsolateField
       ? customerSvc.strictIsolateDay(isolate_day)
-      : customerSvc.strictIsolateDay(existing.isolate_day);
+      // Default Imam tanggal 2; tanggal request sah tetap.
+      : (customerSvc.strictIsolateDay(existing.isolate_day) ?? 2);
     if (parsedIsolate === null) {
       return res.status(400).json({ success: false,
         message: 'Tanggal isolir wajib angka bulat 1-31. Data lama tidak diubah.' });
@@ -1589,7 +1590,7 @@ router.post('/app/admin/customers/update', requireAdminApiAuth, requireAdminOnly
 // (koordinasi uang, sama entity/web Audit42). Path lama
 // /customers/delete dipertahankan agar APK lama tetap nyambung,
 // tetapi perilakunya kini nonaktifkan, bukan menghapus.
-router.post('/app/admin/customers/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+router.post('/app/admin/customers/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
   try {
     const cId = customerSvc.strictPositiveId(
       req.body.id !== undefined ? req.body.id : req.body.customerId);
@@ -1621,12 +1622,18 @@ router.post('/app/admin/customers/delete', requireAdminApiAuth, requireAdminOnly
     };
     if (typeof db.transaction === 'function') db.transaction(apply43)();
     else apply43();
+    const net43 = await out43.syncPromise;
     res.json({ success: true, alreadyInactive: Boolean(out43.alreadyInactive),
-      message: out43.alreadyInactive
-        ? 'Pelanggan sudah nonaktif; tagihan/saldo/riwayat tetap utuh.'
-        : 'Pelanggan dinonaktifkan; tagihan/saldo/riwayat dan akun MikroTik tetap utuh.',
+      mikrotikOk: net43 ? net43.mikrotikOk : null,
+      syncError: net43 ? net43.syncError : null,
+      message: net43 && net43.syncError
+        ? 'Pelanggan dinonaktifkan di database, TETAPI MikroTik gagal memutus layanan: ' + net43.syncError + '. Retry otomatis dijadwalkan; tagihan/saldo/riwayat tetap utuh.'
+        : out43.alreadyInactive
+          ? 'Pelanggan sudah nonaktif dan layanan terputus (offline); tagihan/saldo/riwayat tetap utuh.'
+          : 'Pelanggan dinonaktifkan dan layanan terputus (offline); tagihan/saldo/riwayat tetap utuh, akun MikroTik tidak dihapus.',
       data: { customerId: cId, status: 'inactive',
-        alreadyInactive: Boolean(out43.alreadyInactive) } });
+        alreadyInactive: Boolean(out43.alreadyInactive),
+        mikrotikOk: net43 ? net43.mikrotikOk : null } });
   } catch (e) {
     res.status(e.maintenance ? 503 : (e.statusCode || 500)).json({
       success: false, maintenance: Boolean(e.maintenance),

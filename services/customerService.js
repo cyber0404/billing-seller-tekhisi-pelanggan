@@ -616,7 +616,7 @@ function pppoeSyncRelevant(prev, next) {
   return PPPOE_SYNC_FIELDS.some((f) =>
     String((prev && prev[f]) ?? '') !== String((next && next[f]) ?? ''));
 }
-async function syncCustomerPppoeSecretToMikrotik(prev, next) {
+async function syncCustomerPppoeSecretToMikrotik(prev, next, opts = {}) {
   const out = { mikrotikOk: true, syncError: null, syncWarning: null,
     syncAction: null, syncSkipped: null,
     customerId: next ? Number(next.id) || null : null };
@@ -746,7 +746,8 @@ async function syncCustomerPppoeSecretToMikrotik(prev, next) {
     // jalan dengan kredensial lama.
     const passwordChanged = prev &&
       String(prev.pppoe_password || '') !== String(fresh.pppoe_password || '');
-    if (passwordChanged || (prevUsername &&
+    if (passwordChanged || ['inactive', 'ditangguhkan'].includes(status) ||
+        (prevUsername &&
         prevUsername.toLowerCase() !== username.toLowerCase())) {
       try { await mikrotikSvc.kickPppoeUser?.(username, routerId); }
       catch (_) {}
@@ -758,7 +759,8 @@ async function syncCustomerPppoeSecretToMikrotik(prev, next) {
     return out;
   };
   try {
-    return await withCustomerNetworkLock(out.customerId, runLocked);
+    return opts._alreadyLocked ? await runLocked()
+      : await withCustomerNetworkLock(out.customerId, runLocked);
   } catch (e) {
     return fail('Data pelanggan tersimpan, TETAPI sinkron secret PPPoE ' +
       `MikroTik GAGAL (${e.message}).`);
@@ -1100,8 +1102,12 @@ function updateCustomer(id, data) {
     if (data.isolate_day === undefined || data.isolate_day === null ||
         String(data.isolate_day).trim() === '') {
       const p = strictIsolateDay(prev && prev.isolate_day);
-      if (p === null) throw new Error('Tanggal isolir lama belum terbaca; isi tanggal 1-31 secara eksplisit. Data tidak diubah.');
-      return p;
+      // Keputusan Imam 29 Des 2026: default jadwal isolir
+      // tanggal 2 tiap bulan, kecuali request tanggal lain.
+      // Tanggal lama kosong/rusak + edit kosong = default 2
+      // (tercatat perubahan sensitif), tanggal request yang
+      // sah tidak pernah ter-reset oleh edit kosong.
+      return p === null ? 2 : p;
     }
     const d = strictIsolateDay(data.isolate_day);
     if (d === null) throw new Error('Tanggal isolir wajib angka bulat 1-31. Tanggal lama tidak diubah.');
@@ -1411,8 +1417,13 @@ async function deleteCustomer(id) {
 }
 
 /* Audit42 #3: hapus pelanggan dari web = status inactive.
- * Tagihan, saldo, pengajuan kolektor, dan riwayat topup utuh;
- * akun MikroTik tidak disentuh dari jalur ini. */
+ * Tagihan, saldo, pengajuan kolektor, dan riwayat topup utuh.
+ * Keputusan Imam 29 Des 2026: Nonaktif = offline putus
+ * layanan (bukan isolir): secret PPPoE/user hotspot
+ * dinonaktifkan + sesi diputus, static IP ditutup address
+ * list isolir. Akun MikroTik tidak dihapus agar bisa
+ * diaktifkan lagi; kegagalan MikroTik jujur + retry cron
+ * berpenanda nonaktif, bukan klaim offline palsu. */
 function deactivateCustomer(id) {
   const cid = strictPositiveId(id);
   if (cid === null) {
@@ -1426,12 +1437,16 @@ function deactivateCustomer(id) {
   }
   const prevStatus = String(customer.status || '').trim().toLowerCase();
   if (prevStatus === 'inactive') {
-    return { changes: 0, alreadyInactive: true,
-      row: { id: cid, name: customer.name, status: prevStatus } };
+    // Sudah nonaktif pun jaringan dipastikan offline (pelanggan
+    // yang dinonaktifkan sebelum aturan ini bisa masih online).
+    return attachDeactivateNetwork(
+      { changes: 0, alreadyInactive: true,
+        row: { id: cid, name: customer.name, status: prevStatus } }, [cid]);
   }
   const r = db.prepare("UPDATE customers SET status='inactive' WHERE id=?").run(cid);
-  return { changes: r.changes, alreadyInactive: false,
-    row: { id: cid, name: customer.name, status: prevStatus } };
+  return attachDeactivateNetwork(
+    { changes: r.changes, alreadyInactive: false,
+      row: { id: cid, name: customer.name, status: prevStatus } }, [cid]);
 }
 function bulkDeactivateCustomers(ids) {
   if (!Array.isArray(ids) || !ids.length) {
@@ -1463,7 +1478,9 @@ function bulkDeactivateCustomers(ids) {
   };
   if (typeof db.transaction === 'function') db.transaction(apply)();
   else apply();
-  return { changes, alreadyInactive: rows.length - changes, rows };
+  return attachDeactivateNetwork(
+    { changes, alreadyInactive: rows.length - changes, rows },
+    rows.map((r) => r.id));
 }
 
 async function bulkDeleteCustomers(ids) {
@@ -1956,6 +1973,7 @@ function findCustomerByAny(val, options) {
  */
 function mikrotikRetryKey(kind, id) {
   return (kind === 'aktivasi' ? 'aktivasi_mikrotik_retry:' :
+    kind === 'nonaktif' ? 'nonaktif_mikrotik_retry:' :
     'isolir_mikrotik_retry:') + Number(id);
 }
 function readMikrotikRetry(kind, id) {
@@ -2002,6 +2020,7 @@ function hasMikrotikRetry(kind, id) {
 function listMikrotikRetryIds(kind) {
   try {
     const prefix = kind === 'aktivasi' ? 'aktivasi_mikrotik_retry:' :
+      kind === 'nonaktif' ? 'nonaktif_mikrotik_retry:' :
       'isolir_mikrotik_retry:';
     const ids = db.prepare('SELECT key FROM app_settings WHERE key LIKE ?')
       .all(prefix + '%')
@@ -2009,7 +2028,7 @@ function listMikrotikRetryIds(kind) {
       .filter((x) => Number.isSafeInteger(x) && x > 0);
     // Anomali 26 Des #5: WA isolir susulan yang jatuh tempo
     // ikut antre retry per jam yang sama.
-    if (kind !== 'aktivasi') {
+    if (kind === 'isolir') {
       for (const id of listIsolirWaRetryIds()) {
         if (!ids.includes(id)) ids.push(id);
       }
@@ -2181,6 +2200,151 @@ async function applyMikrotikIsolir(customer) {
   return { mikrotikOk: true, effectiveRouterId };
 }
 
+
+/**
+ * Putus layanan pelanggan Nonaktif di MikroTik (offline,
+ * bukan isolir): PPPoE secret disabled + sesi diputus,
+ * hotspot user disabled + sesi diputus, static IP masuk
+ * address list isolir. Status dibaca ulang segar di dalam
+ * kunci jaringan: pelanggan yang diaktifkan lagi sebelum
+ * sinkron jalan tidak dimatikan. Throw = gagal jujur.
+ */
+async function applyMikrotikDeactivate(id) {
+  return withCustomerNetworkLock(id, async () => {
+    const customer = getCustomerById(id);
+    if (!customer) throw new Error('Pelanggan tidak ditemukan.');
+    if (normalizeCustomerStatus44(customer.status) !== 'inactive') {
+      return { mikrotikOk: true, skipped: 'status-bukan-nonaktif' };
+    }
+    const connType = normalizeConnectionType44(customer.connection_type || 'pppoe');
+    if (!connType) throw new Error('Tipe koneksi pelanggan belum terbaca; layanan belum terbukti terputus.');
+    const effectiveRouterId = getEffectiveRouterId(customer.router_id);
+    const hasConn = connType === 'pppoe' && customer.pppoe_username ||
+      connType === 'static' && customer.static_ip ||
+      connType === 'hotspot' && customer.hotspot_username;
+    if (!hasConn) return { mikrotikOk: true, skipped: 'tanpa-kredensial-jaringan' };
+    if (!effectiveRouterId) throw new Error('router MikroTik tidak ditemukan');
+    const mikrotikSvc = require('./mikrotikService');
+    if (connType === 'pppoe') {
+      const sync = await syncCustomerPppoeSecretToMikrotik(
+        customer, customer, { _alreadyLocked: true });
+      if (sync.syncError) throw new Error(sync.syncError);
+      // Sesi aktif diputus tegas (secret disabled saja tidak
+      // memutus sesi yang sudah jalan).
+      try { await mikrotikSvc.kickPppoeUser?.(
+        customer.pppoe_username, effectiveRouterId); } catch (_) {}
+    } else if (connType === 'hotspot') {
+      await mikrotikSvc.setHotspotUserDisabled(
+        customer.hotspot_username, true, effectiveRouterId);
+      try { await mikrotikSvc.kickHotspotUser?.(
+        customer.hotspot_username, effectiveRouterId); } catch (_) {}
+    } else if (connType === 'static') {
+      await mikrotikSvc.manageStaticIp({
+        ip: customer.static_ip, name: customer.name,
+        limit: '5M/5M', isolate: true }, effectiveRouterId);
+    }
+    return { mikrotikOk: true, effectiveRouterId };
+  });
+}
+async function deactivateNetworkOne(id) {
+  try {
+    const out = await applyMikrotikDeactivate(id);
+    clearMikrotikRetry('nonaktif', id);
+    clearMikrotikRetry('isolir', id);
+    clearIsolirWaRetry(id);
+    return { id, mikrotikOk: true, syncError: null,
+      skipped: out.skipped || null };
+  } catch (e) {
+    markMikrotikRetry('nonaktif', id, e.message);
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'nonaktif_mikrotik_gagal', entityType: 'customer',
+      entityId: id,
+      reason: 'Pelanggan dinonaktifkan di database tetapi MikroTik GAGAL ' +
+        'memutus layanan (' + e.message + '); pelanggan mungkin masih ' +
+        'online, retry otomatis dijadwalkan.',
+      dedupeKey: 'nonaktif-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+    logger.error(`[deactivateCustomer] MikroTik gagal memutus pelanggan ${id}: ${e.message}`);
+    return { id, mikrotikOk: false, syncError: e.message };
+  }
+}
+/** Retry cron: nonaktif lokal, MikroTik kemarin gagal memutus. */
+async function retryDeactivateMikrotik(id) {
+  const customer = getCustomerById(id);
+  if (!customer) return { deactivated: false, skipped: true,
+    message: 'Pelanggan tidak ditemukan.' };
+  if (normalizeCustomerStatus44(customer.status) !== 'inactive') {
+    clearMikrotikRetry('nonaktif', id);
+    return { deactivated: false, skipped: true, reason: 'bukan-nonaktif',
+      message: 'Status pelanggan bukan nonaktif; retry putus layanan dibatalkan.' };
+  }
+  if (!hasMikrotikRetry('nonaktif', id)) {
+    return { deactivated: true, alreadyOffline: true, mikrotikOk: true,
+      message: 'Tidak ada kegagalan MikroTik tercatat; putus layanan tidak diulang.' };
+  }
+  try {
+    require('./moneyAudit34Service').assertNotMaintenance(db, 'retry nonaktif');
+  } catch (e) {
+    return { deactivated: false, skipped: true, maintenance: true, message: e.message };
+  }
+  const out = await deactivateNetworkOne(id);
+  return { deactivated: out.mikrotikOk, mikrotikOk: out.mikrotikOk,
+    retryPending: !out.mikrotikOk, syncError: out.syncError,
+    message: out.mikrotikOk
+      ? 'Layanan pelanggan nonaktif terputus (retry MikroTik berhasil).'
+      : 'MikroTik masih gagal memutus layanan: ' + out.syncError };
+}
+/**
+ * Hasil deactivate/bulk tetap sinkron ({changes,...}) agar
+ * pemanggil lama tidak pecah, ditambah thenable: pemanggil
+ * yang await menunggu MikroTik selesai dan membaca
+ * mikrotikOk/syncError final; yang tidak await tetap
+ * dijalankan sesudah transaksi pemanggil commit (timer).
+ */
+function attachDeactivateNetwork(result, ids) {
+  const out = result && Object.isExtensible(result) ? result : { ...(result || {}) };
+  const list = [...new Set((ids || []).map(Number).filter((x) => x > 0))];
+  out.mikrotikOk = null; out.syncError = null; out.networkResults = null;
+  if (!list.length) { out.mikrotikSync = 'not-needed'; out.mikrotikOk = true; return out; }
+  out.mikrotikSync = 'pending';
+  let started = false; let timer = null;
+  let resolveP; const promise = new Promise((res) => { resolveP = res; });
+  promise.catch(() => {});
+  const start = () => {
+    if (started) return promise;
+    started = true;
+    if (timer) { clearTimeout(timer); timer = null; }
+    (async () => {
+      await new Promise((r) => setImmediate(r));
+      const results = [];
+      for (const cid of list) results.push(await deactivateNetworkOne(cid));
+      out.networkResults = results;
+      const failed = results.filter((r) => !r.mikrotikOk);
+      out.mikrotikOk = failed.length === 0;
+      out.mikrotikSync = failed.length ? 'failed' : 'ok';
+      out.syncError = failed.length
+        ? failed.map((r) => 'Pelanggan #' + r.id + ': ' + r.syncError).join('; ')
+        : null;
+      const plain = { ...out };
+      delete plain.then; delete plain.catch; delete plain.finally;
+      resolveP(plain);
+    })().catch((e) => {
+      out.mikrotikOk = false; out.mikrotikSync = 'failed';
+      out.syncError = 'Putus layanan MikroTik GAGAL: ' + e.message;
+      const plain = { ...out };
+      delete plain.then; delete plain.catch; delete plain.finally;
+      resolveP(plain);
+    });
+    return promise;
+  };
+  out.then = (onF, onR) => start().then(onF, onR);
+  out.catch = (onR) => start().catch(onR);
+  out.finally = (onF) => start().finally(onF);
+  Object.defineProperty(out, 'syncPromise', { enumerable: true, get: start });
+  timer = setTimeout(start, 0);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  return out;
+}
+
 /**
  * Retry isolir MikroTik yang kemarin gagal DAN/ATAU WA isolir
  * yang gagal terkirim (anomali 26 Des #5). Hanya pelanggan
@@ -2190,6 +2354,37 @@ async function applyMikrotikIsolir(customer) {
  * Berhasil = penanda hilang, tanpa WA isolir kedua (klaim
  * kampanye yang sama).
  */
+
+/**
+ * Batalkan retry isolir dan buka kembali: pelanggan dijadikan
+ * Bebas Isolir / sudah bayar sesudah isolir otomatis gagal di
+ * MikroTik. Status kembali aktif, profil MikroTik dikembalikan
+ * (gagal = penanda aktivasi, status tetap aktif agar retry
+ * aktivasi bisa jalan), penanda isolir/WA dibersihkan, dan
+ * TIDAK menerbitkan tagihan baru.
+ */
+async function cancelIsolirRetryActivate(id, reason, message) {
+  clearMikrotikRetry('isolir', id);
+  clearIsolirWaRetry(id);
+  db.prepare("UPDATE customers SET status='active' WHERE id=? AND " +
+    "LOWER(TRIM(COALESCE(status,''))) IN ('suspended','isolated','isolir','terisolir')")
+    .run(id);
+  let mikrotikOk = true; let syncError = null;
+  try {
+    await applyMikrotikActivate(getCustomerById(id));
+    clearMikrotikRetry('aktivasi', id);
+  } catch (e) {
+    mikrotikOk = false; syncError = e.message;
+    markMikrotikRetry('aktivasi', id, 'buka kembali retry isolir: ' + e.message);
+    try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+      kind: 'isolir_rollback_gagal', entityType: 'customer', entityId: id,
+      reason: 'Retry isolir dibatalkan (' + reason + ') tetapi profil ' +
+        'MikroTik GAGAL dikembalikan; periksa manual.',
+      dedupeKey: 'isolir-rollback-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+  }
+  return { isolated: false, skipped: true, reason, mikrotikOk, syncError,
+    message };
+}
 async function retrySuspendMikrotik(id, opts = {}) {
   return withCustomerNetworkLock(id,
     () => retrySuspendMikrotikInner(id, opts));
@@ -2207,23 +2402,25 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
   const mtMarker = readMikrotikRetry('isolir', id);
   const hasMtRetry = Boolean(mtMarker) || hasMikrotikRetry('isolir', id);
   const waMarker = readIsolirWaRetry(id);
-  // Isolir manual eksplisit (klik admin sekarang, atau asal
-  // manual tercatat di penanda) tidak boleh macet hanya
-  // karena pelanggan Bebas Isolir (auto_isolate=0) / saklar
-  // global mati: saklar itu hanya melarang isolir OTOMATIS.
-  // Penanda lama tanpa asal pada pelanggan Bebas Isolir
-  // disimpulkan manual, karena isolir otomatis tidak pernah
-  // bisa membuat penanda untuk pelanggan Bebas Isolir.
-  const manualOrigin = opts.manual === true ||
-    Boolean(mtMarker && mtMarker.manual) ||
-    Boolean(waMarker && waMarker.manual) ||
-    Boolean((hasMtRetry || waMarker) &&
-      moneyStatus42.moneyBooleanInt(customer.auto_isolate, 1) === 0);
+  // Keputusan Imam 29 Des 2026 (no.1): hanya klik isolir
+  // manual eksplisit SAAT INI yang boleh melewati Bebas
+  // Isolir/sudah bayar. Retry cron tidak pernah menyimpulkan
+  // manual dari penanda lama / pelanggan Bebas Isolir: isolir
+  // otomatis yang gagal di MikroTik lalu pelanggan dijadikan
+  // Bebas Isolir atau membayar TIDAK boleh tetap diisolir
+  // oleh retry berikutnya. Admin yang memang mau mengisolir
+  // manual tinggal klik lagi saat MikroTik pulih.
+  const manualOrigin = opts.manual === true;
+  const isBebasIsolir =
+    moneyStatus42.moneyBooleanInt(customer.auto_isolate, 1) === 0;
+  if (!manualOrigin && isBebasIsolir && (hasMtRetry || waMarker)) {
+    return cancelIsolirRetryActivate(id, 'bebas-isolir',
+      'Pelanggan Bebas Isolir; retry isolir dibatalkan dan layanan dibuka kembali.');
+  }
   if (!manualOrigin) {
     const { getSetting: gsRetry } = require('../config/settingsManager');
     const parseBoolRetry = require('../utils/backupSchedule').parseBooleanSetting;
-    if (!parseBoolRetry(gsRetry('auto_isolate_enabled', true), true) ||
-        moneyStatus42.moneyBooleanInt(customer.auto_isolate, 1) === 0) {
+    if (!parseBoolRetry(gsRetry('auto_isolate_enabled', true), true)) {
       return { isolated: false, skipped: true, reason: 'saklar-isolir-mati',
         message: 'Saklar isolir otomatis mati; retry ditahan, penanda tidak dihapus.' };
     }
@@ -2242,11 +2439,37 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
   const isPrepaid = moneyStatus42.isPrepaidBillingType(pkg && pkg.billing_type);
   const stillDue = isolirWaStillDue(customer);
   if (!stillDue && !manualOrigin) {
-    clearMikrotikRetry('isolir', id);
-    clearIsolirWaRetry(id);
-    const act = await activateCustomerInner(id, 'active');
-    return { isolated: false, skipped: true, reason: 'sudah-tidak-menunggak',
-      activated: act, message: 'Tagihan sudah tidak menunggak; isolir dibuka kembali.' };
+    return cancelIsolirRetryActivate(id, 'sudah-tidak-menunggak',
+      'Tagihan sudah tidak menunggak; retry isolir dibatalkan dan layanan dibuka kembali.');
+  }
+  // No.3 Imam: WA dulu baru isolir, termasuk retry. WA
+  // susulan yang sudah jatuh tempo dicoba sebelum MikroTik
+  // diubah; pembayaran yang masuk saat WA antre membatalkan
+  // retry isolir ini (cek ulang sesudah WA).
+  let waRetry = null; let waAttempted = false;
+  if (waMarker && isolirWaRetryDecision(waMarker).due) {
+    waAttempted = true;
+    waRetry = await attemptIsolirWaRetry(id, customer, false);
+    if (waRetry && waRetry.cancelledPaid && !manualOrigin) {
+      return cancelIsolirRetryActivate(id, 'sudah-tidak-menunggak',
+        'Tagihan sudah lunas saat WA isolir antre; retry isolir dibatalkan dan layanan dibuka kembali.');
+    }
+    const freshWa = getCustomerById(id);
+    if (!manualOrigin && freshWa &&
+        moneyStatus42.moneyBooleanInt(freshWa.auto_isolate, 1) === 0) {
+      return cancelIsolirRetryActivate(id, 'bebas-isolir',
+        'Pelanggan dijadikan Bebas Isolir saat WA antre; retry isolir dibatalkan dan layanan dibuka kembali.');
+    }
+    if (!manualOrigin && freshWa && !isolirWaStillDue(freshWa)) {
+      return cancelIsolirRetryActivate(id, 'sudah-tidak-menunggak',
+        'Tagihan sudah lunas sesudah WA isolir; retry isolir dibatalkan dan layanan dibuka kembali.');
+    }
+    if (!['suspended', 'isolated'].includes(
+        normalizeCustomerStatus44(freshWa && freshWa.status))) {
+      clearMikrotikRetry('isolir', id); clearIsolirWaRetry(id);
+      return { isolated: false, skipped: true, reason: 'status-berubah',
+        waRetry, message: 'Status pelanggan berubah sesudah WA isolir; retry isolir dibatalkan.' };
+    }
   }
   let mikrotikOk = true;
   if (hasMtRetry) {
@@ -2258,8 +2481,8 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
       logger.error(`[retrySuspendMikrotik] Masih gagal pelanggan ${id}: ${e.message}`);
       // WA susulan tetap dicoba (pesan jujur ada catatan
       // jaringan diperiksa), penanda MikroTik tetap tinggal.
-      const waRetryFail = waMarker
-        ? await attemptIsolirWaRetry(id, customer, false) : null;
+      const waRetryFail = waAttempted ? waRetry
+        : (waMarker ? await attemptIsolirWaRetry(id, customer, false) : null);
       return { isolated: false, localOnly: true, mikrotikOk: false,
         retryPending: true, waRetry: waRetryFail,
         message: 'MikroTik masih gagal diisolir: ' + e.message };
@@ -2281,8 +2504,12 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
       const { getSetting: gsRetry2 } = require('../config/settingsManager');
       const parseBoolRetry2 = require('../utils/backupSchedule').parseBooleanSetting;
       if (!manualOrigin &&
-          (!parseBoolRetry2(gsRetry2('auto_isolate_enabled', true), true) ||
-          moneyStatus42.moneyBooleanInt(freshRetry.auto_isolate, 1) === 0)) {
+          moneyStatus42.moneyBooleanInt(freshRetry.auto_isolate, 1) === 0) {
+        return cancelIsolirRetryActivate(id, 'bebas-isolir',
+          'Pelanggan dijadikan Bebas Isolir saat retry berjalan; profil dikembalikan dan layanan dibuka kembali.');
+      }
+      if (!manualOrigin &&
+          !parseBoolRetry2(gsRetry2('auto_isolate_enabled', true), true)) {
         try { await applyMikrotikActivate(freshRetry || customer); }
         catch (_) { markMikrotikRetry('aktivasi', id, 'rollback retry isolir saklar mati');
           try { require('./moneyAudit32Service').queueReviewAndAlert(db, { kind: 'isolir_rollback_gagal', entityType: 'customer', entityId: id, reason: 'Retry isolir dibatalkan (saklar mati) tetapi profil MikroTik GAGAL dikembalikan; periksa manual.', dedupeKey: 'isolir-rollback-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {} }
@@ -2293,20 +2520,18 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
           retryPending:true,
           message:'Saklar isolir otomatis dimatikan saat retry; profil dikembalikan dan WA isolir tidak dikirim.' };
       }
-      if (!manualOrigin && !isPrepaid &&
-          blockingUnpaidCountWib(freshRetry || customer) === 0) {
-        clearMikrotikRetry('isolir', id); clearIsolirWaRetry(id);
-        const act2 = await activateCustomerInner(id, 'active');
-        return { isolated:false, skipped:true, reason:'sudah-tidak-menunggak', activated:act2,
-          message:'Tagihan sudah lunas saat retry; isolir dibuka kembali.' };
+      if (!manualOrigin && !isolirWaStillDue(freshRetry || customer)) {
+        return cancelIsolirRetryActivate(id, 'sudah-tidak-menunggak',
+          'Tagihan sudah lunas saat retry; profil dikembalikan dan layanan dibuka kembali.');
       }
     }
     clearMikrotikRetry('isolir', id);
     clearMikrotikRetry('aktivasi', id);
     logger.info(`[retrySuspendMikrotik] Isolir MikroTik pelanggan ${id} akhirnya berhasil.`);
   }
-  const waRetry = waMarker
-    ? await attemptIsolirWaRetry(id, customer, mikrotikOk) : null;
+  if (!waAttempted && waMarker) {
+    waRetry = await attemptIsolirWaRetry(id, customer, mikrotikOk);
+  }
   return { isolated: true, mikrotikOk, retried: hasMtRetry,
     alreadyIsolated: !hasMtRetry, waRetry,
     message: hasMtRetry
@@ -2622,12 +2847,64 @@ async function suspendCustomerInner(id, opts = {}) {
   const hasMikrotikConnection = connType44 === 'pppoe' && customer.pppoe_username
     || connType44 === 'static' && customer.static_ip
     || connType44 === 'hotspot' && customer.hotspot_username;
-  
+
+  // Keputusan Imam 29 Des 2026 (no.3): WA dulu baru isolir,
+  // takut pesan tidak diterima saat pelanggan tidak punya
+  // data seluler. WA dicoba/diantrekan (jeda anti-spam
+  // waGuard tetap) SEBELUM profil MikroTik diganti; sesudah
+  // WA, hak isolir dicek ulang: pembayaran yang masuk saat
+  // WA antre, saklar Bebas Isolir yang baru dimatikan, atau
+  // status yang berubah membatalkan isolir otomatis.
+  // Isolir manual eksplisit tetap jalan walau WA dibatalkan
+  // karena sudah lunas (admin yang memutuskan), WA gagal
+  // dijadwalkan retry susulan seperti sebelumnya.
+  let waIsolir = null;
+  const waFirst = async (mikrotikOkForMsg) => {
+    const freshWaCust = getCustomerById(id) || customer;
+    if (!freshWaCust.phone) return { proceed: true };
+    waIsolir = await sendIsolirWhatsApp(freshWaCust, mikrotikOkForMsg, {});
+    if (waIsolir.cancelledPaid && !opts.manual) {
+      clearIsolirWaRetry(id);
+      return { proceed: false, result: { isolated: false, skipped: true,
+        reason: 'sudah-tidak-menunggak', waIsolir,
+        message: 'Tagihan sudah lunas saat WA isolir antre; isolir dibatalkan, internet tidak dimatikan.' } };
+    }
+    if (waIsolir.sent || waIsolir.duplicate || waIsolir.cancelledPaid) {
+      clearIsolirWaRetry(id);
+    } else {
+      scheduleIsolirWaRetry(id, {
+        attempts: waIsolir.heldQuiet ? 0 : 1,
+        campaignDate: waIsolir.campaignDate,
+        error: waIsolir.reason, mikrotikOk: mikrotikOkForMsg,
+        manual: opts.manual === true });
+    }
+    const freshAfterWa = getCustomerById(id);
+    if (freshAfterWa) customer = freshAfterWa;
+    if (!opts.manual) {
+      const guardAfterWa = m34.isolationGuard(db, id, {});
+      if (!guardAfterWa.ok) {
+        clearIsolirWaRetry(id);
+        return { proceed: false, result: { isolated: false, skipped: true,
+          reason: guardAfterWa.reason || 'baru-bayar', waIsolir,
+          message: 'Pelanggan tidak lagi berhak diisolir sesudah WA dikirim (' +
+            (guardAfterWa.message || guardAfterWa.reason || 'baru bayar') +
+            '); isolir dibatalkan, internet tidak dimatikan.' } };
+      }
+    }
+    if (normalizeCustomerStatus44(customer.status) !== 'active') {
+      clearIsolirWaRetry(id);
+      return { proceed: false, result: { isolated: false, skipped: true,
+        reason: 'status-berubah', waIsolir,
+        message: 'Status pelanggan berubah sesudah WA isolir; isolir dibatalkan.' } };
+    }
+    return { proceed: true };
+  };
+
   if (hasMikrotikConnection && !effectiveRouterId) {
     logger.warn(`[suspendCustomer] Pelanggan "${customer.name}" (ID: ${id}) memiliki koneksi ${customer.connection_type} tapi router_id NULL dan tidak ada default router. Isolir lokal hanya, MikroTik tidak diupdate.`);
     mikrotikOk = false; mikrotikError = 'router MikroTik tidak ditemukan';
-    if (!opts.manual && !m34.isolationGuard(db, id, {}).ok)
-      return { isolated:false, skipped:true, reason:'baru-bayar', message:'Pelanggan baru bayar; isolir dibatalkan.' };
+    const waRouter = await waFirst(false);
+    if (!waRouter.proceed) return waRouter.result;
     const updLocal = db.prepare("UPDATE customers SET status='suspended' WHERE id=? AND LOWER(TRIM(COALESCE(status,''))) IN ('active','aktif')").run(id);
     if (!updLocal.changes) return { isolated: false, skipped: true, reason: 'status-berubah', message: 'Status pelanggan berubah; isolir dibatalkan.' };
     markMikrotikRetry('isolir', id, mikrotikError,
@@ -2636,11 +2913,14 @@ async function suspendCustomerInner(id, opts = {}) {
       entityType: 'customer', entityId: id,
       reason: 'Isolir lokal tercatat tetapi MikroTik TIDAK terisolir (router tidak ditemukan); periksa manual.',
       dedupeKey: 'isolir-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
-    return { isolated: false, localOnly: true, mikrotikOk: false,
+    return { isolated: false, localOnly: true, mikrotikOk: false, waIsolir,
       message: 'Status lokal suspended, tetapi MikroTik belum terisolir (router tidak ditemukan).' };
   }
 
-  // UPDATE MIKROTIK DULU sebelum update database status (priority: network change)
+  // WA DULU (no.3 Imam), baru MikroTik diisolir.
+  const waGate = await waFirst(true);
+  if (!waGate.proceed) return waGate.result;
+  // UPDATE MIKROTIK sebelum update database status
   try {
     await applyMikrotikIsolir(customer);
   } catch (mikrotikErr) {
@@ -2652,7 +2932,8 @@ async function suspendCustomerInner(id, opts = {}) {
   // dan hak isolir sesudah profil terlanjur diubah. Saklar mati
   // (global/per pelanggan), status berubah, baru bayar, atau
   // tanggal isolir digeser -> kembalikan profil, JANGAN tulis
-  // suspended, JANGAN kirim WA isolir. Isolir manual eksplisit
+  // suspended. WA sudah dikirim duluan (no.3); profil yang
+  // terlanjur diubah dikembalikan. Isolir manual eksplisit
   // tidak dibatalkan saklar/due, tetapi status berubah tetap
   // membatalkannya (keputusan manusia terbaru menang).
   const rollbackIsolirProfile = async (alasan) => {
@@ -2673,7 +2954,7 @@ async function suspendCustomerInner(id, opts = {}) {
     // benar, jangan dikembalikan dan jangan WA dobel dari sini.
     if (!mikrotikOk) markMikrotikRetry('isolir', id, mikrotikError,
       { manual: opts.manual === true });
-    return { isolated: mikrotikOk, alreadyIsolated: true, mikrotikOk,
+    return { isolated: mikrotikOk, alreadyIsolated: true, mikrotikOk, waIsolir,
       message: 'Pelanggan sudah terisolir saat isolir berjalan; tidak diulang.' };
   }
   if (freshStatus !== 'active') {
@@ -2720,37 +3001,10 @@ async function suspendCustomerInner(id, opts = {}) {
     clearMikrotikRetry('aktivasi', id);
   }
 
-  // Audit43 integrasi: WA isolir memakai snapshot segar
-  // sesudah await MikroTik (nomor/nama yang baru diedit tidak
-  // dikirimi ke nomor lama dari snapshot awal).
-  const freshSuspend43 = getCustomerById(id);
-  if (freshSuspend43) customer = freshSuspend43;
-  if (!['suspended', 'isolated'].includes(
-      normalizeCustomerStatus44(customer.status))) {
-    // Status berubah sesudah penulisan suspended (mis. dibuka
-    // manual proses lain): WA isolir tidak boleh terkirim.
-    clearIsolirWaRetry(id);
-    return { isolated: false, skipped: true, reason: 'status-berubah',
-      mikrotikOk, message: 'Status pelanggan berubah sebelum WA isolir; WA tidak dikirim.' };
-  }
-  // WhatsApp Notification + retry terjadwal bila gagal
-  // (anomali 26 Des #5): klaim dilepas DAN penanda percobaan
-  // persisten, bukan berhenti di log.
-  if (customer.phone) {
-    const waIsolir = await sendIsolirWhatsApp(customer, mikrotikOk, {});
-    if (waIsolir.sent || waIsolir.duplicate || waIsolir.cancelledPaid) {
-      // cancelledPaid: bayar saat antre, tidak ada WA susulan.
-      clearIsolirWaRetry(id);
-    } else {
-      scheduleIsolirWaRetry(id, {
-        attempts: waIsolir.heldQuiet ? 0 : 1,
-        campaignDate: waIsolir.campaignDate,
-        error: waIsolir.reason, mikrotikOk,
-        manual: opts.manual === true });
-    }
-  }
-
+  // WA sudah dikirim sebelum MikroTik (no.3 Imam); hasil WA
+  // (terkirim/gagal+retry terjadwal) dibawa di waIsolir.
   return { isolated: mikrotikOk, localOnly: !mikrotikOk, mikrotikOk,
+    waIsolir,
     message: mikrotikOk ? 'Pelanggan terisolir.' : 'Status lokal suspended, MikroTik GAGAL diisolir: ' + mikrotikError };
 }
 
@@ -3226,7 +3480,7 @@ module.exports = {
   getAllCustomers, getAllCustomerAreas, getCustomerById, createCustomer, updateCustomer, deleteCustomer, bulkDeleteCustomers, deactivateCustomer, bulkDeactivateCustomers, getCustomerStats,
   getAllPackages, getPackageById, createPackage, updatePackage, deletePackage,
   suspendCustomer, activateCustomer, retrySuspendMikrotik,
-  retryActivateMikrotik, listMikrotikRetryIds, hasMikrotikRetry,
+  retryActivateMikrotik, retryDeactivateMikrotik, listMikrotikRetryIds, hasMikrotikRetry,
   readMikrotikRetry, markMikrotikRetry, withCustomerNetworkLock,
   syncCustomerPppoeSecretToMikrotik, createCustomerWithMikrotikSync,
   updateCustomerWithMikrotikSync,

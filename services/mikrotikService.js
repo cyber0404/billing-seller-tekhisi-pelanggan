@@ -918,6 +918,18 @@ async function upsertPppoeSecret(routerId, data = {}) {
     const plan = planPppoeSecretUpsert(existing, data);
     if (plan.action === 'update') await menu.set(plan.payload, plan.id);
     else await menu.add(plan.payload);
+    if (plan.payload && plan.payload.disabled === 'true') {
+      // Secret disabled saja tidak memutus sesi yang sudah
+      // jalan: Nonaktif wajib offline saat itu juga.
+      try {
+        const sessions = await conn.client.menu('/ppp/active')
+          .where('name', name).get();
+        for (const sess of (Array.isArray(sessions) ? sessions : [])) {
+          const sid = sess['.id'] || sess.id;
+          if (sid) await conn.client.menu('/ppp/active').remove(sid);
+        }
+      } catch (_) {}
+    }
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
     logger.info(`[MikroTik] Upsert PPPoE secret ${name}: ${plan.action}`);

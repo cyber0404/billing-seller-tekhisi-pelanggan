@@ -4035,10 +4035,13 @@ router.post('/customers/delete-bulk', requireAdminSession, express.urlencoded({ 
           alreadyInactive: out42.alreadyInactive,
           rows: out42.rows, historyPreserved: true });
     });
-    req.session._msg = { type: 'success',
-      text: `${out42.changes} pelanggan dinonaktifkan` +
-        (out42.alreadyInactive ? `, ${out42.alreadyInactive} sudah nonaktif` : '') +
-        '. Tagihan/saldo/riwayat dan akun MikroTik tetap utuh.' };
+    const net42 = await out42.syncPromise;
+    req.session._msg = net42 && net42.syncError
+      ? { type: 'warning', text: `${out42.changes} pelanggan dinonaktifkan di database, TETAPI MikroTik gagal memutus layanan: ${net42.syncError}. Retry otomatis dijadwalkan; tagihan/saldo/riwayat tetap utuh.` }
+      : { type: 'success',
+        text: `${out42.changes} pelanggan dinonaktifkan dan layanan terputus (offline)` +
+          (out42.alreadyInactive ? `, ${out42.alreadyInactive} sudah nonaktif` : '') +
+          '. Tagihan/saldo/riwayat tetap utuh, akun MikroTik tidak dihapus.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal nonaktifkan massal: ' + e.message };
   }
@@ -4050,9 +4053,12 @@ router.post('/customers/:id/delete', requireAdminSession, express.urlencoded({ e
     const out42 = softDeletePerson42(req, { table: 'customers',
       id: req.params.id, label: 'pelanggan', entityType: 'customer',
       deactivate: (id) => customerSvc.deactivateCustomer(id) });
-    req.session._msg = { type: 'success', text: out42.alreadyInactive
-      ? 'Pelanggan sudah nonaktif; tagihan/saldo/riwayat tetap utuh.'
-      : 'Pelanggan dinonaktifkan; tagihan/saldo/riwayat dan akun MikroTik tetap utuh.' };
+    const net42 = await out42.syncPromise;
+    req.session._msg = net42 && net42.syncError
+      ? { type: 'warning', text: 'Pelanggan dinonaktifkan di database, TETAPI MikroTik gagal memutus layanan: ' + net42.syncError + '. Retry otomatis dijadwalkan; tagihan/saldo/riwayat tetap utuh.' }
+      : { type: 'success', text: out42.alreadyInactive
+        ? 'Pelanggan sudah nonaktif dan layanan terputus (offline); tagihan/saldo/riwayat tetap utuh.'
+        : 'Pelanggan dinonaktifkan dan layanan terputus (offline); tagihan/saldo/riwayat tetap utuh, akun MikroTik tidak dihapus.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
