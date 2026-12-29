@@ -265,6 +265,12 @@ function batchBillableQty(db, batch) {
 function batchReceivables(dbIn) {
   const db = core.getDb(dbIn); core.ensureMoneyAudit32Schema(db);
   if (!tableExists(db, 'voucher_batches')) return { rows: [], totalAmount: 0, totalCount: 0 };
+  try {
+    const settledIds = db.prepare(`SELECT id FROM voucher_batches
+      WHERE LOWER(TRIM(COALESCE(settlement_status,'')))='physical_settled'`).all();
+    const reopen = require('../utils/voucherSourceSummary').reopenSettledBatchReceivable;
+    for (const r of settledIds) { try { reopen(db, r.id); } catch (_) {} }
+  } catch (_) {}
   const hasAgent = tableExists(db, 'agents');
   const rows = db.prepare(`
     SELECT b.id AS batchId, b.profile_name AS profileName, b.price,

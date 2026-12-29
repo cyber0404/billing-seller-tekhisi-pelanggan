@@ -10,8 +10,8 @@ const { getSetting, getSettingsWithCache, getNowLocal, saveSettings, normalizeBr
 const { validateFinanceEntry } = require('../utils/financeValidation');
 const ewalletLog = require('../utils/ewalletLog');
 const auditTrail = require('../services/auditTrailService');
-const { formatVoucherValidity, voucherNameDurationMismatch, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
-const { buildMikhmonVoucherComment, parseVoucherCommentSource, batchSellerName } = require('../utils/voucherSourceSummary');
+const { formatVoucherValidity, voucherNameDurationMismatch, resolveVoucherProfileMetadata, parseVoucherValiditySeconds } = require('../utils/mikhmonParser');
+const { buildMikhmonVoucherComment, parseVoucherCommentSource, batchSellerName, voucherCodeOwnership, voucherMetadataConflict, voucherMetadataConflictLabel, reopenSettledBatchReceivable, normalizeVoucherValidityInput } = require('../utils/voucherSourceSummary');
 const { resolveHotspotHost, sanitizeVoucherPrefix, qrPayload, loginUrl, normalizeHost } = require('../utils/hotspotLoginQr');
 const { renderMikhmonPrint } = require('../utils/mikhmonPrintTemplate');
 const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
@@ -96,23 +96,44 @@ function voucherPackageRow(routerId, profileName) {
     `).get(routerId, profileName) || null;
   } catch (_) { return null; }
 }
-function fillVoucherMetadataFromPackage(routerId, profileName, price, validity) {
+function fillVoucherMetadataFromPackage(routerId, profileName, price, validity, profileRow) {
   const pkg = voucherPackageRow(routerId, profileName);
   if (pkg && !moneyStatus42.isMoneyBooleanTrue(pkg.is_active)) { // Audit45 #2
     const e = new Error('Paket voucher nonaktif tidak bisa digenerate. Aktifkan paket dulu bila memang akan dijual.');
     e.statusCode = 400;
     throw e;
   }
-  const meta = resolveVoucherProfileMetadata(null, pkg);
+  const meta = resolveVoucherProfileMetadata(profileRow || null, pkg);
   // Satu sumber patokan Mikhmon: Paket Voucher hasil sinkron
-  // on-login menang; kiriman client/APK hanya cadangan bila
-  // paket belum ada. Override harga tetap wajib alasan di route.
+  // on-login menang atas kiriman client/APK. Bila Paket ada tetapi
+  // harga/validity-nya belum lengkap, client TIDAK boleh mengarang
+  // pengganti: route menolak jujur agar Paket/sinkron diperbaiki.
+  // Konflik Paket vs on-login Mikhmon diberi label, yang dipakai
+  // tetap Paket Voucher. Tanpa Paket, metadata on-login Mikhmon
+  // profil itu yang dipakai; isian client hanya cadangan terakhir
+  // admin bila keduanya belum terbaca.
+  const conflictLabel = voucherMetadataConflictLabel(meta);
+  if (pkg) {
+    const pkgPrice = Number(pkg.price) > 0 ? Number(pkg.price) : 0;
+    const pkgValidity = parseVoucherValiditySeconds(pkg.validity) > 0
+      ? String(pkg.validity).trim() : '';
+    return {
+      price: pkgPrice,
+      validity: pkgValidity,
+      pkg, metadata_source: 'paket',
+      metadata_conflict_label: conflictLabel
+    };
+  }
+  if (meta && Number(meta.price) > 0 && meta.validity) {
+    return {
+      price: Number(meta.price), validity: meta.validity, pkg,
+      metadata_source: 'mikhmon', metadata_conflict_label: conflictLabel
+    };
+  }
   return {
-    price: meta && Number(meta.price) > 0 ? Number(meta.price)
-      : (Number(price) > 0 ? Number(price) : 0),
-    validity: meta && meta.validity ? meta.validity
-      : String(validity || '').trim(),
-    pkg
+    price: Number(price) > 0 ? Number(price) : 0,
+    validity: String(validity || '').trim(), pkg,
+    metadata_source: 'client', metadata_conflict_label: conflictLabel
   };
 }
 
@@ -512,6 +533,7 @@ function withAdminPasswordDisplayApi(rows, req, fields = ['password']) {
 // Idempotency uang PERSISTEN tabel DB: restart server / lewat
 // 15 menit tidak membuat retry menggerakkan saldo dua kali.
 const moneyIdemStore = moneyPolicy.createDbIdempotencyStore(db);
+const activeApiVoucherBatchIdemScopes = new Set();
 const voucherBatchWorker = require('../utils/voucherBatchWorker');
 // Penolakan validasi yang terbukti sebelum efek uang/MikroTik:
 // hanya ini yang boleh force-release sesudah beginEffect.
@@ -648,6 +670,11 @@ function runVoucherBatchWorker(batchId) {
     },
     findHotspotUser: (code, routerId) =>
       mikrotikService.getHotspotUserByName(code, routerId),
+    cleanStaleScheduler: (code, routerId) =>
+      mikrotikService.cleanStaleVoucherScheduler(code, routerId),
+  }).then((out) => {
+    try { reopenSettledBatchReceivable(db, batchId); } catch (_) {}
+    return out;
   });
 }
 function resumeCreatingVoucherBatches() {
@@ -667,6 +694,8 @@ function resumeCreatingVoucherBatches() {
     },
     findHotspotUser: (code, routerId) =>
       mikrotikService.getHotspotUserByName(code, routerId),
+    cleanStaleScheduler: (code, routerId) =>
+      mikrotikService.cleanStaleVoucherScheduler(code, routerId),
   }).catch(e => logger.warn('[VoucherBatch] Resume gagal: ' +
     (e && e.message ? e.message : e)));
 }
@@ -1481,6 +1510,7 @@ router.post('/app/admin/customers/create', requireAdminApiAuth, requireAdminOnly
 
     const payload = { success: true, message: `Pelanggan "${custData.name}" berhasil didaftarkan!`, customerId: newId, no_broadcast_tagihan: savedNoBroadcast };
     if (idemScope) moneyIdemStore.complete(idemScope, payload);
+    activeApiVoucherBatchIdemScopes.delete(idemScope);
     res.json(payload);
   } catch (e) {
     if (idemEffectDone) {
@@ -4161,7 +4191,18 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
       LEFT JOIN agents a ON a.id = b.created_by_agent_id
       ORDER BY b.id DESC LIMIT 50
     `).all() || [];
-    const batches = batchRows.map(b => ({
+    const batches = batchRows.map(b => {
+      // Piutang baru sesudah setor lunas: voucher yang jadi
+      // belakangan (buat ulang/sembuh) membuka lagi batch jadi
+      // belum setor; missing tetap tidak ditagih.
+      let reopenedReceivable = null;
+      try {
+        reopenedReceivable = reopenSettledBatchReceivable(db, b.id);
+        if (reopenedReceivable && reopenedReceivable.reopened) {
+          b.settlement_status = 'physical_unsettled';
+        } else reopenedReceivable = null;
+      } catch (_) { reopenedReceivable = null; }
+      return {
       ...b,
       routerId: b.router_id, routerName: b.router_name || null,
       // Kasir lihat stok saja: comment seller/pembuat tidak dibocorkan.
@@ -4179,9 +4220,11 @@ router.get('/app/admin/vouchers', requireAdminApiAuth, async (req, res) => {
       remaining_count: Math.max(0,
         Number(b.total_count || 0) - Number(b.sold_count || 0)),
       receivable_due: isCashierApi(req) ? 0
-        : require('../services/moneyAudit35Service').batchReceivableDue(db, b),
+        : (reopenedReceivable ? reopenedReceivable.amountDue
+          : require('../services/moneyAudit35Service').batchReceivableDue(db, b)),
       unsold_count: b.ready_count
-    }));
+      };
+    });
     const recordedRow = db.prepare(`
       SELECT
         (SELECT COUNT(*) FROM vouchers) AS total_vouchers,
@@ -4291,13 +4334,25 @@ router.get('/app/admin/vouchers/options', requireAdminApiAuth, requireAdminOnlyA
         const pkg = voucherPackageRow(routerId, String(p.name || '').trim());
         const meta = resolveVoucherProfileMetadata(p, pkg);
         const codeMeta = voucherCodeMetadata(pkg);
+        const conflict = voucherMetadataConflict(meta);
+        // Tampil = yang dipakai generate: Paket Voucher bila ada,
+        // on-login Mikhmon hanya bila Paket belum ada.
+        const pkgComplete = !!(pkg && Number(pkg.price) > 0 &&
+          parseVoucherValiditySeconds(pkg.validity) > 0);
         return {
           name: p.name,
           sharedUsers: p['shared-users'] || p.sharedUsers || 1,
           rateLimit: p['rate-limit'] || p.rateLimit || '',
-          price: meta && meta.price !== null && meta.price !== undefined ? Number(meta.price) : null,
-          validity: meta?.validity || '',
-          metadata_source: meta?.source || null,
+          price: pkgComplete ? Number(pkg.price)
+            : (meta && meta.price !== null && meta.price !== undefined ? Number(meta.price) : null),
+          validity: pkgComplete ? String(pkg.validity).trim()
+            : (meta?.validity || ''),
+          metadata_source: pkgComplete ? 'paket' : (meta?.source || null),
+          // Konflik Paket vs Mikhmon tampil jujur, tidak disembunyikan
+          // di balik satu angka (validity dibandingkan detiknya).
+          metadata_conflict_label: conflict ? conflict.label : null,
+          price_conflict: conflict ? conflict.priceConflict : false,
+          validity_conflict: conflict ? conflict.validityConflict : false,
           package_active: pkg ? Number(pkg.is_active || 0) : null,
           prefix: codeMeta.prefix,
           code_length: codeMeta.code_length,
@@ -4412,14 +4467,18 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, requireAdm
     }
 
     if (!profileName) { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Profile hotspot wajib diisi' }); }
-    await assertVoucherProfileOnRouter(routerId, profileName);
+    const profileRowSingle = await assertVoucherProfileOnRouter(routerId, profileName);
     if (isCashierApi(req)) { price = 0; validity = ''; }
-    ({ price, validity } = fillVoucherMetadataFromPackage(routerId, profileName, price, validity));
+    const metaSingle = fillVoucherMetadataFromPackage(routerId, profileName, price, validity, profileRowSingle);
+    price = metaSingle.price; validity = metaSingle.validity;
     if (!Number.isInteger(Number(price)) || Number(price) <= 0) {
       { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Harga voucher profile ini belum terbaca atau Rp0. Voucher gratis tidak dibuat; periksa Paket Voucher.' }); }
     }
     price = Number(price);
-    if (!validity || validity === '-' || !/^\d+[smhdw]$/i.test(validity)) { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Durasi voucher profile ini belum terbaca. Voucher tidak dibuat.' }); }
+    // Validity majemuk Mikhmon (1d12h, 4w2d) diterima; nol ditolak.
+    const validityCheckSingle = normalizeVoucherValidityInput(validity);
+    if (!validityCheckSingle.ok) { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Durasi voucher profile ini belum terbaca/tidak sah. Voucher tidak dibuat. ' + validityCheckSingle.error }); }
+    validity = validityCheckSingle.validity;
     {
       const pkgRow = voucherPackageRow(routerId, profileName);
       if (!isCashierApi(req) && pkgRow && Number(pkgRow.price) > 0 && price !== Number(pkgRow.price) &&
@@ -4570,7 +4629,9 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, requireAdm
     }
     if (idemScope) moneyIdemStore.complete(idemScope, {
       success: true, message: 'Voucher berhasil dibuat.',
-      data: { id: voucherId, batchId, code: username, profile: profileName, price, validity }
+      data: { id: voucherId, batchId, code: username, profile: profileName, price, validity,
+        metadata_source: metaSingle.metadata_source,
+        metadata_conflict_label: metaSingle.metadata_conflict_label }
     });
     if (req._cashierVoucherReserveKey) {
       try { require('../services/moneyAudit32Service')
@@ -4620,7 +4681,9 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, requireAdm
         loginUrl: loginUrl(hotspotDns, username, password),
         prefix: codeOpts.prefix, code_length: codeOpts.codeLength,
         codeLength: codeOpts.codeLength, charset: codeOpts.charset,
-        routerId, seller: commentOwner, status: 'completed'
+        routerId, seller: commentOwner, status: 'completed',
+        metadata_source: metaSingle.metadata_source,
+        metadata_conflict_label: metaSingle.metadata_conflict_label
       }
     };
     if (idemScope) moneyIdemStore.complete(idemScope, payload);
@@ -4644,14 +4707,15 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, requireAdmi
   try {
     require('../services/moneyAudit34Service').assertNotMaintenance(db, 'pembuatan voucher');
     if (idemScope) {
-      const claim = moneyIdemStore.claim(idemScope,
+      const claim = voucherBatchWorker.claimBatchIdempotency(moneyIdemStore, idemScope,
         [req.body.routerId || '', req.body.profile || '', req.body.qty || '', req.body.sellerId || '',
          req.body.prefix || '', req.body.codeLength || '', req.body.charset || '',
          req.body.mode || '', req.body.price || '', req.body.validity || '',
          req.body.comment || '', req.body.code_length || '',
          voucherRouterConfirmation(req.body, req.body.routerId).confirm ? 'confirm:' + req.body.routerId : '',
          weakVoucherFlag(req.body) ? 'weak:' + String(req.body.confirmWeakVoucherFingerprint || '') : ''
-        ].join(':'));
+        ].join(':'), { activeScopes: activeApiVoucherBatchIdemScopes });
+      if (claim.state === 'new') activeApiVoucherBatchIdemScopes.add(idemScope);
       if (claim.state === 'done') {
         const dupBatchId = Number(claim.result?.data?.batchId || claim.result?.batchId || 0);
         if (dupBatchId) runVoucherBatchWorker(dupBatchId).catch(() => {});
@@ -4704,13 +4768,18 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, requireAdmi
     if (!Number.isInteger(qty) || qty < 1 || qty > 2000) {
       { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Jumlah batch wajib angka bulat 1-2000. Isian tidak diubah diam-diam.' }); }
     }
-    await assertVoucherProfileOnRouter(routerId, profileName);
-    ({ price, validity } = fillVoucherMetadataFromPackage(routerId, profileName, price, validity));
+    const profileRowBatch = await assertVoucherProfileOnRouter(routerId, profileName);
+    const metaBatch = fillVoucherMetadataFromPackage(routerId, profileName, price, validity, profileRowBatch);
+    price = metaBatch.price; validity = metaBatch.validity;
     if (!Number.isInteger(Number(price)) || Number(price) <= 0) {
       { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Harga voucher profile ini belum terbaca atau Rp0. Batch tidak dibuat.' }); }
     }
     price = Number(price);
-    if (!validity || validity === '-' || !/^(\d+[smhdw])+$/i.test(validity) || /^0+[smhdw]$/i.test(validity)) { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Durasi voucher profile ini belum terbaca. Batch tidak dibuat.' }); }
+    // Validity majemuk Mikhmon (1d12h, 4w2d) diterima; nol
+    // (0d, 0d0h) ditolak, bukan lolos regex token.
+    const validityCheckBatch = normalizeVoucherValidityInput(validity);
+    if (!validityCheckBatch.ok) { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Durasi voucher profile ini belum terbaca/tidak sah. Batch tidak dibuat. ' + validityCheckBatch.error }); }
+    validity = validityCheckBatch.validity;
     {
       const pkgRow = voucherPackageRow(routerId, profileName);
       if (pkgRow && Number(pkgRow.price) > 0 && price !== Number(pkgRow.price) &&
@@ -4796,7 +4865,9 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, requireAdmi
     if (idemScope) moneyIdemStore.complete(idemScope, {
       success: true,
       message: 'Batch tersimpan dan sedang disinkronkan ke MikroTik.',
-      data: { batchId, qty, profile: profileName, status: 'creating' }
+      data: { batchId, qty, profile: profileName, status: 'creating',
+        metadata_source: metaBatch.metadata_source,
+        metadata_conflict_label: metaBatch.metadata_conflict_label }
     });
 
     setImmediate(() => {
@@ -4819,7 +4890,9 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, requireAdmi
         sellerName: commentOwner,
         comment: batchComment,
         status: 'creating',
-        prefix, code_length: codeLength, codeLength, charset, mode
+        prefix, code_length: codeLength, codeLength, charset, mode,
+        metadata_source: metaBatch.metadata_source,
+        metadata_conflict_label: metaBatch.metadata_conflict_label
       }
     };
     if (idemScope) moneyIdemStore.complete(idemScope, payload);
@@ -5169,8 +5242,16 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
     if (usedCount > 0 && !confirmUsed)
       return res.status(409).json({ success: false, code: 'BATCH_USED_CONFIRM_REQUIRED', needsConfirm: true, usedCount, message: `Batch berisi ${usedCount} voucher terpakai; hapus akan menghilangkan riwayat omzet. Centang persetujuan penghapusan riwayat omzet di dialog bila memang disengaja.` });
     // Audit35 T7: piutang batch fisik tidak hilang diam-diam.
+    // Piutang baru sesudah setor lunas (voucher jadi belakangan)
+    // dibuka dulu agar ikut dialog penghapusan piutang.
+    let reopenedDel = null;
+    try { reopenedDel = reopenSettledBatchReceivable(db, batchId); } catch (_) {}
+    if (reopenedDel && reopenedDel.reopened) {
+      batch.settlement_status = 'physical_unsettled';
+    } else reopenedDel = null;
     const m35del = require('../services/moneyAudit35Service');
-    const receivableDue35 = m35del.batchReceivableDue(db, batch);
+    const receivableDue35 = reopenedDel ? reopenedDel.amountDue
+      : m35del.batchReceivableDue(db, batch);
     const recvDec35 = m35del.batchDeleteReceivableDecision({
       receivableDue: receivableDue35,
       confirmReceivableWriteOff: ['1','true','yes'].includes(
@@ -9899,7 +9980,12 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
     const agentRow = db.prepare(
       'SELECT id, name, username FROM agents WHERE id = ?')
       .get(req.agent.agentId) || {};
-    const agentKeys = new Set([agentRow.name, agentRow.username,
+    const agentNameText = String(agentRow.name || '');
+    const agentKeys = new Set([agentRow.name,
+      agentNameText.replace(/\([^)]*\)/g, ' ').replace(/@\S+/g, ' '),
+      ...[...agentNameText.matchAll(/@([A-Za-z0-9_.-]+)/g)]
+        .map(m => m[1]),
+      agentRow.username,
       String(agentRow.username || '').replace(/^@+/, '')]
       .map(normSellerKey).filter(Boolean));
     const fmtWib = (v) => {
@@ -9958,7 +10044,8 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
     };
 
     const rows = db.prepare(`
-      SELECT v.id, v.batch_id, v.router_id, v.code, v.profile_name,
+      SELECT v.id, v.batch_id, v.router_id, v.code, v.password,
+        v.profile_name,
         v.comment, v.status, v.used_at, v.last_seen_comment,
         v.last_seen_uptime, v.last_seen_at,
         b.profile_name AS batch_profile, b.price, b.validity,
@@ -9971,15 +10058,22 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
       WHERE v.code = ? OR LOWER(v.code) = LOWER(?)
       ORDER BY v.id DESC LIMIT 10`).all(code, code);
     // Milik seller ini, atau stok admin (tanpa seller). Batch
-    // seller lain disembunyikan seperti tidak ditemukan.
-    const own = rows.filter(r => {
-      if (Number(r.created_by_agent_id || 0) === Number(req.agent.agentId)) return true;
-      const seller = batchSellerName({ id: r.batch_id,
-        seller_agent_name: r.seller_agent_name, comment: r.comment });
-      if (!seller) return true;
-      return agentKeys.has(normSellerKey(seller));
-    });
-    const row = own[0] || null;
+    // seller lain disembunyikan seperti tidak ditemukan — pagar
+    // kepemilikan fallback lewat batch DB created_by_agent_id/kode,
+    // karena voucher seller lain yang sudah terpakai comment
+    // MikroTiknya tinggal tanggal kedaluwarsa (nama seller hilang)
+    // dan TIDAK boleh jatuh ke jalur fisik yang menampilkan
+    // IP/MAC/device. Berhenti di sini, MikroTik tidak ditanya.
+    const ownership = voucherCodeOwnership(
+      rows, req.agent.agentId, agentKeys);
+    if (ownership.blockedByOtherSeller) {
+      return res.json({ success: true, data: { found: false, code,
+        message: 'Kode voucher tidak ditemukan. Periksa lagi huruf/angkanya.' } });
+    }
+    // Bukti langsung batch milik seller pencari didahulukan.
+    const ownRowDirect = rows.find(r =>
+      Number(r.created_by_agent_id || 0) === Number(req.agent.agentId));
+    const row = ownRowDirect || ownership.visibleRow;
 
     if (row) {
       // Sinkron satu kode ke MikroTik tujuan batch (ringan).
@@ -9994,9 +10088,12 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
               () => reject(new Error('MikroTik lambat menjawab')), 10000))
           ]);
           mtUser = raw ? normalizeHotspotUser(raw) : null;
+          // Baris DB utuh (termasuk password internal, tidak
+          // pernah dikirim ke seller) agar user asing berkode sama
+          // tidak menyembuhkan/menandai voucher ini.
           const { actions } = classifyBatchSync(
-            [{ id: row.id, code: row.code, status: row.status, used_at: row.used_at }],
-            mtUser ? [mtUser] : [], row.batch_profile || row.profile_name);
+            [row], mtUser ? [mtUser] : [],
+            row.batch_profile || row.profile_name);
           const action = actions[0] ? actions[0].action : 'keep';
           if (action === 'used') {
             db.prepare(`UPDATE vouchers SET used_at=(NOW_LOCAL()), status='used',
@@ -10010,6 +10107,15 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
               last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=?`)
               .run(mtUser.comment || '', mtUser.uptime || '', row.id);
             syncNote = 'Tersinkron dari MikroTik barusan.';
+          } else if (action === 'healed') {
+            // Missing/failed terbukti ada lagi di MikroTik
+            // (kode+profile+password cocok): sembuh jadi siap,
+            // sama sinkron batch web.
+            db.prepare(`UPDATE vouchers SET status='created',
+              last_seen_comment=?, last_seen_uptime=?,
+              last_seen_at=(NOW_LOCAL()) WHERE id=? AND used_at IS NULL`)
+              .run(mtUser.comment || '', mtUser.uptime || '', row.id);
+            syncNote = 'Tersinkron dari MikroTik: voucher ini ada lagi dan siap dipakai.';
           } else if (action === 'missing') {
             db.prepare(`UPDATE vouchers SET status='missing',
               last_seen_at=(NOW_LOCAL()) WHERE id=? AND used_at IS NULL
@@ -10025,6 +10131,19 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
             '); yang tampil data Billing terakhir.';
         }
       }
+      // Piutang baru sesudah setor lunas: voucher yang baru
+      // terbukti jadi/terpakai di atas membuka lagi batch jadi
+      // belum setor sebesar sisa tertagih; missing tidak ditagih.
+      let reopenedReceivable = null;
+      try {
+        const rec = reopenSettledBatchReceivable(db, row.batch_id);
+        if (rec && rec.reopened) {
+          reopenedReceivable = rec;
+          syncNote += ' Batch ini tadinya sudah setor lunas; piutang baru Rp' +
+            rec.amountDue.toLocaleString('id-ID') +
+            ' tercatat dan batch dibuka lagi belum setor.';
+        }
+      } catch (_) {}
       const fresh = db.prepare(
         'SELECT status, used_at, last_seen_comment, last_seen_uptime, last_seen_at FROM vouchers WHERE id = ?')
         .get(row.id) || row;
@@ -10047,6 +10166,9 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
         mikrotik_comment: (mtUser && mtUser.comment) || fresh.last_seen_comment || null,
         mikrotik_uptime: (mtUser && mtUser.uptime) || fresh.last_seen_uptime || null,
         last_sync_at_display: fresh.last_seen_at ? fmtWib(fresh.last_seen_at) : null,
+        receivable_reopened: !!reopenedReceivable,
+        receivable_due: reopenedReceivable
+          ? reopenedReceivable.amountDue : null,
         sync_note: syncNote
       } });
     }
@@ -10067,10 +10189,32 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
         const src = parseVoucherCommentSource(u.comment);
         // Sensor peran: voucher fisik yang comment-nya jelas milik
         // seller lain disembunyikan seperti tidak ditemukan.
-        if (src && src.name &&
+        if (src && src.name && normSellerKey(src.name) !== 'admin' &&
             !agentKeys.has(normSellerKey(src.name))) {
           return res.json({ success: true, data: { found: false, code,
             message: 'Kode voucher tidak ditemukan. Periksa lagi huruf/angkanya.' } });
+        }
+        // Pagar fallback batch DB: comment menyebut batch yang
+        // pemiliknya seller lain (created_by_agent_id) walau nama
+        // di comment admin/berbeda — seller lain disembunyikan,
+        // IP/MAC/device tidak diambil. Fisik tanpa pemilik/stok
+        // admin tetap bisa dicek (IP/MAC tampil, keputusan Imam).
+        if (src && src.batchId) {
+          const batchRow = db.prepare(`
+            SELECT b.id AS batch_id, b.created_by_agent_id,
+              a.name AS seller_agent_name,
+              (SELECT v.comment FROM vouchers v WHERE v.batch_id = b.id
+                AND COALESCE(v.comment,'') <> ''
+                ORDER BY v.id ASC LIMIT 1) AS comment
+            FROM voucher_batches b
+            LEFT JOIN agents a ON a.id = b.created_by_agent_id
+            WHERE b.id = ?`).get(src.batchId);
+          if (batchRow && voucherCodeOwnership(
+              [batchRow], req.agent.agentId, agentKeys)
+              .blockedByOtherSeller) {
+            return res.json({ success: true, data: { found: false, code,
+              message: 'Kode voucher tidak ditemukan. Periksa lagi huruf/angkanya.' } });
+          }
         }
         const detail = await fetchDetail({ mtUser: u,
           codeName: u.name || code, routerId: null,
@@ -10406,6 +10550,8 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
       profitFormatted: profit !== null ? moneyPolicy.moneyLabel(profit) : null,
       profit, validity: val,
       validity_label: val ? formatVoucherValidity(val) : null,
+      metadata_conflict_label:
+        result.receipt?.metadata_conflict_label || null,
       hotspotDns: hotspotDns || null,
       loginUrl: voucherLoginUrl, qrPayload: voucherQr,
       waStatus, status: 'Berhasil', newBalance: balanceNow()

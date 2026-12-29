@@ -17,7 +17,14 @@
  * Comment vc-/up- milik batch/seller lain atau password beda
  * tetap TIDAK dihapus sembarangan: Admin harus mencentang
  * persetujuan membiarkan user itu di MikroTik (batch Billing
- * saja yang dihapus), supaya batch tidak macet selamanya. */
+ * saja yang dihapus), supaya batch tidak macet selamanya.
+ *
+ * Scheduler monitor Mikhmon bernama kode voucher (comment
+ * "Monitor Profile <profile>") ikut dihapus + diverifikasi untuk
+ * kode yang user-nya terhapus/sudah tidak ada, di router batch
+ * ini. User asing yang dibiarkan scheduler-nya tidak disentuh.
+ * Scheduler gagal terhapus/tertinggal bukan monitor = gagal
+ * dilaporkan, batch tidak diklaim bersih. */
 function batchCommentOf(batch, voucher) {
   const v = String((voucher && (voucher.comment || voucher.mikrotik_comment)) || '').trim();
   if (v) return v;
@@ -102,11 +109,20 @@ async function deleteVoucherBatchUsers(
   let alreadyMissing = 0;
   const failures = [];
   const skippedForeign = [];
+  // Kode yang user-nya terhapus/sudah hilang: scheduler monitor
+  // bernama kode itu wajib ikut dibersihkan. Kode user asing yang
+  // dibiarkan/gagal tidak masuk daftar ini.
+  const schedulerCandidates = [];
+  const schedulerTentativeCodes = new Set();
   for (const voucher of list) {
     const code = String((voucher && voucher.code) || '').trim();
     if (!code) { failures.push({ code, reason: 'kode kosong' }); continue; }
     const matches = byCode.get(code) || [];
-    if (!matches.length) { alreadyMissing++; continue; }
+    if (!matches.length) {
+      alreadyMissing++;
+      schedulerCandidates.push(code);
+      continue;
+    }
     if (matches.length > 1) {
       failures.push({ code, reason: 'kode ganda di MikroTik' });
       continue;
@@ -133,8 +149,19 @@ async function deleteVoucherBatchUsers(
     try {
       await mikrotik.deleteHotspotUser(userId, routerId);
       deleted++;
+      schedulerCandidates.push(code);
     } catch (e) {
-      failures.push({ code, reason: String((e && e.message) || e || 'gagal hapus') });
+      const schedulerError = String((e && e.code) || '')
+        .startsWith('VOUCHER_SCHEDULER');
+      if (schedulerError) {
+        // User kemungkinan sudah terhapus, scheduler-nya yang
+        // bermasalah: verifikasi user di bawah + pembersihan
+        // scheduler eksplisit menentukan hasil akhir kode ini.
+        schedulerCandidates.push(code);
+        schedulerTentativeCodes.add(code);
+      }
+      failures.push({ code, schedulerTentative: schedulerError,
+        reason: String((e && e.message) || e || 'gagal hapus') });
     }
   }
   // Verifikasi baca ulang segar: user milik batch wajib hilang.
@@ -150,6 +177,92 @@ async function deleteVoucherBatchUsers(
       voucherOwnership(batch, v, u, { confirmUsed }).ours);
     if (stillOurs) remaining.push(code);
   }
+  // Scheduler monitor yatim: hanya kode yang user-nya benar-benar
+  // sudah tidak ada di bacaan segar (user asing bernama sama yang
+  // masih ada scheduler-nya milik user itu, tidak disentuh).
+  const remainingSet = new Set(remaining);
+  const afterCodes = new Set(after
+    .map(u => String((u && u.name) || '')).filter(Boolean));
+  for (const code of schedulerTentativeCodes) {
+    if (!afterCodes.has(code)) deleted++;
+  }
+  const schedulerCodes = [...new Set(schedulerCandidates)]
+    .filter(code => !remainingSet.has(code) && !afterCodes.has(code));
+  let scheduler = { checked: 0, found: 0, deleted: 0,
+    verifiedMissing: 0, remaining: [], skippedNonMonitor: [],
+    failures: [], unavailable: false };
+  if (schedulerCodes.length) {
+    try {
+      if (typeof mikrotik.deleteVoucherMonitorSchedulersForNames ===
+          'function') {
+        scheduler = { ...scheduler, ...(await mikrotik
+          .deleteVoucherMonitorSchedulersForNames(schedulerCodes, routerId)) };
+      } else if (typeof mikrotik.deleteVoucherMonitorSchedulers ===
+          'function') {
+        scheduler.checked = schedulerCodes.length;
+        for (const code of schedulerCodes) {
+          try {
+            const r = await mikrotik
+              .deleteVoucherMonitorSchedulers(code, routerId);
+            scheduler.found += Number(r.found) || 0;
+            scheduler.deleted += Number(r.deleted) || 0;
+            scheduler.verifiedMissing += Number(r.verifiedMissing) || 0;
+            scheduler.remaining.push(...(r.remaining || []));
+            scheduler.skippedNonMonitor
+              .push(...(r.skippedNonMonitor || []));
+          } catch (e) {
+            scheduler.failures.push({ code,
+              reason: String((e && e.message) || e) });
+          }
+        }
+      } else {
+        // Pemanggil lama/stub tanpa fungsi scheduler: hasil
+        // dinyatakan belum terverifikasi, bukan diklaim bersih.
+        scheduler.unavailable = true;
+      }
+    } catch (e) {
+      scheduler.failures.push({ code: schedulerCodes.join(','),
+        reason: String((e && e.message) || e || 'gagal hapus scheduler') });
+    }
+  }
+  const schedulerProblemCodes = new Set([
+    ...(scheduler.remaining || []),
+    ...(scheduler.skippedNonMonitor || []),
+    ...(scheduler.failures || []).map(f => f.code),
+  ]);
+  // Kegagalan scheduler tentatif dari deleteHotspotUser yang
+  // ternyata bersih pada pembersihan eksplisit tidak dihitung lagi.
+  for (let i = failures.length - 1; i >= 0; i--) {
+    const f = failures[i];
+    if (f.schedulerTentative && !scheduler.unavailable &&
+        schedulerCodes.includes(f.code) &&
+        !schedulerProblemCodes.has(f.code)) {
+      failures.splice(i, 1);
+    } else if (f.schedulerTentative) {
+      delete f.schedulerTentative;
+    }
+  }
+  for (const code of scheduler.remaining || []) {
+    if (!failures.some(f => f.code === code)) {
+      failures.push({ code,
+        reason: 'scheduler monitor masih ada di MikroTik' });
+    }
+  }
+  for (const code of scheduler.skippedNonMonitor || []) {
+    if (!failures.some(f => f.code === code)) {
+      failures.push({ code,
+        reason: 'scheduler bernama kode ini bukan scheduler monitor ' +
+          'Mikhmon dan tidak dihapus sembarangan' });
+    }
+  }
+  for (const f of scheduler.failures || []) {
+    if (!failures.some(x => x.code === f.code)) {
+      failures.push({ code: f.code,
+        reason: `scheduler monitor gagal dihapus: ${f.reason}` });
+    }
+  }
+  const schedulerVerified = !scheduler.unavailable &&
+    schedulerProblemCodes.size === 0;
   if (failures.length || remaining.length) {
     const foreign = failures.filter(f => f.foreign);
     const onlyForeign = foreign.length > 0 &&
@@ -161,19 +274,28 @@ async function deleteVoucherBatchUsers(
         + 'dan TIDAK dihapus. Centang persetujuan membiarkan user itu '
         + 'di MikroTik bila batch Billing tetap mau dihapus, atau Batal.'
       : `Batch belum dihapus: ${deleted} user MikroTik terhapus, `
-        + `${alreadyMissing} sudah tidak ada, ${remaining.length} masih ada`
+        + `${alreadyMissing} sudah tidak ada, ${remaining.length} masih ada, `
+        + `${scheduler.deleted} scheduler monitor terhapus`
         + (failures.length ? `, gagal: ${failures.map(f => `${f.code} (${f.reason})`).join(', ')}` : '')
         + '. Perbaiki lalu coba hapus lagi.');
     err.code = onlyForeign
       ? 'BATCH_FOREIGN_USER_CONFIRM_REQUIRED'
       : 'VOUCHER_BATCH_DELETE_INCOMPLETE';
     err.details = { total: list.length, deleted, alreadyMissing,
-      remaining, failures, skippedForeign,
+      remaining, failures, skippedForeign, scheduler,
+      schedulerVerified,
       foreignCodes: foreign.map(f => f.code) };
     throw err;
   }
   return { total: list.length, deleted, alreadyMissing,
     verifiedMissing: deleted + alreadyMissing,
-    skippedForeign, skippedForeignCount: skippedForeign.length };
+    skippedForeign, skippedForeignCount: skippedForeign.length,
+    scheduler, schedulerVerified,
+    schedulerChecked: scheduler.checked,
+    schedulerFound: scheduler.found,
+    schedulerDeleted: scheduler.deleted,
+    schedulerVerifiedMissing: scheduler.verifiedMissing,
+    schedulerRemaining: scheduler.remaining,
+    schedulerSkippedNonMonitor: scheduler.skippedNonMonitor };
 }
 module.exports = { deleteVoucherBatchUsers, batchCommentOf, voucherOwnership };

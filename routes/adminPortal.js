@@ -597,7 +597,7 @@ const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings
 const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
-const { classifyBatchSync } = require('../utils/voucherBatchSync');
+const { classifyBatchSync, hasBatchOwnershipEvidence } = require('../utils/voucherBatchSync');
 const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
 const { voucherStatusLabel, voucherUsageLabel, batchSellerName, voucherBatchStatusLabel, reconcilePackageStock, pickPrintPhone, buildMikhmonVoucherComment, parseVoucherCommentSource } = require('../utils/voucherSourceSummary');
 const diagnosticsSvc = require('../services/diagnosticsService');
@@ -868,6 +868,10 @@ const voucherBatchWorker = require('../utils/voucherBatchWorker');
 // Idempotency uang PERSISTEN tabel DB: restart server / lewat
 // 15 menit tidak membuat retry menggerakkan saldo dua kali.
 const moneyIdemStore = moneyPolicy.createDbIdempotencyStore(db);
+// Klaim batch web yang request-nya masih jalan di proses ini:
+// klaim pending kedaluwarsa hanya boleh diambil alih bila
+// pemiliknya sudah tidak ada di daftar ini (crash/restart).
+const activeVoucherBatchIdemScopes = new Set();
 function definiteNoEffectError(e) {
   // Hanya penanda eksplisit dari validasi sebelum efek. Teks umum
   // seperti "tidak ditemukan/wajib/constraint" bisa muncul sesudah
@@ -1277,13 +1281,16 @@ function genCode(len, charset) {
   return generateVoucherCode(len, charset);
 }
 
-async function createVoucherBatchAsync(batchId, opts = {}) {
+function voucherBatchWorkerOptions(opts = {}) {
   // Worker bersama web+API: duplikat MikroTik diregenerasi,
   // resume hanya voucher pending, batch yatim ditutup jujur.
-  // Batch lama yang terlanjur tercatat di router PPPoE/kosong
-  // diperbaiki catatannya ke Voucher utama, bukan dibuat di PPPoE.
-  return voucherBatchWorker.processVoucherBatch({
-    db, batchId, logger, includeFailed: !!opts.includeFailed,
+  // Batch tercatat di router PPPoE/belum teridentifikasi tanpa
+  // konfirmasi ditolak worker apa adanya (resolveRouterId melempar
+  // penjaga), TIDAK diam-diam dipindah ke Voucher utama. Legacy
+  // tanpa router hanya diarahkan Voucher utama oleh worker bila
+  // belum ada voucher jadi.
+  return {
+    db, logger, includeFailed: !!opts.includeFailed,
     addHotspotUser: async (userData, routerId) => {
       try { return await mikrotikService.addHotspotUser(userData, routerId); }
       catch (e) {
@@ -1298,40 +1305,26 @@ async function createVoucherBatchAsync(batchId, opts = {}) {
     },
     findHotspotUser: (code, routerId) =>
       mikrotikService.getHotspotUserByName(code, routerId),
-    resolveRouterId: (batch) => {
-      try {
-        return mikrotikService.lockedVoucherRouterId(batch.router_id ?? null);
-      } catch (_) {
-        return mikrotikService.lockedVoucherRouterId(null);
-      }
-    },
+    cleanStaleScheduler: (code, routerId) =>
+      mikrotikService.cleanStaleVoucherScheduler(code, routerId),
+    resolveRouterId: (batch) =>
+      mikrotikService.lockedVoucherRouterId(batch.router_id ?? null),
+  };
+}
+async function createVoucherBatchAsync(batchId, opts = {}) {
+  const out = await voucherBatchWorker.processVoucherBatch({
+    ...voucherBatchWorkerOptions(opts), batchId,
   });
+  if (out && out.ok === false && out.message) {
+    logger.warn('[VoucherBatch] Batch ' + batchId + ' ditolak: ' + out.message);
+  }
+  try { require('../utils/voucherSourceSummary').reopenSettledBatchReceivable(db, batchId); } catch (_) {}
+  return out;
 }
 function resumeCreatingVoucherBatches() {
-  voucherBatchWorker.resumeCreatingVoucherBatches({
-    db, logger,
-    addHotspotUser: async (userData, routerId) => {
-      try { return await mikrotikService.addHotspotUser(userData, routerId); }
-      catch (e) {
-        // Audit34 S24: batch uncertain masuk Money Review.
-        if (/timeout|uncertain|ECONNRESET|socket/i.test(String(e.message || e))) {
-          try { require('../services/moneyAudit34Service').queueUncertainVoucher(db, {
-            source: 'batch', code: userData && userData.name, routerId,
-            profileName: userData && userData.profile, detail: e.message }); } catch (_) {}
-        }
-        throw e;
-      }
-    },
-    findHotspotUser: (code, routerId) =>
-      mikrotikService.getHotspotUserByName(code, routerId),
-    resolveRouterId: (batch) => {
-      try {
-        return mikrotikService.lockedVoucherRouterId(batch.router_id ?? null);
-      } catch (_) {
-        return mikrotikService.lockedVoucherRouterId(null);
-      }
-    },
-  }).catch(e => logger.warn('[VoucherBatch] Resume gagal: ' +
+  voucherBatchWorker.resumeCreatingVoucherBatches(
+    voucherBatchWorkerOptions()
+  ).catch(e => logger.warn('[VoucherBatch] Resume gagal: ' +
     (e && e.message ? e.message : e)));
 }
 
@@ -10186,12 +10179,20 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       return res.status(400).json({ error: 'Form batch kedaluwarsa. Muat ulang halaman lalu coba lagi.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
     }
     const idemScope = 'web-voucher-batch:' + idemKey;
-    if (idemScope) {
-      const claim = moneyIdemStore.claim(idemScope,
+    req._voucherBatchIdemScope = idemScope;
+    req._voucherBatchIdemOwned = false;
+    {
+      // Klaim pending >15 menit tanpa beginEffect/batch dan
+      // request pemiliknya tidak jalan lagi diambil alih retry
+      // ini (tidak 409 selamanya); klaim uncertain tidak diambil
+      // alih karena batch mungkin sudah ada (anti-dobel).
+      const claim = voucherBatchWorker.claimBatchIdempotency(
+        moneyIdemStore, idemScope,
         [req.query.routerId || req.body.routerId || '', profileName, qty, req.body.sellerId || '',
          req.body.prefix || '', req.body.codeLength || '', req.body.charset || '',
          req.body.mode || '', req.body.price || '',
-         req.body.confirmWeakVoucherCode ? 'weak-ok' : ''].join(':'));
+         req.body.confirmWeakVoucherCode ? 'weak-ok' : ''].join(':'),
+        { activeScopes: activeVoucherBatchIdemScopes });
       if (claim.state === 'done') {
         const dupBatchId = Number(claim.result?.batchId || claim.result?.data?.batchId || 0);
         if (dupBatchId) createVoucherBatchAsync(dupBatchId).catch(() => {});
@@ -10204,8 +10205,11 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       if (claim.state === 'conflict') {
         return res.status(409).json({ error: 'Form batch berubah. Muat ulang halaman lalu coba lagi.' });
       }
+      if (claim.state === 'new') {
+        req._voucherBatchIdemOwned = true;
+        activeVoucherBatchIdemScopes.add(idemScope);
+      }
     }
-    req._voucherBatchIdemScope = idemScope;
     req._voucherBatchEffectDone = false;
 
     const profiles = await mikrotikService.getHotspotUserProfiles(routerId);
@@ -10404,6 +10408,13 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'penolakan sebelum efek: ' + e.message);
     }
     res.status(500).json({ error: e.message });
+  } finally {
+    // Hanya pemilik klaim yang melepas penanda aktifnya; request
+    // duplikat tidak boleh membuka jalan takeover klaim yang
+    // request aslinya masih berjalan.
+    if (req._voucherBatchIdemOwned && req._voucherBatchIdemScope) {
+      activeVoucherBatchIdemScopes.delete(req._voucherBatchIdemScope);
+    }
   }
 });
 
@@ -10519,8 +10530,12 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     const markUsed = db.prepare("UPDATE vouchers SET used_at=(NOW_LOCAL()), status='used', last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=? AND used_at IS NULL AND LOWER(TRIM(COALESCE(status,''))) <> 'used'");
     const markMissing = db.prepare("UPDATE vouchers SET status='missing', last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=? AND used_at IS NULL AND LOWER(TRIM(COALESCE(status,''))) <> 'used'");
 
+    // Catatan router batch legacy hanya dipindah bila user di
+    // router ini terbukti milik batch ini (comment vc-<batch>-/
+    // comment tercatat), bukan sekadar kode+profile sama.
     if ((counts.seen + counts.usedNew) > 0 && !batch.router_id
-        && String(batch.router_id ?? '') !== String(routerId)) {
+        && String(batch.router_id ?? '') !== String(routerId)
+        && hasBatchOwnershipEvidence(actions, list, users, batchId)) {
       try {
         db.prepare('UPDATE voucher_batches SET router_id = ? WHERE id = ?').run(routerId, batchId);
         db.prepare('UPDATE vouchers SET router_id = ? WHERE batch_id = ?').run(routerId, batchId);
@@ -10538,6 +10553,8 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     });
     tx();
     try { voucherBatchWorker.recountBatch(db, batchId); } catch (_) {}
+    let receivable = null;
+    try { receivable = require('../utils/voucherSourceSummary').reopenSettledBatchReceivable(db, batchId); } catch (_) {}
     try { require('../services/auditTrailService').logAuditTrail({
       action: 'VOUCHER_BATCH_SYNC', entity_type: 'voucher_batch',
       entity_id: String(batchId), actor_type: 'admin',
@@ -10553,7 +10570,9 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       profileMismatch: counts.profileMismatch, disabled: counts.disabled,
       duplicates: counts.duplicates, keptUsed: counts.keptUsed,
       passwordMismatch: counts.passwordMismatch || 0, healed: counts.healed || 0,
-      commentRepaired, commentRepairFailed
+      commentRepaired, commentRepairFailed,
+      receivableReopened: !!(receivable && receivable.reopened),
+      receivableDue: receivable ? receivable.amountDue : null
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -10647,6 +10666,15 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
       });
     }
 
+    if (mikrotikResult.schedulerVerified === false) {
+      return res.status(502).json({
+        error: 'User MikroTik batch sudah dibersihkan, tetapi ' +
+          'scheduler monitor voucher belum terverifikasi bersih; ' +
+          'batch Billing belum dihapus. Coba hapus lagi.',
+        code: 'VOUCHER_SCHEDULER_UNVERIFIED',
+        details: mikrotikResult.scheduler || null
+      });
+    }
     if (receivableDue35 > 0) {
       m35del.recordBatchReceivableWriteOff(db, { batch,
         actor: { type: sessionRole(req) || 'admin', name: resolvePaidByName(req, 'Admin') },
@@ -10658,6 +10686,8 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
         actor_type: sessionRole(req) || 'admin', actor_name: resolvePaidByName(req, 'Admin'),
         details: { reason: deleteReason, profile: batch.profile_name, routerId: batch.router_id,
           total: stats?.total || 0, used: stats?.used || 0,
+          schedulerDeleted: mikrotikResult.schedulerDeleted || 0,
+          schedulerVerified: mikrotikResult.schedulerVerified === true,
           skippedForeign: (mikrotikResult.skippedForeign || []).map(f => f.code) } }); } catch (_) {}
       db.prepare('DELETE FROM vouchers WHERE batch_id = ?').run(batchId);
       const del = db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId);
@@ -10670,6 +10700,10 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
       deletedMikrotikUsers: mikrotikResult.deleted,
       alreadyMissingMikrotikUsers: mikrotikResult.alreadyMissing,
       verifiedMissingMikrotikUsers: mikrotikResult.verifiedMissing,
+      deletedMonitorSchedulers: mikrotikResult.schedulerDeleted || 0,
+      verifiedMissingMonitorSchedulers:
+        mikrotikResult.schedulerVerifiedMissing || 0,
+      schedulerVerified: mikrotikResult.schedulerVerified === true,
       skippedForeignMikrotikUsers: mikrotikResult.skippedForeignCount || 0,
       skippedForeignCodes: (mikrotikResult.skippedForeign || []).map(f => f.code)
     });

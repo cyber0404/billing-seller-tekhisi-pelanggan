@@ -411,7 +411,7 @@ function batchReceivableDue(dbIn, batch) {
   const db = core.getDb(dbIn); ensureSchema35(db);
   if (!batch) return 0;
   if (moneyStatus42.normalizeMoneyToken(batch.settlement_status) !== 'physical_unsettled') return 0;
-  const qty = Math.max(0, Number(batch.qty_created ?? batch.qty_total ?? 0) || 0);
+  const qty = require('../utils/voucherSourceSummary').batchBillableVoucherQty(db, batch);
   const price = strictMoney(batch.price, { min: 0 }) || 0;
   let settled = 0;
   try {

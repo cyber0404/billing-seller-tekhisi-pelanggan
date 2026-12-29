@@ -118,4 +118,36 @@ function classifyBatchSync(vouchers, users, batchProfile) {
   return { actions, counts };
 }
 
-module.exports = { classifyBatchSync, isUsedEvidence, isDisabled };
+/**
+ * Bukti user MikroTik benar milik batch ini untuk memindahkan
+ * catatan router batch legacy: comment vc-<batch ini>-... atau
+ * comment persis yang tercatat di voucher. Kode+profile+password
+ * sama saja belum cukup membuktikan router asal voucher jadi.
+ */
+function hasBatchOwnershipEvidence(actions, vouchers, users, batchId) {
+  const voucherById = new Map((Array.isArray(vouchers) ? vouchers : [])
+    .map(v => [Number(v && v.id), v]));
+  const userByCode = new Map();
+  for (const u of (Array.isArray(users) ? users : [])) {
+    const code = String((u && u.name) || '');
+    if (code && !userByCode.has(code)) userByCode.set(code, u);
+  }
+  for (const a of (Array.isArray(actions) ? actions : [])) {
+    if (!['seen', 'healed', 'used'].includes(a && a.action)) continue;
+    const voucher = voucherById.get(Number(a.id));
+    if (!voucher) continue;
+    const user = userByCode.get(String(voucher.code || ''));
+    if (!user) continue;
+    const userComment = String(user.comment || '').trim();
+    const storedComment = String(voucher.comment || '').trim();
+    if (storedComment && userComment === storedComment) return true;
+    const m = userComment.match(/^vc-(\d+)-/i);
+    if (m && Number(m[1]) === Number(batchId)) return true;
+  }
+  return false;
+}
+
+module.exports = {
+  classifyBatchSync, isUsedEvidence, isDisabled,
+  hasBatchOwnershipEvidence,
+};

@@ -5,7 +5,8 @@ const mikrotikSvc = require('./mikrotikService');
 const axios = require('axios');
 const crypto = require('crypto');
 const { getSetting } = require('../config/settingsManager');
-const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
+const { voucherMetadataConflictLabel } = require('../utils/voucherSourceSummary');
 const { sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { generateVoucherCode, resolveVoucherCodeOptions } = require('../utils/voucherBatchCodes');
 const moneyPolicy = require('../utils/moneyRolePolicy');
@@ -447,6 +448,11 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
             validity: mp.validity,
             validity_label: formatVoucherValidity(mp.validity),
             duration_mismatch: voucherNameDurationMismatch(mp.profile_name, mp.validity),
+            // Satu sumber: validity + harga jual acuan dari Paket
+            // Voucher hasil sinkron Mikhmon; harga beli/jual custom
+            // seller adalah ketetapan admin, bukan kiriman client.
+            package_price: Math.max(0, Number(mp.price || 0)),
+            metadata_source: 'paket',
             buy_price: Math.max(0, Number(custom.buy_price || 0)),
             sell_price: Math.max(0, Number(custom.sell_price || 0)), // Audit32: Rp0 tampil apa adanya, jual ditolak
             is_active: moneyStatus42.isMoneyBooleanTrue(custom.is_active) ? 1 : 0,
@@ -471,9 +477,13 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
           agent_id: agentId,
           router_id: mp.router_id,
           profile_name: mp.profile_name,
-          validity: mp.validity || '24 Jam',
-          validity_label: formatVoucherValidity(mp.validity || '24 Jam'),
-          duration_mismatch: voucherNameDurationMismatch(mp.profile_name, mp.validity || '24 Jam'),
+          // Validity kosong tampil kosong/jujur, tidak dikarang
+          // '24 Jam'; penjualan paket seperti ini ditolak server.
+          validity: mp.validity || '',
+          validity_label: formatVoucherValidity(mp.validity || ''),
+          duration_mismatch: voucherNameDurationMismatch(mp.profile_name, mp.validity || ''),
+          package_price: sellPrice,
+          metadata_source: 'paket',
           buy_price: buyPrice,
           sell_price: sellPrice,
           is_active: 1,
@@ -857,7 +867,28 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
       LEFT JOIN routers r ON r.id = p.router_id
       WHERE p.id = ? AND p.agent_id = ? AND ${moneyStatus42.moneyBooleanSql('p.is_active')}
     `).get(numericPriceId, agentId);
-    if (price) price = { ...price, price_key: `custom:${price.id}`, price_id: `custom:${price.id}`, custom_id: price.id };
+    if (price) {
+      price = { ...price, price_key: `custom:${price.id}`, price_id: `custom:${price.id}`, custom_id: price.id };
+      // Satu sumber Paket Voucher: bila Paket master router+profile
+      // sama ada, validity/prefix/panjang/charset mengikuti Paket
+      // hasil sinkron Mikhmon (sama daftar harga yang tampil),
+      // bukan baris harga custom lama yang bisa basi. Harga
+      // beli/jual custom tetap ketetapan admin untuk seller ini.
+      const masterPkg = db.prepare(
+        'SELECT * FROM voucher_packages WHERE router_id IS ? AND LOWER(TRIM(profile_name)) = LOWER(TRIM(?)) LIMIT 1'
+      ).get(price.router_id ?? null, price.profile_name);
+      if (masterPkg) {
+        pkgMeta = masterPkg;
+        price = { ...price,
+          package_id: masterPkg.id,
+          package_price: Math.max(0, Number(masterPkg.price || 0)),
+          validity: masterPkg.validity,
+          prefix: masterPkg.prefix || '',
+          code_length: masterPkg.code_length || 8,
+          charset: masterPkg.charset || 'numbers',
+          metadata_source: 'paket' };
+      }
+    }
   } else {
     const vp = db.prepare(`
       SELECT vp.*, r.name AS router_name
@@ -893,6 +924,8 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
         router_id: vp.router_id,
         profile_name: vp.profile_name,
         validity: vp.validity,
+        package_price: Math.max(0, Number(vp.price || 0)),
+        metadata_source: 'paket',
         buy_price: buyPrice,
         sell_price: sellPrice,
         is_active: 1,
@@ -947,6 +980,12 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   catch (e) { e.definiteNoEffect = true; throw e; }
   const prof = (profiles || []).find(p => p && p.name === profileName);
   if (!prof) throw moneyPolicy.noEffectError('Profile hotspot paket tidak ditemukan di router tujuan; voucher tidak dibuat.');
+  // Konflik Paket Voucher vs on-login Mikhmon diberi label jujur
+  // di struk; harga/validity yang dipakai tetap Paket Voucher.
+  const metadataConflictLabel = pkgMeta
+    ? voucherMetadataConflictLabel(resolveVoucherProfileMetadata(
+        prof, { price: pkgMeta.price, validity: pkgMeta.validity }))
+    : null;
 
   // Inti kode seller wajib kuat (sama kasir/fulfillment): paket
   // berprefix panjang/kode pendek ditolak SEBELUM MikroTik/saldo,
@@ -1026,12 +1065,24 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
     const freshPriceRow = price.custom_id
       ? db.prepare('SELECT * FROM agent_hotspot_prices WHERE id=? AND agent_id=?').get(price.custom_id, agentId)
       : (price.package_id ? db.prepare('SELECT * FROM voucher_packages WHERE id=?').get(price.package_id) : null);
+    // Validity satu sumber Paket master: cek ulang ke Paket, bukan
+    // baris harga custom yang validity-nya bisa basi.
+    const freshPkgRow = price.package_id
+      ? db.prepare('SELECT * FROM voucher_packages WHERE id=?')
+          .get(price.package_id)
+      : null;
+    if (price.package_id && (!freshPkgRow ||
+        !moneyStatus42.isMoneyBooleanTrue(freshPkgRow.is_active))) {
+      throw new Error('Paket voucher ini baru saja dinonaktifkan; voucher dibatalkan dan saldo tidak dipotong.');
+    }
     if (freshPriceRow) {
       const fpBuy = price.custom_id ? Number(freshPriceRow.buy_price) : buyPrice;
       const fpSell = price.custom_id ? Number(freshPriceRow.sell_price) : Number(freshPriceRow.price);
+      const fpValidity = freshPkgRow ? freshPkgRow.validity
+        : freshPriceRow.validity;
       if (fpBuy !== buyPrice || fpSell !== sellPrice ||
           String(freshPriceRow.profile_name || '') !== profileName ||
-          String(freshPriceRow.validity || '') !== validity ||
+          String(fpValidity || '') !== validity ||
           Number(freshPriceRow.router_id || 0) !== Number(price.router_id || 0)) {
         throw new Error('Harga/profile/router/masa aktif paket berubah saat voucher dibuat; dibatalkan, muat ulang daftar harga.');
       }
@@ -1127,7 +1178,8 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
 
   return {
     agent: getAgentById(agentId),
-    price: { ...price, validity },
+    price: { ...price, validity,
+      metadata_conflict_label: metadataConflictLabel },
     voucher: created,
     tx,
     receipt: {
@@ -1136,7 +1188,9 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
       code: created.code,
       password: created.password,
       validity,
-      sell_price: sellPrice
+      sell_price: sellPrice,
+      metadata_source: price.metadata_source || null,
+      metadata_conflict_label: metadataConflictLabel
     }
   };
 }

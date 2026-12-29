@@ -895,13 +895,18 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
       password: result.receipt.password,
       sell_price: Number(result.receipt.sell_price || 0),
       buy_price: Number(result.price.buy_price || 0),
+      metadata_conflict_label:
+        result.receipt.metadata_conflict_label || null,
       waSent: waResult.waSent,
       waStatus: waResult.waStatus,
       waStatusLabel: waResult.waStatusLabel,
       buyer_phone: buyerPhone
     };
 
-    req.session._msg = { type: 'success', text: 'Voucher berhasil dibuat.' };
+    req.session._msg = { type: 'success',
+      text: 'Voucher berhasil dibuat.' +
+        (result.receipt.metadata_conflict_label
+          ? ' ' + result.receipt.metadata_conflict_label : '') };
   } catch (e) {
     if (!idemEffectDone && e.definiteNoEffect === true) claim.releaseProven('sellVoucherAsAgent penolakan sebelum efek: ' + e.message);
     req.session._msg = idemEffectDone

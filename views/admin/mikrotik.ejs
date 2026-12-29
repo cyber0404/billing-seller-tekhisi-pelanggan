@@ -541,7 +541,7 @@
         <div class="form-row">
           <div class="fg"><label class="fl">Harga Beli (Rp)</label><input class="fc" id="hp_cost" type="number" inputmode="numeric" min="0" step="1" value="0" oninput="syncMikhmonOnLogin()"></div>
           <div class="fg"><label class="fl">Harga Jual (Rp)</label><input class="fc" id="hp_price" type="number" inputmode="numeric" min="0" step="1" value="0" oninput="syncMikhmonOnLogin()"></div>
-          <div class="fg"><label class="fl">Durasi Voucher (mis. 1h / 1d / 7d)</label><input class="fc" id="hp_validity" value="1d" oninput="syncMikhmonOnLogin()"></div>
+          <div class="fg"><label class="fl">Durasi Voucher (mis. 7h / 1d / 1d12h / 4w2d)</label><input class="fc" id="hp_validity" value="1d" oninput="syncMikhmonOnLogin()"></div>
         </div>
         <div class="form-row">
           <div class="fg"><label class="fl">Rate Limit (Rx/Tx)</label><input class="fc" id="hp_rate"></div>
@@ -550,6 +550,16 @@
         <div class="fg">
           <label class="fl">Skrip Saat Masuk (Mikhmon)</label>
           <textarea class="fc" id="hp_onlogin" rows="5" style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; font-size: 12px;"></textarea>
+          <div class="text-muted" style="font-size:12px;margin-top:4px">Profil baru otomatis dibuatkan script fondasi Mikhmon (remc + record omzet) saat Simpan, dari Nama/Harga Beli/Harga Jual/Durasi di atas — cukup isi Nama + Rate pun fondasi tetap dibuat (harga/durasi memakai nilai form).</div>
+        </div>
+        <div id="hp_overwrite_box" style="display:none;border:1px solid #d97706;background:rgba(217,119,6,.08);border-radius:8px;padding:10px;margin-top:10px">
+          <div style="font-size:13px;margin-bottom:6px"><strong>Perhatian:</strong> Harga Beli/Harga Jual/Durasi diubah, jadi <strong>on-login lama profil ini akan diganti</strong> template fondasi Mikhmon (remc + record). Script asli bukan template Billing, jadi tidak ditimpa diam-diam. Cadangan script asli ada di bawah — salin/simpan dulu sebelum lanjut.</div>
+          <label class="fl">Cadangan on-login asli (sebelum diganti)</label>
+          <textarea class="fc" id="hp_onlogin_backup" rows="4" readonly style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; font-size: 12px;"></textarea>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+            <button type="button" class="btn btn-g btn-sm" onclick="copyHotspotOnLoginBackup()">Salin cadangan</button>
+            <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="hp_overwrite_confirm" onchange="syncMikhmonOnLogin()"> Saya paham on-login lama diganti template remc dan cadangan di atas sudah saya simpan</label>
+          </div>
         </div>
       </div>
       <div class="mf">
@@ -1497,9 +1507,27 @@
   }
 
   // Hotspot Profile Handlers
+  // Script on-login asli + meta saat modal dibuka: patokan apakah
+  // Harga/Durasi benar-benar diubah dan apakah script lama boleh
+  // ditimpa (template sendiri) atau wajib konfirmasi (non-template).
+  let hpOriginalOnLogin = '';
+  let hpOriginalMeta = null;
+  let hpOriginalName = '';
+  function resetHotspotOverwriteBox() {
+    const box = document.getElementById('hp_overwrite_box');
+    if (box) box.style.display = 'none';
+    const backup = document.getElementById('hp_onlogin_backup');
+    if (backup) backup.value = '';
+    const confirmEl = document.getElementById('hp_overwrite_confirm');
+    if (confirmEl) confirmEl.checked = false;
+  }
   function openAddHotspotProfile() {
     document.getElementById('hotspotProfileForm').reset();
     document.getElementById('hp_id').value = '';
+    hpOriginalOnLogin = '';
+    hpOriginalMeta = null;
+    hpOriginalName = '';
+    resetHotspotOverwriteBox();
     document.getElementById('hotspotProfileModalTitle').innerText = I18N.addHotspotProfile;
     const submitBtn = document.getElementById('hotspotProfileSaveBtn');
     if (submitBtn) submitBtn.disabled = false;
@@ -1525,10 +1553,20 @@
       } catch {}
     }
     document.getElementById('hp_onlogin').value = script;
+    // Parser sama server: mode rem/remc/ntc dan harga eksplisit
+    // Rp0 terbaca, durasi dari script (ntc/Rp0 tidak diam-diam
+    // berubah jadi 1d). Default 1d hanya bila script memang
+    // tidak punya meta Mikhmon sama sekali.
     const meta = parseMikhmonOnLogin(script);
-    document.getElementById('hp_cost').value = meta ? (meta.cost || 0) : 0;
-    document.getElementById('hp_price').value = meta ? (meta.price || 0) : 0;
-    document.getElementById('hp_validity').value = meta ? (meta.validity || '1d') : '1d';
+    hpOriginalOnLogin = script;
+    hpOriginalName = p.name || '';
+    hpOriginalMeta = meta
+      ? { cost: meta.cost || 0, price: meta.price || 0, validity: meta.validity || '1d' }
+      : { cost: 0, price: 0, validity: '1d' };
+    resetHotspotOverwriteBox();
+    document.getElementById('hp_cost').value = hpOriginalMeta.cost;
+    document.getElementById('hp_price').value = hpOriginalMeta.price;
+    document.getElementById('hp_validity').value = hpOriginalMeta.validity;
     document.getElementById('hotspotProfileModalTitle').innerText = I18N.editHotspotProfile;
     openModal('hotspotProfileModal');
   }
@@ -1558,16 +1596,56 @@
       }
 
       const id = String(idEl.value || '');
-      const name = String(nameEl.value || '');
+      const name = String(nameEl.value || '').trim();
       const rate = String(rateEl.value || '').trim();
       const sharedRaw = String(sharedEl.value || '').trim() || '1';
       const sharedNum = Number(sharedRaw);
       const shared = Number.isFinite(sharedNum) && sharedNum > 0 ? sharedNum : 1;
       const onLogin = onLoginEl ? String(onLoginEl.value || '').trim() : '';
 
+      // Rencana simpan profil hotspot (fondasi Mikhmon):
+      // - profil BARU selalu dibakar script remc+owner saat Simpan
+      //   dari Nama/Harga/Durasi form (nama sinkron di sini, bukan
+      //   saat ketik harga), walau admin hanya isi Nama + Rate;
+      // - edit yang menyentuh Harga/Durasi membakar ulang script,
+      //   tetapi menimpa on-login asli non-template wajib centang
+      //   konfirmasi + confirm, cadangan script asli ditampilkan;
+      // - edit tanpa menyentuh Harga/Durasi mempertahankan script
+      //   asli apa adanya (mode ntc/Rp0 tidak berubah diam-diam).
+      const plan = planHotspotProfileSave({
+        id, name,
+        cost: document.getElementById('hp_cost')?.value,
+        price: document.getElementById('hp_price')?.value,
+        validity: document.getElementById('hp_validity')?.value,
+        originalName: hpOriginalName,
+        originalScript: hpOriginalOnLogin,
+        originalMeta: hpOriginalMeta,
+        overwriteConfirmed: !!document.getElementById('hp_overwrite_confirm')?.checked
+      });
+      if (plan.action === 'error') {
+        if (statusEl) statusEl.textContent = plan.error;
+        alert(plan.error);
+        return;
+      }
+      if (plan.action === 'confirm-required') {
+        showHotspotOverwriteBox();
+        if (statusEl) statusEl.textContent = 'Centang konfirmasi penggantian on-login lama dulu.';
+        alert('Harga/Durasi diubah dan on-login lama profil ini akan diganti template Mikhmon (remc). Salin cadangan script asli di kotak peringatan, lalu centang konfirmasi sebelum Simpan.');
+        return;
+      }
+      if (plan.overwritesOriginal) {
+        if (!confirm('On-login lama profil "' + name + '" akan diganti template fondasi Mikhmon (remc + record). Cadangan script asli sudah ditampilkan di kotak peringatan. Lanjutkan simpan?')) {
+          if (statusEl) statusEl.textContent = '';
+          return;
+        }
+        // Cadangan terakhir di browser admin sebelum ditimpa.
+        try { localStorage.setItem('hp_onlogin_backup_' + name, hpOriginalOnLogin); } catch {}
+      }
+
       const data = { name, 'shared-users': shared };
       if (rate) data['rate-limit'] = rate;
-      if (onLogin) data['on-login'] = onLogin;
+      if (plan.action === 'build') data['on-login'] = plan.script;
+      else if (onLogin) data['on-login'] = onLogin;
 
       const routerId = getRouterId();
       const url = id && id !== data.name
@@ -1624,52 +1702,202 @@
     if(res.ok) { loadHotspotUserProfiles(); loadProfiles(); } else alert(I18N.deleteFailed);
   }
 
+  // Parser browser SAMA dengan parser server (utils/mikhmonParser):
+  // mode rem/remc/ntc, harga eksplisit Rp0 sah, durasi dari script.
+  // Profil ntc/Rp0 yang diedit tidak diam-diam berubah durasi 1d.
   function parseMikhmonOnLogin(script) {
     if (!script) return null;
     const s = String(script).trim();
-    
-    // Cari pattern :put (",rem, ... , ... , ...
-    const putMatch = s.match(/:\s*put\s*\(\s*[",]rem[",]?\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)/i);
+    const priceOk = (price, raw) => price > 0 || (price === 0 && /\d/.test(String(raw || '')));
+    const putMatch = s.match(/:\s*put\s*\(\s*[",](remc|rem|ntc)[",]?\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)/i);
     if (putMatch) {
-      const cost = String(putMatch[1] || '').trim();
-      const validity = String(putMatch[2] || '').trim();
-      const priceStr = String(putMatch[3] || '').trim();
+      const cost = String(putMatch[2] || '').trim();
+      const validity = String(putMatch[3] || '').trim();
+      const priceStr = String(putMatch[4] || '').trim();
       const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
-      
-      if (validity && price > 0) {
-        return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
+      if (validity && priceOk(price, priceStr)) {
+        return { mode: putMatch[1].toLowerCase(), validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
       }
     }
-    
-    // Fallback: split by comma
-    const parts = s.split(',').map(p => String(p).trim());
+    const shortMatch = s.match(/\$(\d+)\^([\w]+)/i);
+    if (shortMatch) {
+      const price = Number(shortMatch[1]) || 0;
+      const validity = String(shortMatch[2] || '').trim();
+      if (priceOk(price, shortMatch[1]) && validity) return { mode: '', validity, price, cost: 0 };
+    }
+    const bareMatch = s.match(/(?:^|[\s,;])(\d{3,})\^([\d]+[dhwm])/i);
+    if (bareMatch) {
+      const price = Number(bareMatch[1]) || 0;
+      const validity = String(bareMatch[2] || '').trim();
+      if (price > 0 && validity) return { mode: '', validity, price, cost: 0 };
+    }
+    const parts = s.split(',').map(part => String(part).trim());
     let remIdx = -1;
     for (let i = 0; i < parts.length; i++) {
-      if (parts[i].includes('rem')) {
-        remIdx = i;
-        break;
-      }
+      const norm = String(parts[i] || '').toLowerCase().replace(/[^a-z]/g, '');
+      if (norm === 'rem' || norm === 'remc' || norm === 'ntc') { remIdx = i; break; }
     }
-    
     if (remIdx >= 0 && remIdx + 3 < parts.length) {
       const cost = String(parts[remIdx + 1] || '').trim();
       const validity = String(parts[remIdx + 2] || '').trim();
       const priceStr = String(parts[remIdx + 3] || '').trim();
       const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
-      
-      if (validity && price > 0) {
-        return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
+      if (validity && priceOk(price, priceStr)) {
+        const mode = String(parts[remIdx]).toLowerCase().replace(/[^a-z]/g, '');
+        return { mode, validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
       }
     }
-    
     return null;
   }
 
-  function buildMikhmonOnLoginScript(price, validity, cost) {
-    const p = String(price == null ? '' : price).trim() || '0';
-    const v = String(validity || '').trim() || '1d';
-    const c = String(cost == null ? '' : cost).trim() || '0';
-    const profileName = String(document.getElementById('hp_name')?.value || '').trim();
+  // Cermin validateVoucherValidity/validateVoucherProfileName/
+  // isMikhmonTemplateOnLogin di utils/mikhmonParser.js (server).
+  function voucherValiditySeconds(validity) {
+    const raw = String(validity == null ? '' : validity).trim().toLowerCase();
+    if (!raw) return null;
+    const normalized = raw
+      .replace(/(\d+)\s*minggu/g, '$1w').replace(/(\d+)\s*hari/g, '$1d')
+      .replace(/(\d+)\s*jam/g, '$1h').replace(/(\d+)\s*menit/g, '$1m')
+      .replace(/(\d+)\s*detik/g, '$1s').replace(/\s+/g, '');
+    const unitSec = { w: 7 * 86400, d: 86400, h: 3600, m: 60, s: 1 };
+    let rest = normalized, total = 0, matched = false, m;
+    while ((m = rest.match(/^(\d+)([wdhms])/))) {
+      total += Number(m[1]) * unitSec[m[2]];
+      rest = rest.slice(m[0].length);
+      matched = true;
+    }
+    if (rest) {
+      const clock = rest.match(/^(\d+):(\d{1,2}):(\d{1,2})$/);
+      if (!clock) return null;
+      total += Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+      matched = true;
+    }
+    return matched ? total : null;
+  }
+  function validateVoucherValidityInput(validity) {
+    const raw = String(validity == null ? '' : validity).trim().toLowerCase();
+    if (!raw) return { ok: false, error: 'Durasi voucher wajib diisi (mis. 7h, 1d, 1d12h, 4w2d).' };
+    const normalized = raw
+      .replace(/(\d+)\s*minggu/g, '$1w').replace(/(\d+)\s*hari/g, '$1d')
+      .replace(/(\d+)\s*jam/g, '$1h').replace(/(\d+)\s*menit/g, '$1m')
+      .replace(/(\d+)\s*detik/g, '$1s').replace(/\s+/g, '');
+    const clock = normalized.match(/^(\d+):(\d{1,2}):(\d{1,2})$/);
+    if (clock && (Number(clock[2]) > 59 || Number(clock[3]) > 59)) {
+      return { ok: false, error: 'Durasi "' + raw + '" tidak sah: menit/detik jam harus di bawah 60.' };
+    }
+    if (!clock && !/^(\d+[wdhms])+$/.test(normalized)) {
+      return { ok: false, error: 'Durasi "' + raw + '" tidak sah. Pakai format MikroTik mis. 7h, 1d, 1d12h, 4w2d.' };
+    }
+    const seconds = voucherValiditySeconds(normalized);
+    if (!(seconds > 0)) return { ok: false, error: 'Durasi voucher tidak boleh nol.' };
+    return { ok: true, validity: normalized, seconds };
+  }
+  function validateVoucherProfileNameInput(name) {
+    const trimmed = String(name == null ? '' : name).trim();
+    if (!trimmed) return { ok: false, error: 'Nama profil wajib diisi.' };
+    if (/["'`$\\;]/.test(trimmed) || trimmed.includes('-|-') || /[\r\n]/.test(trimmed)) {
+      return { ok: false, error: 'Nama profil tidak boleh mengandung kutip, $, ;, backslash, atau "-|-" karena nama dibakar ke script Mikhmon.' };
+    }
+    return { ok: true, name: trimmed };
+  }
+  function isMikhmonTemplateOnLogin(script) {
+    const s = String(script || '');
+    return s.includes(',remc,')
+      && s.includes('comment=mikhmon owner=($mon.$yr)')
+      && s.includes('/system scheduler add name="$user"')
+      && s.includes('Monitor Profile ');
+  }
+  function parseVoucherMoneyInput(value, label) {
+    const raw = String(value == null ? '' : value).trim();
+    if (raw === '') return { ok: true, value: 0 };
+    if (!/^\d+$/.test(raw)) return { ok: false, error: label + ' harus angka bulat Rp0 atau lebih.' };
+    return { ok: true, value: Number(raw) };
+  }
+
+  // Keputusan simpan profil hotspot, murni dari input form + script
+  // asli: 'build' bakar template remc+owner, 'keep-original'
+  // pertahankan on-login asli, 'confirm-required' wajib centang
+  // konfirmasi timpa non-template, 'error' validasi gagal.
+  function planHotspotProfileSave(input) {
+    const opts = input || {};
+    const isNew = !String(opts.id || '');
+    const originalScript = String(opts.originalScript || '');
+    const originalMeta = opts.originalMeta || { cost: 0, price: 0, validity: '1d' };
+    const cost = parseVoucherMoneyInput(opts.cost, 'Harga Beli');
+    const price = parseVoucherMoneyInput(opts.price, 'Harga Jual');
+    const validitySeconds = voucherValiditySeconds(opts.validity);
+    const originalValiditySeconds = voucherValiditySeconds(originalMeta.validity);
+    const validityTouched = (validitySeconds == null || originalValiditySeconds == null)
+      ? String(opts.validity || '').trim().toLowerCase() !== String(originalMeta.validity || '').trim().toLowerCase()
+      : validitySeconds !== originalValiditySeconds;
+    const metaTouched = !cost.ok || !price.ok
+      || cost.value !== (Number(originalMeta.cost) || 0)
+      || price.value !== (Number(originalMeta.price) || 0)
+      || validityTouched;
+    const nameChanged = String(opts.name || '').trim() !== String(opts.originalName || '').trim();
+    // Bakar ulang hanya bila: profil baru (fondasi wajib), Harga/
+    // Durasi disentuh, atau nama berubah pada script template
+    // sendiri (sinkron nama di script aman). Selain itu script
+    // asli dipertahankan apa adanya.
+    const needsBuild = isNew || metaTouched
+      || (nameChanged && isMikhmonTemplateOnLogin(originalScript));
+    if (!needsBuild) return { action: 'keep-original', overwritesOriginal: false, needsOverwriteConfirm: false };
+    const overwritesOriginal = !isNew && originalScript.trim() !== ''
+      && !isMikhmonTemplateOnLogin(originalScript);
+    const nameCheck = validateVoucherProfileNameInput(opts.name);
+    if (!nameCheck.ok) return { action: 'error', error: nameCheck.error, overwritesOriginal, needsOverwriteConfirm: overwritesOriginal };
+    if (!cost.ok) return { action: 'error', error: cost.error, overwritesOriginal, needsOverwriteConfirm: overwritesOriginal };
+    if (!price.ok) return { action: 'error', error: price.error, overwritesOriginal, needsOverwriteConfirm: overwritesOriginal };
+    const validityCheck = validateVoucherValidityInput(opts.validity);
+    if (!validityCheck.ok) return { action: 'error', error: validityCheck.error, overwritesOriginal, needsOverwriteConfirm: overwritesOriginal };
+    if (overwritesOriginal && !opts.overwriteConfirmed) {
+      return { action: 'confirm-required', overwritesOriginal: true, needsOverwriteConfirm: true };
+    }
+    return {
+      action: 'build',
+      script: buildMikhmonOnLoginScript(price.value, validityCheck.validity, cost.value, nameCheck.name),
+      overwritesOriginal,
+      needsOverwriteConfirm: overwritesOriginal
+    };
+  }
+
+  function showHotspotOverwriteBox() {
+    const box = document.getElementById('hp_overwrite_box');
+    if (box) box.style.display = 'block';
+    const backup = document.getElementById('hp_onlogin_backup');
+    if (backup) backup.value = hpOriginalOnLogin;
+  }
+  async function copyHotspotOnLoginBackup() {
+    const backup = document.getElementById('hp_onlogin_backup');
+    const statusEl = document.getElementById('hotspotProfileStatus');
+    if (!backup) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(backup.value);
+      } else {
+        backup.select();
+        document.execCommand('copy');
+      }
+      if (statusEl) statusEl.textContent = 'Cadangan on-login asli tersalin.';
+    } catch {
+      backup.select();
+      if (statusEl) statusEl.textContent = 'Cadangan terpilih, salin manual (Ctrl+C).';
+    }
+  }
+
+  function buildMikhmonOnLoginScript(price, validity, cost, profileName) {
+    // Hanya nilai tervalidasi yang dibakar; input suntik menghasilkan
+    // string kosong dan planHotspotProfileSave menolak lebih dulu.
+    const nameCheck = validateVoucherProfileNameInput(
+      profileName == null ? document.getElementById('hp_name')?.value : profileName);
+    const validityCheck = validateVoucherValidityInput(validity);
+    const priceCheck = parseVoucherMoneyInput(price, 'Harga Jual');
+    const costCheck = parseVoucherMoneyInput(cost, 'Harga Beli');
+    if (!nameCheck.ok || !validityCheck.ok || !priceCheck.ok || !costCheck.ok) return '';
+    const p = String(priceCheck.value);
+    const v = validityCheck.validity;
+    const c = String(costCheck.value);
+    const profileNameSafe = nameCheck.name;
     // Fondasi Mikhmon utama: Remove & Record (remc). Login pertama
     // mencatat aktivasi comment=mikhmon (omzet seller), menulis
     // tanggal kedaluwarsa kalender ke comment, dan membuat scheduler
@@ -1682,7 +1910,7 @@
       ` :if ($ucode="vc" or $ucode="up" or $comment="") do={` +
       ` :local date [/system clock get date]; :local time [/system clock get time];` +
       ` :if ([:len [/system scheduler find where name="$user"]]=0) do={` +
-      ` /system scheduler add name="$user" disabled=no start-date=$date start-time=$time interval="${v}" on-event="/ip hotspot user remove [find where name=\\"$user\\"]; /ip hotspot active remove [find where user=\\"$user\\"]; /ip hotspot cookie remove [find where user=\\"$user\\"]; /system scheduler remove [find where name=\\"$user\\"]" comment="Monitor Profile ${profileName}";` +
+      ` /system scheduler add name="$user" disabled=no start-date=$date start-time=$time interval="${v}" on-event="/ip hotspot user remove [find where name=\\"$user\\"]; /ip hotspot active remove [find where user=\\"$user\\"]; /ip hotspot cookie remove [find where user=\\"$user\\"]; /system scheduler remove [find where name=\\"$user\\"]" comment="Monitor Profile ${profileNameSafe}";` +
       ` :delay 2s; :local exp [/system scheduler get [find where name="$user"] next-run]; :local explen [:len $exp];` +
       ` :if ($explen=19) do={/ip hotspot user set comment=([:pick $exp 0 10]." ".[:pick $exp 11 19]) [find where name="$user"];}` +
       ` :if ($explen=20) do={/ip hotspot user set comment=$exp [find where name="$user"];}` +
@@ -1691,18 +1919,47 @@
       ` };` +
       ` :local address $"address"; :local mac $"mac-address";` +
       ` :local mon [:pick $date 0 3]; :local yr [:pick $date 7 11]; :if ([:pick $date 4 5]="-") do={:local months {"jan";"feb";"mar";"apr";"may";"jun";"jul";"aug";"sep";"oct";"nov";"dec"}; :set mon ($months->([:tonum [:pick $date 5 7]]-1)); :set yr [:pick $date 0 4];};` +
-      ` /system script add name=("$date-|-$time-|-$user-|-${p}-|-$address-|-$mac-|-${v}-|-${profileName}-|-$comment") source=$date comment=mikhmon owner=($mon.$yr);` +
+      ` /system script add name=("$date-|-$time-|-$user-|-${p}-|-$address-|-$mac-|-${v}-|-${profileNameSafe}-|-$comment") source=$date comment=mikhmon owner=($mon.$yr);` +
       ` } }`;
     return meta + body;
   }
 
   function syncMikhmonOnLogin() {
-    const cost = document.getElementById('hp_cost')?.value;
-    const price = document.getElementById('hp_price')?.value;
-    const validity = document.getElementById('hp_validity')?.value;
     const ta = document.getElementById('hp_onlogin');
     if (!ta) return;
-    ta.value = buildMikhmonOnLoginScript(price, validity, cost);
+    const statusEl = document.getElementById('hotspotProfileStatus');
+    const plan = planHotspotProfileSave({
+      id: document.getElementById('hp_id')?.value,
+      name: document.getElementById('hp_name')?.value,
+      originalName: hpOriginalName,
+      cost: document.getElementById('hp_cost')?.value,
+      price: document.getElementById('hp_price')?.value,
+      validity: document.getElementById('hp_validity')?.value,
+      originalScript: hpOriginalOnLogin,
+      originalMeta: hpOriginalMeta,
+      overwriteConfirmed: !!document.getElementById('hp_overwrite_confirm')?.checked
+    });
+    // Kotak cadangan+konfirmasi hanya saat edit Harga/Durasi akan
+    // menimpa on-login asli non-template.
+    if (plan.needsOverwriteConfirm) showHotspotOverwriteBox();
+    else resetHotspotOverwriteBox();
+    if (plan.action === 'build') {
+      ta.value = plan.script;
+      if (statusEl) statusEl.textContent = '';
+    } else if (plan.action === 'confirm-required') {
+      // Jangan timpa tampilan script asli sebelum admin mencentang.
+      ta.value = hpOriginalOnLogin;
+      if (statusEl) statusEl.textContent = 'Centang konfirmasi penggantian on-login lama dulu.';
+    } else if (plan.action === 'keep-original') {
+      ta.value = hpOriginalOnLogin;
+      if (statusEl) statusEl.textContent = '';
+    } else {
+      ta.value = hpOriginalOnLogin;
+      // Nama belum diisi saat ketik harga bukan kesalahan: nama
+      // disinkronkan ke script saat Simpan.
+      const nameEmpty = !String(document.getElementById('hp_name')?.value || '').trim();
+      if (statusEl) statusEl.textContent = nameEmpty ? '' : plan.error;
+    }
   }
 
   // Load initial card summary stats on page load

@@ -37,7 +37,6 @@ const hotspotSummaryCache = new Map();
 const hotspotSummaryPending = new Map();
 const mikhmonReportCache = new Map();
 const mikhmonReportPending = new Map();
-const mikhmonOwnerVariantMemory = new Map(); // routerId|owner -> varian kapital terbukti
 const HOTSPOT_USERS_CACHE_MS = 10000;
 function invalidateHotspotUsersCache(routerId) {
   hotspotUsersCache.delete(cacheKey(routerId, 'hotspotUsers'));
@@ -1587,6 +1586,32 @@ async function getHotspotSummary(routerId = null) {
 }
 
 /**
+ * Semua varian kapital owner bulan Mikhmon. Record satu bulan bisa
+ * tersebar di dec2026 + Dec2026 + DEC2026 (script on-login beda
+ * generasi/profile), jadi pembaca omzet wajib menanya SEMUA varian
+ * dan menggabung dedupe — berhenti di varian pertama yang berisi
+ * menghilangkan aktivasi varian lain diam-diam.
+ */
+function mikhmonOwnerVariants(owner) {
+  const base = String(owner || '').trim().toLowerCase();
+  if (!base) return [];
+  const letterIdx = [...base].map((c, i) => (/[a-z]/.test(c) ? i : -1))
+    .filter(i => i >= 0);
+  const combos = new Set();
+  for (let mask = 0; mask < (1 << letterIdx.length); mask++) {
+    const chars = [...base];
+    letterIdx.forEach((pos, bit) => {
+      if (mask & (1 << bit)) chars[pos] = chars[pos].toUpperCase();
+    });
+    combos.add(chars.join(''));
+  }
+  // Urutan lazim dulu (dec2026, Dec2026, DEC2026), sisanya menyusul.
+  const preferred = [base,
+    base.charAt(0).toUpperCase() + base.slice(1), base.toUpperCase()];
+  return [...new Set([...preferred, ...combos])].filter(v => combos.has(v));
+}
+
+/**
  * Laporan aktivasi Mikhmon: on-login profile membuat /system/script
  * comment=mikhmon, owner=bulan+tahun (mis. dec2026), nama berisi
  * tanggal/jam/user/harga/profile. Hanya baca metadata laporan;
@@ -1617,7 +1642,8 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
           // tidak peka kapital di sisi aplikasi.
           if (ownerFilter && String(row.owner || '').trim().toLowerCase() !== ownerFilter) continue;
           const id = row['.id'] || row.id || null;
-          const dedupe = id || (row.name + '|' + row.owner);
+          const dedupe = id ||
+            (row.name + '|' + String(row.owner || '').trim().toLowerCase());
           if (seenIds.has(dedupe)) continue;
           seenIds.add(dedupe);
           rows.push({
@@ -1626,62 +1652,46 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
           });
         }
       };
-      // Query owner saja per bulan (varian kapital dec2026/Dec2026),
-      // comment disaring di aplikasi. Query majemuk comment+owner
+      // Query owner saja per bulan, SEMUA varian kapitalnya
+      // (dec2026/Dec2026/DEC2026/dll) digabung dedupe di pushRows:
+      // record bulan yang sama bisa tersebar di beberapa varian.
+      // Comment disaring di aplikasi. Query majemuk comment+owner
       // (?#&) dan query comment saja memindai seluruh /system/script
       // bertahun-tahun di RB450Gx4 RouterOS 6 -> timeout berulang
       // "aktivasi Mikhmon belum terbaca". Owner bulan ini jauh lebih
-      // sedikit dan cukup untuk omzet hari/kemarin/bulan.
+      // sedikit dan cukup untuk omzet hari/kemarin/bulan; hasil
+      // di-cache 60 detik agar varian tidak ditanya berulang.
       const targets = ownerList.length ? ownerList : [null];
       let lastQueryError = null;
-      let failedOwners = 0;
+      let failedQueries = 0;
       for (const owner of targets) {
-        const rememberedVariant = owner
-          ? mikhmonOwnerVariantMemory.get(`${routerId}|${owner}`) : null;
-        const variants = owner
-          ? [...new Set([rememberedVariant, owner,
-              owner.charAt(0).toUpperCase() + owner.slice(1)].filter(Boolean))]
-          : [null];
-        // Break varian kapital berlaku PER OWNER, bukan global:
-        // di pergantian bulan owner ada dua (bulan berjalan untuk
-        // hari ini + bulan kemarin untuk kemarin). Dulu baris owner
-        // pertama membuat loop varian owner kedua langsung break
-        // sebelum query, sehingga aktivasi kemarin hilang diam-diam.
-        const rowsBeforeOwner = rows.length;
-        let ownerQueryOk = false;
+        const variants = owner ? mikhmonOwnerVariants(owner) : [null];
         for (const variant of variants) {
-          // Varian pertama owner ini sudah memberi baris: jangan
-          // pindai ulang varian kapital owner yang sama (ribuan
-          // script) membebani RB450Gx4 dan membuat query berikutnya
-          // timeout -> belum terbaca.
-          if (rows.length > rowsBeforeOwner) break;
           const query = ['/system/script/print',
             '=.proplist=.id,name,owner,comment'];
           query.push(variant ? `?owner=${variant}` : '?comment=mikhmon');
           try {
             const found = await withTimeout(conn.api.send(query), 45000,
               'getMikhmonReportScripts');
-            ownerQueryOk = true;
-            if (owner && variant) {
-              mikhmonOwnerVariantMemory.set(`${routerId}|${owner}`, variant);
-            }
             pushRows((Array.isArray(found) ? found : []).filter(row =>
               String(row.comment || '').trim().toLowerCase() === 'mikhmon'), owner);
           } catch (queryErr) {
             lastQueryError = queryErr;
+            failedQueries++;
             logger.warn(`[Mikhmon] Query owner ${variant || 'comment'} gagal (${queryErr.message}).`);
-            // Timeout = router sedang berat; mengulang varian kapital
-            // lain owner ini hanya menambah beban. Owner berikutnya
-            // tetap diquery agar dua bulan sama-sama dicoba.
+            // Timeout = router sedang berat; varian tersisa owner ini
+            // tidak ditanya lagi menambah beban, tetapi kegagalannya
+            // tetap dicatat: laporan dinyatakan tidak lengkap di
+            // bawah, bukan dikembalikan seolah semua varian terbaca.
             if (/timeout/i.test(queryErr.message || '')) break;
           }
         }
-        if (!ownerQueryOk) failedOwners++;
       }
-      // Satu owner gagal total = laporan tidak lengkap: lempar agar
-      // pemanggil menandai aktivasi belum terbaca/sebagian, bukan
-      // mengembalikan baris owner lain seolah dua bulan lengkap.
-      if (failedOwners > 0 && lastQueryError) throw lastQueryError;
+      // Satu varian/owner gagal = laporan tidak lengkap: lempar agar
+      // pemanggil menandai aktivasi belum terbaca/sebagian (atau
+      // memakai bacaan bagus terakhir berlabel), bukan mengembalikan
+      // gabungan sebagian seolah omzet bulan itu lengkap.
+      if (failedQueries > 0 && lastQueryError) throw lastQueryError;
       failureCache.delete(ck);
       mikhmonReportCache.set(ck, { ts: Date.now(), data: rows });
       return rows;
@@ -1704,6 +1714,129 @@ async function getMikhmonReportScripts(routerId = null, owners = []) {
   return pending;
 }
 
+/**
+ * Scheduler monitor Mikhmon per-user: on-login profile membuat
+ * /system/scheduler name=<kode voucher> comment="Monitor Profile
+ * <profile>", on-event menghapus user+active+cookie+scheduler itu
+ * sendiri saat masa kalender habis. User yang dihapus manual/batch
+ * sebelum masa habis meninggalkan scheduler yatim bernama kode itu:
+ * kode sama yang digenerate ulang tidak dibuatkan scheduler baru
+ * (on-login hanya membuat bila nama scheduler belum ada) lalu
+ * dibunuh scheduler lama. Scheduler bernama sama tetapi BUKAN
+ * monitor (comment lain) tidak dihapus sembarangan; dilaporkan
+ * sebagai skippedNonMonitor agar pemanggil tidak mengklaim bersih.
+ */
+function isMonitorScheduler(row, name) {
+  return Boolean(row) &&
+    String(row.name || '') === String(name || '') &&
+    /^Monitor Profile(\s|$)/i.test(String(row.comment || '').trim());
+}
+async function deleteMonitorSchedulersOnConn(conn, name) {
+  const listByName = async () => {
+    const rows = await conn.client.menu('/system/scheduler')
+      .where('name', name).get();
+    return (Array.isArray(rows) ? rows : [])
+      .filter(r => String((r && r.name) || '') === name);
+  };
+  const before = await listByName();
+  const monitor = before.filter(r => isMonitorScheduler(r, name));
+  let deleted = 0;
+  for (const row of monitor) {
+    const sid = row['.id'] || row.id;
+    if (!sid) throw new Error(`ID scheduler monitor ${name} kosong`);
+    await conn.client.menu('/system/scheduler').remove(sid);
+    deleted++;
+  }
+  const after = await listByName();
+  const remaining = after.filter(r => isMonitorScheduler(r, name));
+  const skippedNonMonitor = after.filter(r => !isMonitorScheduler(r, name));
+  return {
+    name, found: monitor.length, deleted,
+    verifiedMissing: remaining.length === 0 ? 1 : 0,
+    remaining: remaining.map(() => name),
+    skippedNonMonitor: skippedNonMonitor.map(() => name)
+  };
+}
+function schedulerIncompleteError(result) {
+  const e = new Error(
+    `Scheduler monitor voucher ${result.name} belum terhapus ` +
+    `(${result.remaining.length} masih ada di MikroTik); ` +
+    'jangan klaim bersih, coba lagi.');
+  e.code = 'VOUCHER_SCHEDULER_DELETE_INCOMPLETE';
+  e.details = result;
+  return e;
+}
+async function deleteVoucherMonitorSchedulers(name, routerId = null) {
+  const code = String(name || '').trim();
+  if (!code) throw new Error('Nama voucher wajib diisi');
+  routerId = lockedVoucherRouterId(routerId);
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const result = await deleteMonitorSchedulersOnConn(conn, code);
+    if (result.remaining.length) throw schedulerIncompleteError(result);
+    return result;
+  } finally {
+    if (conn && conn.api) conn.api.close();
+  }
+}
+/** Satu koneksi untuk banyak kode (hapus batch): hasil per kode
+ *  dirinci, gagal satu kode tidak menghentikan kode lain. */
+async function deleteVoucherMonitorSchedulersForNames(names, routerId = null) {
+  const codes = [...new Set((Array.isArray(names) ? names : [])
+    .map(x => String(x || '').trim()).filter(Boolean))];
+  const out = { checked: codes.length, found: 0, deleted: 0,
+    verifiedMissing: 0, remaining: [], skippedNonMonitor: [],
+    failures: [] };
+  if (!codes.length) return out;
+  routerId = lockedVoucherRouterId(routerId);
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    for (const code of codes) {
+      try {
+        const r = await deleteMonitorSchedulersOnConn(conn, code);
+        out.found += r.found;
+        out.deleted += r.deleted;
+        out.verifiedMissing += r.verifiedMissing;
+        out.remaining.push(...r.remaining);
+        out.skippedNonMonitor.push(...r.skippedNonMonitor);
+      } catch (e) {
+        out.failures.push({ code,
+          reason: String((e && e.message) || e || 'gagal hapus scheduler') });
+      }
+    }
+    return out;
+  } finally {
+    if (conn && conn.api) conn.api.close();
+  }
+}
+/**
+ * Bersihkan scheduler monitor basi bernama kode SEBELUM user dibuat
+ * ulang. Hanya bila user hotspot bernama itu memang belum ada:
+ * user yang masih ada scheduler-nya milik user itu, tidak disentuh.
+ */
+async function cleanStaleVoucherScheduler(name, routerId = null) {
+  const code = String(name || '').trim();
+  if (!code) throw new Error('Nama voucher wajib diisi');
+  routerId = lockedVoucherRouterId(routerId);
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const users = await conn.client.menu('/ip/hotspot/user')
+      .where('name', code).get();
+    if (Array.isArray(users) && users.length) {
+      return { name: code, userExists: true, found: 0, deleted: 0,
+        verifiedMissing: 0, remaining: [], skippedNonMonitor: [] };
+    }
+    const result = await deleteMonitorSchedulersOnConn(conn, code);
+    if (result.remaining.length) throw schedulerIncompleteError(result);
+    return { ...result, userExists: false };
+  } finally {
+    if (conn && conn.api) conn.api.close();
+  }
+}
+
 async function addHotspotUser(data, routerId = null) {
   routerId = lockedVoucherRouterId(routerId);
   let conn = null;
@@ -1712,7 +1845,11 @@ async function addHotspotUser(data, routerId = null) {
     const res = await conn.client.menu('/ip/hotspot/user').add(data);
     invalidateHotspotUsersCache(routerId);
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
-    return res;
+    // routerId efektif ikut dikembalikan: batch legacy tanpa router
+    // yang diarahkan Voucher utama bisa mencatat router nyata ini,
+    // bukan menebak/memindahkan catatan voucher yang sudah jadi.
+    return (res && typeof res === 'object' && !Array.isArray(res))
+      ? { ...res, routerId } : { result: res, routerId };
   } finally {
     if (conn && conn.api) conn.api.close();
   }
@@ -1739,10 +1876,45 @@ async function deleteHotspotUser(id, routerId = null) {
   let conn = null;
   try {
     conn = await getConnection(routerId);
+    // Nama dibaca sebelum user hilang agar scheduler monitor
+    // bernama user itu ikut dihapus + diverifikasi; tanpa itu
+    // scheduler yatim membunuh kode sama yang digenerate ulang.
+    let userName = '';
+    let lookupError = null;
+    try {
+      const rows = await conn.client.menu('/ip/hotspot/user')
+        .where('id', id).get();
+      const row = Array.isArray(rows) && rows.length ? rows[0] : null;
+      userName = String((row && row.name) || '').trim();
+    } catch (e) { lookupError = e; }
     const res = await conn.client.menu('/ip/hotspot/user').remove(id);
     invalidateHotspotUsersCache(routerId);
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
-    return res;
+    if (!userName) {
+      if (lookupError) {
+        const e = new Error(
+          'User hotspot terhapus, tetapi nama user tidak terbaca ' +
+          `sebelumnya (${lookupError.message}); scheduler monitornya ` +
+          'belum terverifikasi bersih.');
+        e.code = 'VOUCHER_SCHEDULER_UNVERIFIED';
+        throw e;
+      }
+      return res;
+    }
+    const scheduler = await deleteMonitorSchedulersOnConn(conn, userName);
+    if (scheduler.remaining.length) throw schedulerIncompleteError(scheduler);
+    if (scheduler.skippedNonMonitor.length) {
+      const e = new Error(
+        `User hotspot ${userName} terhapus, tetapi ada scheduler ` +
+        `bernama sama yang bukan scheduler monitor Mikhmon dan ` +
+        'tidak dihapus sembarangan; periksa /system/scheduler.');
+      e.code = 'VOUCHER_SCHEDULER_NON_MONITOR_REMAINS';
+      e.details = scheduler;
+      throw e;
+    }
+    return (res && typeof res === 'object' && !Array.isArray(res))
+      ? { ...res, name: userName, scheduler }
+      : { result: res, name: userName, scheduler };
   } finally {
     if (conn && conn.api) conn.api.close();
   }
@@ -2698,6 +2870,9 @@ module.exports = {
   addHotspotUser,
   updateHotspotUser,
   deleteHotspotUser,
+  deleteVoucherMonitorSchedulers,
+  deleteVoucherMonitorSchedulersForNames,
+  cleanStaleVoucherScheduler,
   getHotspotUserByName,
   getHotspotActiveByUser,
   getDhcpLeaseByMac,
@@ -2737,5 +2912,5 @@ module.exports = {
   manageStaticIp,
   removeStaticIp,
   // Diekspor untuk uji fixture lokal (anti-spam log/negative cache).
-  _internals: { planPppoeSecretUpsert, logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt, isPrivateIpv4, resolveIsolirPortalTarget }
+  _internals: { planPppoeSecretUpsert, logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt, isPrivateIpv4, resolveIsolirPortalTarget, mikhmonOwnerVariants, isMonitorScheduler }
 };

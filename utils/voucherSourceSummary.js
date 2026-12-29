@@ -17,7 +17,8 @@
  * - Bila MikroTik/laporan tidak terbaca, angka aktivasi/stok null
  *   (belum terbaca), bukan 0 palsu; total omzet ditandai sebagian.
  */
-const { parseMikhmonOnLogin, formatVoucherValidity } = require('./mikhmonParser');
+const { parseMikhmonOnLogin, formatVoucherValidity,
+  parseVoucherValiditySeconds } = require('./mikhmonParser');
 const { isUsedEvidence, isDisabled } = require('./voucherBatchSync');
 
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
@@ -1707,7 +1708,216 @@ function pickPrintPhone(settings) {
     || '';
 }
 
+/**
+ * Pagar kepemilikan Cari Kode seller. Bukti terkuat adalah batch DB:
+ * created_by_agent_id (tetap berlaku walau seller terhapus dan
+ * comment MikroTik sudah diganti Mikhmon jadi tanggal kedaluwarsa
+ * sesudah voucher terpakai), lalu nama seller di comment generate
+ * vc-<batch>-<tgl>-<seller>. Baris stok admin/tanpa pemilik hanya
+ * boleh tampil bila TIDAK ada baris batch seller lain berkode sama;
+ * kode ganda admin+seller lain ambigu dan tidak boleh membocorkan
+ * IP/MAC/device voucher seller lain. Baris milik seller pencari
+ * sendiri menang atas baris lain berkode sama.
+ * @returns {{visibleRow:object|null, blockedByOtherSeller:boolean,
+ *   ownCount:number, otherCount:number, unownedCount:number}}
+ */
+function voucherCodeOwnership(rows, agentId, agentKeys) {
+  const keys = agentKeys instanceof Set ? agentKeys
+    : new Set((Array.isArray(agentKeys) ? agentKeys : [])
+      .map(normSellerKey).filter(Boolean));
+  const me = Number(agentId) || 0;
+  let own = null; let unowned = null;
+  let ownCount = 0; let otherCount = 0; let unownedCount = 0;
+  for (const r of (Array.isArray(rows) ? rows : [])) {
+    if (!r) continue;
+    const ownerId = Number(r.created_by_agent_id || 0);
+    if (ownerId > 0) {
+      if (ownerId === me) { ownCount++; if (!own) own = r; }
+      else otherCount++;
+      continue;
+    }
+    const seller = batchSellerName({
+      id: r.batch_id ?? r.id,
+      seller_agent_name: r.seller_agent_name || r.agent_name,
+      comment: r.comment || r.sample_comment
+    });
+    if (seller && normSellerKey(seller) !== 'admin') {
+      if (keys.has(normSellerKey(seller))) {
+        ownCount++; if (!own) own = r;
+      } else otherCount++;
+    } else {
+      unownedCount++; if (!unowned) unowned = r;
+    }
+  }
+  const blockedByOtherSeller = !own && otherCount > 0;
+  return {
+    visibleRow: own || (blockedByOtherSeller ? null : unowned),
+    blockedByOtherSeller, ownCount, otherCount, unownedCount
+  };
+}
+
+/**
+ * Label jujur konflik metadata Mikhmon (on-login MikroTik) vs Paket
+ * Voucher tersimpan. Harga dibandingkan nominal, validity
+ * dibandingkan detiknya (7d vs 1w BUKAN konflik). Null bila salah
+ * satu sumber belum terbaca atau keduanya cocok. Yang dipakai
+ * jalur penjualan/generate tetap Paket Voucher; label ini hanya
+ * memberi tahu sinkron Paket perlu diperiksa, tidak mengubah harga
+ * diam-diam.
+ */
+function voucherMetadataConflict(meta) {
+  const mt = meta && meta.mikrotik;
+  const pkg = meta && meta.package;
+  if (!mt || !pkg) return null;
+  const mtPrice = Number(mt.price) || 0;
+  const pkgPrice = Number(pkg.price) || 0;
+  const priceConflict = mtPrice > 0 && pkgPrice > 0 && mtPrice !== pkgPrice;
+  const mtSec = parseVoucherValiditySeconds(mt.validity);
+  const pkgSec = parseVoucherValiditySeconds(pkg.validity);
+  const validityConflict = mtSec > 0 && pkgSec > 0 && mtSec !== pkgSec;
+  if (!priceConflict && !validityConflict) return null;
+  const rp = (n) => 'Rp' + Number(n).toLocaleString('id-ID');
+  return {
+    priceConflict, validityConflict,
+    label: 'Konflik Mikhmon vs Paket Voucher: Mikhmon ' +
+      rp(mtPrice) + ' / ' + formatVoucherValidity(mt.validity) +
+      ', Paket Voucher ' + rp(pkgPrice) + ' / ' +
+      formatVoucherValidity(pkg.validity) +
+      '. Validity/harga acuan yang dipakai Paket Voucher; periksa sinkron paket dari Mikhmon.'
+  };
+}
+function voucherMetadataConflictLabel(meta) {
+  const c = voucherMetadataConflict(meta);
+  return c ? c.label : null;
+}
+
+/**
+ * Normalisasi validity generate: majemuk MikroTik diterima
+ * ('1d12h', '4w2d', '1w2d03:04:05', jam '12:00:00', kata
+ * Indonesia '7 hari' -> '7d'); nol ('0', '0d', '0d0h'), kosong,
+ * dan karakter suntik ditolak. Hasil normalisasi yang disimpan.
+ */
+function normalizeVoucherValidityInput(validity) {
+  const raw = String(validity == null ? '' : validity).trim().toLowerCase();
+  if (!raw) return { ok: false, error: 'Durasi voucher wajib diisi (mis. 7h, 1d, 1d12h, 4w2d).' };
+  const normalized = raw
+    .replace(/(\d+)\s*minggu/g, '$1w')
+    .replace(/(\d+)\s*hari/g, '$1d')
+    .replace(/(\d+)\s*jam/g, '$1h')
+    .replace(/(\d+)\s*menit/g, '$1m')
+    .replace(/(\d+)\s*detik/g, '$1s')
+    .replace(/\s+/g, '');
+  if (!/^(\d+[wdhms])*(\d+:\d{1,2}:\d{1,2})?$/.test(normalized) ||
+      !/\d/.test(normalized)) {
+    return { ok: false,
+      error: `Durasi "${raw}" tidak sah. Pakai format MikroTik mis. 7h, 1d, 1d12h, 4w2d.` };
+  }
+  const clock = normalized.match(/(\d+):(\d{1,2}):(\d{1,2})$/);
+  if (clock && (Number(clock[2]) > 59 || Number(clock[3]) > 59)) {
+    return { ok: false,
+      error: `Durasi "${raw}" tidak sah: menit/detik jam harus di bawah 60.` };
+  }
+  const seconds = parseVoucherValiditySeconds(normalized);
+  if (!(seconds > 0)) {
+    return { ok: false, error: 'Durasi voucher tidak boleh nol.' };
+  }
+  return { ok: true, validity: normalized, seconds };
+}
+
+/** Qty tertagih piutang batch: sama definisi piutang setor
+ * (moneyAudit33 batchBillableQty): terpakai atau status siap;
+ * missing/failed/pending yang belum terpakai TIDAK ditagih. */
+function batchBillableVoucherQty(db, batch) {
+  const batchId = batch && (batch.id ?? batch.batchId);
+  try {
+    const any = db.prepare(
+      'SELECT COUNT(*) c FROM vouchers WHERE batch_id=?').get(batchId);
+    if (Number(any && any.c) > 0) {
+      const row = db.prepare(`SELECT COUNT(*) c FROM vouchers
+        WHERE batch_id=? AND (used_at IS NOT NULL OR
+          LOWER(TRIM(COALESCE(status,''))) IN
+            ('created','ready','seen','unused','used'))`).get(batchId);
+      return Number(row && row.c) || 0;
+    }
+  } catch (_) {}
+  return Math.max(0, Number(batch &&
+    (batch.qty_created ?? batch.qty_total ?? 0)) || 0);
+}
+
+/**
+ * Piutang baru sesudah setor lunas. Batch physical_settled yang
+ * vouchernya jadi belakangan (buat ulang failed berhasil, missing
+ * sembuh saat sinkron/Cari Kode, atau baru terbukti terpakai)
+ * menimbulkan piutang sebesar qty tertagih × harga batch dikurangi
+ * yang sudah disetor. Bila masih ada sisa, batch dibuka lagi jadi
+ * physical_unsettled + catatan, sehingga daftar piutang/setor
+ * berikutnya menagih sisa itu saja (tidak dobel: piutang dihitung
+ * dari qty tertagih − total setor). Missing/failed yang tetap
+ * belum jadi tidak ditagih. Idempoten: panggilan ulang saat sudah
+ * physical_unsettled tidak mengubah apa pun.
+ */
+function reopenSettledBatchReceivable(db, batchId) {
+  const none = { reopened: false, amountDue: 0 };
+  if (!db || !(Number(batchId) > 0)) return none;
+  let batch;
+  try {
+    batch = db.prepare(
+      'SELECT * FROM voucher_batches WHERE id=?').get(Number(batchId));
+  } catch (_) { return none; }
+  if (!batch) return none;
+  if (String(batch.settlement_status || '').trim().toLowerCase()
+      !== 'physical_settled') return none;
+  // Piutang seller hanya untuk batch atas nama seller; stok admin
+  // yang berstatus settled lama bukan piutang siapa pun.
+  if (!(Number(batch.created_by_agent_id) > 0)) return none;
+  const unitPrice = Number(batch.price) || 0;
+  if (!(unitPrice > 0)) return none;
+  const billableQty = batchBillableVoucherQty(db, batch);
+  let settledAmount = Number(batch.settled_amount) || 0;
+  try {
+    const row = db.prepare(
+      'SELECT COALESCE(SUM(amount),0) t FROM batch_settlements WHERE batch_id=?')
+      .get(Number(batchId));
+    settledAmount = Math.max(settledAmount, Number(row && row.t) || 0);
+  } catch (_) {}
+  const amountDue = billableQty * unitPrice - settledAmount;
+  if (!(amountDue > 0)) {
+    return { reopened: false, amountDue: 0, billableQty,
+      unitPrice, settledAmount };
+  }
+  const note = '[piutang baru] Voucher jadi belakangan sesudah setor ' +
+    'lunas: qty tertagih ' + billableQty + ' x Rp' +
+    unitPrice.toLocaleString('id-ID') + ' - sudah setor Rp' +
+    settledAmount.toLocaleString('id-ID') + ' = piutang Rp' +
+    amountDue.toLocaleString('id-ID') + '.';
+  let hasNoteCol = false;
+  try {
+    hasNoteCol = db.prepare(
+      "PRAGMA table_info(voucher_batches)").all()
+      .some(c => c.name === 'settlement_note');
+  } catch (_) {}
+  const upd = hasNoteCol
+    ? db.prepare(`UPDATE voucher_batches
+        SET settlement_status='physical_unsettled',
+          settlement_note=TRIM(COALESCE(settlement_note,'') || ' ' || ?)
+        WHERE id=? AND LOWER(TRIM(COALESCE(settlement_status,'')))
+          ='physical_settled'`).run(note, Number(batchId))
+    : db.prepare(`UPDATE voucher_batches
+        SET settlement_status='physical_unsettled'
+        WHERE id=? AND LOWER(TRIM(COALESCE(settlement_status,'')))
+          ='physical_settled'`).run(Number(batchId));
+  if (!upd || upd.changes !== 1) return none;
+  return { reopened: true, amountDue, billableQty, unitPrice,
+    settledAmount, note };
+}
+
 module.exports = {
+  voucherCodeOwnership,
+  voucherMetadataConflict,
+  voucherMetadataConflictLabel,
+  normalizeVoucherValidityInput,
+  batchBillableVoucherQty,
+  reopenSettledBatchReceivable,
   parseReportDate,
   parseMikhmonReportScript,
   profileEvidence,

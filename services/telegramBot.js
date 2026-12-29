@@ -58,7 +58,7 @@ async function createTelegramVoucher({ profile, validity, owner = 'Telegram', ma
   if (!limit) {
     const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
     const prof = (profiles || []).find((x) => String(x.name || '') === String(profile));
-    const meta = prof ? parseMikhmonOnLogin(prof.onLogin || prof['on-login']) : null;
+    const meta = prof ? parseMikhmonOnLogin(prof.onLogin || prof['on-login'], { allowZeroPrice: true }) : null;
     if (meta && meta.validity) limit = String(meta.validity);
   }
   if (!limit) {
@@ -97,49 +97,12 @@ async function createTelegramVoucher({ profile, validity, owner = 'Telegram', ma
   }
   throw new Error('Gagal membuat voucher (kode duplikat terlalu sering): ' + (lastErr?.message || ''));
 }
-// Helper Mikhmon Parser (module scope: menu voucher + tes audit30)
-const parseMikhmon = (script) => {
-  if (!script) return null;
-  const s = String(script).trim();
-  
-  // Cari pattern :put (",rem, ... , ... , ...
-  // Updated regex untuk support format: :put (",rem,4000,2d,5000,,Disable,");
-  const putMatch = s.match(/:\s*put\s*\(\s*[",]rem[",]?\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)/i);
-  if (putMatch) {
-    const cost = String(putMatch[1] || '').trim();
-    const validity = String(putMatch[2] || '').trim();
-    const priceStr = String(putMatch[3] || '').trim();
-    const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
-    
-    if (validity && price > 0) {
-      return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
-    }
-  }
-  
-  // Fallback: split by comma
-  const parts = s.split(',').map(p => String(p).trim());
-  let remIdx = -1;
-  for (let i = 0; i < parts.length; i++) {
-    if (parts[i].includes('rem')) {
-      remIdx = i;
-      break;
-    }
-  }
-  
-  if (remIdx >= 0 && remIdx + 3 < parts.length) {
-    const cost = String(parts[remIdx + 1] || '').trim();
-    const validity = String(parts[remIdx + 2] || '').trim();
-    const priceStr = String(parts[remIdx + 3] || '').trim();
-    const price = Number(priceStr.replace(/[^\d]/g, '')) || 0;
-    
-    if (validity && price > 0) {
-      return { validity, price, cost: Number(cost.replace(/[^\d]/g, '')) || 0 };
-    }
-  }
-  
-  return null;
-};
-
+// Parser profil voucher Telegram = parser server yang sama
+// (utils/mikhmonParser), bukan salinan lokal yang hanya kenal
+// mode rem harga>0. Profil mode ntc/remc dan harga eksplisit
+// Rp0 ikut ditawarkan sama seperti tampilan server; durasi
+// diambil dari script, tidak ditebak.
+const parseMikhmon = (script) => parseMikhmonOnLogin(script, { allowZeroPrice: true });
 
 /**
  * Menu paket voucher Telegram (audit30): hanya profile berharga
@@ -944,7 +907,7 @@ function initTelegram() {
         const filtered = sellableTelegramVoucherProfiles(profiles, routerId);
 
         if (filtered.length === 0) {
-          return bot.sendMessage(chatId, '⚠️ Tidak ada paket voucher aktif yang memiliki harga jual (Format Mikhmon). Paket nonaktif tidak ditampilkan.');
+          return bot.sendMessage(chatId, '⚠️ Tidak ada paket voucher aktif berformat Mikhmon. Paket nonaktif tidak ditampilkan.');
         }
 
         filtered.forEach((p, index) => {
@@ -1861,6 +1824,7 @@ module.exports = {
   buildTelegramWelcomeText,
   createTelegramVoucher,
   sellableTelegramVoucherProfiles,
+  parseMikhmon,
   vouchGenCallbackData, parseVouchGenCallback,
   initTelegram,
   isTelegramAdminPerson,

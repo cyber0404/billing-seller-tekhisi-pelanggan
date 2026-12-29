@@ -256,4 +256,68 @@ function resolveVoucherProfileMetadata(profile, packageRow) {
   return null;
 }
 
-module.exports = { parseMikhmonOnLogin, resolveVoucherProfileMetadata, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel };
+/**
+ * Validasi validity SEBELUM dibakar ke script on-login Mikhmon
+ * (meta remc + interval scheduler). Diterima: majemuk MikroTik
+ * '1d12h'/'4w2d'/'7h', jam '12:00:00', dan kata Indonesia
+ * ('7 hari' dinormalisasi '7d'). Ditolak: kosong, nol ('0','0d',
+ * '0h0m'), format salah ('1x','d1','1','1.5d'), dan karakter
+ * suntik (kutip, $, ;, spasi di tengah token). Hasil normalisasi
+ * yang dibakar, bukan teks mentah admin.
+ */
+function validateVoucherValidity(validity) {
+  const raw = String(validity == null ? '' : validity).trim().toLowerCase();
+  if (!raw) return { ok: false, error: 'Durasi voucher wajib diisi (mis. 7h, 1d, 1d12h, 4w2d).' };
+  const normalized = raw
+    .replace(/(\d+)\s*minggu/g, '$1w')
+    .replace(/(\d+)\s*hari/g, '$1d')
+    .replace(/(\d+)\s*jam/g, '$1h')
+    .replace(/(\d+)\s*menit/g, '$1m')
+    .replace(/(\d+)\s*detik/g, '$1s')
+    .replace(/\s+/g, '');
+  const clock = normalized.match(/^(\d+):(\d{1,2}):(\d{1,2})$/);
+  if (clock) {
+    if (Number(clock[2]) > 59 || Number(clock[3]) > 59) {
+      return { ok: false, error: `Durasi "${raw}" tidak sah: menit/detik jam harus di bawah 60.` };
+    }
+    const seconds = parseVoucherValiditySeconds(normalized);
+    if (!(seconds > 0)) return { ok: false, error: 'Durasi voucher tidak boleh nol.' };
+    return { ok: true, validity: normalized, seconds };
+  }
+  if (!/^(\d+[wdhms])+$/.test(normalized)) {
+    return { ok: false, error: `Durasi "${raw}" tidak sah. Pakai format MikroTik mis. 7h, 1d, 1d12h, 4w2d.` };
+  }
+  const seconds = parseVoucherValiditySeconds(normalized);
+  if (!(seconds > 0)) return { ok: false, error: 'Durasi voucher tidak boleh nol.' };
+  return { ok: true, validity: normalized, seconds };
+}
+
+/**
+ * Validasi nama profil SEBELUM dibakar ke script on-login: nama
+ * masuk ke comment="Monitor Profile <nama>" dan nama record
+ * "...-|-<nama>-|-...", jadi kutip/backslash/$/; dan pemisah
+ * record "-|-" ditolak agar script/record omzet tidak rusak.
+ */
+function validateVoucherProfileName(name) {
+  const trimmed = String(name == null ? '' : name).trim();
+  if (!trimmed) return { ok: false, error: 'Nama profil wajib diisi.' };
+  if (/["'`$\\;]/.test(trimmed) || trimmed.includes('-|-') || /[\r\n]/.test(trimmed)) {
+    return { ok: false, error: 'Nama profil tidak boleh mengandung kutip, $, ;, backslash, atau "-|-" karena nama dibakar ke script Mikhmon.' };
+  }
+  return { ok: true, name: trimmed };
+}
+
+/** Script on-login hasil template fondasi Billing sendiri (remc +
+ *  record comment=mikhmon owner bulan/tahun + scheduler per-user).
+ *  Hanya script seperti ini yang boleh ditimpa diam-diam saat
+ *  harga/durasi diedit; script asli non-template (termasuk mode
+ *  ntc/rem buatan Mikhmon/manual) wajib konfirmasi eksplisit. */
+function isMikhmonTemplateOnLogin(script) {
+  const s = String(script || '');
+  return s.includes(',remc,')
+    && s.includes('comment=mikhmon owner=($mon.$yr)')
+    && s.includes('/system scheduler add name="$user"')
+    && s.includes('Monitor Profile ');
+}
+
+module.exports = { parseMikhmonOnLogin, resolveVoucherProfileMetadata, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel, validateVoucherValidity, validateVoucherProfileName, isMikhmonTemplateOnLogin };
