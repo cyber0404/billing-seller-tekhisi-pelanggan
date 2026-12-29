@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.29.172628",
-  "notes": "Customers no1-4 Imam: retry isolir Bebas/sudah bayar tidak kena, Nonaktif offline putus layanan, WA dulu baru isolir, default isolir tanggal 2 kecuali request",
+  "version": "2026.12.29.200509",
+  "notes": "Fondasi voucher Mikhmon Remove Record scheduler masa kalender retry batch 500",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2569,8 +2569,8 @@
     },
     {
       "path": "utils/voucherBatchWorker.js",
-      "sha256": "9cbc10c2b93d566af30860c1671ce46195942fc34acea2b4654c6965fb99e34a",
-      "size": 10157
+      "sha256": "c9a52975e767140d1dc0d6fd09bfd273dffa85a33fb2a51c1c6093858ec25d9c",
+      "size": 10650
     },
     {
       "path": "utils/voucherCodeDetail.js",
@@ -2754,8 +2754,8 @@
     },
     {
       "path": "views/admin/mikrotik.ejs",
-      "sha256": "0fc9ef01c1bd6df637fadec52205674ee72d307b34cec4307f4e046a19d87828",
-      "size": 90802
+      "sha256": "baf0d1678ecd85133dc7dc63413adc7bc17ce2ca304c961eef405aadc4ec1a32",
+      "size": 91431
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
