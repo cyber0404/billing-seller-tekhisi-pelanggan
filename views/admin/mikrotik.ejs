@@ -1645,6 +1645,7 @@
       const data = { name, 'shared-users': shared };
       if (rate) data['rate-limit'] = rate;
       if (plan.action === 'build') data['on-login'] = plan.script;
+      if (plan.overwritesOriginal) data.overwriteConfirmed = true;
       else if (onLogin) data['on-login'] = onLogin;
 
       const routerId = getRouterId();

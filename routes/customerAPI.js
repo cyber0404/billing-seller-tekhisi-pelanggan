@@ -657,7 +657,7 @@ function runVoucherBatchWorker(batchId) {
   return voucherBatchWorker.processVoucherBatch({
     db, batchId, logger,
     addHotspotUser: async (userData, routerId) => {
-      try { return await mikrotikService.addHotspotUser(userData, routerId); }
+      try { return await mikrotikService.addHotspotUser(userData, routerId, { staleSchedulerCleaned: true }); }
       catch (e) {
         // Audit34 S24: batch uncertain masuk Money Review.
         if (/timeout|uncertain|ECONNRESET|socket/i.test(String(e.message || e))) {
@@ -681,7 +681,7 @@ function resumeCreatingVoucherBatches() {
   voucherBatchWorker.resumeCreatingVoucherBatches({
     db, logger,
     addHotspotUser: async (userData, routerId) => {
-      try { return await mikrotikService.addHotspotUser(userData, routerId); }
+      try { return await mikrotikService.addHotspotUser(userData, routerId, { staleSchedulerCleaned: true }); }
       catch (e) {
         // Audit34 S24: batch uncertain masuk Money Review.
         if (/timeout|uncertain|ECONNRESET|socket/i.test(String(e.message || e))) {
@@ -4408,6 +4408,7 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, requireAdm
   if (!idemKey) return;
   const idemScope = idemKey ? 'api-voucher-single:' + apiRole(req) + ':' + (req.admin?.id || '') + ':' + idemKey : '';
   let idemEffectDone = false;
+  let idemOwned = false;
   try {
     require('../services/moneyAudit34Service').assertNotMaintenance(db, 'pembuatan voucher');
     if (isCashierApi(req)) {
@@ -4715,7 +4716,7 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, requireAdmi
          voucherRouterConfirmation(req.body, req.body.routerId).confirm ? 'confirm:' + req.body.routerId : '',
          weakVoucherFlag(req.body) ? 'weak:' + String(req.body.confirmWeakVoucherFingerprint || '') : ''
         ].join(':'), { activeScopes: activeApiVoucherBatchIdemScopes });
-      if (claim.state === 'new') activeApiVoucherBatchIdemScopes.add(idemScope);
+      if (claim.state === 'new') { activeApiVoucherBatchIdemScopes.add(idemScope); idemOwned = true; }
       if (claim.state === 'done') {
         const dupBatchId = Number(claim.result?.data?.batchId || claim.result?.batchId || 0);
         if (dupBatchId) runVoucherBatchWorker(dupBatchId).catch(() => {});
@@ -4905,6 +4906,8 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, requireAdmi
       moneyIdemStore.releaseProvenNoEffect(idemScope, 'penolakan sebelum efek: ' + e.message);
     }
     res.status(e.statusCode || 500).json({ success: false, message: e.message });
+  } finally {
+    if (idemOwned && idemScope) activeApiVoucherBatchIdemScopes.delete(idemScope);
   }
 });
 

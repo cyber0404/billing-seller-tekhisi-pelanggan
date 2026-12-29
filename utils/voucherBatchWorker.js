@@ -160,7 +160,8 @@ async function processVoucherBatch({
     const pending = db.prepare(
       `SELECT id, code, password, profile_name, comment, status
        FROM vouchers WHERE batch_id = ?
-         AND COALESCE(LOWER(status), 'pending') IN (${includeFailed ? "'pending', '', 'failed'" : "'pending', ''"})
+         AND COALESCE(LOWER(status), 'pending') IN (${includeFailed ? "'pending', '', 'failed', 'missing'" : "'pending', ''"})
+         ${includeFailed ? 'AND used_at IS NULL' : ''}
        ORDER BY id ASC`).all(id);
     if (!pending.length) {
       const counts = recountBatch(db, id);

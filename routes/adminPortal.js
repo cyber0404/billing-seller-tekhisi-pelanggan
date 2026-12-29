@@ -594,7 +594,7 @@ function routerRoleLabel(role, name) {
 const whatsappService = require('../services/whatsappService');
 const { renderMikhmonPrint, stripUnsafeVoucherTemplate } = require('../utils/mikhmonPrintTemplate');
 const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings, sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
-const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel, guardHotspotProfileFoundation } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync, hasBatchOwnershipEvidence } = require('../utils/voucherBatchSync');
@@ -1292,7 +1292,7 @@ function voucherBatchWorkerOptions(opts = {}) {
   return {
     db, logger, includeFailed: !!opts.includeFailed,
     addHotspotUser: async (userData, routerId) => {
-      try { return await mikrotikService.addHotspotUser(userData, routerId); }
+      try { return await mikrotikService.addHotspotUser(userData, routerId, { staleSchedulerCleaned: true }); }
       catch (e) {
         // Audit34 S24: batch uncertain masuk Money Review.
         if (/timeout|uncertain|ECONNRESET|socket/i.test(String(e.message || e))) {
@@ -10430,7 +10430,9 @@ router.post('/api/vouchers/batches/:id/retry-failed', requireAdmin, async (req, 
       return res.status(409).json({ error: 'Batch sedang dibuat; tunggu selesai.' });
     }
     const failed = db.prepare(
-      "SELECT COUNT(*) c FROM vouchers WHERE batch_id=? AND LOWER(TRIM(COALESCE(status,'')))='failed'"
+      `SELECT COUNT(*) c FROM vouchers WHERE batch_id=?
+         AND used_at IS NULL
+         AND LOWER(TRIM(COALESCE(status,''))) IN ('failed','missing')`
     ).get(batchId).c;
     if (!failed) return res.json({ success: true, batchId, retried: 0, message: 'Tidak ada voucher gagal di batch ini.' });
     db.prepare("UPDATE voucher_batches SET status='creating' WHERE id=?").run(batchId);
@@ -10993,10 +10995,41 @@ router.get('/api/mikrotik/hotspot-user-profiles/:id', requireAdmin, async (req, 
   }
 });
 router.post('/api/mikrotik/hotspot-user-profiles', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.addHotspotUserProfile(req.body, voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId))); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const routerId = voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId));
+    // Fondasi Mikhmon dijaga server, bukan hanya browser: profil
+    // baru tanpa on-login rem/remc/ntc ditolak sebelum MikroTik.
+    const guard = guardHotspotProfileFoundation({ isNew: true, script: req.body && req.body['on-login'] });
+    if (!guard.ok) return res.status(guard.status).json({ error: guard.error });
+    await mikrotikService.addHotspotUserProfile(req.body, routerId);
+    const auditRecorded = auditActorAction(req,
+      'MIKROTIK_HOTSPOT_PROFILE_CREATE', 'mikrotik_hotspot_profile',
+      req.body?.name || null, mikrotikCrudAuditDetails(routerId, req.body));
+    res.json({ success: true, auditRecorded });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/api/mikrotik/hotspot-user-profiles/:id/update', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.updateHotspotUserProfile(req.params.id, req.body, voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId))); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const routerId = voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId));
+    // Script asli dibaca dari MikroTik (bukan kiriman browser):
+    // menghapus fondasi ditolak, menimpa non-template wajib
+    // konfirmasi eksplisit dari form (centang cadangan).
+    const original = await mikrotikService.getHotspotUserProfileById(req.params.id, routerId);
+    if (!original) return res.status(404).json({ error: 'Profile tidak ditemukan' });
+    const guard = guardHotspotProfileFoundation({
+      isNew: false,
+      script: req.body && req.body['on-login'],
+      originalScript: original.onLogin || original['on-login'] || '',
+      overwriteConfirmed: !!(req.body && (req.body.overwriteConfirmed === true || req.body.overwrite_confirmed === true))
+    });
+    if (!guard.ok) return res.status(guard.status).json({ error: guard.error });
+    const { overwriteConfirmed, overwrite_confirmed, ...safeBody } = req.body || {};
+    await mikrotikService.updateHotspotUserProfile(req.params.id, safeBody, routerId);
+    const auditRecorded = auditActorAction(req,
+      'MIKROTIK_HOTSPOT_PROFILE_UPDATE', 'mikrotik_hotspot_profile',
+      req.params.id, mikrotikCrudAuditDetails(routerId, safeBody));
+    res.json({ success: true, auditRecorded });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/api/mikrotik/hotspot-user-profiles/:id/delete', requireAdmin, async (req, res) => {
   try { await mikrotikService.deleteHotspotUserProfile(req.params.id, voucherDestinationRouterId(req, req.query.routerId)); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }

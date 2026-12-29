@@ -320,4 +320,34 @@ function isMikhmonTemplateOnLogin(script) {
     && s.includes('Monitor Profile ');
 }
 
-module.exports = { parseMikhmonOnLogin, resolveVoucherProfileMetadata, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel, validateVoucherValidity, validateVoucherProfileName, isMikhmonTemplateOnLogin };
+/** Fondasi Mikhmon terbaca: meta mode rem/remc/ntc harga eksplisit
+ *  (Rp0 sah) + validity sah. Script kosong/custom tanpa meta =
+ *  profil lahir tanpa scheduler masa habis + record omzet. */
+function hasMikhmonFoundation(script) {
+  const meta = parseMikhmonOnLogin(script, { allowZeroPrice: true });
+  return !!(meta && validateVoucherValidity(meta.validity).ok);
+}
+
+/** Penjaga fondasi di SERVER (bukan hanya browser): profil hotspot
+ *  baru wajib fondasi Mikhmon; edit tidak boleh menghapus fondasi
+ *  yang sudah ada, dan menimpa on-login asli non-template wajib
+ *  konfirmasi eksplisit. Profil lama tanpa fondasi yang diedit
+ *  tanpa menyentuh on-login tidak dipaksa berubah (keputusan
+ *  harga/durasi tetap di admin lewat form). */
+function guardHotspotProfileFoundation({ isNew, script, originalScript, overwriteConfirmed } = {}) {
+  const next = String(script || '').trim();
+  const orig = String(originalScript || '').trim();
+  if (isNew) {
+    if (!hasMikhmonFoundation(next)) return { ok: false, status: 400,
+      error: 'Profil hotspot baru wajib fondasi Mikhmon (on-login rem/remc/ntc + harga + durasi). Isi Harga/Durasi di form agar script fondasi dibuat; profil tanpa fondasi tidak disimpan.' };
+    return { ok: true };
+  }
+  if (!next || next === orig) return { ok: true };
+  if (hasMikhmonFoundation(orig) && !hasMikhmonFoundation(next)) return { ok: false, status: 400,
+    error: 'On-login baru menghapus fondasi Mikhmon profil ini (masa habis + record omzet). Simpan ditolak; pakai template fondasi atau pertahankan script lama.' };
+  if (orig && !isMikhmonTemplateOnLogin(orig) && !overwriteConfirmed) return { ok: false, status: 409,
+    error: 'On-login lama profil ini bukan template Billing dan akan ditimpa. Salin cadangan script asli, centang konfirmasi di form, lalu simpan lagi.' };
+  return { ok: true };
+}
+
+module.exports = { hasMikhmonFoundation, guardHotspotProfileFoundation, parseMikhmonOnLogin, resolveVoucherProfileMetadata, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel, validateVoucherValidity, validateVoucherProfileName, isMikhmonTemplateOnLogin };

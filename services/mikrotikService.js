@@ -1837,11 +1837,35 @@ async function cleanStaleVoucherScheduler(name, routerId = null) {
   }
 }
 
-async function addHotspotUser(data, routerId = null) {
+async function addHotspotUser(data, routerId = null, opts = {}) {
   routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
     conn = await getConnection(routerId);
+    // Scheduler monitor yatim bernama kode ini dibersihkan di SEMUA
+    // jalur buat user (batch, seller satuan, Telegram, Cindy,
+    // online, raw admin): user lama sudah hilang tetapi scheduler
+    // masa habisnya tertinggal, voucher baru bisa dibunuh jadwal
+    // lama dan on-login tidak membuat scheduler pengganti.
+    // Batch yang sudah membersihkan sendiri melewati cek ini.
+    const code = String((data && data.name) || '').trim();
+    if (code && !(opts && opts.staleSchedulerCleaned)) {
+      const existing = await conn.client.menu('/ip/hotspot/user')
+        .where('name', code).get();
+      if (!Array.isArray(existing) || !existing.length) {
+        const clean = await deleteMonitorSchedulersOnConn(conn, code);
+        if (clean.remaining.length) throw schedulerIncompleteError(clean);
+        if (clean.skippedNonMonitor.length) {
+          const e = new Error(
+            `Ada scheduler bernama ${code} yang bukan scheduler ` +
+            'monitor Mikhmon; voucher tidak dibuat agar masa ' +
+            'aktifnya tidak tanpa monitor. Periksa /system/scheduler.');
+          e.code = 'VOUCHER_SCHEDULER_NON_MONITOR_REMAINS';
+          e.details = clean;
+          throw e;
+        }
+      }
+    }
     const res = await conn.client.menu('/ip/hotspot/user').add(data);
     invalidateHotspotUsersCache(routerId);
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
