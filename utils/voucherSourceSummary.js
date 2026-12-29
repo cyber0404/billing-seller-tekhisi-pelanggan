@@ -768,6 +768,14 @@ function classifyActivation(item, attr) {
   };
   const ambiguous = !!(nameKey && attr.ambiguousKeys
     && attr.ambiguousKeys.has(nameKey));
+  // Seller ganti nama: comment lama + batch id yang sama +
+  // created_by_agent_id membuktikan pemiliknya; omzet tidak lepas
+  // jadi belum cocok dan tidak menempel seller baru bernama lama.
+  if (batchAgent && !agent && !ambiguous && !batchAmbiguous && commentSrc
+      && commentSrc.batchId !== undefined && commentSrc.batchId !== null
+      && Number(commentSrc.batchId) === Number(batch.batch_id)) {
+    return { source: 'seller-fisik', agent: batchAgent, ...evidence };
+  }
   if (agent && batchCreator && Number(agent.id) !== Number(batchCreator.id)) {
     // Bukti bertentangan: comment seller A, batch milik seller B.
     // Comment adalah kunci atribusi, tetapi konflik tidak ditebak.

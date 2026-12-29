@@ -712,7 +712,7 @@ const CASHIER_ADMIN_ONLY = [
   /^(POST|PUT|PATCH|DELETE) \/tickets\/\d+\/delete$/i,
   /^(GET|POST|PUT|PATCH|DELETE) \/promo-slides(\/|$)/i,
   /^GET \/api\/promo-slides(\/|$)/i,
-  /^(POST|PUT|PATCH|DELETE) \/api\/vouchers\/batches\/\d+\/(sync|delete)$/i,
+  /^(POST|PUT|PATCH|DELETE) \/api\/vouchers\/batches\/\d+\/(sync|delete|retry-failed)$/i,
   /^GET \/api\/webhook\/payment-notif\/logs$/i,
   // Uang/peran kasir (2026-12-24): menu kasir hanya pembayaran aman.
   // WA bebas/broadcast/live-chat/template, laporan keuangan, kas masuk,
@@ -1277,13 +1277,13 @@ function genCode(len, charset) {
   return generateVoucherCode(len, charset);
 }
 
-async function createVoucherBatchAsync(batchId) {
+async function createVoucherBatchAsync(batchId, opts = {}) {
   // Worker bersama web+API: duplikat MikroTik diregenerasi,
   // resume hanya voucher pending, batch yatim ditutup jujur.
   // Batch lama yang terlanjur tercatat di router PPPoE/kosong
   // diperbaiki catatannya ke Voucher utama, bukan dibuat di PPPoE.
   return voucherBatchWorker.processVoucherBatch({
-    db, batchId, logger,
+    db, batchId, logger, includeFailed: !!opts.includeFailed,
     addHotspotUser: async (userData, routerId) => {
       try { return await mikrotikService.addHotspotUser(userData, routerId); }
       catch (e) {
@@ -9922,15 +9922,18 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, restrictToAd
   if (!batch) return res.status(404).send('Batch tidak ditemukan');
 
   res.setHeader('Cache-Control', 'private, no-store');
+  // CSV hanya voucher SIAP (sama cetak): failed/pending/missing/
+  // terpakai tidak ikut, kertas/CSV mati tidak bisa terjual.
   const vouchers = db.prepare(`
-    SELECT code, password, profile_name, used_at
+    SELECT code, password, profile_name, used_at, status
     FROM vouchers
-    WHERE batch_id = ?
+    WHERE batch_id = ? AND used_at IS NULL
+      AND LOWER(TRIM(COALESCE(status,''))) IN ('created','ready','seen','unused')
     ORDER BY code ASC
   `).all(batchId);
 
   const lines = [];
-  lines.push(['code', 'password', 'profile', 'validity', 'price', 'router', 'batch_id', 'created_at', 'used_at'].map(csvCell).join(','));
+  lines.push(['code', 'password', 'profile', 'validity', 'price', 'router', 'batch_id', 'created_at', 'used_at', 'status'].map(csvCell).join(','));
   const createdAt = batch.created_at || '';
   const validity = batch.validity || '';
   const price = moneyPolicy.parsePositiveIntMoney(batch.price) ?? '';
@@ -9945,7 +9948,8 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, restrictToAd
       routerName,
       batchId,
       createdAt,
-      v.used_at || ''
+      v.used_at || '',
+      v.status || ''
     ].map(csvCell).join(',');
     lines.push(row);
   }
@@ -10403,6 +10407,29 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
   }
 });
 
+router.post('/api/vouchers/batches/:id/retry-failed', requireAdmin, async (req, res) => {
+  try {
+    require('../services/moneyAudit34Service')
+      .assertNotMaintenance(db, 'buat ulang voucher gagal');
+    const batchId = customerSvc.strictPositiveId(req.params.id);
+    if (batchId === null) return res.status(400).json({ error: 'Batch ID wajib angka bulat positif' });
+    const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
+    if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
+    if (String(batch.status || '') === 'creating') {
+      return res.status(409).json({ error: 'Batch sedang dibuat; tunggu selesai.' });
+    }
+    const failed = db.prepare(
+      "SELECT COUNT(*) c FROM vouchers WHERE batch_id=? AND LOWER(TRIM(COALESCE(status,'')))='failed'"
+    ).get(batchId).c;
+    if (!failed) return res.json({ success: true, batchId, retried: 0, message: 'Tidak ada voucher gagal di batch ini.' });
+    db.prepare("UPDATE voucher_batches SET status='creating' WHERE id=?").run(batchId);
+    setImmediate(() => createVoucherBatchAsync(batchId, { includeFailed: true })
+      .catch(e => logger.error('[VoucherBatch] Buat ulang gagal: ' + (e?.message || e))));
+    return res.json({ success: true, batchId, retried: failed,
+      message: failed + ' voucher gagal sedang dibuat ulang dalam batch yang sama.' });
+  } catch (e) { return res.status(500).json({ error: e.message }); }
+});
+
 router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => {
   try {
     // Audit41: sync mengubah status used/missing (= omzet) dan
@@ -10413,6 +10440,9 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     if (batchId === null) return res.status(400).json({ error: 'Batch ID wajib angka bulat positif' });
     const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
     if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
+    if (String(batch.status || '') === 'creating') {
+      return res.status(409).json({ error: 'Batch sedang dibuat; sinkron ditahan agar antrean tidak rusak. Tunggu selesai lalu sinkron.' });
+    }
 
     // Batch legacy router_id NULL: tanya router Voucher nyata (atau
     // router terpilih di halaman), BUKAN router bawaan/settings lama
@@ -10420,13 +10450,15 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     // tertandai missing. Tanpa router yang jelas, berhenti jujur.
     let routerId;
     try {
+      // Router batch adalah patokan; filter halaman tidak boleh
+      // memindahkan batch router lain jadi missing/router salah.
       routerId = voucherDestinationRouterId(
-        req, req.query.routerId ?? batch.router_id);
+        req, batch.router_id ?? req.query.routerId);
     } catch (e) {
       return res.status(400).json({ error: e.message, code: e.code || null });
     }
     const users = await mikrotikService.getHotspotUsers(routerId);
-    const list = db.prepare('SELECT id, code, status, used_at, comment FROM vouchers WHERE batch_id = ?').all(batchId);
+    const list = db.prepare('SELECT id, code, password, status, used_at, comment FROM vouchers WHERE batch_id = ?').all(batchId);
     // Kode+profile harus cocok; profile suspended/beda, user disabled,
     // kode ganda, dan voucher used yang sudah hilang dari MikroTik
     // tidak mengacaukan status (utils/voucherBatchSync.js).
@@ -10450,7 +10482,7 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     }
     const voucherById = new Map(list.map(v => [Number(v.id), v]));
     for (const a of actions) {
-      if (a.action !== 'seen') continue;
+      if (a.action !== 'seen' && a.action !== 'healed') continue;
       const voucher = voucherById.get(Number(a.id));
       if (!voucher || duplicateCodes.has(String(voucher.code || ''))) continue;
       const user = usersByCode.get(String(voucher.code || ''));
@@ -10487,22 +10519,25 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     const markUsed = db.prepare("UPDATE vouchers SET used_at=(NOW_LOCAL()), status='used', last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=? AND used_at IS NULL AND LOWER(TRIM(COALESCE(status,''))) <> 'used'");
     const markMissing = db.prepare("UPDATE vouchers SET status='missing', last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=? AND used_at IS NULL AND LOWER(TRIM(COALESCE(status,''))) <> 'used'");
 
-    if ((counts.seen + counts.usedNew) > 0
+    if ((counts.seen + counts.usedNew) > 0 && !batch.router_id
         && String(batch.router_id ?? '') !== String(routerId)) {
       try {
         db.prepare('UPDATE voucher_batches SET router_id = ? WHERE id = ?').run(routerId, batchId);
         db.prepare('UPDATE vouchers SET router_id = ? WHERE batch_id = ?').run(routerId, batchId);
       } catch (_) {}
     }
+    const markHealed = db.prepare("UPDATE vouchers SET status='created', last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=? AND used_at IS NULL");
     const tx = db.transaction(() => {
       for (const a of actions) {
         if (a.action === 'used') markUsed.run(a.comment, a.uptime, a.id, batchId);
         else if (a.action === 'missing') markMissing.run(a.id, batchId);
+        else if (a.action === 'healed') markHealed.run(a.comment, a.uptime, a.id, batchId);
         else if (a.action === 'seen') updSeen.run(a.comment, a.uptime, a.id, batchId);
         // 'keep': status & used_at dibiarkan apa adanya.
       }
     });
     tx();
+    try { voucherBatchWorker.recountBatch(db, batchId); } catch (_) {}
     try { require('../services/auditTrailService').logAuditTrail({
       action: 'VOUCHER_BATCH_SYNC', entity_type: 'voucher_batch',
       entity_id: String(batchId), actor_type: 'admin',
@@ -10517,6 +10552,7 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       usedNew: counts.usedNew, missing: counts.missing, total: counts.total,
       profileMismatch: counts.profileMismatch, disabled: counts.disabled,
       duplicates: counts.duplicates, keptUsed: counts.keptUsed,
+      passwordMismatch: counts.passwordMismatch || 0, healed: counts.healed || 0,
       commentRepaired, commentRepairFailed
     });
   } catch (e) {
@@ -13857,6 +13893,7 @@ router.post('/radius/nas/delete', requireAdminSession, restrictToAdmin, requireS
 });
 
 router._csvCell = csvCell;
+router.resumeCreatingVoucherBatches = resumeCreatingVoucherBatches;
 router._cashierAdminOnlyGuard = cashierAdminOnlyGuard;
 router._CASHIER_ADMIN_ONLY = CASHIER_ADMIN_ONLY;
 module.exports = router;

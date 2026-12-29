@@ -1690,7 +1690,8 @@
       ` :if ($explen=8) do={/ip hotspot user set comment=($date." ".$exp) [find where name="$user"];}` +
       ` };` +
       ` :local address $"address"; :local mac $"mac-address";` +
-      ` /system script add name=("$date-|-$time-|-$user-|-${p}-|-$address-|-$mac-|-${v}-|-${profileName}-|-$comment") source=$date comment=mikhmon;` +
+      ` :local mon [:pick $date 0 3]; :local yr [:pick $date 7 11]; :if ([:pick $date 4 5]="-") do={:local months {"jan";"feb";"mar";"apr";"may";"jun";"jul";"aug";"sep";"oct";"nov";"dec"}; :set mon ($months->([:tonum [:pick $date 5 7]]-1)); :set yr [:pick $date 0 4];};` +
+      ` /system script add name=("$date-|-$time-|-$user-|-${p}-|-$address-|-$mac-|-${v}-|-${profileName}-|-$comment") source=$date comment=mikhmon owner=($mon.$yr);` +
       ` } }`;
     return meta + body;
   }

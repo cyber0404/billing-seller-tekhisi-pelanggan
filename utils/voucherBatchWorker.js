@@ -26,8 +26,10 @@ const runningByDb = new WeakMap();
 
 function isDuplicateVoucherError(err) {
   const msg = String((err && err.message) || err || '').toLowerCase();
-  return msg.includes('already') || msg.includes('exist') ||
-    msg.includes('duplicate');
+  // "profile does not exist" BUKAN duplikat kode.
+  if (/profile|server|pool/.test(msg) && /not exist|does not exist|no such/.test(msg)) return false;
+  return msg.includes('already') || msg.includes('duplicate') ||
+    (/exist/.test(msg) && !/not exist|does not exist/.test(msg));
 }
 
 function makeBatchCode(batch) {
@@ -53,9 +55,9 @@ function recountBatch(db, batchId) {
   let pending = 0;
   for (const row of rows) {
     const status = String(row.status || '').toLowerCase();
-    if (row.used_at || ['created', 'used', 'ready', 'seen', 'missing'].includes(status)) {
+    if (row.used_at || ['created', 'used', 'ready', 'seen'].includes(status)) {
       created++;
-    } else if (status === 'failed') {
+    } else if (status === 'failed' || status === 'missing') {
       failed++;
     } else {
       pending++;
@@ -85,7 +87,7 @@ function recountBatch(db, batchId) {
 
 async function processVoucherBatch({
   db, batchId, addHotspotUser, findHotspotUser, resolveRouterId,
-  makeCode, logger, poolLimit = 8, retryDelayMs = 1000, maxTransientRetries = 3,
+  makeCode, logger, poolLimit = 8, retryDelayMs = 1000, maxTransientRetries = 3, includeFailed = false,
 } = {}) {
   const id = Number(batchId);
   if (!db || !id || typeof addHotspotUser !== 'function') {
@@ -116,7 +118,7 @@ async function processVoucherBatch({
     const pending = db.prepare(
       `SELECT id, code, password, profile_name, comment, status
        FROM vouchers WHERE batch_id = ?
-         AND COALESCE(LOWER(status), 'pending') IN ('pending', '')
+         AND COALESCE(LOWER(status), 'pending') IN (${includeFailed ? "'pending', '', 'failed'" : "'pending', ''"})
        ORDER BY id ASC`).all(id);
     if (!pending.length) {
       const counts = recountBatch(db, id);
@@ -216,7 +218,9 @@ async function processVoucherBatch({
                 ownVoucher = Boolean(existing &&
                   String(existing.comment || '') === comment &&
                   String(existing.profile || '') ===
-                    String(batch.profile_name || ''));
+                    String(batch.profile_name || '') &&
+                  (!existing.password ||
+                    String(existing.password) === String(generated.passCode)));
               } catch (_) { ownVoucher = false; }
             }
             if (ownVoucher) {

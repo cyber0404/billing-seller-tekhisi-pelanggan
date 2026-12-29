@@ -4325,6 +4325,11 @@ function startServer(portToUse) {
             // dari fetch dingin MikroTik. Singleton + kegagalan
             // ditelan di dalam warmer, server tidak ikut gagal.
             try {
+                require('./routes/adminPortal').resumeCreatingVoucherBatches();
+            } catch (resumeErr) {
+                logger.warn('[VoucherBatch] resume startup gagal: ' + resumeErr.message);
+            }
+            try {
                 require('./services/voucherOmzetService').startVoucherCacheWarmer();
             } catch (warmErr) {
                 logger.warn('[VoucherWarmer] gagal start: ' + warmErr.message);
@@ -4356,6 +4361,11 @@ function startServer(portToUse) {
                     
                     // Warmer voucher yang sama (singleton, lihat
                     // jalur port utama): port alternatif pun hangat.
+                    try {
+                        require('./routes/adminPortal').resumeCreatingVoucherBatches();
+                    } catch (resumeErr) {
+                        logger.warn('[VoucherBatch] resume startup gagal: ' + resumeErr.message);
+                    }
                     try {
                         require('./services/voucherOmzetService').startVoucherCacheWarmer();
                     } catch (warmErr) {

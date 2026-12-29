@@ -1144,6 +1144,7 @@
               <td style="display:flex;gap:6px;flex-wrap:wrap">
                 <button class="btn btn-g btn-sm" onclick="openDetail(${Number(b.id) || 0})"><i class="bi bi-eye"></i> ${I18N.actionDetail}</button>
                 <button class="btn btn-p btn-sm sync-btn" onclick="syncBatch(${Number(b.id) || 0}, this)"><i class="bi bi-arrow-repeat"></i> Sinkron</button>
+                ${Number(b.qty_failed || 0) > 0 && status !== 'creating' ? `<button class="btn btn-g btn-sm" onclick="retryFailedBatch(${Number(b.id) || 0}, this)"><i class="bi bi-arrow-clockwise"></i> Buat Ulang Gagal (${Number(b.qty_failed || 0)})</button>` : ''}
                 <a class="btn btn-g btn-sm" target="_blank" href="${printHref}"><i class="bi bi-printer"></i> ${I18N.actionPrint}</a>
                 <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${Number(b.id) || 0}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
                 <button class="btn btn-g btn-sm" data-label="${esc((b.profile_name||'Batch')+' • '+routerName+' • '+qty+' voucher')}" onclick="deleteBatch(${Number(b.id) || 0}, '${esc(status)}', this.dataset.label, ${Number(b.used_count || 0)}, ${Number(b.receivable_due || 0)})"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
@@ -1306,6 +1307,19 @@
       `;
     }).join('');
     openModal('batchDetailModal');
+  }
+
+  async function retryFailedBatch(id, btn) {
+    const oldHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = 'Membuat ulang…'; }
+    try {
+      const res = await fetch(`/admin/api/vouchers/batches/${id}/retry-failed`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(gobesErrorText(data && data.error, 'Buat ulang gagal'));
+      alert(data.message || 'Voucher gagal sedang dibuat ulang.');
+      await reloadBatches();
+    } catch (e) { alert(gobesErrorText(e)); }
+    finally { if (btn) { btn.disabled = false; btn.innerHTML = oldHtml; } }
   }
 
   async function syncBatch(id, btn) {

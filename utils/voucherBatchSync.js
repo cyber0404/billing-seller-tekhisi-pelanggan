@@ -53,7 +53,7 @@ function classifyBatchSync(vouchers, users, batchProfile) {
 
   const counts = {
     total: 0, usedNew: 0, missing: 0, seen: 0,
-    profileMismatch: 0, disabled: 0, duplicates: 0, keptUsed: 0
+    profileMismatch: 0, disabled: 0, duplicates: 0, keptUsed: 0, passwordMismatch: 0, healed: 0
   };
   const actions = [];
 
@@ -73,6 +73,8 @@ function classifyBatchSync(vouchers, users, batchProfile) {
       if (alreadyUsed) {
         counts.keptUsed++;
         actions.push({ id: v.id, action: 'keep', comment: '', uptime: '' });
+      } else if (['pending', 'failed', ''].includes(String(v.status || '').trim().toLowerCase())) {
+        actions.push({ id: v.id, action: 'keep', comment: '', uptime: '' });
       } else {
         counts.missing++;
         actions.push({ id: v.id, action: 'missing', comment: '', uptime: '' });
@@ -88,12 +90,26 @@ function classifyBatchSync(vouchers, users, batchProfile) {
       actions.push({ id: v.id, action: 'keep', comment, uptime });
       continue;
     }
+    const dbStatus = String(v.status || '').trim().toLowerCase();
+    const needsHeal = ['failed', 'pending', 'missing', ''].includes(dbStatus) && !alreadyUsed;
+    // Kepemilikan: password MikroTik terbaca dan beda = user asing
+    // kode+profile sama; jangan seen/used/heal, jangan timpa comment.
+    if (u.password && v.password && String(u.password) !== String(v.password)) {
+      counts.passwordMismatch++;
+      actions.push({ id: v.id, action: 'keep', comment, uptime });
+      continue;
+    }
     if (isUsedEvidence(u) && !alreadyUsed) {
       counts.usedNew++;
       actions.push({ id: v.id, action: 'used', comment, uptime });
     } else if (isDisabled(u) && !alreadyUsed) {
       counts.disabled++;
       actions.push({ id: v.id, action: 'keep', comment, uptime });
+    } else if (needsHeal) {
+      // Timeout yang sebenarnya sukses / gagal sesaat: terbukti ada
+      // di MikroTik profile+password cocok -> siap lagi.
+      counts.healed++; counts.seen++;
+      actions.push({ id: v.id, action: 'healed', comment, uptime });
     } else {
       counts.seen++;
       actions.push({ id: v.id, action: 'seen', comment, uptime });

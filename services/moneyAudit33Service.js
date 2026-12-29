@@ -245,6 +245,22 @@ function changedSecretKeys(newSettings, getCurrent) {
     String(newSettings[k]) !== String(getCurrent(k) ?? ''));
 }
 
+
+function batchBillableQty(db, batch) {
+  try {
+    if (tableExists(db, 'vouchers')) {
+      const row = db.prepare(`SELECT COUNT(*) c, COUNT(*) total FROM vouchers
+        WHERE batch_id=? AND (used_at IS NOT NULL OR
+          LOWER(TRIM(COALESCE(status,''))) IN ('created','ready','seen','unused','used'))`)
+        .get(batch.id ?? batch.batchId);
+      const any = db.prepare('SELECT COUNT(*) c FROM vouchers WHERE batch_id=?')
+        .get(batch.id ?? batch.batchId);
+      if (Number(any.c) > 0) return Number(row.c) || 0;
+    }
+  } catch (_) {}
+  return Math.max(0, Number(batch.qty_created ?? batch.qtyCreated ?? batch.qty_total ?? batch.qtyTotal ?? 0) || 0);
+}
+
 /** S5: piutang batch fisik belum setor + aksi setor tercatat audit. */
 function batchReceivables(dbIn) {
   const db = core.getDb(dbIn); core.ensureMoneyAudit32Schema(db);
@@ -260,7 +276,7 @@ function batchReceivables(dbIn) {
     ${hasAgent ? 'LEFT JOIN agents a ON a.id=b.created_by_agent_id' : ''}
     WHERE LOWER(TRIM(COALESCE(b.settlement_status,'')))='physical_unsettled'
     ORDER BY b.id DESC LIMIT 500`).all().map((r) => {
-    const qty = Math.max(0, Number(r.qtyCreated ?? r.qtyTotal ?? 0) || 0);
+    const qty = batchBillableQty(db, r);
     const price = strictMoney(r.price, { min: 0 }) || 0;
     let settledRow = 0;
     try { settledRow = Number(db.prepare(
@@ -273,10 +289,11 @@ function batchReceivables(dbIn) {
   let totalAmount = rows.reduce((s, r) => s + r.amountDue, 0);
   try {
     // Audit34 S21: total piutang SEMUA baris, bukan 500 pertama.
-    const agg = db.prepare(`SELECT COUNT(*) c,
-      COALESCE(SUM(COALESCE(qty_created, qty_total, 0) * COALESCE(price,0)),0) total
-      FROM voucher_batches WHERE LOWER(TRIM(COALESCE(settlement_status,'')))='physical_unsettled'`).get();
-    totalCount = Number(agg.c) || 0;
+    const aggRows = db.prepare(`SELECT id, price, qty_created, qty_total, status
+      FROM voucher_batches WHERE LOWER(TRIM(COALESCE(settlement_status,'')))='physical_unsettled'`).all();
+    totalCount = aggRows.length;
+    const agg = { total: aggRows.reduce((sum, b) =>
+      sum + batchBillableQty(db, b) * (strictMoney(b.price, { min: 0 }) || 0), 0) };
     const settledSum = tableExists(db, 'batch_settlements')
       ? Number(db.prepare(`SELECT COALESCE(SUM(s.amount),0) t FROM batch_settlements s
           JOIN voucher_batches b ON b.id=s.batch_id
@@ -333,7 +350,10 @@ function settleBatch(dbIn, { batchId, actor, amount, note, idempotencyKey, metho
       const e = moneyError(`Batch sudah berstatus ${batch.settlement_status || '-'}; setor tidak dicatat ulang.`, 409);
       e.alreadyDecided = true; throw e;
     }
-    const qty = Math.max(0, Number(batch.qty_created ?? batch.qty_total ?? 0) || 0);
+    if (String(batch.status || '').trim().toLowerCase() === 'creating') {
+      throw moneyError('Batch masih dibuat; setor ditahan sampai pembuatan selesai agar sisa voucher tidak bebas piutang.', 409);
+    }
+    const qty = batchBillableQty(db, batch);
     const dueTotal = qty * (strictMoney(batch.price, { min: 0 }) || 0);
     const alreadySettled = tableExists(db, 'batch_settlements')
       ? Number(db.prepare('SELECT COALESCE(SUM(amount),0) t FROM batch_settlements WHERE batch_id=?').get(bid).t) || 0 : 0;

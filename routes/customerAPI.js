@@ -104,9 +104,14 @@ function fillVoucherMetadataFromPackage(routerId, profileName, price, validity) 
     throw e;
   }
   const meta = resolveVoucherProfileMetadata(null, pkg);
+  // Satu sumber patokan Mikhmon: Paket Voucher hasil sinkron
+  // on-login menang; kiriman client/APK hanya cadangan bila
+  // paket belum ada. Override harga tetap wajib alasan di route.
   return {
-    price: Number(price) > 0 ? Number(price) : (meta ? meta.price : 0),
-    validity: String(validity || '').trim() || (meta ? meta.validity : ''),
+    price: meta && Number(meta.price) > 0 ? Number(meta.price)
+      : (Number(price) > 0 ? Number(price) : 0),
+    validity: meta && meta.validity ? meta.validity
+      : String(validity || '').trim(),
     pkg
   };
 }
@@ -4705,7 +4710,7 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, requireAdmi
       { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Harga voucher profile ini belum terbaca atau Rp0. Batch tidak dibuat.' }); }
     }
     price = Number(price);
-    if (!validity || validity === '-' || !/^\d+[smhdw]$/i.test(validity)) { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Durasi voucher profile ini belum terbaca. Batch tidak dibuat.' }); }
+    if (!validity || validity === '-' || !/^(\d+[smhdw])+$/i.test(validity) || /^0+[smhdw]$/i.test(validity)) { if (idemScope) moneyIdemStore.release(idemScope); return res.status(400).json({ success: false, message: 'Durasi voucher profile ini belum terbaca. Batch tidak dibuat.' }); }
     {
       const pkgRow = voucherPackageRow(routerId, profileName);
       if (pkgRow && Number(pkgRow.price) > 0 && price !== Number(pkgRow.price) &&

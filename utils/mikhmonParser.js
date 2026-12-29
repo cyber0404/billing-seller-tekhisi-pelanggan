@@ -33,7 +33,7 @@ function parseMikhmonOnLogin(script, opts) {
   // Support ROS6 dan ROS7 (script bisa berbeda struktur)
   // Cari pattern :put (",rem, ... , ... , ...
   // Updated regex untuk support format: :put (",rem,4000,2d,5000,,Disable,");
-  const putMatch = s.match(/:\s*put\s*\(\s*[",]rem[",]?\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)/i);
+  const putMatch = s.match(/:\s*put\s*\(\s*[",](?:remc|rem|ntc)[",]?\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)/i);
   if (putMatch) {
     const cost = String(putMatch[1] || '').trim();
     const validity = String(putMatch[2] || '').trim();
@@ -72,7 +72,7 @@ function parseMikhmonOnLogin(script, opts) {
   let remIdx = -1;
   for (let i = 0; i < parts.length; i++) {
     const norm = String(parts[i] || '').toLowerCase().replace(/[^a-z]/g, '');
-    if (norm === 'rem') {
+    if (norm === 'rem' || norm === 'remc' || norm === 'ntc') {
       remIdx = i;
       break;
     }
