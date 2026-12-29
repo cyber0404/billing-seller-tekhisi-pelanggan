@@ -61,7 +61,7 @@ test('dropdown hanya belum dipakai + tersimpan terpilih, tanpa label pemakai lai
 test('tersimpan belum ada di router tetap tampil terpilih di atas', () => {
   const sel = fakeSelect();
   const build = loadBuilder(sel);
-  build([{ name: '@LAIN', profile: 'x' }], '@TMPS-ANNISA', '@TMPS-ANNISA');
+  build([{ name: '@LAIN', profile: 'x' }], '@TMPS-ANNISA', '@TMPS-ANNISA', 'loaded');
   assert.equal(sel.children[0].value, '@TMPS-ANNISA');
   assert.match(sel.children[0].textContent, /belum ada di MikroTik router terpilih/);
   assert.equal(sel.value, '@TMPS-ANNISA');

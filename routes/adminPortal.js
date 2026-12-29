@@ -218,6 +218,199 @@ function auditMoney42(req, action, entityType, entityId, details) {
 function tx42(fn) {
   return typeof db.transaction === 'function' ? db.transaction(fn)() : fn();
 }
+
+/* Audit aktor dari sesi server (bukan kiriman form/klien) untuk
+   impor pelanggan + CRUD secret/profil MikroTik langsung. Detail
+   pemanggil wajib field aman saja: password/token tidak pernah
+   masuk audit. Mengembalikan false bila pencatatan gagal agar
+   pemanggil bisa melaporkannya jujur, bukan mengklaim tercatat. */
+function auditActorAction(req, action, entityType, entityId, details) {
+  const actor = invoiceAdminActor(req);
+  let ok = false;
+  try {
+    ok = auditSvc.logAuditTrail({
+      action, entity_type: entityType,
+      entity_id: entityId === null || entityId === undefined || entityId === ''
+        ? null : String(entityId),
+      actor_type: actor.type, actor_id: actor.id, actor_name: actor.name,
+      details: details || null,
+      ip_address: actor.ip, user_agent: actor.userAgent }) !== false;
+  } catch (_) { ok = false; }
+  if (!ok) logger.warn('[Audit] Gagal mencatat ' + action + ' ' + entityType);
+  return ok;
+}
+
+/* Daftar secret PPPoE untuk dropdown Tambah/Ubah Pelanggan
+   (patokan AliJaya): onlyUnused=1 hanya secret yang belum dipakai
+   pelanggan lain; secret tersimpan pelanggan yang sedang diubah
+   tetap lolos lewat excludeCustomerId. Pelanggan legacy
+   router_id NULL/0 milik router PPPoE, jadi username mereka ikut
+   terpakai juga saat router PPPoE dipilih eksplisit numerik —
+   tanpa ini secret yang sama bisa dipilih untuk dua pelanggan.
+   Password hanya untuk admin login, peran lain disaring. */
+async function handleMikrotikPppoeUsers(req, res, rawRouterId) {
+  try {
+    // Kosong = router PPPoE nyata (termasuk settings_json), bukan
+    // router DB pertama yang bisa MikroTik Voucher. Pilihan
+    // eksplisit dihormati apa adanya.
+    const routerId = roleRouterIdOrDefault(rawRouterId, 'pppoe');
+    const onlyUnused = String(req.query.onlyUnused || '') === '1';
+    const excludeRaw = String(req.query.excludeCustomerId ?? '').trim();
+    const excludeCustomerId = /^\d+$/.test(excludeRaw) &&
+      Number(excludeRaw) > 0 ? Number(excludeRaw) : null;
+    const users = (await mikrotikService.getPppoeUsers(routerId) || [])
+      .map(u => {
+        const safe = { ...u };
+        if (!req.session?.isAdmin) delete safe.password;
+        return safe;
+      });
+    res.set('Cache-Control', 'no-store, private');
+    if (!onlyUnused) return res.json(users);
+
+    const routerIdText = String(routerId ?? '').trim();
+    const numericRouterId = /^\d+$/.test(routerIdText) &&
+      Number(routerIdText) > 0 ? Number(routerIdText) : null;
+    // Router ini router PPPoE? settings_json/null = PPPoE nyata
+    // dari settings/default. Numerik: cocok router PPPoE hasil
+    // resolusi peran (default/label/daftar PPPoE). Router yang
+    // terbukti khusus Voucher tidak menarik pelanggan legacy;
+    // peran belum teridentifikasi tetap menariknya (sisi aman
+    // anti-dobel: menyembunyikan, tidak pernah menawarkan dobel).
+    let isPppoeRouter = routerId === 'settings_json' || routerId === null ||
+      routerId === undefined;
+    if (!isPppoeRouter && numericRouterId !== null) {
+      const pppoeIds = new Set();
+      const voucherIds = new Set();
+      const defId = defaultRoleRouterId('pppoe');
+      if (defId !== null && defId !== undefined) pppoeIds.add(String(defId));
+      const labels = roleRouterLabels();
+      if (labels.pppoeRouter) pppoeIds.add(String(labels.pppoeRouter.id));
+      if (labels.voucherRouter) voucherIds.add(String(labels.voucherRouter.id));
+      try {
+        const info = mikrotikService.voucherRouterInfo();
+        for (const r of (info.pppoeRouters || [])) pppoeIds.add(String(r.id));
+        for (const r of (info.voucherRouters || [])) voucherIds.add(String(r.id));
+      } catch (_) {}
+      isPppoeRouter = pppoeIds.has(String(numericRouterId)) ||
+        !voucherIds.has(String(numericRouterId));
+    }
+    const routerConds = [];
+    const params = [];
+    if (numericRouterId !== null) {
+      routerConds.push('router_id IS ?');
+      params.push(numericRouterId);
+    }
+    if (isPppoeRouter) routerConds.push('(router_id IS NULL OR router_id = 0)');
+    let sql = "SELECT pppoe_username FROM customers WHERE " +
+      "pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''";
+    // Tanpa kondisi router yang dikenal (mis. ID asing bukan
+    // numerik/settings_json): semua username pelanggan dianggap
+    // terpakai, jangan tawarkan secret yang mungkin dobel.
+    if (routerConds.length) sql += ' AND (' + routerConds.join(' OR ') + ')';
+    if (excludeCustomerId) { sql += ' AND id != ?'; params.push(excludeCustomerId); }
+    const rows = db.prepare(sql).all(...params);
+    const used = new Set();
+    for (const r of rows) {
+      const name = String(r.pppoe_username).trim();
+      if (!name) continue;
+      // Unik username pelanggan tidak peka huruf besar/kecil
+      // (customerService), saringan dropdown mengikuti itu.
+      used.add(name);
+      used.add(name.toLowerCase());
+    }
+    const filtered = (Array.isArray(users) ? users : []).filter(u => u && u.name &&
+      !used.has(String(u.name).trim()) &&
+      !used.has(String(u.name).trim().toLowerCase()));
+    return res.json(filtered);
+  } catch (e) {
+    return res.status(500).json({ error: e.message });
+  }
+}
+
+/* Sinkron satu pelanggan hasil impor ke MikroTik, meniru jalur
+   Tambah/Ubah Pelanggan: secret PPPoE di-upsert (ada = profil +
+   password diperbarui, belum ada = dibuat; secret tidak pernah
+   dihapus), user Hotspot pelanggan di-upsert, Static IP tidak
+   punya secret. Hasil jujur per pelanggan: synced/skipped/
+   failed + alasan; pemanggil tidak menggagalkan impor lain. */
+async function syncImportedCustomerToMikrotik(customer) {
+  const cust = customer || {};
+  const connectionType = String(cust.connection_type || 'pppoe')
+    .trim().toLowerCase() || 'pppoe';
+  const status = String(cust.status || 'active').trim().toLowerCase();
+  const radiusEnabled = getSetting('radius_enabled', '0') === '1';
+  if (radiusEnabled && Number(cust.is_radius) === 1) {
+    return { status: 'skipped', reason: 'mode RADIUS, secret tidak ke MikroTik' };
+  }
+  const packageProfile = () => {
+    if (!cust.package_id) return '';
+    const pkg = customerSvc.getPackageById(cust.package_id);
+    return pkg ? String(pkg.name || '').trim() : '';
+  };
+  try {
+    if (connectionType === 'pppoe') {
+      const username = String(cust.pppoe_username || '').trim();
+      if (!username) {
+        return { status: 'skipped', reason: 'tanpa nama pengguna PPPoE' };
+      }
+      const targetProfile = status === 'suspended'
+        ? String(cust.isolir_profile || 'isolir').trim() || 'isolir'
+        : packageProfile();
+      if (!targetProfile) {
+        return { status: 'failed',
+          reason: 'paket/profil tujuan kosong, secret belum disinkronkan' };
+      }
+      const routerId = cust.router_id
+        ? Number(cust.router_id)
+        : (defaultRoleRouterId('pppoe') ??
+          customerSvc.getEffectiveRouterId(null));
+      if (routerId === null || routerId === undefined || routerId === '') {
+        return { status: 'failed',
+          reason: 'router PPPoE belum teridentifikasi, secret belum disinkronkan' };
+      }
+      const payload = {
+        username, profile: targetProfile,
+        remoteAddress: String(cust.pppoe_remote_address || '').trim()
+      };
+      payload.password = String(cust.pppoe_password || '');
+      // Nonaktif/ditangguhkan: secret dimatikan. Suspended tetap
+      // hidup di profil isolir (portal isolir), aktif tidak
+      // menyentuh saklar disabled secret lama.
+      if (status === 'inactive' || status === 'ditangguhkan') {
+        payload.disabled = true;
+      }
+      await mikrotikService.upsertPppoeSecret(routerId, payload);
+      return { status: 'synced', routerId, profile: targetProfile };
+    }
+    if (connectionType === 'hotspot') {
+      const username = String(cust.hotspot_username || '').trim();
+      if (!username) {
+        return { status: 'skipped', reason: 'tanpa nama pengguna Hotspot' };
+      }
+      const profile = String(cust.hotspot_profile || '').trim() ||
+        packageProfile();
+      if (!profile) {
+        return { status: 'failed',
+          reason: 'profil Hotspot tujuan kosong, user belum disinkronkan' };
+      }
+      await mikrotikService.upsertHotspotUser({
+        username,
+        password: String(cust.hotspot_password || '').trim() || username,
+        profile,
+        macAddress: String(cust.mac_address || '').trim(),
+        disabled: status !== 'active'
+      }, cust.router_id ? Number(cust.router_id) : null);
+      return { status: 'synced', routerId: cust.router_id || null, profile };
+    }
+    return { status: 'skipped',
+      reason: 'tipe koneksi ' + connectionType + ' tidak punya secret MikroTik' };
+  } catch (e) {
+    return { status: 'failed',
+      reason: String((e && e.message) || e || 'gagal sinkron MikroTik')
+        .slice(0, 200) };
+  }
+}
+
 function personMoneyChanges42(req, table, id, fields) {
   const cols = ['id', 'username', 'name', ...fields].join(', ');
   const prev = db.prepare(`SELECT ${cols} FROM ${table} WHERE id=?`).get(id);
@@ -3570,72 +3763,17 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
     req.body.is_radius = isRadius;
 
     moneyIdemStore.beginEffect(custIdemScope); custEffectStarted = true;
-    const insertedCust = customerSvc.createCustomer(req.body);
+    req.body._syncMikrotik = true;
+    const insertedCust = await customerSvc.createCustomer(req.body);
+    let custSyncError = insertedCust && insertedCust.syncError ? String(insertedCust.syncError) : '';
+    const custSyncWarning = insertedCust && insertedCust.syncWarning ? String(insertedCust.syncWarning) : '';
     if (custIdemScope) {
       moneyIdemStore.complete(custIdemScope,
         { customerId: Number(insertedCust?.lastInsertRowid || insertedCust) || null });
       custIdemDone = true;
     }
     
-    // ========================================================================
-    // SYNC KE MIKROTIK - PENTING: SECRET TIDAK PERNAH DIHAPUS!
-    // ========================================================================
-    // Logika:
-    // - Jika RADIUS OFFLINE: SELALU create/update secret ke MikroTik
-    // - Jika RADIUS AKTIF tapi is_radius=0: Hybrid mode, tetap ke MikroTik
-    // - Jika RADIUS AKTIF dan is_radius=1: Full RADIUS mode, skip MikroTik
-    // 
-    // CATATAN: Kode ini TIDAK PERNAH menghapus secret dari MikroTik!
-    //          Hanya CREATE (jika belum ada) atau UPDATE PROFILE (jika sudah ada)
-    // ========================================================================
-    const shouldSyncToMikrotik = !radiusEnabled || !isRadius;
-    if (connectionType === 'pppoe' && req.body.pppoe_username && shouldSyncToMikrotik) {
-      const password = String(req.body.pppoe_password || '').trim();
-      const remoteAddress = String(req.body.pppoe_remote_address || '').trim();
-      
-      // If manual input (password provided), create PPPoE secret in MikroTik
-      if (password) {
-        let targetProfile = '';
-        if (String(req.body.status || '').trim().toLowerCase() === 'suspended') {
-          targetProfile = req.body.isolir_profile || 'isolir';
-        } else if (req.body.package_id) {
-          const pkg = customerSvc.getPackageById(req.body.package_id);
-          if (pkg) targetProfile = pkg.name;
-        }
-        
-        if (targetProfile) {
-          try {
-            await mikrotikService.createPppoeSecret({
-              username: req.body.pppoe_username,
-              password: password,
-              profile: targetProfile,
-              remoteAddress: remoteAddress,
-              routerId: req.body.router_id
-            });
-            logger.info(`[Add Customer] Created PPPoE secret "${req.body.pppoe_username}" in MikroTik (RADIUS ${radiusEnabled ? 'ON' : 'OFF'})`);
-          } catch (mErr) {
-            logger.error('Mikrotik create PPPoE secret error:', mErr);
-          }
-        }
-      } else {
-        // If from MikroTik list (no password input), just update profile
-        let targetProfile = '';
-        if (String(req.body.status || '').trim().toLowerCase() === 'suspended') {
-          targetProfile = req.body.isolir_profile || 'isolir';
-        } else if (req.body.package_id) {
-          const pkg = customerSvc.getPackageById(req.body.package_id);
-          if (pkg) targetProfile = pkg.name;
-        }
-        if (targetProfile) {
-          try {
-            await mikrotikService.setPppoeProfile(req.body.pppoe_username, targetProfile, req.body.router_id);
-            logger.info(`[Add Customer] Updated PPPoE profile for "${req.body.pppoe_username}" to "${targetProfile}"`);
-          } catch (mErr) {
-            logger.error('Mikrotik sync error (create):', mErr);
-          }
-        }
-      }
-    }
+    // Sinkron secret PPPoE: customerService (await di atas), syncError jujur.
     if (connectionType === 'hotspot' && req.body.hotspot_username) {
       const disabled = String(req.body.status || 'active').toLowerCase() !== 'active';
       try {
@@ -3647,11 +3785,11 @@ router.post('/customers', requireAdminSession, express.urlencoded({ extended: tr
           disabled
         }, req.body.router_id ? Number(req.body.router_id) : null);
       } catch (mErr) {
-        console.error('Mikrotik sync error (create hotspot):', mErr);
+        console.error('Mikrotik sync error (create hotspot):', mErr); custSyncError = (custSyncError ? custSyncError + ' ' : '') + 'Hotspot: ' + mErr.message;
       }
     }
 
-    req.session._msg = { type: 'success', text: `Pelanggan "${req.body.name}" berhasil ditambahkan.` };
+    req.session._msg = custSyncError ? { type: 'warning', text: `Pelanggan "${req.body.name}" tersimpan, TETAPI sinkron MikroTik gagal: ${custSyncError}` } : { type: 'success', text: `Pelanggan "${req.body.name}" berhasil ditambahkan.` + (custSyncWarning ? ' ' + custSyncWarning : '') };
   } catch (e) {
     if (custIdemDone) {
       req.session._msg = { type: 'warning', text: 'Pelanggan sudah ditambahkan. Jangan simpan lagi; periksa daftar pelanggan.' };
@@ -3832,69 +3970,12 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
     req.body._requireMoneyConfirm = true;
     req.body._actor_type = 'admin';
     req.body._actor_name = req.session.adminUser || 'Admin';
-    customerSvc.updateCustomer(req.params.id, req.body);
+    req.body._syncMikrotik = true;
+    const updatedCust = await customerSvc.updateCustomer(req.params.id, req.body);
+    let custSyncError = updatedCust && updatedCust.syncError ? String(updatedCust.syncError) : '';
+    const custSyncWarning = updatedCust && updatedCust.syncWarning ? String(updatedCust.syncWarning) : '';
     
-    // ========================================================================
-    // SYNC KE MIKROTIK SAAT EDIT - PENTING: SECRET TIDAK PERNAH DIHAPUS!
-    // ========================================================================
-    // Logika:
-    // - Jika RADIUS OFFLINE: SELALU sync ke MikroTik
-    // - Jika RADIUS AKTIF tapi is_radius=0: Hybrid mode, tetap sync ke MikroTik  
-    // - Jika RADIUS AKTIF dan is_radius=1: Full RADIUS mode, skip MikroTik
-    //
-    // Proses:
-    // 1. Cek apakah secret sudah ada di MikroTik
-    // 2. Jika sudah ada: UPDATE PROFILE saja (TIDAK HAPUS!)
-    // 3. Jika belum ada: CREATE secret baru (jika ada password)
-    // 
-    // CATATAN: Kode ini TIDAK PERNAH menghapus secret dari MikroTik!
-    // ========================================================================
-    const shouldSyncToMikrotik = !radiusEnabled || !isRadius;
-    if (connectionType === 'pppoe' && req.body.pppoe_username && shouldSyncToMikrotik) {
-      try {
-        const newUsername = String(req.body.pppoe_username || '').trim();
-        const newPassword = String(req.body.pppoe_password || '').trim();
-        const remoteAddress = String(req.body.pppoe_remote_address || '').trim();
-        
-        let targetProfile = '';
-        if (String(req.body.status || '').trim().toLowerCase() === 'suspended') {
-          targetProfile = req.body.isolir_profile || 'isolir';
-        } else if (req.body.package_id) {
-          const pkg = customerSvc.getPackageById(req.body.package_id);
-          if (pkg) targetProfile = pkg.name;
-        }
-        
-        if (targetProfile) {
-          try {
-            // Cek apakah secret sudah ada di MikroTik
-            const secrets = await mikrotikService.getPppoeSecrets(req.body.router_id);
-            const existingSecret = secrets.find(s => String(s.name || '').trim() === newUsername);
-            
-            if (existingSecret) {
-              // Secret sudah ada, hanya update profile
-              await mikrotikService.setPppoeProfile(newUsername, targetProfile, req.body.router_id);
-              logger.info(`[Edit Customer] Updated PPPoE profile for "${newUsername}" to "${targetProfile}"`);
-            } else if (newPassword) {
-              // Secret belum ada DAN ada password, create secret baru ke MikroTik
-              await mikrotikService.createPppoeSecret({
-                username: newUsername,
-                password: newPassword,
-                profile: targetProfile,
-                remoteAddress: remoteAddress,
-                routerId: req.body.router_id
-              });
-              logger.info(`[Edit Customer] Created NEW PPPoE secret for "${newUsername}" in MikroTik`);
-            } else {
-              logger.warn(`[Edit Customer] Cannot create PPPoE secret for "${newUsername}" - password not provided`);
-            }
-          } catch (mErr) {
-            logger.error('Mikrotik sync error (update PPPoE):', mErr.message);
-          }
-        }
-      } catch (syncErr) {
-        logger.warn(`[Update] MikroTik API sync skipped/failed for customer ${customerId}: ${syncErr.message}`);
-      }
-    }
+    // Sinkron secret PPPoE: customerService (await di atas), syncError jujur.
     if (connectionType === 'hotspot' && req.body.hotspot_username) {
       try {
         const oldUsername = oldCustomer ? String(oldCustomer.hotspot_username || '').trim() : '';
@@ -3927,11 +4008,11 @@ router.post('/customers/:id/update', requireAdminSession, express.urlencoded({ e
           disabled
         }, req.body.router_id ? Number(req.body.router_id) : null);
       } catch (mErr) {
-        logger.warn(`[Update] Mikrotik sync error (update hotspot): ${mErr.message}`);
+        logger.warn(`[Update] Mikrotik sync error (update hotspot): ${mErr.message}`); custSyncError = (custSyncError ? custSyncError + ' ' : '') + 'Hotspot: ' + mErr.message;
       }
     }
 
-    req.session._msg = { type: 'success', text: 'Data pelanggan berhasil diperbarui.' };
+    req.session._msg = custSyncError ? { type: 'warning', text: 'Data pelanggan tersimpan, TETAPI sinkron MikroTik gagal: ' + custSyncError } : { type: 'success', text: 'Data pelanggan berhasil diperbarui.' + (custSyncWarning ? ' ' + custSyncWarning : '') };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal memperbarui: ' + e.message };
   }
@@ -4170,28 +4251,112 @@ router.post('/customers/import', requireAdminSession, upload.single('file'), asy
     const odps = odpSvc.getAllOdps();
     const routers = mikrotikService.getAllRouters();
     let created = 0, updated = 0, skipped = 0;
+    let syncOk = 0, syncFailed = 0, syncSkipped = 0, auditFailed = 0;
     const skipReasons = [];
+    const syncFailReasons = [];
+    const actor = invoiceAdminActor(req);
     for (const row of rows) {
       const cleanRow = {};
       Object.keys(row).forEach(key => { cleanRow[key.trim()] = row[key]; });
       const norm = normalizeImportRow(cleanRow, { packages, odps, routers });
       if (!norm.ok) { skipped++; if (skipReasons.length < 5) skipReasons.push(norm.reason); continue; }
-      // Dedupe: ID lama, atau username PPPoE sama pada router sama.
-      // Data lama digabung agar kolom kosong (termasuk password)
-      // tidak mengosongkan nilai tersimpan.
-      const existingList = customerSvc.getAllCustomers();
-      const existing = findExistingCustomer(norm.id, norm.data, existingList);
-      if (existing) {
-        customerSvc.updateCustomer(existing.id, mergeImportWithExisting(norm.data, existing));
-        updated++;
-      } else {
-        customerSvc.createCustomer(norm.data);
-        created++;
+      // Satu baris gagal (termasuk konfirmasi uang yang belum
+      // diberikan) tidak menggagalkan baris lain; alasan dicatat
+      // apa adanya di hasil akhir.
+      try {
+        // Dedupe: ID lama, atau username PPPoE sama pada router sama.
+        // Data lama digabung agar kolom kosong (termasuk password)
+        // tidak mengosongkan nilai tersimpan.
+        const existingList = customerSvc.getAllCustomers();
+        const existing = findExistingCustomer(norm.id, norm.data, existingList);
+        let customerId = null;
+        let action = null;
+        let fallbackRow = null;
+        if (existing) {
+          const merged = mergeImportWithExisting(norm.data, existing);
+          // Jalur edit mewajibkan konfirmasi uang untuk perubahan
+          // status/paket/tanggal+saklar isolir/reset promo/masa
+          // aktif; impor tidak melonggarkannya. Konfirmasi hanya
+          // dari field form impor (confirm_money_settings), tidak
+          // pernah dianggap ada. Baris sensitif tanpa konfirmasi
+          // dilewati beralasan, data lama tidak diubah.
+          merged._requireMoneyConfirm = true;
+          merged._actor_type = actor.type;
+          merged._actor_name = actor.name;
+          merged.confirm_money_settings = req.body?.confirm_money_settings;
+          customerSvc.updateCustomer(existing.id, merged);
+          customerId = existing.id;
+          action = 'CUSTOMER_IMPORT_UPDATE';
+          fallbackRow = merged;
+          updated++;
+        } else {
+          const inserted = customerSvc.createCustomer(norm.data);
+          customerId = Number(inserted?.lastInsertRowid) || null;
+          action = 'CUSTOMER_IMPORT_CREATE';
+          fallbackRow = norm.data;
+          created++;
+        }
+        // Sinkron MikroTik per pelanggan dari baris tersimpan
+        // akhir (gabungan/default sudah diterapkan). Gagal sinkron
+        // tidak membatalkan pelanggan dan tidak menghentikan
+        // impor; dihitung + disebut alasannya di hasil.
+        let fresh = null;
+        try {
+          fresh = customerId ? customerSvc.getCustomerById(customerId) : null;
+        } catch (_) { fresh = null; }
+        const sync = await syncImportedCustomerToMikrotik(
+          fresh || { ...fallbackRow, id: customerId });
+        if (sync.status === 'synced') syncOk++;
+        else if (sync.status === 'failed') {
+          syncFailed++;
+          logger.warn('[Import] Sinkron MikroTik pelanggan ' +
+            (norm.data.name || customerId) + ' gagal: ' + sync.reason);
+          if (syncFailReasons.length < 5) {
+            syncFailReasons.push((norm.data.name || ('#' + customerId)) +
+              ': ' + sync.reason);
+          }
+        } else syncSkipped++;
+        // Audit per pelanggan dengan aktor sesi; tanpa password/
+        // NIK/nomor HP di detail.
+        const audited = auditActorAction(req, action, 'customer',
+          customerId, {
+            customerName: norm.data.name || '',
+            source: 'import_excel',
+            connectionType: (fresh && fresh.connection_type) ||
+              norm.data.connection_type || 'pppoe',
+            routerId: (fresh && fresh.router_id) ??
+              norm.data.router_id ?? null,
+            pppoeUsername: (fresh && fresh.pppoe_username) ||
+              norm.data.pppoe_username || '',
+            mikrotikSync: sync.status,
+            mikrotikSyncReason: sync.reason || null,
+            mikrotikProfile: sync.profile || null
+          });
+        if (!audited) auditFailed++;
+      } catch (rowErr) {
+        skipped++;
+        if (skipReasons.length < 5) {
+          skipReasons.push((norm.data.name ? norm.data.name + ': ' : '') +
+            String((rowErr && rowErr.message) || rowErr).slice(0, 200));
+        }
       }
     }
-    req.session._msg = { type: skipped ? 'warning' : 'success',
+    const summaryAudited = auditActorAction(req, 'CUSTOMER_IMPORT',
+      'customer', null, {
+        source: 'import_excel', totalRows: rows.length,
+        created, updated, skipped,
+        mikrotikSynced: syncOk, mikrotikSyncFailed: syncFailed,
+        mikrotikSyncSkipped: syncSkipped,
+        skipReasons, syncFailReasons
+      });
+    if (!summaryAudited) auditFailed++;
+    req.session._msg = {
+      type: (skipped || syncFailed || auditFailed) ? 'warning' : 'success',
       text: `Impor pelanggan selesai: ${created} baru, ${updated} diperbarui, ${skipped} dilewati` +
         (skipReasons.length ? ` (${skipReasons.join('; ')})` : '') +
+        `. Sinkron MikroTik: ${syncOk} berhasil, ${syncFailed} gagal, ${syncSkipped} dilewati` +
+        (syncFailReasons.length ? ` (${syncFailReasons.join('; ')})` : '') +
+        (auditFailed ? `. Audit log gagal dicatat untuk ${auditFailed} catatan.` : '') +
         '. Password lama tidak dikosongkan; ekspor tetap tanpa password.' };
   } catch (e) {
     logger.error('Import error:', e);
@@ -9087,29 +9252,7 @@ router.get('/api/mikrotik/profiles', requireAdmin, async (req, res) => {
 });
 
 router.get('/api/mikrotik/users', requireAdmin, async (req, res) => {
-  try {
-    // User PPPoE: kosong = router PPPoE nyata (termasuk settings_json),
-    // bukan router DB pertama yang bisa MikroTik Voucher. Pilihan
-    // eksplisit dihormati apa adanya.
-    const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
-    const onlyUnused = String(req.query.onlyUnused || '') === '1';
-    if (!onlyUnused) return res.json(users);
-
-    // Pelanggan legacy router_id NULL/0 milik router PPPoE settings.
-    const legacy = routerId === 'settings_json' || routerId === null;
-    const rows = legacy
-      ? (excludeCustomerId
-        ? db.prepare("SELECT pppoe_username FROM customers WHERE (router_id IS NULL OR router_id = 0) AND id != ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(excludeCustomerId)
-        : db.prepare("SELECT pppoe_username FROM customers WHERE (router_id IS NULL OR router_id = 0) AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all())
-      : (excludeCustomerId
-        ? db.prepare("SELECT pppoe_username FROM customers WHERE router_id IS ? AND id != ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(routerId, excludeCustomerId)
-        : db.prepare("SELECT pppoe_username FROM customers WHERE router_id IS ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(routerId));
-    const used = new Set(rows.map(r => String(r.pppoe_username).trim()).filter(Boolean));
-    const filtered = (Array.isArray(users) ? users : []).filter(u => u && u.name && !used.has(String(u.name).trim()));
-    res.json(filtered);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  return handleMikrotikPppoeUsers(req, res, req.query.routerId);
 });
 
 // ─── MIKROTIK MONITORING ───────────────────────────────────────────────────
@@ -10493,6 +10636,25 @@ router.post('/api/vouchers/batches/:id/delete', requireAdmin, express.json(), as
   }
 });
 
+/* Detail audit CRUD secret/profil MikroTik langsung: daftar
+   putih field aman saja. Password tidak pernah dicatat, hanya
+   penanda bahwa password ikut dikirim/diganti. */
+function mikrotikCrudAuditDetails(routerId, body) {
+  const src = body && typeof body === 'object' ? body : {};
+  const details = { routerId: routerId ?? null };
+  for (const key of ['name', 'profile', 'service', 'comment', 'disabled',
+    'local-address', 'remote-address', 'caller-id', 'rate-limit']) {
+    if (src[key] !== undefined && src[key] !== null &&
+        String(src[key]).trim() !== '') {
+      details[key] = String(src[key]).trim().slice(0, 200);
+    }
+  }
+  if (src.password !== undefined && String(src.password || '') !== '') {
+    details.passwordChanged = true;
+  }
+  return details;
+}
+
 router.get('/api/mikrotik/secrets', requireAdmin, async (req, res) => {
   try {
     const rows = await mikrotikService.getPppoeSecrets(roleRouterIdOrDefault(req.query.routerId, 'pppoe'));
@@ -10508,15 +10670,37 @@ router.get('/api/mikrotik/secrets', requireAdmin, async (req, res) => {
 });
 
 router.post('/api/mikrotik/secrets', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.addPppoeSecret(req.body, roleRouterIdOrDefault(req.query.routerId, 'pppoe')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
+    await mikrotikService.addPppoeSecret(req.body, routerId);
+    const auditRecorded = auditActorAction(req,
+      'MIKROTIK_PPPOE_SECRET_CREATE', 'mikrotik_pppoe_secret',
+      req.body?.name || null, mikrotikCrudAuditDetails(routerId, req.body));
+    res.json({ success: true, auditRecorded });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post('/api/mikrotik/secrets/:id/update', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.updatePppoeSecret(req.params.id, req.body, roleRouterIdOrDefault(req.query.routerId, 'pppoe')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
+    await mikrotikService.updatePppoeSecret(req.params.id, req.body, routerId);
+    const auditRecorded = auditActorAction(req,
+      'MIKROTIK_PPPOE_SECRET_UPDATE', 'mikrotik_pppoe_secret',
+      req.params.id, mikrotikCrudAuditDetails(routerId, req.body));
+    res.json({ success: true, auditRecorded });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.post('/api/mikrotik/secrets/:id/delete', requireAdmin, async (req, res) => {
-  try { await mikrotikService.deletePppoeSecret(req.params.id, roleRouterIdOrDefault(req.query.routerId, 'pppoe')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
+    await mikrotikService.deletePppoeSecret(req.params.id, routerId);
+    const auditRecorded = auditActorAction(req,
+      'MIKROTIK_PPPOE_SECRET_DELETE', 'mikrotik_pppoe_secret',
+      req.params.id,
+      mikrotikCrudAuditDetails(routerId, { name: req.query.name }));
+    res.json({ success: true, auditRecorded });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 router.get('/api/mikrotik/hotspot-users', requireAdmin, async (req, res) => {
@@ -10645,15 +10829,37 @@ router.get('/api/mikrotik/ip-pools', requireAdmin, async (req, res) => {
   try { res.json(await mikrotikService.getIpPools(roleRouterIdOrDefault(req.query.routerId, 'pppoe'))); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// PPPoE Profiles CRUD
+// PPPoE Profiles CRUD (audit aktor sama secret di atas)
 router.post('/api/mikrotik/pppoe-profiles', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.addPppoeProfile(req.body, roleRouterIdOrDefault(req.query.routerId, 'pppoe')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
+    await mikrotikService.addPppoeProfile(req.body, routerId);
+    const auditRecorded = auditActorAction(req,
+      'MIKROTIK_PPPOE_PROFILE_CREATE', 'mikrotik_pppoe_profile',
+      req.body?.name || null, mikrotikCrudAuditDetails(routerId, req.body));
+    res.json({ success: true, auditRecorded });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/api/mikrotik/pppoe-profiles/:id/update', requireAdmin, express.json(), async (req, res) => {
-  try { await mikrotikService.updatePppoeProfile(req.params.id, req.body, roleRouterIdOrDefault(req.query.routerId, 'pppoe')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
+    await mikrotikService.updatePppoeProfile(req.params.id, req.body, routerId);
+    const auditRecorded = auditActorAction(req,
+      'MIKROTIK_PPPOE_PROFILE_UPDATE', 'mikrotik_pppoe_profile',
+      req.params.id, mikrotikCrudAuditDetails(routerId, req.body));
+    res.json({ success: true, auditRecorded });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/api/mikrotik/pppoe-profiles/:id/delete', requireAdmin, async (req, res) => {
-  try { await mikrotikService.deletePppoeProfile(req.params.id, roleRouterIdOrDefault(req.query.routerId, 'pppoe')); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
+    await mikrotikService.deletePppoeProfile(req.params.id, routerId);
+    const auditRecorded = auditActorAction(req,
+      'MIKROTIK_PPPOE_PROFILE_DELETE', 'mikrotik_pppoe_profile',
+      req.params.id,
+      mikrotikCrudAuditDetails(routerId, { name: req.query.name }));
+    res.json({ success: true, auditRecorded });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // Hotspot User Profiles CRUD
@@ -12708,24 +12914,11 @@ router.get('/api/mikrotik/profiles/:routerId', requireAdmin, async (req, res) =>
   }
 });
 
+// Bentuk lama /users/:routerId disamakan persis endpoint utama:
+// onlyUnused/excludeCustomerId, pelanggan legacy router PPPoE,
+// dan penyaringan password non-admin yang sama.
 router.get('/api/mikrotik/users/:routerId', requireAdmin, async (req, res) => {
-  try {
-    const routerId = req.params.routerId ? Number(req.params.routerId) : null;
-    const onlyUnused = String(req.query.onlyUnused || '') === '1';
-    const excludeCustomerId = req.query.excludeCustomerId ? Number(req.query.excludeCustomerId) : null;
-    const users = (await mikrotikService.getPppoeUsers(routerId) || [])
-      .map(u => { const safe = { ...u }; if (!req.session?.isAdmin) delete safe.password; return safe; });
-    if (!onlyUnused) return res.json(users);
-
-    const rows = excludeCustomerId
-      ? db.prepare("SELECT pppoe_username FROM customers WHERE router_id IS ? AND id != ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(routerId, excludeCustomerId)
-      : db.prepare("SELECT pppoe_username FROM customers WHERE router_id IS ? AND pppoe_username IS NOT NULL AND TRIM(pppoe_username) != ''").all(routerId);
-    const used = new Set(rows.map(r => String(r.pppoe_username).trim()).filter(Boolean));
-    const filtered = (Array.isArray(users) ? users : []).filter(u => u && u.name && !used.has(String(u.name).trim()));
-    res.json(filtered);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  return handleMikrotikPppoeUsers(req, res, req.params.routerId);
 });
 // ─── ATTENDANCE MANAGEMENT ───────────────────────────────────────────────────
 

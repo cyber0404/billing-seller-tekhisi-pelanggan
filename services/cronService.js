@@ -20,6 +20,40 @@ const moneyStatus42 = require('../utils/moneyStatus');
 // kosong/asing = default pemanggil, bukan truthy string).
 const boolSetting44 = require('../utils/backupSchedule').parseBooleanSetting;
 
+/**
+ * Profil malam/FUP/normal HANYA untuk pelanggan aktif.
+ * Pelanggan terisolir/ditangguhkan/nonaktif tidak boleh
+ * diganti profilnya oleh cron: mengganti profil isolir ke
+ * profil malam/FUP/normal sama saja membuka isolir diam-diam
+ * walau status lokal tetap suspended. Status dicek ulang
+ * segar di dalam kunci jaringan per pelanggan yang sama
+ * dengan isolir/buka isolir (customerService), jadi balapan
+ * "cron baca aktif -> admin isolir -> cron timpa profil"
+ * tidak bisa terjadi: salah satu selesai duluan, yang lain
+ * membaca status terbaru.
+ */
+const ACTIVE_CUSTOMER_SQL = "LOWER(TRIM(COALESCE(c.status,''))) IN ('active','aktif')";
+async function applyCronPppoeProfileIfActive(customer, profileName, label) {
+  const run = async () => {
+    const fresh = db.prepare(
+      'SELECT id, name, status, pppoe_username, router_id FROM customers WHERE id=?'
+    ).get(customer.id);
+    const status = String((fresh && fresh.status) || '').trim().toLowerCase();
+    if (!fresh || !['active', 'aktif'].includes(status) ||
+        !String(fresh.pppoe_username || '').trim()) {
+      logger.info(`[CRON] ${label}: pelanggan ${customer.id} dilewati ` +
+        `(status ${status || '-'} bukan aktif); profil MikroTik tidak diubah.`);
+      return false;
+    }
+    await mikrotikService.setPppoeProfile(
+      fresh.pppoe_username, profileName, fresh.router_id);
+    return true;
+  };
+  return typeof customerSvc.withCustomerNetworkLock === 'function'
+    ? customerSvc.withCustomerNetworkLock(customer.id, run)
+    : run();
+}
+
 // Helper: Random delay generator untuk smart rate limiting
 function getRandomDelay(baseDelayMs, varianceMs = 3000) {
   const minDelay = Math.max(baseDelayMs - varianceMs, 2000);
@@ -1664,6 +1698,7 @@ function startCronJobs() {
            FROM customers c
            JOIN packages p ON c.package_id = p.id
            WHERE c.pppoe_username IS NOT NULL AND c.pppoe_username != ''
+             AND ${ACTIVE_CUSTOMER_SQL}
              AND p.use_night_speed = 1 AND p.night_profile_name IS NOT NULL AND p.night_profile_name != ''
            LIMIT ? OFFSET ?`
         ).all(BATCH_SIZE, offset);
@@ -1673,8 +1708,7 @@ function startCronJobs() {
         for (const c of batch) {
           try {
             logger.info(`[CRON] Switching ${c.name} to Night Profile: ${c.night_profile_name}`);
-            await mikrotikService.setPppoeProfile(c.pppoe_username, c.night_profile_name, c.router_id);
-            count++;
+            if (await applyCronPppoeProfileIfActive(c, c.night_profile_name, 'Jam Kalong')) count++;
           } catch (err) {
             logger.error(`[CRON] Gagal switch Jam Kalong untuk ${c.name}: ${err.message}`);
           }
@@ -1704,6 +1738,7 @@ function startCronJobs() {
            FROM customers c
            JOIN packages p ON c.package_id = p.id
            WHERE c.pppoe_username IS NOT NULL AND c.pppoe_username != ''
+             AND ${ACTIVE_CUSTOMER_SQL}
              AND p.use_night_speed = 1
            LIMIT ? OFFSET ?`
         ).all(BATCH_SIZE, offset);
@@ -1713,8 +1748,7 @@ function startCronJobs() {
         for (const c of batch) {
           try {
             logger.info(`[CRON] Restoring ${c.name} to Normal Profile: ${c.normal_profile}`);
-            await mikrotikService.setPppoeProfile(c.pppoe_username, c.normal_profile, c.router_id);
-            count++;
+            if (await applyCronPppoeProfileIfActive(c, c.normal_profile, 'Jam Kalong selesai')) count++;
           } catch (err) {
             logger.error(`[CRON] Gagal restore profil normal untuk ${c.name}: ${err.message}`);
           }
@@ -1806,6 +1840,7 @@ function startCronJobs() {
            FROM customers c
            JOIN packages p ON c.package_id = p.id
            WHERE c.pppoe_username IS NOT NULL AND c.pppoe_username != ''
+             AND ${ACTIVE_CUSTOMER_SQL}
              AND p.use_fup = 1 AND p.fup_limit_gb > 0
              AND p.fup_profile_name IS NOT NULL AND p.fup_profile_name != ''
            LIMIT ? OFFSET ?`
@@ -1821,8 +1856,7 @@ function startCronJobs() {
           if (totalGB >= c.fup_limit_gb) {
             logger.warn(`[CRON] FUP: ${c.name} (${totalGB.toFixed(2)} GB / ${c.fup_limit_gb} GB). Turunkan kecepatan...`);
             try {
-              await mikrotikService.setPppoeProfile(c.pppoe_username, c.fup_profile_name, c.router_id);
-              fupCount++;
+              if (await applyCronPppoeProfileIfActive(c, c.fup_profile_name, 'FUP')) fupCount++;
             } catch (err) {
               logger.error(`[CRON] Gagal apply FUP untuk ${c.name}: ${err.message}`);
             }
@@ -2110,4 +2144,5 @@ function startCronJobs() {
 
 module.exports = { startCronJobs, ensureBroadcastBaseline,
   broadcastRecheckDecision, runBroadcastSendGuarded,
-  runBirthdayGreetings };
+  runBirthdayGreetings, applyCronPppoeProfileIfActive,
+  ACTIVE_CUSTOMER_SQL };

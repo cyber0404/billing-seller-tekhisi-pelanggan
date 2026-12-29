@@ -18,6 +18,7 @@
     .usage-bar { height: 4px; background: var(--bg3); border-radius: 2px; margin: 4px 0; overflow: hidden; width: 100px; }
     .usage-fill { height: 100%; width: var(--p, 0%); background: var(--b, var(--primary)); transition: width 0.3s; }
     #picker-map { height: 400px; width: 100%; border-radius: 8px; margin-bottom: 15px; }
+    @media print { .cust-password-col { display: none !important; } }
     .picker-icon { color: var(--accent-text); font-size: 32px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); display: block; width: 32px; height: 32px; text-align: center; line-height: 32px; text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff; }
     
     /* Responsive Mobile CSS */
@@ -106,7 +107,7 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start">
         <div>
           <h2 style="font-size:16pt;font-weight:800;text-transform:uppercase;margin:0"><%= company %></h2>
-          <div style="font-size:10pt;color:#334155"><%= t('admin.customers.print_title', 'Daftar Data Pelanggan') %> &bull; Status: <%= ({active:'Aktif',suspended:'Isolir',isolated:'Isolir'})[String(filterStatus||'').toLowerCase()] || 'Semua' %></div>
+          <div style="font-size:10pt;color:#334155"><%= t('admin.customers.print_title', 'Daftar Data Pelanggan') %> &bull; Status: <%= ({active:'Aktif',aktif:'Aktif',suspended:'Isolir',isolated:'Isolir',isolir:'Isolir',terisolir:'Isolir',ditangguhkan:'Ditangguhkan',paused:'Ditangguhkan',deferred:'Ditangguhkan',inactive:'Pendaftar Baru / Nonaktif',nonaktif:'Nonaktif'})[String(filterStatus||'').trim().toLowerCase()] || (filterStatus ? 'Status belum terbaca' : 'Semua') %></div>
         </div>
         <div style="text-align:right;font-size:8.5pt;color:#475569">
           <div>Dicetak: <%= getNowLocal() %></div>
@@ -122,10 +123,10 @@
       <div class="card-hd">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <h6 style="margin:0;"><i class="bi bi-people"></i> <%= t('admin.customers.list', 'Daftar Pelanggan') %> (<%= customers.length %> tampil dari <%= stats.total %> total<%= (search || filterStatus || filterArea || selectedRouterId) ? ' — sesuai filter/router terpilih' : '' %>)</h6>
-          <span id="bulkCustCount" class="badge" style="display:none;background:rgba(59,130,246,0.15);color:var(--accent-text);border:1px solid rgba(59,130,246,0.3);font-size:11px;padding:4px 8px;">0 dipilih</span>
+          <% if (!_isCashierOnly) { %><span id="bulkCustCount" class="badge" style="display:none;background:rgba(59,130,246,0.15);color:var(--accent-text);border:1px solid rgba(59,130,246,0.3);font-size:11px;padding:4px 8px;">0 dipilih</span>
           <button type="button" class="btn btn-d btn-sm" id="bulkCustDeleteBtn" style="display:none;" title="Nonaktifkan Pelanggan Terpilih">
             <i class="bi bi-person-dash"></i> Nonaktifkan Terpilih
-          </button>
+          </button><% } %>
         </div>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn btn-g btn-sm" onclick="window.print()" title="Cetak Data Pelanggan"><i class="bi bi-printer"></i> Cetak</button>
@@ -146,6 +147,7 @@
             <option value=""><%= t('admin.customers.filter.all_status', 'Semua Status') %></option>
             <option value="active" <%= filterStatus==='active' ? 'selected':'' %>><%= t('admin.customers.filter.active', 'Aktif') %></option>
             <option value="suspended" <%= filterStatus==='suspended' ? 'selected':'' %>><%= t('admin.customers.filter.suspended', 'Isolir') %></option>
+            <option value="ditangguhkan" <%= filterStatus==='ditangguhkan' ? 'selected':'' %>>Ditangguhkan</option>
             <option value="inactive" <%= filterStatus==='inactive' ? 'selected':'' %>><%= t('admin.customers.filter.inactive', 'Pendaftar Baru / Nonaktif') %></option>
           </select>
           <select class="fs" name="area" style="width:160px" onchange="this.form.submit()">
@@ -173,13 +175,13 @@
         <table class="dtbl">
           <thead>
             <tr>
-              <th style="width:36px;text-align:center;"><input type="checkbox" id="cust_all" title="Pilih Semua" style="width:16px;height:16px;cursor:pointer;"></th>
+              <% if (!_isCashierOnly) { %><th style="width:36px;text-align:center;"><input type="checkbox" id="cust_all" title="Pilih Semua" style="width:16px;height:16px;cursor:pointer;"></th><% } %>
               <th>#</th>
               <th><%= t('admin.customers.table.name', 'Nama') %></th>
               <th><%= t('admin.customers.table.phone_tag', 'Telepon / Tag ONU') %></th>
               <th><%= t('admin.customers.table.package', 'Paket') %></th>
               <th>Koneksi MikroTik</th>
-              <% if (!_isCashierOnly) { %><th>Kata Sandi PPPoE</th><% } %>
+              <% if (!_isCashierOnly) { %><th class="no-print cust-password-col">Kata Sandi PPPoE</th><% } %>
               <th><%= t('admin.customers.table.address', 'Alamat') %></th>
               <th><%= t('admin.customers.table.status', 'Status') %></th>
               <th><%= t('admin.customers.table.unpaid', 'Tagihan Belum Bayar') %></th>
@@ -188,13 +190,13 @@
           </thead>
           <tbody data-gobes-pager="pelanggan" data-gobes-pager-search="#customer-search">
           <% if (customers.length === 0) { %>
-            <tr><td colspan="<%= _isCashierOnly ? 10 : 11 %>" class="text-center text-muted" style="padding:32px"><%= t('admin.customers.empty', 'Belum ada pelanggan') %></td></tr>
+            <tr><td colspan="<%= _isCashierOnly ? 9 : 11 %>" class="text-center text-muted" style="padding:32px"><%= t('admin.customers.empty', 'Belum ada pelanggan') %></td></tr>
           <% } %>
           <% customers.forEach((c, i) => { %>
             <tr>
-              <td style="text-align:center;">
+              <% if (!_isCashierOnly) { %><td style="text-align:center;">
                 <input type="checkbox" class="cust_sel" value="<%= c.id %>" data-name="<%= c.name %>" style="width:16px;height:16px;cursor:pointer;">
-              </td>
+              </td><% } %>
               <td class="text-muted"><%= i+1 %></td>
               <td class="fw6">
                 <a href="javascript:void(0)" onclick="viewCustDetail(<%= i %>)" style="color:var(--primary);text-decoration:none;font-weight:700;display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="Klik untuk lihat detail pelanggan & MikroTik">
@@ -267,7 +269,7 @@
                 </div>
               </td>
               <% if (!_isCashierOnly) { %>
-              <td style="white-space:nowrap">
+              <td class="no-print cust-password-col" style="white-space:nowrap">
                 <% if (c.pppoe_username) { %><div style="font-size:11px;color:var(--muted)"><%= c.pppoe_username %></div><% } %>
                 <% if (c.pppoe_password_hashed) { %><span class="text-muted">Ter-hash — reset di Ubah</span><% } else { %><%- include('partials/password_full', { value: c.pppoe_password_display, label: 'password PPPoE ' + c.name }) %><% } %>
                 <% if (c.hotspot_username) { %>
@@ -356,7 +358,7 @@
           <li>Saldo bukan nol, pembayaran menunggu verifikasi, atau perangkat terpasang akan memblokir hapus.</li>
           <li>Kalau hanya berhenti sementara, pakai tombol <strong>Nonaktifkan</strong> saja.</li>
         </ul>
-        <label class="fl" for="deletePermanentConfirmName" style="font-weight:600;">Ketik nama pelanggan persis untuk konfirmasi</label>
+        <label class="fl" for="deletePermanentConfirmName" style="font-weight:600;">Ketik nama pelanggan persis untuk konfirmasi *</label>
         <input type="text" class="fc" id="deletePermanentConfirmName" name="confirm_name" autocomplete="off" placeholder="Ketik nama pelanggan di sini">
       </div>
       <div class="mf d-flex justify-content-between">
@@ -496,7 +498,7 @@
                   <input type="hidden" name="pppoe_input_mode" value="mikrotik">
                 <% } %>
                 <div id="add_pppoe_mikrotik_input">
-                  <input autocomplete="off" class="fc" name="pppoe_username" list="add_pppoe_list" placeholder="Pilih / cari username PPPoE MikroTik">
+                  <input autocomplete="off" class="fc" name="pppoe_username" id="add_pppoe_username" list="add_pppoe_list" placeholder="Pilih / cari username PPPoE MikroTik" required>
                   <datalist id="add_pppoe_list"></datalist>
                   <div class="hint" id="add_pppoe_hint"></div>
                 </div>
@@ -507,7 +509,7 @@
               <div class="fg">
                 <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> <%= isRadiusActive ? 'Kata Sandi PPPoE / RADIUS *' : 'Kata Sandi PPPoE *' %></label>
                 <input class="fc" type="<%= _isAdminLogin ? 'text' : 'password' %>" autocomplete="off" name="pppoe_password" id="add_pppoe_password" placeholder="Masukkan password PPPoE" required>
-                <small class="text-muted" style="font-size:10px;display:block;margin-top:4px"><%= isRadiusActive ? 'Kata sandi tersimpan tidak ditampilkan; kosong = tetap. Isi hanya bila ingin mengganti.' : 'Kredensial login modem pelanggan untuk PPPoE MikroTik API.' %></small>
+                <small class="text-muted" style="font-size:10px;display:block;margin-top:4px"><%= isRadiusActive ? 'Kata sandi pelanggan baru ini untuk PPPoE / RADIUS.' : 'Kredensial login modem pelanggan untuk PPPoE MikroTik API.' %></small>
               </div>
             </div>
           </div>
@@ -586,7 +588,7 @@
             <div class="fg">
               <label class="fl">Profil Isolir / Daftar Alamat</label>
               <select class="fs" name="isolir_profile" id="add_isolir_select">
-                <option value="isolir">isolir</option>
+                <option value="">Memuat profil isolir dari MikroTik…</option>
               </select>
             </div>
           </div>
@@ -665,8 +667,11 @@
           <a href="/admin/customers/export" style="color:var(--primary);text-decoration:none"><i class="bi bi-download"></i> Unduh format excel</a>
         </p>
         <div class="fg">
-          <label class="fl">Pilih Berkas Excel</label>
+          <label class="fl">Pilih Berkas Excel *</label>
           <input type="file" name="file" class="fc" accept=".xlsx" required aria-label="Pilih berkas">
+        </div>
+        <div class="fg" style="margin-top:12px">
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="confirm_money_settings" id="import_confirm_money_settings" value="1" style="width:20px;height:20px;flex:none"><span>Konfirmasi perubahan sensitif pelanggan lama saat impor (status/paket/tanggal isolir/saklar isolir otomatis/masa aktif pelanggan yang sudah ada mengikuti berkas; centang hanya bila memang disengaja)</span></label>
         </div>
       </div>
       <div class="mf">
@@ -746,7 +751,7 @@
           <div class="fw6 mb-2" style="font-size:13px; color:var(--text);"><i class="bi bi-router text-warning me-1"></i> Paket & Akses Jaringan (MikroTik / RADIUS)</div>
           <div class="form-row">
             <div class="fg">
-              <label class="fl">Paket Internet *</label>
+              <label class="fl">Paket Internet</label>
               <select class="fs" name="package_id" id="e_package">
                 <option value="0">Tanpa paket</option>
                 <% packages.forEach(p => { %>
@@ -796,7 +801,7 @@
                 </div>
               </div>
               <div class="fg">
-                <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> Kata Sandi PPPoE / RADIUS *</label>
+                <label class="fl" style="font-weight:700; color:var(--warning);"><i class="bi bi-key-fill"></i> Kata Sandi PPPoE / RADIUS</label>
                 <input autocomplete="off" class="fc" type="text" id="e_pppoe_password_display" readonly aria-label="Kata Sandi PPPoE tersimpan tampil penuh khusus admin">
                 <input class="fc" type="<%= _isAdminLogin ? 'text' : 'password' %>" autocomplete="off" name="pppoe_password" id="e_pppoe_password" placeholder="Kosong = tetap pakai yang tersimpan" style="margin-top:6px">
                 <small class="text-muted" style="font-size:10px;display:block;margin-top:4px">Kata sandi tersimpan tampil utuh khusus admin di kolom bawah; kasir tetap tersamar. Biarkan apa adanya/kosong = tetap, ubah bila mengganti.</small>
@@ -841,7 +846,7 @@
           <div class="fw6 mb-2" style="font-size:13px; color:var(--text);"><i class="bi bi-cash-stack text-success me-1"></i> Penagihan, Kolektor, & Status Akun</div>
           <div class="form-row">
             <div class="fg">
-              <label class="fl">Status Akun</label>
+              <label class="fl">Status Akun *</label>
               <select class="fs" name="status" id="e_status" required>
                 <option value="" disabled>Status belum terbaca — pilih status</option>
                 <option value="active">Aktif</option>
@@ -867,8 +872,8 @@
             </div>
           </div>
           <div class="form-row"><div class="fg" style="grid-column:1/-1"><input type="hidden" name="no_broadcast_tagihan_present" value="1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="no_broadcast_tagihan" id="e_no_broadcast_tagihan" value="1" style="width:20px;height:20px;flex:none"><span><strong>Jangan kirim Broadcast Tagihan (tgl 28)</strong><br><small class="text-muted">Pelanggan ini dilewati broadcast tagihan tanggal 28 saja. Tagihan, isolir, dan notifikasi pembayaran tetap jalan. Pelanggan lain yang nomor WA-nya sama tetap menerima.</small></span></label></div></div>
-          <div class="form-row"><div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="confirm_money_settings" value="1" style="width:20px;height:20px;flex:none"><span>Konfirmasi perubahan status/paket/tanggal isolir/saklar isolir otomatis/reset promo/masa aktif (wajib dicentang hanya bila salah satu diubah)</span></label></div></div>
-          <div class="form-row"><div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="reset_promo_cycles" value="1" style="width:20px;height:20px;flex:none"><span>Reset siklus promo pelanggan ini (tagihan berikutnya memakai harga promo lagi; wajib konfirmasi di atas)</span></label></div></div>
+          <div class="form-row"><div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="confirm_money_settings" id="e_confirm_money_settings" value="1" style="width:20px;height:20px;flex:none"><span>Konfirmasi perubahan status/paket/tanggal isolir/saklar isolir otomatis/reset promo/masa aktif (wajib dicentang hanya bila salah satu diubah)</span></label></div></div>
+          <div class="form-row"><div class="fg" style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" name="reset_promo_cycles" id="e_reset_promo_cycles" value="1" style="width:20px;height:20px;flex:none"><span>Reset siklus promo pelanggan ini (tagihan berikutnya memakai harga promo lagi; wajib konfirmasi di atas)</span></label></div></div>
           <div class="form-row">
             <div class="fg">
               <label class="fl"><i class="bi bi-hourglass-split text-warning me-1"></i> Masa Aktif / Tanggal Kedaluwarsa (Khusus Prabayar)</label>
@@ -896,7 +901,7 @@
             <div class="fg">
               <label class="fl">Profil Isolir / Daftar Alamat</label>
               <select class="fs" name="isolir_profile" id="e_isolir_profile">
-                <option value="isolir">isolir</option>
+                <option value="">Memuat profil isolir dari MikroTik…</option>
               </select>
             </div>
           </div>
@@ -971,7 +976,7 @@
         </div>
         <div class="form-row">
           <div class="fg">
-            <label class="fl"><%= t('admin.billing.month', 'Bulan') %></label>
+            <label class="fl"><%= t('admin.billing.month', 'Bulan') %> *</label>
             <select class="fs" name="month" required>
               <% const genMns = (lang === 'en')
                 ? ['January','February','March','April','May','June','July','August','September','October','November','December']
@@ -982,7 +987,7 @@
             </select>
           </div>
           <div class="fg">
-            <label class="fl"><%= t('admin.billing.year', 'Tahun') %></label>
+            <label class="fl"><%= t('admin.billing.year', 'Tahun') %> *</label>
             <select class="fs" name="year" required>
               <% const _cy=new Date().getFullYear(); for(let y=Math.max(2040,_cy+14); y>=_cy-3; y--){ %>
               <option value="<%= y %>" <%= y===new Date().getFullYear() ? 'selected' : '' %>><%= y %></option>
@@ -1015,7 +1020,7 @@
         </div>
         <div class="form-row">
           <div class="fg">
-            <label class="fl"><%= t('admin.billing.month', 'Bulan') %></label>
+            <label class="fl"><%= t('admin.billing.month', 'Bulan') %> *</label>
             <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
               <% const payMns = (lang === 'en')
                 ? ['January','February','March','April','May','June','July','August','September','October','November','December']
@@ -1030,7 +1035,7 @@
             </div>
           </div>
           <div class="fg">
-            <label class="fl"><%= t('admin.billing.year', 'Tahun') %></label>
+            <label class="fl"><%= t('admin.billing.year', 'Tahun') %> *</label>
             <select class="fs" name="year" id="payInvoiceYear" required>
               <% const _cy2=new Date().getFullYear(); for(let y=Math.max(2040,_cy2+14); y>=_cy2-3; y--){ %>
               <option value="<%= y %>" <%= y===new Date().getFullYear() ? 'selected' : '' %>><%= y %></option>
@@ -1178,13 +1183,13 @@
         <div class="fw6 mb-2 text-primary" style="font-size:13px"><i class="bi bi-person-vcard"></i> Data Informasi Pelanggan</div>
         <div style="background:var(--panel2);border:1px solid rgba(148,163,184,0.15);border-radius:10px;padding:12px">
           <table class="tbl" style="width:100%;border-collapse:collapse;font-size:12px">
-            <tr>
+            <% if (!_isCashierOnly) { %><tr>
               <td style="width:38%;color:var(--muted);padding:6px 0">NIK / No. KTP</td>
               <td style="padding:6px 0">
                 <code id="v_nik" style="font-weight:700;color:var(--text);font-size:12px">-</code>
                 <button class="btn btn-g btn-sm py-0 px-2 ms-2" onclick="copyToClipboard('v_nik', 'NIK')"><i class="bi bi-copy"></i> Salin</button>
               </td>
-            </tr>
+            </tr><% } %>
             <tr>
               <td style="width:38%;color:var(--muted);padding:6px 0">No. Telepon / WhatsApp</td>
               <td style="padding:6px 0">
@@ -1227,11 +1232,11 @@
       </div>
     </div>
     <div class="mf d-flex justify-content-between align-items-center">
-      <form id="v_disconnect_form" method="POST" action="" style="display:inline" onsubmit="return confirm(this.dataset.confirmMsg || 'Putus koneksi pelanggan ini?')">
+      <% if (!_isCashierOnly) { %><form id="v_disconnect_form" method="POST" action="" style="display:inline" onsubmit="return confirm(this.dataset.confirmMsg || 'Putus koneksi pelanggan ini?')">
         <button type="submit" class="btn btn-d btn-sm fw-bold" style="background:#b91c1c;color:#fff;border:none;padding:6px 14px">
           <i class="bi bi-power me-1"></i> Putus Sesi Aktif MikroTik
         </button>
-      </form>
+      </form><% } %>
       <button type="button" class="btn btn-g" onclick="closeModal('viewDetailModal')">Tutup</button>
     </div>
   </div>
@@ -1328,7 +1333,7 @@
 </div>
 
 
-<script id="customers-data" type="application/json"><%- JSON.stringify(customers).replace(/</g,'\\u003c') %></script>
+<script id="customers-data" type="application/json"><%- JSON.stringify(_isCashierOnly ? customers.map(c => { const _c = { ...c }; delete _c.nik; return _c; }) : customers).replace(/</g,'\\u003c') %></script>
 <script id="sessions-data" type="application/json"><%- JSON.stringify(Array.from(typeof activeSessionsMap !== 'undefined' && activeSessionsMap && activeSessionsMap.entries ? activeSessionsMap.entries() : [])).replace(/</g,'\\u003c') %></script>
 <script id="settings-data" type="application/json"><%- JSON.stringify(settings).replace(/</g,'\\u003c') %></script>
 <script id="routers-data" type="application/json"><%- JSON.stringify(routers || []).replace(/</g,'\\u003c') %></script>
@@ -1349,6 +1354,12 @@ function openModal(id){
 function closeModal(id){
   const el = document.getElementById(id);
   if (el) el.classList.remove('show');
+}
+// esc dipakai daftar secret/profil/detail di halaman ini; jangan
+// bergantung pada skrip lain (di sana esc hanya lokal, bukan global,
+// sehingga daftar gagal dimuat diam-diam).
+function esc(x){
+  return String(x == null ? '' : x).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
 function safeParseJSON(elementId, fallback = []) {
@@ -1752,6 +1763,13 @@ function togglePppoeInputMode(type) {
     if (usernameField) usernameField.setAttribute('name', 'pppoe_username');
     if (manualUsernameField) manualUsernameField.removeAttribute('name');
   }
+  // Bintang = wajib: hanya kolom username yang aktif (dan hanya
+  // untuk koneksi PPPoE) yang required, kolom tersembunyi tidak
+  // boleh menghalangi simpan.
+  const connType = document.getElementById(type === 'add' ? 'add_connection_type' : 'e_connection_type')?.value || 'pppoe';
+  const needUsername = connType === 'pppoe';
+  if (usernameField) usernameField.required = needUsername && mode !== 'manual';
+  if (manualUsernameField) manualUsernameField.required = needUsername && mode === 'manual';
 }
 
 function toggleConnectionFields(type) {
@@ -1802,6 +1820,16 @@ function toggleConnectionFields(type) {
       pppoeUsernameEl.removeAttribute('required');
     }
   }
+  if (type === 'add') {
+    const mode = document.querySelector('#addModal input[name="pppoe_input_mode"]:checked')?.value || 'mikrotik';
+    const addUser = document.getElementById('add_pppoe_username');
+    const addManual = document.getElementById('add_pppoe_username_manual');
+    if (addUser) addUser.required = connType === 'pppoe' && mode !== 'manual';
+    if (addManual) addManual.required = connType === 'pppoe' && mode === 'manual';
+  } else {
+    const editManual = document.getElementById('e_pppoe_manual');
+    if (editManual) editManual.required = connType === 'pppoe' && editManual.style.display !== 'none';
+  }
 
   if (connType === 'hotspot') {
     const routerId = (type === 'add' ? document.getElementById('add_router_select') : document.getElementById('e_router_id'))?.value || '';
@@ -1822,10 +1850,35 @@ function syncExpiredReason(){
   reasonEl.required = extended;
 }
 document.getElementById('e_expired_at')?.addEventListener('change', syncExpiredReason);
+// Nilai tersimpan yang tidak ada di daftar opsi (area/router/
+// kolektor/OLT/ODP terhapus atau belum termuat) dipertahankan
+// sebagai opsi berlabel, bukan diam-diam kosong/terhapus saat
+// simpan. Opsi pertahankan pelanggan sebelumnya dibersihkan
+// dulu agar tidak bocor ke pelanggan berikutnya.
+function setEditSelectValue(id, value, label) {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  [...sel.options].filter(o => o.dataset.preservedStored === '1').forEach(o => o.remove());
+  const v = (value === null || value === undefined) ? '' : String(value);
+  if (v && ![...sel.options].some(o => String(o.value) === v)) {
+    const opt = document.createElement('option');
+    opt.value = v;
+    opt.dataset.preservedStored = '1';
+    opt.textContent = (label || v) + ' (tersimpan — tidak ada di daftar saat ini, tetap dipertahankan)';
+    sel.appendChild(opt);
+  }
+  sel.value = v;
+}
 function editCust(idx, btn) {
   const c = customersData[idx];
   if (!c) return;
   currentEditCustomerId = c.id || '';
+  // Centang konfirmasi uang/reset promo pelanggan sebelumnya
+  // tidak boleh bocor ke pelanggan ini.
+  ['e_confirm_money_settings', 'e_reset_promo_cycles'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.checked = false;
+  });
   document.getElementById('editForm').action='/admin/customers/'+c.id+'/update';
   document.getElementById('e_name').value=c.name||'';
   if (document.getElementById('e_nik')) document.getElementById('e_nik').value=c.nik||'';
@@ -1842,7 +1895,7 @@ function editCust(idx, btn) {
     }
     sel.value=c.package_id||'0'; // tanpa paket tetap Tanpa paket, bukan paket pertama
   })();
-  document.getElementById('e_router_id').value=c.router_id||'';
+  setEditSelectValue('e_router_id', c.router_id, c.router_name || (c.router_id ? 'Router #' + c.router_id : ''));
   document.getElementById('e_connection_type').value=c.connection_type||'pppoe';
   // Nama pengguna PPPoE tersimpan: dari data pelanggan, cadangan
   // dari tombol baris yang diklik (data yang sama dirender server).
@@ -1854,7 +1907,7 @@ function editCust(idx, btn) {
   setEditPppoeManual(false);
   // Tersimpan langsung terpilih sebelum daftar secret MikroTik
   // selesai dimuat; kolom tidak pernah tampil kosong.
-  buildEditPppoeOptions([], _storedPppoe, _storedPppoe);
+  buildEditPppoeOptions([], _storedPppoe, _storedPppoe, 'loading');
   const _pppoeHint = document.getElementById('e_pppoe_hint');
   if (_pppoeHint) _pppoeHint.textContent = _storedPppoe
     ? ('Tersimpan: ' + _storedPppoe + ' — memuat semua secret PPPoE router terpilih untuk dicocokkan...')
@@ -1872,16 +1925,17 @@ function editCust(idx, btn) {
   if (document.getElementById('e_hotspot_password_display')) document.getElementById('e_hotspot_password_display').value =
     c.hotspot_password_hashed ? 'Ter-hash — reset di kolom bawah' : (c.hotspot_password_display || '-');
   document.getElementById('e_hotspot_profile').value=c.hotspot_profile||'';
-  document.getElementById('e_area').value=c.area||'';
+  setEditSelectValue('e_area', c.area, c.area);
   document.getElementById('e_tag').value=c.genieacs_tag||'';
-  document.getElementById('e_collector_id').value=c.collector_id||'';
-  document.getElementById('e_olt_id').value=c.olt_id||'';
-  document.getElementById('e_odp_id').value=c.odp_id||'';
+  setEditSelectValue('e_collector_id', c.collector_id, c.collector_name || (c.collector_id ? 'Kolektor #' + c.collector_id : ''));
+  setEditSelectValue('e_olt_id', c.olt_id, c.olt_name || (c.olt_id ? 'OLT #' + c.olt_id : ''));
+  setEditSelectValue('e_odp_id', c.odp_id, c.odp_name || (c.odp_id ? 'ODP #' + c.odp_id : ''));
   document.getElementById('e_pon_port').value=c.pon_port||'';
   document.getElementById('e_lat').value=c.lat||'';
   document.getElementById('e_lng').value=c.lng||'';
-  (function(){ const sel=document.getElementById('e_isolir_profile'); const cur=String(c.isolir_profile||'isolir');
-    if (![...sel.options].some(o=>o.value===cur)) { const opt=document.createElement('option'); opt.value=cur; opt.textContent=cur+' (profil saat ini)'; sel.appendChild(opt); }
+  (function(){ const sel=document.getElementById('e_isolir_profile'); const cur=String(c.isolir_profile||'').trim();
+    if (cur && ![...sel.options].some(o=>o.value===cur)) { const opt=document.createElement('option'); opt.value=cur; opt.textContent=cur+' (profil tersimpan — belum terbaca di daftar router)'; sel.appendChild(opt); }
+    if (!cur && ![...sel.options].some(o=>o.value==='')) { const opt=document.createElement('option'); opt.value=''; opt.textContent='— Profil isolir belum dipilih / belum terbaca —'; sel.insertBefore(opt, sel.firstChild); }
     sel.value=cur; })();
   document.getElementById('e_status').value=({active:'active',suspended:'suspended',isolated:'suspended',isolir:'suspended',ditangguhkan:'ditangguhkan',deferred:'ditangguhkan',paused:'ditangguhkan',inactive:'inactive',nonaktif:'inactive'})[String(c.status || '').trim().toLowerCase()] || '';
   document.getElementById('e_install').value=c.install_date||'';
@@ -2115,23 +2169,29 @@ function buildPppoeList(datalistEl, users) {
 }
 
 async function loadPppoeAdd(routerId = '') {
+  const hint = document.getElementById('add_pppoe_hint');
   try {
     const url = routerId
       ? `/admin/api/mikrotik/users?routerId=${encodeURIComponent(routerId)}&onlyUnused=1`
       : '/admin/api/mikrotik/users?onlyUnused=1';
     const res = await fetch(url);
-    if (!res.ok) return;
-    const users = await res.json();
-    buildPppoeList(document.getElementById('add_pppoe_list'), Array.isArray(users) ? users : []);
-    const hint = document.getElementById('add_pppoe_hint');
-    if (hint) hint.innerText = Array.isArray(users) && users.length ? `Tersedia ${users.length} user PPPoE (yang belum dipakai).` : 'Tidak ada user PPPoE yang tersedia.';
+    const users = await res.json().catch(() => null);
+    if (!res.ok || !Array.isArray(users)) {
+      throw new Error((users && users.error) || ('HTTP ' + res.status));
+    }
+    buildPppoeList(document.getElementById('add_pppoe_list'), users);
+    if (hint) hint.innerText = users.length ? `Tersedia ${users.length} user PPPoE (yang belum dipakai).` : 'Tidak ada user PPPoE yang tersedia.';
   } catch (e) {
     console.error('Failed to load MikroTik users', e);
+    // Gagal muat bukan berarti secret tidak ada; daftar lama
+    // router sebelumnya juga dibersihkan agar tidak salah pilih.
+    buildPppoeList(document.getElementById('add_pppoe_list'), []);
+    if (hint) hint.innerText = 'Gagal memuat secret MikroTik (belum terbaca): ' + (e && e.message ? e.message : 'tidak diketahui') + '. Daftar kosong bukan berarti secret tidak ada.';
   }
 }
 
 let _editPppoeLoadSeq = 0;
-function buildEditPppoeOptions(users, selectedValue, storedValue) {
+function buildEditPppoeOptions(users, selectedValue, storedValue, loadState) {
   const sel = document.getElementById('e_pppoe');
   if (!sel) return;
   const selected = String(selectedValue || '').trim();
@@ -2160,11 +2220,20 @@ function buildEditPppoeOptions(users, selectedValue, storedValue) {
     addOption(name, parts.join(' — '));
     if (selected && name === selected) selectedFound = true;
   }
-  // Nilai terpilih/tersimpan yang tidak ada di router ini tetap
-  // tampil terpilih, tidak hilang diam-diam.
+  // Nilai terpilih/tersimpan yang tidak ada di daftar tetap
+  // tampil terpilih, tidak hilang diam-diam. Label jujur soal
+  // keadaan daftar: 'belum ada di MikroTik' hanya bila daftar
+  // benar-benar berhasil dimuat; saat memuat/gagal, yang benar
+  // adalah belum terbaca/gagal dimuat.
   const keep = selected || stored;
   if (keep && !selectedFound) {
-    const opt = addOption(keep, keep + ' — tersimpan, belum ada di MikroTik router terpilih');
+    const who = (stored && keep === stored) ? 'tersimpan' : 'pilihan saat ini';
+    const stateLabel = loadState === 'loaded'
+      ? 'belum ada di MikroTik router terpilih'
+      : loadState === 'failed'
+        ? 'daftar secret gagal dimuat, belum terbaca di MikroTik'
+        : 'daftar secret belum terbaca (memuat…)';
+    const opt = addOption(keep, keep + ' — ' + who + ', ' + stateLabel);
     sel.insertBefore(opt, sel.firstChild);
   }
   sel.value = keep;
@@ -2179,7 +2248,7 @@ function setEditPppoeManual(manual) {
     sel.removeAttribute('name');
     sel.style.display = 'none';
     input.setAttribute('name', 'pppoe_username');
-    input.required = true;
+    input.required = (document.getElementById('e_connection_type')?.value || 'pppoe') === 'pppoe';
     input.style.display = '';
     if (toggle) toggle.textContent = 'Pilih dari daftar secret MikroTik';
   } else {
@@ -2201,7 +2270,7 @@ function toggleEditPppoeManual(ev) {
     const sel = document.getElementById('e_pppoe');
     const typed = String(input.value || '').trim();
     if (sel && typed && ![...sel.options].some(o => o.value === typed)) {
-      buildEditPppoeOptions([], typed, sel.dataset.storedPppoe || '');
+      buildEditPppoeOptions([], typed, sel.dataset.storedPppoe || '', 'loading');
       loadPppoeEdit(document.getElementById('e_router_id')?.value || '', currentEditCustomerId || '');
     } else if (sel && typed) {
       sel.value = typed;
@@ -2231,18 +2300,28 @@ async function loadPppoeEdit(routerId = '', excludeCustomerId = '') {
     if (!res.ok || !Array.isArray(users)) {
       throw new Error((users && users.error) || ('HTTP ' + res.status));
     }
-    buildEditPppoeOptions(users, selectedBefore || stored, stored);
+    buildEditPppoeOptions(users, selectedBefore || stored, stored, 'loaded');
     if (reload) reload.style.display = 'none';
-    if (hint) hint.innerText = users.length
-      ? `Tersedia ${users.length} user PPPoE (yang belum dipakai).${stored ? ' Tersimpan: ' + stored + ' — penulisan harus persis sama agar isolir tidak tertukar.' : ''}`
-      : 'Tidak ada user PPPoE yang tersedia.';
+    // Secret tersimpan pelanggan ini ikut daftar (excludeCustomerId)
+    // tetapi bukan 'belum dipakai'; jangan dihitung sebagai tersedia.
+    const storedInList = !!stored && users.some(u => String((u && u.name) || '').trim() === stored);
+    const unusedCount = users.filter(u => {
+      const n = String((u && u.name) || '').trim();
+      return n && n !== stored;
+    }).length;
+    if (hint) hint.innerText = (unusedCount
+      ? `Tersedia ${unusedCount} user PPPoE belum dipakai.`
+      : (stored ? 'Tidak ada user PPPoE lain yang belum dipakai.' : 'Tidak ada user PPPoE yang tersedia.')) +
+      (stored ? (storedInList
+        ? ' Tersimpan: ' + stored + ' — ada di router terpilih; penulisan harus persis sama agar isolir tidak tertukar.'
+        : ' Tersimpan: ' + stored + ' — belum ada di MikroTik router terpilih; penulisan harus persis sama agar isolir tidak tertukar.') : '');
   } catch (e) {
     if (seq !== _editPppoeLoadSeq) return;
     console.error('Failed to load MikroTik users', e);
     // Gagal memuat tidak mengosongkan pilihan tersimpan.
-    buildEditPppoeOptions([], selectedBefore || stored, stored);
+    buildEditPppoeOptions([], selectedBefore || stored, stored, 'failed');
     if (reload) reload.style.display = '';
-    if (hint) hint.innerText = 'Gagal memuat secret MikroTik: ' + (e && e.message ? e.message : 'tidak diketahui') +
+    if (hint) hint.innerText = 'Gagal memuat secret MikroTik (belum terbaca): ' + (e && e.message ? e.message : 'tidak diketahui') +
       (stored ? ' Pilihan tersimpan tetap: ' + stored + '.' : '');
   }
 }
@@ -2292,14 +2371,35 @@ function loadRouterLists(type, routerId = '', excludeCustomerId = '') {
   }
 }
 
+let _isolirProfileLoadSeq = 0;
 async function loadMikrotikProfiles(routerId = '') {
+  const seq = ++_isolirProfileLoadSeq;
+  const selAdd = document.getElementById('add_isolir_select');
+  const selEdit = document.getElementById('e_isolir_profile');
+  if (!selAdd || !selEdit) return;
+  const keepAdd = selAdd.value || '';
+  const keepEdit = selEdit.value || '';
+  const showLoadFailed = () => {
+    // Gagal muat bukan berarti profil tidak ada di router:
+    // jangan tampilkan opsi palsu 'isolir'. Nilai terpilih/
+    // tersimpan dipertahankan berlabel belum terbaca; tanpa
+    // nilai, pilihan kosong yang jujur gagal dimuat.
+    const failedOptions = (keep, keepLabel) => (keep
+      ? `<option value="${esc(keep)}">${esc(keep)} (${keepLabel} — daftar profil gagal dimuat, belum terbaca)</option>`
+      : '') + '<option value="">Profil isolir gagal dimuat — belum terbaca, coba lagi</option>';
+    selAdd.innerHTML = failedOptions(keepAdd, 'pilihan saat ini');
+    selAdd.value = keepAdd;
+    selEdit.innerHTML = failedOptions(keepEdit, 'tersimpan');
+    selEdit.value = keepEdit;
+  };
   try {
     const url = routerId ? `/admin/api/mikrotik/profiles/${routerId}` : '/admin/api/mikrotik/profiles';
     const res = await fetch(url);
-    if (!res.ok) return;
-    const profiles = await res.json();
-    const selAdd = document.getElementById('add_isolir_select');
-    const selEdit = document.getElementById('e_isolir_profile');
+    const profiles = await res.json().catch(() => null);
+    if (seq !== _isolirProfileLoadSeq) return; // jawaban lama, abaikan
+    if (!res.ok || !Array.isArray(profiles)) {
+      throw new Error((profiles && profiles.error) || ('HTTP ' + res.status));
+    }
     /* Audit37 integrasi: nilai terpilih saat ini dipertahankan
        (muat profil async dulu mereset edit custom jadi isolir
        diam-diam) dan profil paket/default tidak ditawarkan
@@ -2307,14 +2407,12 @@ async function loadMikrotikProfiles(routerId = '') {
        tampil sebagai pilihan saat ini agar tidak berubah
        tanpa sadar. */
     const packageNames = new Set(<%- JSON.stringify((typeof packages !== 'undefined' ? packages : []).map(p => String(p.name || '').trim().toLowerCase())) %>);
-    const keepAdd = selAdd.value || '';
-    const keepEdit = selEdit.value || '';
     // Audit38 #6: 'isolir' hanya tampil bila benar-benar ada
     // di router; jangan sisip pilihan palsu. Nilai lama
     // pelanggan (edit) tetap tampil berlabel saat ini.
     const build = (keep, isEdit) => {
       const names = [];
-      (Array.isArray(profiles) ? profiles : []).forEach(p => {
+      profiles.forEach(p => {
         const name = String(p && p.name || '').trim();
         const key = name.toLowerCase();
         if (!name || key === 'default' ||
@@ -2327,17 +2425,24 @@ async function loadMikrotikProfiles(routerId = '') {
       if (!names.length) {
         return '<option value="">Profil isolir belum ada di router</option>';
       }
-      return names.map(name =>
+      const opts = names.map(name =>
         `<option value="${esc(name)}">${esc(name)}${isEdit && name === keep && !keepOnRouter ? ' (saat ini, belum ada di router)' : ''}</option>`).join('');
+      // Edit tanpa profil tersimpan: placeholder kosong tetap
+      // terpilih, bukan profil pertama diam-diam terpasang.
+      return (isEdit && !keep
+        ? '<option value="">— Profil isolir belum dipilih / belum terbaca —</option>'
+        : '') + opts;
     };
     selAdd.innerHTML = build(keepAdd, false);
     if (keepAdd && [...selAdd.options].some(o => o.value === keepAdd)) {
       selAdd.value = keepAdd;
     }
     selEdit.innerHTML = build(keepEdit, true);
-    if (keepEdit) selEdit.value = keepEdit;
+    selEdit.value = keepEdit;
   } catch (e) {
+    if (seq !== _isolirProfileLoadSeq) return;
     console.error('Failed to load MikroTik profiles', e);
+    showLoadFailed();
   }
 }
 loadRouterLists('add');
