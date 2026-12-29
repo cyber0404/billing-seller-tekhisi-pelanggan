@@ -1,0 +1,11 @@
+const assert=require('assert'),fs=require('fs');
+const ejs=fs.readFileSync('views/admin/mikrotik.ejs','utf8');
+assert(ejs.includes(',remc,'),'Remove & Record');
+assert(ejs.includes('comment=mikhmon'),'record aktivasi omzet');
+assert(ejs.includes('/ip hotspot user remove'),'user terhapus masa habis');
+assert(ejs.includes('/ip hotspot active remove'),'DC sesi');
+assert(ejs.includes('/system scheduler add name="$user"'),'scheduler masa kalender');
+assert(!ejs.includes('exp-'),'generator lama hilang');
+const {buildMikhmonVoucherComment}=require('../utils/voucherSourceSummary');
+assert.strictEqual(buildMikhmonVoucherComment({batchId:330,date:'2026-12-29T17:30:00Z',owner:'ADHAR',validity:'7h'}),'vc-330-12.30.26-Adhar 7h');
+console.log('fondasi mikhmon ok');

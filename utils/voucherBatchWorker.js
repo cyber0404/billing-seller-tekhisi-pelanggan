@@ -85,7 +85,7 @@ function recountBatch(db, batchId) {
 
 async function processVoucherBatch({
   db, batchId, addHotspotUser, findHotspotUser, resolveRouterId,
-  makeCode, logger, poolLimit = 8,
+  makeCode, logger, poolLimit = 8, retryDelayMs = 1000, maxTransientRetries = 3,
 } = {}) {
   const id = Number(batchId);
   if (!db || !id || typeof addHotspotUser !== 'function') {
@@ -150,7 +150,7 @@ async function processVoucherBatch({
           passCode: current.password || current.code,
         };
         let settled = false;
-        for (let attempt = 1; attempt <= 10 && !settled; attempt++) {
+        for (let attempt = 1; attempt <= 13 && !settled; attempt++) {
           if (generated.userCode !== current.code &&
               existsCode.get(routerId, generated.userCode, current.id)) {
             generated = genCode();
@@ -188,6 +188,14 @@ async function processVoucherBatch({
             settled = true;
           } catch (err) {
             if (!isDuplicateVoucherError(err)) {
+              // Error sesaat MikroTik (timeout/reset/login gagal):
+              // retry kode yang sama, jangan permanen failed
+              // (minta 500 jadi 300). Duplikat sesudah retry
+              // dibuktikan kepemilikannya di cabang bawah.
+              if (attempt <= maxTransientRetries) {
+                if (retryDelayMs > 0) await new Promise(r => setTimeout(r, retryDelayMs * attempt));
+                continue;
+              }
               if (logger && logger.warn) {
                 logger.warn(`[Batch ${id}] Error adding voucher ` +
                   `••••${String(generated.userCode || '').slice(-2)}: ` +

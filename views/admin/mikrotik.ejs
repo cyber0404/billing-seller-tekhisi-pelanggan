@@ -1669,28 +1669,28 @@
     const p = String(price == null ? '' : price).trim() || '0';
     const v = String(validity || '').trim() || '1d';
     const c = String(cost == null ? '' : cost).trim() || '0';
-    // Format: :put (",rem,COST,VALIDITY,PRICE,,Disable,");
-    const meta = `:put (\",rem,${c},${v},${p},,Disable,\");`;
-    
-    // Script yang support ROS6 dan ROS7 (auto-detect format tanggal)
+    const profileName = String(document.getElementById('hp_name')?.value || '').trim();
+    // Fondasi Mikhmon utama: Remove & Record (remc). Login pertama
+    // mencatat aktivasi comment=mikhmon (omzet seller), menulis
+    // tanggal kedaluwarsa kalender ke comment, dan membuat scheduler
+    // per-user yang menghapus user+active+cookie tepat masa habis.
+    // Billing tidak menimpa fondasi ini dengan mode rem tanpa record.
+    const meta = `:put (",remc,${c},${v},${p},,Disable,");`;
     const body =
-      ` {:local c [ /ip hotspot user get [/ip hotspot user find where name=\\\"$user\\\"] comment];` +
-      ` :local ucode [:pick $c 0 2];` +
-      ` :if ($ucode = \\\"vc\\\" or $ucode = \\\"up\\\" or $c = \\\"\\\") do={` +
-      ` :local d [ /system clock get date ];` +
-      ` :local t [ /system clock get time ];` +
-      ` :local sch (\\\"exp-\\\" . $user);` +
-      ` /system scheduler add name=$sch disabled=no start-date=$d start-time=$t interval=\\\"${v}\\\";` +
-      ` :delay 2s;` +
-      ` :local exp [ /system scheduler get [ /system scheduler find where name=$sch ] next-run ];` +
-      ` :local explen [:len $exp];` +
-      ` :if ($explen > 0) do={` +
-      `   :if ($explen = 19) do={ :local comment ([:pick $exp 0 10] . \\\" \\\" . [:pick $exp 11 19]); /ip hotspot user set comment=$comment [find where name=\\\"$user\\\"]; }` +
-      `   :if ($explen = 15) do={ :local comment ([:pick $exp 0 6] . \\\"/\\\" . [:pick $exp 7 15]); /ip hotspot user set comment=$comment [find where name=\\\"$user\\\"]; }` +
-      `   :if ($explen = 8) do={ /ip hotspot user set comment=$d . \\\" \\\" . $exp [find where name=\\\"$user\\\"]; }` +
-      ` }` +
-      ` :delay 1s;` +
-      ` /system scheduler remove [find where name=$sch];` +
+      ` {:local comment [/ip hotspot user get [find where name="$user"] comment];` +
+      ` :local ucode [:pick $comment 0 2];` +
+      ` :if ($ucode="vc" or $ucode="up" or $comment="") do={` +
+      ` :local date [/system clock get date]; :local time [/system clock get time];` +
+      ` :if ([:len [/system scheduler find where name="$user"]]=0) do={` +
+      ` /system scheduler add name="$user" disabled=no start-date=$date start-time=$time interval="${v}" on-event="/ip hotspot user remove [find where name=\\"$user\\"]; /ip hotspot active remove [find where user=\\"$user\\"]; /ip hotspot cookie remove [find where user=\\"$user\\"]; /system scheduler remove [find where name=\\"$user\\"]" comment="Monitor Profile ${profileName}";` +
+      ` :delay 2s; :local exp [/system scheduler get [find where name="$user"] next-run]; :local explen [:len $exp];` +
+      ` :if ($explen=19) do={/ip hotspot user set comment=([:pick $exp 0 10]." ".[:pick $exp 11 19]) [find where name="$user"];}` +
+      ` :if ($explen=20) do={/ip hotspot user set comment=$exp [find where name="$user"];}` +
+      ` :if ($explen=15) do={/ip hotspot user set comment=([:pick $exp 0 6]."/".[:pick $date 7 11]." ".[:pick $exp 7 15]) [find where name="$user"];}` +
+      ` :if ($explen=8) do={/ip hotspot user set comment=($date." ".$exp) [find where name="$user"];}` +
+      ` };` +
+      ` :local address $"address"; :local mac $"mac-address";` +
+      ` /system script add name=("$date-|-$time-|-$user-|-${p}-|-$address-|-$mac-|-${v}-|-${profileName}-|-$comment") source=$date comment=mikhmon;` +
       ` } }`;
     return meta + body;
   }
