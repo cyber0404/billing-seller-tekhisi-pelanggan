@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.29.154929",
-  "notes": "Perbaikan admin customers patokan AliJaya: dropdown secret PPPoE jalan label jujur, bebas isolir retry manual, cron malam FUP tidak buka isolir, sinkron MikroTik jujur, impor audit sinkron, kasir tampilan aman",
+  "version": "2026.12.29.172628",
+  "notes": "Customers no1-4 Imam: retry isolir Bebas/sudah bayar tidak kena, Nonaktif offline putus layanan, WA dulu baru isolir, default isolir tanggal 2 kecuali request",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "46c5d25252bdfa4067384014bcaae9d29c8c66a820f20f2efb1cd0e02eb9b6be",
-      "size": 690412
+      "sha256": "2893f4499368f3c85957183a375973a8f22ed0bc5ab6538933bae3443bdd8b48",
+      "size": 691101
     },
     {
       "path": "routes/agentPortal.js",
@@ -494,8 +494,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "6630627446b12e778f32737f3fba8567be1a6f57c02797622940f9d173524a5d",
-      "size": 757038
+      "sha256": "ef1eb286d529f385f45ba1761f3e831bb52778f4d0bee634bc10029d36c98724",
+      "size": 757594
     },
     {
       "path": "routes/customerPortal.js",
@@ -1944,8 +1944,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "416697f56c82c65974fbff383e7deca8d86740a9f2193d1a71890cdfb313a684",
-      "size": 109621
+      "sha256": "d43cd7032de4b054b9bbf986c536b363d65214f302687ea405981c4de553334d",
+      "size": 109990
     },
     {
       "path": "services/customerDeviceService.js",
@@ -1959,8 +1959,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "835de23d43d6a25230e4da6ac56ef00fce5cae5f0608443d36dc2564b5d80d62",
-      "size": 159341
+      "sha256": "d6a6648ece85cc620277a8635b9b19a1ab2e753372d665ec09dd98c2ce52e7dc",
+      "size": 171505
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -2014,8 +2014,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "4e9da7d8defbf48496ecac0dcf51e7f1ea10d4b5ff0c3778b0f58cd84697f78c",
-      "size": 106227
+      "sha256": "55e4d8074168317fb14d1fd3da77794555adcd31eb0274ecb42596dd2f845d23",
+      "size": 106739
     },
     {
       "path": "services/moneyAudit32Service.js",
@@ -2204,8 +2204,8 @@
     },
     {
       "path": "services/telegramBot.js",
-      "sha256": "c24036a61a75ab3656a22d5092eef0a2761d76184e2b5610064053826c4f29cb",
-      "size": 83406
+      "sha256": "16520413c3aaa26c0f7b0a4e0ae6caf48ab4028595d6a9d864d1d37c7b69bfd1",
+      "size": 83811
     },
     {
       "path": "services/ticketChatArchiveService.js",
@@ -2379,8 +2379,8 @@
     },
     {
       "path": "utils/isolirSchedule.js",
-      "sha256": "91685d63bf921e09ae7c1d1a789fc3ac81fae29473f1782d4f671866360aaa5c",
-      "size": 35519
+      "sha256": "646077a6eeb543b719f4f641fbd7c58d87544542964b5a7ab7054c3382afc59b",
+      "size": 35817
     },
     {
       "path": "utils/menuRouteGate.js",
@@ -2709,8 +2709,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "86fd60b752f6417799c4016b260c31c9e9c89cb9d66fa8e43cc9da2aee6953d9",
-      "size": 154518
+      "sha256": "c690c16c96f9eb6981ef8468035c91113f3d6fedec3521d2a2b6d0c0ce4d50e7",
+      "size": 154640
     },
     {
       "path": "views/admin/dashboard.ejs",
