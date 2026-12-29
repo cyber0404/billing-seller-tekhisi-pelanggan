@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.29.213049",
-  "notes": "Voucher profil wajib fondasi Mikhmon simpan ulang konfirmasi cadangan parser sama scheduler yatim owner varian idempotency router Cari Kode piutang satu sumber",
+  "version": "2026.12.30.062715",
+  "notes": "Voucher inti Mikhmon fondasi server scheduler yatim piutang legacy generate gagal",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "566a910d2955e62061f6664828370d8caee03db11d61d9c3780b3590232e2eba",
-      "size": 695805
+      "sha256": "529d03ad6089574d49d67324d30a38ca6e08b2e934416fc59d62c330c1ea03d4",
+      "size": 697583
     },
     {
       "path": "routes/agentPortal.js",
@@ -494,8 +494,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "2feca36f5479dad810a39e9fc3593168072ae5daa7ff0299d464f403d2884edf",
-      "size": 765818
+      "sha256": "f3d4b47573d10bbd5c964a3510c67c345bb240b0094984a0f46657f0318c1cfc",
+      "size": 766028
     },
     {
       "path": "routes/customerPortal.js",
@@ -2014,8 +2014,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "adcf637135540dc3f1e2d598aba20f228b674cb56dd1865d833303a244d03391",
-      "size": 113916
+      "sha256": "2b00592bbded81c6bc53b01a1af73e325b506474c6fa63f3678aeb44260625c1",
+      "size": 115152
     },
     {
       "path": "services/moneyAudit32Service.js",
@@ -2024,8 +2024,8 @@
     },
     {
       "path": "services/moneyAudit33Service.js",
-      "sha256": "1d5c6fd6478ebacebca04d201bf481a349a9e57fc24ec857b542b88cac025852",
-      "size": 38067
+      "sha256": "685b53f5f5389ef02b58dd4245037e1d5aca51c0ce77866f0f0ae8527db537a8",
+      "size": 38119
     },
     {
       "path": "services/moneyAudit34Service.js",
@@ -2389,8 +2389,8 @@
     },
     {
       "path": "utils/mikhmonParser.js",
-      "sha256": "e2bca128e2696a0d240f7311a251c8717f5be20355204a98a7e557fbf2be2f94",
-      "size": 14397
+      "sha256": "6040a2ef341f4309fce2dc654b2cce18935d62a2a630238756243c05516b2d84",
+      "size": 16298
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
@@ -2569,8 +2569,8 @@
     },
     {
       "path": "utils/voucherBatchWorker.js",
-      "sha256": "73c4eb00898e7bb0db8cfa1acb22da6764533191fdbc71c3e157c1320c7d239e",
-      "size": 19458
+      "sha256": "b5d5bfd775202e3792858b03b99fa3caac04b1b1cdabadb43b95082cd31284f1",
+      "size": 19524
     },
     {
       "path": "utils/voucherCodeDetail.js",
@@ -2754,8 +2754,8 @@
     },
     {
       "path": "views/admin/mikrotik.ejs",
-      "sha256": "c589066134583218ce0429c61e2b6f22a7aea03ddffba7d4bd94aa19bc9262f4",
-      "size": 106743
+      "sha256": "7c4506ca4590b5315d614d6eb4d7366d6163598c307514a33512ee82388ef644",
+      "size": 106810
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
