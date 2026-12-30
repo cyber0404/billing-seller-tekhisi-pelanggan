@@ -244,6 +244,28 @@ function safeGet(db, sql, params) {
   try { return db.prepare(sql).get(...(params || [])) || {}; } catch (_) { return {}; }
 }
 
+/**
+ * Penjualan legacy router_id NULL (data lama sebelum kolom router
+ * terisi) TIDAK boleh hilang dari report seller/Dashboard hanya
+ * karena lingkup laporan adalah satu router voucher. Lingkup
+ * pemanggil (voucherOmzetService) selalu tepat satu router voucher
+ * terpilih/utama, jadi baris NULL dihitung SEKALI di lingkup itu
+ * sebagai milik router voucher utama dan diberi label legacy di
+ * baris report. Baris router lain yang terbaca tetap dikeluarkan,
+ * sehingga tidak ada dobel di dalam satu laporan/total. Catatan:
+ * tanpa bukti router asal, baris legacy yang sama akan ikut tampil
+ * bila admin membuka lingkup router voucher lain; itu pilihan
+ * sadar "tidak hilang" di atas "tidak tampil di router lain",
+ * dan total satu laporan tetap menghitungnya tepat sekali.
+ */
+const LEGACY_ROUTER_LABEL =
+  '[legacy: router tidak tercatat, dihitung di router voucher utama]';
+function legacyRouterComment(comment, legacyRouter) {
+  if (!legacyRouter) return comment || '';
+  const base = String(comment || '').trim();
+  return base ? `${base} ${LEGACY_ROUTER_LABEL}` : LEGACY_ROUTER_LABEL;
+}
+
 /** Penjualan yang benar-benar tercatat Billing, per hari/kemarin/bulan. */
 function recordedVoucherSales(db, routerId) {
   const rid = Number(routerId) > 0 ? Number(routerId) : null;
@@ -257,7 +279,7 @@ function recordedVoucherSales(db, routerId) {
       COALESCE(SUM(CASE WHEN strftime('%Y-%m',created_at)=strftime('%Y-%m','now','+7 hours') THEN (CASE WHEN LOWER(TRIM(COALESCE(type,'')))='voucher_sale_reversal' THEN -1 ELSE 1 END) ELSE 0 END),0) AS month_count
     FROM agent_transactions
     WHERE LOWER(TRIM(COALESCE(type,''))) IN ('voucher_sale','voucher_sale_reversal')
-      AND (? IS NULL OR router_id = ?)`, [rid, rid]);
+      AND (? IS NULL OR router_id = ? OR router_id IS NULL)`, [rid, rid]);
   const pub = safeGet(db, `
     SELECT
       COALESCE(SUM(CASE WHEN date(COALESCE(paid_at,fulfilled_at,created_at))=date('now','+7 hours') THEN price ELSE 0 END),0) AS today_amount,
@@ -267,7 +289,7 @@ function recordedVoucherSales(db, routerId) {
       COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','+7 hours') THEN price ELSE 0 END),0) AS month_amount,
       COALESCE(SUM(CASE WHEN strftime('%Y-%m',COALESCE(paid_at,fulfilled_at,created_at))=strftime('%Y-%m','now','+7 hours') THEN 1 ELSE 0 END),0) AS month_count
     FROM public_voucher_orders
-    WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled','refunded') AND (? IS NULL OR router_id = ?)`, [rid, rid]);
+    WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled','refunded') AND (? IS NULL OR router_id = ? OR router_id IS NULL)`, [rid, rid]);
   // Satu definisi omzet bersih semua halaman (sama Laporan/Dashboard):
   // penjualan publik refunded tetap bruto di bulan penjualan, refund
   // mengurangi SEKALI di periode reversal sebesar harga dasar (kode
@@ -292,7 +314,7 @@ function recordedVoucherSales(db, routerId) {
         GROUP BY entity_id) r
       LEFT JOIN public_voucher_orders o
         ON o.id = CAST(r.entity_id AS INTEGER))
-    WHERE (? IS NULL OR router_id = ?)`, [rid, rid]);
+    WHERE (? IS NULL OR router_id = ? OR router_id IS NULL)`, [rid, rid]);
   const bucket = (key) => {
     const publicNet = {
       amount: Number(pub[`${key}_amount`] || 0)
@@ -335,7 +357,7 @@ function recordedVoucherSalesDetailed(db, routerId, window = {}) {
         AND t.voucher_code <> ''
         AND ((? IS NULL AND t.created_at >= datetime('now','+7 hours','-366 days'))
           OR (? IS NOT NULL AND t.created_at >= ? AND t.created_at < ?))
-        AND (? IS NULL OR t.router_id = ?)
+        AND (? IS NULL OR t.router_id = ? OR t.router_id IS NULL)
       ORDER BY t.created_at, t.id`,
     [from, from, from, to, rid, rid])) {
     const dt = split(r.at);
@@ -345,7 +367,8 @@ function recordedVoucherSalesDetailed(db, routerId, window = {}) {
     rows.push({
       code: String(r.code || '').trim(), date: dt.date, time: dt.time,
       amount: Number(r.amount || 0), amountKnown: r.amount !== null && r.amount !== undefined,
-      profile: String(r.profile_name || ''), routerId: r.router_id ?? null, source: 'seller-generate',
+      profile: String(r.profile_name || ''), routerId: r.router_id ?? null,
+      legacyRouter: r.router_id === null || r.router_id === undefined, source: 'seller-generate',
       agentId: r.agent_exists ? (Number(r.agent_id) || null) : null,
       agentName: sellerName || 'Seller tidak tercatat',
       comment: sellerName
@@ -364,14 +387,15 @@ function recordedVoucherSalesDetailed(db, routerId, window = {}) {
           OR (? IS NOT NULL
               AND COALESCE(paid_at,fulfilled_at,created_at) >= ?
               AND COALESCE(paid_at,fulfilled_at,created_at) < ?))
-        AND (? IS NULL OR router_id = ?)
+        AND (? IS NULL OR router_id = ? OR router_id IS NULL)
       ORDER BY COALESCE(paid_at,fulfilled_at,created_at), id`,
     [from, from, from, to, rid, rid])) {
     const dt = split(r.at);
     rows.push({
       code: String(r.code || '').trim(), date: dt.date, time: dt.time,
       amount: Number(r.amount || 0), amountKnown: r.amount !== null && r.amount !== undefined,
-      profile: String(r.profile_name || ''), routerId: r.router_id ?? null, source: 'publik',
+      profile: String(r.profile_name || ''), routerId: r.router_id ?? null,
+      legacyRouter: r.router_id === null || r.router_id === undefined, source: 'publik',
       agentId: null, agentName: null,
       refunded: String(r.status || '').trim().toLowerCase() === 'refunded',
       comment: String(r.voucher_comment || 'vc-online'), recorded: true
@@ -405,12 +429,13 @@ function refundedVoucherSalesDetailed(db, routerId, window = {}) {
           OR (? IS NOT NULL
               AND COALESCE(paid_at,fulfilled_at,created_at) >= ?
               AND COALESCE(paid_at,fulfilled_at,created_at) < ?))
-        AND (? IS NULL OR router_id = ?)`,
+        AND (? IS NULL OR router_id = ? OR router_id IS NULL)`,
     [from, from, from, to, rid, rid])) {
     rows.push({ code: String(r.code || '').trim(),
       date: String(r.at || '').slice(0, 10), time: String(r.at || '').slice(11, 19),
       amount: Number(r.amount || 0), amountKnown: true,
       profile: String(r.profile_name || ''), routerId: r.router_id ?? null,
+      legacyRouter: r.router_id === null || r.router_id === undefined,
       source: 'publik-refunded', refunded: true, recorded: false });
   }
   for (const r of safeAll(db, `SELECT t.voucher_code AS code,
@@ -423,12 +448,13 @@ function refundedVoucherSalesDetailed(db, routerId, window = {}) {
             AND x.note LIKE '%[reversal-tx:' || t.id || ']%')
         AND ((? IS NULL AND t.created_at >= datetime('now','+7 hours','-366 days'))
           OR (? IS NOT NULL AND t.created_at >= ? AND t.created_at < ?))
-        AND (? IS NULL OR t.router_id = ?)`,
+        AND (? IS NULL OR t.router_id = ? OR t.router_id IS NULL)`,
     [from, from, from, to, rid, rid])) {
     rows.push({ code: String(r.code || '').trim(),
       date: String(r.at || '').slice(0, 10), time: String(r.at || '').slice(11, 19),
       amount: Number(r.amount || 0), amountKnown: true,
       profile: String(r.profile_name || ''), routerId: r.router_id ?? null,
+      legacyRouter: r.router_id === null || r.router_id === undefined,
       source: 'seller-refunded', refunded: true, recorded: false });
   }
   return rows;
@@ -452,7 +478,7 @@ function reversalVoucherSalesDetailed(db, routerId, window = {}) {
       FROM agent_transactions t LEFT JOIN agents a ON a.id = t.agent_id
       WHERE LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale_reversal'
         AND ((? IS NULL) OR (t.created_at >= ? AND t.created_at < ?))
-        AND (? IS NULL OR t.router_id = ?)
+        AND (? IS NULL OR t.router_id = ? OR t.router_id IS NULL)
       ORDER BY t.created_at, t.id`,
     [from, from, to, rid, rid])) {
     const sellerName = String(r.agent_name || r.agent_username || '').trim();
@@ -462,7 +488,8 @@ function reversalVoucherSalesDetailed(db, routerId, window = {}) {
       time: String(r.at || '').slice(11, 19),
       amount: -Math.abs(Number(r.amount || 0)), amountKnown: true,
       profile: String(r.profile_name || ''),
-      routerId: r.router_id ?? null, source: 'seller-generate',
+      routerId: r.router_id ?? null,
+      legacyRouter: r.router_id === null || r.router_id === undefined, source: 'seller-generate',
       agentId: r.agent_exists ? (Number(r.agent_id) || null) : null,
       agentName: sellerName || 'Seller tidak tercatat',
       comment: '', recorded: true, reversal: true
@@ -482,7 +509,7 @@ function reversalVoucherSalesDetailed(db, routerId, window = {}) {
       LEFT JOIN public_voucher_orders o
         ON o.id = CAST(r.entity_id AS INTEGER)
       WHERE ((? IS NULL) OR (r.created_at >= ? AND r.created_at < ?))
-        AND (? IS NULL OR o.router_id = ?)
+        AND (? IS NULL OR o.router_id = ? OR o.router_id IS NULL)
       ORDER BY r.created_at`,
     [from, from, to, rid, rid])) {
     rows.push({
@@ -491,7 +518,8 @@ function reversalVoucherSalesDetailed(db, routerId, window = {}) {
       time: String(r.at || '').slice(11, 19),
       amount: -Math.abs(Number(r.amount || 0)), amountKnown: true,
       profile: String(r.profile_name || ''),
-      routerId: r.router_id ?? null, source: 'publik',
+      routerId: r.router_id ?? null,
+      legacyRouter: r.router_id === null || r.router_id === undefined, source: 'publik',
       agentId: null, agentName: null,
       comment: String(r.voucher_comment || 'vc-online'),
       recorded: true, reversal: true
@@ -514,29 +542,63 @@ function pairActivationsToRecorded(activations, recordedRows) {
       .localeCompare(b.item.date + (b.item.time || '')));
   for (const { item, index } of ordered) {
     const list = pool.get(String(item.user || '').trim().toLowerCase()) || [];
-    // Kode saja tidak cukup: router/profile yang terbaca wajib
-    // cocok dan jarak tanggal masuk akal. Nominal beda BUKAN
-    // penolak pasangan (harga jual tercatat bisa beda harga
-    // profil aktivasi; selisihnya komponen rekonsiliasi
-    // priceDifference, menolak pasangan membuat omzet dobel),
-    // tetapi kandidat nominal persis didahulukan bila kode
-    // yang sama tercatat lebih dari sekali.
+    // Kode saja tidak cukup: router yang terbaca wajib cocok dan
+    // jarak tanggal masuk akal. Nominal beda BUKAN penolak pasangan
+    // bila profil sama (harga jual tercatat bisa beda harga profil
+    // aktivasi; selisihnya komponen rekonsiliasi priceDifference,
+    // menolak pasangan membuat omzet dobel), tetapi kandidat
+    // nominal persis didahulukan bila kode yang sama tercatat
+    // lebih dari sekali.
+    // Nama profil BERUBAH (profil diganti nama sesudah penjualan,
+    // sebelum aktivasi) juga bukan penolak bila bukti lain sama
+    // persis: kode sama (pool ini), nominal kedua sisi terbaca dan
+    // sama, tanggal aktivasi tidak sebelum penjualan, dan bukti
+    // seller tidak bertentangan (nama seller di comment aktivasi
+    // sama dengan seller/comment penjualan tercatat, atau salah
+    // satu sisi memang tanpa bukti seller). Profil beda + nominal
+    // beda/tidak terbaca, atau seller beda, tetap ditolak: itu
+    // lebih mirip kode dipakai ulang untuk penjualan lain.
+    // Kandidat profil persis selalu didahulukan dari profil beda.
+    const sellerKeysOf = (comment, agentName) => {
+      const keys = new Set();
+      const src = parseVoucherCommentSource(comment || '');
+      if (src && src.name) keys.add(normSellerKey(src.name));
+      // Placeholder seller terhapus bukan bukti seller.
+      if (agentName && agentName !== 'Seller tidak tercatat') {
+        keys.add(normSellerKey(agentName));
+      }
+      keys.delete('');
+      return keys;
+    };
+    const activationSellerKeys = sellerKeysOf(item.comment, null);
     let best = -1; let bestScore = null;
     list.forEach((r, i) => {
       if (r.routerId != null && item.routerId != null &&
           Number(r.routerId) !== Number(item.routerId)) return;
-      if (r.profile && item.profile &&
-          String(r.profile).toLowerCase() !== String(item.profile).toLowerCase()) return;
+      const profileMismatch = !!(r.profile && item.profile &&
+        String(r.profile).trim().toLowerCase()
+          !== String(item.profile).trim().toLowerCase());
       const amountMismatch = r.amountKnown && item.amountKnown &&
         Number(r.amount) !== Number(item.amount) ? 1 : 0;
+      if (profileMismatch) {
+        const amountExact = r.amountKnown && item.amountKnown &&
+          Number(r.amount) === Number(item.amount);
+        const recordedSellerKeys = sellerKeysOf(r.comment, r.agentName);
+        const sellerConflict = activationSellerKeys.size > 0 &&
+          recordedSellerKeys.size > 0 &&
+          ![...activationSellerKeys].some(k => recordedSellerKeys.has(k));
+        if (!amountExact || sellerConflict) return;
+      }
       let gap = 0;
       if (r.date && item.date) {
         gap = (new Date(item.date) - new Date(r.date)) / 86400000;
         if (gap < 0 || gap > 366) return;
       }
-      const score = [amountMismatch, gap];
+      const score = [profileMismatch ? 1 : 0, amountMismatch, gap];
       if (!bestScore || score[0] < bestScore[0] ||
-          (score[0] === bestScore[0] && score[1] < bestScore[1])) {
+          (score[0] === bestScore[0] && score[1] < bestScore[1]) ||
+          (score[0] === bestScore[0] && score[1] === bestScore[1] &&
+            score[2] < bestScore[2])) {
         bestScore = score; best = i;
       }
     });
@@ -550,12 +612,12 @@ function recordedVoucherCodes(db, routerId) {
   const codes = new Set();
   for (const r of safeAll(db, `SELECT voucher_code AS code FROM agent_transactions
       WHERE LOWER(TRIM(COALESCE(type,'')))='voucher_sale' AND voucher_code IS NOT NULL AND voucher_code <> '' AND created_at >= datetime('now','+7 hours','-366 days')
-        AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
+        AND (? IS NULL OR router_id = ? OR router_id IS NULL)`, [rid, rid])) {
     codes.add(String(r.code).trim().toLowerCase());
   }
   for (const r of safeAll(db, `SELECT voucher_code AS code FROM public_voucher_orders
       WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled','refunded') AND voucher_code IS NOT NULL AND voucher_code <> '' AND COALESCE(paid_at,fulfilled_at,created_at) >= datetime('now','+7 hours','-366 days')
-        AND (? IS NULL OR router_id = ?)`, [rid, rid])) {
+        AND (? IS NULL OR router_id = ? OR router_id IS NULL)`, [rid, rid])) {
     codes.add(String(r.code).trim().toLowerCase());
   }
   return codes;
@@ -710,7 +772,7 @@ function sellerAttribution(db, routerId) {
   }
   const prefixes = safeAll(db, `SELECT prefix, profile_name FROM voucher_packages
     WHERE prefix IS NOT NULL AND TRIM(prefix) <> '' AND is_active = 1
-      AND (? IS NULL OR router_id = ?) ORDER BY LENGTH(prefix) DESC`, [rid, rid]);
+      AND (? IS NULL OR router_id = ? OR router_id IS NULL) ORDER BY LENGTH(prefix) DESC`, [rid, rid]);
   const recordedBySeller = (key) => {
     const cond = key === 'today'
       ? "date(created_at)=date('now','+7 hours')"
@@ -730,7 +792,7 @@ function sellerAttribution(db, routerId) {
       FROM agent_transactions t LEFT JOIN agents a ON a.id = t.agent_id
       WHERE LOWER(TRIM(COALESCE(t.type,''))) IN ('voucher_sale','voucher_sale_reversal')
         AND ${cond.replaceAll('created_at', 't.created_at')}
-        AND (? IS NULL OR t.router_id = ?) GROUP BY t.agent_id`, [rid, rid]);
+        AND (? IS NULL OR t.router_id = ? OR t.router_id IS NULL) GROUP BY t.agent_id`, [rid, rid]);
   };
   return { agents, byKey, ambiguousKeys, batchByCode, ambiguousBatchCodes, prefixes, recordedBySeller };
 }
@@ -1147,17 +1209,19 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
   for (const r of safeAll(db, `SELECT t.agent_id, a.id AS agent_exists,
         a.name AS agent_name,
         a.username AS agent_username, t.created_at, t.profile_name,
-        t.amount_sell
+        t.amount_sell, t.router_id
       FROM agent_transactions t LEFT JOIN agents a ON a.id = t.agent_id
       WHERE LOWER(TRIM(COALESCE(t.type,'')))='voucher_sale'
         AND (t.voucher_code IS NULL OR t.voucher_code = '')
         AND strftime('%Y-%m', t.created_at) = ?
-        AND (? IS NULL OR t.router_id = ?)`, [monthKey, routerId, routerId])) {
+        AND (? IS NULL OR t.router_id = ? OR t.router_id IS NULL)`, [monthKey, routerId, routerId])) {
     const date = String(r.created_at || '').slice(0, 10);
     const time = String(r.created_at || '').slice(11, 19);
     recordedNoCode.push({
       code: '', date, time, amount: Number(r.amount_sell || 0),
       amountKnown: true, profile: String(r.profile_name || ''),
+      routerId: r.router_id ?? null,
+      legacyRouter: r.router_id === null || r.router_id === undefined,
       source: 'seller-generate',
       agentId: r.agent_exists ? (Number(r.agent_id) || null) : null,
       agentName: String(r.agent_name || r.agent_username || '').trim()
@@ -1172,12 +1236,13 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
       WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('paid','lunas','success','fulfilling','fulfilled','refunded')
         AND (voucher_code IS NULL OR voucher_code = '')
         AND strftime('%Y-%m', COALESCE(paid_at,fulfilled_at,created_at)) = ?
-        AND (? IS NULL OR router_id = ?)`, [monthKey, routerId, routerId])) {
+        AND (? IS NULL OR router_id = ? OR router_id IS NULL)`, [monthKey, routerId, routerId])) {
     recordedNoCode.push({
       code: '', date: String(r.at || '').slice(0, 10),
       time: String(r.at || '').slice(11, 19),
       amount: Number(r.price || 0), amountKnown: true,
-      profile: String(r.profile_name || ''), routerId: r.router_id ?? null, source: 'publik',
+      profile: String(r.profile_name || ''), routerId: r.router_id ?? null,
+      legacyRouter: r.router_id === null || r.router_id === undefined, source: 'publik',
       agentId: null, agentName: null,
       refunded: String(r.status || '').trim().toLowerCase() === 'refunded',
       comment: String(r.voucher_comment || 'vc-online'), recorded: true
@@ -1189,7 +1254,12 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
     amount: r.amount, amountKnown: r.amountKnown, recorded: true,
     source: r.source, agentId: r.agentId, agentName: r.agentName,
     unknownSeller: r.source.startsWith('seller-') && !r.agentId,
-    reversal: false, comment: r.comment
+    legacyRouter: !!r.legacyRouter,
+    reversal: false,
+    // Label legacy hanya di baris tampil (layar/cetak/CSV membaca
+    // comment ini); comment bukti di recordedPool tetap bersih
+    // untuk pemasangan anti-dobel.
+    comment: legacyRouterComment(r.comment, r.legacyRouter)
   }));
   // Reversal periode ini sebagai baris negatif eksplisit: total,
   // bySeller, bySource, CSV, dan cetak bersih sama Dashboard.
@@ -1203,7 +1273,8 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
       amount: r.amount, amountKnown: true, recorded: true,
       source: r.source, agentId: r.agentId, agentName: r.agentName,
       unknownSeller: r.source.startsWith('seller-') && !r.agentId,
-      reversal: true, comment: r.comment
+      legacyRouter: !!r.legacyRouter,
+      reversal: true, comment: legacyRouterComment(r.comment, r.legacyRouter)
     });
   }
   const list = Array.isArray(reports) ? reports : [];
@@ -1463,13 +1534,22 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(totalPages, Math.max(1, Number(opts.page) || 1));
   const unknownAmount = rows.filter(r => !r.amountKnown).length;
+  const partialLabel = !reportAvailable
+    ? 'aktivasi Mikhmon belum terbaca'
+    : unknownAmount > 0 ? `${unknownAmount} aktivasi harga belum terbaca` : null;
   return {
     year, month, day, agentId, source: sourceFilter, q: opts.q || '',
     reportAvailable,
     partial: !reportAvailable || unknownAmount > 0,
-    partialLabel: !reportAvailable
-      ? 'aktivasi Mikhmon belum terbaca'
-      : unknownAmount > 0 ? `${unknownAmount} aktivasi harga belum terbaca` : null,
+    partialLabel,
+    // Kontrak CSV/cetak report: label sebagian wajib ikut terbawa
+    // dan baris harga belum terbaca amount=null/amountKnown=false
+    // (kolom Harga dikosongkan penulis CSV, bukan Rp0 palsu).
+    // Rp0 eksplisit dari Mikhmon tetap amount=0/amountKnown=true.
+    unknownAmountCount: unknownAmount,
+    csvNotice: partialLabel
+      ? `BELUM LENGKAP: ${partialLabel}. Total di bawah belum termasuk komponen itu; harga yang belum terbaca dikosongkan, bukan Rp0.`
+      : null,
     total: periodTotal,
     filteredTotal: agg(filtered),
     reconciliation: rec,
@@ -1593,6 +1673,7 @@ const STATUS_LABELS = {
   partial: 'Sebagian berhasil', failed: 'Gagal', pending: 'Menunggu dibuat',
   used: 'Terpakai', seen: 'Terlihat di MikroTik',
   missing: 'Tidak ditemukan di MikroTik',
+  blocked: 'Terblokir di MikroTik — tidak siap jual',
   disabled: 'Nonaktif', active: 'Aktif', inactive: 'Nonaktif',
   suspended: 'Ditangguhkan',
   paid: 'Dibayar', fulfilled: 'Voucher terbuat', cancelled: 'Dibatalkan',
@@ -1614,6 +1695,7 @@ function voucherUsageLabel(voucher) {
   const key = String(v.status || '').trim().toLowerCase();
   if (v.used_at || key === 'used') return 'Sudah terpakai';
   if (key === 'missing') return 'Tidak ditemukan di MikroTik';
+  if (key === 'blocked') return 'Terblokir di MikroTik — tidak siap jual';
   if (['created', 'ready', 'seen', 'unused', 'new', 'active'].includes(key)) {
     return 'Belum terpakai';
   }
@@ -1912,6 +1994,8 @@ function reopenSettledBatchReceivable(db, batchId) {
 }
 
 module.exports = {
+  LEGACY_ROUTER_LABEL,
+  legacyRouterComment,
   voucherCodeOwnership,
   voucherMetadataConflict,
   voucherMetadataConflictLabel,

@@ -109,7 +109,7 @@ function recountBatch(db, batchId) {
   let pending = 0;
   for (const row of rows) {
     const status = String(row.status || '').toLowerCase();
-    if (row.used_at || ['created', 'used', 'ready', 'seen'].includes(status)) {
+    if (row.used_at || ['created', 'used', 'ready', 'seen', 'blocked'].includes(status)) {
       created++;
     } else if (status === 'failed' || status === 'missing') {
       failed++;
@@ -184,7 +184,7 @@ async function processVoucherBatch({
       `SELECT 1 FROM vouchers WHERE batch_id = ? AND (
          used_at IS NOT NULL OR
          LOWER(TRIM(COALESCE(status, ''))) IN
-           ('created', 'used', 'ready', 'seen', 'unused', 'missing')
+           ('created', 'used', 'ready', 'seen', 'unused', 'missing', 'blocked')
        ) LIMIT 1`).get(id);
     const failPendingForRouter = (reason, message) => {
       const mark = db.prepare(

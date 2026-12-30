@@ -3126,6 +3126,7 @@ router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess(
     q: req.query.q || '', page: 1, pageSize: 1000
   });
   let csv = 'No,Tanggal,Jam,Username,Profil,Seller,Sumber,Komentar,Harga\n';
+  if (report.csvNotice || report.partialLabel) csv += '# ' + String(report.csvNotice || report.partialLabel).replace(/[\r\n]+/g, ' ') + '\n';
   (report.allFilteredRows || []).forEach((r, i) => {
     csv += [i + 1, r.date, r.time, r.username, r.profile, r.agentName || '',
       (r.reversal ? 'Reversal ' : '')
@@ -9621,8 +9622,71 @@ router.post('/api/webhook/payment-notif/clear', requireAdminSession, restrictToA
   }
 });
 
+// Guard anti cetak/CSV dobel batch voucher. Skema tidak punya
+// penanda sudah-dicetak per voucher (tidak ada kolom printed*),
+// dan voucher lama tanpa penanda tidak boleh dianggap belum
+// tercetak (stok lama bisa saja sudah dicetak). Cara paling aman
+// tanpa mengubah voucher lama: batch yang masih dibuat
+// (creating/pending) DITOLAK cetak/CSV-nya — contoh minta 500 baru
+// jadi 200 lalu cetak, sesudah selesai 500 cetak lagi membuat 200
+// pertama tercetak dua kali. Batch partial (selesai sebagian, ada
+// yang gagal) berhenti di peringatan jelas dan hanya lanjut bila
+// admin sengaja mengonfirmasi, karena Buat Ulang Gagal + cetak
+// lagi juga mendobel yang sudah tercetak. Batch selesai/legacy
+// tidak diganggu; cetak ulang batch selesai tidak bisa dideteksi
+// tanpa penanda, jadi tidak diklaim ada peringatannya.
+function voucherBatchPrintGuard(req, res, batch, allVouchers, kind) {
+  const status = String(batch.status || '').trim().toLowerCase();
+  const printFilter = moneyPolicy.filterPrintableVouchers(
+    allVouchers.map(v => ({ ...v, username: v.code })));
+  const ready = printFilter.printable.length;
+  const skipped = printFilter.skipped;
+  const totalRows = allVouchers.length;
+  const qtyTotal = Number(batch.qty_total) > 0
+    ? Math.floor(Number(batch.qty_total)) : totalRows;
+  res.setHeader('X-Voucher-Batch-Status', status || 'tidak-tercatat');
+  res.setHeader('X-Voucher-Ready-Count', String(ready));
+  res.setHeader('X-Voucher-Skipped-Count', String(skipped));
+  res.setHeader('X-Voucher-Total-Count', String(qtyTotal));
+  const counts = { printFilter, ready, skipped, totalRows, qtyTotal, status };
+  if (status === 'creating' || status === 'pending') {
+    res.status(409).send(
+      `${kind} ditolak: batch #${batch.id} masih dibuat ` +
+      `(siap ${ready} dari ${qtyTotal} voucher diminta, ` +
+      `${totalRows} baris terbuat, ${skipped} belum siap/gagal). ` +
+      `Kalau ${kind.toLowerCase()} sekarang lalu ${kind.toLowerCase()} lagi ` +
+      `sesudah batch selesai, ${ready} voucher pertama akan tercetak dua kali. ` +
+      `Tunggu sampai status batch Selesai/Siap, lalu ${kind.toLowerCase()} sekali saja.`);
+    return { ...counts, blocked: true };
+  }
+  const confirmed = ['1', 'true', 'yes', 'on'].includes(
+    String(req.query.confirm_partial || '').trim().toLowerCase());
+  if (status === 'partial' && !confirmed) {
+    const style = kind === 'Cetak' && req.query.style
+      ? `&style=${encodeURIComponent(String(req.query.style))}` : '';
+    const href = `/admin/vouchers/batches/${batch.id}/` +
+      `${kind === 'CSV' ? 'export.csv' : 'print'}?confirm_partial=1${style}`;
+    res.status(409).type('html').send(
+      `<!DOCTYPE html><html lang="id"><meta charset="utf-8">` +
+      `<title>Peringatan ${kind} Batch Sebagian</title>` +
+      `<body style="font-family:Arial,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#0f172a">` +
+      `<h1 style="font-size:20px">Batch #${batch.id} baru selesai sebagian</h1>` +
+      `<p>Siap ${ready} dari ${qtyTotal} voucher diminta ` +
+      `(${skipped} gagal/belum siap dari ${totalRows} baris batch).</p>` +
+      `<p><b>Kalau ${kind.toLowerCase()} sekarang</b>, lalu voucher gagal dibuat ulang ` +
+      `dan batch di${kind.toLowerCase()} lagi, ${ready} voucher pertama akan tercetak dua kali.</p>` +
+      `<p>Saran paling aman: buat ulang yang gagal dulu sampai batch selesai, ` +
+      `baru ${kind.toLowerCase()} sekali saja.</p>` +
+      `<p><a href="${href}">Saya paham, tetap ${kind.toLowerCase()} ${ready} voucher yang siap</a></p>` +
+      `</body></html>`);
+    return { ...counts, blocked: true };
+  }
+  return { ...counts, blocked: false };
+}
+
 router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('vouchers'), async (req, res) => {
   const batchId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
+  try { resumeCreatingVoucherBatches(); } catch (_) {}
   const batch = db.prepare(`
     SELECT b.*, r.name AS router_name
     FROM voucher_batches b
@@ -9633,10 +9697,6 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, 
   // Audit final v162: halaman berkode voucher tidak disimpan
   // cache browser/proxy; URL cetak tidak membawa token.
   res.setHeader('Cache-Control', 'private, no-store');
-  // Harga batch hilang/Rp0 tidak dicetak sebagai voucher gratis.
-  if (!moneyPolicy.parsePositiveIntMoney(batch.price)) {
-    return res.status(409).send('Harga batch belum terbaca atau Rp0; cetak ditolak agar voucher tidak tercetak gratis. Periksa Paket Voucher/batch ini.');
-  }
 
   const allVouchers = db.prepare(`
     SELECT code, password, profile_name, comment, status, used_at
@@ -9644,10 +9704,16 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, 
     WHERE batch_id = ?
     ORDER BY code ASC
   `).all(batchId);
+  // Batch masih dibuat ditolak; partial wajib konfirmasi sadar.
+  const printGuard = voucherBatchPrintGuard(req, res, batch, allVouchers, 'Cetak');
+  if (printGuard.blocked) return;
+  // Harga batch hilang/Rp0 tidak dicetak sebagai voucher gratis.
+  if (!moneyPolicy.parsePositiveIntMoney(batch.price)) {
+    return res.status(409).send('Harga batch belum terbaca atau Rp0; cetak ditolak agar voucher tidak tercetak gratis. Periksa Paket Voucher/batch ini.');
+  }
   // Cetak hanya kode valid siap pakai; terpakai/gagal/pending/missing
   // tidak ikut tercetak dan jumlah yang disaring dinyatakan jujur.
-  const printFilter = moneyPolicy.filterPrintableVouchers(
-    allVouchers.map(v => ({ ...v, username: v.code })));
+  const printFilter = printGuard.printFilter;
   const vouchers = printFilter.printable;
   if (!vouchers.length) {
     return res.status(409).send('Tidak ada kode voucher valid siap cetak di batch ini (' +
@@ -9900,12 +9966,19 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
     hotspotHost: hotspot.host || '',
     hotspotQrNotice,
     templateError,
-    printPhone: pickPrintPhone(settings)
+    printPhone: pickPrintPhone(settings),
+    printReadyCount: printGuard.ready,
+    printSkippedCount: printGuard.skipped,
+    printTotalCount: printGuard.qtyTotal,
+    printNotice: printGuard.skipped > 0
+      ? `${printGuard.skipped} kode disaring (terpakai/gagal/belum terverifikasi); yang dicetak ${printGuard.ready} dari ${printGuard.qtyTotal} voucher diminta.`
+      : null
   });
 });
 
 router.get('/vouchers/batches/:id/export.csv', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('vouchers'), (req, res) => {
   const batchId = moneyStatus42.strictPositiveId44(req.params.id) ?? 0; // Audit46 #7
+  try { resumeCreatingVoucherBatches(); } catch (_) {}
   const batch = db.prepare(`
     SELECT b.*, r.name AS router_name
     FROM voucher_batches b
@@ -9915,21 +9988,35 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, restrictToAd
   if (!batch) return res.status(404).send('Batch tidak ditemukan');
 
   res.setHeader('Cache-Control', 'private, no-store');
-  // CSV hanya voucher SIAP (sama cetak): failed/pending/missing/
-  // terpakai tidak ikut, kertas/CSV mati tidak bisa terjual.
-  const vouchers = db.prepare(`
-    SELECT code, password, profile_name, used_at, status
+  const allVouchers = db.prepare(`
+    SELECT code, password, profile_name, comment, status, used_at
     FROM vouchers
-    WHERE batch_id = ? AND used_at IS NULL
-      AND LOWER(TRIM(COALESCE(status,''))) IN ('created','ready','seen','unused')
+    WHERE batch_id = ?
     ORDER BY code ASC
   `).all(batchId);
+  // Guard yang sama dengan cetak: batch masih dibuat ditolak,
+  // partial wajib konfirmasi sadar, agar CSV tidak dobel.
+  const csvGuard = voucherBatchPrintGuard(req, res, batch, allVouchers, 'CSV');
+  if (csvGuard.blocked) return;
+  // Harga Rp0/hilang konsisten dengan cetak: ditolak, bukan CSV
+  // berharga kosong/Rp0 yang terbaca voucher gratis.
+  const price = moneyPolicy.parsePositiveIntMoney(batch.price);
+  if (!price) {
+    return res.status(409).send('Harga batch belum terbaca atau Rp0; CSV ditolak agar voucher tidak terbaca gratis. Periksa Paket Voucher/batch ini.');
+  }
+  // CSV hanya voucher SIAP persis sama cetak (filterPrintableVouchers):
+  // failed/pending/missing/terpakai/password kosong tidak ikut.
+  const vouchers = csvGuard.printFilter.printable;
+  if (!vouchers.length) {
+    return res.status(409).send('Tidak ada kode voucher valid siap ekspor di batch ini (' +
+      csvGuard.skipped + ' kode disaring karena terpakai/gagal/belum terverifikasi). Sinkronkan batch dulu.');
+  }
+  res.setHeader('X-Voucher-Csv-Skipped', String(csvGuard.skipped));
 
   const lines = [];
   lines.push(['code', 'password', 'profile', 'validity', 'price', 'router', 'batch_id', 'created_at', 'used_at', 'status'].map(csvCell).join(','));
   const createdAt = batch.created_at || '';
   const validity = batch.validity || '';
-  const price = moneyPolicy.parsePositiveIntMoney(batch.price) ?? '';
   const routerName = batch.router_name || '';
   for (const v of vouchers) {
     const row = [
@@ -9945,6 +10032,16 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, restrictToAd
       v.status || ''
     ].map(csvCell).join(',');
     lines.push(row);
+  }
+  // Jumlah disaring dinyatakan di berkasnya sendiri (bukan hanya
+  // header HTTP yang tidak terlihat sesudah unduh).
+  lines.push(`# Ringkasan ekspor batch #${batchId}: ${csvGuard.ready} voucher siap diekspor, ` +
+    `${csvGuard.skipped} disaring (terpakai/gagal/belum terverifikasi/password kosong) ` +
+    `dari ${csvGuard.totalRows} baris batch (${csvGuard.qtyTotal} voucher diminta). ` +
+    `Hanya voucher siap yang diekspor, sama seperti cetak.`);
+  if (csvGuard.status === 'partial') {
+    lines.push(`# PERINGATAN: batch ini selesai sebagian (${csvGuard.ready} dari ${csvGuard.qtyTotal} diminta). ` +
+      `Ekspor lagi sesudah voucher gagal dibuat ulang akan mendobel ${csvGuard.ready} voucher ini.`);
   }
 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -10544,12 +10641,14 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       } catch (_) {}
     }
     const markHealed = db.prepare("UPDATE vouchers SET status='created', last_seen_comment=?, last_seen_uptime=?, last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=? AND used_at IS NULL");
+    const markBlocked = db.prepare("UPDATE vouchers SET status='blocked', last_seen_at=(NOW_LOCAL()) WHERE id=? AND batch_id=? AND used_at IS NULL AND LOWER(TRIM(COALESCE(status,''))) <> 'used'");
     const tx = db.transaction(() => {
       for (const a of actions) {
         if (a.action === 'used') markUsed.run(a.comment, a.uptime, a.id, batchId);
         else if (a.action === 'missing') markMissing.run(a.id, batchId);
         else if (a.action === 'healed') markHealed.run(a.comment, a.uptime, a.id, batchId);
         else if (a.action === 'seen') updSeen.run(a.comment, a.uptime, a.id, batchId);
+        else if (a.action === 'blocked') markBlocked.run(a.id, batchId);
         // 'keep': status & used_at dibiarkan apa adanya.
       }
     });
@@ -10564,14 +10663,14 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       details: { routerId, total: counts.total, usedNew: counts.usedNew,
         missing: counts.missing, profileMismatch: counts.profileMismatch,
         disabled: counts.disabled, duplicates: counts.duplicates,
-        keptUsed: counts.keptUsed, commentRepaired, commentRepairFailed } }); } catch (_) {}
+        keptUsed: counts.keptUsed, blocked: counts.blocked || 0, commentRepaired, commentRepairFailed } }); } catch (_) {}
 
     res.json({
       success: true, routerId,
       usedNew: counts.usedNew, missing: counts.missing, total: counts.total,
       profileMismatch: counts.profileMismatch, disabled: counts.disabled,
       duplicates: counts.duplicates, keptUsed: counts.keptUsed,
-      passwordMismatch: counts.passwordMismatch || 0, healed: counts.healed || 0,
+      passwordMismatch: counts.passwordMismatch || 0, healed: counts.healed || 0, blocked: counts.blocked || 0,
       commentRepaired, commentRepairFailed,
       receivableReopened: !!(receivable && receivable.reopened),
       receivableDue: receivable ? receivable.amountDue : null

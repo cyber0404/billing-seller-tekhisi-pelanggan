@@ -13,7 +13,11 @@
  * kode + profil sama, password tidak beda, dan salah satu dari
  * comment persis, comment vc-<batch ini>-, comment terakhir
  * tercatat saat sinkron (last_seen_comment), atau voucher
- * terpakai dengan comment kedaluwarsa Mikhmon.
+ * terpakai dengan comment tanggal kedaluwarsa Mikhmon yang sah
+ * polanya (ROS6 'dec/28/2026 17:00:00' / ROS7
+ * '2026-12-28 17:00:00'). Comment bebas sembarang seperti
+ * 'VIP Budi' bukan bukti kedaluwarsa dan user-nya tidak
+ * terhapus lewat centang terpakai.
  * Comment vc-/up- milik batch/seller lain atau password beda
  * tetap TIDAK dihapus sembarangan: Admin harus mencentang
  * persetujuan membiarkan user itu di MikroTik (batch Billing
@@ -34,11 +38,47 @@ function isUsedVoucher(voucher) {
   return !!(voucher && (voucher.used_at ||
     String(voucher.status || '').trim().toLowerCase() === 'used'));
 }
-function isExpiryComment(comment) {
-  // Comment sesudah dipakai: tanggal kedaluwarsa Mikhmon, bukan
-  // comment generate vc-/up- dan bukan kosong.
+const EXPIRY_MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5,
+  jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function validExpiryParts(year, month, day, hour, minute, second) {
+  if (!(month >= 1 && month <= 12)) return false;
+  if (year !== null && !(year >= 2015 && year <= 2100)) return false;
+  const leap = year === null || (year % 4 === 0
+    && (year % 100 !== 0 || year % 400 === 0));
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30,
+    31, 31, 30, 31, 30, 31][month - 1];
+  return day >= 1 && day <= daysInMonth
+    && hour >= 0 && hour <= 23
+    && minute >= 0 && minute <= 59
+    && second >= 0 && second <= 59;
+}
+/**
+ * Comment kedaluwarsa Mikhmon yang SAH saja: sesudah voucher
+ * dipakai Mikhmon mengganti comment user menjadi tanggal+jam
+ * berakhir dari scheduler monitor, bentuknya persis salah satu:
+ *   'dec/28/2026 17:00:00'  (ROS6)
+ *   'dec/28 17:00:00'       (ROS6 tanpa tahun, varian lama)
+ *   '2026-12-28 17:00:00'   (ROS7)
+ * Comment bebas lain ('VIP Budi', nama pelanggan, catatan
+ * manual, tanggal tidak nyata) BUKAN bukti kedaluwarsa: user
+ * seperti itu bisa milik orang lain dan tidak boleh terhapus
+ * hanya karena Admin mencentang voucher terpakai.
+ */
+function isMikhmonExpiryComment(comment) {
   const c = String(comment || '').trim();
-  return !!c && !/^vc\b|^vc-|^up\b|^up-/i.test(c);
+  let m = c.match(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\/\s?(\d{1,2})(?:\/(\d{4}))?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/i);
+  if (m) {
+    return validExpiryParts(
+      m[3] ? Number(m[3]) : null,
+      EXPIRY_MONTHS[m[1].toLowerCase()], Number(m[2]),
+      Number(m[4]), Number(m[5]), Number(m[6] || 0));
+  }
+  m = c.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (m) {
+    return validExpiryParts(Number(m[1]), Number(m[2]),
+      Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0));
+  }
+  return false;
 }
 function voucherOwnership(batch, voucher, user, opts = {}) {
   const expectedComment = batchCommentOf(batch, voucher);
@@ -62,10 +102,12 @@ function voucherOwnership(batch, voucher, user, opts = {}) {
   if (lastSeen && userComment === lastSeen) {
     return { ours: true, via: 'comment terakhir tercatat saat sinkron' };
   }
-  // Voucher terpakai: comment kedaluwarsa Mikhmon. DB sudah
-  // mencatat terpakai, atau Admin sudah mencentang persetujuan
-  // terpakai sesudah cek MikroTik (sinkron DB bisa tertinggal).
-  if (isExpiryComment(userComment) &&
+  // Voucher terpakai: comment tanggal kedaluwarsa Mikhmon yang
+  // sah polanya. DB sudah mencatat terpakai, atau Admin sudah
+  // mencentang persetujuan terpakai sesudah cek MikroTik
+  // (sinkron DB bisa tertinggal). Comment bebas non-tanggal
+  // tidak pernah jadi bukti lewat jalur ini.
+  if (isMikhmonExpiryComment(userComment) &&
       (isUsedVoucher(voucher) || opts.confirmUsed)) {
     return { ours: true, via: 'voucher terpakai, comment kedaluwarsa Mikhmon' };
   }
@@ -298,4 +340,4 @@ async function deleteVoucherBatchUsers(
     schedulerRemaining: scheduler.remaining,
     schedulerSkippedNonMonitor: scheduler.skippedNonMonitor };
 }
-module.exports = { deleteVoucherBatchUsers, batchCommentOf, voucherOwnership };
+module.exports = { deleteVoucherBatchUsers, batchCommentOf, voucherOwnership, isMikhmonExpiryComment };

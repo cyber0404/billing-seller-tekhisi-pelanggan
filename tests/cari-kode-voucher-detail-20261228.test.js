@@ -78,7 +78,7 @@ test('comment generate bukan tanggal kedaluwarsa', () => {
   assert.ok(parseCommentExpiry('2027-01-04 12:00:00') instanceof Date);
 });
 
-test('endpoint + APK menampilkan detail, sensor seller lain', () => {
+test('endpoint + APK menampilkan detail, seller saling cek', () => {
   const root = path.join(__dirname, '..');
   const api = fs.readFileSync(path.join(root, 'routes/customerAPI.js'), 'utf8');
   const block = api.slice(api.indexOf('/agent/voucher-code/search'),
@@ -86,7 +86,7 @@ test('endpoint + APK menampilkan detail, sensor seller lain', () => {
   assert.match(block, /getHotspotActiveByUser/);
   assert.match(block, /getDhcpLeaseByMac/);
   assert.match(block, /buildVoucherCodeDetail/);
-  assert.match(block, /seller lain disembunyikan/);
+  assert.match(block, /Seller saling cek/);
   const kt = fs.readFileSync(path.join(root,
     'android-app/app/src/main/java/net/gobes/billing/ui/agent/AgentHomeFragment.kt'), 'utf8');
   for (const label of ['Batas durasi', 'Sudah terpakai', 'Sisa waktu',

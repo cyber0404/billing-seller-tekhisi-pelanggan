@@ -307,6 +307,211 @@ function validateVoucherProfileName(name) {
   return { ok: true, name: trimmed };
 }
 
+/**
+ * Fondasi Mikhmon dinilai dari BADAN script, bukan meta saja.
+ * Meta harga/durasi (termasuk shorthand $harga^durasi atau meta
+ * yang hanya ditulis di :log/komentar) tidak membuat voucher
+ * kedaluwarsa dan tidak mencatat omzet, jadi tidak boleh lolos
+ * sebagai fondasi profil baru.
+ *
+ * Mode Mikhmon asli dan fondasinya:
+ *   rem  (Remove)          : meta + scheduler monitor per-user
+ *                            yang menghapus user saat masa habis.
+ *                            Tanpa record memang sah.
+ *   remc (Remove & Record) : rem + record /system script add
+ *                            comment=mikhmon owner bulan+tahun.
+ *   ntc  (Notice)          : meta + scheduler monitor yang
+ *                            mengunci user (limit-uptime kecil /
+ *                            disabled) saat masa habis. Tanpa
+ *                            record memang sah.
+ *   ntfc (Notice & Record) : ntc + record seperti remc.
+ * Jadi "fondasi masa habis" (meta + scheduler) dibedakan dari
+ * "record": rem/ntc tidak dipaksa punya record, tetapi remc/ntfc
+ * yang mengaku mencatat wajib benar-benar punya badan record.
+ *
+ * Bentuk asli Mikhmon lama diterima apa adanya: singkatan
+ * /sys sch add, owner="$month$year", scheduler tanpa comment
+ * "Monitor Profile" (itu tambahan template Billing), harga
+ * kosong pada meta ntc/ntfc lama. Profil lama yang diedit tanpa
+ * menyentuh on-login tidak dinilai ulang di sini (lihat guard).
+ */
+
+/** Buang komentar # dan perintah :log di luar string: teks di
+ *  sana tidak pernah dieksekusi sebagai fondasi. Scanner kecil
+ *  sadar string agar # / :log di dalam kutip tidak ikut dibuang. */
+function stripRouterOsNoise(script) {
+  const s = String(script || '');
+  let out = '';
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '"') {
+      // Salin string utuh (termasuk escape) apa adanya.
+      let j = i + 1;
+      while (j < s.length) {
+        if (s[j] === '\\') { j += 2; continue; }
+        if (s[j] === '"') { j++; break; }
+        j++;
+      }
+      out += s.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (ch === '#') {
+      while (i < s.length && s[i] !== '\n') i++;
+      continue;
+    }
+    if (s.startsWith(':log', i) && /[\s]/.test(s[i + 4] || ' ')) {
+      // Lewati sampai ';' di luar string (atau akhir script).
+      let j = i + 4;
+      while (j < s.length) {
+        if (s[j] === '"') {
+          j++;
+          while (j < s.length) {
+            if (s[j] === '\\') { j += 2; continue; }
+            if (s[j] === '"') { j++; break; }
+            j++;
+          }
+          continue;
+        }
+        if (s[j] === ';') { j++; break; }
+        j++;
+      }
+      out += ';';
+      i = j;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** Siapkan badan script untuk diperiksa: isi on-event scheduler
+ *  dikeluarkan ke daftar events (diganti penanda), string lain
+ *  dikosongkan jadi "X"/"" agar badan palsu di dalam string
+ *  (mis. :local x "/system scheduler add ...") tidak terbaca
+ *  sebagai perintah, sementara token penting di dalam kutip
+ *  (name="$user", comment="mikhmon") dipertahankan bentuknya. */
+function prepareFoundationBody(cleaned) {
+  const events = [];
+  let s = cleaned.replace(
+    /on-event\s*=\s*"((?:\\.|[^"\\])*)"/gi,
+    (m, inner) => {
+      events.push(String(inner).replace(/\\"/g, '"').replace(/\\\\/g, '\\'));
+      return `on-event=__EVENT${events.length - 1}__`;
+    });
+  s = s.replace(/name\s*=\s*"\$user"/gi, 'name=$user');
+  s = s.replace(/comment\s*=\s*"mikhmon"/gi, 'comment=mikhmon');
+  // Nama record Mikhmon tanggal-|-jam-|-kode-|-... ditandai
+  // sebelum string dikosongkan agar pemisahnya tidak hilang.
+  s = s.replace(/name\s*=\s*\(?\s*"[^"]*-\|-[^"]*"/gi, 'name=RECORDNAME');
+  s = s.replace(/"((?:\\.|[^"\\])*)"/g,
+    (m, inner) => (inner ? '"X"' : '""'));
+  return { body: s, events };
+}
+
+/** Potongan satu perintah add: dari posisi match sampai ';'
+ *  atau '}' pertama (string sudah dikosongkan, jadi ';' di
+ *  dalam on-event/nama record tidak memotong di tengah). */
+function commandSegment(body, index) {
+  const rest = body.slice(index);
+  const end = rest.search(/[;}]/);
+  return end >= 0 ? rest.slice(0, end) : rest;
+}
+
+function hasSchedulerMonitor(body, events) {
+  const re = /\/(?:system|sys)\s+(?:scheduler|sche|sch)\s+add\b/gi;
+  let m;
+  while ((m = re.exec(body))) {
+    const seg = commandSegment(body, m.index);
+    // Monitor per-user: nama scheduler = kode voucher ($user),
+    // interval masa aktif terisi, dan tidak dilahirkan disabled.
+    if (!/\bname\s*=\s*\$user\b/i.test(seg)) continue;
+    if (!/\binterval\s*=\s*("[^"]+"|\$[\w-]+|[\w:]+)/i.test(seg)
+        || /\binterval\s*=\s*""/i.test(seg)) continue;
+    if (/\bdisabled\s*=\s*(yes|true)\b/i.test(seg)) continue;
+    // Aksi masa habis di on-event: user dihapus (rem/remc) atau
+    // dikunci (ntc/ntfc: limit-uptime kecil / disabled). Hanya
+    // memutus sesi aktif tidak cukup: user masih bisa login lagi.
+    let eventText = '';
+    const ev = seg.match(/on-event\s*=\s*__EVENT(\d+)__/i);
+    if (ev) eventText = events[Number(ev[1])] || '';
+    else if (/\bon-event\s*=/.test(seg)) eventText = seg;
+    if (/\/ip\s+hotspot\s+user\s+(?:remove|rem)\b/i.test(eventText)
+        || /\/ip\s+hotspot\s+user\s+set\b[^;]*\blimit-uptime\s*=/i.test(eventText)
+        || /\/ip\s+hotspot\s+user\s+set\b[^;]*\bdisabled\s*=\s*(yes|true)\b/i.test(eventText)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasRecordOwner(body) {
+  const re = /\/(?:system|sys)\s+(?:script|scr)\s+add\b/gi;
+  let m;
+  while ((m = re.exec(body))) {
+    const seg = commandSegment(body, m.index);
+    if (!/\bcomment\s*=\s*mikhmon\b/i.test(seg)) continue;
+    // Owner bulan+tahun wajib terisi (owner=($mon.$yr) template
+    // Billing, owner="$month$year" Mikhmon asli, dsb); owner
+    // kosong/absen membuat record tidak terkelompok omzetnya.
+    const owner = seg.match(/\bowner\s*=\s*(\([^)]+\)|"[^"]*"|\$[\w-]+|[\w.-]+)/i);
+    if (!owner || owner[1] === '""') continue;
+    // Nama record Mikhmon berformat tanggal-|-jam-|-kode-|-...
+    // (dibaca pembaca omzet); script add sembarang bukan record.
+    if (!/\bname\s*=\s*RECORDNAME\b/.test(seg)
+        && !seg.includes('-|-')) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Rincian fondasi satu on-login. meta hanya sah dari :put meta
+ * Mikhmon di awal script (bentuk asli Mikhmon + template
+ * Billing); shorthand/meta di :log/komentar bukan meta fondasi.
+ * Harga Rp0 eksplisit sah, harga kosong sah hanya sebagai
+ * bentuk meta lama (ntc/ntfc); validity wajib sah.
+ */
+function mikhmonFoundationDetail(script) {
+  const cleaned = stripRouterOsNoise(script);
+  const metaMatch = cleaned.match(
+    /^[\s;{]*:put\s*\(\s*",\s*(remc|rem|ntfc|ntc)\s*,\s*([^,]*?)\s*,\s*([^,]*?)\s*,\s*([^,]*?)\s*,/i);
+  const mode = metaMatch ? metaMatch[1].toLowerCase() : null;
+  const costRaw = metaMatch ? metaMatch[2].trim() : '';
+  const validity = metaMatch ? metaMatch[3].trim() : '';
+  const priceRaw = metaMatch ? metaMatch[4].trim() : '';
+  const meta = !!(metaMatch
+    && /^(\d*)$/.test(costRaw) && /^(\d*)$/.test(priceRaw)
+    && validateVoucherValidity(validity).ok);
+  const { body, events } = prepareFoundationBody(cleaned);
+  const scheduler = meta && hasSchedulerMonitor(body, events);
+  const record = meta && hasRecordOwner(body);
+  const recordRequired = mode === 'remc' || mode === 'ntfc';
+  return {
+    mode: meta ? mode : null,
+    validity: meta ? validity : null,
+    price: meta && priceRaw ? Number(priceRaw) : (meta ? 0 : null),
+    cost: meta && costRaw ? Number(costRaw) : (meta ? 0 : null),
+    meta,
+    scheduler: !!scheduler,
+    record: !!record,
+    recordRequired,
+    // Masa habis terjaga scheduler (rem/ntc cukup sampai sini).
+    expiryFoundation: !!(meta && scheduler),
+    // Fondasi utuh sesuai janji mode-nya.
+    foundation: !!(meta && scheduler && (!recordRequired || record))
+  };
+}
+
+/** Fondasi Mikhmon utuh: meta :put sah + badan scheduler
+ *  monitor masa habis, plus badan record owner untuk mode
+ *  yang mencatat (remc/ntfc). Meta saja tidak lolos. */
+function hasMikhmonFoundation(script) {
+  return mikhmonFoundationDetail(script).foundation;
+}
+
 /** Script on-login hasil template fondasi Billing sendiri (remc +
  *  record comment=mikhmon owner bulan/tahun + scheduler per-user).
  *  Hanya script seperti ini yang boleh ditimpa diam-diam saat
@@ -314,18 +519,10 @@ function validateVoucherProfileName(name) {
  *  ntc/rem buatan Mikhmon/manual) wajib konfirmasi eksplisit. */
 function isMikhmonTemplateOnLogin(script) {
   const s = String(script || '');
-  return s.includes(',remc,')
+  return hasMikhmonFoundation(s)
     && s.includes('comment=mikhmon owner=($mon.$yr)')
     && s.includes('/system scheduler add name="$user"')
     && s.includes('Monitor Profile ');
-}
-
-/** Fondasi Mikhmon terbaca: meta mode rem/remc/ntc harga eksplisit
- *  (Rp0 sah) + validity sah. Script kosong/custom tanpa meta =
- *  profil lahir tanpa scheduler masa habis + record omzet. */
-function hasMikhmonFoundation(script) {
-  const meta = parseMikhmonOnLogin(script, { allowZeroPrice: true });
-  return !!(meta && validateVoucherValidity(meta.validity).ok);
 }
 
 /** Penjaga fondasi di SERVER (bukan hanya browser): profil hotspot
@@ -339,15 +536,17 @@ function guardHotspotProfileFoundation({ isNew, script, originalScript, overwrit
   const orig = String(originalScript || '').trim();
   if (isNew) {
     if (!hasMikhmonFoundation(next)) return { ok: false, status: 400,
-      error: 'Profil hotspot baru wajib fondasi Mikhmon (on-login rem/remc/ntc + harga + durasi). Isi Harga/Durasi di form agar script fondasi dibuat; profil tanpa fondasi tidak disimpan.' };
+      error: 'Profil hotspot baru wajib fondasi Mikhmon utuh: meta rem/remc/ntc + badan scheduler monitor masa habis (dan badan record owner untuk remc). Meta harga/durasi saja tidak cukup. Isi Harga/Durasi di form agar script fondasi dibuat; profil tanpa fondasi tidak disimpan.' };
     return { ok: true };
   }
+  // Edit tanpa menyentuh on-login (termasuk profil lama rem/ntc
+  // sah maupun profil lama tanpa fondasi) tidak diblokir.
   if (!next || next === orig) return { ok: true };
   if (hasMikhmonFoundation(orig) && !hasMikhmonFoundation(next)) return { ok: false, status: 400,
-    error: 'On-login baru menghapus fondasi Mikhmon profil ini (masa habis + record omzet). Simpan ditolak; pakai template fondasi atau pertahankan script lama.' };
+    error: 'On-login baru menghapus fondasi Mikhmon profil ini (badan scheduler masa habis dan/atau record omzet hilang; meta saja tidak cukup). Simpan ditolak; pakai template fondasi atau pertahankan script lama.' };
   if (orig && !isMikhmonTemplateOnLogin(orig) && !overwriteConfirmed) return { ok: false, status: 409,
     error: 'On-login lama profil ini bukan template Billing dan akan ditimpa. Salin cadangan script asli, centang konfirmasi di form, lalu simpan lagi.' };
   return { ok: true };
 }
 
-module.exports = { hasMikhmonFoundation, guardHotspotProfileFoundation, parseMikhmonOnLogin, resolveVoucherProfileMetadata, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel, validateVoucherValidity, validateVoucherProfileName, isMikhmonTemplateOnLogin };
+module.exports = { hasMikhmonFoundation, mikhmonFoundationDetail, guardHotspotProfileFoundation, parseMikhmonOnLogin, resolveVoucherProfileMetadata, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel, validateVoucherValidity, validateVoucherProfileName, isMikhmonTemplateOnLogin };

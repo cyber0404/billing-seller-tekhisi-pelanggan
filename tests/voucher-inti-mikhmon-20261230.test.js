@@ -8,7 +8,7 @@
       dobel;
    4) generate gagal: missing belum terpakai ikut dibuat ulang,
       penanda idempotency API dilepas finally.
-   Cari Kode saling cek antar-seller TIDAK diubah (keputusan Imam).
+   Cari Kode saling cek antar-seller keputusan Imam.
    Fixture fiktif lokal; tanpa live/pembayaran/MikroTik asli.
    Jalankan: node --test tests/voucher-inti-mikhmon-20261230.test.js */
 const test = require('node:test');
@@ -25,9 +25,36 @@ const worker = require('../utils/voucherBatchWorker');
 let DatabaseSync = null;
 try { ({ DatabaseSync } = require('node:sqlite')); } catch (_) {}
 
-const REMC = ':put (",remc,2000,7h,2500,,Disable,"); {:local x 1;}';
-const REM = ':put (",rem,2000,7h,2500,,Disable,");';
-const NTC = ':put (",ntc,0,1d,0,,Disable,");';
+const REMC_ASLI = ':put (",remc,2000,7h,2500,,Disable,");'
+  + ' {:local date [/system clock get date];'
+  + ' :local month [:pick $date 0 3]; :local year [:pick $date 7 11];'
+  + ' :local comment [/ip hotspot user get [find where name="$user"] comment];'
+  + ' :local ucode [:pick $comment 0 2];'
+  + ' :if ($ucode="vc" or $ucode="up" or $comment="") do={'
+  + ' /sys sch add name="$user" disabled=no start-date=$date interval="7h"'
+  + ' on-event="/ip hotspot user remove [find where name=\\"$user\\"];'
+  + ' /ip hotspot active remove [find where user=\\"$user\\"];'
+  + ' /ip hotspot cookie remove [find where user=\\"$user\\"];'
+  + ' /system scheduler remove [find where name=\\"$user\\"]";'
+  + ' :delay 2s; :local exp [/sys sch get [find where name="$user"] next-run];'
+  + ' /ip hotspot user set comment=$exp [find where name="$user"];'
+  + ' :local address $"address"; :local mac $"mac-address";'
+  + ' :local time [/system clock get time];'
+  + ' /system script add name="$date-|-$time-|-$user-|-2500-|-$address-|-$mac-|-7h-|-7-Jam-|-$comment"'
+  + ' owner="$month$year" source=$date comment=mikhmon; } }';
+const REM_ASLI = REMC_ASLI.replace(',remc,', ',rem,')
+  .replace(/ \/system script add[^;]+;/, '');
+const NTC_ASLI = ':put (",ntc,0,1d,0,,Disable,");'
+  + ' {:local date [/system clock get date];'
+  + ' :local time [/system clock get time]; :local uptime (1d);'
+  + ' [/system scheduler add disabled=no interval=$uptime name=$user'
+  + ' on-event="[/ip hotspot user set limit-uptime=1s [find where name=$user]];'
+  + '[/ip hotspot active remove [find where user=$user]];'
+  + '[/sys sch re [find where name=$user]]"'
+  + ' start-date=$date start-time=$time]; }';
+const REMC = REMC_ASLI;
+const REM = REM_ASLI;
+const NTC = NTC_ASLI;
 const CUSTOM = ':log info "halo";';
 
 test('fondasi server: profil baru tanpa fondasi ditolak', () => {

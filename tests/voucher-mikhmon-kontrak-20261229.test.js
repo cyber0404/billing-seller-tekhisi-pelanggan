@@ -32,7 +32,7 @@ let r = classifyBatchSync(
    { name: 'b2', password: 'asing', profile: '7-Jam', comment: 'vc-9-12.29.26-Lain 7h', uptime: '0s' }],
   '7-Jam');
 assert.strictEqual(r.actions[0].action, 'healed');
-assert.strictEqual(r.actions[1].action, 'keep');
+assert.strictEqual(r.actions[1].action, 'blocked'); // password asing: tidak siap cetak
 assert.strictEqual(r.counts.passwordMismatch, 1);
 assert.strictEqual(r.actions[2].action, 'keep');
 assert.strictEqual(r.counts.missing, 0);

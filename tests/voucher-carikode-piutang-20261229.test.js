@@ -92,22 +92,13 @@ test('stok admin & tanpa pemilik tetap bisa dicek; nama comment seller lain terb
   assert.ok(sendiri.visibleRow);
 });
 
-test('endpoint Cari Kode: terblokir sebelum query MikroTik fisik', () => {
+test('endpoint Cari Kode: seller saling cek baca saja', () => {
   const api = read('routes/customerAPI.js');
   const block = api.slice(api.indexOf('/agent/voucher-code/search'),
     api.indexOf('/agent/pay-invoice'));
-  assert.match(block, /voucherCodeOwnership/);
-  assert.match(block, /blockedByOtherSeller/);
-  assert.match(block, /seller lain disembunyikan/);
-  // Pagar DB berjalan sebelum jalur fisik getHotspotUserByName(code).
-  assert.ok(block.indexOf('blockedByOtherSeller') <
-    block.indexOf('getHotspotUserByName(code, null)'),
-    'blokir kepemilikan mendahului query fisik/IP-MAC-device');
-  // Jalur fisik: batch dari comment dicek ke batch DB.
-  assert.match(block, /src\.batchId/);
-  // Sembuh missing + piutang baru di jalur yang sama.
-  assert.match(block, /action === 'healed'/);
-  assert.match(block, /reopenSettledBatchReceivable\(db, row\.batch_id\)/);
+  assert.match(block, /Seller saling cek/);
+  assert.match(block, /if \(!rowIsOwn\)/);
+  assert.doesNotMatch(block, /seller lain disembunyikan/);
 });
 
 /* ---------- 2) Piutang sesudah setor lunas ---------- */

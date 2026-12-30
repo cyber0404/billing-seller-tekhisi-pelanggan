@@ -10,7 +10,10 @@
  * - profile berharga sah yang belum punya baris router ini ditambah
  *   Nonaktif (mis. 30-Hari, termasuk yang harganya masih Rp0 eksplisit
  *   di MikroTik), supaya tampil dan diperiksa dulu, bukan hilang;
- * - baris lama dibiarkan apa adanya, konflik harga/durasi dilaporkan;
+ * - harga/durasi baris lama mengikuti Mikhmon (patokan utama Imam
+ *   2026-12-30: harga satu Mikhmon, fitur Billing mengikuti);
+ *   is_active keputusan admin tidak diubah, voucher lama/batch
+ *   yang sudah dibuat tidak disentuh (harga batch snapshot);
  * - baris legacy router_id NULL dibiarkan, dilaporkan terpisah;
  * - profile hilang dari MikroTik dilaporkan stale, tidak dihapus;
  * - voucher/transaksi aktif tidak disentuh sama sekali.
@@ -76,7 +79,9 @@ function syncVoucherPackagesFromProfiles(db, routerId, profiles) {
       const row = mine.get(name);
       if (row) {
         const priceConflict = Number(row.price) !== meta.price;
-        const validityConflict = String(row.validity || '').trim() !== meta.validity;
+        const rowSeconds = parseVoucherValiditySeconds(
+          String(row.validity || '').trim());
+        const validityConflict = rowSeconds !== parseVoucherValiditySeconds(meta.validity);
         if (priceConflict || validityConflict) {
           result.conflicts++;
           result.conflictRows.push({
@@ -86,8 +91,23 @@ function syncVoucherPackagesFromProfiles(db, routerId, profiles) {
             package_validity: String(row.validity || ''),
             mikrotik_validity: meta.validity,
             price_conflict: priceConflict,
-            validity_conflict: validityConflict
+            validity_conflict: validityConflict,
+            aligned_to_mikhmon: true
           });
+          // Harga satu Mikhmon: baris Paket mengikuti profil
+          // MikroTik agar semua jalur (batch web/API/seller/
+          // online) menjual harga/durasi yang sama dengan
+          // scheduler+record. Voucher lama tidak diubah.
+          try {
+            db.prepare(`UPDATE voucher_packages
+              SET price = ?, validity = ?, updated_at = (NOW_LOCAL())
+              WHERE id = ?`).run(meta.price, meta.validity, row.id);
+          } catch (_) {
+            db.prepare(`UPDATE voucher_packages
+              SET price = ?, validity = ? WHERE id = ?`)
+              .run(meta.price, meta.validity, row.id);
+          }
+          result.updated++;
         } else {
           result.unchanged++;
         }

@@ -187,6 +187,7 @@
     </div>
   <% } %>
 
+  <% if (typeof printNotice !== 'undefined' && printNotice) { %><div class="print-controls" style="background:#fef3c7;color:#92400e;padding:10px 14px;border-radius:8px;font-weight:700"><%= printNotice %></div><% } %>
   <div class="print-controls">
     <button class="btn-action" onclick="window.print()">🖨️ Cetak Voucher</button>
     <button class="btn-action btn-close" onclick="window.close()">✕ Tutup</button>
