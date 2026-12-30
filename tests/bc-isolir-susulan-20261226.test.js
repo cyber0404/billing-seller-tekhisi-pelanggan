@@ -328,7 +328,7 @@ INSERT INTO invoices (id, customer_id, period_month, period_year, amount, status
     'active', 'saklar mati: status tidak jadi suspended');
   eq(mikrotikStub.calls.map((c) => c[1]).join(','),
     'isolir,Paket Asli 20 Mbps', 'saklar mati: profil MikroTik dikembalikan');
-  eq(waStub.sent.length, 0, 'saklar mati: WA isolir tidak dikirim');
+  eq(waStub.sent.length, 1, 'saklar mati di tengah MikroTik: WA sudah dikirim duluan (no.3), profil dikembalikan');
   state.autoIsolateEnabled = true;
 
   // Status diubah admin DI TENGAH await MikroTik.
@@ -343,7 +343,7 @@ INSERT INTO invoices (id, customer_id, period_month, period_year, amount, status
     'inactive', 'status terbaru admin dipertahankan, tidak ditimpa suspended');
   eq(mikrotikStub.calls.map((c) => c[1]).join(','),
     'isolir,Paket Asli 20 Mbps', 'status berubah: profil MikroTik dikembalikan');
-  eq(waStub.sent.length, 0, 'status berubah: WA isolir tidak dikirim');
+  eq(waStub.sent.length, 1, 'status berubah di tengah MikroTik: WA sudah dikirim duluan (no.3), profil dikembalikan');
 
   // Kontrol: isolir normal tetap jalan + WA sekali.
   mikrotikStub.calls.length = 0; waStub.sent.length = 0;

@@ -64,10 +64,19 @@ INSERT INTO customers (id,name,phone,package_id,router_id,pppoe_username,pppoe_p
  (5,'Nonaktif PPPoE','081200000005',1,1,'nonaktifpppoe','x','active',1,2,'pppoe','',''),
  (6,'Nonaktif Hotspot','081200000006',1,1,'','','active',1,2,'hotspot','nonaktifhs',''),
  (7,'Nonaktif Static','081200000007',1,1,'','','active',1,2,'static','','192.168.99.7'),
- (8,'Nonaktif Gagal','081200000008',1,1,'nonaktifgagal','x','active',1,2,'pppoe','','');
+ (8,'Nonaktif Gagal','081200000008',1,1,'nonaktifgagal','x','active',1,2,'pppoe','',''),
+ (9,'WA Gagal','081200000009',1,1,'wagagal','x','active',1,2,'pppoe','',''),
+ (10,'WA Kosong','',1,1,'wakosong','x','active',1,2,'pppoe','',''),
+ (11,'Manual Bebas Lunas','081200000011',1,1,'manualbebas','x','suspended',0,2,'pppoe','',''),
+ (12,'Otomatis Bebas WA','081200000012',1,1,'otobebaswa','x','suspended',0,2,'pppoe','',''),
+ (13,'WA Tidak Pasti','081200000013',1,1,'watidakpasti','x','active',1,2,'pppoe','',''),
+ (14,'Pending Lalu Bayar','081200000014',1,1,'pendingbayar','x','active',1,2,'pppoe','','');
 INSERT INTO invoices (id,customer_id,period_month,period_year,amount,status) VALUES
  (101,1,12,2026,150000,'unpaid'),(102,2,12,2026,150000,'unpaid'),
- (103,3,12,2026,150000,'paid'),(104,4,12,2026,150000,'unpaid');
+ (103,3,12,2026,150000,'paid'),(104,4,12,2026,150000,'unpaid'),
+ (109,9,12,2026,150000,'unpaid'),(110,10,12,2026,150000,'unpaid'),
+ (111,11,12,2026,150000,'paid'),(112,12,12,2026,150000,'unpaid'),
+ (113,13,12,2026,150000,'unpaid'),(114,14,12,2026,150000,'unpaid');
 `);
 db.getAppSetting = (key, def = null) => {
   const row = db.prepare('SELECT value FROM app_settings WHERE key=?').get(key);
@@ -80,6 +89,7 @@ db.saveAppSetting = (key, value) => {
 
 const events = [];
 let failUpsert = false;
+let waMode = 'sent';
 const mikrotikStub = {
   setPppoeProfile: async (u, profile) => { events.push(['profile', u, profile]); return true; },
   ensurePppProfileIsolirAddressListHook: async () => true,
@@ -103,7 +113,12 @@ const whatsappStub = {
     return { totalAmount: total, totalAmountStr: total.toLocaleString('id-ID'),
       periodText: 'Desember 2026', isMultiple: false, breakdownText: '' };
   },
-  sendWhatsAppMessage: async (phone) => { events.push(['wa', phone]); return { sent: true, success: true }; },
+  sendWhatsAppMessage: async (phone) => { events.push(['wa', phone]);
+    if (waMode === 'fail') return { sent: false, success: false,
+      message: 'Bot WhatsApp belum terhubung' };
+    if (waMode === 'uncertain') return { sent: false, success: false,
+      uncertain: true, message: 'hasil kirim tidak pasti' };
+    return { sent: true, success: true }; },
 };
 const settingsStub = {
   getSetting: (key, def) => {
@@ -173,6 +188,105 @@ const marker = (kind, id) => db.prepare('SELECT key FROM app_settings WHERE key=
   eq(rm.isolated, true, 'klik manual eksplisit Bebas tetap bisa isolir');
   ok(events.some((e) => e[0] === 'profile' && e[2] === 'isolir'),
     'manual Bebas: profil isolir dipasang');
+
+  // Imam 30 Des no.1: WA gagal = isolir ditahan, internet jalan
+  waMode = 'fail'; waGuard._state.lastSentAt = 0; events.length = 0;
+  const held9 = await customerSvc.suspendCustomer(9);
+  eq(held9.isolated, false, 'WA gagal: tidak terisolir');
+  eq(held9.reason, 'wa-belum-terkirim', 'WA gagal: alasan jujur');
+  eq(statusOf(9), 'active', 'WA gagal: status tetap aktif');
+  ok(!events.some((e) => e[0] === 'profile'),
+    'WA gagal: MikroTik tidak diubah');
+  eq(customerSvc.readIsolirWaRetry(9).pendingIsolation, true,
+    'WA gagal: penanda isolir ditahan persisten');
+  // Cron/klik berikutnya sebelum jadwal: tidak WA lagi, tidak isolir
+  events.length = 0;
+  const held9b = await customerSvc.suspendCustomer(9);
+  eq(held9b.reason, 'wa-belum-terkirim', 'sebelum jadwal WA: tetap ditahan');
+  eq(events.length, 0, 'sebelum jadwal WA: tidak ada WA/MikroTik dobel');
+  // WA susulan jatuh tempo + berhasil: baru isolir, WA sekali
+  const marker9 = customerSvc.readIsolirWaRetry(9);
+  db.saveAppSetting('isolir_wa_retry:9', JSON.stringify(
+    { ...marker9, nextRetryTs: Date.now() - 1000 }));
+  waMode = 'sent'; waGuard._state.lastSentAt = 0; events.length = 0;
+  const retry9 = await customerSvc.retrySuspendMikrotik(9);
+  eq(retry9.isolated, true, 'WA susulan terkirim: isolir jalan');
+  eq(events.filter((e) => e[0] === 'wa').length, 1,
+    'WA susulan terkirim tepat sekali');
+  ok(events.findIndex((e) => e[0] === 'wa') <
+     events.findIndex((e) => e[0] === 'profile' && e[2] === 'isolir'),
+    'WA susulan sebelum profil isolir');
+  eq(statusOf(9), 'suspended', 'sesudah WA susulan status suspended');
+  eq(customerSvc.readIsolirWaRetry(9), null, 'penanda ditahan hilang');
+
+  // Nomor WA kosong: isolir ditahan juga
+  events.length = 0;
+  const held10 = await customerSvc.suspendCustomer(10);
+  eq(held10.reason, 'wa-belum-terkirim', 'nomor kosong: isolir ditahan');
+  eq(statusOf(10), 'active', 'nomor kosong: status tetap aktif');
+  ok(!events.some((e) => e[0] === 'profile'),
+    'nomor kosong: MikroTik tidak diubah');
+
+  // Imam 30 Des no.2: retry WA tidak membatalkan isolir manual
+  customerSvc.scheduleIsolirWaRetry(11, { attempts: 1,
+    campaignDate: '2026-12-29', error: 'fixture', manual: true,
+    nowMs: Date.now() - 3600000 });
+  const marker11 = customerSvc.readIsolirWaRetry(11);
+  db.saveAppSetting('isolir_wa_retry:11', JSON.stringify(
+    { ...marker11, nextRetryTs: Date.now() - 1000 }));
+  waGuard._state.lastSentAt = 0; events.length = 0;
+  const manual11 = await customerSvc.retrySuspendMikrotik(11);
+  eq(manual11.isolated, true, 'retry WA manual Bebas/lunas: tetap terisolir');
+  eq(statusOf(11), 'suspended',
+    'retry WA manual: status tidak dibuka sendiri');
+  ok(!events.some((e) => e[0] === 'profile' && e[2] !== 'isolir'),
+    'retry WA manual: profil tidak dikembalikan');
+  // Pembanding: penanda OTOMATIS Bebas tetap dibatalkan/dibuka
+  customerSvc.scheduleIsolirWaRetry(12, { attempts: 1,
+    campaignDate: '2026-12-29', error: 'fixture', manual: false,
+    nowMs: Date.now() - 3600000 });
+  const marker12 = customerSvc.readIsolirWaRetry(12);
+  db.saveAppSetting('isolir_wa_retry:12', JSON.stringify(
+    { ...marker12, nextRetryTs: Date.now() - 1000 }));
+  events.length = 0;
+  const auto12 = await customerSvc.retrySuspendMikrotik(12);
+  eq(auto12.reason, 'bebas-isolir', 'retry WA otomatis Bebas dibatalkan');
+  eq(statusOf(12), 'active', 'retry WA otomatis Bebas dibuka kembali');
+
+  // Hasil WA tidak pasti bukan bukti terkirim: tetap ditahan,
+  // retry duplicate klaim yang sama tidak membuka isolir.
+  waMode = 'uncertain'; waGuard._state.lastSentAt = 0; events.length = 0;
+  const held13 = await customerSvc.suspendCustomer(13);
+  eq(held13.reason, 'wa-belum-terkirim', 'WA tidak pasti: isolir ditahan');
+  eq(statusOf(13), 'active', 'WA tidak pasti: status tetap aktif');
+  const marker13 = customerSvc.readIsolirWaRetry(13);
+  eq(marker13.uncertain, true, 'WA tidak pasti tercatat jujur');
+  db.saveAppSetting('isolir_wa_retry:13', JSON.stringify(
+    { ...marker13, nextRetryTs: Date.now() - 1000 }));
+  waMode = 'sent'; waGuard._state.lastSentAt = 0; events.length = 0;
+  const retry13 = await customerSvc.retrySuspendMikrotik(13);
+  eq(retry13.reason, 'wa-belum-terkirim',
+    'duplicate klaim tidak pasti: isolir tetap ditahan');
+  eq(statusOf(13), 'active', 'duplicate tidak pasti: tetap aktif');
+  ok(!events.some((e) => e[0] === 'profile'),
+    'duplicate tidak pasti: MikroTik tidak diubah');
+
+  // Ditahan WA lalu bayar: penanda dibuang, tidak pernah isolir
+  waMode = 'fail'; waGuard._state.lastSentAt = 0;
+  const held14 = await customerSvc.suspendCustomer(14);
+  eq(held14.reason, 'wa-belum-terkirim', 'pending bayar: awal ditahan');
+  db.prepare("UPDATE invoices SET status='paid' WHERE id=114").run();
+  const marker14 = customerSvc.readIsolirWaRetry(14);
+  db.saveAppSetting('isolir_wa_retry:14', JSON.stringify(
+    { ...marker14, nextRetryTs: Date.now() - 1000 }));
+  waMode = 'sent'; waGuard._state.lastSentAt = 0; events.length = 0;
+  const retry14 = await customerSvc.retrySuspendMikrotik(14);
+  eq(retry14.isolated, false, 'pending lalu bayar: tidak diisolir');
+  eq(statusOf(14), 'active', 'pending lalu bayar: tetap aktif');
+  eq(customerSvc.readIsolirWaRetry(14), null,
+    'pending lalu bayar: penanda dibuang');
+  ok(!events.some((e) => e[0] === 'profile'),
+    'pending lalu bayar: MikroTik tidak diubah');
 
   // No.2 Nonaktif offline
   events.length = 0;

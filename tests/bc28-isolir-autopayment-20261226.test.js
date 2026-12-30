@@ -106,9 +106,13 @@ const mikrotikStub = {
     return true;
   },
 };
+let waEnabledFixture = false;
 const settingsStub = {
   getSetting: (key, def) => {
-    if (key === 'whatsapp_enabled') return false;
+    if (key === 'whatsapp_enabled') return waEnabledFixture;
+    if (key === 'wa_guard_quiet_disabled') return true;
+    if (key === 'public_base_url') return 'https://www.gobes.my.id';
+    if (key === 'qris_static_payload') return '';
     if (key === 'multi_router_mode') return 'disabled';
     if (key === 'isolir_day') return 2;
     return def;
@@ -395,6 +399,10 @@ INSERT INTO agent_topup_requests (id, agent_id, amount, status, qris_unique_code
   const guard = m34.isolationGuard(db, 11, { now: new Date(2026, 11, 26, 12) });
   eq(guard.ok, true, "isolationGuard menerima status 'aktif'");
 
+  // Imam 30 Des no.1: WA wajib terbukti terkirim sebelum isolir;
+  // fixture ini menguji retry MikroTik, jadi WA stub sukses.
+  waEnabledFixture = true;
+  wa.sendWhatsAppMessage = async () => ({ sent: true, success: true });
   mikrotikStub.fail = true;
   const calls0 = mikrotikStub.calls.length;
   const r1 = await customerSvc.suspendCustomer(11);
