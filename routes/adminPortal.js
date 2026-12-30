@@ -1917,14 +1917,32 @@ router.get('/technicians/route-history', requireAdminSession, requireSidebarMenu
     res.redirect('/admin/technicians');
   }
 });
+// Endpoint data panel GPS: fetch halaman Teknisi meminta JSON
+// eksplisit. Navigasi manusia (klik notifikasi lama/bookmark) tidak
+// boleh mendarat di JSON mentah: arahkan ke halaman Teknisi yang rapi.
+function wantsHtmlPage(req) {
+  const accept = String(req.headers.accept || '');
+  return accept.includes('text/html') && !accept.includes('application/json');
+}
 router.get('/technicians/live-locations', requireAdminSession, restrictToAdmin, (req, res) => {
+  res.set('Vary', 'Accept');
+  res.set('Cache-Control', 'no-store');
+  if (wantsHtmlPage(req)) return res.redirect('/admin/technicians');
   try {
-    res.json({ success: true, data: techLocations.listLive(), generated_at: new Date().toISOString() });
+    res.json({ success: true, data: techLocations.listLiveDisplay(), generated_at: new Date().toISOString() });
   } catch (e) {
     res.status(e.statusCode || 500).json({ success: false, message: e.message });
   }
 });
 router.get('/technicians/:id/route', requireAdminSession, restrictToAdmin, (req, res) => {
+  res.set('Vary', 'Accept');
+  res.set('Cache-Control', 'no-store');
+  if (wantsHtmlPage(req)) {
+    const id = Number(req.params.id);
+    return res.redirect(Number.isInteger(id) && id > 0
+      ? `/admin/technicians/route-history?technicianId=${id}`
+      : '/admin/technicians');
+  }
   try {
     res.json({ success: true, data: techLocations.routeFor(req.params.id) });
   } catch (e) {

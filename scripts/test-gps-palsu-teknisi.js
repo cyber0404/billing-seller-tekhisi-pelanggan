@@ -43,14 +43,14 @@ db.exec(`
   );
   CREATE TABLE attendance (
     id INTEGER PRIMARY KEY, employee_type TEXT, employee_id INTEGER,
-    check_in_time DATETIME, status TEXT
+    check_in_time DATETIME, check_out_time DATETIME, status TEXT
   );
   INSERT INTO technicians VALUES
     (1, 'jajang', 'Jajang', '0811', 'Mendem', 1),
     (2, 'dedi', 'Dedi', '0822', 'Mendem', 1);
   INSERT INTO attendance VALUES
-    (1, 'technician', 1, '2026-12-21 06:30:00', 'checked_in'),
-    (2, 'technician', 2, '2026-12-21 06:30:00', 'checked_in');
+    (1, 'technician', 1, '2026-12-21 06:30:00', NULL, 'checked_in'),
+    (2, 'technician', 2, '2026-12-21 06:30:00', NULL, 'checked_in');
 `);
 const svc = locations._withDb(db);
 svc.ensureSchema();
@@ -93,18 +93,25 @@ ok(liveFake.gps_integrity.active && liveFake.gps_integrity.status === 'mock' &&
    liveFake.location.lat === -7.7,
   'panel admin melihat status GPS palsu + posisi tepercaya terakhir');
 
-// 4) Titik asli kembali dekat posisi tepercaya: pulih sekali.
+// 4) Titik asli kembali: anti-flapping wajib 2 titik asli berbeda
+// sebelum episode tertutup dan kabar pulih terkirim sekali.
 r = svc.record(1, {
   lat: -7.700100, lng: 108.500000, accuracyM: 9, provider: 'gps',
   isMock: false, recordedAtMs: T0 + 3 * MIN
 }, T0 + 3 * MIN);
-ok(r.accepted && r.integrity.notify &&
-   r.integrity.notify.type === 'tech_gps_fake_recovered',
-  'GPS asli kembali: diterima dan kabar pulih sekali');
+ok(r.accepted && !r.integrity.notify && r.integrity.state.recovering,
+  'titik asli pertama diterima, episode menunggu konfirmasi pulih');
 r = svc.record(1, {
   lat: -7.700200, lng: 108.500000, accuracyM: 9, provider: 'gps',
   isMock: false, recordedAtMs: T0 + 4 * MIN
 }, T0 + 4 * MIN);
+ok(r.accepted && r.integrity.notify &&
+   r.integrity.notify.type === 'tech_gps_fake_recovered',
+  'titik asli kedua: pulih dan kabar pulih sekali');
+r = svc.record(1, {
+  lat: -7.700250, lng: 108.500000, accuracyM: 9, provider: 'gps',
+  isMock: false, recordedAtMs: T0 + 4 * MIN + 30000
+}, T0 + 4 * MIN + 30000);
 ok(r.accepted && !r.integrity.notify, 'tetap asli: kabar pulih tidak dobel');
 
 // 5) Lompatan mustahil tanpa flag mock (aplikasi spoof canggih).
@@ -113,14 +120,23 @@ r = svc.record(1, {
   isMock: false, recordedAtMs: T0 + 5 * MIN
 }, T0 + 5 * MIN);
 ok(r.quarantined && r.integrity.status === 'suspect' &&
-   r.integrity.implied_speed_kmh > 400 && r.location.lat === -7.7002,
+   r.integrity.implied_speed_kmh > 400 && r.location.lat === -7.70025,
   'lompatan ±55 km dalam 1 menit dikarantina walau flag mock mati');
 r = svc.record(1, {
   lat: -7.700300, lng: 108.500000, accuracyM: 9, provider: 'gps',
   isMock: false, recordedAtMs: T0 + 6 * MIN
 }, T0 + 6 * MIN);
-ok(r.accepted && r.integrity.notify?.type === 'tech_gps_fake_recovered',
-  'kembali ke posisi masuk akal memulihkan status');
+ok(r.accepted && !r.integrity.notify && r.integrity.state.recovering,
+  'kembali masuk akal: menunggu titik asli konfirmasi');
+r = svc.record(1, {
+  lat: -7.700350, lng: 108.500000, accuracyM: 9, provider: 'gps',
+  isMock: false, recordedAtMs: T0 + 7 * MIN
+}, T0 + 7 * MIN);
+// Episode ini mulai <30 menit sesudah alarm sebelumnya: alarmnya
+// tertahan cooldown anti-flapping, jadi pulihnya diam-diam tetapi
+// status tetap tertutup oleh titik asli kedua.
+ok(r.accepted && !r.integrity.notify && !r.integrity.state.active,
+  'titik asli kedua memulihkan status, kabar pulih diam-diam dalam cooldown');
 
 // 6) Perjalanan masuk akal tidak dituduh: 3 km dalam 10 menit.
 svc.record(2, {
@@ -164,21 +180,28 @@ const events = [];
 const emit = ev => { events.push(ev); return true; };
 integrity._withDb(db).evaluateAll(T0 + 20 * MIN, emit);
 ok(events.length === 0, 'scanner tidak mengingatkan sebelum 30 menit');
-svc.record(1, {
+r = svc.record(1, {
   lat: -6.2, lng: 106.8, accuracyM: 5, provider: 'gps',
   isMock: true, recordedAtMs: T0 + 39 * MIN
 }, T0 + 39 * MIN);
-integrity._withDb(db).evaluateAll(T0 + 41 * MIN, emit);
+ok(r.integrity.notify?.type === 'tech_gps_fake',
+  'episode tertahan cooldown dikabari sesudah cooldown lewat');
+svc.record(1, {
+  lat: -6.2, lng: 106.8, accuracyM: 5, provider: 'gps',
+  isMock: true, recordedAtMs: T0 + 68 * MIN
+}, T0 + 68 * MIN);
+integrity._withDb(db).evaluateAll(T0 + 70 * MIN, emit);
 ok(events.length === 1 && events[0].payload.reminder === true,
-  'masih GPS palsu sesudah 30 menit: pengingat admin sekali');
+  'masih GPS palsu sesudah 30 menit: pengingat scanner sekali');
 
 // 10) Permukaan terhubung: API, scanner, APK teknisi/admin, web, updater.
 const api = read('routes/customerAPI.js');
 ok(api.includes('result.quarantined') && api.includes('tech_gps_fake') === false &&
    api.includes('result.integrity?.notify'),
   'endpoint titik mengarantina GPS palsu dan memperingatkan admin');
-ok((api.match(/GPS palsu \(mock location\) terdeteksi/g) || []).length >= 2,
-  'absen masuk dan pulang menolak mock location');
+ok(read('utils/attendanceRules.js')
+    .includes('GPS palsu (mock location) terdeteksi'),
+  'absen masuk dan pulang menolak mock location (aturan bersama)');
 const adminNotify = read('services/adminNotifyService.js');
 ok(adminNotify.includes('techGpsIntegrity.evaluateAll'),
   'scanner notifikasi admin mengingatkan GPS palsu berkala');
@@ -188,9 +211,9 @@ ok(kt.includes('location.isMock') && kt.includes('isFromMockProvider') &&
    kt.includes('GPS palsu terdeteksi'),
   'APK teknisi mengirim flag mock dan diperingatkan berbunyi');
 const attendanceKt = read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechAttendanceFragment.kt');
-ok(attendanceKt.includes('lastLocationWasMock') &&
-   attendanceKt.includes('GPS palsu (mock location) terdeteksi'),
-  'APK absensi menolak titik mock dengan pesan jelas');
+ok(attendanceKt.includes('GpsGuard.isMock') &&
+   attendanceKt.includes('bukan mock'),
+  'APK absensi menolak titik mock lewat GpsGuard');
 const web = read('views/admin/technicians.ejs');
 ok(web.includes('gps_integrity') && web.includes('GPS PALSU terdeteksi'),
   'web admin menampilkan peringatan GPS palsu');

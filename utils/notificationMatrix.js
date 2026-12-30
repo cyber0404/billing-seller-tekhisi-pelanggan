@@ -503,7 +503,10 @@ function deepLinkFor(type, payload = {}, role = '') {
     if (r === 'tech') return link('tickets', '/admin/tickets');
     return link('dashboard', '/admin');
   }
-  if (cat === 'monitoring_teknisi') return link('tech_live_locations', '/admin/technicians/live-locations');
+  // webPath wajib halaman manusia (panel GPS di /admin/technicians),
+  // bukan endpoint JSON live-locations: klik notifikasi web dulu
+  // mendarat di JSON mentah. Nama route APK tetap tech_live_locations.
+  if (cat === 'monitoring_teknisi') return link('tech_live_locations', '/admin/technicians');
   return link('dashboard', '/admin');
 }
 

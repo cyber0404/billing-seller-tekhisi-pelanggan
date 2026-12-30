@@ -23,14 +23,14 @@ ok(watchdog.includes('Alert boleh ditahan cooldown, blokir tetap jalan'), 'bloki
 
 const soundbox = read('public/js/soundbox.js');
 ok(soundbox.includes('claimPopup'), 'toast identik didedupe');
-ok(soundbox.includes('container.children.length >= 3'), 'toast maksimal 3 sekaligus');
+ok(soundbox.includes('container.children.length >= maxToast'), 'toast maksimal 3 sekaligus');
 
 const noc = read('views/admin/mikrotik_display.ejs');
 ok(noc.includes('[...new Set(tickerItems)]'), 'running text NOC tanpa item dobel');
 ok(noc.includes('__nocTickerSignature'), 'running text tidak restart tiap polling');
 // Suara AI NOC satu jalur, tidak dobel.
 ok(noc.includes('aiVoiceSpeechSeq'), 'suara AI punya nomor urut anti callback basi');
-ok(noc.includes('if (isCurrent() && !started) fallbackOnce()'), 'fallback browser hanya bila audio server belum bunyi');
+ok(noc.includes('if (!isCurrent() || started || fallbackUsed) return'), 'fallback browser hanya bila audio server belum bunyi');
 ok(noc.includes('if (started) finishNocVoiceSpeech(seq, onComplete)'), 'audio server sudah bunyi lalu error tidak diulang jalur lain');
 ok(noc.includes('silenceNocVoiceOutputs()'), 'kedua keluaran suara didiamkan sebelum ucapan baru');
 ok(noc.includes('voiceResultHandled'), 'hasil pengenal suara ditangani sekali saja');

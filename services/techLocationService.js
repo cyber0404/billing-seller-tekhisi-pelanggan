@@ -701,6 +701,11 @@ function createService(db) {
   function listLive(nowMs = Date.now()) {
     ensureSchema();
     const attendanceExists = tableExists(db, 'attendance');
+    // Skema absensi sangat lama belum punya check_out_time: panel GPS
+    // tidak boleh mati total karenanya.
+    const checkOutExpr = attendanceExists &&
+      columns(db, 'attendance').has('check_out_time')
+      ? 'a.check_out_time' : 'NULL';
     const rows = db.prepare(`
       SELECT tech.id AS technician_id, tech.name, tech.username, tech.phone,
              tech.area, tech.is_active,
@@ -715,19 +720,19 @@ function createService(db) {
                -- tidak ada sesi aktif. NOW_LOCAL = zona setting.
                SELECT CASE
                    WHEN LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
-                     AND NULLIF(TRIM(a.check_out_time), '') IS NOT NULL
+                     AND NULLIF(TRIM(${checkOutExpr}), '') IS NOT NULL
                    THEN 'checked_out'
                    ELSE LOWER(TRIM(COALESCE(a.status, ''))) END
                  FROM attendance a
                WHERE LOWER(TRIM(COALESCE(a.employee_type, ''))) = 'technician'
                  AND a.employee_id = tech.id
                  AND ((LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
-                     AND NULLIF(TRIM(a.check_out_time), '') IS NULL
+                     AND NULLIF(TRIM(${checkOutExpr}), '') IS NULL
                      AND date(a.check_in_time) >= date(NOW_LOCAL(), '-1 day')
                      AND a.check_in_time <= datetime(NOW_LOCAL(), '+5 minutes'))
                    OR date(a.check_in_time) = date(NOW_LOCAL()))
                ORDER BY CASE WHEN LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
-                   AND NULLIF(TRIM(a.check_out_time), '') IS NULL THEN 0 ELSE 1 END,
+                   AND NULLIF(TRIM(${checkOutExpr}), '') IS NULL THEN 0 ELSE 1 END,
                  a.id DESC LIMIT 1
              )` : 'NULL'} AS attendance_status
       FROM technicians tech
@@ -762,6 +767,54 @@ function createService(db) {
         route_maps_url: route ? route.route_maps_url : null,
         geofence: geofenceByTech.get(Number(row.technician_id)) || null,
         gps_integrity: integrityByTech.get(Number(row.technician_id)) || null
+      };
+    });
+  }
+
+  // Payload tampilan web admin + APK admin (30 Des 2026): hanya field
+  // yang benar-benar dipakai layar. Nomor HP teknisi/pelanggan, alamat
+  // pelanggan, dan koordinat mentah tidak ikut terkirim; tombol Posisi/
+  // Rute tetap lewat maps_url. listLive() utuh tetap untuk kebutuhan
+  // internal server (rekomendasi teknisi terdekat).
+  function listLiveDisplay(nowMs = Date.now()) {
+    return listLive(nowMs).map(t => {
+      const loc = t.location;
+      const near = t.nearest_task;
+      const geo = t.geofence;
+      const integ = t.gps_integrity;
+      return {
+        technician_id: t.technician_id,
+        name: t.name,
+        checked_in: t.checked_in,
+        gps_status: t.gps_status,
+        location: loc ? {
+          age_seconds: loc.age_seconds,
+          accuracy_m: loc.accuracy_m,
+          speed_kmh: loc.speed_kmh,
+          battery_percent: loc.battery_percent,
+          battery_charging: loc.battery_charging,
+          maps_url: loc.maps_url
+        } : null,
+        nearest_task: near ? {
+          customer_name: near.customer_name,
+          subject: near.subject,
+          distance_from_technician_m: near.distance_from_technician_m,
+          eta_text: near.eta_text || null
+        } : null,
+        tasks_without_gps_count: t.tasks_without_gps_count,
+        route_maps_url: t.route_maps_url,
+        geofence: geo ? {
+          phase: geo.phase,
+          ticket_id: geo.ticket_id,
+          distance_m: geo.distance_m,
+          outside_minutes: geo.outside_minutes
+        } : null,
+        gps_integrity: integ ? {
+          status: integ.status,
+          active: integ.active,
+          recovering: Boolean(integ.recovering),
+          reasons: integ.reasons || []
+        } : null
       };
     });
   }
@@ -816,7 +869,7 @@ function createService(db) {
   }
 
   return {
-    ensureSchema, record, stop, listLive, routeFor,
+    ensureSchema, record, stop, listLive, listLiveDisplay, routeFor,
     nearestTechniciansForTicket, history, etaForTicket, etaForCustomerTickets,
     _haversineMeters: haversineMeters, _estimateEta: estimateEta,
     _normalize: normalize, _decorate: decorate,
@@ -828,7 +881,7 @@ function createService(db) {
 // Database utama dimuat malas: tes unit memakai _withDb(db sementara)
 // tanpa membuat database/billing.db di paket GitHub.
 const lazy = {};
-for (const method of ['ensureSchema', 'record', 'stop', 'listLive', 'routeFor', 'nearestTechniciansForTicket', 'history', 'etaForTicket', 'etaForCustomerTickets']) {
+for (const method of ['ensureSchema', 'record', 'stop', 'listLive', 'listLiveDisplay', 'routeFor', 'nearestTechniciansForTicket', 'history', 'etaForTicket', 'etaForCustomerTickets']) {
   lazy[method] = (...args) => {
     if (!defaultDb) defaultDb = require('../config/database');
     return createService(defaultDb)[method](...args);

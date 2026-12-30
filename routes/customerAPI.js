@@ -6476,7 +6476,10 @@ router.get('/app/admin/technicians', requireAdminApiAuth, requireAdminOnlyApiAut
 // GPS real-time teknisi: khusus admin utama, kasir tidak boleh memantau.
 router.get('/app/admin/technicians/live-locations', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
-    res.json({ success: true, data: techLocations.listLive(), generated_at: new Date().toISOString() });
+    // Payload tampilan ramping yang sama dengan web admin: field yang
+    // dibaca APK dipertahankan, nomor/alamat/koordinat mentah tidak ikut.
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data: techLocations.listLiveDisplay(), generated_at: new Date().toISOString() });
   } catch (e) { res.status(e.statusCode || 500).json({ success: false, message: e.message }); }
 });
 router.get('/app/admin/technicians/:id/route', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {

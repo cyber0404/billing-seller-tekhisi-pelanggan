@@ -9,8 +9,18 @@
  *   jarak dikurangi akurasi kedua titik (anti salah tuduh GPS meleset).
  * Titik kuat mencurigakan DIKARANTINA: tidak menimpa posisi live,
  * riwayat, geofence, ETA, atau rute. Posisi tepercaya terakhir tetap
- * tampil dan admin diperingatkan. Titik asli berikutnya yang masuk
- * akal memulihkan status dan memberi kabar pulih sekali.
+ * tampil dan admin diperingatkan.
+ *
+ * Anti positif palsu / anti-flapping (30 Des 2026, keluhan Imam):
+ * - Mock location (level 2, bukti Android) langsung diperingatkan.
+ * - Mencurigakan level 1 (lompatan 220-400 km/jam / sinyal lemah)
+ *   dikarantina diam-diam dulu; admin baru diperingatkan bila titik
+ *   mencurigakan berikutnya mengonfirmasi. Satu glitch GPS yang
+ *   langsung kembali normal tidak jadi alarm + kabar pulih.
+ * - Pulih wajib 2 titik asli BERBEDA berturut-turut (heartbeat titik
+ *   yang sama tidak dihitung dua kali), dan kabar pulih hanya bila
+ *   episode itu memang pernah diperingatkan ke admin. Bergantian
+ *   palsu/asli tiap titik tidak lagi jadi rentetan notifikasi+suara.
  *
  * Sinyal lemah (akurasi 0, satelit 0, kecepatan laporan mustahil)
  * hanya menandai "perlu dicek" bila terkumpul; satu sinyal lemah tidak
@@ -22,6 +32,13 @@ const REMINDER_MS = 30 * 60 * 1000;
 const EVENT_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const IMPOSSIBLE_KMH = 220;
 const CRITICAL_KMH = 400;
+// Pulih sesudah episode lama sekali (mis. besok pagi) dibersihkan
+// diam-diam: kabar "GPS asli kembali" hanya untuk episode segar.
+const RECOVERY_NOTIFY_MAX_AGE_MS = 60 * 60 * 1000;
+const RECOVERY_TRUSTED_POINTS = 2;
+const CONFIRM_WINDOW_MS = 10 * 60 * 1000;
+const RECOVERY_MAX_POINT_AGE_MS = 5 * 60 * 1000;
+const RECOVERY_MIN_SEPARATION_MS = 20 * 1000;
 
 function num(v) {
   if (v === null || v === undefined || v === '') return null;
@@ -157,6 +174,9 @@ function createService(db) {
         suspect_lat REAL,
         suspect_lng REAL,
         suspect_recorded_at_ms INTEGER,
+        episode_notified INTEGER NOT NULL DEFAULT 0,
+        trusted_count INTEGER NOT NULL DEFAULT 0,
+        trusted_recorded_at_ms INTEGER,
         updated_ts INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS tech_gps_integrity_events (
@@ -177,6 +197,18 @@ function createService(db) {
       CREATE INDEX IF NOT EXISTS idx_tech_gps_integrity_events_tech_time
         ON tech_gps_integrity_events(technician_id, received_at_ms DESC);
     `);
+    // Instalasi lama: kolom anti-flapping ditambah tanpa menyentuh data.
+    const cols = new Set(db.prepare(
+      'PRAGMA table_info(tech_gps_integrity_state)').all().map(r => r.name));
+    for (const [col, ddl] of [
+      ['episode_notified', 'INTEGER NOT NULL DEFAULT 0'],
+      ['trusted_count', 'INTEGER NOT NULL DEFAULT 0'],
+      ['trusted_recorded_at_ms', 'INTEGER']
+    ]) {
+      if (!cols.has(col)) {
+        db.exec(`ALTER TABLE tech_gps_integrity_state ADD COLUMN ${col} ${ddl}`);
+      }
+    }
   }
 
   function stateRow(techId) {
@@ -202,6 +234,10 @@ function createService(db) {
       suspect_lng: row.suspect_lng === null || row.suspect_lng === undefined
         ? null : Number(row.suspect_lng),
       active: Number(row.level || 0) > 0,
+      // Satu titik asli sudah masuk, menunggu titik asli berbeda
+      // berikutnya sebelum episode dinyatakan pulih.
+      recovering: Number(row.level || 0) > 0 &&
+        Number(row.trusted_count || 0) > 0,
       age_seconds: row.last_detected_ts
         ? Math.max(0, Math.round((nowMs - Number(row.last_detected_ts)) / 1000))
         : null
@@ -213,8 +249,9 @@ function createService(db) {
       INSERT INTO tech_gps_integrity_state (
         technician_id, status, level, reasons_json, first_detected_ts,
         last_detected_ts, last_notified_ts, suspect_count,
-        suspect_lat, suspect_lng, suspect_recorded_at_ms, updated_ts
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        suspect_lat, suspect_lng, suspect_recorded_at_ms,
+        episode_notified, trusted_count, trusted_recorded_at_ms, updated_ts
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(technician_id) DO UPDATE SET
         status=excluded.status, level=excluded.level,
         reasons_json=excluded.reasons_json,
@@ -224,21 +261,26 @@ function createService(db) {
         suspect_count=excluded.suspect_count,
         suspect_lat=excluded.suspect_lat, suspect_lng=excluded.suspect_lng,
         suspect_recorded_at_ms=excluded.suspect_recorded_at_ms,
+        episode_notified=excluded.episode_notified,
+        trusted_count=excluded.trusted_count,
+        trusted_recorded_at_ms=excluded.trusted_recorded_at_ms,
         updated_ts=excluded.updated_ts
     `).run(
       techId, values.status, values.level, JSON.stringify(values.reasons || []),
       values.first_detected_ts || 0, values.last_detected_ts || 0,
       values.last_notified_ts || 0, values.suspect_count || 0,
       values.suspect_lat ?? null, values.suspect_lng ?? null,
-      values.suspect_recorded_at_ms ?? null, values.updated_ts || Date.now()
+      values.suspect_recorded_at_ms ?? null,
+      values.episode_notified ? 1 : 0, values.trusted_count || 0,
+      values.trusted_recorded_at_ms ?? null, values.updated_ts || Date.now()
     );
   }
 
-  function notificationFor(tech, assessment, nowMs, reminder = false) {
+  function notificationFor(tech, assessment, nowMs, reminder = false, firstDetectedTs = nowMs) {
     const critical = assessment.level >= 2;
     const reasonText = assessment.reasons.join('; ');
     return {
-      dedupeKey: `tech_gps_fake:${tech.id}:${assessment.status}:${nowMs}`,
+      dedupeKey: `tech_gps_fake:${tech.id}:${firstDetectedTs}:${reminder ? Math.floor(nowMs / REMINDER_MS) : 'awal'}`,
       type: 'tech_gps_fake',
       severity: critical ? 'critical' : 'warning',
       title: critical
@@ -274,9 +316,29 @@ function createService(db) {
       const firstDetected = prevLevel > 0 && prevState.first_detected_ts
         ? Number(prevState.first_detected_ts) : nowMs;
       const lastNotified = prevState ? Number(prevState.last_notified_ts || 0) : 0;
-      const shouldNotify = prevLevel === 0 || assessment.level > prevLevel ||
-        nowMs - lastNotified >= REMINDER_MS;
-      const reminder = prevLevel > 0 && assessment.level <= prevLevel;
+      // Konfirmasi level 1 harus berurutan dan segar: titik asli di
+      // antaranya (recovering) atau jeda >10 menit memulai hitungan
+      // lagi, dua glitch berjauhan tidak saling mengonfirmasi.
+      const chainFresh = prevLevel > 0 &&
+        Number(prevState.trusted_count || 0) === 0 &&
+        nowMs - Number(prevState.last_detected_ts || 0) <= CONFIRM_WINDOW_MS;
+      const suspectCount = (chainFresh
+        ? Number(prevState.suspect_count || 0) : 0) + 1;
+      const episodeNotified = prevLevel > 0 &&
+        Number(prevState.episode_notified || 0) === 1;
+      // Level 2 (mock/lompatan kritis) = bukti kuat, langsung kabari.
+      // Level 1 = perlu konfirmasi titik mencurigakan kedua; satu
+      // glitch tidak membunyikan alarm. Cooldown 30 menit antar alarm
+      // (termasuk episode baru sesudah pulih) mencegah flap
+      // mock/asli berpasangan jadi rentetan; panel tetap menampilkan
+      // episode seketika dan scanner mengabari bila masih berlanjut
+      // sesudah cooldown lewat.
+      const confirmed = assessment.level >= 2 || suspectCount >= 2;
+      const cooldownOk = !lastNotified || nowMs - lastNotified >= REMINDER_MS;
+      const shouldNotify = confirmed && cooldownOk && (!episodeNotified ||
+        assessment.level > prevLevel ||
+        nowMs - lastNotified >= REMINDER_MS);
+      const reminder = episodeNotified && assessment.level <= prevLevel;
       db.prepare(`
         INSERT INTO tech_gps_integrity_events (
           technician_id, status, level, reasons_json, lat, lng, provider,
@@ -294,41 +356,109 @@ function createService(db) {
       db.prepare('DELETE FROM tech_gps_integrity_events WHERE received_at_ms < ?')
         .run(nowMs - EVENT_KEEP_MS);
       saveState(techId, {
-        status: assessment.status, level: assessment.level,
+        status: assessment.status, level: Math.max(prevLevel, assessment.level),
         reasons: assessment.reasons, first_detected_ts: firstDetected,
         last_detected_ts: nowMs,
         last_notified_ts: shouldNotify ? nowMs : lastNotified,
-        suspect_count: (prevLevel > 0 ? Number(prevState.suspect_count || 0) : 0) + 1,
+        suspect_count: suspectCount,
         suspect_lat: point.lat, suspect_lng: point.lng,
-        suspect_recorded_at_ms: point.recorded_at_ms, updated_ts: nowMs
+        suspect_recorded_at_ms: point.recorded_at_ms,
+        episode_notified: episodeNotified || shouldNotify,
+        trusted_count: 0, trusted_recorded_at_ms: null,
+        updated_ts: nowMs
       });
       return {
         ...assessment,
-        notify: shouldNotify ? notificationFor(tech, assessment, nowMs, reminder) : null,
+        notify: shouldNotify ? notificationFor(tech, assessment, nowMs, reminder, firstDetected) : null,
         state: decorateState(stateRow(techId), nowMs)
       };
     }
 
-    let notify = null;
     if (prevLevel > 0) {
-      notify = {
-        dedupeKey: `tech_gps_fake_recovered:${techId}:${nowMs}`,
+      // Anti-flapping: satu titik asli belum menutup episode.
+      // Heartbeat titik yang sama (recorded_at sama) tidak dihitung
+      // sebagai titik konfirmasi kedua.
+      const prevTrustedRecorded = prevState.trusted_recorded_at_ms === null ||
+        prevState.trusted_recorded_at_ms === undefined
+        ? null : Number(prevState.trusted_recorded_at_ms);
+      // Titik pemulih harus bermutu: direkam sesudah titik
+      // mencurigakan terakhir (bukan antrean lama), segar saat
+      // diterima, flag mock eksplisit false, akurasi layak, bukan
+      // heartbeat, dan terpisah >=20 detik dari titik pemulih
+      // sebelumnya. Titik yang tidak memenuhi tetap diterima
+      // sebagai posisi bila masuk akal, hanya tidak menutup episode.
+      const suspectRecorded = prevState.suspect_recorded_at_ms === null ||
+        prevState.suspect_recorded_at_ms === undefined
+        ? null : Number(prevState.suspect_recorded_at_ms);
+      const pointAccuracy = num(point.accuracy_m);
+      const qualifies = point.is_mock === false &&
+        !point.heartbeat &&
+        pointAccuracy !== null && pointAccuracy <= 500 &&
+        nowMs - Number(point.recorded_at_ms) <= RECOVERY_MAX_POINT_AGE_MS &&
+        (suspectRecorded === null ||
+          Number(point.recorded_at_ms) > suspectRecorded);
+      const isNewPoint = qualifies && (prevTrustedRecorded === null ||
+        Number(point.recorded_at_ms) - prevTrustedRecorded >=
+          RECOVERY_MIN_SEPARATION_MS);
+      const trustedCount = Number(prevState.trusted_count || 0) +
+        (isNewPoint ? 1 : 0);
+      if (trustedCount < RECOVERY_TRUSTED_POINTS) {
+        let prevReasons = [];
+        try { prevReasons = JSON.parse(prevState.reasons_json || '[]'); } catch (_) {}
+        saveState(techId, {
+          status: prevState.status, level: prevLevel, reasons: prevReasons,
+          first_detected_ts: Number(prevState.first_detected_ts || 0),
+          last_detected_ts: Number(prevState.last_detected_ts || 0),
+          last_notified_ts: Number(prevState.last_notified_ts || 0),
+          suspect_count: 0,
+          suspect_lat: prevState.suspect_lat, suspect_lng: prevState.suspect_lng,
+          suspect_recorded_at_ms: prevState.suspect_recorded_at_ms,
+          episode_notified: Number(prevState.episode_notified || 0) === 1,
+          trusted_count: trustedCount,
+          trusted_recorded_at_ms: isNewPoint
+            ? point.recorded_at_ms : prevTrustedRecorded,
+          updated_ts: nowMs
+        });
+        return {
+          ...assessment, notify: null, recovering: true,
+          state: decorateState(stateRow(techId), nowMs)
+        };
+      }
+      // Episode tertutup. Kabar pulih hanya bila admin memang pernah
+      // diperingatkan dan episodenya masih segar; glitch level 1 yang
+      // tidak pernah dikabari pulih diam-diam.
+      const episodeNotified = Number(prevState.episode_notified || 0) === 1;
+      const lastDetected = Number(prevState.last_detected_ts || 0);
+      const freshEpisode = lastDetected > 0 &&
+        nowMs - lastDetected <= RECOVERY_NOTIFY_MAX_AGE_MS;
+      const notify = episodeNotified && freshEpisode ? {
+        dedupeKey: `tech_gps_fake_recovered:${techId}:${Number(prevState.first_detected_ts || nowMs)}`,
         type: 'tech_gps_fake_recovered', severity: 'info',
         title: `🟢 GPS asli teknisi kembali: ${tech.name}`,
         body: `Titik GPS ${tech.name} kembali masuk akal dan dipakai lagi sebagai posisi live. ` +
           'Episode GPS palsu/mencurigakan sebelumnya sudah berakhir.',
         speech: `GPS asli teknisi ${tech.name} kembali terpantau.`,
         payload: { technicianId: techId }
-      };
+      } : null;
+      saveState(techId, {
+        status: 'trusted', level: 0, reasons: [],
+        first_detected_ts: 0, last_detected_ts: 0,
+        last_notified_ts: Number(prevState.last_notified_ts || 0),
+        suspect_count: 0, suspect_lat: null, suspect_lng: null,
+        suspect_recorded_at_ms: null, episode_notified: false,
+        trusted_count: 0, trusted_recorded_at_ms: null, updated_ts: nowMs
+      });
+      return { ...assessment, notify, state: decorateState(stateRow(techId), nowMs) };
     }
     saveState(techId, {
       status: 'trusted', level: 0, reasons: [],
       first_detected_ts: 0, last_detected_ts: 0,
       last_notified_ts: prevState ? Number(prevState.last_notified_ts || 0) : 0,
       suspect_count: 0, suspect_lat: null, suspect_lng: null,
-      suspect_recorded_at_ms: null, updated_ts: nowMs
+      suspect_recorded_at_ms: null, episode_notified: false,
+      trusted_count: 0, trusted_recorded_at_ms: null, updated_ts: nowMs
     });
-    return { ...assessment, notify, state: decorateState(stateRow(techId), nowMs) };
+    return { ...assessment, notify: null, state: decorateState(stateRow(techId), nowMs) };
   }
 
   function statusByTechnician(nowMs = Date.now()) {
@@ -356,20 +486,34 @@ function createService(db) {
     for (const row of rows) {
       const fresh = nowMs - Number(row.last_detected_ts || 0) <= 10 * 60 * 1000;
       const due = nowMs - Number(row.last_notified_ts || 0) >= REMINDER_MS;
-      if (fresh && due) {
+      // Episode level 1 yang belum terkonfirmasi tidak dikabari lewat
+      // scanner, dan episode yang mulai pulih tidak diingatkan lagi.
+      const notified = Number(row.episode_notified || 0) === 1;
+      const recovering = Number(row.trusted_count || 0) > 0;
+      // Episode terkonfirmasi yang alarmnya tertahan cooldown antar
+      // episode tetap dikabari scanner sesudah cooldown lewat selama
+      // titik mencurigakan masih segar; level 1 belum terkonfirmasi
+      // tetap tidak dikabari.
+      const confirmed = Number(row.level || 0) >= 2 ||
+        Number(row.suspect_count || 0) >= 2;
+      if (fresh && due && confirmed && !recovering) {
         let reasons = [];
         try { reasons = JSON.parse(row.reasons_json || '[]'); } catch (_) {}
         const assessment = {
           status: row.status, level: Number(row.level), reasons,
           implied_speed_kmh: null, jump_distance_m: null
         };
-        emit(notificationFor(
-          { id: row.technician_id, name: row.name }, assessment, nowMs, true));
-        db.prepare(`
-          UPDATE tech_gps_integrity_state
-          SET last_notified_ts = ?, updated_ts = ? WHERE technician_id = ?
-        `).run(nowMs, nowMs, row.technician_id);
-        results.push({ technician_id: Number(row.technician_id), reminded: true });
+        const sent = emit(notificationFor(
+          { id: row.technician_id, name: row.name }, assessment, nowMs,
+          notified, Number(row.first_detected_ts || nowMs)));
+        if (sent) {
+          db.prepare(`
+            UPDATE tech_gps_integrity_state
+            SET last_notified_ts = ?, episode_notified = 1, updated_ts = ?
+            WHERE technician_id = ?
+          `).run(nowMs, nowMs, row.technician_id);
+        }
+        results.push({ technician_id: Number(row.technician_id), reminded: Boolean(sent) });
       } else {
         results.push({ technician_id: Number(row.technician_id), reminded: false });
       }

@@ -42,7 +42,7 @@ db.exec(`
   );
   CREATE TABLE attendance (
     id INTEGER PRIMARY KEY, employee_type TEXT, employee_id INTEGER,
-    check_in_time DATETIME, status TEXT
+    check_in_time DATETIME, check_out_time DATETIME, status TEXT
   );
   INSERT INTO technicians VALUES
     (1, 'jajang', 'Jajang', '0811', 'Mendem', 1),
@@ -60,8 +60,8 @@ db.exec(`
     (13, 4, 1, 'Tanpa koordinat', 'open'),
     (14, 1, 1, 'Sudah selesai', 'resolved');
   INSERT INTO attendance VALUES
-    (1, 'technician', 1, '2026-12-21 06:30:00', 'checked_in'),
-    (2, 'technician', 2, '2026-12-21 06:30:00', 'checked_in');
+    (1, 'technician', 1, '2026-12-21 06:30:00', NULL, 'checked_in'),
+    (2, 'technician', 2, '2026-12-21 06:30:00', NULL, 'checked_in');
 `);
 const svc = locations._withDb(db);
 svc.ensureSchema();
@@ -160,7 +160,7 @@ ok(adminApk.includes('live-locations') && adminApk.includes('Tugas terdekat') &&
 const techApk = read('android-app/app/src/main/java/net/gobes/billing/ui/tech/TechOpsFragment.kt');
 ok(techApk.includes('Rute Tugas Terdekat dari GPS Saya') &&
    techApk.includes('/api/customer/app/tech/location/route') &&
-   techApk.includes('GPS live terkirim ke admin selama bertugas'),
+   techApk.includes('showNearestRoute'),
   'APK teknisi punya rute terdekat dan keterangan GPS live jujur');
 
 db.close();

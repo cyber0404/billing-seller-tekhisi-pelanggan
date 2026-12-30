@@ -149,8 +149,8 @@ ok(events.length === beforeNull, 'baterai tidak terbaca: diam');
 const adminNotify = read('services/adminNotifyService.js');
 ok(adminNotify.includes('techBattery.evaluateAll'),
   'scanner notifikasi admin mengevaluasi baterai teknisi');
-ok(adminNotify.includes("cashierOnly ? \"AND type = 'payment'\""),
-  'kasir tetap hanya notifikasi pembayaran (baterai bukan pembayaran)');
+ok(!require('../utils/notificationMatrix').roleCanSee('cashier', 'tech_battery_low', {}),
+  'kasir tidak melihat notifikasi baterai teknisi');
 const api = read('routes/customerAPI.js');
 ok(api.includes('techBattery.evaluateTechnician') && api.includes('geofence, battery'),
   'endpoint GPS mengevaluasi baterai dan mengembalikan statusnya');
