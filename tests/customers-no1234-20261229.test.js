@@ -92,7 +92,8 @@ let failUpsert = false;
 let waMode = 'sent';
 const mikrotikStub = {
   setPppoeProfile: async (u, profile) => { events.push(['profile', u, profile]); return true; },
-  ensurePppProfileIsolirAddressListHook: async () => true,
+  ensurePppProfileIsolirAddressListHook: async () => ({ ok: true }),
+  ensurePppoeIsolated: async (u, profile) => { events.push(['profile', u, profile]); return { verified: true, kicked: 1 }; },
   upsertPppoeSecret: async (routerId, data) => {
     events.push(['upsert', data.name, data.disabled, data.profile]);
     if (failUpsert) throw new Error('MikroTik fixture mati');

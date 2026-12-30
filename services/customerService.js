@@ -2196,21 +2196,36 @@ async function applyMikrotikIsolir(customer) {
     }, effectiveRouterId);
   } else if (connType === 'pppoe' && customer.pppoe_username) {
     const isolirProfile = customer.isolir_profile || 'isolir';
-    await mikrotikSvc.setPppoeProfile(
-      customer.pppoe_username, isolirProfile, effectiveRouterId);
-    if (effectiveRouterId) {
-      try {
-        await mikrotikSvc.ensurePppProfileIsolirAddressListHook(
-          isolirProfile, effectiveRouterId);
-      } catch (e) {
-        logger.warn(`[applyMikrotikIsolir] Hook profil isolir "${isolirProfile}" di router ${effectiveRouterId}: ${e.message}`);
+    // Hook address-list WAJIB terpasang SEBELUM profil diganti
+    // + sesi diputus: modem reconnect seketika dengan profil
+    // isolir, on-up hook yang baru dipasang sesudahnya tidak
+    // menangkap sesi itu, IP tidak masuk LIST_ISOLIR dan
+    // internet tetap jalan (laporan Imam 31 Des). Hook gagal
+    // = isolir belum terbukti, throw agar retry + alert.
+    if (effectiveRouterId &&
+        typeof mikrotikSvc.ensurePppProfileIsolirAddressListHook === 'function') {
+      const hook = await mikrotikSvc.ensurePppProfileIsolirAddressListHook(
+        isolirProfile, effectiveRouterId);
+      if (!hook || hook.ok !== true) {
+        throw new Error('Hook profil isolir belum terpasang: ' +
+          ((hook && hook.message) || 'tidak terbaca'));
       }
     }
+    const iso = typeof mikrotikSvc.ensurePppoeIsolated === 'function'
+      ? await mikrotikSvc.ensurePppoeIsolated(
+          customer.pppoe_username, isolirProfile, effectiveRouterId)
+      : await mikrotikSvc.setPppoeProfile(
+          customer.pppoe_username, isolirProfile, effectiveRouterId,
+          { forceKick: true });
+    return { mikrotikOk: true, effectiveRouterId,
+      kicked: Number(iso && iso.kicked) || 0 };
   } else if (connType === 'hotspot' && customer.hotspot_username) {
-    await mikrotikSvc.setHotspotUserDisabled(
+    const hs = await mikrotikSvc.setHotspotUserDisabled(
       customer.hotspot_username, true, effectiveRouterId);
+    return { mikrotikOk: true, effectiveRouterId,
+      kicked: Number(hs && hs.kicked) || 0 };
   }
-  return { mikrotikOk: true, effectiveRouterId };
+  return { mikrotikOk: true, effectiveRouterId, kicked: 0 };
 }
 
 
@@ -2242,15 +2257,14 @@ async function applyMikrotikDeactivate(id) {
       const sync = await syncCustomerPppoeSecretToMikrotik(
         customer, customer, { _alreadyLocked: true });
       if (sync.syncError) throw new Error(sync.syncError);
-      // Sesi aktif diputus tegas (secret disabled saja tidak
-      // memutus sesi yang sudah jalan).
-      try { await mikrotikSvc.kickPppoeUser?.(
-        customer.pppoe_username, effectiveRouterId); } catch (_) {}
+      // Sesi aktif diputus tegas terbukti (secret disabled saja
+      // tidak memutus sesi yang sudah jalan); gagal = throw,
+      // retry nonaktif + alert, bukan klaim offline palsu.
+      await mikrotikSvc.kickPppoeUser(
+        customer.pppoe_username, effectiveRouterId);
     } else if (connType === 'hotspot') {
       await mikrotikSvc.setHotspotUserDisabled(
         customer.hotspot_username, true, effectiveRouterId);
-      try { await mikrotikSvc.kickHotspotUser?.(
-        customer.hotspot_username, effectiveRouterId); } catch (_) {}
     } else if (connType === 'static') {
       await mikrotikSvc.manageStaticIp({
         ip: customer.static_ip, name: customer.name,
@@ -2510,7 +2524,7 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
         message: 'Saklar isolir otomatis mati; retry ditahan, penanda tidak dihapus.' };
     }
   }
-  if (!hasMtRetry && !waMarker) {
+  if (!hasMtRetry && !waMarker && !manualOrigin) {
     return { isolated: true, alreadyIsolated: true, mikrotikOk: true,
       message: 'Tidak ada kegagalan MikroTik/WA tercatat; isolir tidak diulang.' };
   }
@@ -2532,9 +2546,36 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
   // diubah; pembayaran yang masuk saat WA antre membatalkan
   // retry isolir ini (cek ulang sesudah WA).
   let waRetry = null; let waAttempted = false;
-  if (waMarker && isolirWaRetryDecision(waMarker).due) {
+  if (manualOrigin && !waMarker && !hasMtRetry) {
+    // Isolir manual ulang: WA dulu (patokan AliJaya + keputusan
+    // Imam), gagal WA = MikroTik tidak disentuh, retry terjadwal.
     waAttempted = true;
-    waRetry = await attemptIsolirWaRetry(id, customer, false);
+    const freshManual = getCustomerById(id) || customer;
+    waRetry = freshManual.phone
+      ? await sendIsolirWhatsApp(freshManual, true, { manual: true })
+      : { sent: false, provenFailed: true,
+          campaignDate: todayLocalYmd(),
+          reason: 'nomor WhatsApp pelanggan kosong' };
+    if (!(waRetry.sent || waRetry.duplicate)) {
+      scheduleIsolirWaRetry(id, {
+        attempts: waRetry.heldQuiet ? 0 : 1,
+        campaignDate: waRetry.campaignDate, error: waRetry.reason,
+        mikrotikOk: true, manual: true, pendingIsolation: false,
+        uncertain: waRetry.uncertain === true });
+      markMikrotikRetry('isolir', id,
+        'WA isolir manual belum terkirim: ' + (waRetry.reason || ''),
+        { manual: true });
+      return { isolated: false, skipped: true,
+        reason: 'wa-belum-terkirim', retryPending: true, waRetry,
+        message: 'WA isolir belum terkirim (' +
+          (waRetry.reason || 'tidak terbaca') +
+          '); sesi tidak diputus dulu, WA dicoba lagi terjadwal.' };
+    }
+  }
+  if (waMarker && (isolirWaRetryDecision(waMarker).due || manualOrigin)) {
+    waAttempted = true;
+    waRetry = await attemptIsolirWaRetry(id, customer, false,
+      Date.now(), { force: manualOrigin });
     if (waRetry && waRetry.cancelledPaid && !manualOrigin) {
       return cancelIsolirRetryActivate(id, 'sudah-tidak-menunggak',
         'Tagihan sudah lunas saat WA isolir antre; retry isolir dibatalkan dan layanan dibuka kembali.');
@@ -2556,13 +2597,19 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
         waRetry, message: 'Status pelanggan berubah sesudah WA isolir; retry isolir dibatalkan.' };
     }
   }
-  let mikrotikOk = true;
-  if (hasMtRetry) {
+  let mikrotikOk = true; let kickedCount = 0;
+  if (hasMtRetry || manualOrigin) {
     try {
-      await applyMikrotikIsolir(customer);
+      const isoRetry = await applyMikrotikIsolir(customer);
+      kickedCount = Number(isoRetry && isoRetry.kicked) || 0;
     } catch (e) {
       mikrotikOk = false;
       markMikrotikRetry('isolir', id, e.message, { manual: manualOrigin });
+      try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+        kind: 'isolir_mikrotik_gagal', entityType: 'customer', entityId: id,
+        reason: 'Isolir MikroTik GAGAL (' + e.message + '); sesi lama belum ' +
+          'terbukti terputus, retry otomatis tiap 5 menit.',
+        dedupeKey: 'isolir-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
       logger.error(`[retrySuspendMikrotik] Masih gagal pelanggan ${id}: ${e.message}`);
       // WA susulan tetap dicoba (pesan jujur ada catatan
       // jaringan diperiksa), penanda MikroTik tetap tinggal.
@@ -2618,10 +2665,14 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
     waRetry = await attemptIsolirWaRetry(id, customer, mikrotikOk);
   }
   return { isolated: true, mikrotikOk, retried: hasMtRetry,
-    alreadyIsolated: !hasMtRetry, waRetry,
-    message: hasMtRetry
-      ? 'Pelanggan terisolir (retry MikroTik berhasil).'
-      : 'Pelanggan sudah terisolir; WA isolir susulan diproses.' };
+    alreadyIsolated: !hasMtRetry && !manualOrigin, waRetry,
+    kicked: kickedCount,
+    message: 'Pelanggan terisolir terbukti di MikroTik' +
+      (kickedCount ? `, ${kickedCount} sesi lama diputus` : ', tidak ada sesi aktif') +
+      (waRetry && waRetry.sent ? ', WA isolir terkirim.'
+        : waRetry && waRetry.duplicate
+          ? ', WA isolir sudah terkirim hari ini.'
+          : '.') };
 }
 
 /**
@@ -2637,6 +2688,7 @@ async function retrySuspendMikrotikInner(id, opts = {}) {
  */
 async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
   const campaignDate = opts.campaignDate || todayLocalYmd();
+  const manualWa = opts.manual === true;
   if (!customer || !customer.phone) {
     return { sent: false, provenFailed: true, campaignDate,
       reason: 'nomor WhatsApp pelanggan kosong' };
@@ -2649,7 +2701,10 @@ async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
   }
   // P1: sudah lunas sebelum mulai = batal, klaim tidak dibakar
   // dan QR unik tidak dialokasikan untuk tagihan yang lunas.
-  if (!isolirWaStillDue(getCustomerById(customer.id) || customer)) {
+  // Isolir MANUAL eksplisit patokan AliJaya: WA tetap dikirim
+  // walau tidak ada tunggakan (admin yang mengisolir, pelanggan
+  // wajib tahu; pesan manual jujur tanpa klaim tunggakan/QR).
+  if (!manualWa && !isolirWaStillDue(getCustomerById(customer.id) || customer)) {
     return { sent: false, cancelledPaid: true, campaignDate,
       reason: 'tunggakan jatuh tempo sudah lunas; WA isolir dibatalkan' };
   }
@@ -2748,6 +2803,13 @@ async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
     // Audit35: spintax sah saja, pilihan acak, kurung bukan
     // spintax (placeholder dsb) tidak diubah.
     formattedMsg = require('./moneyAudit35Service').parseSpintax35(formattedMsg);
+    if (manualWa && !(unpaidInvoices.length > 0 && totalTagihan > 0)) {
+      formattedMsg = `Yth. Pelanggan ${customer.name || ''},\n\n` +
+        'Layanan internet Anda saat ini ditangguhkan (terisolir) ' +
+        'oleh admin Gobes Net.\n\nSilakan hubungi admin untuk ' +
+        `informasi lebih lanjut, atau masuk portal pelanggan: ${loginLink}\n\n` +
+        'Terima kasih.\nSalam, Tim Gobes Net';
+    }
 
     if (summary.isMultiple && !template.includes('{{periode}}') && !template.includes('{{rincian}}')) {
       const extraInfo = `\n\n📌 *Periode Tunggakan:* ${summary.periodText}\n📋 *Rincian Tunggakan:*\n${summary.breakdownText}`;
@@ -2759,7 +2821,7 @@ async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
     }
 
     if (!mikrotikOk) formattedMsg += '\n\n⚠️ Catatan: perubahan jaringan sedang kami periksa; bila internet masih jalan, abaikan pesan ini dan hubungi admin.';
-    const sendOptions = { category: 'isolir',
+    const sendOptions = { category: manualWa ? 'manual' : 'isolir',
       recipientRole: 'customer', customerName: customer.name || '',
       customerContext: 'isolir', dedupeKey: isolirClaim.key };
     if (qrisImageBuffer) sendOptions.image = qrisImageBuffer;
@@ -2773,11 +2835,16 @@ async function sendIsolirWhatsApp(customer, mikrotikOk, opts = {}) {
     // isolir sah berikutnya di hari yang sama tidak terblokir.
     let heldReason = null;
     const waRes = await require('../utils/waGuard').run({
-      to: customer.phone, text: formattedMsg, category: 'isolir',
+      to: customer.phone, text: formattedMsg,
+      // Kategori manual = aksi eksplisit admin, lolos jam tenang
+      // menurut aturan waGuard yang sudah ada; dedupe klaim +
+      // jeda anti-spam tetap berlaku. Auto tetap kategori
+      // isolir: jam tenang menahan WA dan isolirnya.
+      category: manualWa ? 'manual' : 'isolir',
       dedupeKey: isolirClaim.key, recipientRole: 'customer',
       onHeld: (reason) => { heldReason = reason; }
     }, async () => {
-      if (!isolirWaStillDue(getCustomerById(customer.id) || customer)) {
+      if (!manualWa && !isolirWaStillDue(getCustomerById(customer.id) || customer)) {
         return { cancelledPaid: true };
       }
       return sendWA(customer.phone, formattedMsg, sendOptions);
@@ -2848,7 +2915,7 @@ async function attemptIsolirWaRetry(id, customer, mikrotikOk, nowMs = Date.now()
     return { sent: false, exhausted: true,
       pending: marker.pendingIsolation === true };
   }
-  if (decision.quiet && !opts.force) {
+  if (decision.quiet && !opts.force && marker.manual !== true) {
     scheduleIsolirWaRetry(id, { attempts: marker.attempts,
       campaignDate: marker.campaignDate, error: marker.lastError,
       mikrotikOk, manual: marker.manual, nowMs });
@@ -2857,7 +2924,7 @@ async function attemptIsolirWaRetry(id, customer, mikrotikOk, nowMs = Date.now()
   if (!decision.due && !opts.force) return { sent: false, pending: true };
   const fresh = getCustomerById(id) || customer;
   const res = await sendIsolirWhatsApp(fresh, mikrotikOk,
-    { campaignDate: marker.campaignDate });
+    { campaignDate: marker.campaignDate, manual: marker.manual === true });
   if (res.duplicate && marker.uncertain) {
     // Klaim yang sama dari kiriman yang hasilnya TIDAK PASTI:
     // duplicate di sini bukan bukti WA sampai ke pelanggan,
@@ -2943,6 +3010,13 @@ async function suspendCustomerInner(id, opts = {}) {
       return { isolated: true, alreadyIsolated: true, mikrotikOk: true,
         message: 'Pelanggan sudah terisolir; isolir tidak diulang.' };
     }
+    if (existing && ['suspended', 'isolated'].includes(
+        normalizeCustomerStatus44(existing.status)) && opts.manual) {
+      // Klik isolir manual pada pelanggan yang sudah suspended:
+      // buktikan lagi MikroTik + putus sesi lama + WA manual,
+      // jangan klaim terisolir dari status database saja.
+      return retrySuspendMikrotikInner(id, { manual: true });
+    }
     // Isolir ditahan WA belum terkirim: klik/cron berikutnya
     // masuk retry WA terjadwal, bukan mencoba WA baru di luar
     // jadwal dan bukan mengisolir mendahului WA.
@@ -3016,7 +3090,8 @@ async function suspendCustomerInner(id, opts = {}) {
     }
     const freshWaCust = getCustomerById(id) || customer;
     waIsolir = freshWaCust.phone
-      ? await sendIsolirWhatsApp(freshWaCust, mikrotikOkForMsg, {})
+      ? await sendIsolirWhatsApp(freshWaCust, mikrotikOkForMsg,
+          { manual: opts.manual === true })
       : { sent: false, provenFailed: true,
           campaignDate: todayLocalYmd(),
           reason: 'nomor WhatsApp pelanggan kosong' };
@@ -3088,8 +3163,9 @@ async function suspendCustomerInner(id, opts = {}) {
   const waGate = await waFirst(true);
   if (!waGate.proceed) return waGate.result;
   // UPDATE MIKROTIK sebelum update database status
+  let isoApplied = null;
   try {
-    await applyMikrotikIsolir(customer);
+    isoApplied = await applyMikrotikIsolir(customer);
   } catch (mikrotikErr) {
     mikrotikOk = false; mikrotikError = mikrotikErr.message;
     logger.error(`[suspendCustomer] GAGAL ubah profil di MikroTik: ${mikrotikErr.message}. Status lokal ditandai, TIDAK dinyatakan terisolir penuh.`);
@@ -3170,9 +3246,17 @@ async function suspendCustomerInner(id, opts = {}) {
 
   // WA sudah dikirim sebelum MikroTik (no.3 Imam); hasil WA
   // (terkirim/gagal+retry terjadwal) dibawa di waIsolir.
+  const kickedFinal = Number(isoApplied && isoApplied.kicked) || 0;
   return { isolated: mikrotikOk, localOnly: !mikrotikOk, mikrotikOk,
-    waIsolir,
-    message: mikrotikOk ? 'Pelanggan terisolir.' : 'Status lokal suspended, MikroTik GAGAL diisolir: ' + mikrotikError };
+    waIsolir, kicked: kickedFinal,
+    message: mikrotikOk
+      ? 'Pelanggan terisolir terbukti di MikroTik' +
+        (kickedFinal ? `, ${kickedFinal} sesi lama diputus` : ', tidak ada sesi aktif') +
+        (waIsolir && waIsolir.sent ? ', WA isolir terkirim.'
+          : waIsolir && waIsolir.duplicate
+            ? ', WA isolir sudah terkirim hari ini.'
+            : ', WA isolir belum terbaca.')
+      : 'Status lokal suspended, MikroTik GAGAL diisolir: ' + mikrotikError };
 }
 
 function _handleUnsuspendInvoice(id, customer, wasSuspended, targetStatus) {

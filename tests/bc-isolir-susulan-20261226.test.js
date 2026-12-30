@@ -124,7 +124,12 @@ const mikrotikStub = {
     if (this.onSetProfile) { const f = this.onSetProfile; this.onSetProfile = null; f(user, profile); }
     return true;
   },
-  async ensurePppProfileIsolirAddressListHook() { return true; },
+  async ensurePppProfileIsolirAddressListHook() { return { ok: true }; },
+  async ensurePppoeIsolated(user, profile, routerId) {
+    this.calls.push([user, profile, routerId]);
+    if (this.onSetProfile) { const f = this.onSetProfile; this.onSetProfile = null; f(user, profile); }
+    return { verified: true, kicked: 1 };
+  },
   async manageStaticIp() { return true; },
   async setHotspotUserDisabled() { return true; },
   async upsertHotspotUser() { return true; },

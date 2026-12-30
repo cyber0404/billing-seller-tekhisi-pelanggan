@@ -616,14 +616,28 @@ function startCronJobs() {
   // pelanggan (status active/aktif), sebelum tanggalnya tidak.
   scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));
   scheduleJob('15 * * * *', () => runAutoIsolate('catchup'));
-  // Buka isolir sesudah lunas yang MikroTik-nya gagal: retry
-  // hitungan menit, bukan menunggu catchup per jam. Hanya
-  // pelanggan berpenanda aktivasi; tanpa WA/status dobel.
+  // MikroTik gagal (isolir/buka isolir/nonaktif): retry
+  // hitungan menit, bukan menunggu catchup per jam, apalagi
+  // isolir tanggal 2. Hanya pelanggan berpenanda; WA isolir
+  // susulan yang belum jatuh tempo tidak dipaksa (gerbang di
+  // retrySuspendMikrotik), tanpa WA/status dobel.
   let activateRetryRunning = false;
   const runActivateRetry = async () => {
     if (activateRetryRunning) return;
     activateRetryRunning = true;
     try {
+      for (const rid of customerSvc.listMikrotikRetryIds('isolir')) {
+        try {
+          const r = await customerSvc.retrySuspendMikrotik(rid);
+          if (r && r.isolated) logger.info(`[CRON] Retry isolir MikroTik pelanggan ${rid} berhasil.`);
+        } catch (e) { logger.error(`[CRON] Retry isolir pelanggan ${rid}: ${e.message}`); }
+      }
+      for (const rid of customerSvc.listMikrotikRetryIds('nonaktif')) {
+        try {
+          const r = await customerSvc.retryDeactivateMikrotik(rid);
+          if (r && r.deactivated) logger.info(`[CRON] Retry putus layanan nonaktif pelanggan ${rid} berhasil.`);
+        } catch (e) { logger.error(`[CRON] Retry nonaktif pelanggan ${rid}: ${e.message}`); }
+      }
       for (const rid of customerSvc.listMikrotikRetryIds('aktivasi')) {
         try {
           const r = await customerSvc.retryActivateMikrotik(rid);

@@ -89,7 +89,12 @@ const mikrotikStub = {
     if (this.fail) throw new Error('MikroTik fixture tidak terjangkau');
     return true;
   },
-  async ensurePppProfileIsolirAddressListHook() { return true; },
+  async ensurePppoeIsolated(user, profile, routerId) {
+    this.calls.push(['pppoe-isolir', user, profile, routerId]);
+    if (this.fail) throw new Error('MikroTik fixture tidak terjangkau');
+    return { verified: true, kicked: 1 };
+  },
+  async ensurePppProfileIsolirAddressListHook() { return { ok: true }; },
   async manageStaticIp() {
     this.calls.push(['static']);
     if (this.fail) throw new Error('MikroTik fixture tidak terjangkau');

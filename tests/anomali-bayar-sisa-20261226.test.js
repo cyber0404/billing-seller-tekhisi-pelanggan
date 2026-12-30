@@ -160,7 +160,7 @@ Module._load = function (request, ...args) {
   if (/(^|\/)mikrotikService$/.test(request)) {
     return {
       setPppoeProfile: async () => ({}),
-      ensurePppProfileIsolirAddressListHook: async () => ({}),
+      ensurePppProfileIsolirAddressListHook: async () => ({ ok: true }),
       unisolateCustomerPppoe: async () => ({}),
       checkConnection: async () => false,
       getPppoeSecrets: async () => []

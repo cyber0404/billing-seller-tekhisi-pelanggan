@@ -1073,9 +1073,11 @@ function initTelegram() {
     if (!isAdmin(msg)) return;
     try {
       const user = match[1];
-      await mikrotikSvc.kickPppoeUser(user);
-      await mikrotikSvc.kickHotspotUser(user);
-      bot.sendMessage(msg.chat.id, `✅ Session *${user}* berhasil diputus.`);
+      const pk = await mikrotikSvc.kickPppoeUser(user);
+      const hk = await mikrotikSvc.kickHotspotUser(user);
+      bot.sendMessage(msg.chat.id, (pk || hk)
+        ? `✅ Session *${user}* berhasil diputus terbukti.`
+        : `ℹ️ Session *${user}* tidak sedang aktif; tidak ada yang diputus.`);
     } catch (e) {
       bot.sendMessage(msg.chat.id, 'Gagal: ' + e.message);
     }
@@ -1085,8 +1087,9 @@ function initTelegram() {
     if (!isAdmin(msg)) return;
     try {
       const [_, user, profile] = match;
-      await mikrotikSvc.setPppoeProfile(user, profile);
-      bot.sendMessage(msg.chat.id, `✅ Profile *${user}* diubah ke *${profile}*.`);
+      const profRes = await mikrotikSvc.setPppoeProfile(user, profile, null, { forceKick: true });
+      bot.sendMessage(msg.chat.id, `✅ Profile *${user}* diubah ke *${profile}* terbukti` +
+        (profRes && profRes.kicked ? `, ${profRes.kicked} sesi lama diputus.` : ', tidak ada sesi aktif.'));
     } catch (e) {
       bot.sendMessage(msg.chat.id, 'Gagal: ' + e.message);
     }

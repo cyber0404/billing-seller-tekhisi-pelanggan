@@ -161,7 +161,8 @@ Module._load = function (request) {
     manageStaticIp: async (...a) => { mikrotikCalls.push(['static', ...a]); },
     upsertHotspotUser: async (...a) => { mikrotikCalls.push(['hotspot', ...a]); },
     setHotspotUserDisabled: async (...a) => { mikrotikCalls.push(['hotspotOff', ...a]); },
-    ensurePppProfileIsolirAddressListHook: async () => {},
+    ensurePppProfileIsolirAddressListHook: async () => ({ ok: true }),
+    ensurePppoeIsolated: async (...a) => { mikrotikCalls.push(['pppoe-isolir', ...a]); return { verified: true, kicked: 1 }; },
     getHotspotUserByName: async () => null,
     removeStaticIp: async () => {},
   };

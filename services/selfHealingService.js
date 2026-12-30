@@ -115,6 +115,7 @@ class SelfHealingService {
       // (belum terbaca lunas), yang periode depan tidak.
       const query = `
         SELECT c.id, c.name, c.status, c.pppoe_username, c.router_id,
+               p.name as package_name,
                COUNT(CASE WHEN LOWER(TRIM(COALESCE(i.status,''))) = 'unpaid'
                  AND (i.period_year*12+i.period_month) <=
                    (CAST(strftime('%Y', NOW_LOCAL()) AS INTEGER)*12
@@ -127,6 +128,7 @@ class SelfHealingService {
                     +CAST(strftime('%m', NOW_LOCAL()) AS INTEGER))
                  THEN 1 END) as other_count
         FROM customers c
+        LEFT JOIN packages p ON c.package_id = p.id
         LEFT JOIN invoices i ON c.id = i.customer_id
         WHERE LOWER(TRIM(COALESCE(c.status,''))) IN ('isolated', 'suspended', 'isolir')
         GROUP BY c.id
@@ -145,7 +147,9 @@ class SelfHealingService {
             db.prepare("UPDATE customers SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(cust.id);
             // Eksekusi buka isolir di MikroTik jika terhubung
             if (cust.router_id && cust.pppoe_username) {
-              await mikrotikService.unisolateCustomerPppoe(cust.router_id, cust.pppoe_username).catch(() => {});
+              await mikrotikService.ensurePppoeActive(
+                cust.pppoe_username, cust.package_name || 'default',
+                cust.router_id, { forceKick: true });
             }
             result.stats.anomaliesRepaired++;
             result.repairs.push(`[Billing] Buka isolir & aktifkan pelanggan #${cust.id} (${cust.name}) karena tidak ada tunggakan jatuh tempo.`);
@@ -254,8 +258,9 @@ class SelfHealingService {
                     disabled: false,
                     routerId: r.id
                   });
-                  // Buka juga dari firewall isolir list jika ada
-                  await mikrotikService.unisolateCustomerPppoe(r.id, cust.pppoe_username).catch(() => {});
+                  await mikrotikService.ensurePppoeActive(
+                    cust.pppoe_username, targetProfile, r.id,
+                    { forceKick: true });
                   result.stats.anomaliesRepaired++;
                   result.repairs.push(`[MikroTik] Mengaktifkan kembali Secret '${cust.pppoe_username}' ke profil '${targetProfile}' di router "${r.name}".`);
                 } catch (e) {
@@ -278,8 +283,15 @@ class SelfHealingService {
 
               if (autoRepair) {
                 try {
-                  await mikrotikService.isolateCustomerPppoe(r.id, cust.pppoe_username, { pppoeProfile: 'ISOLIR' });
-                  await mikrotikService.kickPppoeUser(cust.pppoe_username, r.id).catch(() => {});
+                  const hookSh = await mikrotikService
+                    .ensurePppProfileIsolirAddressListHook(
+                      cust.isolir_profile || 'isolir', r.id);
+                  if (!hookSh || hookSh.ok !== true) {
+                    throw new Error('Hook profil isolir belum terpasang: ' +
+                      ((hookSh && hookSh.message) || 'tidak terbaca'));
+                  }
+                  await mikrotikService.ensurePppoeIsolated(
+                    cust.pppoe_username, cust.isolir_profile || 'isolir', r.id);
                   result.stats.anomaliesRepaired++;
                   result.repairs.push(`[MikroTik] Menerapkan isolir & putus sesi '${cust.pppoe_username}' di router "${r.name}".`);
                 } catch (e) {
