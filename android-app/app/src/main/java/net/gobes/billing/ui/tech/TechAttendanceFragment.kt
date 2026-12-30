@@ -105,6 +105,12 @@ class TechAttendanceFragment : Fragment() {
     private var statusFromCache = false
     private var statusOfflineUnknown = false
     private var dailyReportSubmitted: Boolean? = null
+    // v188: sesi kemarin belum pulang + syarat laporan dari
+    // server dibaca apa adanya (dulu diabaikan = jebakan).
+    private var zombieSession = false
+    private var checkoutRequiresDailyReport = true
+    private var reportSectionView: View? = null
+    private var sendingReport = false
     // Tanggal sesi aktif dari server (bisa kemarin bila lewat
     // tengah malam); dibawa payload checkout agar rantai antrean
     // offline menyatu dengan checkin/laporan tanggal sesi.
@@ -160,12 +166,21 @@ class TechAttendanceFragment : Fragment() {
     private fun launchCamera() {
         // Absen pulang: laporan harian dulu, baru selfie, agar foto
         // tidak kedaluwarsa (15 menit) selama mengisi laporan.
-        if (lastKnownStatus == "checked_in" && dailyReportSubmitted != true) {
+        if (lastKnownStatus == "checked_in" &&
+            checkoutRequiresDailyReport &&
+            dailyReportSubmitted != true && !dailyReportQueued()) {
+            // Satu toast jujur + arahkan ke form Langkah 1 di
+            // layar ini (bukan menyuruh cari SPK yang tidak ada).
             context?.let { Toast.makeText(it,
                 if (dailyReportSubmitted == false)
-                    "Kirim laporan kegiatan hari ini dulu di SPK Tugas, baru ambil selfie absen pulang."
-                else "Status laporan harian belum terbaca. Muat ulang status dulu, baru ambil selfie.",
+                    "Langkah 1 dulu: isi dan kirim Laporan Kegiatan di layar ini, baru Langkah 2 selfie absen pulang."
+                else "Status laporan harian belum terbaca. Ketuk Muat Ulang Status di layar ini dulu.",
                 Toast.LENGTH_LONG).show() }
+            reportSectionView?.let { v ->
+                scrollViewRef?.post {
+                    scrollViewRef?.smoothScrollTo(0, v.top)
+                }
+            }
             return
         }
         if (submitting) {
@@ -768,8 +783,11 @@ class TechAttendanceFragment : Fragment() {
         val checkout = lastKnownStatus == "checked_in"
         btn.text = when {
             submitting -> "⏳ Mengirim Absensi…"
+            checkout && checkoutRequiresDailyReport &&
+                dailyReportSubmitted != true && !dailyReportQueued() ->
+                "📋 Langkah 1: Kirim Laporan Kegiatan Dulu"
             capturedSelfieBitmap == null && checkout ->
-                "📸 Ambil Foto Dulu untuk Absen Pulang"
+                "📸 Langkah 2: Ambil Foto Selfie Absen Pulang"
             capturedSelfieBitmap == null ->
                 "📸 Ambil Foto Dulu untuk Absen Masuk"
             loc == null -> "📡 GPS Belum Sah — Ketuk untuk Periksa GPS"
@@ -809,7 +827,7 @@ class TechAttendanceFragment : Fragment() {
         try {
             val key = CustomerApplication.sessionManager.accountScopeKey() +
                 "_" + wibDateKey()
-            ctx.getSharedPreferences("tech_attendance_status", Context.MODE_PRIVATE)
+            ctx.getSharedPreferences("tech_attendance_status_v188", Context.MODE_PRIVATE)
                 .edit().putString(key, status + "|" +
                     (daily?.toString() ?: "") + "|" +
                     System.currentTimeMillis()).commit()
@@ -822,13 +840,206 @@ class TechAttendanceFragment : Fragment() {
             val key = CustomerApplication.sessionManager.accountScopeKey() +
                 "_" + wibDateKey()
             val raw = ctx.getSharedPreferences(
-                "tech_attendance_status", Context.MODE_PRIVATE)
+                "tech_attendance_status_v188", Context.MODE_PRIVATE)
                 .getString(key, "") ?: ""
             val parts = raw.split("|")
             val status = parts.getOrNull(0).orEmpty()
             if (status !in setOf("none", "checked_in", "checked_out")) null
             else status to parts.getOrNull(1)?.toBooleanStrictOrNull()
         } catch (_: Exception) { null }
+    }
+
+
+    /** Laporan harian sudah antre offline di HP ini. */
+    private fun dailyReportQueued(): Boolean {
+        val ctx = context ?: return false
+        return try {
+            val q = TechOpsStore(ctx).queue()
+            (0 until q.length()).mapNotNull { q.optJSONObject(it) }
+                .any { (it.opt("type") as? String) == "daily_report" }
+        } catch (_: Exception) { false }
+    }
+
+    /**
+     * Langkah 1 absen pulang: form laporan kegiatan LANGSUNG di
+     * layar Absensi (Imam 31 Des 00.46: diminta isi SPK tetapi
+     * SPK-nya tidak ada). Sesudah terkirim/terantre, layar yang
+     * sama lanjut Langkah 2 selfie tanpa pindah tab.
+     */
+    private fun addDailyReportForm(ctx: Context, inner: LinearLayout) {
+        val store = TechOpsStore(ctx)
+        val scope = CustomerApplication.sessionManager.accountScopeKey()
+        val dayKey = wibDateKey()
+        fun draftKey(kind: String) = kind + "_" + scope + "_" + dayKey
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPaddingDp(16, 16, 16, 16)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dpPxF(16f)
+                setColor(Color.parseColor("#0F172A"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMarginsDp(0, 0, 0, 16) }
+        }
+        reportSectionView = box
+        box.addView(TextView(ctx).apply {
+            text = "📋 Langkah 1 — Laporan Kegiatan (SPK Harian)"
+            setTextColor(Color.WHITE); textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 8)
+        })
+        fun field(hint: String, draft: String): EditText =
+            EditText(ctx).apply {
+                this.hint = hint
+                setText(store.draft(draftKey(draft)))
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(
+                        s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(
+                        s: CharSequence?, a: Int, b: Int, c: Int) {
+                        store.putDraft(draftKey(draft), s?.toString().orEmpty())
+                    }
+                    override fun afterTextChanged(s: android.text.Editable?) {}
+                })
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#64748B"))
+                textSize = 15f; minLines = 2
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dpPxF(12f)
+                    setColor(Color.parseColor("#1E293B"))
+                }
+                setPaddingDp(16, 14, 16, 14)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMarginsDp(0, 0, 0, 10) }
+            }
+        val etSummary = field(
+            "Ringkasan kegiatan hari ini (wajib), mis. perbaikan pelanggan, cek jalur, pemasangan…",
+            "att_daily_summary")
+        val etObstacles = field("Kendala hari ini (boleh kosong)",
+            "att_daily_obstacles")
+        val etPlan = field("Rencana besok (boleh kosong)", "att_daily_plan")
+        box.addView(etSummary); box.addView(etObstacles); box.addView(etPlan)
+        fun reportButton(label: String, color: String,
+                         summaryOverride: String?): Button =
+            Button(ctx).apply {
+                text = label; textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                backgroundTintList =
+                    android.content.res.ColorStateList.valueOf(
+                        Color.parseColor(color))
+                minHeight = (60 * resources.displayMetrics.density).toInt()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMarginsDp(0, 0, 0, 10) }
+                setOnClickListener {
+                    val summary = (summaryOverride
+                        ?: etSummary.text.toString()).trim()
+                    if (summary.isBlank()) {
+                        Toast.makeText(ctx,
+                            "Isi ringkasan kegiatan dulu, atau ketuk Tidak Ada Tugas Hari Ini bila memang tidak ada tugas.",
+                            Toast.LENGTH_LONG).show()
+                        etSummary.requestFocus()
+                        return@setOnClickListener
+                    }
+                    sendDailyReport(
+                        summary,
+                        etObstacles.text.toString().trim(),
+                        etPlan.text.toString().trim())
+                }
+            }
+        box.addView(reportButton(
+            "📨 Kirim Laporan Kegiatan (Langkah 1)", "#2563EB", null))
+        box.addView(reportButton(
+            "✅ Tidak Ada Tugas Hari Ini — Kirim Laporan Kosong",
+            "#0F766E",
+            "Tidak ada tugas/SPK hari ini. Teknisi standby, tidak ada pekerjaan lapangan yang tercatat."))
+        inner.addView(box)
+    }
+
+    private fun sendDailyReport(
+        summary: String, obstacles: String, plan: String
+    ) {
+        val ctx = context ?: return
+        if (sendingReport) {
+            Toast.makeText(ctx, "Laporan sedang dikirim, tunggu sebentar",
+                Toast.LENGTH_SHORT).show(); return
+        }
+        sendingReport = true
+        val appCtx = ctx.applicationContext
+        val scopeSnapshot =
+            CustomerApplication.sessionManager.accountScopeKey()
+        val store = TechOpsStore(appCtx)
+        val dayKey = wibDateKey()
+        val clientId = store.draft(
+            "att_daily_client_id_" + scopeSnapshot + "_" + dayKey)
+            .ifBlank {
+                java.util.UUID.randomUUID().toString().also {
+                    store.putDraft(
+                        "att_daily_client_id_" + scopeSnapshot + "_" + dayKey, it)
+                }
+            }
+        val payload = JSONObject()
+            .put("summary", summary)
+            .put("obstacles", obstacles)
+            .put("planTomorrow", plan)
+            .put("date", dayKey)
+            .put("clientReportId", clientId)
+            .put("createdAt", SimpleDateFormat(
+                "yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta")
+            }.format(Date()))
+        lifecycleScope.launch {
+            var sent = false
+            var queued = false
+            try {
+                val opId = withContext(Dispatchers.IO) {
+                    store.enqueueSync("Laporan harian", "daily_report",
+                        0, payload, accountScope = scopeSnapshot)
+                }
+                withContext(Dispatchers.IO) {
+                    store.syncQueue(scopeSnapshot)
+                }
+                val still = withContext(Dispatchers.IO) {
+                    val q = store.queue(scopeSnapshot)
+                    (0 until q.length()).mapNotNull { q.optJSONObject(it) }
+                        .firstOrNull {
+                            (it.opt("clientOpId") as? String) == opId }
+                }
+                sent = still == null
+                queued = still != null
+            } catch (_: Exception) {
+                queued = dailyReportQueued()
+            } finally {
+                sendingReport = false
+            }
+            if (view == null ||
+                CustomerApplication.sessionManager.accountScopeKey() !=
+                    scopeSnapshot) return@launch
+            when {
+                sent -> {
+                    dailyReportSubmitted = true
+                    cacheAttendanceStatus(lastKnownStatus, true)
+                    Toast.makeText(ctx,
+                        "✅ Langkah 1 laporan terkirim. Lanjut Langkah 2: ambil selfie absen pulang di bawah.",
+                        Toast.LENGTH_LONG).show()
+                    fetchAttendance()
+                }
+                queued -> {
+                    Toast.makeText(ctx,
+                        "📥 Laporan antre di HP (sinyal/server belum terjangkau) dan terkirim otomatis. Lanjut Langkah 2 selfie absen pulang.",
+                        Toast.LENGTH_LONG).show()
+                    fetchAttendance()
+                }
+                else -> Toast.makeText(ctx,
+                    "⚠️ Laporan belum terkirim dan belum antre. Periksa penyimpanan/sinyal lalu coba lagi.",
+                    Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun fetchAttendance() {
@@ -939,6 +1150,13 @@ class TechAttendanceFragment : Fragment() {
             }
             lastKnownStatus = status
             this@TechAttendanceFragment.dailyReportSubmitted = dailyReportSubmitted
+            zombieSession = net.gobes.billing.util.JsonRows
+                .strictBoolean(today, "zombieSession") == true ||
+                net.gobes.billing.util.JsonRows.clean(
+                    today, "attendanceStatus") == "zombie"
+            checkoutRequiresDailyReport = net.gobes.billing.util.JsonRows
+                .strictBoolean(today, "checkoutRequiresDailyReport")
+                ?: !zombieSession
             lastKnownSessionDate =
                 net.gobes.billing.util.JsonRows.clean(today, "sessionDate")
                     .takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
@@ -974,8 +1192,10 @@ class TechAttendanceFragment : Fragment() {
             dynamicCompanyName = net.gobes.billing.util.JsonRows.clean(today, "companyName").ifBlank { dynamicCompanyName }
 
             // Status Badge
-            val badgeText = when (status) {
-                "checked_in" -> "🟢 SEDANG BERTUGAS (SUDAH ABSEN MASUK)"
+            val badgeText = when {
+                zombieSession ->
+                    "⚠️ SESI KEMARIN BELUM ABSEN PULANG — TUGAS TERKUNCI"
+                status == "checked_in" -> "🟢 SEDANG BERTUGAS (SUDAH ABSEN MASUK)"
                 "checked_out" -> "🏁 SUDAH PULANG (SUDAH ABSEN PULANG)"
                 "none" -> "⚪ BELUM ABSEN MASUK HARI INI"
                 else -> "⚠️ STATUS ABSENSI BELUM TERBACA"
@@ -1033,14 +1253,46 @@ class TechAttendanceFragment : Fragment() {
 
             if (status == "checked_in") {
                 inner.addView(TextView(ctx).apply {
-                    text = when (dailyReportSubmitted) {
-                        true -> "📋 Laporan kegiatan hari ini sudah terkirim. Absen pulang bisa dilakukan."
-                        false -> "📋 Laporan kegiatan hari ini BELUM terkirim. Kirim dulu di SPK Tugas → Laporan Harian, baru absen pulang."
-                        null -> "📋 Status laporan kegiatan hari ini belum terbaca dari server."
+                    text = when {
+                        zombieSession ->
+                            "🏁 Langkah absen pulang: selfie di bawah untuk menutup sesi kemarin" +
+                                (if (lastKnownSessionDate.isNotBlank())
+                                    " (" + lastKnownSessionDate + ")" else "") +
+                                ", lalu absen masuk baru. Laporan kegiatan boleh dikirim di Langkah 1, tidak mengunci absen pulang sesi kemarin."
+                        dailyReportSubmitted == true ->
+                            "✅ Langkah 1 Laporan Kegiatan sudah terkirim. Lanjut Langkah 2 selfie absen pulang di bawah."
+                        dailyReportQueued() ->
+                            "📥 Langkah 1 Laporan Kegiatan sudah antre di HP dan terkirim otomatis. Lanjut Langkah 2 selfie absen pulang di bawah."
+                        dailyReportSubmitted == false ->
+                            "📋 Langkah 1: isi dan kirim Laporan Kegiatan di bawah ini. Langkah 2: selfie absen pulang."
+                        else ->
+                            "📋 Status laporan kegiatan belum terbaca dari server. Ketuk Muat Ulang Status."
                     }
-                    setTextColor(if (dailyReportSubmitted == true) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
-                    textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPaddingDp(0, 0, 0, 12)
+                    setTextColor(if (dailyReportSubmitted == true)
+                        Color.parseColor("#4ADE80")
+                        else Color.parseColor("#FBBF24"))
+                    textSize = 12.5f; typeface = Typeface.DEFAULT_BOLD
+                    setPaddingDp(0, 0, 0, 12)
                 })
+                if (dailyReportSubmitted == null) {
+                    inner.addView(Button(ctx).apply {
+                        text = "🔄 Muat Ulang Status Absensi & Laporan"
+                        textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        backgroundTintList =
+                            android.content.res.ColorStateList.valueOf(
+                                Color.parseColor("#2563EB"))
+                        minHeight = (56 * resources.displayMetrics.density).toInt()
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { setMarginsDp(0, 0, 0, 12) }
+                        setOnClickListener { fetchAttendance() }
+                    })
+                }
+                if (dailyReportSubmitted != true && !dailyReportQueued()) {
+                    addDailyReportForm(ctx, inner)
+                }
             }
             if (status == "checked_out") {
                 inner.addView(TextView(ctx).apply {
@@ -1227,6 +1479,22 @@ class TechAttendanceFragment : Fragment() {
             !(statusOfflineUnknown && type == "checkin")) {
             Toast.makeText(ctx, "Status absensi belum terbaca. Muat ulang status dulu agar tidak absen dobel.", Toast.LENGTH_LONG).show()
             fetchAttendance()
+            return
+        }
+        // v188 urutan jujur: laporan (Langkah 1) dicek SEBELUM
+        // selfie. Dulu toast menjanjikan kamera dibuka lalu
+        // launchCamera menolak karena laporan = dua toast
+        // bertabrakan, kamera tidak pernah terbuka.
+        if (type == "checkout" && checkoutRequiresDailyReport &&
+            dailyReportSubmitted != true && !dailyReportQueued()) {
+            Toast.makeText(ctx,
+                if (dailyReportSubmitted == false)
+                    "Langkah 1 dulu: isi dan kirim Laporan Kegiatan di layar ini, baru Langkah 2 selfie absen pulang."
+                else "Status laporan harian belum terbaca. Ketuk Muat Ulang Status di layar ini dulu.",
+                Toast.LENGTH_LONG).show()
+            reportSectionView?.let { v ->
+                scrollViewRef?.post { scrollViewRef?.smoothScrollTo(0, v.top) }
+            }
             return
         }
         if (capturedSelfieBitmap == null) {

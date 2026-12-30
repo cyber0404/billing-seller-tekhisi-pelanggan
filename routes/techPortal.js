@@ -211,15 +211,13 @@ function requireTechSession(req, res, next) {
   // Pengecualian: absensi itu sendiri (jangan kunci absen),
   // monitoring baca-saja, darurat/chat seperlunya.
   const pathOnly = String(req.path || '');
+  // v188: chat/monitoring/perangkat TR-069 web tidak lagi
+  // bebas absen (sama API APK). Bebas hanya absensi,
+  // riwayat absensi sendiri, dan darurat.
   const attendanceExempt =
     pathOnly === '/attendance' || pathOnly.startsWith('/attendance/') ||
     pathOnly === '/api/attendance/history' ||
-    pathOnly === '/emergency' || pathOnly.startsWith('/emergency/') ||
-    pathOnly === '/chat' || pathOnly.startsWith('/chat/') ||
-    pathOnly.startsWith('/api/chat') ||
-    (req.method === 'GET' && (pathOnly === '/monitoring' ||
-      pathOnly === '/api/devices' ||
-      /^\/api\/device\/[^/]+$/.test(pathOnly)));
+    pathOnly === '/emergency' || pathOnly.startsWith('/emergency/');
   // Audit 22 #6: /api/wifi-settings TIDAK dikecualikan gerbang
   // absensi (dulu bisa dibaca sebelum absen masuk/pulang) dan
   // endpointnya sendiri cek area sama perangkat lain.
@@ -1581,12 +1579,14 @@ router.post('/attendance/checkout', requireTechSession, uploadAttendance.single(
          ORDER BY report_date DESC LIMIT 1`
       ).get(techId, ...reportDates);
     } catch (_) {}
-    if (!dailyReport) {
+    // v188 sama API: menutup sesi kemarin belum pulang bebas
+    // syarat laporan (laporan lama tidak bisa dibuat belakangan).
+    if (!dailyReport && !sessionOut.zombieSession) {
       removeAttendanceFile(req.file);
       return res.json({ success: false, code: 'DAILY_REPORT_REQUIRED',
         message: sessionOut.previousDaySession
-          ? `Kirim laporan kegiatan harian tanggal ${sessionOut.sessionDate} (atau hari ini) dulu (menu SPK Tugas → Laporan Harian → Kirim Laporan ke Server), baru absen pulang menutup sesi ${sessionOut.sessionDate}.`
-          : 'Kirim laporan kegiatan harian dulu (menu SPK Tugas → Laporan Harian → Kirim Laporan ke Server), baru absen pulang.' });
+          ? `Kirim laporan kegiatan harian tanggal ${sessionOut.sessionDate} (atau hari ini) dulu (layar Absensi → Langkah 1 Kirim Laporan Kegiatan), baru absen pulang menutup sesi ${sessionOut.sessionDate}.`
+          : 'Kirim laporan kegiatan harian dulu (layar Absensi → Langkah 1 Kirim Laporan Kegiatan), baru absen pulang.' });
     }
     const gps = validateAttendanceGps(req.body || {});
     const locCheck = attendanceSvc.validateLocation(String(gps.lat), String(gps.lng));

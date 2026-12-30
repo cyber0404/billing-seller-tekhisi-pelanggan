@@ -101,7 +101,11 @@ function assertStockReportBeforeComplete(ticketId, nextStatus) {
   if (!ticket) throw new Error('Tiket tidak ditemukan.');
   assertTicketNotCancelled(ticket);
   if (['resolved', 'closed'].includes(normalizeTicketStatus46(ticket.status))) return; // Audit46 #4
-  if (!ticket.technician_id) return;
+  // v188: tiket pool belum diambil tidak bisa langsung
+  // diselesaikan melewati ambil/berangkat/tiba/penerima.
+  if (!ticket.technician_id) {
+    throw new Error('Ambil tiket ini dulu dari antrean, lalu kerjakan tahap berangkat, tiba, dan selesai. Tiket pool tidak bisa langsung diselesaikan.');
+  }
   const valid = require('./techStockReportService').validTicketStockReport(ticket.id);
   if (!valid) {
     throw new Error('Tiket tidak bisa diselesaikan tanpa konfirmasi barang/laporan stok: kirim daftar barang diterima atau tidak ada barang (noGoods), beserta bahan terpakai atau deklarasi tidak pakai bahan. Foto tidak wajib.');
@@ -294,9 +298,11 @@ function getAssignedTickets(techId) {
     SELECT t.*, COALESCE(c.name, 'Tugas Umum / Pemeliharaan Admin') as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
     FROM tickets t
     LEFT JOIN customers c ON t.customer_id = c.id
-    WHERE t.technician_id = ? AND ${TICKET_ACTIVE_SQL('t.status')}
+    WHERE t.technician_id = ? AND (${TICKET_ACTIVE_SQL('t.status')}
+      OR ${statusInSql46('t.status', ['cancelled'])})
     ORDER BY CASE WHEN ${statusInSql46('t.status', ['in_progress'])} THEN 0 WHEN ${statusInSql46('t.status', ['pending'])} THEN 1 WHEN ${TICKET_OPEN_SQL('t.status')} THEN 2 ELSE 3 END,
       t.created_at DESC
+    LIMIT 100
   `).all(techId);
 }
 
@@ -415,6 +421,11 @@ function updateTicketStatus(ticketId, techId, status, extraData = {}) {
     }
     if (ticketRow.customer_id && !canTechAccessCustomer(tech, { area: ticketRow.customer_area })) {
       throw new Error('Tiket berada di luar wilayah tugas Anda.');
+    }
+    // v188: teknisi tidak mengubah tiket pool langsung;
+    // ambil dulu agar tahap perjalanan/penerima tercatat.
+    if (!ticketRow.technician_id && status !== 'open') {
+      throw new Error('Ambil tiket ini dulu dari antrean sebelum mengubah statusnya.');
     }
   }
   // Audit 31: tiket resolved/closed tidak bisa dibuka lagi
@@ -577,7 +588,7 @@ module.exports = {
   techIsActive,
   TECH_ACTIVE_SQL,
   techAreasOf,
-  normalizeTicketStatus46,
+  normalizeTicketStatus46, statusInSql46,
   getTechStats,
   getAssignedTickets,
   getOpenTickets,

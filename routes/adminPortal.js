@@ -12522,7 +12522,30 @@ function requireVoiceMenuAccess(req, res, next) {
   return requireSidebarMenuAccess('voice_assistant')(req, res, next);
 }
 
-router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, requireVoiceMenuAccess, express.json({ limit: '16kb' }), async (req, res) => {
+function requireTechVoiceCheckedIn(req, res, next) {
+  // v188 teknisi saja: Cindy tidak bisa ditanya data
+  // tugas/jaringan sebelum absen masuk / sesudah pulang.
+  // TTS notifikasi tetap bebas (bunyi darurat hidup).
+  if (req.voiceRole !== 'tech') return next();
+  const techId = Number(String(req.voiceAccountId || '').replace(/^tech:/, '')) ||
+    Number(req.session?.techId || 0);
+  try {
+    const session = require('../services/attendanceService')
+      .getAttendanceSessionState('technician', techId);
+    if (session.checkedIn) return next();
+    return res.status(403).json({ ok: false, code: 'ATTENDANCE_REQUIRED',
+      attendanceRequired: true,
+      error: session.zombieSession
+        ? 'Sesi kemarin belum absen pulang. Absen pulang dulu, lalu absen masuk baru, baru tanya Cindy.'
+        : session.status === 'checked_out'
+          ? 'Anda sudah absen pulang hari ini. Cindy terkunci; absen masuk lagi bila masih bertugas.'
+          : 'Absen masuk wajib dulu (foto kamera + GPS) sebelum bertanya ke Cindy.' });
+  } catch (_) {
+    return res.status(500).json({ ok: false,
+      error: 'Status absensi belum bisa diperiksa. Coba lagi.' });
+  }
+}
+router.post('/api/voice-assistant/ask', requireAdminOrVoiceToken, requireVoiceMenuAccess, requireTechVoiceCheckedIn, express.json({ limit: '16kb' }), async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   let dedupe = null;
   try {

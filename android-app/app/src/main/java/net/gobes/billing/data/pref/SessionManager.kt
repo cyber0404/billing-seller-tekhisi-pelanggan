@@ -664,7 +664,7 @@ class SessionManager(context: Context) {
                         if (logoutToken.isNotBlank()) {
                             try {
                                 val req = okhttp3.Request.Builder()
-                                    .url(base + "/app/tech/logout")
+                                    .url(base + "/api/customer/app/tech/logout")
                                     .header("Authorization", "Bearer $logoutToken")
                                     .post(jsonBody.toRequestBody(
                                         "application/json".toMediaType()))

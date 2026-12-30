@@ -1482,6 +1482,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Gerbang terbuka hanya absen masuk HARI INI terverifikasi. */
+    fun techGateOpen(): Boolean =
+        techCheckedIn && techVerifiedDate == todayWib()
+
+    /** Dipakai fragment kerja teknisi yang dibuka transaksi langsung. */
+    fun guardTechAttendancePublic(): Boolean = guardTechAttendance()
+
     /** True bila boleh membuka tugas. Admin/portal lain tidak terkunci. */
     private fun guardTechAttendance(): Boolean {
         val session = CustomerApplication.sessionManager
@@ -1535,7 +1542,7 @@ class MainActivity : AppCompatActivity() {
         val route = intent?.getStringExtra("deep_link_route")?.trim().orEmpty()
             .ifBlank { openRoute }
         if (route.isNotBlank()) {
-            if (role == SessionManager.PORTAL_TECH && !techCheckedIn &&
+            if (role == SessionManager.PORTAL_TECH && !techGateOpen() &&
                 route !in setOf("attendance", "profile", "settings",
                     "pengaturan", "profil")) {
                 pendingDeepRoute = route
@@ -1611,11 +1618,11 @@ class MainActivity : AppCompatActivity() {
                     "attendance" ->
                         net.gobes.billing.ui.tech.TechAttendanceFragment()
                     "monitoring", "tech_live_locations" ->
-                        if (techCheckedIn)
+                        if (techGateOpen())
                             net.gobes.billing.ui.tech.TechMonitorFragment()
                         else net.gobes.billing.ui.tech.TechAttendanceFragment()
                     "ticket_detail", "tickets", "dashboard" ->
-                        if (!techCheckedIn)
+                        if (!techGateOpen())
                             net.gobes.billing.ui.tech.TechAttendanceFragment()
                         else if (route == "ticket_detail" &&
                             deepArgs.getLong("ticket_id", 0) > 0)
@@ -1634,7 +1641,7 @@ class MainActivity : AppCompatActivity() {
                         else
                             net.gobes.billing.ui.tech.TechHomeFragment().withDeepArgs()
                     "tech_stock_transfers", "inventory" ->
-                        if (techCheckedIn)
+                        if (techGateOpen())
                             net.gobes.billing.ui.tech.TechOpsFragment()
                         else net.gobes.billing.ui.tech.TechAttendanceFragment()
                     // v187: laporan teknisi (route "technicians"
@@ -1646,24 +1653,30 @@ class MainActivity : AppCompatActivity() {
                     // TechProfileFragment, bukan profil pelanggan.
                     "technicians", "tech_report", "daily_report",
                     "laporan", "report" ->
-                        if (techCheckedIn)
+                        if (techGateOpen())
                             net.gobes.billing.ui.tech.TechOpsFragment()
-                                .withDeepArgs()
+                                .apply {
+                                    arguments = android.os.Bundle(deepArgs)
+                                        .apply {
+                                            putString("open_section",
+                                                "daily")
+                                        }
+                                }
                         else net.gobes.billing.ui.tech.TechAttendanceFragment()
                     "security", "backup", "whatsapp", "notifications",
                     "critical", "kritis" ->
-                        if (techCheckedIn)
+                        if (techGateOpen())
                             net.gobes.billing.ui.tech.TechMonitorFragment()
                         else net.gobes.billing.ui.tech.TechAttendanceFragment()
                     "profile", "settings", "pengaturan", "profil" ->
                         net.gobes.billing.ui.tech.TechProfileFragment()
                     "customers", "customer_detail" ->
-                        if (techCheckedIn)
+                        if (techGateOpen())
                             net.gobes.billing.ui.tech.TechOpsFragment()
                                 .withDeepArgs()
                         else net.gobes.billing.ui.tech.TechAttendanceFragment()
                     else ->
-                        if (techCheckedIn)
+                        if (techGateOpen())
                             net.gobes.billing.ui.tech.TechHomeFragment()
                         else net.gobes.billing.ui.tech.TechAttendanceFragment()
                 }
@@ -1754,7 +1767,7 @@ class MainActivity : AppCompatActivity() {
         pendingOpenMonitoring = true
         pendingMonitorCustomerId = intent.getLongExtra("open_customer_id", 0L).takeIf { it > 0 } ?: intent.getIntExtra("open_customer_id", 0).toLong()
         val session = CustomerApplication.sessionManager
-        if (session.getPortalType() == SessionManager.PORTAL_TECH && !techCheckedIn) {
+        if (session.getPortalType() == SessionManager.PORTAL_TECH && !techGateOpen()) {
             checkTechAttendance(navigateHomeIfCheckedIn = false)
             return
         }
@@ -1860,9 +1873,26 @@ class MainActivity : AppCompatActivity() {
                         val data = JSONObject(body).optJSONObject("data")
                         if (data != null) {
                             verified = true
-                            checkedIn = (net.gobes.billing.util.JsonRows
-                                .strictBoolean(data, "checkedIn") == true) ||
-                                net.gobes.billing.util.JsonRows.clean(data, "status") == "checked_in"
+                            // v188 akar skip absen: sesi kemarin
+                            // belum pulang status barisnya masih
+                            // checked_in tetapi checkedIn=false,
+                            // tasksLocked=true, zombieSession=true.
+                            // OR lama membuka SPK tanpa absen hari
+                            // ini. Satu kebenaran: checkedIn ketat
+                            // DAN tidak terkunci DAN bukan zombie.
+                            val checkedInField = net.gobes.billing.util.JsonRows
+                                .strictBoolean(data, "checkedIn")
+                            val tasksLocked = net.gobes.billing.util.JsonRows
+                                .strictBoolean(data, "tasksLocked") == true
+                            val zombie = net.gobes.billing.util.JsonRows
+                                .strictBoolean(data, "zombieSession") == true ||
+                                net.gobes.billing.util.JsonRows.clean(
+                                    data, "attendanceStatus") == "zombie"
+                            checkedIn = if (checkedInField != null)
+                                checkedInField && !tasksLocked && !zombie
+                            else !tasksLocked && !zombie &&
+                                net.gobes.billing.util.JsonRows.clean(
+                                    data, "status") == "checked_in"
                         }
                     }
                 }
@@ -1940,12 +1970,15 @@ class MainActivity : AppCompatActivity() {
         // jalan menuju layar kerja teknisi — tab, Back Cindy,
         // notifikasi, restore — melewati cek absen yang sama.
         // Absensi + Pengaturan (tema/tulisan/update) tetap boleh.
+        // v188 default-deny: portal teknisi hanya Absensi,
+        // Profil Teknisi, dan Pengaturan Aplikasi yang bebas;
+        // SEMUA layar lain (SPK, Teknisi Lengkap, Pemantauan,
+        // MikroTik, TR-069, Peta, Cindy) wajib absen hari ini.
         if (CustomerApplication.sessionManager.getPortalType() ==
                 SessionManager.PORTAL_TECH &&
-            (fragment is TechHomeFragment ||
-                fragment is TechMonitorFragment ||
-                fragment is TechMikrotikFragment ||
-                fragment is TechTr069Fragment) &&
+            fragment !is TechAttendanceFragment &&
+            fragment !is net.gobes.billing.ui.tech.TechProfileFragment &&
+            fragment !is ProfileFragment &&
             !guardTechAttendance()) return
         // Ketuk tab yang sama: jangan buat ulang fragment (state/scroll
         // hilang). AgentHome tab Saldo (open_topup) tetap dibuka.

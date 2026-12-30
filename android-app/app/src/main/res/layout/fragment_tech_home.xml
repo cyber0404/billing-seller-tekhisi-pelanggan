@@ -246,6 +246,18 @@
             android:textSize="15sp"
             android:textStyle="bold" />
 
+        <Button
+            android:id="@+id/btn_tech_daily_report"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+                android:minHeight="54dp"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#7C3AED"
+            android:text="4️⃣  LAPORAN HARIAN (SPK)"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

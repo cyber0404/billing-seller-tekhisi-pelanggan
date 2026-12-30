@@ -351,7 +351,7 @@ function normalizeTechPath(rawPath) {
 
 /**
  * isTech: path API teknisi. exempt: bebas gerbang absen
- * (login, absensi, darurat, chat, sync, stop GPS, event
+ * (login, absensi, darurat, laporan harian sesi, sync, stop GPS, event
  * monitoring baca-saja) — daftar sama seperti sebelumnya,
  * hanya pencocokannya kini sesudah normalisasi.
  */
@@ -364,13 +364,19 @@ function techPathGate(rawPath, method) {
       p.startsWith('/app/tech/attendance/')) {
     return { path: p, isTechPath: true, exempt: true, authOnly: false };
   }
+  // v188 (Imam: absensi tidak boleh di-skip): chat admin dan
+  // chat pelanggan TIDAK lagi bebas gerbang — belum absen /
+  // sudah pulang tidak bisa membaca/membalas chat. Laporan
+  // harian bebas gerbang global tetapi handler-nya sendiri
+  // hanya mengizinkan sesi absen hari ini / sesi kemarin
+  // belum pulang (jalan keluar absen pulang, bukan skip).
+  // Tetap bebas: darurat massal, event monitoring baca-saja,
+  // sync per-operasi, stop GPS, logout.
   const exempt = p === '/app/tech/emergency' ||
     (String(method || '').toUpperCase() === 'GET' &&
       (p === '/app/tech/monitoring/events' ||
        p === '/app/tech/monitoring/events/history')) ||
-    p === '/app/tech/chat' || p.startsWith('/app/tech/chat/') ||
-    p === '/app/tech/chat-templates' ||
-    /^\/app\/tech\/tickets\/[^/]+\/customer-chat(\/|$)/.test(p) ||
+    p === '/app/tech/daily-report' ||
     p === '/app/tech/sync' || p === '/app/tech/sync/status' ||
     p === '/app/tech/logout' || p === '/tech/logout' ||
     p === '/app/tech/location/stop';

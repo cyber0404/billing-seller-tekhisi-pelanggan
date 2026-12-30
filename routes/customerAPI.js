@@ -7599,7 +7599,7 @@ router.get(['/app/tech/dashboard', '/app/tech/dasbor'], requireTechApiAuth, (req
     res.json({
       success: true,
       data: {
-        tech: techInfo || { id: techId, name: req.tech?.name || 'Teknisi Lapangan', username: req.tech?.username || 'teknisi', area: 'Semua Area' },
+        tech: techInfo || { id: techId, name: req.tech?.name || 'Teknisi Lapangan', username: req.tech?.username || 'teknisi', area: '' },
         stats: stats || { total: 0, open: 0, inProgress: 0, resolved: 0 },
         assignedTickets: assignedTickets || [],
         openTickets: openTickets || [],
@@ -7701,7 +7701,7 @@ router.post('/app/tech/tickets/update', requireTechApiAuth, async (req, res) => 
     const updatedTicket = db.prepare(
       'SELECT id, technician_id, status FROM tickets WHERE id = ?').get(ticketId);
     res.json({ success: true,
-      message: `Status tiket #${ticketId} berhasil diperbarui menjadi ${status.toUpperCase()}!`,
+      message: `Status tiket #${ticketId} berhasil diperbarui menjadi ${{open:'Baru',in_progress:'Sedang Dikerjakan',pending:'Menunggu',resolved:'Selesai',closed:'Ditutup'}[status] || status}!`,
       ticketId: updatedTicket ? Number(updatedTicket.id) : ticketId,
       status: updatedTicket ? updatedTicket.status : status,
       data: { id: updatedTicket ? Number(updatedTicket.id) : ticketId,
@@ -8626,7 +8626,13 @@ router.get('/app/tech/attendance/today', requireTechApiAuth, (req, res) => {
     res.json({
       success: true,
       data: {
-        ...(today || { status: 'none' }),
+        ...(today || {}),
+        // v188: status = definisi sesi server, BUKAN status baris
+        // mentah. Sesi kemarin belum pulang barisnya masih
+        // 'checked_in' tetapi sesinya zombie dan tugas terkunci;
+        // menyebar status mentah membuat APK membuka SPK tanpa
+        // absen hari ini (screenshot AYUNG 31 Des 00.44).
+        status: session.status,
         companyName,
         attendanceRequired: !isAdmin,
         checkedIn,
@@ -8794,8 +8800,8 @@ function attendanceCheckoutCore(actor, body = {}, fileBuffer = null, opts = {}) 
     const dailyReport = techDailyReportForSession(techId, sessionOut);
     if (!dailyReport && !sessionOut.zombieSession) {
       const e = techErr(403, sessionOut.previousDaySession
-        ? `Kirim laporan kegiatan harian tanggal ${sessionOut.sessionDate} (atau hari ini) dulu (menu SPK Tugas → Laporan Harian → Kirim Laporan ke Server), baru absen pulang menutup sesi ${sessionOut.sessionDate}.`
-        : 'Kirim laporan kegiatan harian dulu (menu SPK Tugas → Laporan Harian → Kirim Laporan ke Server), baru absen pulang.');
+        ? `Kirim laporan kegiatan harian tanggal ${sessionOut.sessionDate} (atau hari ini) dulu (layar Absensi → Langkah 1 Kirim Laporan Kegiatan), baru absen pulang menutup sesi ${sessionOut.sessionDate}.`
+        : 'Kirim laporan kegiatan harian dulu (layar Absensi → Langkah 1 Kirim Laporan Kegiatan), baru absen pulang.');
       e.code = 'DAILY_REPORT_REQUIRED'; throw e;
     }
 
@@ -12275,37 +12281,39 @@ function techTicketLists(actor, limit = 20) {
   // Audit41 #8: status legacy dinormalkan; aktif hanya
   // open/in_progress/pending, selesai legacy resolved/closed/
   // done/completed/selesai/ditutup (audit42 #1).
-  const tStatus = "REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status, ''))), '-', '_'), ' ', '_')";
-  const poolWhere = `${tStatus} = 'open' AND (t.technician_id IS NULL OR t.technician_id = 0) AND (t.customer_id IS NULL OR t.customer_id = 0 OR (${filter.where}))`;
+  // v188: satu definisi status+alias legacy sama Beranda SPK
+  // (baru/dikerjakan/tertunda/batal dst tidak hilang di sini).
+  const stIn = (canonical) => techSvc.statusInSql46('t.status', canonical);
+  const poolWhere = `${stIn(['open'])} AND (t.technician_id IS NULL OR t.technician_id = 0) AND (t.customer_id IS NULL OR t.customer_id = 0 OR (${filter.where}))`;
   const q = (where, params, order = 't.created_at DESC') =>
     db.prepare(`${TECH_TICKET_SELECT} WHERE ${where} ORDER BY ${order} LIMIT ?`).all(...params, lim).map(techTicketApi);
   const count = (where, params) =>
     db.prepare(`SELECT COUNT(*) AS c FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id WHERE ${where}`).get(...params).c;
   const mine = 't.technician_id = ?';
-  const unresolvedMine = `${mine} AND ${tStatus} IN ('open','in_progress','pending')`;
+  const unresolvedMine = `${mine} AND ${stIn(['open','in_progress','pending'])}`;
   const scheduledMineOrPool = `date(t.scheduled_at) = ? AND (${mine} OR (${poolWhere}))`;
   const data = {
     counts: {
       baru: count(poolWhere, filter.params),
-      proses: count(`${mine} AND ${tStatus} = 'in_progress'`, [actor.techId]),
-      pending: count(`${mine} AND ${tStatus} = 'pending'`, [actor.techId]),
-      menunggu: count(`${mine} AND ${tStatus} = 'pending'`, [actor.techId]),
-      ditugaskanBelumProses: count(`${mine} AND ${tStatus} = 'open'`, [actor.techId]),
+      proses: count(`${mine} AND ${stIn(['in_progress'])}`, [actor.techId]),
+      pending: count(`${mine} AND ${stIn(['pending'])}`, [actor.techId]),
+      menunggu: count(`${mine} AND ${stIn(['pending'])}`, [actor.techId]),
+      ditugaskanBelumProses: count(`${mine} AND ${stIn(['open'])}`, [actor.techId]),
       tugasAktifSaya: count(unresolvedMine, [actor.techId]),
-      selesai: count(`${mine} AND ${tStatus} IN ('resolved','closed','done','completed','selesai','ditutup')`, [actor.techId]),
-      selesaiHariIni: count(`${mine} AND ${tStatus} IN ('resolved','closed','done','completed','selesai','ditutup') AND date(COALESCE(NULLIF(TRIM(t.completed_at),''), NULLIF(TRIM(t.updated_at),''))) = ?`, [actor.techId, today]),
+      selesai: count(`${mine} AND ${stIn(['resolved','closed'])}`, [actor.techId]),
+      selesaiHariIni: count(`${mine} AND ${stIn(['resolved','closed'])} AND date(COALESCE(NULLIF(TRIM(t.completed_at),''), NULLIF(TRIM(t.updated_at),''))) = ?`, [actor.techId, today]),
       terlambat: count(`${unresolvedMine} AND t.due_at IS NOT NULL AND t.due_at < ?`, [actor.techId, now]),
       terlambatPool: count(`${poolWhere} AND t.due_at IS NOT NULL AND t.due_at < ?`, [...filter.params, now]),
       jadwalHariIni: count(scheduledMineOrPool, [today, actor.techId, ...filter.params]),
-      daruratAktif: count(`t.is_emergency = 1 AND ${tStatus} IN ('open','in_progress','pending') AND (${mine} OR (${poolWhere}))`, [actor.techId, ...filter.params])
+      daruratAktif: count(`t.is_emergency = 1 AND ${stIn(['open','in_progress','pending'])} AND (${mine} OR (${poolWhere}))`, [actor.techId, ...filter.params])
     },
     baru: q(poolWhere, filter.params, "CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, t.due_at IS NULL, t.due_at ASC, t.created_at DESC"),
     // Ditugaskan admin tetapi masih open + pending milik saya wajib
     // tampil; dulu keduanya tidak masuk bucket mana pun (hilang/mati).
-    ditugaskan: q(`${mine} AND ${tStatus} = 'open'`, [actor.techId], 't.scheduled_at IS NULL, t.scheduled_at ASC, t.created_at DESC'),
-    pending: q(`${mine} AND ${tStatus} = 'pending'`, [actor.techId], 't.scheduled_at IS NULL, t.scheduled_at ASC, t.updated_at DESC'),
-    proses: q(`${mine} AND ${tStatus} = 'in_progress'`, [actor.techId], 't.scheduled_at IS NULL, t.scheduled_at ASC, t.created_at DESC'),
-    selesai: q(`${mine} AND ${tStatus} IN ('resolved','closed','done','completed','selesai','ditutup')`, [actor.techId], 'COALESCE(t.completed_at, t.updated_at) DESC'),
+    ditugaskan: q(`${mine} AND ${stIn(['open'])}`, [actor.techId], 't.scheduled_at IS NULL, t.scheduled_at ASC, t.created_at DESC'),
+    pending: q(`${mine} AND ${stIn(['pending'])}`, [actor.techId], 't.scheduled_at IS NULL, t.scheduled_at ASC, t.updated_at DESC'),
+    proses: q(`${mine} AND ${stIn(['in_progress'])}`, [actor.techId], 't.scheduled_at IS NULL, t.scheduled_at ASC, t.created_at DESC'),
+    selesai: q(`${mine} AND ${stIn(['resolved','closed'])}`, [actor.techId], 'COALESCE(t.completed_at, t.updated_at) DESC'),
     terlambat: q(`${unresolvedMine} AND t.due_at IS NOT NULL AND t.due_at < ?`, [actor.techId, now], 't.due_at ASC'),
     jadwalHariIni: q(scheduledMineOrPool, [today, actor.techId, ...filter.params], 't.scheduled_at ASC'),
     definitions: {
@@ -12327,8 +12335,14 @@ function techDashboardData(techId) {
 }
 function handleTechError(res, e) {
   const status = e.statusCode || 500;
-  if (status >= 500) logger.error('[TechAPI] ' + e.message);
-  return res.status(status).json({ success: false, message: e.message });
+  if (status >= 500) {
+    logger.error('[TechAPI] ' + e.message);
+    // v188: error internal tidak tampil mentah ke teknisi.
+    return res.status(status).json({ success: false,
+      message: 'Server gagal memproses permintaan teknisi. Coba lagi; bila berulang, laporkan ke admin.' });
+  }
+  return res.status(status).json({ success: false, message: e.message,
+    ...(e.code ? { code: e.code } : {}) });
 }
 
 // ── Foto terverifikasi (magic bytes, bukan sekadar ekstensi/klaim mime) ──
@@ -14546,9 +14560,24 @@ router.post('/app/tech/sop', requireTechApiAuth, (req, res) => {
 });
 
 // ── Laporan harian ──
+// v188: laporan boleh dibuat saat absen masuk hari ini ATAU
+// menutup sesi kemarin belum pulang (zombie) — tanpa ini
+// absen pulang menuntut laporan tetapi laporan ditolak
+// gerbang absen = jebakan berputar (Imam 31 Des 00.46).
+// Belum absen sama sekali / sudah pulang tetap ditolak.
+function assertTechCanDailyReport(req, actor) {
+  if (actor.isAdmin) return;
+  const session = techAttendanceSession(actor.techId);
+  if (session.checkedIn || session.zombieSession) return;
+  const e = techErr(403, session.status === 'checked_out'
+    ? 'Anda sudah absen pulang hari ini. Laporan kegiatan terkunci; absen masuk lagi bila masih bertugas.'
+    : 'Absen masuk wajib dulu (foto kamera + GPS) sebelum membuat laporan kegiatan.');
+  e.code = 'ATTENDANCE_REQUIRED'; throw e;
+}
 router.get('/app/tech/daily-report', requireTechApiAuth, (req, res) => {
   try {
     const actor = resolveTechActor(req, { requireTechId: true });
+    assertTechCanDailyReport(req, actor);
     const date = validDateTextWib(req.query.date || techTodayLocal());
     if (!date) throw techErr(400, 'Tanggal laporan tidak valid.');
     if (date > techTodayLocal()) throw techErr(400, 'Tanggal laporan tidak boleh di masa depan.');
@@ -14567,6 +14596,7 @@ router.get('/app/tech/daily-reports', requireTechApiAuth, (req, res) => {
 router.post('/app/tech/daily-report', requireTechApiAuth, (req, res) => {
   try {
     const actor = resolveTechActor(req, { requireTechId: true });
+    assertTechCanDailyReport(req, actor);
     if (actor.isAdmin && req.body?.technicianId) actor.techId = techInt(req.body.technicianId);
     const report = saveDailyReportCore(actor, req.body || {});
     res.json({ success: true, data: { report, stats: dailyReportStats(actor.techId, report.report_date) } });
@@ -14935,8 +14965,9 @@ function syncCanonicalType(raw) {
 // ditolak. Tanpa timestamp = operasi baru sekarang.
 // Pengecualian sama gerbang langsung: absensi, darurat, chat.
 const SYNC_ATTENDANCE_EXEMPT = new Set([
-  'attendance_checkin', 'attendance_checkout', 'emergency',
-  'chat_message', 'ticket_customer_chat'
+  // v188: chat tidak lagi bebas absen; antrean chat yang
+  // dibuat saat absen masuk tetap diterima lewat cek interval.
+  'attendance_checkin', 'attendance_checkout', 'emergency'
 ]);
 function syncOpTimestamp(op) {
   const p = op.payload || {};
@@ -14967,6 +14998,13 @@ function syncOpTimestamp(op) {
 }
 function assertSyncOpAttendance(actor, op, type) {
   if (SYNC_ATTENDANCE_EXEMPT.has(type)) return;
+  if (type === 'daily_report') {
+    // Laporan untuk absen pulang: sah saat sesi hari ini masih
+    // terbuka atau sesi kemarin belum pulang (zombie), selain
+    // antrean yang dibuat saat absen (cek interval di bawah).
+    const session = techAttendanceSession(actor.techId);
+    if (session.checkedIn || session.zombieSession) return;
+  }
   const opTime = syncOpTimestamp(op) || techNowLocal();
   const now = techNowLocal();
   if (opTime > now) {

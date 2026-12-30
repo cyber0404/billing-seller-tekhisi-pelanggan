@@ -126,6 +126,10 @@ class TechMonitorFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        // v188: layar kerja teknisi terkunci sebelum absen
+        // masuk hari ini, dari pintu mana pun dibuka.
+        if ((activity as? net.gobes.billing.ui.main.MainActivity)
+                ?.guardTechAttendancePublic() == false) return
         super.onViewCreated(view, savedInstanceState)
         buildShell()
         refresh(force = true)

@@ -31,7 +31,9 @@ test('jenis tugas: keluhan konsumen dikenali, kategori lama tidak ditebak', () =
   assert.equal(sop.normalizeTaskKind('cek-jalur', { customer_id: 0 }), 'cek-jalur');
   assert.equal(sop.normalizeTaskKind('kategori-asing', { customer_id: 7 }), 'umum');
   assert.equal(sop.normalizeTaskKind('perbaikan', { customer_id: 7 }), 'perbaikan');
-  assert.equal(sop.isConsumerTicket({ customer_id: 7, category: 'perbaikan' }), false);
+  // v188 satu definisi server=APK: berpelanggan = keluhan
+  // (checklist pelanggan), label jenis tetap perbaikan.
+  assert.equal(sop.isConsumerTicket({ customer_id: 7, category: 'perbaikan' }), true);
   assert.equal(sop.isConsumerTicket({ customer_id: 7 }), true);
   assert.equal(sop.isConsumerTicket({ customer_id: 0 }), false);
   assert.equal(sop.priorityLabel('urgent'), 'Darurat');

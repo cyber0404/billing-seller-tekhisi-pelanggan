@@ -257,6 +257,10 @@ class TechOpsFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        // v188: layar kerja teknisi terkunci sebelum absen
+        // masuk hari ini, dari pintu mana pun dibuka.
+        if ((activity as? net.gobes.billing.ui.main.MainActivity)
+                ?.guardTechAttendancePublic() == false) return
         super.onViewCreated(view, savedInstanceState)
         pendingInitialTicketId = (arguments?.getInt("initialTicketId", 0) ?: 0)
             .takeIf { it > 0 }
@@ -269,6 +273,11 @@ class TechOpsFragment : Fragment() {
         registerNetworkSync()
         startSyncRetryLoop()
         loadAll()
+        // v188: tombol LAPORAN HARIAN (SPK) Dasbor / deep link
+        // mendarat langsung Langkah 4 bagian laporan.
+        if (arguments?.getString("open_section") == "daily") {
+            view.post { if (isAdded) showStep(3) }
+        }
     }
 
     /**
@@ -2766,6 +2775,25 @@ class TechOpsFragment : Fragment() {
                     if (isFutureScheduled(selectedTask)) "#FBBF24"
                     else "#7DD3FC"), bold = true)
                 .apply { setPaddingDp(0, 2, 0, 6) })
+        }
+        val finished = str(selectedTask, "status").lowercase()
+            .replace('-', '_').replace(' ', '_') in
+            setOf("resolved", "closed", "done", "completed",
+                "selesai", "ditutup")
+        if (finished && !cancelled) {
+            // v188: tiket selesai read-only; form tidak hidup
+            // lagi agar tidak diisi ulang lalu ditolak server.
+            box.addView(tv(
+                "✅ TUGAS SUDAH SELESAI\nTugas ini sudah selesai " +
+                    "dan tidak bisa diubah lagi. Detail di atas " +
+                    "hanya untuk dilihat. Kendala berulang = " +
+                    "tiket baru lewat admin/pool.",
+                14f, Color.parseColor("#4ADE80"), bold = true)
+                .apply { setPaddingDp(0, 10, 0, 6) })
+            box.addView(btn("⬅️ Kembali ke Langkah 1: Pilih Tugas",
+                "#2563EB") { showStep(0) })
+            workspaceBox.addView(card)
+            return
         }
         if (cancelled) {
             // v187: tiket batal tampil batal, semua aksi mati.

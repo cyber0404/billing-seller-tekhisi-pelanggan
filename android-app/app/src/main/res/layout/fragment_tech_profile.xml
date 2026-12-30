@@ -63,7 +63,7 @@
                     android:background="#1B3A57"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="3dp"
-                    android:text="📍 Area: belum diatur"
+                    android:text="📍 Area: belum terbaca"
                     android:textColor="@color/text_white"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -160,7 +160,7 @@
             android:layout_height="wrap_content"
                 android:minHeight="56dp"
             android:layout_marginTop="8dp"
-            android:text="🖨️ Pengaturan Printer Bluetooth &amp; Server"
+            android:text="🖨️ Pengaturan Server"
             android:textColor="@color/text_white"
             android:textSize="14sp" />
 

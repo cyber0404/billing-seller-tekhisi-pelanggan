@@ -122,6 +122,7 @@ function priorityLabel(value) {
 const KIND_ALIASES = {
   keluhan: 'keluhan', complaint: 'keluhan', gangguan: 'keluhan',
   perbaikan: 'perbaikan', repair: 'perbaikan',
+  kunjungan: 'perbaikan', garansi: 'perbaikan', warranty: 'perbaikan',
   pemasangan: 'pemasangan', pasang: 'pemasangan', instalasi: 'pemasangan',
   'cek-jalur': 'cek-jalur', cek_jalur: 'cek-jalur', maintenance: 'pemeliharaan',
   pemeliharaan: 'pemeliharaan', perawatan: 'pemeliharaan',
@@ -146,7 +147,13 @@ function taskKindLabel(value, ticket) {
   return found ? found.label : 'Tugas Umum';
 }
 function isConsumerTicket(ticket) {
-  return normalizeTaskKind(ticket && ticket.category, ticket) === 'keluhan';
+  // v188 satu definisi server=APK: berpelanggan = keluhan
+  // (checklist pelanggan 8 + penerima) kecuali kategori umum
+  // eksplisit; tanpa pelanggan = tugas umum (checklist 5),
+  // termasuk kategori 'keluhan' tanpa customer_id.
+  if (!ticket || !(Number(ticket.customer_id) > 0)) return false;
+  const kind = normalizeTaskKind(ticket.category, ticket);
+  return !['umum', 'pemeliharaan', 'cek-jalur', 'stok'].includes(kind);
 }
 function isCancelledStatus(value) {
   return normalizeStatus(value) === 'cancelled';

@@ -24,7 +24,11 @@ class TechProfileFragment : Fragment() {
     private var _binding: FragmentTechProfileBinding? = null
     private val binding get() = _binding!!
 
+    // v188: GET teknisi fallback LAN/ZeroTier -> www sama cek
+    // absensi; POST non-idempoten tidak diulang.
     private fun httpClient() = OkHttpClient.Builder()
+        .addInterceptor(net.gobes.billing.data.pref.WwwFallback
+            .interceptor { req -> req.method == "GET" })
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
@@ -145,7 +149,7 @@ class TechProfileFragment : Fragment() {
                                 .cleanDisplayName(net.gobes.billing.util.JsonRows.clean(tech, "name"))
                                 .ifBlank { "Nama teknisi belum terbaca" }
                             val area = net.gobes.billing.util.JsonRows.clean(tech, "area")
-                                .ifBlank { "belum terbaca" }
+                                .ifBlank { "belum diatur — semua area" }
                             binding.tvProfileName.text = name
                             binding.tvProfileArea.text = "📍 Area: $area"
                         }
@@ -155,9 +159,16 @@ class TechProfileFragment : Fragment() {
                         binding.tvStatTotalDone.text =
                             net.gobes.billing.util.JsonRows.strictCount(stats, "resolved")
                                 ?.toString() ?: "—"
+                        // v188: tugas berjalan = ditugaskan +
+                        // pending + proses (bukan proses saja).
+                        val jr = net.gobes.billing.util.JsonRows
+                        val parts = listOf("assigned", "pending",
+                            "inProgress").map {
+                            jr.strictCount(stats, it) }
                         binding.tvStatActive.text =
-                            net.gobes.billing.util.JsonRows.strictCount(stats, "inProgress")
-                                ?.toString() ?: "—"
+                            if (parts.all { it != null })
+                                parts.sumOf { it!! }.toString()
+                            else "—"
                     }
                 } catch (_: Exception) {}
             }

@@ -53,7 +53,11 @@ class TechTr069Fragment : Fragment() {
     private var pageLimit: Long? = null
     private var nextPageButton: Button? = null
 
+    // v188: GET teknisi fallback LAN/ZeroTier -> www sama cek
+    // absensi; POST non-idempoten tidak diulang.
     private fun httpClient() = OkHttpClient.Builder()
+        .addInterceptor(net.gobes.billing.data.pref.WwwFallback
+            .interceptor { req -> req.method == "GET" })
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
@@ -90,6 +94,10 @@ class TechTr069Fragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        // v188: layar kerja teknisi terkunci sebelum absen
+        // masuk hari ini, dari pintu mana pun dibuka.
+        if ((activity as? net.gobes.billing.ui.main.MainActivity)
+                ?.guardTechAttendancePublic() == false) return
         super.onViewCreated(view, savedInstanceState)
         // Audit38 S1: banner pemeliharaan juga di layar ini
         // (admin/kasir saja; peran lain tidak fetch/polling).

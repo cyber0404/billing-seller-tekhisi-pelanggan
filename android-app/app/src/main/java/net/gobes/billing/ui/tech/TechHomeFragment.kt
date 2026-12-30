@@ -97,7 +97,11 @@ class TechHomeFragment : Fragment() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { WhatsAppCall.onPermissionResult(this) }
 
+    // v188: GET teknisi fallback LAN/ZeroTier -> www sama cek
+    // absensi; POST non-idempoten tidak diulang.
     private fun httpClient() = OkHttpClient.Builder()
+        .addInterceptor(net.gobes.billing.data.pref.WwwFallback
+            .interceptor { req -> req.method == "GET" })
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
@@ -153,6 +157,10 @@ class TechHomeFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        // v188: layar kerja teknisi terkunci sebelum absen
+        // masuk hari ini, dari pintu mana pun dibuka.
+        if ((activity as? net.gobes.billing.ui.main.MainActivity)
+                ?.guardTechAttendancePublic() == false) return
         super.onViewCreated(view, savedInstanceState)
 
         binding.tvTechName.text = CustomerApplication.sessionManager.getCustomerName().ifBlank { "Teknisi Lapangan" }
@@ -208,6 +216,20 @@ class TechHomeFragment : Fragment() {
             if (!navGuard()) return@setOnClickListener
             parentFragmentManager.beginTransaction()
                 .replace(R.id.fragment_container, TechOpsFragment())
+                .addToBackStack(null).commit()
+        }
+
+        binding.btnTechDailyReport.setOnClickListener {
+            if (!navGuard()) return@setOnClickListener
+            // v188: laporan harian jalan terlihat, mendarat
+            // langsung di bagian laporan (bukan terkubur).
+            val fragment = TechOpsFragment().apply {
+                arguments = android.os.Bundle().apply {
+                    putString("open_section", "daily")
+                }
+            }
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.fragment_container, fragment)
                 .addToBackStack(null).commit()
         }
 
@@ -355,14 +377,24 @@ class TechHomeFragment : Fragment() {
             val url = if (techId > 0)
                 "$baseSnapshot/api/customer/app/tech/dashboard?techId=$techId"
             else "$baseSnapshot/api/customer/app/tech/dashboard"
+            // v188: fallback www sama cek absensi (teknisi di
+            // luar LAN/data seluler tidak lagi statistik "—"),
+            // dan sebab gagal dibaca jujur, tidak ditelan.
+            var httpCode = 0
+            var errorBody = ""
+            var networkFailed = false
             val responseStr = withContext(Dispatchers.IO) {
                 try {
                     val req = Request.Builder().url(url)
                         .addHeader("Authorization", "Bearer $tokenSnapshot")
                         .build()
                     val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) readBoundedBody(resp) else null
-                } catch (_: Exception) { null }
+                    httpCode = resp.code
+                    val body = readBoundedBody(resp)
+                    if (resp.isSuccessful) body else {
+                        errorBody = body.orEmpty(); null
+                    }
+                } catch (_: Exception) { networkFailed = true; null }
             }
 
             if (_binding == null || seq != dashSeq ||
@@ -372,9 +404,40 @@ class TechHomeFragment : Fragment() {
                 binding.tvCountAssigned.text = "—"
                 binding.tvCountOpen.text = "—"
                 binding.tvCountResolved.text = "—"
-                Toast.makeText(context,
-                    "⚠️ Data tugas gagal dimuat — statistik belum terbaca, daftar di bawah data terakhir. Tarik untuk mencoba lagi.",
-                    Toast.LENGTH_LONG).show()
+                val errJson = try { JSONObject(errorBody) }
+                    catch (_: Exception) { null }
+                val errCode = errJson?.let {
+                    net.gobes.billing.util.JsonRows.clean(it, "code") }
+                    .orEmpty()
+                val errMsg = errJson?.let {
+                    net.gobes.billing.util.JsonRows.serverToastText(it) }
+                    .orEmpty()
+                when {
+                    httpCode == 403 && errCode.startsWith("ATTENDANCE") -> {
+                        Toast.makeText(context,
+                            "🔒 " + errMsg.ifBlank {
+                                "Absen masuk wajib dulu sebelum membuka tugas." },
+                            Toast.LENGTH_LONG).show()
+                        parentFragmentManager.beginTransaction()
+                            .replace(R.id.fragment_container,
+                                TechAttendanceFragment())
+                            .commit()
+                    }
+                    httpCode == 401 -> Toast.makeText(context,
+                        "🔑 Sesi login berakhir. Keluar lalu login lagi sebagai teknisi.",
+                        Toast.LENGTH_LONG).show()
+                    networkFailed -> Toast.makeText(context,
+                        "📡 Server tidak terjangkau (sinyal/jaringan). Statistik belum terbaca, daftar di bawah data terakhir. Tarik untuk mencoba lagi.",
+                        Toast.LENGTH_LONG).show()
+                    httpCode >= 500 -> Toast.makeText(context,
+                        "⚠️ Server gagal memuat data tugas. Tarik untuk mencoba lagi; bila berulang laporkan admin.",
+                        Toast.LENGTH_LONG).show()
+                    else -> Toast.makeText(context,
+                        "⚠️ Data tugas gagal dimuat" +
+                            (if (errMsg.isNotBlank()) ": $errMsg" else "") +
+                            " Tarik untuk mencoba lagi.",
+                        Toast.LENGTH_LONG).show()
+                }
             }
             if (responseStr != null) {
                 try {
@@ -396,7 +459,7 @@ class TechHomeFragment : Fragment() {
                                 .cleanDisplayName(net.gobes.billing.util.JsonRows.clean(tech, "name"))
                                 .ifBlank { "Nama teknisi belum terbaca" }
                             val area = net.gobes.billing.util.JsonRows.clean(tech, "area")
-                                .ifBlank { "belum terbaca" }
+                                .ifBlank { "belum diatur — semua area" }
                             binding.tvTechName.text = name
                             binding.tvTechArea.text = "📍 Area: $area"
                         }
