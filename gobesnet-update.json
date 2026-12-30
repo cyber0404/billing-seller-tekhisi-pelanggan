@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.160438",
-  "notes": "GPS teknisi anti-flapping dan klik notifikasi ke halaman Teknisi bukan JSON mentah",
+  "version": "2026.12.30.175811",
+  "notes": "Hapus batch voucher cepat tapi benar: periksa semua dulu, paralel 4, scheduler dan sesi sekali baca, verifikasi akhir wajib",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -484,8 +484,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "485bd45111252168a5220825d5e8eb1326d0ddcfb69353fe7d1d11ecbc97be1c",
-      "size": 734692
+      "sha256": "7c2e8bcfd04bb009f390cccb55852f4f610251672dfc924f2c5d6789181d8560",
+      "size": 736101
     },
     {
       "path": "routes/agentPortal.js",
@@ -499,8 +499,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "b8736889c7bf7c96a3f29f509747c344ae44bf0f6e205c2767ae6898bdd67262",
-      "size": 772062
+      "sha256": "ecdb1fbebecf31182d1a33084a321bd7f2e8b34e8ed230c898015500b51a0a7c",
+      "size": 773427
     },
     {
       "path": "routes/customerPortal.js",
@@ -2019,8 +2019,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "2b00592bbded81c6bc53b01a1af73e325b506474c6fa63f3678aeb44260625c1",
-      "size": 115152
+      "sha256": "470aa15d4e16b76ca75048621ffd3758d7ed5f0b4d18b6192901dd6f38c5af8b",
+      "size": 121827
     },
     {
       "path": "services/moneyAudit32Service.js",
@@ -2584,8 +2584,8 @@
     },
     {
       "path": "utils/voucherBatchDelete.js",
-      "sha256": "68dcb1ef0308f1513110fa88ac14f24322dd5cc2d357201309edc8e37f9ffb4a",
-      "size": 15591
+      "sha256": "f8b3a85f1c1b37cc5ed1ac6355fddef90ec72e7b9c9a7fed20ab2e20f7ddc6fb",
+      "size": 20910
     },
     {
       "path": "utils/voucherBatchSync.js",
@@ -2954,8 +2954,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "cc9ef0cc3f94a846dae44fdf53f11231223fd4f87a898fa6cfcc1cc30e376754",
-      "size": 106562
+      "sha256": "2bdbfcbba819ce947facbe22ee1160136627d3e27b0b5dee2f6578e04510acd1",
+      "size": 107291
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
