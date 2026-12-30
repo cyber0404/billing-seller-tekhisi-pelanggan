@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.085050",
-  "notes": "WA gagal isolir ditahan retry WA tidak batalkan isolir manual",
+  "version": "2026.12.30.093641",
+  "notes": "voucher seller laporan patokan Mikhmon remc cetak berpenanda harga beli jelas",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "8e2d8d74d2f02f17848a1c3e9ddb71e0c351dbaa239ee2b745bf0ad6438c90e8",
-      "size": 703808
+      "sha256": "83e15f2c16b8451d76ad887b02ae60d7e085eb1a42bb1c772ad1b745dcfd0c38",
+      "size": 714843
     },
     {
       "path": "routes/agentPortal.js",
@@ -1894,8 +1894,8 @@
     },
     {
       "path": "services/agentService.js",
-      "sha256": "9bef9dd4108a14bf513d547b8b4928c480407b99b3bebe81f0da392bd60dccc9",
-      "size": 67151
+      "sha256": "584beb14236b9b218600e426e90dd516920eaa40d7414e6499651012e962b93d",
+      "size": 69097
     },
     {
       "path": "services/anomalyHealthService.js",
@@ -1994,8 +1994,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "c215161532351f493950438601129a0e4bac46012d2a5c8399cb8f65cd096215",
-      "size": 78744
+      "sha256": "01a2da23aa2888f1910b20601bccfcc5b62676363d9b12c96dc2b360eb371c9f",
+      "size": 78838
     },
     {
       "path": "services/hourlyReportService.js",
@@ -2024,8 +2024,8 @@
     },
     {
       "path": "services/moneyAudit33Service.js",
-      "sha256": "685b53f5f5389ef02b58dd4245037e1d5aca51c0ce77866f0f0ae8527db537a8",
-      "size": 38119
+      "sha256": "b6d249442c2b2c2cbdd8ef169e87b662f856dd4281ec5ca3952f03afa42e7fae",
+      "size": 38551
     },
     {
       "path": "services/moneyAudit34Service.js",
@@ -2249,8 +2249,8 @@
     },
     {
       "path": "services/voucherOmzetService.js",
-      "sha256": "0816516178855ab4075d8ee83781d8598bb4a225c74ab21d3430f8fac1480b3c",
-      "size": 22348
+      "sha256": "023ee4a7e90dbe75cec19348ad20cfbbf090c4d790b9fe3fe4566cccaf5e41a0",
+      "size": 25506
     },
     {
       "path": "services/voucherPaymentService.js",
@@ -2299,8 +2299,8 @@
     },
     {
       "path": "utils/agentPriceBatch.js",
-      "sha256": "c9bf7acd081074594d6396043899407b576fc6b0cf5e98ae152980d30bb7a726",
-      "size": 8096
+      "sha256": "a2064edad456522b0547fcfbe7efc93ca7fd7dc8978c8a6533c2f60eea207253",
+      "size": 9803
     },
     {
       "path": "utils/agentTransactionSummary.js",
@@ -2389,8 +2389,8 @@
     },
     {
       "path": "utils/mikhmonParser.js",
-      "sha256": "52e25bfcefae54a6f4ee99b479419c0c490a4bc5e618361c0d501879ed65b2e9",
-      "size": 24431
+      "sha256": "2a74dffe9169cab30e1d295afbc03ea0450dcb977787592825788b0af3ee47f8",
+      "size": 27706
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
@@ -2503,6 +2503,11 @@
       "size": 2019
     },
     {
+      "path": "utils/sellerBuyPrice.js",
+      "sha256": "122c070cec95f4df2dd3d211229939ac99c8b088703304416d851a0f1156fcd3",
+      "size": 6262
+    },
+    {
       "path": "utils/sellerPasswordReveal.js",
       "sha256": "f1ec63a4b1c396b711c325d8e82ad0bca4f44b1bb49782ad0147e7ee116a3e62",
       "size": 1819
@@ -2564,8 +2569,8 @@
     },
     {
       "path": "utils/voucherBatchSync.js",
-      "sha256": "ccbed432a5bcfe18c333c97bc665a508879612704346bc88fd10033020931773",
-      "size": 9453
+      "sha256": "b14f74c7f090019dbc825b349d1d8a092ca5d4fca6bd588c83ebc368e145df22",
+      "size": 15557
     },
     {
       "path": "utils/voucherBatchWorker.js",
@@ -2583,6 +2588,16 @@
       "size": 10807
     },
     {
+      "path": "utils/voucherPrintMark.js",
+      "sha256": "0b783b4cb9ffa1694d590ec07ca79b9d93dc1fe0a770f68c69e627f484be1df5",
+      "size": 7745
+    },
+    {
+      "path": "utils/voucherReportExport.js",
+      "sha256": "a37a1a0962f27743ddf830ca3c868533adb2716879a80878746d600df7e6a04b",
+      "size": 6924
+    },
+    {
       "path": "utils/voucherReportFinance.js",
       "sha256": "f44959c0528c9e347fb305a8114c49860344ef9e44d9417a3ad04d4276b0f6cb",
       "size": 5402
@@ -2594,8 +2609,8 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "28a6fcedd57ae520cba3ac3547f9f69b5898cd13394a4ab201dc7dd20eaa1296",
-      "size": 96434
+      "sha256": "fa891ce209d21d2f3cde112e36d7f66a45cac7518854f634be337e629f0d8beb",
+      "size": 104809
     },
     {
       "path": "utils/waGuard.js",
@@ -2634,18 +2649,18 @@
     },
     {
       "path": "views/admin/agent_reports.ejs",
-      "sha256": "53a5acd6bd085a56e3bb51ebb1c8f54363ce882449c7146cff05199244a44f81",
-      "size": 39686
+      "sha256": "b5788e290ee927a483c9f48b959522e919d1f61861ce4c6543ced2ee2d3c4d36",
+      "size": 43095
     },
     {
       "path": "views/admin/agent_reports_print.ejs",
-      "sha256": "b8c6cd9eddaf6e78fa05048c4f1ee6b53f3e9a945db8b7b805b3cb00877e0145",
-      "size": 9333
+      "sha256": "d2a56b79a96db27e5ed0cd7e870ed9e6ef6037f1393d988b1e108d9b388c76fd",
+      "size": 10157
     },
     {
       "path": "views/admin/agents.ejs",
-      "sha256": "bbdb7fae577ae21e3f636e75ee2e206487b770fbf66c69ec97aed86c83ac80d9",
-      "size": 44808
+      "sha256": "856d285934f4031c135312ed147edf91192f21721b3340f8efa3ccc890cb3837",
+      "size": 49980
     },
     {
       "path": "views/admin/ap_voucher.ejs",
@@ -2904,8 +2919,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "49eb3bcc5ef57c9e69da9cbf8322acfdb5e5316008a034db1400a8b31f8a1ea6",
-      "size": 102748
+      "sha256": "01661a984fa5ee0dc67a2439827f1b48322ed4c55af722df5b71fef57c392cb2",
+      "size": 104216
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
