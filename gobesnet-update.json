@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.123651",
-  "notes": "default password voucher 8 karakter dan fondasi remc otomatis tanpa konfirmasi",
+  "version": "2026.12.30.153616",
+  "notes": "warna cetak voucher beda per profil semua template",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -484,13 +484,13 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "80b15abf7b23fbc0d99820391d8e56c1735204dff7b9e1fb2c9cd902fddda59c",
-      "size": 733241
+      "sha256": "228055d83be2ac4dda01b7ec38e9e21e4a0467067c66b3e9c0520b5723ef56f5",
+      "size": 733894
     },
     {
       "path": "routes/agentPortal.js",
-      "sha256": "35c18787931a3634a15388f266ce66da2b4b0242ff9e68d67a43e24584312308",
-      "size": 45107
+      "sha256": "79a7f92bfd77510bd14b2000d2e28526693d3d2030aef78678c215a5b904fadf",
+      "size": 45286
     },
     {
       "path": "routes/collectorPortal.js",
@@ -1244,8 +1244,8 @@
     },
     {
       "path": "scripts/test-cetak-voucher-mikhmon-mks.js",
-      "sha256": "0a2f9158ee841e1acf06d3b7ca75ade989c513f85b415a536426bb070adfb4be",
-      "size": 4759
+      "sha256": "229e584848aff89a5995c0b9cf32a2ce7256d2c91737e8bf112434d81777ce22",
+      "size": 4911
     },
     {
       "path": "scripts/test-chat-teknisi-pelanggan.js",
@@ -2409,8 +2409,8 @@
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
-      "sha256": "63cc863f654d05df74c3e1f8c5fafc7807dac14d5fe6743f61fb759848932f82",
-      "size": 13415
+      "sha256": "c7d26457acf2b312821fd7ebac0dc3fca107a6028687b441842ac786d7c6d9e6",
+      "size": 15355
     },
     {
       "path": "utils/mikrotikChannelPatch.js",
@@ -2879,8 +2879,8 @@
     },
     {
       "path": "views/admin/print_vouchers.ejs",
-      "sha256": "80ead1e93bdd223a8903244b5906e6c65117b87de780f8e8ead4e22fead256d1",
-      "size": 9144
+      "sha256": "cebc2c55f88e6b0edcbdc1a597cbe9deae2d4a6c8f591bc85de79bb85d6b0a57",
+      "size": 9258
     },
     {
       "path": "views/admin/promo_slides.ejs",
@@ -2954,8 +2954,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "b8fda2964d5e3b98e3e75ecdfb9a368b1f4c3d8dc7850bc71743cf5a2bd11991",
-      "size": 106452
+      "sha256": "cc9ef0cc3f94a846dae44fdf53f11231223fd4f87a898fa6cfcc1cc30e376754",
+      "size": 106562
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
@@ -2999,8 +2999,8 @@
     },
     {
       "path": "views/agent/print_thermal_voucher.ejs",
-      "sha256": "3dfedad4d073ce8e7243007fa74607bd61717727a9594a7673833cdea1f6c9ba",
-      "size": 5443
+      "sha256": "ea5bdf1399d2cb3ecdd2106a2116cc7c5a1ac997b70163985425161a148cda94",
+      "size": 5609
     },
     {
       "path": "views/app_connect.ejs",
