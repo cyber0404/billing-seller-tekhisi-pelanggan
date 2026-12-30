@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.070324",
-  "notes": "Voucher seller saling cek masa habis omzet harga Mikhmon cetak tidak dobel laporan",
+  "version": "2026.12.30.085050",
+  "notes": "WA gagal isolir ditahan retry WA tidak batalkan isolir manual",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1959,8 +1959,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "d6a6648ece85cc620277a8635b9b19a1ab2e753372d665ec09dd98c2ce52e7dc",
-      "size": 171505
+      "sha256": "aa91b560407355d3d0270e334bc402b21d11d7182e9d9b99dc72498dc23224be",
+      "size": 180077
     },
     {
       "path": "services/customerTicketRatingService.js",
