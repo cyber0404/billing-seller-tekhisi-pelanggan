@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.121238",
-  "notes": "perbaiki tombol Buat voucher profil lama rem ditawarkan perbaikan remc sekali klik",
+  "version": "2026.12.30.123651",
+  "notes": "default password voucher 8 karakter dan fondasi remc otomatis tanpa konfirmasi",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "6d7c5d3c0d692f0caeae77b2dd04b4c05ca5cd5a73ddb3651c2e193fe0ddbe7e",
-      "size": 212285
+      "sha256": "81098d4a17dfbb38789044abb28c4134c831ebf2e3a3cf2a98896d97fe9170a3",
+      "size": 213116
     },
     {
       "path": "config/customerTag.js",
@@ -484,8 +484,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "9c3b03713d8d529e3374abf4af73197093e3ae5057463bab555d8a445001c3fd",
-      "size": 733839
+      "sha256": "80b15abf7b23fbc0d99820391d8e56c1735204dff7b9e1fb2c9cd902fddda59c",
+      "size": 733241
     },
     {
       "path": "routes/agentPortal.js",
@@ -499,13 +499,13 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "676449adc218ed380f62002674dee82bc10b080f67f064c08ee75b0d2fa65c44",
-      "size": 769356
+      "sha256": "05de82108a6f2289771371effed60683015e7aa6beaf17c35018020c10e832ef",
+      "size": 771867
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "289cf230310a628fce383f13e55fd37efe64f0949ae16910eacd20f831923f47",
-      "size": 290538
+      "sha256": "001d3d270087a943c06aaa1e8fb8b9a14ae65f16a1b26bf9cafd38672233853a",
+      "size": 291495
     },
     {
       "path": "routes/financePortal.js",
@@ -1819,8 +1819,8 @@
     },
     {
       "path": "scripts/test-voucher-panjang-default-8.js",
-      "sha256": "684f55019a0fa5f9e1b1e85540db650cb312e955c56a65d16452838144a2607b",
-      "size": 2314
+      "sha256": "1474ac312ce94420d93508cf2ca9f620e150ba0fd321b2c6d6e6204f2c8269a2",
+      "size": 3322
     },
     {
       "path": "scripts/test-voucher-report-finance.js",
@@ -1884,8 +1884,8 @@
     },
     {
       "path": "services/adminAiTools.js",
-      "sha256": "1e55633797e06db5c34a638d4f1dafaf9205a30fe4705a83abd90beb55f1d17f",
-      "size": 111400
+      "sha256": "ee4d4e4e69a62aa5a382fe411f3f404f0f3a7e3fff580ab8e8ae8f84e92057a1",
+      "size": 112376
     },
     {
       "path": "services/adminNotifyService.js",
@@ -1899,8 +1899,8 @@
     },
     {
       "path": "services/agentService.js",
-      "sha256": "584beb14236b9b218600e426e90dd516920eaa40d7414e6499651012e962b93d",
-      "size": 69097
+      "sha256": "dfeffede904c601fa817b4868042e675c5105227131e328b8787d8c40fe28269",
+      "size": 69973
     },
     {
       "path": "services/anomalyHealthService.js",
@@ -1999,8 +1999,8 @@
     },
     {
       "path": "services/gobesnetUpdateService.js",
-      "sha256": "01a2da23aa2888f1910b20601bccfcc5b62676363d9b12c96dc2b360eb371c9f",
-      "size": 78838
+      "sha256": "96cce350cdc1497a3051f8fd4d56e1fcc78c9a2ce360734f3d0283b60ecf93b2",
+      "size": 78914
     },
     {
       "path": "services/hourlyReportService.js",
@@ -2214,8 +2214,8 @@
     },
     {
       "path": "services/telegramBot.js",
-      "sha256": "011c8e0aabb7ec1e10c8763fe204cc0120544108bb4ef35c283f377b9ab99f3a",
-      "size": 82758
+      "sha256": "0d38d6fb64e247089fceff871eb4a9ac711b3d2be9b526027285eb1468ebe506",
+      "size": 83508
     },
     {
       "path": "services/ticketChatArchiveService.js",
@@ -2274,8 +2274,8 @@
     },
     {
       "path": "services/whatsappBot.mjs",
-      "sha256": "0f6660241d5475a09476cabe1b96048832c59f4fd82a2fda17301aca0e704958",
-      "size": 248139
+      "sha256": "2bf6568f92bc4503913025b075fea7407895aa2a1649952db1475a639cdfed15",
+      "size": 248832
     },
     {
       "path": "services/whatsappService.js",
@@ -2579,8 +2579,8 @@
     },
     {
       "path": "utils/voucherBatchCodes.js",
-      "sha256": "fe5589c8c90bca7ddeb1321e8f36d747144fd940adc9becf66f70f0a0960b555",
-      "size": 9231
+      "sha256": "184d52326d2ffdc7d543c4420699ce70016e460787d494b63a88346f714b7fc4",
+      "size": 10624
     },
     {
       "path": "utils/voucherBatchDelete.js",
@@ -2611,6 +2611,11 @@
       "path": "utils/voucherPrintMark.js",
       "sha256": "0b783b4cb9ffa1694d590ec07ca79b9d93dc1fe0a770f68c69e627f484be1df5",
       "size": 7745
+    },
+    {
+      "path": "utils/voucherProfileFoundation.js",
+      "sha256": "d72a2dffec955020aea6fb3cdac75ff662fe9fa4814b89089aac50dbadc7456a",
+      "size": 9239
     },
     {
       "path": "utils/voucherReportExport.js",
@@ -2949,8 +2954,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "198660b781a2ca7dce3afa18f203c3e6d2d4f3447ba2006325922621af4a815b",
-      "size": 107730
+      "sha256": "b8fda2964d5e3b98e3e75ecdfb9a368b1f4c3d8dc7850bc71743cf5a2bd11991",
+      "size": 106452
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
@@ -2959,8 +2964,8 @@
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
-      "sha256": "51d5def3124724e922b23ae4253b46d8cfffca0932356490f6e4d2d0cdabc0e0",
-      "size": 44784
+      "sha256": "60ad1c28c15a6a262f47bc4d884282b95c001b379b908b8e49a0fc96dd59443c",
+      "size": 45257
     },
     {
       "path": "views/admin/whatsapp.ejs",
