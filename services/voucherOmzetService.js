@@ -12,7 +12,7 @@
 function getDb() { return require('../config/database'); }
 const {
   mergeVoucherOmzet, buildVoucherSalesReport, summarizeHotspotStock,
-  ownerForMonth, jakartaParts, shiftDay
+  ownerForMonth, jakartaParts, shiftDay, MIKHMON_REPORT_FRESH_MS
 } = require('../utils/voucherSourceSummary');
 
 // Cache per lingkup router+jenis, BUKAN satu slot bersama: dulu
@@ -389,33 +389,94 @@ async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
  * Report penjualan voucher ala Mikhmon untuk bulan terpilih.
  * Aktivasi dibaca dari laporan Mikhmon MikroTik Voucher (owner
  * bulan itu); gagal baca = partial jujur, baris tercatat tetap tampil.
+ *
+ * Umur cache: getMikhmonReportScripts mengembalikan array polos
+ * dan diam-diam memakai cache segar 60 detik / bacaan bagus
+ * terakhir s.d. 30 menit saat router gagal. Array yang sama
+ * (referensi identik) yang kembali sesudah jendela segar itu
+ * adalah cache basi, bukan bacaan baru: di sini pertama kali
+ * array itu terlihat dicatat per router+owner, sehingga laporan
+ * bisa berlabel "cache Mikhmon basi umur X (sebagian)" dan
+ * fetchedAt menunjuk waktu bacaan aslinya, bukan waktu halaman
+ * dibuka. Bacaan baru selalu array baru. Gagal baca total dengan
+ * bacaan bagus terakhir <=30 menit di lapisan ini juga disajikan
+ * berlabel basi yang sama, bukan hilang jadi belum terbaca.
+ * opts._now/_routers/_db/_fetchMikhmonReportScripts hanya fixture
+ * tes lokal; route tidak pernah mengisinya.
  */
+const mikhmonReportSeen = new Map(); // router|owner -> {rows, firstSeenAt}
+function trackMikhmonReportRows(routerId, owner, rows, nowMs) {
+  const key = `${routerId ?? ''}|${owner}`;
+  // Entri lewat batas basi tidak dipakai lagi sebagai fallback;
+  // buang agar baris laporan bulan lama tidak tertahan di memori.
+  for (const [k, entry] of mikhmonReportSeen) {
+    if (k !== key && nowMs - entry.firstSeenAt >= STALE_MS) {
+      mikhmonReportSeen.delete(k);
+    }
+  }
+  const prev = mikhmonReportSeen.get(key);
+  if (prev && prev.rows === rows) {
+    const age = Math.max(0, nowMs - prev.firstSeenAt);
+    return { cacheAgeMs: age, stale: age > MIKHMON_REPORT_FRESH_MS,
+      fetchedAt: new Date(prev.firstSeenAt).toISOString() };
+  }
+  mikhmonReportSeen.set(key, { rows, firstSeenAt: nowMs });
+  return { cacheAgeMs: 0, stale: false,
+    fetchedAt: new Date(nowMs).toISOString() };
+}
 async function getVoucherSalesReport(opts = {}) {
-  const parts = jakartaParts(new Date());
+  const nowMs = Number.isFinite(Number(opts._now))
+    ? Number(opts._now) : Date.now();
+  const parts = jakartaParts(new Date(nowMs));
   const year = Math.min(2100, Math.max(2000, Number(opts.year) || parts.year));
   const month = Math.min(12, Math.max(1, Number(opts.month) || parts.month));
-  const routers = voucherRouters(opts.routerId, opts);
-  const mikrotik = require('./mikrotikService');
+  const owner = ownerForMonth(year, month);
+  const routers = Array.isArray(opts._routers)
+    ? opts._routers : voucherRouters(opts.routerId, opts);
+  const fetchScripts = typeof opts._fetchMikhmonReportScripts === 'function'
+    ? opts._fetchMikhmonReportScripts
+    : (routerId, owners) => require('./mikrotikService')
+      .getMikhmonReportScripts(routerId, owners);
   const reports = [];
   for (const router of routers) {
     try {
-      const rows = await mikrotik.getMikhmonReportScripts(
-        router.id, [ownerForMonth(year, month)]);
-      reports.push({ routerId: router.id, routerName: router.name, ok: true, rows });
+      const rows = await fetchScripts(router.id, [owner]);
+      const meta = trackMikhmonReportRows(router.id, owner, rows, nowMs);
+      reports.push({ routerId: router.id, routerName: router.name,
+        ok: true, rows, ownersRequested: [owner], ...meta });
     } catch (e) {
-      reports.push({ routerId: router.id, routerName: router.name, ok: false,
-        rows: null, error: e.message || 'Laporan Mikhmon belum terbaca' });
+      const prev = mikhmonReportSeen.get(`${router.id ?? ''}|${owner}`);
+      const age = prev ? nowMs - prev.firstSeenAt : null;
+      if (prev && Array.isArray(prev.rows) && age >= 0 && age < STALE_MS) {
+        reports.push({ routerId: router.id, routerName: router.name,
+          ok: true, rows: prev.rows, ownersRequested: [owner],
+          cacheAgeMs: age, stale: true,
+          fetchedAt: new Date(prev.firstSeenAt).toISOString(),
+          error: e.message || 'Laporan Mikhmon belum terbaca' });
+      } else {
+        reports.push({ routerId: router.id, routerName: router.name,
+          ok: false, rows: null, ownersRequested: [owner],
+          error: e.message || 'Laporan Mikhmon belum terbaca' });
+      }
     }
   }
   if (!routers.length) {
     reports.push({ routerId: null, routerName: null, ok: false, rows: null,
+      ownersRequested: [owner],
       error: 'Router Voucher belum terdeteksi' });
   }
-  const report = buildVoucherSalesReport(getDb(), reports, {
-    ...opts, year, month,
+  const { _now, _routers, _db, _fetchMikhmonReportScripts,
+    ...reportOpts } = opts;
+  const report = buildVoucherSalesReport(_db || getDb(), reports, {
+    ...reportOpts, year, month,
     routerId: routers.length === 1 ? routers[0].id : null
   });
-  return { ...report, routers, fetchedAt: new Date().toISOString(),
+  return { ...report, routers,
+    // fetchedAt = waktu bacaan Mikhmon tertua yang dipakai,
+    // generatedAt = waktu laporan ini disusun. Cache basi tidak
+    // lagi tampil segar hanya karena halaman baru dibuka.
+    fetchedAt: report.mikhmonFetchedAt || null,
+    generatedAt: new Date(nowMs).toISOString(),
     reportError: reports.find(r => !r.ok)?.error || null };
 }
 
@@ -517,5 +578,6 @@ module.exports = {
   getVoucherSourceSummary, getVoucherSalesReport, voucherRouters,
   batchStockReconciliation,
   startVoucherCacheWarmer, shapeMikrotikStockForApi,
-  WARM_INTERVAL_MS, STALE_MS, FRESH_MS
+  WARM_INTERVAL_MS, STALE_MS, FRESH_MS,
+  _internals: { trackMikhmonReportRows, mikhmonReportSeen }
 };

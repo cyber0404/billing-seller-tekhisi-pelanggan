@@ -12,6 +12,7 @@ const { generateVoucherCode, resolveVoucherCodeOptions } = require('../utils/vou
 const moneyPolicy = require('../utils/moneyRolePolicy');
 const moneyStatus42 = require('../utils/moneyStatus');
 const agentPriceBatch = require('../utils/agentPriceBatch');
+const sellerBuyPrice = require('../utils/sellerBuyPrice');
 const { agentTransactionFilter, summarizeAgentTransactions: summarizeAgentTx, sellerBalanceReconciliation: sellerBalanceRecon } = require('../utils/agentTransactionSummary');
 
 const DIGIFLAZZ_URL = 'https://api.digiflazz.com/v1';
@@ -376,7 +377,9 @@ function deactivateAgent(id) {
 
 function getAgentPrices(agentId, { includeInactive = false } = {}) {
   const agent = getAgentById(agentId);
-  const agentFee = Math.max(0, Number(agent?.billing_fee || 0));
+  // Komisi Tagihan (billing_fee) HANYA untuk tagihan PPPoE;
+  // tidak pernah jadi diskon harga beli voucher (lihat
+  // utils/sellerBuyPrice). Tanpa custom: beli = Harga Utama.
 
   // 1. Ambil paket resmi yang aktif dari voucher_packages (dikelola admin di /admin/vouchers/packages)
   let masterPackages = [];
@@ -452,9 +455,14 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
             // Voucher hasil sinkron Mikhmon; harga beli/jual custom
             // seller adalah ketetapan admin, bukan kiriman client.
             package_price: Math.max(0, Number(mp.price || 0)),
+            // Harga Utama SELALU harga master/Mikhmon, bukan
+            // harga jual/beli custom seller ini.
+            master_price: Math.max(0, Number(mp.price || 0)),
             metadata_source: 'paket',
             buy_price: Math.max(0, Number(custom.buy_price || 0)),
+            buy_price_source: 'khusus',
             sell_price: Math.max(0, Number(custom.sell_price || 0)), // Audit32: Rp0 tampil apa adanya, jual ditolak
+            sell_price_source: 'khusus',
             is_active: moneyStatus42.isMoneyBooleanTrue(custom.is_active) ? 1 : 0,
             has_custom: true,
             router_name: mp.router_name || custom.router_name || 'Hotspot',
@@ -464,9 +472,12 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
           });
         }
       } else {
+        // Tanpa harga khusus: jual = beli = Harga Utama
+        // (Mikhmon). Tidak ada komisi/10%/lantai Rp500
+        // karangan; untung hanya bila admin menetapkan custom.
         const sellPrice = Math.max(0, Number(mp.price || 0));
-        const discount = agentFee > 0 && agentFee < sellPrice ? agentFee : Math.floor(sellPrice * 0.10);
-        const buyPrice = Math.max(500, sellPrice - discount);
+        const buyPrice = sellerBuyPrice.resolveSellerBuyPrice({
+          hasCustom: false, masterPrice: sellPrice }).buyPrice;
 
         result.push({
           id: mp.id,
@@ -483,9 +494,12 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
           validity_label: formatVoucherValidity(mp.validity || ''),
           duration_mismatch: voucherNameDurationMismatch(mp.profile_name, mp.validity || ''),
           package_price: sellPrice,
+          master_price: sellPrice,
           metadata_source: 'paket',
           buy_price: buyPrice,
+          buy_price_source: 'utama',
           sell_price: sellPrice,
+          sell_price_source: 'utama',
           is_active: 1,
           has_custom: false,
           router_name: mp.router_name || 'Hotspot',
@@ -503,6 +517,10 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
     .filter(cp => cp && (includeInactive || moneyStatus42.isMoneyBooleanTrue(cp.is_active)))
     .filter(cp => !agent?.router_id || !cp.router_id || Number(cp.router_id) === Number(agent.router_id))
     .map(cp => ({ ...cp, price_key: `custom:${cp.id}`, price_id: `custom:${cp.id}`, custom_id: cp.id,
+      // Paket utama kosong: Harga Utama belum ada (null),
+      // jangan tampilkan harga custom seolah harga utama.
+      package_price: null, master_price: null,
+      buy_price_source: 'khusus', sell_price_source: 'khusus',
       validity_label: formatVoucherValidity(cp.validity),
       duration_mismatch: voucherNameDurationMismatch(cp.profile_name, cp.validity), has_custom: true }));
 }
@@ -882,6 +900,8 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
         price = { ...price,
           package_id: masterPkg.id,
           package_price: Math.max(0, Number(masterPkg.price || 0)),
+          master_price: Math.max(0, Number(masterPkg.price || 0)),
+          buy_price_source: 'khusus', sell_price_source: 'khusus',
           validity: masterPkg.validity,
           prefix: masterPkg.prefix || '',
           code_length: masterPkg.code_length || 8,
@@ -909,11 +929,13 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
       }
       pkgMeta = vp;
       const sellPrice = custom ? Math.max(0, Number(custom.sell_price || 0)) : Math.max(0, Number(vp.price || 0));
-      const agentFee = Math.max(0, Number(agent.billing_fee || 0));
-      const discount = agentFee > 0 && agentFee < sellPrice ? agentFee : Math.floor(sellPrice * 0.10);
-      const buyPrice = custom
-        ? Math.max(0, Number(custom.buy_price || 0))
-        : Math.max(500, sellPrice - discount);
+      // Harga beli: custom bila ada; tanpa custom = Harga
+      // Utama/Mikhmon persis. Komisi Tagihan PPPoE dan 10%
+      // TIDAK dikarang jadi diskon voucher.
+      const buyPrice = sellerBuyPrice.resolveSellerBuyPrice({
+        hasCustom: Boolean(custom),
+        customBuyPrice: custom ? custom.buy_price : null,
+        masterPrice: vp.price }).buyPrice;
       price = {
         id: custom ? custom.id : vp.id,
         price_key: custom ? `custom:${custom.id}` : `pkg:${vp.id}`,
@@ -925,9 +947,12 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
         profile_name: vp.profile_name,
         validity: vp.validity,
         package_price: Math.max(0, Number(vp.price || 0)),
+        master_price: Math.max(0, Number(vp.price || 0)),
         metadata_source: 'paket',
         buy_price: buyPrice,
+        buy_price_source: custom ? 'khusus' : 'utama',
         sell_price: sellPrice,
+        sell_price_source: custom ? 'khusus' : 'utama',
         is_active: 1,
         router_name: vp.router_name || 'Hotspot',
         prefix: vp.prefix || '',
@@ -1086,9 +1111,9 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
           Number(freshPriceRow.router_id || 0) !== Number(price.router_id || 0)) {
         throw new Error('Harga/profile/router/masa aktif paket berubah saat voucher dibuat; dibatalkan, muat ulang daftar harga.');
       }
-      if (!price.custom_id && Number(fresh.billing_fee || 0) !== Number(agent.billing_fee || 0)) {
-        throw new Error('Fee seller berubah saat voucher dibuat; dibatalkan, muat ulang.');
-      }
+      // billing_fee (Komisi Tagihan PPPoE) tidak memengaruhi
+      // harga beli voucher, jadi perubahannya saat voucher
+      // dibuat tidak membatalkan penjualan ini.
     }
     if (!price.package_id) {
       const master = db.prepare(
@@ -1516,6 +1541,22 @@ async function checkPulsaStatusAsAdmin(txId) {
   return { tx: getDigiflazzStaffTransactionById(tx.id), vendor };
 }
 
+/**
+ * Harga satuan piutang voucher fisik seller: custom bila ada,
+ * selain itu Harga Utama/Mikhmon. Snapshot batch lama > 0 yang
+ * diteruskan menang apa adanya (tidak diubah paksa). Dipakai
+ * jalur pembuatan batch fisik/piutang agar satu definisi dengan
+ * daftar harga seller; lihat utils/sellerBuyPrice.
+ */
+function getSellerPhysicalUnitPrice(agentId, routerId, profileName,
+  snapshotPrice = null) {
+  return sellerBuyPrice.resolveSellerPhysicalUnitPrice(db, {
+    agentId, routerId, profileName, snapshotPrice });
+}
+function getPhysicalReceivableUnitPrice(batch) {
+  return sellerBuyPrice.physicalReceivableUnitPrice(db, batch);
+}
+
 module.exports = {
   authenticate,
   getAllAgents,
@@ -1527,6 +1568,8 @@ module.exports = {
   deleteAgent, deactivateAgent,
   topupAgent,
   getAgentPrices,
+  getSellerPhysicalUnitPrice,
+  getPhysicalReceivableUnitPrice,
   resetAgentHotspotPrices,
   upsertAgentHotspotPrice,
   updateAgentPricesBatch,

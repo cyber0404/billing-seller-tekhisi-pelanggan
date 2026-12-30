@@ -214,8 +214,9 @@
       <div class="mh"><span class="mt"><%= t('admin.agents.topup.title', 'Isi Saldo Seller Voucher') %></span><button aria-label="Tutup" type="button" class="mc" onclick="closeModal('topupModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl"><%= t('admin.agents.topup.agent', 'Seller Voucher') %></label><input type="text" id="tu-agent" class="fc" readonly></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.topup.amount', 'Nominal (Rp)') %></label><input type="number" name="amount" class="fc" min="1" required></div>
-        <div class="fg"><label class="fl"><%= t('admin.agents.topup.note', 'Catatan') %></label><input type="text" name="note" class="fc" placeholder="<%= t('admin.agents.topup.note_placeholder', 'Contoh: isi saldo awal giliran kerja') %>"></div>
+        <div class="fg"><label class="fl">Saldo Saat Ini</label><input type="text" id="tu-balance" class="fc" readonly></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.topup.amount', 'Nominal (Rp)') %></label><input type="number" name="amount" id="tu-amount" class="fc" min="1" required></div>
+        <div class="fg"><label class="fl"><%= t('admin.agents.topup.note', 'Catatan') %></label><input type="text" name="note" id="tu-note" class="fc" placeholder="<%= t('admin.agents.topup.note_placeholder', 'Contoh: isi saldo awal giliran kerja') %>"></div>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('topupModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -248,7 +249,8 @@
         </div>
         <div style="font-size:12px;line-height:1.5;color:var(--text,#e2e8f0)">
           • <strong>Voucher Hotspot:</strong> Saat seller voucher menjual voucher, <strong>Saldo Seller Voucher</strong> otomatis terpotong sebesar <strong>Potong Saldo (Harga Beli)</strong>. Pelanggan membayar sebesar <strong>Harga Jual</strong>. Selisihnya adalah <strong>Keuntungan Seller Voucher</strong>.<br>
-          • <strong>Tagihan Bulanan (PPPoE):</strong> Saldo seller voucher terpotong <em>(Total Tagihan - Komisi Tagihan)</em>. Seller voucher otomatis mendapatkan keuntungan sebesar <strong>Komisi Tagihan</strong>.
+          • <strong>Belum ada Harga Khusus:</strong> Harga Jual = Potong Saldo = <strong>Harga Utama</strong> paket (Mikhmon), keuntungan Rp0. Tidak ada komisi/diskon otomatis — keuntungan hanya bila Admin menetapkan Harga Khusus di tabel ini (atau Diskon Massal lalu Simpan Semua). Baris yang tidak diubah tetap mengikuti Harga Utama dan tidak dibekukan jadi Khusus.<br>
+          • <strong>Tagihan Bulanan (PPPoE):</strong> Saldo seller voucher terpotong <em>(Total Tagihan - Komisi Tagihan)</em>. Seller voucher otomatis mendapatkan keuntungan sebesar <strong>Komisi Tagihan</strong>. Komisi ini hanya untuk tagihan PPPoE, bukan diskon voucher.
         </div>
       </div>
 
@@ -462,12 +464,23 @@ function openTopup(a) {
   document.getElementById('topupIdempotencyKey').value =
     'web-agent-topup-' + a.id + '-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''));
   document.getElementById('tu-agent').value = sellerLabel(a.name, a.username);
+  document.getElementById('tu-balance').value =
+    (a.balance === null || a.balance === undefined || a.balance === '' || !Number.isFinite(Number(a.balance)))
+      ? 'Saldo belum terbaca' : 'Rp ' + Number(a.balance).toLocaleString('id-ID');
+  // Bersih antar-seller: nominal/catatan seller sebelumnya
+  // tidak pernah terbawa ke seller berikutnya.
+  document.getElementById('tu-amount').value = '';
+  document.getElementById('tu-note').value = '';
   openModal('topupModal');
+  document.getElementById('tu-amount').focus();
 }
 
 // ── LOGIKA ATUR HARGA & SALDO SELLER ──
 let currentAgent = null;
 let currentPrices = [];
+// Harga hanya boleh disimpan bila daftar yang tampil memang
+// hasil muat seller yang sedang dibuka (anti sisa/race antar-seller).
+let pricesLoadedForAgentId = null;
 
 function escapeHtml(str) {
   if (!str) return '';
@@ -492,6 +505,14 @@ function is30HariName(name) {
 
 function openPriceModal(agent) {
   currentAgent = agent;
+  // Bersih antar-seller: daftar harga, konfirmasi, dan pilihan
+  // diskon seller sebelumnya dibuang sebelum memuat yang baru;
+  // Simpan Semua mati sampai daftar seller ini terbukti termuat.
+  currentPrices = [];
+  pricesLoadedForAgentId = null;
+  document.getElementById('ap-confirm-money').checked = false;
+  document.getElementById('ap-quick-discount').selectedIndex = 0;
+  document.getElementById('ap-btn-save-all').disabled = true;
   const infoEl = document.getElementById('ap-agent-info');
   infoEl.innerHTML = `Seller Voucher: <strong>${escapeHtml(sellerLabel(agent.name, agent.username))}</strong> | Saldo: <strong>${(agent.balance === null || agent.balance === undefined || agent.balance === '' || !Number.isFinite(Number(agent.balance))) ? 'belum terbaca' : 'Rp ' + Number(agent.balance).toLocaleString('id-ID')}</strong> | Router: <strong>${escapeHtml(agent.router_name || 'Semua/Bawaan')}</strong>`;
   document.getElementById('ap-billing-fee').value = Number(agent.billing_fee || 0);
@@ -506,19 +527,55 @@ function loadAgentPrices(agentId) {
   fetch('/admin/api/agents/' + agentId + '/prices')
     .then(async r => { const _d = await r.json().catch(() => ({})); if (!r.ok && _d && typeof _d === 'object') { _d.success = false; _d.ok = false; } return _d; })
     .then(data => {
+      // Respons seller lama yang datang belakangan tidak boleh
+      // menimpa modal seller yang sedang dibuka.
+      if (!currentAgent || Number(currentAgent.id) !== Number(agentId)) return;
       if (!data.success && data.error) {
         throw new Error(gobesErrorText(data && data.error, 'Terjadi kesalahan — coba lagi.'));
       }
       if (data.agent) {
+        if (Number(data.agent.id) !== Number(agentId)) return;
         currentAgent = { ...currentAgent, ...data.agent };
         document.getElementById('ap-billing-fee').value = Number(data.agent.billing_fee || 0);
       }
       currentPrices = data.prices || [];
+      pricesLoadedForAgentId = Number(agentId);
+      document.getElementById('ap-btn-save-all').disabled = false;
       renderAgentPricesTable();
     })
     .catch(err => {
+      if (!currentAgent || Number(currentAgent.id) !== Number(agentId)) return;
+      currentPrices = [];
+      pricesLoadedForAgentId = null;
+      document.getElementById('ap-btn-save-all').disabled = true;
       document.getElementById('ap-table-body').innerHTML = `<tr><td colspan="7" class="text-center text-danger" style="padding:24px"><i class="bi bi-exclamation-triangle"></i> Gagal memuat data: ${escapeHtml(gobesErrorText(err))}</td></tr>`;
     });
+}
+
+function masterPriceOf(p) {
+  // Harga Utama = master/Mikhmon (package_price/master_price),
+  // TIDAK pernah harga jual/beli custom seller ini.
+  const raw = (p.package_price !== null && p.package_price !== undefined)
+    ? p.package_price
+    : ((p.master_price !== null && p.master_price !== undefined)
+      ? p.master_price : null);
+  return raw === null || !Number.isFinite(Number(raw)) ? null : Number(raw);
+}
+function priceRowChanged(p, sellVal, buyVal, isActive) {
+  if (p.has_custom) {
+    return sellVal !== Number(p.sell_price || 0) ||
+      buyVal !== Number(p.buy_price || 0) ||
+      isActive !== (p.is_active ? 1 : 0);
+  }
+  const master = masterPriceOf(p);
+  if (master === null) {
+    return sellVal !== Number(p.sell_price || 0) ||
+      buyVal !== Number(p.buy_price || 0) ||
+      isActive !== (p.is_active ? 1 : 0);
+  }
+  // Baris Utama hanya jadi Khusus bila memang diubah/ditetapkan:
+  // harga beda dari Harga Utama, atau dinonaktifkan seller ini.
+  return sellVal !== master || buyVal !== master || isActive !== 1;
 }
 
 function renderAgentPricesTable() {
@@ -531,10 +588,7 @@ function renderAgentPricesTable() {
   tbody.innerHTML = currentPrices.map((p, idx) => {
     const sellPrice = Number(p.sell_price || 0);
     const buyPrice = Number(p.buy_price || 0);
-    const masterPrice = Number(
-      (p.price !== null && p.price !== undefined) ? p.price
-        : ((p.master_price !== null && p.master_price !== undefined) ? p.master_price : sellPrice)
-    );
+    const masterPrice = masterPriceOf(p);
     const locked30 = is30HariName(p.profile_name);
     const profit = sellPrice - buyPrice;
     const profitClass = profit > 0 ? 'color:var(--success-text)' : (profit === 0 ? 'color:var(--muted)' : 'color:var(--danger-text)');
@@ -555,13 +609,16 @@ function renderAgentPricesTable() {
           ${p.duration_mismatch ? `<div style="font-size:11px;color:var(--warning-text);font-weight:700">⚠ Nama ${escapeHtml(p.duration_mismatch.expectedLabel)} ≠ nyata ${escapeHtml(p.duration_mismatch.actualLabel)}</div>` : ''}
         </td>
         <td>
-          <span style="font-size:12px;color:var(--muted)">Rp ${Number(masterPrice).toLocaleString('id-ID')}</span>${locked30 ? '<div style="font-size:11px;color:var(--muted)">tidak dipakai untuk penjualan seller</div>' : ''}
+          ${masterPrice === null
+            ? '<span style="font-size:12px;color:var(--muted)">— belum ada paket utama</span>'
+            : `<span style="font-size:12px;color:var(--muted)">Rp ${Number(masterPrice).toLocaleString('id-ID')}</span>`}${locked30 ? '<div style="font-size:11px;color:var(--muted)">tidak dipakai untuk penjualan seller</div>' : ''}
         </td>
         <td>
           <input type="number" id="ap-sell-${idx}" class="fc" style="font-weight:600;font-size:13px;padding:6px 8px" value="${sellPrice}" inputmode="numeric" min="0" step="1" ${locked30 ? 'disabled' : ''} oninput="onPriceInputChanged(${idx})">
         </td>
         <td>
           <input type="number" id="ap-buy-${idx}" class="fc" style="font-weight:600;font-size:13px;padding:6px 8px" value="${buyPrice}" inputmode="numeric" min="0" step="1" ${locked30 ? 'disabled' : ''} oninput="onPriceInputChanged(${idx})">
+          <div style="font-size:11px;color:var(--muted)">${p.has_custom ? 'Harga beli khusus seller ini' : 'Mengikuti Harga Utama (belum ada harga khusus)'}</div>
         </td>
         <td class="num">
           <div id="ap-profit-${idx}" style="font-weight:700;font-size:12px;${profitClass}">
@@ -627,11 +684,14 @@ function applyQuickDiscount() {
 
   const msgEl = document.getElementById('ap-status-msg');
   msgEl.style.color = 'var(--info-text)';
-  msgEl.innerText = 'Diskon diterapkan ke form. Klik "Simpan Semua" untuk menerapkan permanen.';
+  msgEl.innerText = 'Diskon diterapkan ke form saja. Klik "Simpan Semua" agar baris yang berubah menjadi Harga Khusus seller ini; baris yang tidak berubah tetap mengikuti Harga Utama.';
 }
 
 function saveSingleAgentPrice(idx) {
   if (!currentAgent || !currentPrices[idx]) return;
+  if (pricesLoadedForAgentId !== Number(currentAgent.id)) {
+    return alert('Daftar harga seller ini belum termuat. Tunggu/memuat ulang dulu, harga tidak disimpan.');
+  }
   const p = currentPrices[idx];
   if (is30HariName(p.profile_name)) {
     return alert('Paket 30-Hari nonaktif karena sengaja dimatikan Imam. Harga seller tidak diubah dari halaman ini.');
@@ -639,6 +699,14 @@ function saveSingleAgentPrice(idx) {
   const sellVal = Number(document.getElementById(`ap-sell-${idx}`).value || 0);
   const buyVal = Number(document.getElementById(`ap-buy-${idx}`).value || 0);
   const isActive = document.getElementById(`ap-active-${idx}`).checked ? 1 : 0;
+  if (!priceRowChanged(p, sellVal, buyVal, isActive)) {
+    const msgEl = document.getElementById('ap-status-msg');
+    msgEl.style.color = 'var(--muted)';
+    msgEl.innerText = p.has_custom
+      ? 'Baris ini tidak berubah, tidak perlu disimpan.'
+      : 'Baris ini sama dengan Harga Utama, tetap mengikuti Harga Utama dan tidak dibekukan jadi Khusus.';
+    return;
+  }
   const btn = document.getElementById(`ap-btn-save-${idx}`);
 
   btn.disabled = true;
@@ -683,25 +751,45 @@ function saveAllAgentPrices() {
   if (!currentAgent) return;
   const btnAll = document.getElementById('ap-btn-save-all');
   const msgEl = document.getElementById('ap-status-msg');
+  if (pricesLoadedForAgentId !== Number(currentAgent.id)) {
+    msgEl.style.color = 'var(--danger-text)';
+    msgEl.innerText = 'Daftar harga seller ini belum termuat. Harga tidak disimpan.';
+    return;
+  }
   const billingFee = Number(document.getElementById('ap-billing-fee').value || 0);
 
+  // Hanya baris yang memang diubah/ditetapkan yang dikirim:
+  // baris Utama tak berubah tetap mengikuti Harga Utama
+  // (tidak dibekukan jadi Khusus), custom tak berubah tidak
+  // ditulis ulang, paket 30-Hari tidak disentuh.
   const items = [];
   (currentPrices || []).forEach((p, idx) => {
+    if (is30HariName(p.profile_name)) return;
     const sellEl = document.getElementById(`ap-sell-${idx}`);
     const buyEl = document.getElementById(`ap-buy-${idx}`);
     const activeEl = document.getElementById(`ap-active-${idx}`);
     if (sellEl && buyEl) {
-      const locked30 = is30HariName(p.profile_name);
+      const sellVal = Number(sellEl.value || 0);
+      const buyVal = Number(buyEl.value || 0);
+      const isActive = activeEl && activeEl.checked ? 1 : 0;
+      if (!priceRowChanged(p, sellVal, buyVal, isActive)) return;
       items.push({
         router_id: p.router_id || null,
         profile_name: p.profile_name,
         validity: p.validity || '',
-        sell_price: locked30 ? Number(p.sell_price || 0) : Number(sellEl.value || 0),
-        buy_price: locked30 ? Number(p.buy_price || 0) : Number(buyEl.value || 0),
-        is_active: !locked30 && activeEl && activeEl.checked ? 1 : 0
+        sell_price: sellVal,
+        buy_price: buyVal,
+        is_active: isActive
       });
     }
   });
+
+  if (items.length === 0 &&
+      billingFee === Number(currentAgent.billing_fee || 0)) {
+    msgEl.style.color = 'var(--muted)';
+    msgEl.innerText = 'Tidak ada perubahan. Baris Utama tetap mengikuti Harga Utama, tidak dibekukan jadi Khusus.';
+    return;
+  }
 
   btnAll.disabled = true;
   btnAll.innerHTML = `<i class="bi bi-arrow-repeat spin"></i> Menyimpan...`;
@@ -738,6 +826,12 @@ function saveAllAgentPrices() {
 
 function resetToMasterPrices() {
   if (!currentAgent) return;
+  if (pricesLoadedForAgentId !== Number(currentAgent.id)) {
+    return alert('Daftar harga seller ini belum termuat. Harga tidak diubah.');
+  }
+  if (!document.getElementById('ap-confirm-money')?.checked) {
+    return alert('Centang konfirmasi perubahan harga seller dulu, lalu klik Atur Ulang Bawaan lagi.');
+  }
   if (!confirm(`Kembalikan semua harga voucher hotspot untuk Seller Voucher "${currentAgent.name}" ke harga utama bawaan?`)) {
     return;
   }

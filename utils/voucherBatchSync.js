@@ -216,8 +216,139 @@ function hasBatchOwnershipEvidence(actions, vouchers, users, batchId) {
   return false;
 }
 
+/**
+ * Parse ringan comment generate vc-... untuk keputusan perbaikan
+ * comment saat sinkron batch. Bentuk yang dikenal:
+ *   vc-<batch>-MM.DD.YY-<seller> <durasi>   (batch fisik)
+ *   vc-<seller>-MM.DD.YY <durasi>          (satuan seller/admin)
+ *   vc-<seller> <durasi>                   (tanpa tanggal, lama)
+ * Nama seller boleh ber-underscore/strip; durasi token terakhir.
+ * Sengaja tidak require voucherSourceSummary (file itu require
+ * file ini); parse penuh untuk laporan tetap di sana.
+ */
+function parseVcComment(comment) {
+  const c = String(comment || '').trim();
+  if (!/^vc(?:-|$|\s)/i.test(c)) return null;
+  const dur = String.raw`(?:\d+(?:[smhdw]\d*)+|\d+\s*[- ]\s*(?:jam|hari|menit|minggu|detik))`;
+  let m = c.match(new RegExp(
+    String.raw`^vc-(\d+)-(\d{1,2})\.(\d{1,2})\.(\d{2,4})-(.+?)(?:\s+${dur}(?:\s+\[\d+\])?|\s+.+?\s+\[\d+\])?$`, 'i'));
+  if (m) return { batchId: Number(m[1]), owner: m[5].trim(), dated: true };
+  m = c.match(new RegExp(
+    String.raw`^vc-(.+?)-(\d{1,2})\.(\d{1,2})\.(\d{2,4})(?:\s+${dur}(?:\s+\[\d+\])?|\s+.+?\s+\[\d+\])?$`, 'i'));
+  if (m) return { batchId: null, owner: m[1].trim(), dated: true };
+  m = c.match(new RegExp(
+    String.raw`^vc-([^\s]+?)(?:\s+${dur}(?:\s+\[\d+\])?)?$`, 'i'));
+  if (m) return { batchId: null, owner: m[1].trim(), dated: false };
+  // vc-... yang tidak terbaca polanya: tetap comment generate
+  // seseorang; jangan dianggap kosong/bebas ditimpa.
+  return { batchId: null, owner: '', dated: false, unparsed: true };
+}
+
+function normVcOwner(owner) {
+  return String(owner || '').trim().toLowerCase()
+    .replace(/[\s_-]+/g, '');
+}
+
+/**
+ * Keputusan perbaikan comment satu voucher saat sinkron batch.
+ * Comment vc- adalah ciri omzet seller/batch pemiliknya, jadi
+ * sinkron batch ini TIDAK boleh menimpa comment yang menunjuk
+ * batch lain atau seller lain — itu memindahkan atribusi omzet
+ * diam-diam. Yang boleh diperbaiki hanya:
+ *   - comment kosong (user terbukti milik batch ini oleh
+ *     klasifikasi: kode+profile+password cocok, belum terpakai);
+ *   - comment batch ini sendiri / seller yang sama yang formatnya
+ *     belum baku (tanggal/durasi salah);
+ *   - cap admin pembuat yang salah (mis. vc-Cyber pada batch
+ *     seller Adhar): owner cap = created_by batch, bukan seller.
+ * Comment non-vc (kedaluwarsa Mikhmon/catatan bebas) tidak
+ * disentuh. desiredOwner kosong = pemilik batch tidak terbukti,
+ * perbaikan ditahan daripada mengarang atribusi.
+ *
+ * @returns {{action:'keep'|'repair'|'skip', reason:string}}
+ *   keep   = sudah persis desired, tidak perlu tulis MikroTik
+ *   repair = aman ditulis desired
+ *   skip   = jangan timpa (reason: foreign_batch|foreign_seller|
+ *            non_vc|owner_unknown|unparsed_vc)
+ */
+function decideBatchCommentRepair({ batchId, currentComment,
+  desiredComment, desiredOwner, createdBy } = {}) {
+  const current = String(currentComment || '').trim();
+  const desired = String(desiredComment || '').trim();
+  if (!desired || !String(desiredOwner || '').trim()) {
+    return { action: 'skip', reason: 'owner_unknown' };
+  }
+  if (current === desired) return { action: 'keep', reason: 'already_desired' };
+  if (!current) return { action: 'repair', reason: 'empty' };
+  const parsed = parseVcComment(current);
+  if (!parsed) return { action: 'skip', reason: 'non_vc' };
+  if (parsed.batchId !== null && parsed.batchId !== undefined) {
+    if (Number(parsed.batchId) !== Number(batchId)) {
+      return { action: 'skip', reason: 'foreign_batch' };
+    }
+    // Batch ini sendiri: sellernya tetap harus sama.
+    return normVcOwner(parsed.owner) === normVcOwner(desiredOwner)
+      ? { action: 'repair', reason: 'same_batch_same_seller' }
+      : { action: 'skip', reason: 'foreign_seller' };
+  }
+  if (parsed.unparsed || !parsed.owner) {
+    return { action: 'skip', reason: 'unparsed_vc' };
+  }
+  const owner = normVcOwner(parsed.owner);
+  if (owner === normVcOwner(desiredOwner)) {
+    return { action: 'repair', reason: 'same_seller' };
+  }
+  // Cap salah pembuat batch (admin yang membuatkan batch seller)
+  // bukan atribusi seller lain; hanya bentuk tanpa tanggal
+  // (vc-Cyber 7h) yang dikenal sebagai cap salah itu. Bentuk
+  // bertanggal vc-<nama>-tanggal adalah generate satuan nama
+  // itu sendiri, tidak ditimpa walau namanya = created_by.
+  if (!parsed.dated && createdBy
+      && owner === normVcOwner(createdBy)) {
+    return { action: 'repair', reason: 'creator_stamp' };
+  }
+  return { action: 'skip', reason: 'foreign_seller' };
+}
+
+/**
+ * Pemilik comment yang terbukti untuk satu batch, urutan bukti:
+ * seller tersimpan batch (created_by_agent_id -> agents) di atas
+ * segalanya; comment tercatat voucher hanya bila menunjuk batch
+ * ini sendiri (atau satuan tanpa batch) — comment batch lain
+ * yang terlanjur tercatat tidak mewariskan sellernya; terakhir
+ * created_by hanya untuk stok admin (tanpa seller). Batch seller
+ * yang sellernya tidak terbaca = null (jangan cap admin).
+ */
+function trustedBatchCommentOwner({ batch, storedComment, sellerName } = {}) {
+  const b = batch || {};
+  const seller = String(sellerName || '').trim();
+  if (seller) return seller;
+  const hasSeller = b.created_by_agent_id !== null
+    && b.created_by_agent_id !== undefined
+    && String(b.created_by_agent_id).trim() !== ''
+    && Number(b.created_by_agent_id) > 0;
+  const stored = parseVcComment(storedComment);
+  if (stored && stored.owner && !stored.unparsed) {
+    // Hanya comment yang menunjuk batch ini sendiri yang
+    // mewariskan sellernya. Comment satuan/batch lain yang
+    // terlanjur tercatat bukan bukti pemilik batch ini.
+    if (stored.batchId !== null && stored.batchId !== undefined
+        && Number(stored.batchId) === Number(b.id)) {
+      return stored.owner;
+    }
+    if (!hasSeller && (stored.batchId === null
+        || stored.batchId === undefined)
+        && normVcOwner(stored.owner) === normVcOwner(b.created_by)) {
+      return stored.owner;
+    }
+  }
+  if (hasSeller) return null;
+  return String(b.created_by || '').trim() || null;
+}
+
 module.exports = {
   classifyBatchSync, isUsedEvidence, isDisabled,
   hasBatchOwnershipEvidence,
+  parseVcComment, decideBatchCommentRepair, trustedBatchCommentOwner,
   VOUCHER_BLOCKED_STATUS, BLOCKED_REASONS,
 };

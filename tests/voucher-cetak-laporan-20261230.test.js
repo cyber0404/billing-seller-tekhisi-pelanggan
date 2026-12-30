@@ -220,7 +220,7 @@ test('cetak/CSV batch: creating ditolak, partial konfirmasi, CSV sama cetak', ()
   assert.match(section,
     /voucherBatchPrintGuard\(req, res, batch, allVouchers, 'CSV'\)/);
   assert.match(section, /filterPrintableVouchers/);
-  assert.match(section, /const vouchers = csvGuard\.printFilter\.printable/);
+  assert.match(section, /voucherPrintMark/);
 
   // CSV: jumlah disaring di header + ringkasan berkas, harga Rp0
   // ditolak konsisten cetak (bukan kolom harga kosong).
@@ -232,7 +232,8 @@ test('cetak/CSV batch: creating ditolak, partial konfirmasi, CSV sama cetak', ()
   assert.ok(!section.includes("parsePositiveIntMoney(batch.price) ?? ''"),
     'CSV tidak lagi mengosongkan harga Rp0/hilang');
 
-  // Tidak ada penanda printed dikarang untuk voucher lama.
-  assert.ok(!/printed_at|print_count|is_printed/.test(section));
-  assert.match(section, /tidak ada kolom printed/);
+  // Penanda printed mulai sekarang; voucher lama tanpa penanda
+  // tidak diblokir, cetak ulang wajib konfirmasi eksplisit.
+  assert.match(section, /printed_at|print_count/);
+  assert.match(section, /confirm_reprint|only_unprinted/);
 });

@@ -11,6 +11,23 @@
  * audit). Gagal di mana pun = tidak ada yang berubah.
  */
 const { parseVoucherValiditySeconds } = require('./mikhmonParser');
+const { isMasterFollowingPrice } = require('./sellerBuyPrice');
+
+/** Harga Utama (paket Mikhmon) persis router+profile item.
+ * Tabel paket belum ada/ambigu = null (perilaku lama: simpan
+ * eksplisit diteruskan, tidak menebak harga utama). */
+function findMasterPrice(db, item) {
+  try {
+    const rows = db.prepare(
+      `SELECT price FROM voucher_packages
+       WHERE router_id IS ? AND LOWER(TRIM(profile_name)) = LOWER(TRIM(?))
+       ORDER BY id ASC LIMIT 2`
+    ).all(item.router_id ?? null, item.profile_name);
+    if (rows.length !== 1) return null;
+    const n = Number(rows[0].price);
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  } catch (_) { return null; }
+}
 
 function strictAgentMoney(raw, label, { min = 0 } = {}) {
   const n = (typeof raw === 'number' && Number.isSafeInteger(raw)) ? raw
@@ -102,13 +119,36 @@ function applyAgentPriceBatch(db, agentIdRaw, payload = {}, opts = {}) {
   const oldFee = Number(agent.billing_fee || 0);
   const feeChanged = hasFee && fee !== oldFee;
   const changes = [];
+  // Simpan Semua TIDAK membekukan Harga Utama jadi Khusus:
+  // item tanpa custom yang jual=beli=Harga Utama dan aktif
+  // dilewati (tetap mengikuti paket utama/Mikhmon bila harga
+  // utama berubah). Hanya item yang memang diubah/ditetapkan
+  // admin (harga beda dari utama, atau dinonaktifkan untuk
+  // seller ini) yang lahir jadi baris custom. Item custom lama
+  // yang tidak berubah juga tidak ditulis ulang.
+  const skipped = [];
+  const toWrite = [];
   for (const item of items) {
     const existing = findCustomPrice(db, agentId, item);
+    if (!existing && isMasterFollowingPrice({
+      buyPrice: item.buy_price, sellPrice: item.sell_price,
+      isActive: item.is_active,
+      masterPrice: findMasterPrice(db, item) })) {
+      skipped.push({ profile: item.profile_name,
+        routerId: item.router_id, reason: 'mengikuti-harga-utama' });
+      continue;
+    }
     const changed = !existing ||
       Number(existing.buy_price) !== item.buy_price ||
       Number(existing.sell_price) !== item.sell_price ||
       Number(existing.is_active ? 1 : 0) !== item.is_active ||
       String(existing.validity || '').trim().toLowerCase() !== item.validity;
+    if (!changed) {
+      skipped.push({ profile: item.profile_name,
+        routerId: item.router_id, reason: 'khusus-tidak-berubah' });
+      continue;
+    }
+    toWrite.push(item);
     if (changed) {
       changes.push({ profile: item.profile_name, routerId: item.router_id,
         oldBuyPrice: existing ? Number(existing.buy_price) : null,
@@ -136,7 +176,7 @@ function applyAgentPriceBatch(db, agentIdRaw, payload = {}, opts = {}) {
         e.statusCode = 409; throw e;
       }
     }
-    for (const item of items) {
+    for (const item of toWrite) {
       const existing = findCustomPrice(db, agentId, item);
       if (existing) {
         db.prepare(
@@ -165,6 +205,7 @@ function applyAgentPriceBatch(db, agentIdRaw, payload = {}, opts = {}) {
   if (typeof db.transaction === 'function') db.transaction(run)();
   else run();
   return { updatedCount, changed, feeChanged, priceChanges: changes,
+    skippedCount: skipped.length, skipped,
     oldFee, newFee: hasFee ? fee : oldFee };
 }
 

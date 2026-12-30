@@ -54,11 +54,15 @@
 <div class="no-print"><button onclick="window.print()">Cetak / Simpan PDF</button></div>
 <h1><%= seller ? 'Laporan Detail Seller — ' + seller.name : ((R.source || R.q) ? 'Laporan Omzet Voucher — Subtotal Sesuai Filter' : 'Laporan Omzet Voucher') %></h1>
 <div class="sub"><%= company %> • <%= periodLabel %>
+  <% if (seller) { %> • Seller: <%= seller.name %><% } %>
   <% if (R.source) { %> • Sumber: <%= (R.sourceLabels || {})[R.source] || 'Sumber belum terbaca' %><% } %>
   <% if (R.q) { %> • Cari Kode: <%= R.q %><% } %>
   • <%= num(R.filteredTotal ? R.filteredTotal.count : R.filteredCount) %> transaksi bersih (seluruh hasil filter)<% if (R.filteredTotal && R.filteredTotal.reversalCount) { %> • reversal <%= num(R.filteredTotal.reversalCount) %> − <%= rp(R.filteredTotal.reversalAmount) %><% } %>
+  <br>Router sumber: <%= R.sourceRouterLabel || 'Router Voucher (nama belum terbaca)' %>
+  • Data Mikhmon: <% if (R.mikhmonStale) { %><b>cache basi umur <%= R.mikhmonCacheAgeLabel || 'belum terbaca' %> (sebagian)</b><% } else if (R.mikhmonCacheAgeMs !== null && R.mikhmonCacheAgeMs !== undefined) { %>umur cache <%= R.mikhmonCacheAgeLabel %><% } else { %>umur cache belum terbaca<% } %><% if (R.mikhmonFetchedAt) { %> • dibaca <%= R.mikhmonFetchedAt %><% } %>
+  <br><%= R.ownerCoverageLabel || 'Owner Mikhmon yang dibaca: standar bulan terpilih; record owner non-standar di luar itu belum ikut, jadi aktivasi bisa sebagian bila profil lama memakai owner lain.' %>
 </div>
-<% if (R.partial) { %><p><b>Belum lengkap:</b> <%= R.partialLabel || 'aktivasi Mikhmon belum terbaca' %>.</p><% } %>
+<% if (R.partial) { %><p><b>Belum lengkap/sebagian:</b> <%= R.partialLabel || 'aktivasi Mikhmon belum terbaca' %>.</p><% } %>
 <% if (!seller && R.reconciliation && R.reconciliation.reportAvailable) { const C = R.reconciliation; %>
 <div class="tbl-scroll"><table style="margin-bottom:16px"><tbody>
   <tr><td>Total Mikhmon</td><td class="num"><%= num(C.mikhmonRawCount) %> transaksi</td><td class="num"><%= rp(C.mikhmonRawAmount) %></td></tr>
@@ -111,11 +115,11 @@
     <% }) %>
   </tbody>
   <% if (R.filteredTotal) { %>
-  <tfoot><tr><td colspan="8" style="text-align:right"><%= (R.source || R.q) ? 'SUBTOTAL SESUAI FILTER' : 'TOTAL SESUAI FILTER' %></td>
+  <tfoot><tr><td colspan="8" style="text-align:right"><%= (seller || R.day || R.source || R.q) ? 'SUBTOTAL SESUAI FILTER' : 'TOTAL SESUAI FILTER' %></td>
     <td class="num"><%= rp(R.filteredTotal.amount) %></td></tr></tfoot>
   <% } %>
 </table></div>
-<p style="color:#555">Sumber: penjualan tercatat Billing + aktivasi Mikhmon belum tercatat. Kode tercatat tidak dihitung dobel. Created by Cyber 004.</p>
+<p style="color:#555">Sumber: penjualan tercatat Billing + aktivasi Mikhmon <%= R.sourceRouterLabel || 'Router Voucher (nama belum terbaca)' %> belum tercatat. Kode tercatat tidak dihitung dobel. Created by Cyber 004.</p>
 <script>window.addEventListener('load',function(){if(!window.location.search.includes('noprint'))setTimeout(function(){window.print();},300);});</script>
 </body>
 </html>

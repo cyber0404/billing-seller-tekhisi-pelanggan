@@ -87,7 +87,7 @@
       <div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div>
     <% } %>
     <% if (R.partial) { %>
-      <div class="alert alert-d">Belum lengkap: <%= R.partialLabel || 'aktivasi Mikhmon belum terbaca' %>. Angka di bawah hanya penjualan tercatat Billing, aktivasi batch fisik belum ikut.</div>
+      <div class="alert alert-d">Belum lengkap/sebagian: <%= R.partialLabel || 'aktivasi Mikhmon belum terbaca' %>. Angka di bawah mengikuti bacaan yang tersedia; komponen yang disebut di atas belum ikut penuh.</div>
     <% } %>
 
     <div class="card no-print" style="margin-bottom:16px">
@@ -96,8 +96,7 @@
         <form class="report-filter" id="reportFilterForm" method="get" action="<%= basePath %>">
           <div class="fld">
             <label for="fSeller">Seller Voucher</label>
-            <select class="fs" id="fSeller" style="min-width:220px"
-              onchange="var q=document.getElementById('fQ');var extra=q&&q.value?'&q='+encodeURIComponent(q.value):'';if(this.value){location='/admin/agents/reports/seller/'+encodeURIComponent(this.value)+'?month=<%= R.month %>&year=<%= R.year %><%= R.day ? '&day=' + R.day : '' %>'+extra}else{location='/admin/agents/reports?month=<%= R.month %>&year=<%= R.year %><%= R.day ? '&day=' + R.day : '' %>'+extra}">
+            <select class="fs" id="fSeller" style="min-width:220px">
               <option value="">Semua Seller (keseluruhan)</option>
               <% (agents || []).forEach(a => { %>
                 <% const cleanUsername = String(a.username || '').replace(/^@+/, ''); %>
@@ -145,14 +144,23 @@
           </div>
           <% } %>
           <button class="btn btn-p" type="submit"><i class="bi bi-funnel"></i> Filter</button>
-          <a class="btn btn-g" href="/admin/agents/reports.csv?<%= qs(seller ? { agentId: seller.id } : {}) %>"><i class="bi bi-filetype-csv"></i> CSV</a>
-          <a class="btn btn-g" target="_blank" rel="noopener"
+          <a class="btn btn-g" id="reportCsvLink" data-seller-id="<%= seller ? seller.id : '' %>" href="/admin/agents/reports.csv?<%= qs(seller ? { agentId: seller.id } : {}) %>"><i class="bi bi-filetype-csv"></i> CSV</a>
+          <a class="btn btn-g" id="reportPrintLink" data-seller-id="<%= seller ? seller.id : '' %>" target="_blank" rel="noopener"
             href="/admin/agents/reports/print?<%= qs(seller ? { agentId: seller.id } : {}) %>"><i class="bi bi-printer"></i> Cetak Semua</a>
         </form>
       </div>
     </div>
 
     <div id="reportResults">
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-bd text-muted" style="font-size:12px;line-height:1.6">
+        <span class="fw6" style="color:var(--text)">Router sumber:</span>
+        <%= R.sourceRouterLabel || 'Router Voucher (nama belum terbaca)' %>
+        • Data Mikhmon: <% if (R.mikhmonStale) { %><b>cache basi umur <%= R.mikhmonCacheAgeLabel || 'belum terbaca' %> (sebagian)</b><% } else if (R.mikhmonCacheAgeMs !== null && R.mikhmonCacheAgeMs !== undefined) { %>umur cache <%= R.mikhmonCacheAgeLabel %><% } else { %>umur cache belum terbaca<% } %><% if (R.mikhmonFetchedAt) { %> • dibaca <%= R.mikhmonFetchedAt %><% } %>
+        <br><%= R.ownerCoverageLabel || 'Owner Mikhmon yang dibaca: standar bulan terpilih; record owner non-standar di luar itu belum ikut, jadi aktivasi bisa sebagian bila profil lama memakai owner lain.' %>
+        <% if (R.filterScopeLabel) { %><br>Filter layar/CSV/Cetak: <%= R.filterScopeLabel %>.<% } %>
+      </div>
+    </div>
     <div class="omzet-cards">
       <div class="omzet-card">
         <div class="label"><%= totalLabel %> — <%= periodLabel %></div>
@@ -168,7 +176,7 @@
       <div class="omzet-card">
         <div class="label">Aktivasi Mikhmon Belum Tercatat</div>
         <div class="value"><%= R.reportAvailable ? rp(R.filteredTotal.activationAmount) : 'Belum terbaca' %></div>
-        <div class="sub"><%= R.reportAvailable ? num(R.filteredTotal.activationCount) + ' aktivasi sesuai filter di atas' : 'Laporan Mikhmon MikroTik Voucher belum terbaca' %></div>
+        <div class="sub"><%= R.reportAvailable ? num(R.filteredTotal.activationCount) + ' aktivasi sesuai filter di atas' : 'Laporan Mikhmon ' + (R.sourceRouterLabel || 'Router Voucher (nama belum terbaca)') + ' belum terbaca' %></div>
       </div>
       <% } %>
       <% if (seller && R.filteredTotal) { %>
@@ -483,6 +491,69 @@
   var results=document.getElementById('reportResults');
   if(!results)return;
   var timer=null,seq=0,controller=null;
+  // CSV/Cetak mengikuti filter + Cari Kode yang SEDANG tampil,
+  // bukan href saat halaman pertama dimuat: q diketik langsung
+  // menyaring layar tanpa memuat ulang kartu filter, dan pilihan
+  // hari/bulan/tahun/sumber bisa berubah sebelum Filter dipencet.
+  function currentFilterParams(){
+    var params=new URLSearchParams();
+    var day=document.getElementById('fDay');
+    var month=document.getElementById('fMonth');
+    var year=document.getElementById('fYear');
+    var source=document.getElementById('fSource');
+    var q=document.getElementById('fQ');
+    if(day&&day.value)params.set('day',day.value);
+    if(month&&month.value)params.set('month',month.value);
+    if(year&&year.value)params.set('year',year.value);
+    if(source&&source.value)params.set('source',source.value);
+    if(q&&q.value.trim())params.set('q',q.value.trim());
+    return params;
+  }
+  function exportUrl(kind){
+    var link=document.getElementById(
+      kind==='csv'?'reportCsvLink':'reportPrintLink');
+    var params=currentFilterParams();
+    var sellerId=link?link.getAttribute('data-seller-id'):'';
+    if(sellerId){params.delete('source');params.set('agentId',sellerId);}
+    var qs=params.toString();
+    return (kind==='csv'?'/admin/agents/reports.csv'
+      :'/admin/agents/reports/print')+(qs?'?'+qs:'');
+  }
+  function refreshExportLinks(){
+    var csv=document.getElementById('reportCsvLink');
+    var print=document.getElementById('reportPrintLink');
+    if(csv)csv.href=exportUrl('csv');
+    if(print)print.href=exportUrl('print');
+  }
+  ['change','input'].forEach(function(evt){
+    document.addEventListener(evt,function(e){
+      if(e.target&&['fDay','fMonth','fYear','fSource','fQ']
+        .indexOf(e.target.id)>=0)refreshExportLinks();
+    });
+  });
+  [['reportCsvLink','csv'],['reportPrintLink','print']]
+    .forEach(function(pair){
+      var link=document.getElementById(pair[0]);
+      if(!link)return;
+      link.addEventListener('click',function(e){
+        e.preventDefault();
+        refreshExportLinks();
+        if(pair[1]==='print')window.open(link.href,'_blank','noopener');
+        else location.href=link.href;
+      });
+    });
+  var sellerSelect=document.getElementById('fSeller');
+  if(sellerSelect)sellerSelect.addEventListener('change',function(){
+    var params=currentFilterParams();
+    if(this.value){
+      params.delete('source');
+      location='/admin/agents/reports/seller/'
+        +encodeURIComponent(this.value)+'?'+params.toString();
+    }else{
+      location='/admin/agents/reports?'+params.toString();
+    }
+  });
+  refreshExportLinks();
   function buildUrl(input){
     var form=document.getElementById('reportFilterForm');
     var params=new URLSearchParams(form?new FormData(form):[]);
@@ -509,6 +580,7 @@
         if(!fresh)throw new Error('hasil tidak terbaca');
         results.innerHTML=fresh.innerHTML;
         history.replaceState(null,'',url);
+        refreshExportLinks();
         // Cari Kode berada di dalam hasil (tepat di atas tabel):
         // ikat ulang input baru + kembalikan fokus/posisi ketik.
         var next=bind();

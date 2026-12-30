@@ -549,4 +549,68 @@ function guardHotspotProfileFoundation({ isNew, script, originalScript, overwrit
   return { ok: true };
 }
 
-module.exports = { hasMikhmonFoundation, mikhmonFoundationDetail, guardHotspotProfileFoundation, parseMikhmonOnLogin, resolveVoucherProfileMetadata, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel, validateVoucherValidity, validateVoucherProfileName, isMikhmonTemplateOnLogin };
+/**
+ * Penjaga KHUSUS generate batch voucher admin: wajib fondasi
+ * Remove & Record (remc) utuh — meta remc berharga > 0 +
+ * badan scheduler monitor masa habis + badan record owner
+ * bulan/tahun. Ini lebih ketat dari fondasi profil umum:
+ * rem (Remove tanpa record), ntc/ntfc (Notice), dan meta
+ * harga/durasi saja (termasuk shorthand $harga^durasi dan
+ * harga/durasi dari Paket Voucher) DITOLAK sebelum user
+ * hotspot dibuat, karena batch fisik tanpa record membuat
+ * omzet aktivasi tidak tercatat dan/atau user tidak terhapus
+ * saat masa habis. Voucher/batch lama tidak dinilai ulang
+ * di sini; penjaga ini hanya untuk user yang akan dibuat.
+ *
+ * @param {string|object} profileOrScript script on-login, atau
+ *   baris profil hotspot {onLogin|'on-login', name}
+ * @returns {{ok:boolean, mode:string|null, scheduler:boolean,
+ *   record:boolean, missing:string[], error:string|null,
+ *   detail:object}}
+ */
+function guardVoucherBatchProfileFoundation(profileOrScript) {
+  const script = (profileOrScript && typeof profileOrScript === 'object')
+    ? (profileOrScript.onLogin || profileOrScript['on-login'] || '')
+    : (profileOrScript || '');
+  const name = (profileOrScript && typeof profileOrScript === 'object'
+    && profileOrScript.name)
+    ? `Profil "${String(profileOrScript.name).trim()}"` : 'Profil ini';
+  const detail = mikhmonFoundationDetail(script);
+  const missing = [];
+  if (!detail.meta) missing.push('meta remc harga/durasi');
+  else if (detail.mode !== 'remc') missing.push('mode remc (Remove & Record)');
+  if (detail.meta && !(Number(detail.price) > 0)) {
+    missing.push('harga meta remc di atas Rp0');
+  }
+  if (!detail.scheduler) missing.push('badan scheduler monitor masa habis');
+  if (!detail.record) missing.push('badan record omzet (comment=mikhmon, owner bulan/tahun)');
+  const ok = detail.mode === 'remc' && detail.meta
+    && Number(detail.price) > 0 && detail.scheduler && detail.record;
+  if (ok) return { ok: true, mode: detail.mode, scheduler: true,
+    record: true, missing: [], error: null, detail };
+  let sebab;
+  if (!detail.meta) {
+    sebab = 'belum punya meta remc yang sah (meta harga/durasi saja, '
+      + 'shorthand, atau harga/durasi dari Paket Voucher tidak cukup)';
+  } else if (detail.mode === 'rem') {
+    sebab = 'mode Remove (rem) tanpa record omzet';
+  } else if (detail.mode === 'ntc' || detail.mode === 'ntfc') {
+    sebab = `mode Notice (${detail.mode}), bukan Remove & Record (remc)`;
+  } else if (!(Number(detail.price) > 0)) {
+    sebab = 'meta remc belum berharga di atas Rp0, record omzetnya '
+      + 'akan tercatat Rp0/kosong';
+  } else {
+    sebab = 'fondasi remc belum utuh';
+  }
+  return { ok: false, mode: detail.mode,
+    scheduler: !!detail.scheduler, record: !!detail.record, missing,
+    error: `${name} ${sebab}. Batch admin wajib fondasi Remove & Record `
+      + `(remc) utuh: meta remc + scheduler monitor masa habis + record `
+      + `omzet. Yang kurang: ${missing.join(', ')}. Batch tidak dibuat dan `
+      + `tidak ada user voucher yang dibuat; perbaiki profil ini di `
+      + `Manajemen MikroTik (isi Harga/Durasi agar script fondasi remc `
+      + `dibuat) atau pilih profil remc lain. Voucher lama tidak diubah.`,
+    detail };
+}
+
+module.exports = { hasMikhmonFoundation, mikhmonFoundationDetail, guardHotspotProfileFoundation, guardVoucherBatchProfileFoundation, parseMikhmonOnLogin, resolveVoucherProfileMetadata, parseVoucherValiditySeconds, formatVoucherValidity, voucherValidityLabelForProfile, voucherNameDurationMismatch, voucherMismatchLabel, validateVoucherValidity, validateVoucherProfileName, isMikhmonTemplateOnLogin };

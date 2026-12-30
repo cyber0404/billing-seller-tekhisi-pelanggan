@@ -284,19 +284,22 @@ function batchReceivables(dbIn) {
     for (const r of settledIds) { try { reopen(db, r.id); } catch (_) {} }
   } catch (_) {}
   const hasAgent = tableExists(db, 'agents');
+  const unitCostExpr = hasCol(db, 'voucher_batches', 'unit_cost')
+    ? 'b.unit_cost AS unitCost' : 'NULL AS unitCost';
   const rows = db.prepare(`
-    SELECT b.id AS batchId, b.profile_name AS profileName, b.price,
+    SELECT b.id AS batchId, b.profile_name AS profileName, b.price, b.router_id AS routerId,
       b.qty_total AS qtyTotal, b.qty_created AS qtyCreated, b.qty_failed AS qtyFailed,
       b.created_by_agent_id AS agentId, b.settlement_status AS settlementStatus,
       b.settled_amount AS settled_amount,
-      b.created_at AS createdAt
+      b.created_at AS createdAt, ${unitCostExpr}
       ${hasAgent ? ', a.name AS agentName, a.username AS agentUsername' : ", '' AS agentName, '' AS agentUsername"}
     FROM voucher_batches b
     ${hasAgent ? 'LEFT JOIN agents a ON a.id=b.created_by_agent_id' : ''}
     WHERE LOWER(TRIM(COALESCE(b.settlement_status,'')))='physical_unsettled'
     ORDER BY b.id DESC LIMIT 500`).all().map((r) => {
     const qty = batchBillableQty(db, r);
-    const price = strictMoney(r.price, { min: 0 }) || 0;
+    const price = require('../utils/sellerBuyPrice')
+      .physicalReceivableUnitPrice(db, r).unitPrice;
     const settledRow = batchSettledTotal(db, r);
     return { ...r, qty, unitPrice: price, settledAmount: settledRow,
       amountDue: Math.max(0, qty * price - settledRow) };
@@ -305,11 +308,14 @@ function batchReceivables(dbIn) {
   let totalAmount = rows.reduce((s, r) => s + r.amountDue, 0);
   try {
     // Audit34 S21: total piutang SEMUA baris, bukan 500 pertama.
-    const aggRows = db.prepare(`SELECT id, price, qty_created, qty_total, status, settled_amount
+    const aggRows = db.prepare(`SELECT id, price, router_id, profile_name,
+      created_by_agent_id, qty_created, qty_total, status, settled_amount
+      ${hasCol(db, 'voucher_batches', 'unit_cost') ? ', unit_cost' : ''}
       FROM voucher_batches WHERE LOWER(TRIM(COALESCE(settlement_status,'')))='physical_unsettled'`).all();
     totalCount = aggRows.length;
     totalAmount = aggRows.reduce((sum, b) => sum + Math.max(0,
-      batchBillableQty(db, b) * (strictMoney(b.price, { min: 0 }) || 0)
+      batchBillableQty(db, b) * require('../utils/sellerBuyPrice')
+        .physicalReceivableUnitPrice(db, b).unitPrice
       - batchSettledTotal(db, b)), 0);
   } catch (_) {}
   return { rows, totalAmount, totalCount };
@@ -366,7 +372,8 @@ function settleBatch(dbIn, { batchId, actor, amount, note, idempotencyKey, metho
       throw moneyError('Batch masih dibuat; setor ditahan sampai pembuatan selesai agar sisa voucher tidak bebas piutang.', 409);
     }
     const qty = batchBillableQty(db, batch);
-    const dueTotal = qty * (strictMoney(batch.price, { min: 0 }) || 0);
+    const dueTotal = qty * require('../utils/sellerBuyPrice')
+      .physicalReceivableUnitPrice(db, batch).unitPrice;
     const alreadySettled = batchSettledTotal(db, batch);
     const due = Math.max(0, dueTotal - alreadySettled);
     const amt = amount === undefined || amount === null || amount === '' ? due : strictMoney(amount, { min: 0 });

@@ -795,7 +795,9 @@
         const label = `${x.raw.name} — Nonaktif, sengaja dimatikan Imam (metadata lama MikroTik Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.meta.validity}${x.raw.validity_label ? ' / ' + x.raw.validity_label : ''}; bukan harga paket utama)`;
         sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}" disabled>${esc(label)}</option>`);
       } else {
-        const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.raw.validity_label || x.meta.validity})`;
+        const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.raw.validity_label || x.meta.validity})`
+          + (x.raw.batch_foundation_ok === false
+            ? ' — belum fondasi remc, batch ditolak' : '');
         sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}">${esc(label)}</option>`);
       }
     }
@@ -823,6 +825,8 @@
     const raw = profilesCache.find(p => p.name === name);
     const meta = raw ? effectiveProfileMeta(raw) : null;
     const hint = document.getElementById('profileHint');
+    const btnCreateReset = document.getElementById('btnCreate');
+    if (btnCreateReset) btnCreateReset.disabled = false;
     if (!meta) {
       hint.innerText = name ? 'Profil belum memiliki harga/durasi di MikroTik maupun Paket Voucher.' : '';
       document.getElementById('price').value = '';
@@ -853,6 +857,19 @@
     } else {
       text += ' • Konfigurasi paket belum ada; awalan kode/karakter/panjang memakai isian formulir';
     }
+    // Generate batch admin wajib fondasi Remove & Record (remc)
+    // utuh; server tetap penjaga utama, UI hanya memperingatkan
+    // dan menahan tombol agar tidak membuat batch yang pasti ditolak.
+    const foundationMissing = raw.batch_foundation_ok === false;
+    if (foundationMissing) {
+      text += ' • PERINGATAN: profil ini belum fondasi remc utuh'
+        + (raw.batch_foundation_mode ? ` (mode ${raw.batch_foundation_mode})` : '')
+        + ((raw.batch_foundation_missing || []).length
+          ? `, kurang: ${raw.batch_foundation_missing.join(', ')}` : '')
+        + '. Batch tidak akan dibuat; perbaiki profil di Manajemen MikroTik atau pilih profil remc lain. Voucher lama tidak diubah.';
+    }
+    const btnCreate = document.getElementById('btnCreate');
+    if (btnCreate) btnCreate.disabled = foundationMissing;
     hint.innerText = text;
   }
 
@@ -1137,7 +1154,7 @@
               <td>${esc(routerName)}${b.legacy ? '<div class="hint">Batch lama: router tidak tercatat, stok belum terverifikasi</div>' : ''}</td>
               <td>${esc(b.profile_name || '-')}<div class="hint">${esc(b.validity_label || b.validity || '')} • Rp ${Number(b.price||0).toLocaleString('id-ID')}</div></td>
               <td>${sellerName ? esc(sellerName) : '<span class="hint">Stok admin</span>'}</td>
-              <td>${qty} terbuat<div class="hint">Siap terverifikasi ${Number(b.ready_count || 0)}${b.legacy ? ' (router tidak tercatat)' : ''}</div></td>
+              <td>${qty} terbuat<div class="hint">Siap terverifikasi ${Number(b.ready_count || 0)}${b.legacy ? ' (router tidak tercatat)' : ''}</div>${Number(b.printed_count || 0) > 0 ? `<div class="hint">Sudah ditandai dicetak ${Number(b.printed_count)}; cetak/CSV lagi meminta konfirmasi</div>` : ''}</td>
               <td>${esc(used)}<div class="hint">${esc(syncHint)}</div></td>
               <td><span class="badge ${stClass}">${esc(statusLabel(status, b.status_label))}</span></td>
               <td>${esc(created)}</td>
@@ -1336,6 +1353,8 @@
       if (data.profileMismatch) msg += `, profil beda/ditangguhkan dibiarkan ${angkaBatch(data.profileMismatch)}`;
       if (data.disabled) msg += `, nonaktif dibiarkan ${angkaBatch(data.disabled)}`;
       if (data.duplicates) msg += `, kode ganda dilewati ${angkaBatch(data.duplicates)}`;
+      if (data.commentRepaired) msg += `, comment batch diperbaiki ${angkaBatch(data.commentRepaired)}`;
+      if (data.commentRepairSkippedForeign) msg += `, comment seller/batch lain tidak ditimpa ${angkaBatch(data.commentRepairSkippedForeign)}`;
       alert(msg);
     } catch (e) {
       alert(gobesErrorText(e));

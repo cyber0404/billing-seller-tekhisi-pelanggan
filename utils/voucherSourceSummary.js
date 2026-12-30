@@ -1168,6 +1168,49 @@ const SOURCE_LABELS = {
   'belum-diketahui': 'Belum diketahui'
 };
 
+/* ── Label sumber laporan /admin/agents/reports ──────────────────
+   Layar, cetak, dan CSV wajib menyebut router sumbernya dengan
+   nama (bukan generik "MikroTik Voucher"), umur cache Mikhmon
+   bila basi, dan cakupan owner yang dibaca. Record Mikhmon
+   standar ber-owner bulan+tahun (dec2026, varian kapital sama);
+   record owner non-standar di luar yang ditanyakan ke router
+   tidak ikut — itu dinyatakan sebagai label sebagian, bukan
+   hilang diam-diam seolah laporan lengkap. Memindai semua
+   comment=mikhmon bertahun-tahun tidak dilakukan (patokan
+   Mikhmon: owner bulan terpilih; query comment saja timeout
+   di RouterOS 6). */
+const MIKHMON_REPORT_FRESH_MS = 60000;
+function formatCacheAgeLabel(ageMs) {
+  const ms = Number(ageMs);
+  if (!Number.isFinite(ms) || ms < 0) return 'umur belum terbaca';
+  const sec = Math.floor(ms / 1000);
+  if (sec < 60) return `${sec} detik`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} menit${sec % 60 ? ` ${sec % 60} detik` : ''}`;
+  const hour = Math.floor(min / 60);
+  return `${hour} jam${min % 60 ? ` ${min % 60} menit` : ''}`;
+}
+function sourceRouterLabelOf(report) {
+  if (!report) return 'Router Voucher belum terdeteksi';
+  const name = String(report.routerName || '').trim();
+  const id = report.routerId === null || report.routerId === undefined
+    ? null : report.routerId;
+  if (name) return id === null ? name : `${name} (ID ${id})`;
+  return id === null
+    ? 'Router Voucher belum terdeteksi (nama belum terbaca)'
+    : `Router Voucher ID ${id} (nama belum terbaca)`;
+}
+function mikhmonOwnerCoverageLabel(ownersRequested, expectedOwner) {
+  const owners = [...new Set((Array.isArray(ownersRequested)
+    ? ownersRequested : []).map(x => String(x || '').trim().toLowerCase())
+    .filter(Boolean))];
+  const read = owners.length ? owners.join(', ') : expectedOwner;
+  return `Owner Mikhmon yang dibaca: ${read} (standar Mikhmon ` +
+    `${expectedOwner}); record owner non-standar di luar itu belum ` +
+    'ikut, jadi aktivasi bisa sebagian bila profil lama memakai ' +
+    'owner lain.';
+}
+
 /**
  * Report penjualan voucher ala Mikhmon (Selling Report): satu baris
  * per voucher terjual/teraktivasi pada bulan terpilih.
@@ -1284,6 +1327,13 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
   const activationItems = [];
   let duplicatesReport = 0, duplicatesReportAmount = 0;
   let duplicatesReportPeriod = 0;
+  // Owner non-standar yang benar-benar terbaca (mis. pemanggil
+  // membaca owner lain) tetap dihitung seperti aktivasi biasa,
+  // tetapi dicatat eksplisit: tidak hilang diam-diam dan tidak
+  // menyamar sebagai owner standar. Varian kapital owner standar
+  // (Dec2026/DEC2026) adalah standar, bukan non-standar.
+  const expectedOwner = ownerForMonth(year, month);
+  const nonStandardOwners = new Map(); // owner -> jumlah record periode
   for (const report of okReports) {
     for (const row of (Array.isArray(report.rows) ? report.rows : [])) {
       const item = parseMikhmonReportScript(row);
@@ -1298,7 +1348,13 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
         continue;
       }
       seen.add(key);
-      activationItems.push({ ...item, routerId: report.routerId ?? null });
+      const ownerNorm = String(item.owner || '').trim().toLowerCase();
+      if (inPeriod(item.date) && ownerNorm !== expectedOwner) {
+        const label = ownerNorm || '(owner kosong)';
+        nonStandardOwners.set(label, (nonStandardOwners.get(label) || 0) + 1);
+      }
+      activationItems.push({ ...item, routerId: report.routerId ?? null,
+        routerName: report.routerName || null });
     }
   }
   // Pasangan satu-satu atas seluruh aktivasi bulan ini (filter hari
@@ -1318,6 +1374,9 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
       agentName: cls.agent ? cls.agent.name : (cls.commentName || null),
       comment: cls.comment || item.comment || '',
       commentName: cls.commentName || null,
+      routerId: item.routerId ?? null,
+      routerName: item.routerName || null,
+      owner: item.owner || '',
       commentBatchId: cls.commentBatchId ?? null,
       batchId: cls.batchId ?? null,
       validity: cls.commentValidity || item.validity || null,
@@ -1534,22 +1593,120 @@ function buildVoucherSalesReport(db, reports, opts = {}) {
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(totalPages, Math.max(1, Number(opts.page) || 1));
   const unknownAmount = rows.filter(r => !r.amountKnown).length;
-  const partialLabel = !reportAvailable
-    ? 'aktivasi Mikhmon belum terbaca'
-    : unknownAmount > 0 ? `${unknownAmount} aktivasi harga belum terbaca` : null;
+  // Metadata sumber: nama router, umur cache, cakupan owner.
+  // Pemanggil (voucherOmzetService) mengisi stale/cacheAgeMs/
+  // fetchedAt/ownersRequested per router; tanpa metadata itu umur
+  // dinyatakan belum terbaca, bukan dikarang segar.
+  const sourceRouters = list.map(r => {
+    const age = r && r.cacheAgeMs !== null && r.cacheAgeMs !== undefined
+      && Number.isFinite(Number(r.cacheAgeMs)) ? Number(r.cacheAgeMs) : null;
+    return {
+      routerId: r ? (r.routerId ?? null) : null,
+      routerName: r ? (String(r.routerName || '').trim() || null) : null,
+      label: sourceRouterLabelOf(r),
+      ok: !!(r && r.ok),
+      stale: !!(r && (r.stale || (age !== null
+        && age > MIKHMON_REPORT_FRESH_MS))),
+      cacheAgeMs: age,
+      cacheAgeLabel: age === null ? null : formatCacheAgeLabel(age),
+      fetchedAt: r && r.fetchedAt ? String(r.fetchedAt) : null,
+      ownersRequested: r && Array.isArray(r.ownersRequested)
+        ? r.ownersRequested : [],
+      error: r && !r.ok
+        ? String(r.error || 'Laporan Mikhmon belum terbaca') : null
+    };
+  });
+  const sourceRouterLabel = sourceRouters.length
+    ? sourceRouters.map(r => r.label).join(' + ')
+    : 'Router Voucher belum terdeteksi (nama belum terbaca)';
+  const okSourceRouters = sourceRouters.filter(r => r.ok);
+  const mikhmonStale = okSourceRouters.some(r => r.stale);
+  const knownAges = okSourceRouters.map(r => r.cacheAgeMs)
+    .filter(a => a !== null);
+  const mikhmonCacheAgeMs = knownAges.length ? Math.max(...knownAges) : null;
+  const mikhmonCacheAgeLabel = mikhmonCacheAgeMs === null
+    ? 'umur cache Mikhmon belum terbaca'
+    : formatCacheAgeLabel(mikhmonCacheAgeMs);
+  const fetchedTimes = okSourceRouters.map(r => r.fetchedAt).filter(Boolean)
+    .sort();
+  const mikhmonFetchedAt = fetchedTimes.length ? fetchedTimes[0] : null;
+  const ownersRequested = [...new Set(sourceRouters
+    .flatMap(r => r.ownersRequested)
+    .map(x => String(x || '').trim().toLowerCase()).filter(Boolean))];
+  const ownerCoverageLabel = mikhmonOwnerCoverageLabel(
+    ownersRequested, expectedOwner);
+  const nonStandardOwnerCount = [...nonStandardOwners.values()]
+    .reduce((a, n) => a + n, 0);
+  const nonStandardOwnerList = [...nonStandardOwners.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([owner, count]) => ({ owner, count }));
+  // Alasan sebagian yang TERBUKTI (bukan dugaan): laporan tidak
+  // terbaca, harga belum terbaca, cache basi, owner non-standar
+  // terbaca. Cakupan owner standar saja dinyatakan terpisah di
+  // ownerCoverageLabel (selalu tampil layar/cetak/CSV) agar tidak
+  // jadi alarm merah permanen padahal patokan Mikhmon memang
+  // owner bulan terpilih.
+  const partialReasons = [];
+  if (!reportAvailable) partialReasons.push('aktivasi Mikhmon belum terbaca');
+  if (unknownAmount > 0) {
+    partialReasons.push(`${unknownAmount} aktivasi harga belum terbaca`);
+  }
+  if (mikhmonStale) {
+    partialReasons.push(
+      `cache Mikhmon basi umur ${mikhmonCacheAgeLabel} dari ` +
+      `${sourceRouterLabel}; aktivasi sesudah bacaan itu bisa belum ikut`);
+  }
+  if (nonStandardOwnerCount > 0) {
+    partialReasons.push(
+      `${nonStandardOwnerCount} aktivasi owner non-standar (` +
+      nonStandardOwnerList.map(x => `${x.owner} x${x.count}`).join(', ') +
+      ') ikut dihitung; owner non-standar lain di luar yang dibaca ' +
+      'bisa belum ikut');
+  }
+  const partialLabel = partialReasons.length
+    ? partialReasons.join('; ') : null;
+  const filterScopeLabel = [
+    `periode ${day ? `${day}/` : ''}${pad2(month)}/${year}`,
+    agentId ? `seller ID ${agentId}` : 'semua seller',
+    sourceFilter ? `sumber ${SOURCE_LABELS[sourceFilter] || sourceFilter}`
+      : 'semua sumber',
+    String(opts.q || '').trim()
+      ? `Cari Kode "${String(opts.q).trim()}"` : 'tanpa Cari Kode'
+  ].join(' • ');
+  const reportScopeLabel =
+    `Router sumber: ${sourceRouterLabel}. Filter: ${filterScopeLabel}. ` +
+    `${ownerCoverageLabel} Data Mikhmon: ${mikhmonStale
+      ? `cache basi umur ${mikhmonCacheAgeLabel}`
+      : mikhmonCacheAgeMs === null
+        ? 'umur cache belum terbaca'
+        : `umur cache ${mikhmonCacheAgeLabel}`}` +
+    `${mikhmonFetchedAt ? ` (dibaca ${mikhmonFetchedAt})` : ''}.`;
   return {
     year, month, day, agentId, source: sourceFilter, q: opts.q || '',
     reportAvailable,
-    partial: !reportAvailable || unknownAmount > 0,
+    partial: partialReasons.length > 0,
     partialLabel,
-    // Kontrak CSV/cetak report: label sebagian wajib ikut terbawa
-    // dan baris harga belum terbaca amount=null/amountKnown=false
-    // (kolom Harga dikosongkan penulis CSV, bukan Rp0 palsu).
-    // Rp0 eksplisit dari Mikhmon tetap amount=0/amountKnown=true.
+    partialReasons,
+    sourceRouters, sourceRouterLabel,
+    mikhmonStale, mikhmonCacheAgeMs, mikhmonCacheAgeLabel,
+    mikhmonFetchedAt,
+    expectedOwner, ownersRequested, ownerCoverageLabel,
+    nonStandardOwners: nonStandardOwnerList, nonStandardOwnerCount,
+    filterScopeLabel, reportScopeLabel,
+    // Kontrak CSV/cetak report: label sebagian + lingkup filter/
+    // router/owner wajib ikut terbawa dan baris harga belum
+    // terbaca amount=null/amountKnown=false (kolom Harga
+    // dikosongkan penulis CSV, bukan Rp0 palsu). Rp0 eksplisit
+    // dari Mikhmon tetap amount=0/amountKnown=true. csvNotice
+    // selalu terisi agar CSV route yang ada (adminPortal membaca
+    // csvNotice apa adanya) tidak pernah jadi berkas tanpa
+    // keterangan router/filter/Cari Kode yang sama dengan layar.
     unknownAmountCount: unknownAmount,
-    csvNotice: partialLabel
-      ? `BELUM LENGKAP: ${partialLabel}. Total di bawah belum termasuk komponen itu; harga yang belum terbaca dikosongkan, bukan Rp0.`
-      : null,
+    csvNotice: (partialLabel
+      ? `BELUM LENGKAP: ${partialLabel}. Total di bawah belum ` +
+        'termasuk komponen itu; harga yang belum terbaca ' +
+        'dikosongkan, bukan Rp0. '
+      : '') + reportScopeLabel,
     total: periodTotal,
     filteredTotal: agg(filtered),
     reconciliation: rec,
@@ -1952,7 +2109,12 @@ function reopenSettledBatchReceivable(db, batchId) {
   // Piutang seller hanya untuk batch atas nama seller; stok admin
   // yang berstatus settled lama bukan piutang siapa pun.
   if (!(Number(batch.created_by_agent_id) > 0)) return none;
-  const unitPrice = Number(batch.price) || 0;
+  // Snapshot harga batch lama > 0 utuh apa adanya (tidak diubah
+  // paksa custom/master baru). Snapshot kosong/Rp0: fallback
+  // harga beli custom seller bila ada, selain itu Harga Utama.
+  const resolved = require('./sellerBuyPrice')
+    .physicalReceivableUnitPrice(db, batch);
+  const unitPrice = resolved.unitPrice;
   if (!(unitPrice > 0)) return none;
   const billableQty = batchBillableVoucherQty(db, batch);
   let settledAmount = Number(batch.settled_amount) || 0;
@@ -1965,11 +2127,15 @@ function reopenSettledBatchReceivable(db, batchId) {
   const amountDue = billableQty * unitPrice - settledAmount;
   if (!(amountDue > 0)) {
     return { reopened: false, amountDue: 0, billableQty,
-      unitPrice, settledAmount };
+      unitPrice, unitPriceSource: resolved.source, settledAmount };
   }
+  const sourceLabel = resolved.source === 'khusus'
+    ? ' (harga beli khusus seller; snapshot batch kosong)'
+    : (resolved.source === 'utama' || resolved.source === 'utama-ambigu'
+      ? ' (Harga Utama; snapshot batch kosong)' : '');
   const note = '[piutang baru] Voucher jadi belakangan sesudah setor ' +
     'lunas: qty tertagih ' + billableQty + ' x Rp' +
-    unitPrice.toLocaleString('id-ID') + ' - sudah setor Rp' +
+    unitPrice.toLocaleString('id-ID') + sourceLabel + ' - sudah setor Rp' +
     settledAmount.toLocaleString('id-ID') + ' = piutang Rp' +
     amountDue.toLocaleString('id-ID') + '.';
   let hasNoteCol = false;
@@ -1990,7 +2156,7 @@ function reopenSettledBatchReceivable(db, batchId) {
           ='physical_settled'`).run(Number(batchId));
   if (!upd || upd.changes !== 1) return none;
   return { reopened: true, amountDue, billableQty, unitPrice,
-    settledAmount, note };
+    unitPriceSource: resolved.source, settledAmount, note };
 }
 
 module.exports = {
@@ -2029,5 +2195,9 @@ module.exports = {
   pickPrintPhone,
   ownerForMonth,
   jakartaParts,
-  shiftDay
+  shiftDay,
+  formatCacheAgeLabel,
+  sourceRouterLabelOf,
+  mikhmonOwnerCoverageLabel,
+  MIKHMON_REPORT_FRESH_MS
 };

@@ -594,12 +594,13 @@ function routerRoleLabel(role, name) {
 const whatsappService = require('../services/whatsappService');
 const { renderMikhmonPrint, stripUnsafeVoucherTemplate } = require('../utils/mikhmonPrintTemplate');
 const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings, sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
-const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel, guardHotspotProfileFoundation } = require('../utils/mikhmonParser');
+const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel, guardHotspotProfileFoundation, guardVoucherBatchProfileFoundation } = require('../utils/mikhmonParser');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
-const { classifyBatchSync, hasBatchOwnershipEvidence } = require('../utils/voucherBatchSync');
+const { classifyBatchSync, hasBatchOwnershipEvidence, decideBatchCommentRepair, trustedBatchCommentOwner } = require('../utils/voucherBatchSync');
+const { ensureVoucherPrintMarkColumns, planVoucherPrint, claimVoucherPrintMarks } = require('../utils/voucherPrintMark');
 const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
-const { voucherStatusLabel, voucherUsageLabel, batchSellerName, voucherBatchStatusLabel, reconcilePackageStock, pickPrintPhone, buildMikhmonVoucherComment, parseVoucherCommentSource } = require('../utils/voucherSourceSummary');
+const { voucherStatusLabel, voucherUsageLabel, batchSellerName, voucherBatchStatusLabel, reconcilePackageStock, pickPrintPhone, buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const attendanceSvc = require('../services/attendanceService');
 const payrollSvc = require('../services/payrollService');
@@ -3125,61 +3126,10 @@ router.get('/agents/reports.csv', requireAdminSession, requireSidebarMenuAccess(
     source: agentId ? null : (req.query.source || null),
     q: req.query.q || '', page: 1, pageSize: 1000
   });
-  let csv = 'No,Tanggal,Jam,Username,Profil,Seller,Sumber,Komentar,Harga\n';
-  if (report.csvNotice || report.partialLabel) csv += '# ' + String(report.csvNotice || report.partialLabel).replace(/[\r\n]+/g, ' ') + '\n';
-  (report.allFilteredRows || []).forEach((r, i) => {
-    csv += [i + 1, r.date, r.time, r.username, r.profile, r.agentName || '',
-      (r.reversal ? 'Reversal ' : '')
-        + ((report.sourceLabels || {})[r.source] || 'Sumber belum terbaca'),
-      r.comment,
-      r.amountKnown ? r.amount : ''].map(csvCell).join(',') + '\n';
-  });
-  csv += ['', '', '', '', '', '', '', (req.query.source || req.query.q) ? 'SUBTOTAL SESUAI FILTER' : 'TOTAL',
-    report.filteredTotal ? report.filteredTotal.amount : ''].map(csvCell).join(',') + '\n';
-  const rec = report.reconciliation;
-  if (rec && rec.reportAvailable && !agentId) {
-    const line = (label, count, amount) => {
-      csv += ['', '', '', '', '', '', '', label,
-        amount === null || amount === undefined ? '' : amount].map(csvCell).join(',')
-        + ` # ${count} transaksi\n`;
-    };
-    csv += '\nREKONSILIASI BILLING VS MIKHMON (periode, sebelum filter sumber/cari)\n';
-    line('Total Mikhmon mentah', rec.mikhmonRawCount, rec.mikhmonRawAmount);
-    line('Duplikat script persis dikeluarkan', rec.duplicatesReport, -rec.duplicatesReportAmount);
-    line('Selisih harga jual tercatat vs harga profil', rec.priceDifferenceCount, rec.priceDifference);
-    line('Tercatat periode ini belum teraktivasi periode ini', rec.recordedUnmatchedCount, rec.recordedUnmatchedAmount);
-    line('Aktivasi tercatat di luar periode', rec.matchedOutsidePeriodCount, -rec.matchedOutsidePeriodAmount);
-    line('Reversal periode ini (seller/refund publik)', rec.reversalCount || 0, -(rec.reversalAmount || 0));
-    line('Total Billing bersih', rec.billingCount, rec.billingAmount);
-    line('Sisa belum jelas (wajib 0)', 0, rec.residual);
-  }
-  const attrCsv = report.attribution;
-  if (attrCsv && !agentId) {
-    csv += '\nDEKOMPOSISI OMZET PERIODE (sebelum filter sumber/cari)\n';
-    const dline = (label, bucket) => {
-      csv += ['', '', '', '', '', '', '', label,
-        bucket ? bucket.amount : ''].map(csvCell).join(',')
-        + ` # ${bucket ? bucket.count : 0} transaksi\n`;
-    };
-    dline('Tercatat Billing bersih', attrCsv.recorded);
-    dline('Aktivasi Mikhmon belum tercatat', attrCsv.activationUnrecorded);
-    dline('Omzet seller cocok (termasuk Seller tidak tercatat)', attrCsv.seller);
-    dline('Omzet bukan seller (publik/admin/belum cocok/belum diketahui)', attrCsv.nonSeller);
-    dline('Di antaranya belum cocok seller', attrCsv.unmatched);
-    dline('Total omzet', attrCsv.total);
-    csv += ['', '', '', '', '', '', '', 'Sisa dekomposisi (wajib 0)',
-      attrCsv.residual].map(csvCell).join(',') + '\n';
-  }
-  if ((report.unmatched || []).length && !agentId) {
-    csv += '\nBELUM COCOK SELLER (rincian nama di comment, tidak ditebak)\n';
-    csv += 'Nama di Comment,Alasan,Batch,Profil,Durasi,Transaksi,Omzet,Contoh Comment\n';
-    for (const g of report.unmatched) {
-      csv += [g.name, g.reason, (g.batches || []).join(' '),
-        (g.profiles || []).join(' '), (g.validities || []).join(' '),
-        g.count, g.amount, (g.comments || [])[0] || '']
-        .map(csvCell).join(',') + '\n';
-    }
-  }
+  const sellerRow = agentId
+    ? db.prepare('SELECT name FROM agents WHERE id = ?').get(agentId) : null;
+  const csv = require('../utils/voucherReportExport')
+    .buildAgentReportCsv(report, { sellerName: sellerRow ? sellerRow.name : null });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition',
     `attachment; filename="laporan-omzet-voucher-${year}-${String(month).padStart(2, '0')}.csv"`);
@@ -9622,19 +9572,24 @@ router.post('/api/webhook/payment-notif/clear', requireAdminSession, restrictToA
   }
 });
 
-// Guard anti cetak/CSV dobel batch voucher. Skema tidak punya
-// penanda sudah-dicetak per voucher (tidak ada kolom printed*),
-// dan voucher lama tanpa penanda tidak boleh dianggap belum
-// tercetak (stok lama bisa saja sudah dicetak). Cara paling aman
-// tanpa mengubah voucher lama: batch yang masih dibuat
-// (creating/pending) DITOLAK cetak/CSV-nya — contoh minta 500 baru
-// jadi 200 lalu cetak, sesudah selesai 500 cetak lagi membuat 200
-// pertama tercetak dua kali. Batch partial (selesai sebagian, ada
-// yang gagal) berhenti di peringatan jelas dan hanya lanjut bila
-// admin sengaja mengonfirmasi, karena Buat Ulang Gagal + cetak
-// lagi juga mendobel yang sudah tercetak. Batch selesai/legacy
-// tidak diganggu; cetak ulang batch selesai tidak bisa dideteksi
-// tanpa penanda, jadi tidak diklaim ada peringatannya.
+// Guard anti cetak/CSV dobel batch voucher.
+// - Status siap yang ada tetap patokan: hanya voucher siap
+//   (filterPrintableVouchers) yang keluar, sisanya disaring
+//   dan dinyatakan jumlahnya.
+// - Batch yang masih dibuat (creating/pending) DITOLAK — contoh
+//   minta 500 baru jadi 200 lalu cetak, sesudah selesai 500
+//   cetak lagi membuat 200 pertama tercetak dua kali.
+// - Batch partial berhenti di peringatan dan hanya lanjut bila
+//   admin mengonfirmasi (confirm_partial=1).
+// - Penanda sudah-dicetak (printed_at/print_count, kolom aditif
+//   utils/voucherPrintMark) mulai sekarang: voucher lama tanpa
+//   penanda TIDAK diblokir dan tidak dianggap belum tercetak;
+//   keluaran pertama menandainya, keluaran berikutnya atas
+//   voucher berpenanda wajib konfirmasi eksplisit
+//   (confirm_reprint=1 untuk semua, atau only_unprinted=1 untuk
+//   hanya yang belum ditandai — mis. sesudah Buat Ulang Gagal).
+//   Penandaan atomik tepat sebelum keluaran dikirim, hanya
+//   voucher yang ikut keluaran.
 function voucherBatchPrintGuard(req, res, batch, allVouchers, kind) {
   const status = String(batch.status || '').trim().toLowerCase();
   const printFilter = moneyPolicy.filterPrintableVouchers(
@@ -9644,11 +9599,21 @@ function voucherBatchPrintGuard(req, res, batch, allVouchers, kind) {
   const totalRows = allVouchers.length;
   const qtyTotal = Number(batch.qty_total) > 0
     ? Math.floor(Number(batch.qty_total)) : totalRows;
+  const truthyQuery = (v) => ['1', 'true', 'yes', 'on'].includes(
+    String(v || '').trim().toLowerCase());
+  const confirmReprint = truthyQuery(req.query.confirm_reprint);
+  const onlyUnprinted = truthyQuery(req.query.only_unprinted);
+  const printPlan = planVoucherPrint(printFilter.printable,
+    { confirmReprint, onlyUnprinted });
   res.setHeader('X-Voucher-Batch-Status', status || 'tidak-tercatat');
   res.setHeader('X-Voucher-Ready-Count', String(ready));
   res.setHeader('X-Voucher-Skipped-Count', String(skipped));
   res.setHeader('X-Voucher-Total-Count', String(qtyTotal));
-  const counts = { printFilter, ready, skipped, totalRows, qtyTotal, status };
+  res.setHeader('X-Voucher-Print-Marked-Count', String(printPlan.markedCount));
+  res.setHeader('X-Voucher-Print-Unmarked-Count', String(printPlan.unmarkedCount));
+  res.setHeader('X-Voucher-Output-Count', String(printPlan.selected.length));
+  const counts = { printFilter, ready, skipped, totalRows, qtyTotal, status,
+    printPlan, confirmReprint, onlyUnprinted };
   if (status === 'creating' || status === 'pending') {
     res.status(409).send(
       `${kind} ditolak: batch #${batch.id} masih dibuat ` +
@@ -9681,7 +9646,117 @@ function voucherBatchPrintGuard(req, res, batch, allVouchers, kind) {
       `</body></html>`);
     return { ...counts, blocked: true };
   }
+  if (printPlan.blocked) {
+    sendVoucherReprintConfirm(req, res, batch, kind, counts);
+    return { ...counts, blocked: true };
+  }
   return { ...counts, blocked: false };
+}
+
+// Halaman konfirmasi cetak/CSV ulang voucher berpenanda.
+// Dua pilihan eksplisit: hanya yang belum ditandai (aman untuk
+// susulan Buat Ulang Gagal), atau semua termasuk yang sudah
+// ditandai (cetak ulang sungguhan, mis. kertas rusak).
+function sendVoucherReprintConfirm(req, res, batch, kind, counts) {
+  const { printPlan } = counts;
+  const base = `/admin/vouchers/batches/${batch.id}/`
+    + `${kind === 'CSV' ? 'export.csv' : 'print'}`;
+  const keep = [];
+  if (kind === 'Cetak' && req.query.style) {
+    keep.push(`style=${encodeURIComponent(String(req.query.style))}`);
+  }
+  if (['1', 'true', 'yes', 'on'].includes(
+      String(req.query.confirm_partial || '').trim().toLowerCase())) {
+    keep.push('confirm_partial=1');
+  }
+  const suffix = keep.length ? `&${keep.join('&')}` : '';
+  const lastMarked = printPlan.marked
+    .map(v => String(v.printed_at || '').trim().slice(0, 19))
+    .filter(Boolean).sort().pop();
+  const onlyLink = printPlan.unmarkedCount > 0
+    ? `<p><a href="${base}?only_unprinted=1${suffix}">`
+      + `${kind} hanya ${printPlan.unmarkedCount} voucher yang belum ditandai</a> `
+      + `(pilihan aman, yang sudah ditandai tidak ikut)</p>`
+    : '';
+  res.status(409).type('html').send(
+    `<!DOCTYPE html><html lang="id"><meta charset="utf-8">`
+    + `<title>Peringatan ${kind} Ulang Batch</title>`
+    + `<body style="font-family:Arial,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#0f172a">`
+    + `<h1 style="font-size:20px">Batch #${batch.id} sudah pernah dikeluarkan untuk ${kind.toLowerCase()}</h1>`
+    + `<p>${printPlan.markedCount} dari ${counts.ready} voucher siap sudah `
+    + `berpenanda sudah-dicetak${lastMarked ? ` (terakhir ${lastMarked} WIB)` : ''}, `
+    + `${printPlan.unmarkedCount} belum ditandai. Voucher lama tanpa penanda `
+    + `tidak diblokir; penanda ini hanya dari keluaran cetak/CSV sesudah `
+    + `penanda diaktifkan.</p>`
+    + `<p><b>Kalau ${kind.toLowerCase()} semua lagi</b>, ${printPlan.markedCount} `
+    + `voucher itu akan tercetak dua kali dan bisa terjual dobel.</p>`
+    + onlyLink
+    + `<p><a href="${base}?confirm_reprint=1${suffix}">Saya paham, tetap `
+    + `${kind.toLowerCase()} ulang semua ${counts.ready} voucher siap</a></p>`
+    + `</body></html>`);
+}
+
+// Tandai keluaran tepat sebelum dikirim. Konflik klaim (permintaan
+// lain mendahului menandai) pada jalur tanpa konfirmasi cetak
+// ulang menghentikan keluaran ini dan meminta konfirmasi;
+// kegagalan penanda lain (kolom/DB) tidak mengunci keluaran,
+// tetapi dinyatakan lewat header + catatan pemanggil.
+function claimVoucherBatchPrint(req, res, batch, kind, guard, selected) {
+  const claim = claimVoucherPrintMarks(db, batch.id,
+    selected.map(v => v.id), { allowMarked: guard.confirmReprint });
+  if (claim.ok) {
+    res.setHeader('X-Voucher-Print-Mark',
+      guard.confirmReprint ? 'reprint-confirmed' : 'marked');
+    return { ...claim, proceed: true, warning: null };
+  }
+  if (claim.conflict && !guard.confirmReprint) {
+    // Keadaan berubah sesudah rencana dibuat: baca ulang hitungan
+    // berpenanda dari baris siap yang sama, lalu minta konfirmasi.
+    const fresh = planVoucherPrint(
+      guard.printFilter.printable.map(v => {
+        const row = db.prepare(
+          'SELECT printed_at, print_count FROM vouchers WHERE id = ?')
+          .get(v.id);
+        return row ? { ...v, ...row } : v;
+      }), {});
+    sendVoucherReprintConfirm(req, res, batch, kind,
+      { ...guard, printPlan: fresh });
+    return { ...claim, proceed: false, warning: null };
+  }
+  res.setHeader('X-Voucher-Print-Mark', 'unavailable');
+  return { ...claim, proceed: true,
+    warning: 'Penanda sudah-dicetak tidak bisa ditulis'
+      + (claim.error ? ` (${claim.error})` : '')
+      + '; keluaran ini tidak tercatat penandanya, hati-hati cetak/CSV ulang.' };
+}
+
+// Baris voucher batch untuk cetak/CSV, termasuk penanda bila
+// kolomnya bisa dipastikan ada; tanpa kolom, penanda kosong
+// (voucher lama tidak diblokir) dan penandaan akan memperingatkan.
+function voucherBatchPrintRows(batchId) {
+  const ensured = ensureVoucherPrintMarkColumns(db);
+  const markCols = ensured.ok
+    ? ', printed_at, print_count'
+    : ', NULL AS printed_at, 0 AS print_count';
+  const rows = db.prepare(`
+    SELECT id, code, password, profile_name, comment, status, used_at${markCols}
+    FROM vouchers
+    WHERE batch_id = ?
+    ORDER BY code ASC
+  `).all(batchId);
+  return { rows, markReady: ensured.ok, markError: ensured.error || null };
+}
+
+// Subquery hitungan voucher berpenanda untuk daftar/detail batch;
+// 0 bila kolom penanda belum bisa dipastikan (bukan karangan).
+function voucherPrintedCountSql() {
+  return ensureVoucherPrintMarkColumns(db).ok
+    ? `(SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
+        AND v.used_at IS NULL
+        AND COALESCE(v.status,'') IN ('created','ready','seen','unused')
+        AND (v.printed_at IS NOT NULL OR COALESCE(v.print_count, 0) > 0))
+       AS printed_count,`
+    : '0 AS printed_count,';
 }
 
 router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('vouchers'), async (req, res) => {
@@ -9698,13 +9773,9 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, 
   // cache browser/proxy; URL cetak tidak membawa token.
   res.setHeader('Cache-Control', 'private, no-store');
 
-  const allVouchers = db.prepare(`
-    SELECT code, password, profile_name, comment, status, used_at
-    FROM vouchers
-    WHERE batch_id = ?
-    ORDER BY code ASC
-  `).all(batchId);
-  // Batch masih dibuat ditolak; partial wajib konfirmasi sadar.
+  const allVouchers = voucherBatchPrintRows(batchId).rows;
+  // Batch masih dibuat ditolak; partial/cetak ulang berpenanda
+  // wajib konfirmasi sadar.
   const printGuard = voucherBatchPrintGuard(req, res, batch, allVouchers, 'Cetak');
   if (printGuard.blocked) return;
   // Harga batch hilang/Rp0 tidak dicetak sebagai voucher gratis.
@@ -9714,10 +9785,14 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, 
   // Cetak hanya kode valid siap pakai; terpakai/gagal/pending/missing
   // tidak ikut tercetak dan jumlah yang disaring dinyatakan jujur.
   const printFilter = printGuard.printFilter;
-  const vouchers = printFilter.printable;
+  // Keluaran sesuai rencana penanda: semua siap, atau hanya
+  // yang belum ditandai bila admin memilih itu.
+  const vouchers = printGuard.printPlan.selected;
   if (!vouchers.length) {
-    return res.status(409).send('Tidak ada kode voucher valid siap cetak di batch ini (' +
-      printFilter.skipped + ' kode disaring karena terpakai/gagal/belum terverifikasi). Sinkronkan batch dulu.');
+    return res.status(409).send(printGuard.onlyUnprinted
+      ? 'Semua voucher siap di batch ini sudah berpenanda sudah-dicetak; tidak ada yang belum ditandai untuk dicetak. Cetak ulang semua hanya lewat konfirmasi cetak ulang.'
+      : 'Tidak ada kode voucher valid siap cetak di batch ini (' +
+        printFilter.skipped + ' kode disaring karena terpakai/gagal/belum terverifikasi). Sinkronkan batch dulu.');
   }
   res.setHeader('X-Voucher-Print-Skipped', String(printFilter.skipped));
 
@@ -9954,6 +10029,24 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
     }
   }
 
+  // Tandai tepat sebelum halaman dikirim; konflik klaim berarti
+  // permintaan lain mendahului, keluaran ini berhenti di
+  // konfirmasi cetak ulang (halaman konfirmasi sudah terkirim).
+  const printClaim = claimVoucherBatchPrint(
+    req, res, batch, 'Cetak', printGuard, vouchers);
+  if (!printClaim.proceed) return;
+  const printNotices = [];
+  if (printGuard.skipped > 0) {
+    printNotices.push(`${printGuard.skipped} kode disaring (terpakai/gagal/belum terverifikasi); yang dicetak ${vouchers.length} dari ${printGuard.qtyTotal} voucher diminta.`);
+  }
+  if (printGuard.onlyUnprinted) {
+    printNotices.push(`Hanya ${vouchers.length} voucher belum-ditandai yang dicetak; ${printGuard.printPlan.markedCount} voucher berpenanda sudah-dicetak tidak ikut.`);
+  } else if (printGuard.confirmReprint && printGuard.printPlan.markedCount > 0) {
+    printNotices.push(`Cetak ulang terkonfirmasi: ${printGuard.printPlan.markedCount} voucher yang sudah berpenanda ikut dicetak lagi.`);
+  }
+  if (printClaim.warning) printNotices.push(printClaim.warning);
+  else printNotices.push(`${vouchers.length} voucher ini sudah ditandai sudah-dicetak; membuka cetak/CSV batch ini lagi akan meminta konfirmasi.`);
+
   res.render('admin/print_vouchers', {
     title: 'Cetak Voucher',
     company: company(),
@@ -9970,9 +10063,9 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
     printReadyCount: printGuard.ready,
     printSkippedCount: printGuard.skipped,
     printTotalCount: printGuard.qtyTotal,
-    printNotice: printGuard.skipped > 0
-      ? `${printGuard.skipped} kode disaring (terpakai/gagal/belum terverifikasi); yang dicetak ${printGuard.ready} dari ${printGuard.qtyTotal} voucher diminta.`
-      : null
+    printMarkedCount: printGuard.printPlan.markedCount,
+    printOutputCount: vouchers.length,
+    printNotice: printNotices.join(' ') || null
   });
 });
 
@@ -9988,14 +10081,10 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, restrictToAd
   if (!batch) return res.status(404).send('Batch tidak ditemukan');
 
   res.setHeader('Cache-Control', 'private, no-store');
-  const allVouchers = db.prepare(`
-    SELECT code, password, profile_name, comment, status, used_at
-    FROM vouchers
-    WHERE batch_id = ?
-    ORDER BY code ASC
-  `).all(batchId);
+  const allVouchers = voucherBatchPrintRows(batchId).rows;
   // Guard yang sama dengan cetak: batch masih dibuat ditolak,
-  // partial wajib konfirmasi sadar, agar CSV tidak dobel.
+  // partial/ekspor ulang berpenanda wajib konfirmasi sadar,
+  // agar CSV tidak dobel.
   const csvGuard = voucherBatchPrintGuard(req, res, batch, allVouchers, 'CSV');
   if (csvGuard.blocked) return;
   // Harga Rp0/hilang konsisten dengan cetak: ditolak, bukan CSV
@@ -10006,10 +10095,14 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, restrictToAd
   }
   // CSV hanya voucher SIAP persis sama cetak (filterPrintableVouchers):
   // failed/pending/missing/terpakai/password kosong tidak ikut.
-  const vouchers = csvGuard.printFilter.printable;
+  // Keluaran sesuai rencana penanda (semua siap / hanya belum
+  // ditandai / ekspor ulang terkonfirmasi).
+  const vouchers = csvGuard.printPlan.selected;
   if (!vouchers.length) {
-    return res.status(409).send('Tidak ada kode voucher valid siap ekspor di batch ini (' +
-      csvGuard.skipped + ' kode disaring karena terpakai/gagal/belum terverifikasi). Sinkronkan batch dulu.');
+    return res.status(409).send(csvGuard.onlyUnprinted
+      ? 'Semua voucher siap di batch ini sudah berpenanda sudah-dicetak; tidak ada yang belum ditandai untuk diekspor. Ekspor ulang semua hanya lewat konfirmasi ekspor ulang.'
+      : 'Tidak ada kode voucher valid siap ekspor di batch ini (' +
+        csvGuard.skipped + ' kode disaring karena terpakai/gagal/belum terverifikasi). Sinkronkan batch dulu.');
   }
   res.setHeader('X-Voucher-Csv-Skipped', String(csvGuard.skipped));
 
@@ -10035,14 +10128,32 @@ router.get('/vouchers/batches/:id/export.csv', requireAdminSession, restrictToAd
   }
   // Jumlah disaring dinyatakan di berkasnya sendiri (bukan hanya
   // header HTTP yang tidak terlihat sesudah unduh).
-  lines.push(`# Ringkasan ekspor batch #${batchId}: ${csvGuard.ready} voucher siap diekspor, ` +
+  lines.push(`# Ringkasan ekspor batch #${batchId}: ${vouchers.length} voucher diekspor ` +
+    `dari ${csvGuard.ready} voucher siap, ` +
     `${csvGuard.skipped} disaring (terpakai/gagal/belum terverifikasi/password kosong) ` +
     `dari ${csvGuard.totalRows} baris batch (${csvGuard.qtyTotal} voucher diminta). ` +
     `Hanya voucher siap yang diekspor, sama seperti cetak.`);
+  if (csvGuard.onlyUnprinted) {
+    lines.push(`# Hanya voucher belum-ditandai yang diekspor; ` +
+      `${csvGuard.printPlan.markedCount} voucher berpenanda sudah-dicetak tidak ikut.`);
+  } else if (csvGuard.confirmReprint && csvGuard.printPlan.markedCount > 0) {
+    lines.push(`# Ekspor ulang terkonfirmasi: ${csvGuard.printPlan.markedCount} ` +
+      `voucher yang sudah berpenanda ikut diekspor lagi.`);
+  }
   if (csvGuard.status === 'partial') {
     lines.push(`# PERINGATAN: batch ini selesai sebagian (${csvGuard.ready} dari ${csvGuard.qtyTotal} diminta). ` +
       `Ekspor lagi sesudah voucher gagal dibuat ulang akan mendobel ${csvGuard.ready} voucher ini.`);
   }
+  // Tandai tepat sebelum berkas dikirim; konflik klaim berhenti
+  // di konfirmasi ekspor ulang, kegagalan penanda dinyatakan
+  // di berkasnya sendiri.
+  const csvClaim = claimVoucherBatchPrint(
+    req, res, batch, 'CSV', csvGuard, vouchers);
+  if (!csvClaim.proceed) return;
+  lines.push(csvClaim.warning
+    ? `# PERINGATAN PENANDA: ${csvClaim.warning}`
+    : `# ${vouchers.length} voucher ini sudah ditandai sudah-dicetak; ` +
+      `ekspor/cetak batch ini lagi akan meminta konfirmasi.`);
 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename=vouchers_batch_${batchId}.csv`);
@@ -10098,6 +10209,7 @@ router.get('/api/vouchers/batches', requireAdmin, async (req, res) => {
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
         AND b.router_id IS NOT NULL AND v.used_at IS NULL
         AND COALESCE(v.status,'') IN ('created','ready','seen','unused')) AS ready_count,
+      ${voucherPrintedCountSql()}
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
         AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count,
       a.name AS seller_agent_name, a.username AS seller_username,
@@ -10198,6 +10310,7 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
         AND b.router_id IS NOT NULL AND v.used_at IS NULL
         AND COALESCE(v.status,'') IN ('created','ready','seen','unused')) AS ready_count,
+      ${voucherPrintedCountSql()}
       (SELECT COUNT(1) FROM vouchers v WHERE v.batch_id = b.id
         AND COALESCE(v.status,'') IN ('missing','failed','pending')) AS unverified_count,
       a.name AS seller_agent_name, a.username AS seller_username,
@@ -10212,8 +10325,11 @@ router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
   if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
   res.setHeader('Cache-Control', 'private, no-store');
 
+  const detailMarkCols = ensureVoucherPrintMarkColumns(db).ok
+    ? ', printed_at, print_count'
+    : ', NULL AS printed_at, 0 AS print_count';
   const vouchers = db.prepare(`
-    SELECT id, code, password, profile_name, status, used_at, last_seen_comment, last_seen_uptime, last_seen_at
+    SELECT id, code, password, profile_name, status, used_at, last_seen_comment, last_seen_uptime, last_seen_at${detailMarkCols}
     FROM vouchers
     WHERE batch_id = ?
     ORDER BY code ASC
@@ -10314,10 +10430,33 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       .filter(p => String((p && p.name) || '').trim() === profileName);
     if (!matchingProfiles.length) { if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'validasi batch gagal sebelum batch dibuat'); return res.status(400).json({ error: 'Profile Hotspot tidak ditemukan di router tujuan. Pilih profile dari router itu.' }); }
 
-    // Metadata efektif satu sumber dengan tampilan/Paket Voucher:
-    // on-login MikroTik bila sah, Paket Voucher router+profile yang
-    // sama bila bacaan on-login sesaat kosong/parsial. Profil tampil
-    // 7-Jam Rp2.500 \u2022 7h tidak boleh ditolak generate.
+    // Fondasi batch admin WAJIB Remove & Record (remc) utuh:
+    // meta remc + badan scheduler monitor + badan record omzet,
+    // dinilai dari on-login profil di router tujuan SEBELUM batch
+    // dan user voucher dibuat. Profil rem/ntc/ntfc/meta saja
+    // ditolak jelas di sini; harga/durasi Paket Voucher tidak
+    // menggantikan fondasi. Voucher lama tidak diubah/dimigrasi.
+    let profile = null;
+    let foundationGuard = null;
+    for (const candidate of matchingProfiles) {
+      const guard = guardVoucherBatchProfileFoundation(candidate);
+      if (!foundationGuard) foundationGuard = guard;
+      if (guard.ok) { profile = candidate; foundationGuard = guard; break; }
+    }
+    if (!profile) {
+      if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'fondasi profil batch ditolak sebelum batch/user dibuat');
+      return res.status(400).json({
+        error: foundationGuard.error,
+        code: 'VOUCHER_PROFILE_FOUNDATION_REQUIRED',
+        profile: profileName,
+        foundationMode: foundationGuard.mode,
+        foundationMissing: foundationGuard.missing
+      });
+    }
+
+    // Metadata efektif satu sumber dengan tampilan/Paket Voucher
+    // untuk harga/durasi batch; fondasi di atas sudah terbukti
+    // dari on-login profil terpilih ini.
     let pkg = null;
     try {
       pkg = db.prepare(`
@@ -10327,12 +10466,7 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       `).get(routerId, profileName) || null;
     } catch (_) {}
     if (pkg && !moneyStatus42.isMoneyBooleanTrue(pkg.is_active)) { /* Audit45 #2 */ if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'validasi batch gagal sebelum batch dibuat'); return res.status(400).json({ error: 'Paket voucher nonaktif tidak bisa digenerate. Aktifkan paket dulu bila memang akan dijual.' }); }
-    let profile = matchingProfiles[0];
-    let meta = null;
-    for (const candidate of matchingProfiles) {
-      const resolved = resolveVoucherProfileMetadata(candidate, pkg);
-      if (resolved) { profile = candidate; meta = resolved; break; }
-    }
+    const meta = resolveVoucherProfileMetadata(profile, pkg);
     if (!meta || !meta.validity) { if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'validasi batch gagal sebelum batch dibuat'); return res.status(400).json({ error: 'Profile belum memiliki metadata harga/durasi di MikroTik maupun Paket Voucher. Sinkronkan Paket Voucher dari MikroTik lalu coba lagi.' }); }
     const mode = String(req.body.mode || 'voucher').trim().toLowerCase();
     if (!['voucher', 'member'].includes(mode)) {
@@ -10430,8 +10564,21 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     // bukan omzet lunas; saldo seller tidak didebit diam-diam.
     try {
       require('../services/moneyAudit32Service').ensureMoneyAudit32Schema(db);
-      db.prepare('UPDATE voucher_batches SET settlement_status=?, created_by_agent_id=? WHERE id=?')
-        .run(sellerId > 0 ? 'physical_unsettled' : 'admin_stock', sellerId > 0 ? sellerId : null, batchRes.lastInsertRowid);
+      // Snapshot harga beli piutang terpisah dari harga cetak/jual
+      // (batch.price): custom seller bila ada, selain itu Harga
+      // Utama/Mikhmon; override manual beralasan menang. Kolom
+      // aditif, batch lama NULL tidak diubah.
+      try { db.prepare('ALTER TABLE voucher_batches ADD COLUMN unit_cost INTEGER').run(); } catch (_) {}
+      let unitCost = null;
+      if (sellerId > 0) {
+        const overridden = priceInput !== undefined && priceInput !== null &&
+          String(priceInput).trim() !== '' && price !== Number(meta.price || 0);
+        unitCost = overridden ? price
+          : require('../services/agentService')
+            .getSellerPhysicalUnitPrice(sellerId, routerId, profileName).unitPrice;
+      }
+      db.prepare('UPDATE voucher_batches SET settlement_status=?, created_by_agent_id=?, unit_cost=? WHERE id=?')
+        .run(sellerId > 0 ? 'physical_unsettled' : 'admin_stock', sellerId > 0 ? sellerId : null, unitCost, batchRes.lastInsertRowid);
     } catch (_) {}
     const batchId = Number(batchRes.lastInsertRowid);
     const comment = buildMikhmonVoucherComment({
@@ -10532,6 +10679,49 @@ router.post('/api/vouchers/batches/:id/retry-failed', requireAdmin, async (req, 
          AND LOWER(TRIM(COALESCE(status,''))) IN ('failed','missing')`
     ).get(batchId).c;
     if (!failed) return res.json({ success: true, batchId, retried: 0, message: 'Tidak ada voucher gagal di batch ini.' });
+    // Buat ulang membuat user voucher baru, jadi fondasi profil
+    // dinilai lagi persis generate batch: wajib remc utuh di
+    // router batch ini sebelum status/user disentuh. Batch dan
+    // voucher lama tidak diubah bila profilnya kini rem/ntc/
+    // meta saja; perbaiki profil dulu lalu buat ulang.
+    let retryRouterId;
+    try {
+      retryRouterId = voucherDestinationRouterId(
+        req, batch.router_id ?? req.query.routerId);
+    } catch (e) {
+      return res.status(400).json({ error: e.message, code: e.code || null });
+    }
+    let retryProfiles;
+    try {
+      retryProfiles = await mikrotikService.getHotspotUserProfiles(retryRouterId);
+    } catch (e) {
+      return res.status(502).json({
+        error: 'Profil hotspot router batch belum terbaca (' + e.message
+          + '); buat ulang ditahan, tidak ada user voucher yang dibuat. Coba lagi sesudah MikroTik terbaca.',
+        code: 'VOUCHER_PROFILE_UNREADABLE' });
+    }
+    const retryCandidates = (Array.isArray(retryProfiles) ? retryProfiles : [])
+      .filter(p => String((p && p.name) || '').trim()
+        === String(batch.profile_name || '').trim());
+    if (!retryCandidates.length) {
+      return res.status(400).json({
+        error: `Profil "${batch.profile_name}" tidak ditemukan di router batch ini. Buat ulang ditahan dan tidak ada user voucher yang dibuat; voucher lama tidak diubah.`,
+        code: 'VOUCHER_PROFILE_NOT_FOUND' });
+    }
+    let retryGuard = null;
+    for (const candidate of retryCandidates) {
+      const guard = guardVoucherBatchProfileFoundation(candidate);
+      if (!retryGuard) retryGuard = guard;
+      if (guard.ok) { retryGuard = guard; break; }
+    }
+    if (!retryGuard.ok) {
+      return res.status(400).json({
+        error: retryGuard.error,
+        code: 'VOUCHER_PROFILE_FOUNDATION_REQUIRED',
+        profile: batch.profile_name,
+        foundationMode: retryGuard.mode,
+        foundationMissing: retryGuard.missing });
+    }
     db.prepare("UPDATE voucher_batches SET status='creating' WHERE id=?").run(batchId);
     setImmediate(() => createVoucherBatchAsync(batchId, { includeFailed: true })
       .catch(e => logger.error('[VoucherBatch] Buat ulang gagal: ' + (e?.message || e))));
@@ -10577,11 +10767,27 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     // Perbaiki comment batch lama yang terlanjur salah di MikroTik
     // (mis. batch ADHAR terbaca vc-Cyber 7h) saat Imam pencet
     // Sinkron: comment disamakan format Mikhmon dari seller
-    // tersimpan. Hanya voucher belum terpakai + kode unik + profil
-    // sama; comment voucher terpakai (tanggal kedaluwarsa Mikhmon)
-    // tidak ditimpa.
+    // tersimpan batch (created_by_agent_id). Hanya voucher belum
+    // terpakai + kode unik + profil sama; comment voucher terpakai
+    // (tanggal kedaluwarsa Mikhmon) tidak ditimpa. Comment vc-
+    // batch lain / seller lain TIDAK ditimpa (ciri omzet pemiliknya;
+    // menimpanya memindahkan atribusi diam-diam) — dilewati dan
+    // dihitung jujur di hasil sinkron.
     let commentRepaired = 0;
     let commentRepairFailed = 0;
+    let commentRepairSkippedForeign = 0;
+    let batchSellerName = null;
+    if (batch.created_by_agent_id) {
+      try {
+        const sellerRow = db.prepare(
+          'SELECT name, username FROM agents WHERE id = ?')
+          .get(batch.created_by_agent_id);
+        if (sellerRow) {
+          batchSellerName = String(sellerRow.name
+            || sellerRow.username || '').trim() || null;
+        }
+      } catch (_) {}
+    }
     const usersByCode = new Map();
     const duplicateCodes = new Set();
     for (const u of (Array.isArray(users) ? users : [])) {
@@ -10598,23 +10804,36 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       const user = usersByCode.get(String(voucher.code || ''));
       const userId = user && (user.id || user['.id']);
       if (!userId) continue;
-      const stored = parseVoucherCommentSource(voucher.comment);
-      const desired = buildMikhmonVoucherComment({
+      const desiredOwner = trustedBatchCommentOwner({
+        batch, storedComment: voucher.comment,
+        sellerName: batchSellerName });
+      const desired = desiredOwner ? buildMikhmonVoucherComment({
         batchId, date: batch.created_at,
-        owner: (stored && stored.name) || batch.created_by || 'admin',
+        owner: desiredOwner,
         validity: batch.validity
-      });
+      }) : '';
       const currentComment = String(user.comment || '').trim();
-      if (currentComment === desired) {
+      const decision = decideBatchCommentRepair({
+        batchId, currentComment, desiredComment: desired,
+        desiredOwner, createdBy: batch.created_by });
+      if (decision.action === 'keep') {
         if (String(voucher.comment || '').trim() !== desired) {
-          try { db.prepare('UPDATE vouchers SET comment = ? WHERE id = ?').run(desired, voucher.id); } catch (_) {}
+          try { db.prepare('UPDATE vouchers SET comment = ? WHERE id = ? AND batch_id = ?').run(desired, voucher.id, batchId); } catch (_) {}
         }
         continue;
       }
-      if (currentComment && !/^vc\b|^vc-/i.test(currentComment)) continue;
+      if (decision.action !== 'repair') {
+        if (decision.reason === 'foreign_batch'
+            || decision.reason === 'foreign_seller') {
+          commentRepairSkippedForeign++;
+        }
+        // Comment MikroTik + comment tercatat dibiarkan apa
+        // adanya; last_seen_comment tetap mencatat yang nyata.
+        continue;
+      }
       try {
         await mikrotikService.updateHotspotUser(userId, { comment: desired }, routerId);
-        db.prepare('UPDATE vouchers SET comment = ? WHERE id = ?').run(desired, voucher.id);
+        db.prepare('UPDATE vouchers SET comment = ? WHERE id = ? AND batch_id = ?').run(desired, voucher.id, batchId);
         a.comment = desired;
         commentRepaired++;
       } catch (_) {
@@ -10663,7 +10882,7 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       details: { routerId, total: counts.total, usedNew: counts.usedNew,
         missing: counts.missing, profileMismatch: counts.profileMismatch,
         disabled: counts.disabled, duplicates: counts.duplicates,
-        keptUsed: counts.keptUsed, blocked: counts.blocked || 0, commentRepaired, commentRepairFailed } }); } catch (_) {}
+        keptUsed: counts.keptUsed, blocked: counts.blocked || 0, commentRepaired, commentRepairFailed, commentRepairSkippedForeign } }); } catch (_) {}
 
     res.json({
       success: true, routerId,
@@ -10671,7 +10890,7 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
       profileMismatch: counts.profileMismatch, disabled: counts.disabled,
       duplicates: counts.duplicates, keptUsed: counts.keptUsed,
       passwordMismatch: counts.passwordMismatch || 0, healed: counts.healed || 0, blocked: counts.blocked || 0,
-      commentRepaired, commentRepairFailed,
+      commentRepaired, commentRepairFailed, commentRepairSkippedForeign,
       receivableReopened: !!(receivable && receivable.reopened),
       receivableDue: receivable ? receivable.amountDue : null
     });
@@ -11056,10 +11275,16 @@ router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res)
       const pkg = packageByProfile.get(String(r.name || '').trim()) || null;
       const meta = resolveVoucherProfileMetadata(r, pkg);
       const mikrotikMeta = meta && meta.mikrotik;
+      // Fondasi generate batch admin (remc utuh) agar pilihan
+      // profil bisa memperingatkan sebelum generate ditolak server.
+      const batchFoundation = guardVoucherBatchProfileFoundation(r);
       return {
         ...r,
         id: r.id || r['.id'],
         router_id: routerId,
+        batch_foundation_ok: batchFoundation.ok,
+        batch_foundation_mode: batchFoundation.mode,
+        batch_foundation_missing: batchFoundation.missing,
         mikrotik_price: mikrotikMeta ? Number(mikrotikMeta.price || 0) : null,
         mikrotik_validity: mikrotikMeta ? mikrotikMeta.validity : null,
         effective_price: meta ? Number(meta.price || 0) : null,
