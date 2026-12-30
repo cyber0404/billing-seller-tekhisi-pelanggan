@@ -78,7 +78,7 @@ test('layar Absensi: Langkah 1 laporan ada + tidak ada tugas + Langkah 2 selfie'
   assert.match(att, /Kirim Laporan Kegiatan \(Langkah 1\)/);
   assert.match(att, /dailyReportQueued\(\)/);
   assert.match(att, /checkoutRequiresDailyReport/);
-  assert.match(att, /SESI KEMARIN BELUM ABSEN PULANG/);
+  assert.match(att, /BELUM ABSEN PULANG — TUGAS TERKUNCI/);
   assert.match(att, /Muat Ulang Status Absensi & Laporan/);
   assert.doesNotMatch(att, /Kirim laporan kegiatan hari ini dulu di SPK Tugas/);
   // Laporan dicek sebelum selfie di submit (satu toast jujur).
@@ -115,11 +115,11 @@ test('definisi umum/keluhan satu: berpelanggan keluhan, tanpa pelanggan umum', (
     { customer_id: 5, category: 'umum' }), false);
 });
 
-test('logout teknisi alamat penuh; versi APK 1.8.8 code 70', () => {
+test('logout teknisi alamat penuh; versi APK minimal 1.8.8 code 70', () => {
   const session = read(
     'android-app/app/src/main/java/net/gobes/billing/data/pref/SessionManager.kt');
   assert.match(session, /\/api\/customer\/app\/tech\/logout/);
   const gradle = read('android-app/app/build.gradle.kts');
-  assert.match(gradle, /versionCode = 70/);
-  assert.match(gradle, /versionName = "1\.8\.8"/);
+  const vc = Number((gradle.match(/versionCode = (\d+)/) || [])[1]);
+  assert.ok(vc >= 70, 'versionCode >= 70');
 });

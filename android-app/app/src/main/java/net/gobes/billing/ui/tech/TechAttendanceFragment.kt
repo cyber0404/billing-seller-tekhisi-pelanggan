@@ -166,7 +166,7 @@ class TechAttendanceFragment : Fragment() {
     private fun launchCamera() {
         // Absen pulang: laporan harian dulu, baru selfie, agar foto
         // tidak kedaluwarsa (15 menit) selama mengisi laporan.
-        if (lastKnownStatus == "checked_in" &&
+        if (lastKnownStatus == "checked_in" && !zombieSession &&
             checkoutRequiresDailyReport &&
             dailyReportSubmitted != true && !dailyReportQueued()) {
             // Satu toast jujur + arahkan ke form Langkah 1 di
@@ -356,11 +356,8 @@ class TechAttendanceFragment : Fragment() {
             text = "🔄 Ganti Foto Selfie (Geo-Tagged)"
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#0284C7"))
         }
-        refreshSubmitEnabled()
-        btnSubmitAttendance?.apply {
-            text = if (text.contains("Absen Pulang")) "🏁 Selesai Tugas / Absen Pulang"
-                else "🟢 Absen Masuk Sekarang"
-        }
+        // v189: label tombol satu sumber refreshSubmitEnabled
+        // (zombie = Absen Pulang Sesi Kemarin, bukan Absen Masuk).
         refreshSubmitEnabled()
         context?.let { Toast.makeText(it, if (btnSubmitAttendance?.isEnabled == true) "📸 Foto + GPS sah, siap absen." else "📸 Foto diambil, GPS belum sah: $lastGpsReason", Toast.LENGTH_LONG).show() }
             if (oldSelfie != null && oldSelfie !== watermarked) {
@@ -780,17 +777,25 @@ class TechAttendanceFragment : Fragment() {
         val btn = btnSubmitAttendance ?: return
         btn.isEnabled = !submitting
         btn.alpha = 1f
-        val checkout = lastKnownStatus == "checked_in"
+        val checkout = lastKnownStatus == "checked_in" ||
+            lastKnownStatus == "zombie" || zombieSession
         btn.text = when {
             submitting -> "⏳ Mengirim Absensi…"
             checkout && checkoutRequiresDailyReport &&
                 dailyReportSubmitted != true && !dailyReportQueued() ->
                 "📋 Langkah 1: Kirim Laporan Kegiatan Dulu"
+            capturedSelfieBitmap == null && zombieSession ->
+                "📸 Ambil Foto Selfie Absen Pulang Sesi Kemarin" +
+                    if (lastKnownSessionDate.isNotBlank())
+                        " (" + lastKnownSessionDate + ")" else ""
             capturedSelfieBitmap == null && checkout ->
                 "📸 Langkah 2: Ambil Foto Selfie Absen Pulang"
             capturedSelfieBitmap == null ->
                 "📸 Ambil Foto Dulu untuk Absen Masuk"
             loc == null -> "📡 GPS Belum Sah — Ketuk untuk Periksa GPS"
+            zombieSession -> "🏁 Absen Pulang Sesi Kemarin" +
+                if (lastKnownSessionDate.isNotBlank())
+                    " (" + lastKnownSessionDate + ")" else ""
             checkout -> "🏁 Selesai Tugas / Absen Pulang"
             else -> "🟢 Absen Masuk Sekarang"
         }
@@ -822,7 +827,8 @@ class TechAttendanceFragment : Fragment() {
             timeZone = java.util.TimeZone.getTimeZone("Asia/Jakarta")
         }.format(Date())
 
-    private fun cacheAttendanceStatus(status: String, daily: Boolean?) {
+    private fun cacheAttendanceStatus(
+        status: String, daily: Boolean?, sessionDate: String = "") {
         val ctx = context ?: return
         try {
             val key = CustomerApplication.sessionManager.accountScopeKey() +
@@ -830,11 +836,11 @@ class TechAttendanceFragment : Fragment() {
             ctx.getSharedPreferences("tech_attendance_status_v188", Context.MODE_PRIVATE)
                 .edit().putString(key, status + "|" +
                     (daily?.toString() ?: "") + "|" +
-                    System.currentTimeMillis()).commit()
+                    System.currentTimeMillis() + "|" + sessionDate).commit()
         } catch (_: Exception) {}
     }
 
-    private fun cachedAttendanceStatus(): Pair<String, Boolean?>? {
+    private fun cachedAttendanceStatus(): Triple<String, Boolean?, String>? {
         val ctx = context ?: return null
         return try {
             val key = CustomerApplication.sessionManager.accountScopeKey() +
@@ -844,8 +850,12 @@ class TechAttendanceFragment : Fragment() {
                 .getString(key, "") ?: ""
             val parts = raw.split("|")
             val status = parts.getOrNull(0).orEmpty()
-            if (status !in setOf("none", "checked_in", "checked_out")) null
-            else status to parts.getOrNull(1)?.toBooleanStrictOrNull()
+            if (status !in setOf(
+                    "none", "checked_in", "checked_out", "zombie")) null
+            else Triple(status, parts.getOrNull(1)?.toBooleanStrictOrNull(),
+                parts.getOrNull(3).orEmpty()
+                    .takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+                    .orEmpty())
         } catch (_: Exception) { null }
     }
 
@@ -1128,39 +1138,57 @@ class TechAttendanceFragment : Fragment() {
             // Status tidak terbaca / tidak dikenal TIDAK dianggap
             // "belum check-in": tombol dikunci + ada jalan coba lagi,
             // bukan buntu dan bukan absen dobel.
+            // v189 AKAR screenshot 03.02: server mengirim
+            // status="zombie" (sesi 23 Des belum pulang), tetapi
+            // daftar status sah APK tidak memuat "zombie" ->
+            // jatuh "unknown" -> tombol Absen Masuk, padahal
+            // yang wajib Absen Pulang sesi lama. Gerbang kunci
+            // tetap; yang diperbaiki hanya pilihan tombolnya.
             var status = net.gobes.billing.util.JsonRows.clean(today, "status").lowercase()
-                ?.takeIf { it in setOf("none", "checked_in", "checked_out") } ?: "unknown"
+                .takeIf { it in setOf(
+                    "none", "checked_in", "checked_out", "zombie") }
+                ?: "unknown"
             var dailyReportSubmitted = net.gobes.billing.util.JsonRows.strictBoolean(today, "dailyReportSubmitted")
+            zombieSession = status == "zombie" ||
+                net.gobes.billing.util.JsonRows
+                    .strictBoolean(today, "zombieSession") == true ||
+                net.gobes.billing.util.JsonRows.clean(
+                    today, "attendanceStatus") == "zombie"
+            if (zombieSession && status != "unknown") status = "zombie"
+            var cachedSessionDate = ""
             statusFromCache = false
             statusOfflineUnknown = false
             if (status != "unknown") {
-                cacheAttendanceStatus(status, dailyReportSubmitted)
+                cacheAttendanceStatus(status, dailyReportSubmitted,
+                    net.gobes.billing.util.JsonRows.clean(today, "sessionDate"))
             } else {
-                // Offline: cache HARI INI per scope saja; tanpa cache
-                // jalur antre absen masuk berpenanda belum
-                // terverifikasi (server validasi final).
+                // Offline: cache HARI INI per scope saja (termasuk
+                // zombie + tanggal sesinya, agar tombol Absen
+                // Pulang sesi lama tetap tampil tanpa jaringan);
+                // tanpa cache jalur antre absen masuk berpenanda
+                // belum terverifikasi (server validasi final).
                 val cachedStatus = cachedAttendanceStatus()
                 if (cachedStatus != null) {
                     status = cachedStatus.first
                     dailyReportSubmitted = cachedStatus.second
+                    cachedSessionDate = cachedStatus.third
+                    zombieSession = status == "zombie"
                     statusFromCache = true
                 } else {
+                    zombieSession = false
                     statusOfflineUnknown = true
                 }
             }
             lastKnownStatus = status
             this@TechAttendanceFragment.dailyReportSubmitted = dailyReportSubmitted
-            zombieSession = net.gobes.billing.util.JsonRows
-                .strictBoolean(today, "zombieSession") == true ||
-                net.gobes.billing.util.JsonRows.clean(
-                    today, "attendanceStatus") == "zombie"
-            checkoutRequiresDailyReport = net.gobes.billing.util.JsonRows
-                .strictBoolean(today, "checkoutRequiresDailyReport")
-                ?: !zombieSession
+            checkoutRequiresDailyReport = if (zombieSession) false
+                else net.gobes.billing.util.JsonRows
+                    .strictBoolean(today, "checkoutRequiresDailyReport")
+                    ?: true
             lastKnownSessionDate =
                 net.gobes.billing.util.JsonRows.clean(today, "sessionDate")
                     .takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
-                    .orEmpty()
+                    ?: cachedSessionDate
             val queuedAtt = queuedAttendanceItems()
             if (queuedAtt.isNotEmpty()) {
                 val lastErr = queuedAtt.mapNotNull {
@@ -1194,15 +1222,17 @@ class TechAttendanceFragment : Fragment() {
             // Status Badge
             val badgeText = when {
                 zombieSession ->
-                    "⚠️ SESI KEMARIN BELUM ABSEN PULANG — TUGAS TERKUNCI"
+                    "⚠️ SESI " + lastKnownSessionDate.ifBlank { "KEMARIN" } +
+                        " BELUM ABSEN PULANG — TUGAS TERKUNCI"
                 status == "checked_in" -> "🟢 SEDANG BERTUGAS (SUDAH ABSEN MASUK)"
                 status == "checked_out" -> "🏁 SUDAH PULANG (SUDAH ABSEN PULANG)"
                 status == "none" -> "⚪ BELUM ABSEN MASUK HARI INI"
                 else -> "⚠️ STATUS ABSENSI BELUM TERBACA"
             }
-            val badgeColor = when (status) {
-                "checked_in" -> Color.parseColor("#16A34A")
-                "checked_out" -> Color.parseColor("#2563EB")
+            val badgeColor = when {
+                zombieSession -> Color.parseColor("#DC2626")
+                status == "checked_in" -> Color.parseColor("#16A34A")
+                status == "checked_out" -> Color.parseColor("#2563EB")
                 else -> Color.parseColor("#475569")
             }
 
@@ -1251,14 +1281,13 @@ class TechAttendanceFragment : Fragment() {
                 })
             }
 
-            if (status == "checked_in") {
+            if (status == "checked_in" || status == "zombie") {
                 inner.addView(TextView(ctx).apply {
                     text = when {
                         zombieSession ->
-                            "🏁 Langkah absen pulang: selfie di bawah untuk menutup sesi kemarin" +
-                                (if (lastKnownSessionDate.isNotBlank())
-                                    " (" + lastKnownSessionDate + ")" else "") +
-                                ", lalu absen masuk baru. Laporan kegiatan boleh dikirim di Langkah 1, tidak mengunci absen pulang sesi kemarin."
+                            "🏁 Anda masih tercatat absen masuk sejak " +
+                                lastKnownSessionDate.ifBlank { "kemarin" } +
+                                " dan belum absen pulang. Ketuk tombol merah Absen Pulang Sesi Kemarin di bawah (selfie yang sudah diambil dipakai), sesudah itu langsung absen masuk hari ini. Laporan kegiatan tidak mengunci absen pulang sesi lama."
                         dailyReportSubmitted == true ->
                             "✅ Langkah 1 Laporan Kegiatan sudah terkirim. Lanjut Langkah 2 selfie absen pulang di bawah."
                         dailyReportQueued() ->
@@ -1274,7 +1303,7 @@ class TechAttendanceFragment : Fragment() {
                     textSize = 12.5f; typeface = Typeface.DEFAULT_BOLD
                     setPaddingDp(0, 0, 0, 12)
                 })
-                if (dailyReportSubmitted == null) {
+                if (status == "checked_in" && dailyReportSubmitted == null) {
                     inner.addView(Button(ctx).apply {
                         text = "🔄 Muat Ulang Status Absensi & Laporan"
                         textSize = 14f; typeface = Typeface.DEFAULT_BOLD
@@ -1290,7 +1319,8 @@ class TechAttendanceFragment : Fragment() {
                         setOnClickListener { fetchAttendance() }
                     })
                 }
-                if (dailyReportSubmitted != true && !dailyReportQueued()) {
+                if (status == "checked_in" &&
+                    dailyReportSubmitted != true && !dailyReportQueued()) {
                     addDailyReportForm(ctx, inner)
                 }
             }
@@ -1303,7 +1333,8 @@ class TechAttendanceFragment : Fragment() {
             }
 
             // Selfie Photo Section with Geo-tagging
-            if (status == "none" || status == "checked_in" || status == "checked_out" ||
+            if (status == "none" || status == "checked_in" ||
+                status == "zombie" || status == "checked_out" ||
                 (status == "unknown" && statusOfflineUnknown)) {
                 inner.addView(TextView(ctx).apply {
                     text = "📸 Foto Selfie WAJIB Kamera Langsung + Geo-Tagging (bukan galeri)"
@@ -1396,7 +1427,8 @@ class TechAttendanceFragment : Fragment() {
                 }
                 inner.addView(etNote)
 
-                if (status == "none" || status == "checked_out" || status == "unknown") {
+                if (status == "none" || status == "checked_out" ||
+                    (status == "unknown" && !zombieSession)) {
                     val btnCheckin = Button(ctx).apply {
                         btnSubmitAttendance = this
                         isEnabled = false
@@ -1417,7 +1449,18 @@ class TechAttendanceFragment : Fragment() {
                         btnSubmitAttendance = this
                         isEnabled = false
                         alpha = 1f
-                        text = if (capturedSelfieBitmap != null) "🏁 Selesai Tugas / Absen Pulang" else "🔒 Ambil Foto Kamera Dulu untuk Absen Pulang"
+                        text = when {
+                            zombieSession && capturedSelfieBitmap != null ->
+                                "🏁 Absen Pulang Sesi Kemarin" +
+                                    if (lastKnownSessionDate.isNotBlank())
+                                        " (" + lastKnownSessionDate + ")" else ""
+                            zombieSession ->
+                                "📸 Ambil Foto Selfie Absen Pulang Sesi Kemarin"
+                            capturedSelfieBitmap != null ->
+                                "🏁 Selesai Tugas / Absen Pulang"
+                            else ->
+                                "🔒 Ambil Foto Kamera Dulu untuk Absen Pulang"
+                        }
                         isEnabled = capturedSelfieBitmap != null && getCurrentLocation() != null
                         alpha = 1f
                         setBackgroundColor(Color.parseColor("#DC2626"))
@@ -1466,8 +1509,12 @@ class TechAttendanceFragment : Fragment() {
                     if (!resp.isSuccessful) return@use false
                     val json = resp.body?.string()?.let { JSONObject(it) }
                     if (!net.gobes.billing.util.JsonRows.successTrue(json)) return@use false
-                    net.gobes.billing.util.JsonRows.clean(
-                        json?.optJSONObject("data"), "status").lowercase() == expected
+                    val proofStatus = net.gobes.billing.util.JsonRows.clean(
+                        json?.optJSONObject("data"), "status").lowercase()
+                    // Checkout sesi lama (zombie): sesudah tertutup
+                    // status hari ini "none", bukan "checked_out".
+                    proofStatus == expected ||
+                        (expected == "checked_out" && proofStatus == "none")
                 }
             } catch (_: Exception) { false }
         }
@@ -1475,6 +1522,14 @@ class TechAttendanceFragment : Fragment() {
     private fun submitAttendance(type: String, note: String) {
         val ctx = context ?: return
         if (submitting) { Toast.makeText(ctx, "Absensi sedang dikirim, tunggu sebentar", Toast.LENGTH_SHORT).show(); return }
+        if (type == "checkin" && zombieSession) {
+            Toast.makeText(ctx,
+                "Sesi " + lastKnownSessionDate.ifBlank { "kemarin" } +
+                    " belum absen pulang. Ketuk tombol merah Absen Pulang Sesi Kemarin dulu, baru absen masuk hari ini.",
+                Toast.LENGTH_LONG).show()
+            fetchAttendance()
+            return
+        }
         if (lastKnownStatus == "unknown" &&
             !(statusOfflineUnknown && type == "checkin")) {
             Toast.makeText(ctx, "Status absensi belum terbaca. Muat ulang status dulu agar tidak absen dobel.", Toast.LENGTH_LONG).show()
@@ -1767,7 +1822,10 @@ class TechAttendanceFragment : Fragment() {
                 }
                 clearPersistedSelfie(selfieAccountSnapshot, submitScope, appCtx)
                 uiToast(net.gobes.billing.util.JsonRows.clean(result, "message")
-                    .ifBlank { "Absensi tercatat." })
+                    .ifBlank { "Absensi tercatat." } +
+                    if (type == "checkout" && zombieSession)
+                        " Sesi lama tertutup; ambil selfie baru lalu Absen Masuk hari ini."
+                    else "")
             } else if (definitiveReject) {
                 uiToast(net.gobes.billing.util.JsonRows.clean(result, "message")
                     .ifBlank { "Absensi ditolak server." })

@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 70,
-    "versionName": "1.8.8",
+    "versionCode": 71,
+    "versionName": "1.8.9",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v188.apk",
-    "sha256": "27621328a4c174dae58e13d279c69ee10f9c1c7fbe637c706f810110ba1c5a3a",
+    "apkFileName": "GobesNet-Billing-v189.apk",
+    "sha256": "068d9a3d0743452d65a7773eb46c14efa73c39f15064df2122ff3406d258f43f",
     "forceUpdate": false,
-    "releaseNotes": "APK v188 teknisi saja: absensi tidak bisa di-skip (sesi kemarin belum pulang terkunci), Langkah 1 laporan kegiatan di layar Absensi termasuk tidak ada tugas, Langkah 2 selfie absen pulang, dasbor SPK fallback www dan sebab error jujur, tombol Laporan Harian terlihat. Created by Cyber 004."
+    "releaseNotes": "APK v189 teknisi saja: sesi lama belum absen pulang (zombie) kini tombol merah Absen Pulang Sesi Kemarin bertanggal, selfie yang sudah diambil dipakai, sesudah itu absen masuk hari ini. Gerbang absen wajib mengunci tetap. Created by Cyber 004."
   },
-  "releaseNotes": "APK v188 teknisi saja: absensi tidak bisa di-skip (sesi kemarin belum pulang terkunci), Langkah 1 laporan kegiatan di layar Absensi termasuk tidak ada tugas, Langkah 2 selfie absen pulang, dasbor SPK fallback www dan sebab error jujur, tombol Laporan Harian terlihat. Created by Cyber 004."
+  "releaseNotes": "APK v189 teknisi saja: sesi lama belum absen pulang (zombie) kini tombol merah Absen Pulang Sesi Kemarin bertanggal, selfie yang sudah diambil dipakai, sesudah itu absen masuk hari ini. Gerbang absen wajib mengunci tetap. Created by Cyber 004."
 }
