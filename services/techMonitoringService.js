@@ -1600,8 +1600,150 @@ async function getTrafficSnapshot() {
     trafficHistory: readTrafficHistory(now) };
 }
 
+
+/**
+ * Saring snapshot Pemantauan ke wilayah teknisi (sama peta):
+ * teknisi berwilayah hanya melihat pelanggan/angka wilayahnya,
+ * teknisi tanpa wilayah melihat semua. Angka pelanggan dihitung
+ * ulang dari daftar tersaring; traffic/router global tetap
+ * (infrastruktur bersama), hitungan secret global yang tidak
+ * bisa diturunkan per wilayah menjadi null lewat recount AP.
+ */
+function filterSnapshotForAreas(snapshot, areas) {
+  const data = snapshot || {};
+  const norm = (v) => String(v || '').trim().toLowerCase()
+    .replace(/[\s_\-.\/\\–—()\[\]:;]+/g, ' ').trim();
+  const wanted = new Set((areas || []).map(norm).filter(Boolean));
+  if (!wanted.size) {
+    return { ...data, areaScope: { restricted: false, areas: [] } };
+  }
+  const users = (data.users || []).filter(u => u && wanted.has(norm(u.area)));
+  const userIds = new Set(users.map(u => Number(u.id)));
+  const counts = { ...(data.counts || {}) };
+  counts.total = users.length;
+  counts.online = data.counts && data.counts.online === null
+    ? null : users.filter(u => u.state === 'online').length;
+  counts.offline = data.counts && data.counts.offline === null
+    ? null : users.filter(u => u.state === 'offline').length;
+  counts.isolated = users.filter(u => u.statusGroup === 'suspended').length;
+  counts.deferred = users.filter(u => u.statusGroup === 'deferred').length;
+  counts.unknown = users.filter(u => u.state === 'unknown').length;
+  counts.pppoeActive = counts.online;
+  counts.billingCustomers = {
+    total: users.length,
+    isolated: counts.isolated, deferred: counts.deferred,
+    online: counts.online, offline: counts.offline,
+    unknown: counts.unknown
+  };
+  counts.unassignedBilling = {
+    total: users.filter(u => u.routerId === null || u.routerId === undefined || u.routerId === '').length,
+    online: users.filter(u => (u.routerId === null || u.routerId === undefined || u.routerId === '') && u.state === 'online').length,
+    offline: users.filter(u => (u.routerId === null || u.routerId === undefined || u.routerId === '') && u.state === 'offline').length,
+    isolated: users.filter(u => (u.routerId === null || u.routerId === undefined || u.routerId === '') && u.statusGroup === 'suspended').length,
+    deferred: users.filter(u => (u.routerId === null || u.routerId === undefined || u.routerId === '') && u.statusGroup === 'deferred').length
+  };
+  const areaMap = new Map(); const odpMap = new Map();
+  for (const u of users) {
+    const ak = u.area || 'Tanpa Area';
+    if (!areaMap.has(ak)) areaMap.set(ak, { area: ak, total: 0, online: 0, offline: 0, isolated: 0, deferred: 0, lat: null, lng: null });
+    const a = areaMap.get(ak);
+    a.total++;
+    if (u.state === 'online' || u.state === 'offline') a[u.state]++;
+    if (u.statusGroup === 'suspended') a.isolated++;
+    if (u.statusGroup === 'deferred') a.deferred++;
+    if (a.lat === null && u.lat !== null && u.lat !== undefined &&
+        u.lng !== null && u.lng !== undefined) { a.lat = u.lat; a.lng = u.lng; }
+    if (u.odpId) {
+      if (!odpMap.has(u.odpId)) odpMap.set(u.odpId, { odpId: u.odpId, name: u.odpName || `ODP ${u.odpId}`, total: 0, online: 0, offline: 0, isolated: 0, deferred: 0, lat: u.odpLat ?? null, lng: u.odpLng ?? null });
+      const o = odpMap.get(u.odpId);
+      o.total++;
+      if (u.state === 'online' || u.state === 'offline') o[u.state]++;
+      if (u.statusGroup === 'suspended') o.isolated++;
+      if (u.statusGroup === 'deferred') o.deferred++;
+    }
+  }
+  let apVoucher = data.apVoucher;
+  if (apVoucher && Array.isArray(apVoucher.items)) {
+    const odpInArea = new Set(users.map(u => Number(u.odpId)).filter(Boolean));
+    const items = apVoucher.items.filter(item => item &&
+      (wanted.has(norm(item.area)) ||
+       odpInArea.has(Number(item.odpId ?? item.odp_id))));
+    try {
+      apVoucher = require('../utils/techMapPrivacy')
+        .recountTechApSummary(apVoucher, items);
+    } catch (_) { apVoucher = { ...apVoucher, items, total: items.length }; }
+    counts.apVoucher = apVoucherService.publicSummary
+      ? apVoucherService.publicSummary(apVoucher) : counts.apVoucher;
+    counts.pppoeSecrets = { total: null, enabled: null, online: null,
+      offline: null, disabled: null };
+  }
+  const routers = (data.routers || []).map(r => {
+    const mine = users.filter(u => String(u.routerId ?? '') === String(r.id));
+    return { ...r, billing: {
+      total: mine.length,
+      online: r.pppoeQueryOk ? mine.filter(u => u.state === 'online').length : null,
+      offline: r.pppoeQueryOk ? mine.filter(u => u.state === 'offline').length : null,
+      isolated: mine.filter(u => u.statusGroup === 'suspended').length,
+      deferred: mine.filter(u => u.statusGroup === 'deferred').length,
+      unknown: mine.filter(u => u.state === 'unknown').length
+    } };
+  });
+  return {
+    ...data, counts, users, routers, apVoucher,
+    offlineLongest: (data.offlineLongest || [])
+      .filter(u => u && userIds.has(Number(u.id))),
+    flapping: (data.flapping || [])
+      .filter(f => f && userIds.has(Number(f.customerId))),
+    outageMap: {
+      areas: [...areaMap.values()].sort((a, b) => b.offline - a.offline),
+      odps: [...odpMap.values()].sort((a, b) => b.offline - a.offline)
+    },
+    areaScope: { restricted: true, areas: [...wanted] }
+  };
+}
+
+/**
+ * Umur inform ACS untuk payload modem: inform basi (>15 menit)
+ * diberi label data lama WALAUPUN sesi PPPoE aktif (modem bisa
+ * online di MikroTik tetapi ACS belum inform lagi, RX/SSID
+ * yang tampil adalah data inform terakhir).
+ */
+const ACS_INFORM_STALE_MS = 15 * 60 * 1000;
+function acsInformAge(lastInform, nowMs = Date.now(), pppoeActive = null) {
+  const raw = lastInform === null || lastInform === undefined
+    ? '' : String(lastInform).trim();
+  if (!raw || raw === '-') {
+    return { lastInform: null, ageSeconds: null, ageLabel: null,
+      stale: null, label: 'Umur inform ACS belum terbaca' };
+  }
+  let ms = null;
+  if (/^\d{10,13}$/.test(raw)) {
+    ms = Number(raw); if (ms < 1e12) ms *= 1000;
+  } else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+    ms = Date.parse(raw.replace(' ', 'T') + '+07:00');
+  } else {
+    ms = Date.parse(raw);
+  }
+  if (!Number.isFinite(ms)) {
+    return { lastInform: raw, ageSeconds: null, ageLabel: null,
+      stale: null, label: 'Umur inform ACS belum terbaca' };
+  }
+  const ageMs = Math.max(0, nowMs - ms);
+  const ageSeconds = Math.round(ageMs / 1000);
+  const stale = ageMs > ACS_INFORM_STALE_MS;
+  const ageLabel = ageSeconds < 60 ? `${ageSeconds} detik`
+    : ageSeconds < 3600 ? `${Math.round(ageSeconds / 60)} menit`
+    : `${Math.floor(ageSeconds / 3600)} jam ${Math.round((ageSeconds % 3600) / 60)} menit`;
+  return {
+    lastInform: raw, ageSeconds, ageLabel, stale,
+    label: stale
+      ? `Data ACS lama: inform terakhir ${ageLabel} lalu${pppoeActive ? ' (sesi PPPoE tetap aktif)' : ''}`
+      : `Inform ACS ${ageLabel} lalu`
+  };
+}
+
 module.exports = {
-  getSnapshot, getTrafficSnapshot, mergeNocCacheFallback, listEvents, listEventHistory, latestEventId, start, notifyEmergencyMass,
+  getSnapshot, filterSnapshotForAreas, acsInformAge, ACS_INFORM_STALE_MS, getTrafficSnapshot, mergeNocCacheFallback, listEvents, listEventHistory, latestEventId, start, notifyEmergencyMass,
   SAMPLE_INTERVAL_MS, SNAPSHOT_TTL_MS, SNAPSHOT_FORCE_MIN_INTERVAL_MS,
   listLatestEvents: (limit = 1) => listEvents(0, limit, { order: 'latest' }),
   _internals: {

@@ -43,8 +43,43 @@ data class TechTaskItem(
     val notes: String,
     val createdAt: String,
     val isAssignedToMe: Boolean,
-    val isOpenPool: Boolean
-)
+    val isOpenPool: Boolean,
+    // v187: jenis/kategori + jadwal; customerId null = tugas umum.
+    val customerId: Int? = null,
+    val customerIdKnown: Boolean = false,
+    val category: String = "",
+    val scheduledAtMs: Long? = null,
+    val scheduledAtText: String = "",
+    val dueAtText: String = ""
+) {
+    val isGeneral: Boolean
+        get() = (customerIdKnown && customerId == null) ||
+            category.lowercase().replace('-', '_').replace(' ', '_') in
+                setOf("umum", "general", "pemeliharaan", "maintenance",
+                    "tugas_umum", "admin") ||
+            customerName.startsWith("Tugas Umum", true)
+    val isCancelled: Boolean
+        get() = status in setOf("cancelled", "canceled")
+    val isFutureScheduled: Boolean
+        get() = !isCancelled &&
+            status !in setOf("resolved", "closed") &&
+            (scheduledAtMs ?: 0L) > System.currentTimeMillis()
+    val kindLabel: String
+        get() = if (isGeneral) "Tugas Umum" else when (
+            category.lowercase().replace('-', '_').replace(' ', '_')) {
+            "", "keluhan", "complaint", "gangguan", "perbaikan",
+            "repair", "kunjungan" -> "Keluhan"
+            "pemasangan", "install", "installation", "pasang_baru" ->
+                "Pemasangan"
+            "survei", "survey" -> "Survei"
+            "penarikan", "tarik", "dismantle" -> "Penarikan"
+            "garansi", "warranty" -> "Garansi"
+            "darurat", "emergency", "gangguan_massal" -> "Darurat"
+            else -> category.replace('_', ' ').replace('-', ' ')
+                .trim().replaceFirstChar { it.uppercase() }
+                .ifEmpty { "Keluhan" }
+        }
+}
 
 class TechHomeFragment : Fragment() {
     private var _binding: FragmentTechHomeBinding? = null
@@ -178,9 +213,11 @@ class TechHomeFragment : Fragment() {
 
         binding.btnTechSettings.setOnClickListener {
             if (!navGuard()) return@setOnClickListener
+            // v187: profil/pengaturan teknisi membuka
+            // TechProfileFragment (profil teknisi + jalan ke
+            // Pengaturan Aplikasi), bukan profil pelanggan.
             parentFragmentManager.beginTransaction()
-                .replace(R.id.fragment_container,
-                    net.gobes.billing.ui.profile.ProfileFragment())
+                .replace(R.id.fragment_container, TechProfileFragment())
                 .addToBackStack(null).commit()
         }
 
@@ -276,10 +313,21 @@ class TechHomeFragment : Fragment() {
                 displayedTasks.add(0, match)
             } else if ((allAssignedTasks.isNotEmpty() || allOpenTasks.isNotEmpty() ||
                     allResolvedTasks.isNotEmpty()) && !deepNoticeShown) {
+                // v187: tiket tujuan di luar daftar tampil tetap
+                // dibuka per tiket di Teknisi Lengkap, bukan
+                // berhenti di beranda dengan toast saja.
                 deepNoticeShown = true
                 Toast.makeText(context,
-                    "Tiket #$deepTicketId dari notifikasi tidak ditemukan di daftar tugas. Muat ulang atau cek di Teknisi Lengkap.",
-                    Toast.LENGTH_LONG).show()
+                    "Membuka tiket #$deepTicketId dari notifikasi…",
+                    Toast.LENGTH_SHORT).show()
+                val fragment = TechOpsFragment().apply {
+                    arguments = Bundle().apply {
+                        putInt("initialTicketId", deepTicketId.toInt())
+                    }
+                }
+                parentFragmentManager.beginTransaction()
+                    .replace(R.id.fragment_container, fragment)
+                    .addToBackStack(null).commit()
             }
         }
         adapter.notifyDataSetChanged()
@@ -363,8 +411,10 @@ class TechHomeFragment : Fragment() {
                             val (rows, skipped) = net.gobes.billing.util.JsonRows.objects(assignedArr)
                             allAssignedTasks.clear()
                             rows.map { parseTaskItem(it, isAssigned = true, isOpen = false) }
+                                // Tugas batal tetap tampil (aksi mati),
+                                // tidak hilang diam-diam (v187).
                                 .filter { it.id > 0 && it.status !in
-                                    setOf("resolved", "done", "completed", "closed", "selesai", "ditutup", "cancelled", "batal") }
+                                    setOf("resolved", "closed") }
                                 .distinctBy { it.id }
                                 .forEach { allAssignedTasks.add(it) }
                             val invalidallAssignedTasks = rows.count {
@@ -382,8 +432,10 @@ class TechHomeFragment : Fragment() {
                             val (rows, skipped) = net.gobes.billing.util.JsonRows.objects(openArr)
                             allOpenTasks.clear()
                             rows.map { parseTaskItem(it, isAssigned = false, isOpen = true) }
+                                // Tugas batal tetap tampil (aksi mati),
+                                // tidak hilang diam-diam (v187).
                                 .filter { it.id > 0 && it.status !in
-                                    setOf("resolved", "done", "completed", "closed", "selesai", "ditutup", "cancelled", "batal") }
+                                    setOf("resolved", "closed") }
                                 .distinctBy { it.id }
                                 .forEach { allOpenTasks.add(it) }
                             val invalidallOpenTasks = rows.count {
@@ -406,7 +458,7 @@ class TechHomeFragment : Fragment() {
                             allResolvedTasks.clear()
                             rows.map { parseTaskItem(it, isAssigned = false, isOpen = false) }
                                 .filter { it.id > 0 && it.status in
-                                    setOf("resolved", "done", "completed", "closed", "selesai", "ditutup") }
+                                    setOf("resolved", "closed", "cancelled") }
                                 .distinctBy { it.id }
                                 .forEach { allResolvedTasks.add(it) }
                             val invalidallResolvedTasks = rows.count {
@@ -489,18 +541,57 @@ class TechHomeFragment : Fragment() {
             }
             return ""
         }
+        // Status legacy Indonesia dinormalkan ke bentuk baku agar
+        // tampil manusiawi dan tombolnya hidup (v187), bukan
+        // "STATUS BELUM TERBACA" tombol mati.
+        val status = when (clean("status").lowercase()
+            .replace('-', '_').replace(' ', '_')) {
+            "in_progress", "proses", "dikerjakan",
+            "sedang_dikerjakan" -> "in_progress"
+            "pending", "menunggu", "tertunda" -> "pending"
+            "resolved", "done", "completed", "selesai" -> "resolved"
+            "closed", "ditutup" -> "closed"
+            "cancelled", "canceled", "batal", "dibatalkan" -> "cancelled"
+            "assigned", "ditugaskan" -> "assigned"
+            "scheduled", "terjadwal" -> "scheduled"
+            "open", "baru" -> "open"
+            else -> clean("status").lowercase()
+        }
+        val scheduledRaw = clean("scheduled_at", "scheduledAt", "jadwal")
+        val dueRaw = clean("due_at", "dueAt")
+        fun fmtRaw(raw: String): String =
+            if (raw.isEmpty()) ""
+            else net.gobes.billing.util.formatTanggalId(raw)
         return TechTaskItem(
             id = net.gobes.billing.util.JsonRows.strictId(obj, "id") ?: 0,
-            customerName = clean("customer_name").ifBlank { "Nama belum terbaca" },
-            customerPhone = clean("customer_phone").ifBlank { "Nomor belum terbaca" },
-            customerAddress = clean("customer_address").ifBlank { "Alamat belum terbaca" },
-            subject = clean("subject", "title").ifBlank { "Keluhan belum terbaca" },
-            message = clean("message", "description").ifBlank { "Isi keluhan belum terbaca" },
-            status = clean("status").lowercase(),
+            customerName = clean("customer_name")
+                .ifBlank { "Nama belum terbaca" },
+            customerPhone = clean("customer_phone")
+                .ifBlank { "Nomor belum terbaca" },
+            customerAddress = clean("customer_address", "address",
+                "location", "lokasi")
+                .ifBlank { "Alamat belum terbaca" },
+            subject = clean("subject", "title")
+                .ifBlank { "Keluhan belum terbaca" },
+            message = clean("message", "description")
+                .ifBlank { "Isi keluhan belum terbaca" },
+            status = status,
             notes = clean("technician_notes"),
             createdAt = net.gobes.billing.util.formatTanggalId(clean("created_at")),
             isAssignedToMe = isAssigned,
-            isOpenPool = isOpen
+            isOpenPool = isOpen,
+            customerId = net.gobes.billing.util.JsonRows
+                .strictId(obj, "customer_id")
+                ?: net.gobes.billing.util.JsonRows
+                    .strictId(obj, "customerId"),
+            customerIdKnown = obj.has("customer_id") ||
+                obj.has("customerId"),
+            category = clean("category", "kategori", "jenis",
+                "jenis_tugas", "task_type", "ticket_type", "type"),
+            scheduledAtMs = net.gobes.billing.util
+                .parseTanggalIdMillis(scheduledRaw),
+            scheduledAtText = fmtRaw(scheduledRaw),
+            dueAtText = fmtRaw(dueRaw)
         )
     }
 
@@ -510,6 +601,15 @@ class TechHomeFragment : Fragment() {
         if (task.id > 0) "Tiket #${task.id}" else "Tiket nomor belum terbaca"
 
     private fun openWhatsApp(task: TechTaskItem) {
+        if (task.isGeneral || task.isCancelled) {
+            Toast.makeText(context,
+                if (task.isCancelled)
+                    "Tugas sudah dibatalkan, tombol kontak mati."
+                else "Tugas umum tanpa pelanggan — tidak ada " +
+                    "WhatsApp/Maps pelanggan.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
         val phone = task.customerPhone.replace(Regex("[^0-9]"), "")
         if (phone.length !in 9..15) {
             Toast.makeText(context, "Nomor WhatsApp pelanggan belum terbaca/tidak sah", Toast.LENGTH_SHORT).show()
@@ -527,6 +627,15 @@ class TechHomeFragment : Fragment() {
     }
 
     private fun callWhatsApp(task: TechTaskItem) {
+        if (task.isGeneral || task.isCancelled) {
+            Toast.makeText(context,
+                if (task.isCancelled)
+                    "Tugas sudah dibatalkan, tombol kontak mati."
+                else "Tugas umum tanpa pelanggan — tidak ada " +
+                    "WhatsApp/Maps pelanggan.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
         val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi" }
         WhatsAppCall.call(
             this,
@@ -538,6 +647,15 @@ class TechHomeFragment : Fragment() {
     }
 
     private fun openMaps(task: TechTaskItem) {
+        if (task.isGeneral || task.isCancelled) {
+            Toast.makeText(context,
+                if (task.isCancelled)
+                    "Tugas sudah dibatalkan, tombol kontak mati."
+                else "Tugas umum tanpa pelanggan — tidak ada " +
+                    "WhatsApp/Maps pelanggan.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
         val addr = task.customerAddress
         if (addr.isBlank() || addr == "-" || addr == "Alamat belum terbaca") {
             Toast.makeText(context, "Alamat pelanggan belum tersedia", Toast.LENGTH_SHORT).show()
@@ -558,19 +676,63 @@ class TechHomeFragment : Fragment() {
                 Toast.LENGTH_LONG).show()
             return
         }
-        if (task.status in setOf("cancelled", "batal")) {
-            Toast.makeText(context, "${ticketLabel(task)} sudah dibatalkan.",
-                Toast.LENGTH_SHORT).show()
-        } else if (task.isOpenPool) {
+        if (task.isCancelled) {
+            // Batal: lihat detail read-only di Teknisi Lengkap.
+            Toast.makeText(context,
+                "${ticketLabel(task)} sudah dibatalkan — detail hanya untuk dilihat.",
+                Toast.LENGTH_LONG).show()
+            openTaskDetail(task.id)
+            return
+        }
+        // Tugas terjadwal masa depan: peringatan jelas sebelum
+        // dikerjakan/diselesaikan dini (v187).
+        if (task.isFutureScheduled) {
+            AlertDialog.Builder(requireContext())
+                .setTitle("🗓️ Tugas Terjadwal Masa Depan")
+                .setMessage(
+                    "${ticketLabel(task)} (${task.kindLabel}) " +
+                        "terjadwal ${task.scheduledAtText} WIB. " +
+                        "Belum waktunya dikerjakan/diselesaikan. " +
+                        "Lanjut lebih awal hanya bila sudah disepakati.")
+                .setPositiveButton("Ya, Kerjakan Lebih Awal") { _, _ ->
+                    handleTaskActionNow(task)
+                }
+                .setNegativeButton("Batal, Tunggu Jadwal", null)
+                .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+            return
+        }
+        handleTaskActionNow(task)
+    }
+
+    private fun openTaskDetail(ticketId: Int) {
+        val fragment = TechOpsFragment().apply {
+            arguments = Bundle().apply {
+                putInt("initialTicketId", ticketId)
+            }
+        }
+        parentFragmentManager.beginTransaction()
+            .replace(R.id.fragment_container, fragment)
+            .addToBackStack(null).commit()
+    }
+
+    private fun handleTaskActionNow(task: TechTaskItem) {
+        if (task.isOpenPool) {
             // Ambil tiket
             AlertDialog.Builder(requireContext())
                 .setTitle("✋ Ambil Tugas SPK ${ticketLabel(task)}")
-                .setMessage("Apakah Anda ingin mengambil tugas keluhan untuk pelanggan ${task.customerName}?")
+                .setMessage(
+                    if (task.isGeneral)
+                        "Apakah Anda ingin mengambil tugas umum " +
+                            "\"${task.subject}\" (${task.kindLabel})?"
+                    else "Apakah Anda ingin mengambil tugas " +
+                        "${task.kindLabel.lowercase()} untuk " +
+                        "pelanggan ${task.customerName}?")
                 .setPositiveButton("Ambil Tugas") { _, _ -> takeTicket(task.id) }
                 .setNegativeButton("Batal", null)
                 .show()
                 .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
-        } else if (task.status in setOf("open", "pending", "assigned", "baru")) {
+        } else if (task.status in setOf("open", "pending", "assigned", "scheduled")) {
             // Mulai / lanjutkan pengerjaan (pending tidak mati).
             updateTicketStatus(task.id, "in_progress",
                 if (task.status == "pending") "Pengerjaan dilanjutkan dari status menunggu."
@@ -578,10 +740,17 @@ class TechHomeFragment : Fragment() {
         } else if (task.status == "in_progress") {
             // Selesaikan tiket dengan catatan
             showCompleteDialog(task)
-        } else if (task.status in setOf("resolved", "closed", "done", "completed", "selesai", "ditutup")) {
+        } else if (task.status in setOf("resolved", "closed")) {
             Toast.makeText(context, "${ticketLabel(task)} sudah selesai.", Toast.LENGTH_SHORT).show()
+            openTaskDetail(task.id)
         } else {
-            Toast.makeText(context, "Status ${ticketLabel(task).lowercase()} belum terbaca, muat ulang dulu.", Toast.LENGTH_SHORT).show()
+            // Status belum dikenal tetap manusiawi + tombol hidup:
+            // buka detail Teknisi Lengkap, jangan tombol mati.
+            Toast.makeText(context,
+                "Status ${ticketLabel(task).lowercase()} belum " +
+                    "dikenal aplikasi; membuka detail tugas.",
+                Toast.LENGTH_LONG).show()
+            openTaskDetail(task.id)
         }
     }
 
@@ -778,14 +947,45 @@ class TechTasksAdapter(
         val task = tasks[position]
         val b = holder.binding
 
-        b.tvTaskId.text = if (task.id > 0) "Tiket #${task.id}"
-            else "Tiket nomor belum terbaca"
-        b.tvCustomerName.text = task.customerName
-        b.tvCustomerPhone.text = "📞 " + task.customerPhone
-        b.tvCustomerAddress.text = "📍 " + task.customerAddress
-        b.tvTaskSubject.text = task.subject
+        b.tvTaskId.text = (if (task.id > 0) "Tiket #${task.id}"
+            else "Tiket nomor belum terbaca") +
+            " • Jenis: " + task.kindLabel
+        if (task.isGeneral) {
+            // Tugas umum: judul tugas, tanpa telepon/alamat
+            // pelanggan, tanpa tombol WA/Maps (v187).
+            b.tvCustomerName.text = task.subject
+            b.tvCustomerPhone.visibility = View.GONE
+            if (task.customerAddress == "Alamat belum terbaca") {
+                b.tvCustomerAddress.visibility = View.GONE
+            } else {
+                b.tvCustomerAddress.visibility = View.VISIBLE
+                b.tvCustomerAddress.text = "📍 " + task.customerAddress
+            }
+            b.tvTaskSubject.text = "🧰 Tugas umum tanpa pelanggan"
+        } else {
+            b.tvCustomerName.text = task.customerName
+            b.tvCustomerPhone.visibility = View.VISIBLE
+            b.tvCustomerPhone.text = "📞 " + task.customerPhone
+            b.tvCustomerAddress.visibility = View.VISIBLE
+            b.tvCustomerAddress.text = "📍 " + task.customerAddress
+            b.tvTaskSubject.text = task.subject
+        }
         b.tvTaskMessage.text = task.message
-        b.tvTaskDate.text = "Waktu: " + task.createdAt
+        b.tvTaskDate.text = buildString {
+            append("Dibuat: ").append(task.createdAt)
+            if (task.scheduledAtText.isNotEmpty())
+                append("\n🗓️ Jadwal: ").append(task.scheduledAtText)
+                    .append(" WIB")
+            if (task.dueAtText.isNotEmpty())
+                append("\n⏰ Batas: ").append(task.dueAtText)
+                    .append(" WIB")
+            if (task.isFutureScheduled)
+                append("\n⚠️ Terjadwal masa depan — belum " +
+                    "waktunya dikerjakan/diselesaikan.")
+            if (task.isCancelled)
+                append("\n🚫 Tugas dibatalkan — semua tombol " +
+                    "aksi mati, detail hanya untuk dilihat.")
+        }
 
         if (task.notes.isNotBlank() && task.notes != "-") {
             b.tvTaskNotes.visibility = View.VISIBLE
@@ -800,21 +1000,33 @@ class TechTasksAdapter(
                 b.tvTaskStatus.text = "🟢 SELESAI"
                 b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
                 b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#16A34A"))
-                b.btnTaskAction.text = "✔ Selesai"
+                b.btnTaskAction.text = "✔ Selesai — Lihat Detail"
                 b.btnTaskAction.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#334155"))
                 b.btnTaskAction.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
-                b.btnTaskAction.isEnabled = false
+                b.btnTaskAction.isEnabled = task.id > 0
                 b.btnTaskAction.alpha = 1f
             }
-            "cancelled", "batal" -> {
+            "cancelled" -> {
                 b.tvTaskStatus.text = "🚫 DIBATALKAN"
                 b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
                 b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#475569"))
-                b.btnTaskAction.text = "🚫 Dibatalkan"
+                b.btnTaskAction.text = "🚫 Dibatalkan — Lihat Detail"
                 b.btnTaskAction.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#334155"))
-                b.btnTaskAction.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
-                b.btnTaskAction.isEnabled = false
+                b.btnTaskAction.setTextColor(android.graphics.Color.parseColor("#FCA5A5"))
+                b.btnTaskAction.isEnabled = task.id > 0
                 b.btnTaskAction.alpha = 1f
+            }
+            "scheduled" -> {
+                b.tvTaskStatus.text = "🗓️ TERJADWAL"
+                b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
+                b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#7C3AED"))
+                b.btnTaskAction.text = if (task.isFutureScheduled)
+                    "🗓️ Terjadwal — Kerjakan Lebih Awal?"
+                else "⚙ Mulai Proses"
+                b.btnTaskAction.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2563EB"))
+                b.btnTaskAction.setTextColor(android.graphics.Color.WHITE)
+                b.btnTaskAction.isEnabled = task.id > 0
+                b.btnTaskAction.alpha = 1.0f
             }
             "pending" -> {
                 b.tvTaskStatus.text = "🟠 MENUNGGU"
@@ -856,13 +1068,18 @@ class TechTasksAdapter(
                 b.btnTaskAction.alpha = 1.0f
             }
             else -> {
-                b.tvTaskStatus.text = "❔ STATUS BELUM TERBACA"
+                // Status belum dikenal: label manusiawi, tombol
+                // hidup membuka detail (v187).
+                b.tvTaskStatus.text = if (task.status.isBlank())
+                    "❔ STATUS BELUM DIKETAHUI"
+                else "❔ " + task.status.replace('_', ' ')
+                    .uppercase()
                 b.tvTaskStatus.setTextColor(android.graphics.Color.WHITE)
                 b.tvTaskStatus.setBackgroundColor(android.graphics.Color.parseColor("#475569"))
-                b.btnTaskAction.text = "Status Belum Terbaca"
-                b.btnTaskAction.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#334155"))
-                b.btnTaskAction.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
-                b.btnTaskAction.isEnabled = false
+                b.btnTaskAction.text = "📋 Lihat Detail Tugas"
+                b.btnTaskAction.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2563EB"))
+                b.btnTaskAction.setTextColor(android.graphics.Color.WHITE)
+                b.btnTaskAction.isEnabled = task.id > 0
                 b.btnTaskAction.alpha = 1f
             }
         }
@@ -878,10 +1095,17 @@ class TechTasksAdapter(
             b.btnTaskWhatsappCall.isEnabled = false
             b.btnTaskWhatsappCall.alpha = 1f
         } else {
-            b.btnTaskWhatsapp.isEnabled = true
+            val contactEnabled = !task.isCancelled && !task.isGeneral
+            val contactVisible = if (task.isGeneral) View.GONE else View.VISIBLE
+            b.btnTaskWhatsapp.visibility = contactVisible
+            b.btnTaskWhatsappCall.visibility = contactVisible
+            b.btnTaskMaps.visibility = contactVisible
+            b.btnTaskWhatsapp.isEnabled = contactEnabled
             b.btnTaskWhatsapp.alpha = 1.0f
-            b.btnTaskWhatsappCall.isEnabled = true
+            b.btnTaskWhatsappCall.isEnabled = contactEnabled
             b.btnTaskWhatsappCall.alpha = 1.0f
+            b.btnTaskMaps.isEnabled = contactEnabled
+            b.btnTaskMaps.alpha = 1.0f
         }
         b.btnTaskWhatsapp.setOnClickListener { onWhatsAppClick(task) }
         b.btnTaskWhatsappCall.setOnClickListener { onWhatsAppCallClick(task) }

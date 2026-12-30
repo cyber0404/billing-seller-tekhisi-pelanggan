@@ -372,6 +372,7 @@ function techPathGate(rawPath, method) {
     p === '/app/tech/chat-templates' ||
     /^\/app\/tech\/tickets\/[^/]+\/customer-chat(\/|$)/.test(p) ||
     p === '/app/tech/sync' || p === '/app/tech/sync/status' ||
+    p === '/app/tech/logout' || p === '/tech/logout' ||
     p === '/app/tech/location/stop';
   return { path: p, isTechPath: true, exempt, authOnly: exempt };
 }

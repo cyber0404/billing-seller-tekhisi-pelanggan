@@ -55,6 +55,14 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
+    companion object {
+        // v187: penahan popup update hanya seumur proses aplikasi
+        // ini. Pencet "Nanti" tidak menahan 24 jam lagi: sesi
+        // aplikasi berikutnya popup muncul lagi sampai update.
+        @Volatile private var updateHoldClearedThisProcess = false
+        @Volatile private var updateCheckInFlight = false
+    }
+
     @Volatile private var currentWebUrl: String = ""
     @Volatile private var lastExternalOpenUrl: String = ""
     @Volatile private var lastExternalOpenAt: Long = 0L
@@ -226,7 +234,7 @@ class MainActivity : AppCompatActivity() {
         // memulihkan layar+tab terakhir; jangan lempar ke Dashboard.
         setupNavigationMode(restoring)
         if (restoring) { highlightRestoredTab(); restoreFormTexts() }
-        try { net.gobes.billing.util.AppUpdateHelper.checkForUpdate(this, showToastIfLatest = false) } catch (_: Exception) {}
+        checkUpdatePopup()
         setupErrorView()
         // Audit 16 #20: prompt izin SEkuensial satu per satu,
         // flag asked hanya sesudah hasil/kembali dari Settings.
@@ -298,6 +306,133 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    /**
+     * Popup update muncul terus sampai update (keputusan Imam):
+     * - Penahan "sudah tampil" AppUpdateHelper (24 jam) dibersihkan
+     *   sekali per proses aplikasi, jadi "Nanti" maksimal menahan
+     *   sesi aplikasi itu saja; buka aplikasi lagi = popup lagi.
+     * - Dipanggil saat aplikasi dibuat DAN setiap kembali ke depan
+     *   (onResume), dengan guard satu cek dalam satu waktu.
+     * - Cek versi preset LAN/ZeroTier yang gagal jaringan dicoba
+     *   lewat www (server yang sama): bila www menyatakan ada versi
+     *   baru tetapi alamat utama tidak terjangkau, popup tetap
+     *   tampil dengan jalan update yang jujur (tombol update
+     *   mencoba alamat utama; bila tetap gagal, pengguna diarahkan
+     *   mengganti preset server ke www di Pengaturan Server).
+     */
+    private fun checkUpdatePopup() {
+        if (isFinishing || isDestroyed) return
+        if (!updateHoldClearedThisProcess) {
+            updateHoldClearedThisProcess = true
+            try {
+                getSharedPreferences("update_dialog", MODE_PRIVATE)
+                    .edit().remove("shown_code").remove("shown_at").apply()
+            } catch (_: Exception) {}
+        }
+        val base = CustomerApplication.sessionManager
+            .getServerBaseUrl().trimEnd('/')
+        if (base.isBlank() ||
+            !net.gobes.billing.data.pref.WwwFallback.isLanBase(base)) {
+            try {
+                net.gobes.billing.util.AppUpdateHelper
+                    .checkForUpdate(this, showToastIfLatest = false)
+            } catch (_: Exception) {}
+            return
+        }
+        if (updateCheckInFlight) return
+        updateCheckInFlight = true
+        lifecycleScope.launch {
+            try {
+                // Probe alamat utama dulu: terjangkau = jalur update
+                // biasa (unduh+sha256 dari alamat utama).
+                val primary = withContext(Dispatchers.IO) {
+                    fetchAppVersion(base)
+                }
+                if (isFinishing || isDestroyed) return@launch
+                if (primary != null) {
+                    try {
+                        net.gobes.billing.util.AppUpdateHelper
+                            .checkForUpdate(this@MainActivity,
+                                showToastIfLatest = false)
+                    } catch (_: Exception) {}
+                    return@launch
+                }
+                // Alamat utama gagal jaringan: tanya www.
+                val viaWww = withContext(Dispatchers.IO) {
+                    fetchAppVersion(
+                        net.gobes.billing.data.pref.WwwFallback.PUBLIC_BASE)
+                } ?: return@launch
+                if (isFinishing || isDestroyed) return@launch
+                val currentCode = try {
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    if (android.os.Build.VERSION.SDK_INT >=
+                        android.os.Build.VERSION_CODES.P)
+                        info.longVersionCode else info.versionCode.toLong()
+                } catch (_: Exception) { return@launch }
+                if (viaWww.first <= currentCode) return@launch
+                // Versi baru terbukti dari www; popup sesi ini
+                // ditahan sesudah tampil (maksimal sesi ini).
+                val prefs = getSharedPreferences(
+                    "update_dialog", MODE_PRIVATE)
+                if (prefs.getInt("shown_code", -1) ==
+                    viaWww.first.toInt()) return@launch
+                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("🚀 Pembaruan Aplikasi Tersedia (v" +
+                        viaWww.second + ")")
+                    .setMessage(
+                        "Versi baru tersedia di server (terbaca lewat " +
+                        "www.gobes.my.id karena alamat utama tidak " +
+                        "terjangkau). Apakah Anda ingin mengunduh dan " +
+                        "memasang pembaruan sekarang?")
+                    .setPositiveButton("⬇️ Update Sekarang") { _, _ ->
+                        // Jalur unduh resmi tetap AppUpdateHelper;
+                        // bila alamat utama masih mati ia gagal
+                        // jujur dan pengguna bisa ganti preset ke
+                        // www lalu pencet Periksa Pembaruan.
+                        try {
+                            net.gobes.billing.util.AppUpdateHelper
+                                .checkForUpdate(this@MainActivity,
+                                    showToastIfLatest = true)
+                        } catch (_: Exception) {}
+                    }
+                    .setNegativeButton("Nanti", null)
+                    .show()
+                    .also {
+                        net.gobes.billing.util.ThemeManager.styleDialog(it)
+                        prefs.edit()
+                            .putInt("shown_code", viaWww.first.toInt())
+                            .putLong("shown_at",
+                                System.currentTimeMillis()).apply()
+                    }
+            } finally {
+                updateCheckInFlight = false
+            }
+        }
+    }
+
+    /** (versionCode, versionName) dari base, null bila gagal jaringan/format. */
+    private fun fetchAppVersion(base: String): Pair<Long, String>? = try {
+        val client = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).build()
+        val req = Request.Builder()
+            .url(base.trimEnd('/') + "/api/customer/app/version").build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val body = resp.body?.string()?.take(64 * 1024) ?: return null
+            val root = JSONObject(body)
+            if (!net.gobes.billing.util.JsonRows.successTrue(root))
+                return null
+            val data = root.optJSONObject("data") ?: return null
+            val code = net.gobes.billing.util.JsonRows
+                .strictLong(data, "versionCode") ?: return null
+            val name = (data.opt("versionName") as? String)
+                ?.takeIf { it.isNotBlank() } ?: return null
+            code to name
+        }
+    } catch (_: Exception) { null }
 
     // ── Alur izin sekuensial (audit 16 #20) ─────────────────────
     private var permissionStep = 0
@@ -395,6 +530,53 @@ class MainActivity : AppCompatActivity() {
                             android.content.pm.PackageManager.PERMISSION_GRANTED ||
                             promptPrefs("bg_location_permission_prompt").getBoolean("asked", false))
                             continue
+                        if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            // Android 11+: izin lokasi latar TIDAK
+                            // bisa diminta lewat dialog; sistem
+                            // mengabaikannya. Arahkan ke Pengaturan
+                            // aplikasi agar teknisi memilih
+                            // "Izinkan sepanjang waktu" sendiri.
+                            androidx.appcompat.app.AlertDialog.Builder(this)
+                                .setTitle("Izinkan Lokasi Sepanjang Waktu")
+                                .setMessage(
+                                    "GPS teknisi wajib jalan selama " +
+                                    "bertugas walau aplikasi di latar. " +
+                                    "Di Android 11 ke atas izin ini " +
+                                    "hanya bisa diberikan di Pengaturan " +
+                                    "aplikasi: buka Izin > Lokasi, lalu " +
+                                    "pilih \"Izinkan sepanjang waktu\".")
+                                .setPositiveButton("Buka Pengaturan Aplikasi") { _, _ ->
+                                    awaitingSettingsStep = step
+                                    settingsPausedSeen = false
+                                    try {
+                                        startActivity(android.content.Intent(
+                                            android.provider.Settings
+                                                .ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            android.net.Uri.parse(
+                                                "package:$packageName")))
+                                    } catch (_: Exception) {
+                                        markAsked(
+                                            "bg_location_permission_prompt")
+                                        advancePermissionSequence()
+                                    }
+                                }
+                                .setNegativeButton("Nanti") { _, _ ->
+                                    markAsked(
+                                        "bg_location_permission_prompt")
+                                    advancePermissionSequence()
+                                }
+                                .setOnCancelListener {
+                                    markAsked(
+                                        "bg_location_permission_prompt")
+                                    advancePermissionSequence()
+                                }
+                                .show()
+                                .also {
+                                    net.gobes.billing.util.ThemeManager
+                                        .styleDialog(it)
+                                }
+                            return
+                        }
                         requestPermissions(arrayOf(
                             android.Manifest.permission.ACCESS_BACKGROUND_LOCATION), 4403)
                         return
@@ -1354,7 +1536,8 @@ class MainActivity : AppCompatActivity() {
             .ifBlank { openRoute }
         if (route.isNotBlank()) {
             if (role == SessionManager.PORTAL_TECH && !techCheckedIn &&
-                route != "attendance") {
+                route !in setOf("attendance", "profile", "settings",
+                    "pengaturan", "profil")) {
                 pendingDeepRoute = route
                 pendingDeepTicketId = intent?.getLongExtra("deep_link_ticket_id", 0) ?: 0
                 pendingDeepInvoiceId = intent?.getLongExtra("deep_link_invoice_id", 0) ?: 0
@@ -1432,12 +1615,52 @@ class MainActivity : AppCompatActivity() {
                             net.gobes.billing.ui.tech.TechMonitorFragment()
                         else net.gobes.billing.ui.tech.TechAttendanceFragment()
                     "ticket_detail", "tickets", "dashboard" ->
-                        if (techCheckedIn)
+                        if (!techCheckedIn)
+                            net.gobes.billing.ui.tech.TechAttendanceFragment()
+                        else if (route == "ticket_detail" &&
+                            deepArgs.getLong("ticket_id", 0) > 0)
+                            // Tugas tujuan langsung dibuka di
+                            // Teknisi Lengkap (termasuk di luar 20
+                            // teratas: diambil per tiket di sana),
+                            // bukan hanya daftar beranda.
+                            net.gobes.billing.ui.tech.TechOpsFragment()
+                                .apply {
+                                    arguments = android.os.Bundle().apply {
+                                        putInt("initialTicketId",
+                                            deepArgs.getLong("ticket_id", 0)
+                                                .toInt())
+                                    }
+                                }
+                        else
                             net.gobes.billing.ui.tech.TechHomeFragment().withDeepArgs()
-                        else net.gobes.billing.ui.tech.TechAttendanceFragment()
                     "tech_stock_transfers", "inventory" ->
                         if (techCheckedIn)
                             net.gobes.billing.ui.tech.TechOpsFragment()
+                        else net.gobes.billing.ui.tech.TechAttendanceFragment()
+                    // v187: laporan teknisi (route "technicians"
+                    // dari server) mendarat di Teknisi Lengkap
+                    // (laporan harian/riwayat di sana), bukan
+                    // beranda. Kritis keamanan/backup/WA/notifikasi
+                    // mendarat di Pemantauan (riwayat kejadian),
+                    // bukan beranda. Profil/pengaturan teknisi ke
+                    // TechProfileFragment, bukan profil pelanggan.
+                    "technicians", "tech_report", "daily_report",
+                    "laporan", "report" ->
+                        if (techCheckedIn)
+                            net.gobes.billing.ui.tech.TechOpsFragment()
+                                .withDeepArgs()
+                        else net.gobes.billing.ui.tech.TechAttendanceFragment()
+                    "security", "backup", "whatsapp", "notifications",
+                    "critical", "kritis" ->
+                        if (techCheckedIn)
+                            net.gobes.billing.ui.tech.TechMonitorFragment()
+                        else net.gobes.billing.ui.tech.TechAttendanceFragment()
+                    "profile", "settings", "pengaturan", "profil" ->
+                        net.gobes.billing.ui.tech.TechProfileFragment()
+                    "customers", "customer_detail" ->
+                        if (techCheckedIn)
+                            net.gobes.billing.ui.tech.TechOpsFragment()
+                                .withDeepArgs()
                         else net.gobes.billing.ui.tech.TechAttendanceFragment()
                     else ->
                         if (techCheckedIn)
@@ -1609,6 +1832,14 @@ class MainActivity : AppCompatActivity() {
                 val client = OkHttpClient.Builder()
                     .connectTimeout(10, TimeUnit.SECONDS)
                     .readTimeout(10, TimeUnit.SECONDS)
+                    // Status absen preset LAN gagal jaringan -> www.
+                    .addInterceptor(
+                        net.gobes.billing.data.pref.WwwFallback
+                            .interceptor { req ->
+                                req.method == "GET" &&
+                                    req.url.encodedPath
+                                        .endsWith("/tech/attendance/today")
+                            })
                     .build()
                 val req = Request.Builder()
                     .url("$base/api/customer/app/tech/attendance/today")
@@ -1693,6 +1924,8 @@ class MainActivity : AppCompatActivity() {
             is TechMikrotikFragment -> 2
             is TechTr069Fragment -> 3
             is TechAttendanceFragment -> 4
+            is net.gobes.billing.ui.tech.TechProfileFragment -> 4
+            is net.gobes.billing.ui.tech.TechOpsFragment -> 0
             is HomeFragment -> 0
             is InvoicesFragment -> 1
             is TicketsFragment -> 2
@@ -2308,13 +2541,19 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (awaitingSettingsStep >= 0 && settingsPausedSeen) {
             // Kembali dari Settings: barulah asked ditandai.
-            markAsked(if (awaitingSettingsStep == 1)
-                "notif_battery_prompt" else "gps_battery_prompt")
+            markAsked(when (awaitingSettingsStep) {
+                1 -> "notif_battery_prompt"
+                3 -> "bg_location_permission_prompt"
+                else -> "gps_battery_prompt"
+            })
             awaitingSettingsStep = -1
             settingsPausedSeen = false
             binding.root.postDelayed({ advancePermissionSequence() }, 300)
         }
         setupTopBar()
+        // v187: aplikasi kembali ke depan = cek update lagi
+        // (popup muncul terus sampai update, tahan maks sesi ini).
+        checkUpdatePopup()
         // Periksa ulang absensi teknisi (ganti hari / check-out dari perangkat lain).
         checkTechAttendance(navigateHomeIfCheckedIn = false)
         // Layanan latar notifikasi: popup/suara hidup saat aplikasi

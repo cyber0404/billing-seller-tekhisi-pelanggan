@@ -13,6 +13,76 @@ function canonicalMetaKey(item) {
   return stableStringify(value);
 }
 
+// Tiket batal adalah terminal untuk SEMUA jalur teknisi:
+// tidak bisa dihidupkan, berangkat/tiba/mulai, selesai, chat,
+// stok, foto, checklist — termasuk antrean sync/offline yang
+// tiba sesudah pembatalan. Satu pesan + kode yang sama.
+function cancelledTicketError() {
+  const e = new Error(
+    'Tugas/tiket ini sudah dibatalkan admin dan tidak bisa ' +
+    'dikerjakan lagi. Hubungi admin bila ini keliru.');
+  e.statusCode = 409;
+  e.code = 'TICKET_CANCELLED';
+  return e;
+}
+function isCancelledTicket(rowOrStatus) {
+  const status = rowOrStatus && typeof rowOrStatus === 'object'
+    ? rowOrStatus.status : rowOrStatus;
+  return normalizeTicketStatus46(status) === 'cancelled';
+}
+function assertTicketNotCancelled(rowOrStatus) {
+  if (isCancelledTicket(rowOrStatus)) throw cancelledTicketError();
+}
+
+/**
+ * Penanda penyelesaian kedua sesudah tugas dibuka lagi admin:
+ * event 'reopened' sesudah event 'completed' terakhir. Bahan
+ * yang sama persis dengan penyelesaian sebelumnya tidak
+ * dipotong lagi; bahan tambahan hanya selisihnya yang dipotong
+ * (dihitung pemanggil dari daftar bahan tersimpan).
+ */
+function ticketReopenState(ticketId) {
+  try {
+    const rows = db.prepare(
+      `SELECT id, event_type, metadata_json, created_at
+         FROM tech_ticket_events
+        WHERE ticket_id = ? AND event_type IN ('completed', 'reopened')
+        ORDER BY id ASC`).all(Number(ticketId));
+    let cycle = 1;
+    let reopenedAfterComplete = false;
+    let lastReopen = null;
+    for (const row of rows) {
+      if (row.event_type === 'completed') reopenedAfterComplete = false;
+      if (row.event_type === 'reopened') {
+        cycle += 1;
+        reopenedAfterComplete = true;
+        lastReopen = row;
+      }
+    }
+    return { cycle, reopenedAfterComplete, lastReopen };
+  } catch (_) {
+    return { cycle: 1, reopenedAfterComplete: false, lastReopen: null };
+  }
+}
+function markTicketReopened(ticketId, reason, technicianId) {
+  try {
+    const cols = new Set(db.prepare(
+      'PRAGMA table_info(tech_ticket_events)').all().map(c => c.name));
+    if (!cols.size) return ticketReopenState(ticketId);
+    const before = ticketReopenState(ticketId);
+    if (before.reopenedAfterComplete) return before;
+    db.prepare(
+      `INSERT INTO tech_ticket_events
+         (ticket_id, technician_id, event_type, note, metadata_json)
+       VALUES (?, ?, 'reopened', ?, ?)`)
+      .run(Number(ticketId), technicianId || null,
+        String(reason || 'Dibuka lagi oleh admin').slice(0, 500),
+        JSON.stringify({ completionCycle: before.cycle + 1,
+          reopenReason: String(reason || '').slice(0, 300) }));
+    return ticketReopenState(ticketId);
+  } catch (_) { return ticketReopenState(ticketId); }
+}
+
 // Pengaman terakhir: penyelesaian tiket teknisi wajib didahului
 // konfirmasi barang/laporan stok sah (bahan terpakai atau deklarasi
 // tidak pakai bahan) + checklist SOP termasuk label ekstra admin.
@@ -29,18 +99,19 @@ function assertStockReportBeforeComplete(ticketId, nextStatus) {
     ${gateCols.has('source') ? 'source' : "'' AS source"}
     FROM tickets WHERE id = ?`).get(ticketId);
   if (!ticket) throw new Error('Tiket tidak ditemukan.');
+  assertTicketNotCancelled(ticket);
   if (['resolved', 'closed'].includes(normalizeTicketStatus46(ticket.status))) return; // Audit46 #4
   if (!ticket.technician_id) return;
   const valid = require('./techStockReportService').validTicketStockReport(ticket.id);
   if (!valid) {
     throw new Error('Tiket tidak bisa diselesaikan tanpa konfirmasi barang/laporan stok: kirim daftar barang diterima atau tidak ada barang (noGoods), beserta bahan terpakai atau deklarasi tidak pakai bahan. Foto tidak wajib.');
   }
-  // Checklist SOP baku + label ekstra admin wajib lengkap.
-  // Tugas umum tanpa pelanggan tidak dipaksa checklist pelanggan
-  // (PPPoE/SSID/HP pelanggan); laporan stok tetap wajib di atas.
-  if (!techTaskSop.isConsumerTicket(ticket)) return;
+  // Checklist sesuai jenis wajib lengkap: keluhan = pelanggan
+  // 8 item + ekstra admin; tugas umum = umum 5 item (tanpa
+  // PPPoE/SSID/HP pelanggan). Laporan stok tetap wajib di atas.
   const sop = require('../utils/techSopChecklist');
-  sop.assertSavedSopChecklistComplete(ticket.checklist_json, sop.configuredExtraLabels());
+  sop.assertSavedChecklistForTicketComplete(
+    ticket.checklist_json, ticket, sop.configuredExtraLabels());
 }
 
 // Audit45 #4: is_active legacy 'aktif'/'on'/'true' aktif;
@@ -284,6 +355,7 @@ function takeTicket(ticketId, techId) {
     throw new Error(`Tiket ini berada di wilayah "${ticket.customer_area || 'Tanpa Area'}", di luar wilayah tugas Anda (${tech.area}).`);
   }
   const ticketStatus = normalizeTicketStatus46(ticket.status); // Audit46 #4
+  assertTicketNotCancelled(ticket);
   const mine = Boolean(ticket.technician_id) &&
     Number(ticket.technician_id) === validTechId;
   // Audit 31: ambil ulang tiket MILIK SENDIRI idempotent.
@@ -355,6 +427,7 @@ function updateTicketStatus(ticketId, techId, status, extraData = {}) {
   // berarti semua pemanggil (web/API/legacy) berhenti
   // sebelum WA apa pun dikirim.
   const prevStatus = normalizeTicketStatus46(ticketRow.status); // Audit46 #4
+  assertTicketNotCancelled(ticketRow);
   const prevDone42 = ['resolved', 'closed'].includes(prevStatus);
   if (prevDone42 && !['resolved', 'closed'].includes(status)) {
     const e = new Error(
@@ -460,8 +533,9 @@ function updateTicketStatus(ticketId, techId, status, extraData = {}) {
   // Penjaga atomik audit 31: balapan selesai-vs-buka-lagi tidak
   // boleh membuka tiket yang baru saja resolved/closed.
   let sql = `UPDATE tickets SET ${updates.join(', ')} WHERE id = ?
+    AND NOT ${statusInSql46('status', ['cancelled'])}
     AND (NOT ${TICKET_DONE_SQL()}
-      OR ? IN ('resolved','closed'))`; // Audit46 #4
+      OR ? IN ('resolved','closed'))`; // Audit46 #4 + v187 batal terminal atomik
   params.push(status);
   if (techId) {
     sql += ' AND (technician_id IS NULL OR technician_id = 0 OR technician_id = ?)';
@@ -470,6 +544,7 @@ function updateTicketStatus(ticketId, techId, status, extraData = {}) {
   const updated = db.prepare(sql).run(...params);
   if (!updated.changes) {
     const now = db.prepare('SELECT status FROM tickets WHERE id = ?').get(ticketId);
+    if (now && isCancelledTicket(now)) throw cancelledTicketError();
     if (now && ['resolved', 'closed'].includes(normalizeTicketStatus46(now.status)) &&
         !['resolved', 'closed'].includes(status)) {
       const e = new Error(
@@ -509,6 +584,9 @@ module.exports = {
   getResolvedTickets,
   takeTicket,
   updateTicketStatus,
+  isCancelledTicket, assertTicketNotCancelled, cancelledTicketError,
+  ticketReopenState, markTicketReopened,
+  assertStockReportBeforeComplete,
   getAllTechnicians,
   createTechnician
 };

@@ -482,8 +482,49 @@ function formatAttendanceDuration(row, parseDate, short) {
   return short ? h + 'j ' + m + 'm' : h + ' jam ' + m + ' menit';
 }
 
+/**
+ * Gerbang absen per operasi sync (APK v187): operasi offline sah
+ * hanya bila cap waktunya berada DI DALAM interval absen masuk
+ * (check_in <= operasi <= check_out). Sesi terbuka (belum pulang)
+ * hanya menaungi operasi pada tanggal check-in yang sama —
+ * sesi zombie kemarin/berhari-hari tidak membuka operasi hari
+ * ini. Operasi tanpa cap waktu diperlakukan operasi BARU
+ * (sekarang) oleh pemanggil. Semua waktu teks WIB
+ * "YYYY-MM-DD HH:mm:ss" dibandingkan leksikografis (sama urutan
+ * kronologis), tanpa ketergantungan zona proses.
+ */
+function attendanceIntervalCovers(opText, rows, todayText) {
+  const op = String(opText || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(op)) return false;
+  const today = String(todayText || op.slice(0, 10)).slice(0, 10);
+  for (const row of rows || []) {
+    const inText = String(row && row.check_in_time || '').trim().slice(0, 19);
+    if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(inText)) continue;
+    if (op < inText) continue;
+    const outText = String(row && row.check_out_time || '').trim().slice(0, 19);
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(outText)) {
+      if (op <= outText) return true;
+      continue;
+    }
+    // Belum pulang: hanya tanggal check-in itu sendiri, dan
+    // hanya bila sesi itu sesi hari berjalan (bukan zombie).
+    if (inText.slice(0, 10) === op.slice(0, 10) &&
+        inText.slice(0, 10) === today) return true;
+    // Operasi lampau pada tanggal check-in sesi yang kini
+    // zombie tetap sah (antrean sah hari itu, sync terlambat).
+    if (inText.slice(0, 10) === op.slice(0, 10) &&
+        op.slice(0, 10) < today) return true;
+  }
+  return false;
+}
+/** Sesi aktif bukan hari ini = zombie: tugas terkunci. */
+function isZombieAttendanceSession(sessionDate, todayDate) {
+  return Boolean(sessionDate && todayDate && sessionDate < todayDate);
+}
+
 module.exports = {
   validateAttendanceGps, validateAttendanceGpsMeta,
+  attendanceIntervalCovers, isZombieAttendanceSession,
   GPS_MAX_AGE_MS, GPS_MAX_ACCURACY_M,
   detectImageKind, assertSelfieImageContent, sanitizeImageBuffer, crc32,
   isMockFlag, parseMockFlag, parseMockValue, assertMockFlagKnown,

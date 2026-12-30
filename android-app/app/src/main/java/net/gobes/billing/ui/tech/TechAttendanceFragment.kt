@@ -68,7 +68,17 @@ class TechAttendanceFragment : Fragment() {
         private val submitInFlight =
             java.util.concurrent.atomic.AtomicBoolean(false)
     }
-    private fun httpClient() = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    private fun httpClient() = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+        // v187: kirim absen preset LAN/ZeroTier yang gagal jaringan
+        // dicoba sekali lewat www (server yang sama, pola status
+        // absen AttendanceFetch). Payload ber-clientRequestId +
+        // hash foto yang sama, jadi pengulangan idempotent.
+        .addInterceptor(
+            net.gobes.billing.data.pref.WwwFallback.interceptor { req ->
+                req.url.encodedPath.contains("/tech/attendance/")
+            })
+        .build()
     private fun getBaseUrl(): String { val b = CustomerApplication.sessionManager.getServerBaseUrl(); return if (b.endsWith("/")) b.dropLast(1) else b }
     private fun getToken(): String = CustomerApplication.sessionManager.getAuthToken()
 
@@ -879,9 +889,12 @@ class TechAttendanceFragment : Fragment() {
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { setMarginsDp(0, 0, 0, 16) }
                 setOnClickListener {
+                    // v187: ke profil teknisi (di dalamnya ada jalan
+                    // Pengaturan Aplikasi tema/tulisan/update/
+                    // notifikasi + keluar), bukan profil pelanggan.
                     parentFragmentManager.beginTransaction()
                         .replace(net.gobes.billing.R.id.fragment_container,
-                            net.gobes.billing.ui.profile.ProfileFragment())
+                            TechProfileFragment())
                         .addToBackStack(null).commit()
                 }
             })

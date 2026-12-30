@@ -54,6 +54,47 @@ class TechProfileFragment : Fragment() {
             startActivity(Intent(context, ServerConfigActivity::class.java))
         }
 
+        // v187: jalan Pengaturan Aplikasi (tema, tulisan, update,
+        // notifikasi) dari profil teknisi, agar tombol Pengaturan
+        // teknisi tidak nyasar ke profil pelanggan. Layar
+        // pengaturan bersama tetap ProfileFragment, tetapi pintu
+        // masuk teknisi adalah profil ini dan sapaannya per peran.
+        try {
+            val column = (binding.root as? android.widget.ScrollView)
+                ?.getChildAt(0) as? android.widget.LinearLayout
+            if (column != null) {
+                val settingsBtn = android.widget.Button(requireContext())
+                    .apply {
+                        text = "⚙️ Pengaturan Aplikasi " +
+                            "(Tema, Tulisan, Update, Notifikasi)"
+                        textSize = 14f
+                        minHeight = (56 * resources.displayMetrics.density)
+                            .toInt()
+                        layoutParams = android.widget.LinearLayout
+                            .LayoutParams(
+                                android.widget.LinearLayout.LayoutParams
+                                    .MATCH_PARENT,
+                                android.widget.LinearLayout.LayoutParams
+                                    .WRAP_CONTENT)
+                            .apply {
+                                topMargin = (8 * resources
+                                    .displayMetrics.density).toInt()
+                            }
+                        setOnClickListener {
+                            parentFragmentManager.beginTransaction()
+                                .replace(
+                                    net.gobes.billing.R.id.fragment_container,
+                                    net.gobes.billing.ui.profile
+                                        .ProfileFragment())
+                                .addToBackStack(null).commit()
+                        }
+                    }
+                val logoutIndex = column.indexOfChild(binding.btnTechLogout)
+                if (logoutIndex >= 0) column.addView(settingsBtn, logoutIndex)
+                else column.addView(settingsBtn)
+            }
+        } catch (_: Exception) {}
+
         binding.btnTechLogout.setOnClickListener {
             val act = activity ?: return@setOnClickListener
             AlertDialog.Builder(act)
@@ -80,15 +121,12 @@ class TechProfileFragment : Fragment() {
         if (view == null) return
         val seq = ++fetchSeq
         viewLifecycleOwner.lifecycleScope.launch {
-            val url = "${getBaseUrl()}/api/customer/app/tech/dashboard"
+            // Lewat TechOpsApi: preset LAN gagal jaringan dicoba
+            // lewat www (server yang sama).
             val responseStr = withContext(Dispatchers.IO) {
-                try {
-                    val req = Request.Builder().url(url)
-                        .addHeader("Authorization", "Bearer ${getToken()}")
-                        .build()
-                    val resp = httpClient().newCall(req).execute()
-                    if (resp.isSuccessful) resp.body?.string() else null
-                } catch (_: Exception) { null }
+                val result = TechOpsApi.get(
+                    "/api/customer/app/tech/dashboard")
+                if (result.ok) result.json?.toString() else null
             }
 
             if (_binding == null || seq != fetchSeq || view == null)

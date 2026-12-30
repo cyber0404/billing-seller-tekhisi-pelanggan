@@ -15,7 +15,7 @@ object ApiClient {
 
     private fun getOkHttpClient(): OkHttpClient {
         val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE
+            level = HttpLoggingInterceptor.Level.NONE // body memuat password/token
         }
 
         val authInterceptor = Interceptor { chain ->
@@ -26,7 +26,11 @@ object ApiClient {
                 .header("Accept", "application/json")
                 .header("Content-Type", "application/json")
 
-            if (!token.isNullOrBlank()) {
+            val configured = CustomerApplication.sessionManager.getServerBaseUrl()
+            val sameOrigin = configured.isNotBlank() &&
+                originalRequest.url.toString().startsWith(configured.trimEnd('/') + "/")
+            val isLogin = originalRequest.url.encodedPath.endsWith("/login")
+            if (!token.isNullOrBlank() && sameOrigin && !isLogin) {
                 requestBuilder.header("Authorization", "Bearer $token")
             }
 
@@ -35,6 +39,14 @@ object ApiClient {
 
         val builder = OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
+            // v187: login preset LAN/ZeroTier yang gagal jaringan
+            // dicoba sekali lewat www.gobes.my.id (server yang
+            // sama). Hanya jalur login; request pelanggan lain
+            // tidak dialihkan diam-diam.
+            .addInterceptor(
+                net.gobes.billing.data.pref.WwwFallback.interceptor { req ->
+                    req.url.encodedPath.endsWith("/login")
+                })
             .addInterceptor(loggingInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)

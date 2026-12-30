@@ -8,7 +8,7 @@
 const SOP_TEKNISI_WIFI = [
   'Teknisi WiFi/lapangan, bukan Teknisi NOC: dilarang mengubah MikroTik, OLT, atau sistem jaringan tanpa izin dan koordinasi NOC.',
   'Cek jalur kabel, ODP, ODC, dan tiang minimal 2 kali dalam 1 minggu; hasil dilaporkan di grup WhatsApp resmi Gobes.Net.',
-  'Setiap kegiatan wajib didokumentasikan: foto sebelum dan sesudah, lokasi, tanggal dan jam, serta jenis pekerjaan.',
+  'Setiap kegiatan wajib didokumentasikan: foto sebelum dan sesudah, lokasi, tanggal dan jam, serta jenis pekerjaan (foto dari unggahan admin/web bila ada; teknisi tanpa take foto tugas, kelengkapan laporan tidak dihukum foto).',
   'Stok barang dan alat dicatat transparan: barang masuk, keluar, rusak, dan hilang dilaporkan berkala.',
   'Standby 24 jam mengawasi koneksi pelanggan, respons gangguan cepat dan profesional, koordinasi tim internal dan NOC.',
   'Alat dan aset perusahaan hanya untuk kepentingan Gobes.Net; dilarang menjual, menggadaikan, memindahtangankan, atau menukar tanpa izin perusahaan.',
@@ -99,13 +99,22 @@ function safePhotoPath(value) {
   if (text.includes('..') || text.includes('//')) return '';
   return text;
 }
+// Checklist Tugas Umum (bukan keluhan pelanggan): 5 item.
+// Keputusan Imam: teknisi TANPA take foto tugas (absen selfie
+// pengecualian), jadi item dokumentasi tidak mewajibkan foto;
+// foto unggahan admin web tetap tampil/dihitung di laporan SOP.
 const GENERAL_CHECKLIST_ITEMS = [
   'Lokasi dan pekerjaan diperiksa langsung',
-  'Dokumentasi foto sebelum dan sesudah diambil',
+  'Dokumentasi pekerjaan dicatat (foto bila ada unggahan admin/web)',
   'Alat dan stok barang dicatat (masuk/keluar/rusak/hilang)',
   'Area kerja dirapikan dan aman ditinggalkan',
   'Hasil pekerjaan dilaporkan ke admin / grup WhatsApp resmi'
 ];
+// Label lama APK/antrean offline tetap dikenali sebagai item yang sama.
+const GENERAL_CHECKLIST_ALIASES = {
+  'dokumentasi foto sebelum dan sesudah diambil':
+    'Dokumentasi pekerjaan dicatat (foto bila ada unggahan admin/web)'
+};
 function priorityLabel(value) {
   const found = PRIORITIES.find(p => p.key === normalizePriority(value));
   return found ? found.label : 'Normal';
@@ -139,6 +148,9 @@ function taskKindLabel(value, ticket) {
 function isConsumerTicket(ticket) {
   return normalizeTaskKind(ticket && ticket.category, ticket) === 'keluhan';
 }
+function isCancelledStatus(value) {
+  return normalizeStatus(value) === 'cancelled';
+}
 
 // Ringkasan kelengkapan laporan SOP satu tugas. Jujur: yang belum
 // ada ditandai belum, tidak dikarang lengkap.
@@ -146,21 +158,34 @@ function sopReportSummary(task) {
   const t = task || {};
   const checklist = Array.isArray(t.checklist) ? t.checklist : [];
   const checklistDone = checklist.filter(i => i && i.done).length;
+  // Foto TIDAK menghukum kelengkapan: teknisi APK tanpa take
+  // foto tugas (keputusan Imam), jadi laporan tidak selamanya
+  // "belum lengkap" hanya karena foto. Foto unggahan admin web
+  // tetap tampil + terhitung (count) sebagai bukti tambahan,
+  // tetapi bukan penyebut kelengkapan (required:false).
+  const beforeCount = Number(t.before_photo_count || 0);
+  const afterCount = Number(t.after_photo_count || 0);
   const items = [
-    { key: 'technician', label: 'Teknisi ditugaskan',
+    { key: 'technician', label: 'Teknisi ditugaskan', required: true,
       done: !!t.technician_id || !!t.has_technician_evidence },
-    { key: 'photo_before', label: 'Foto sebelum', done: Number(t.before_photo_count || 0) > 0 },
-    { key: 'photo_after', label: 'Foto sesudah', done: Number(t.after_photo_count || 0) > 0 },
-    { key: 'location', label: 'Lokasi tercatat',
+    { key: 'photo_before', label: 'Foto sebelum (tidak wajib dari APK)',
+      required: false, count: beforeCount, done: beforeCount > 0 },
+    { key: 'photo_after', label: 'Foto sesudah (tidak wajib dari APK)',
+      required: false, count: afterCount, done: afterCount > 0 },
+    { key: 'location', label: 'Lokasi tercatat', required: true,
       done: validLatLng(t.last_lat, t.last_lng) ||
         (Number(t.customer_id) > 0 &&
           !!String(t.customer_address || '').trim() && t.customer_address !== '-') },
-    { key: 'stock', label: 'Laporan stok/bahan', done: !!t.has_stock_report },
-    { key: 'checklist', label: 'Checklist SOP lengkap', done: checklist.length > 0 && checklistDone === checklist.length },
-    { key: 'result', label: 'Catatan hasil', done: !!String(t.completion_notes || t.technician_notes || '').trim() }
+    { key: 'stock', label: 'Laporan stok/bahan', required: true, done: !!t.has_stock_report },
+    { key: 'checklist', label: 'Checklist SOP lengkap', required: true, done: checklist.length > 0 && checklistDone === checklist.length },
+    { key: 'result', label: 'Catatan hasil', required: true, done: !!String(t.completion_notes || t.technician_notes || '').trim() }
   ];
-  const done = items.filter(i => i.done).length;
-  return { items, done, total: items.length, complete: done === items.length,
+  const requiredItems = items.filter(i => i.required);
+  const done = requiredItems.filter(i => i.done).length;
+  return { items, done, total: requiredItems.length,
+    complete: done === requiredItems.length,
+    photoBeforeCount: beforeCount, photoAfterCount: afterCount,
+    photoCount: beforeCount + afterCount,
     checklistDone, checklistTotal: checklist.length };
 }
 
@@ -235,9 +260,10 @@ function validateGeneralTaskInput(input) {
 
 module.exports = {
   SOP_TEKNISI_WIFI, TASK_KINDS, TASK_KIND_KEYS, PRIORITIES,
-  GENERAL_CHECKLIST_ITEMS,
+  GENERAL_CHECKLIST_ITEMS, GENERAL_CHECKLIST_ALIASES,
   normalizePriority, parsePriorityStrict, priorityLabel,
-  normalizeStatus, isActiveStatus, isDoneStatus, strictPositiveId,
+  normalizeStatus, isActiveStatus, isDoneStatus, isCancelledStatus,
+  strictPositiveId,
   validLatLng, safePhotoPath, parseScheduledAt,
   normalizeTaskKind, taskKindLabel,
   isConsumerTicket, sopReportSummary, validateGeneralTaskInput

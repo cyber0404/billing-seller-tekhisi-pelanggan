@@ -34,6 +34,9 @@ class ProfileFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        // Audit38 S1: banner pemeliharaan juga di layar ini
+        // (admin/kasir saja; peran lain tidak fetch/polling).
+        net.gobes.billing.ui.admin.MaintenanceBanner.attach(this)
         val session = CustomerApplication.sessionManager
 
         binding.tvProfileSubtitle.text = "Profil " + session.getPortalDisplayName() + " • v" + net.gobes.billing.BuildConfig.VERSION_NAME +
@@ -59,10 +62,12 @@ class ProfileFragment : Fragment() {
         binding.themePickerContainer.addView(
             net.gobes.billing.util.ThemeManager.buildPicker(requireContext(), { picked ->
                 net.gobes.billing.util.ThemeManager.setMode(requireContext(), picked)
-                activity?.recreate()
+                (activity as? net.gobes.billing.ui.main.MainActivity)?.onThemePicked()
+                    ?: activity?.recreate()
             }, { scale ->
                 net.gobes.billing.util.ThemeManager.setFontScale(requireContext(), scale)
-                activity?.recreate()
+                (activity as? net.gobes.billing.ui.main.MainActivity)?.onFontPicked()
+                    ?: activity?.recreate()
             })
         )
 
@@ -74,14 +79,33 @@ class ProfileFragment : Fragment() {
             net.gobes.billing.service.NotificationPolicy.clearUnread(requireContext(), role)
         } catch (_: Exception) {}
 
-        val staff = session.isAdmin() || session.isTech() || session.isCashier()
+        val staff = net.gobes.billing.service.NotificationForegroundService
+            .isStaffRole(session.getPortalType())
         binding.cardNotificationSound.visibility = if (staff) View.VISIBLE else View.GONE
         if (staff) {
             refreshNotificationStatus()
+            // Saklar suara per akun: Kasir/Seller/Kolektor bisa
+            // mematikan suara; popup tetap tampil senyap.
+            binding.switchNotificationSound.isChecked =
+                net.gobes.billing.service.NotificationPolicy.isSoundEnabled(requireContext())
+            binding.switchNotificationSound.text =
+                if (binding.switchNotificationSound.isChecked)
+                    "Suara notifikasi: NYALA" else "Suara notifikasi: MATI"
+            binding.switchNotificationSound.setOnCheckedChangeListener { _, checked ->
+                net.gobes.billing.service.NotificationPolicy
+                    .setSoundEnabled(requireContext(), checked)
+                binding.switchNotificationSound.text =
+                    if (checked) "Suara notifikasi: NYALA" else "Suara notifikasi: MATI"
+                Toast.makeText(requireContext(),
+                    if (checked) "Suara notifikasi dinyalakan."
+                    else "Suara notifikasi dimatikan. Popup tetap tampil tanpa bunyi.",
+                    Toast.LENGTH_SHORT).show()
+            }
+            val criticalRole = session.isAdmin() || session.isTech()
             binding.btnTestSound.text =
-                if (session.isCashier()) "Tes Suara Pembayaran" else "Tes Notifikasi & Suara Kritis"
+                if (criticalRole) "Tes Notifikasi & Suara Kritis" else "Tes Suara Pembayaran"
             binding.btnTestSound.setOnClickListener {
-                if (session.isCashier()) {
+                if (!criticalRole) {
                     net.gobes.billing.service.SoundboxSpeakerHelper.speak(
                         requireContext(), "Tes suara pembayaran GobesNet berhasil.")
                 } else {
@@ -89,7 +113,11 @@ class ProfileFragment : Fragment() {
                     val intent = Intent(ctx, net.gobes.billing.ui.main.MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     }
-                    val pending = android.app.PendingIntent.getActivity(ctx, 9899, intent,
+                    intent.data = net.gobes.billing.service.NotificationPolicy.notifIntentData(
+                        net.gobes.billing.service.NotificationPolicy.NS_TEST_CRITICAL, "test")
+                    val pending = android.app.PendingIntent.getActivity(ctx,
+                        net.gobes.billing.service.NotificationPolicy.notificationId(
+                            net.gobes.billing.service.NotificationPolicy.NS_TEST_CRITICAL, 1), intent,
                         android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
                     // Izin notifikasi Android 13+: minta bila belum ada,
                     // tetapi tes suara tetap jalan jalur alarm.
@@ -122,9 +150,19 @@ class ProfileFragment : Fragment() {
             }
         }
 
+        // Audit 26 #6: tombol nonaktif selama cek/unduh update
+        // berjalan (guard AppUpdateHelper juga menolak proses
+        // kedua), aktif lagi sesudah cek selesai.
+        binding.btnCheckUpdate.isEnabled = !AppUpdateHelper.isBusy()
         binding.btnCheckUpdate.setOnClickListener {
             val act = activity ?: return@setOnClickListener
-            AppUpdateHelper.checkForUpdate(act, showToastIfLatest = true)
+            binding.btnCheckUpdate.isEnabled = false
+            AppUpdateHelper.checkForUpdate(act, showToastIfLatest = true) {
+                if (_binding != null) {
+                    binding.btnCheckUpdate.isEnabled =
+                        !AppUpdateHelper.isBusy()
+                }
+            }
         }
 
         binding.btnChangeServer.setOnClickListener {
@@ -134,7 +172,7 @@ class ProfileFragment : Fragment() {
         binding.btnWhatsappCs.setOnClickListener {
             val phone = session.getFormattedAdminPhone()
             if (phone.isNotBlank()) {
-                val url = "https://wa.me/" + phone + "?text=Halo%20Admin%20saya%20pelanggan%20" + Uri.encode(session.getCustomerName())
+                val url = "https://wa.me/" + phone + "?text=" + Uri.encode(waAdminGreeting(session))
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 } catch (_: Exception) {
@@ -152,7 +190,7 @@ class ProfileFragment : Fragment() {
                         val body = resp.body?.string()
                         if (!body.isNullOrBlank()) {
                             val json = JSONObject(body)
-                            livePhone = json.optString("companyPhone", json.optString("adminPhone", ""))
+                            livePhone = net.gobes.billing.util.JsonRows.clean(json, "companyPhone").ifBlank { net.gobes.billing.util.JsonRows.clean(json, "adminPhone") }
                         }
                     } catch (_: Exception) {}
 
@@ -160,7 +198,7 @@ class ProfileFragment : Fragment() {
                         if (livePhone.isNotBlank()) {
                             session.saveAdminPhone(livePhone)
                             val formatted = session.formatWhatsappNumber(livePhone)
-                            val url = "https://wa.me/" + formatted + "?text=Halo%20Admin%20saya%20pelanggan%20" + Uri.encode(session.getCustomerName())
+                            val url = "https://wa.me/" + formatted + "?text=" + Uri.encode(waAdminGreeting(session))
                             try {
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             } catch (_: Exception) {
@@ -180,9 +218,10 @@ class ProfileFragment : Fragment() {
                 .setMessage("Keluar dari akun " + session.getPortalDisplayName() +
                     " (" + session.getCustomerName().ifBlank { "pengguna" } + ")? " +
                     "Antrean saat terputus akun ini tetap tersimpan di perangkat dan hanya " +
-                    "terkirim bila akun yang sama login lagi.")
+                    "terkirim bila akun yang sama masuk lagi.")
                 .setPositiveButton("Ya, Keluar") { _, _ ->
                     try { net.gobes.billing.service.TechLocationService.stop(requireContext()) } catch (_: Exception) {}
+                    try { net.gobes.billing.service.NotificationForegroundService.stop(requireContext()) } catch (_: Exception) {}
                     session.logout()
                     val intent = Intent(context, LoginActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -192,12 +231,36 @@ class ProfileFragment : Fragment() {
                 }
                 .setNegativeButton("Batal", null)
                 .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
         }
+    }
+
+    /** Sapaan WA ke admin sesuai peran; teknisi bukan "pelanggan". */
+    private fun waAdminGreeting(
+        session: net.gobes.billing.data.pref.SessionManager
+    ): String {
+        val name = session.getCustomerName().ifBlank { "pengguna" }
+        val roleLabel = when (session.getPortalType()) {
+            net.gobes.billing.data.pref.SessionManager.PORTAL_TECH ->
+                "teknisi"
+            net.gobes.billing.data.pref.SessionManager.PORTAL_ADMIN ->
+                "admin"
+            net.gobes.billing.data.pref.SessionManager.PORTAL_CASHIER ->
+                "kasir"
+            net.gobes.billing.data.pref.SessionManager.PORTAL_AGENT ->
+                "seller"
+            net.gobes.billing.data.pref.SessionManager.PORTAL_COLLECTOR ->
+                "kolektor"
+            else -> "pelanggan"
+        }
+        return "Halo Admin, saya $roleLabel $name"
     }
 
     override fun onResume() {
         super.onResume()
         if (_binding != null) {
+            binding.btnCheckUpdate.isEnabled =
+                !AppUpdateHelper.isBusy()
             // Kembali dari Pengaturan HP: status DND/popup/izin dan nomor
             // WA harus langsung sinkron, bukan menunggu halaman dibuka ulang.
             refreshPhoneLabel()
@@ -234,7 +297,7 @@ class ProfileFragment : Fragment() {
                     val body = resp.body?.string()
                     if (resp.isSuccessful && !body.isNullOrBlank()) {
                         val json = JSONObject(body)
-                        livePhone = json.optString("companyPhone", json.optString("adminPhone", ""))
+                        livePhone = net.gobes.billing.util.JsonRows.clean(json, "companyPhone").ifBlank { net.gobes.billing.util.JsonRows.clean(json, "adminPhone") }
                     }
                 }
             } catch (_: Exception) {}
@@ -245,15 +308,29 @@ class ProfileFragment : Fragment() {
 
     private fun refreshNotificationStatus() {
         val session = CustomerApplication.sessionManager
-        if (!(session.isAdmin() || session.isTech() || session.isCashier())) return
-        if (session.isCashier()) {
-            binding.tvNotificationStatus.text = "Kasir hanya menerima notifikasi pembayaran, tidak tembus Jangan Ganggu. Jam tenang 22.00-06.00 tanpa bunyi."
+        if (!net.gobes.billing.service.NotificationForegroundService
+                .isStaffRole(session.getPortalType())) return
+        val background = if (net.gobes.billing.service.NotificationForegroundService.isRunning)
+            "Layanan latar AKTIF: popup/suara hidup saat aplikasi ditutup dan sesudah HP mulai ulang."
+        else "Layanan latar belum aktif; buka aplikasi sekali lagi atau izinkan notifikasi/baterai."
+        if (!(session.isAdmin() || session.isTech())) {
+            val scopeText = when (session.getPortalType()) {
+                net.gobes.billing.data.pref.SessionManager.PORTAL_CASHIER ->
+                    "Kasir hanya notifikasi pembayaran/tagihan/setoran/top-up."
+                net.gobes.billing.data.pref.SessionManager.PORTAL_AGENT ->
+                    "Seller hanya voucher/saldo/top-up/PPPoE/stok miliknya."
+                else -> "Kolektor hanya setoran/pembayaran miliknya."
+            }
+            binding.tvNotificationStatus.text = scopeText +
+                " Jam tenang 21.00-06.00 WIB popup ditunda sampai pagi.\n" + background
             binding.btnDndAccess.visibility = View.GONE
             binding.btnFullScreenAccess.visibility = View.GONE
         } else {
             net.gobes.billing.service.NotificationPolicy.ensureChannels(requireContext())
             binding.tvNotificationStatus.text =
-                "Admin/Teknisi menerima semua notifikasi.\n" +
+                (if (session.isAdmin()) "Admin menerima semua notifikasi; popup+bunyi hanya kritis, info lain badge/riwayat."
+                 else "Teknisi menerima tugas/tiket/absen/darurat/gangguan tanpa nominal.") +
+                " Jam tenang 21.00-06.00 WIB, kritis tetap bunyi.\n" + background + "\n" +
                 net.gobes.billing.service.NotificationPolicy.statusText(requireContext())
             binding.btnDndAccess.visibility = View.VISIBLE
             binding.btnDndAccess.text = if (net.gobes.billing.service.NotificationPolicy.hasDndAccess(requireContext()))

@@ -144,7 +144,11 @@ function categoryOf(type, payload = {}) {
   if (/^(gangguan|jaringan_|koneksi_|pelanggan_offline|pelanggan_online)/.test(t)) return 'gangguan';
   if (GANGGUAN.test(t)) return 'gangguan';
   if (/^attendance(_|$)|^absen/.test(t)) return 'absen';
-  if (t === 'ticket_assigned' || t === 'ticket_assigned_admin' || /^task_|^tugas_|^penugasan/.test(t)) return 'tugas';
+  if (t === 'ticket_assigned' || t === 'ticket_assigned_admin' ||
+      t === 'ticket_cancelled' || t === 'ticket_unassigned' ||
+      t === 'ticket_priority_changed' || t === 'ticket_schedule_changed' ||
+      t === 'ticket_reopened' || t === 'attendance_zombie' ||
+      /^task_|^tugas_|^penugasan/.test(t)) return 'tugas';
   if (/^ticket_|^report_done$|^ticket$|^tiket(_|$)|^laporan_selesai$/.test(t)) return 'tiket'; // Audit45 #10
   if (t === 'seller_voucher_sale' || t === 'voucher_sale') return 'voucher_sale';
   if (t === 'seller_pppoe_payment') return 'pembayaran_pppoe';
@@ -330,8 +334,11 @@ function roleCanSee(role, type, payload = {}, actorId = null) {
       // tiket baru/pengingat grup = pool semua teknisi.
       if (['report_done', 'ticket_completed', 'ticket_assigned',
            'ticket_chat', 'ticket_rating', 'ticket_rating_low',
+           'ticket_cancelled', 'ticket_unassigned',
+           'ticket_priority_changed', 'ticket_schedule_changed',
+           'ticket_reopened', 'attendance_zombie',
            'laporan_selesai', 'tiket_selesai', 'tiket_ditugaskan']
-          .includes(t)) return false; // Audit45 #10
+          .includes(t)) return false; // Audit45 #10 + v187: kabar terdampak wajib pemilik eksplisit
       if (t === 'ticket_status' || t === 'ticket_overdue' ||
           t === 'tiket_status' || t === 'tiket_terlambat') {
         return flag44(payload.ticketPool) || flag44(payload.ticket_pool) ||

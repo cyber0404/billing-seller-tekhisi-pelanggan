@@ -94,6 +94,7 @@ function createService(db) {
       SELECT tech.id AS technician_id, tech.name, tech.is_active,
              loc.battery_percent, ${chargingCol} AS battery_charging,
              loc.is_tracking, loc.received_at_ms,
+             ${locCols.has('heartbeat') ? 'loc.heartbeat' : 'NULL'} AS heartbeat,
              ${locCols.has('recorded_at_ms') ? 'loc.recorded_at_ms' : 'NULL AS recorded_at_ms'},
              ${attendanceExists ? `(
                SELECT a.status FROM attendance a
@@ -103,7 +104,7 @@ function createService(db) {
                  -- sesi aktif terakhir (status + checkout kosong).
                  AND REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(a.status, ''))),'-','_'),' ','_'),'.','_') IN ('checked_in','check_in','masuk','sudah_masuk','absen_masuk','hadir')
                  AND NULLIF(TRIM(a.check_out_time), '') IS NULL
-                 AND date(a.check_in_time) >= date(NOW_LOCAL(), '-1 day')
+                 AND date(a.check_in_time) = date(NOW_LOCAL())
                  AND a.check_in_time <= datetime(NOW_LOCAL(), '+5 minutes')
                ORDER BY a.id DESC LIMIT 1
              )` : 'NULL'} AS attendance_status
@@ -123,12 +124,19 @@ function createService(db) {
             'absen_masuk', 'hadir'].includes(
             String(row.attendance_status || '').trim().toLowerCase()
               .replace(/[\s\-.]+/g, '_'))) return false; // Audit46 #6
-      // Audit39 #1/#4: kesegaran dari recorded_at (titik lama
-      // antrean offline bukan baterai sekarang); sesi aktif
-      // lewat tengah malam tetap dievaluasi.
+      // Kesegaran baterai dari titik segar ATAU heartbeat
+      // segar tiba di server (teknisi diam, titik lama):
+      // persen baterai heartbeat adalah baterai sekarang.
+      // Titik lama antrean offline tanpa heartbeat segar
+      // tetap bukan baterai sekarang.
       const recorded = Number(row.recorded_at_ms || 0);
-      if (!recorded || nowMs - recorded > FRESH_MS ||
-          recorded > nowMs + 5 * 60 * 1000) return false;
+      const received = Number(row.received_at_ms || 0);
+      const heartbeatFresh = Number(row.heartbeat || 0) === 1 &&
+        received && nowMs - received <= FRESH_MS &&
+        received <= nowMs + 5 * 60 * 1000;
+      if (!heartbeatFresh &&
+          (!recorded || nowMs - recorded > FRESH_MS ||
+           recorded > nowMs + 5 * 60 * 1000)) return false;
       // Audit42 #11 + Audit43 #7: kosong/' '/'15%'/boolean/
       // di luar 0..100 = belum terbaca, BUKAN 0% kritis
       // (Number('')===0 dulu memicu kritis palsu).
@@ -225,7 +233,7 @@ function createService(db) {
         AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(att.employee_type, ''))),'-','_'),' ','_') IN ('technician','teknisi','tech')
         AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(att.status, ''))),'-','_'),' ','_') IN ('checked_in','check_in','masuk')
         AND NULLIF(TRIM(att.check_out_time), '') IS NULL
-        AND date(att.check_in_time) >= date(NOW_LOCAL(), '-1 day')
+        AND date(att.check_in_time) = date(NOW_LOCAL())
         AND att.check_in_time <= datetime(NOW_LOCAL(), '+5 minutes')
       WHERE LOWER(TRIM(COALESCE(tech.is_active, '1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t')`).all().map((r) => Number(r.id));
   }

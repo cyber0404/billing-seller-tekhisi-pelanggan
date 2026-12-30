@@ -232,14 +232,13 @@ function createService(db) {
         Math.abs(pointAgeMs - serverPointAgeMs) > POINT_AGE_SKEW_MS) {
       throw fail(400, 'Umur titik GPS tidak cocok dengan waktu titiknya. Periksa jam HP teknisi.');
     }
-    if (heartbeat) {
-      // Heartbeat hanya titik terakhir yang masih wajar umurnya;
-      // titik lebih tua dari 10 menit bukan bukti posisi sekarang.
-      const effectiveAgeMs = Math.max(serverPointAgeMs, pointAgeMs || 0);
-      if (effectiveAgeMs > MAX_HEARTBEAT_POINT_AGE_MS) {
-        throw fail(400, 'Heartbeat GPS titiknya sudah lebih dari 10 menit. Menunggu titik GPS baru.');
-      }
-    }
+    // Heartbeat teknisi diam: titik terakhir boleh berumur
+    // >10 menit (posisi jujur basi, point_age_ms tetap umur
+    // titiknya), tetapi kedatangan heartbeat tiap menit adalah
+    // bukti GPS/aplikasi hidup di server (received_at_ms) dan
+    // baterai dievaluasi dari heartbeat itu. Alarm GPS mati
+    // memakai kesegaran heartbeat, bukan umur titik diam.
+    // Batas 24 jam titik di atas tetap berlaku.
     // Audit46 #6: akurasi "12 m"/"12,5 meter" terbaca.
     const accuracyRaw46 = input.accuracyM ?? input.accuracy_m ?? input.accuracy;
     const accuracy = num(typeof accuracyRaw46 === 'string'
@@ -303,6 +302,24 @@ function createService(db) {
       Number(previous.recorded_at_ms) > nowMs + MAX_FUTURE_MS;
     if (previous && !previousFutureLegacy &&
         Number(previous.recorded_at_ms) > p.recorded_at_ms) {
+      if (p.heartbeat && Number(previous.is_tracking ?? 1) === 1) {
+        // Heartbeat titik sama/lebih lama: posisi tidak mundur,
+        // tetapi kedatangan + baterai terbaru tercatat.
+        db.prepare(`UPDATE tech_live_locations
+          SET received_at_ms = ?, heartbeat = 1,
+              battery_percent = COALESCE(?, battery_percent),
+              battery_charging = COALESCE(?, battery_charging),
+              point_age_ms = ?, updated_at = (NOW_LOCAL())
+          WHERE technician_id = ?`)
+          .run(nowMs, p.battery_percent, p.battery_charging,
+            Math.max(0, nowMs - Number(previous.recorded_at_ms)), techId);
+        const savedHb = db.prepare(
+          'SELECT * FROM tech_live_locations WHERE technician_id = ?').get(techId);
+        return { accepted: true, stale: false, heartbeat: true,
+          quarantined: false,
+          integrity: { quarantined: false, notify: null },
+          location: decorate(savedHb, nowMs) };
+      }
       return { accepted: false, stale: true, location: decorate(previous, nowMs) };
     }
     // Deteksi GPS palsu: titik mock/lompatan mustahil dikarantina,
@@ -398,6 +415,11 @@ function createService(db) {
     const ageMs = Math.max(0, nowMs - recordedAtMs);
     const receivedAgeMs = Math.max(0, nowMs - receivedAtMs);
     const tracking = Number(row.is_tracking ?? 1) === 1;
+    // GPS hidup = titik segar ATAU heartbeat tiba segar
+    // (teknisi diam, titik lama). Umur posisi tetap ageMs.
+    const heartbeatFresh = tracking && Number(row.heartbeat || 0) === 1 &&
+      receivedAgeMs <= ONLINE_MS;
+    const gpsAlive = tracking && (ageMs <= ONLINE_MS || heartbeatFresh);
     const status = !tracking ? 'stopped'
       : recordedAtMs > nowMs + MAX_FUTURE_MS ? 'future'
       : ageMs <= ONLINE_MS ? 'online'
@@ -435,6 +457,11 @@ function createService(db) {
       status,
       heartbeat: row.heartbeat === null || row.heartbeat === undefined
         ? null : Number(row.heartbeat) === 1,
+      heartbeat_fresh: heartbeatFresh,
+      heartbeat_age_seconds: Number(row.heartbeat || 0) === 1
+        ? Math.round(receivedAgeMs / 1000) : null,
+      gps_alive: gpsAlive,
+      stationary: Boolean(heartbeatFresh && ageMs > ONLINE_MS),
       point_age_ms: ageMs,
       age_seconds: Math.round(ageMs / 1000),
       received_age_seconds: Math.round(receivedAgeMs / 1000),
@@ -712,7 +739,7 @@ function createService(db) {
              loc.lat, loc.lng, loc.accuracy_m, loc.speed_mps, loc.heading_deg,
              loc.provider, loc.battery_percent, loc.battery_charging, loc.is_mock,
              loc.gps_integrity_status, loc.gps_integrity_reasons, loc.is_tracking,
-             loc.recorded_at_ms, loc.received_at_ms,
+             loc.recorded_at_ms, loc.received_at_ms, loc.heartbeat,
              ${attendanceExists ? `(
                -- Audit38 #4: sesi aktif lewat tengah malam
                -- (masuk kemarin, belum pulang) tetap checked_in
@@ -722,6 +749,10 @@ function createService(db) {
                    WHEN LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
                      AND NULLIF(TRIM(${checkOutExpr}), '') IS NOT NULL
                    THEN 'checked_out'
+                   WHEN LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
+                     AND NULLIF(TRIM(${checkOutExpr}), '') IS NULL
+                     AND date(a.check_in_time) < date(NOW_LOCAL())
+                   THEN 'zombie'
                    ELSE LOWER(TRIM(COALESCE(a.status, ''))) END
                  FROM attendance a
                WHERE LOWER(TRIM(COALESCE(a.employee_type, ''))) = 'technician'
@@ -789,6 +820,10 @@ function createService(db) {
         gps_status: t.gps_status,
         location: loc ? {
           age_seconds: loc.age_seconds,
+          heartbeat_fresh: loc.heartbeat_fresh,
+          heartbeat_age_seconds: loc.heartbeat_age_seconds,
+          gps_alive: loc.gps_alive,
+          stationary: loc.stationary,
           accuracy_m: loc.accuracy_m,
           speed_kmh: loc.speed_kmh,
           battery_percent: loc.battery_percent,

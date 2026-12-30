@@ -541,6 +541,17 @@
               </button>
             </div>
           <% } else if (receipt.type === 'voucher') { %>
+            <% const _waMsg = [
+              '🎫 *VOUCHER HOTSPOT INTERNET*', '',
+              '📦 *Paket:* ' + (receipt.profile || '-'),
+              ((receipt.validity_label || receipt.validity) ? '⏱️ *Masa Aktif:* ' + (receipt.validity_label || receipt.validity) : null),
+              '👤 *Nama pengguna:* `' + (receipt.code || '') + '`',
+              '🔑 *Kata sandi:* `' + (receipt.password || '') + '`',
+              '💰 *Harga:* Rp ' + Number(receipt.sell_price || 0).toLocaleString('id-ID'),
+              '', '📶 *WiFi (SSID):* gobes.net.wifi.id',
+              'Cara login: sambungkan HP ke WiFi *gobes.net.wifi.id*, buka halaman login hotspot, lalu masukkan Nama pengguna & Kata sandi di atas.',
+              '', 'Simpan voucher ini untuk masuk di WiFi. Terima kasih telah membeli di Agen ' + ((agent && agent.name) || 'Resmi') + '.'
+            ].filter(function (l) { return l !== null; }).join('\n'); %>
             <table class="tbl">
               <tr><td><%= t('agent.time', 'Waktu') %></td><td class="fw-bold"><%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '-' %></td></tr>
               <tr><td><%= t('agent.package', 'Paket') %></td><td class="fw-bold"><%= receipt.profile %></td></tr>
@@ -561,6 +572,15 @@
               <button type="button" class="btn-mini" data-copy="VOUCHER HOTSPOT\nWaktu: <%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '' %>\nPaket: <%= receipt.profile %><%= receipt.validity ? ' (' + (receipt.validity_label || receipt.validity) + ')' : '' %>\nUser: <%= receipt.code %>\nPass: <%= receipt.password %>\nHarga: Rp <%= Number(receipt.sell_price||0).toLocaleString('id-ID') %>">
                 <i class="bi bi-clipboard"></i> <%= t('agent.copy_all', 'Salin Semua') %>
               </button>
+              <% if (receipt.buyer_phone) { %>
+                <button type="button" class="btn-mini" data-wa-share data-wa-phone="<%= receipt.buyer_phone %>" data-wa-msg="<%= _waMsg %>">
+                  <i class="bi bi-whatsapp"></i> <%= receipt.waSent ? '💬 Kirim Ulang via WhatsApp (' + receipt.buyer_phone + ')' : '💬 Kirim via WhatsApp (' + receipt.buyer_phone + ')' %>
+                </button>
+              <% } else { %>
+                <button type="button" class="btn-mini" data-wa-share data-wa-phone="" data-wa-msg="<%= _waMsg %>">
+                  <i class="bi bi-whatsapp"></i> 💬 Bagikan ke Nomor Pembeli
+                </button>
+              <% } %>
             </div>
           <% } else if (receipt.type === 'pulsa') { %>
             <table class="tbl">
@@ -1015,6 +1035,49 @@
       if (!btn) return;
       const text = btn.getAttribute('data-copy');
       await copyText(text);
+    });
+
+    // Bagikan voucher lewat WhatsApp seller sendiri (patokan
+    // AliJaya), bukan WA bot server. Nomor terisi sebelum jual
+    // -> WA langsung (label Kirim Ulang bila bot sudah
+    // terkirim); nomor kosong -> isian nomor + konfirmasi
+    // nomor tujuan sebelum WhatsApp dibuka.
+    function normalizeBuyerPhone(raw) {
+      const d = String(raw || '').replace(/\D/g, '');
+      if (d.startsWith('62')) return d;
+      if (d.startsWith('0')) return '62' + d.slice(1);
+      if (d.startsWith('8')) return '62' + d;
+      return d;
+    }
+    function isValidBuyerPhone(p) { return /^628\d{7,12}$/.test(p); }
+    function openWhatsAppVoucher(phone, msg) {
+      window.open('https://wa.me/' + phone + '?text=' +
+        encodeURIComponent(msg), '_blank', 'noopener');
+    }
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-wa-share]');
+      if (!btn) return;
+      const msg = btn.getAttribute('data-wa-msg') || '';
+      const filled = normalizeBuyerPhone(btn.getAttribute('data-wa-phone') || '');
+      if (filled && isValidBuyerPhone(filled)) {
+        openWhatsAppVoucher(filled, msg);
+        return;
+      }
+      if (filled) alert('Nomor pembeli yang diisi tidak masuk akal / terlalu pendek. Masukkan nomor WhatsApp pembeli yang benar, contoh: 081234567890');
+      while (true) {
+        const input = window.prompt('Masukkan nomor WhatsApp pembeli (contoh: 081234567890):', '');
+        if (input === null) return;
+        const phone = normalizeBuyerPhone(input);
+        if (!isValidBuyerPhone(phone)) {
+          alert('Nomor WhatsApp tidak masuk akal / terlalu pendek. Contoh: 081234567890');
+          continue;
+        }
+        if (window.confirm('Kirim voucher ke WhatsApp nomor tujuan:\n\n' + phone +
+            '\n\nPeriksa nomor tujuan sudah benar sebelum membuka WhatsApp.')) {
+          openWhatsAppVoucher(phone, msg);
+        }
+        return;
+      }
     });
   </script>
   <script>

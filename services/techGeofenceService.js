@@ -137,15 +137,15 @@ function createService(db, options = {}) {
   function checkedIn(technicianId) {
     const attCols = columns(db, 'attendance');
     if (!attCols.has('employee_id') || !attCols.has('check_in_time')) return false;
-    // Audit38 #4: sesi aktif lewat tengah malam tetap
-    // checked_in (sama listLive/gerbang absen).
+    // Absen masuk kemarin tidak berlaku hari ini (zombie):
+    // sama gerbang absen/listLive v187.
     const row = db.prepare(`
       SELECT status FROM attendance
       WHERE LOWER(TRIM(COALESCE(employee_type, ''))) = 'technician'
         AND employee_id = ?
         AND LOWER(TRIM(COALESCE(status, ''))) = 'checked_in'
         AND NULLIF(TRIM(check_out_time), '') IS NULL
-        AND date(check_in_time) >= date(NOW_LOCAL(), '-1 day')
+        AND date(check_in_time) = date(NOW_LOCAL())
         AND check_in_time <= datetime(NOW_LOCAL(), '+5 minutes')
       ORDER BY id DESC LIMIT 1
     `).get(technicianId);

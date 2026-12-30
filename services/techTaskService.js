@@ -7,7 +7,7 @@
 const db = require('../config/database');
 const ticketSvc = require('./ticketService');
 const sop = require('../utils/techTaskSop');
-const { savedSopChecklist, configuredExtraLabels, sopChecklistTemplate } = require('../utils/techSopChecklist');
+const { savedChecklistForTicket, configuredExtraLabels, checklistTemplateForTicket } = require('../utils/techSopChecklist');
 
 function tableExists(name) {
   try {
@@ -102,21 +102,13 @@ function enrichTasks(tasks) {
     t.status_label = ticketSvc.ticketStatusLabel(t.status);
     t.checklist_saved = !!String(t.checklist_json || '').trim();
     try {
-      const saved = savedSopChecklist(t.checklist_json, extraLabels).checklist || [];
-      if (t.is_consumer) {
-        t.checklist = saved.length ? saved
-          : [...sopChecklistTemplate(),
-            ...extraLabels.map(label => ({ label, done: false }))];
-      } else {
-        const byLabel = new Map(saved.map(i =>
-          [String(i.label || '').toLowerCase(), !!i.done]));
-        t.checklist = sop.GENERAL_CHECKLIST_ITEMS.map(label => ({
-          label, done: !!byLabel.get(label.toLowerCase())
-        }));
-      }
+      // Checklist sesuai jenis: keluhan 8+ekstra, umum 5.
+      const saved = savedChecklistForTicket(t.checklist_json, t, extraLabels);
+      t.checklist = saved.checklist.length ? saved.checklist
+        : checklistTemplateForTicket(t, extraLabels);
+      t.checklist_type = saved.checklistType;
     } catch (_) {
-      t.checklist = t.is_consumer ? sopChecklistTemplate()
-        : sop.GENERAL_CHECKLIST_ITEMS.map(label => ({ label, done: false }));
+      t.checklist = checklistTemplateForTicket(t, extraLabels);
     }
     t.sop_report = sop.sopReportSummary(t);
   }
@@ -215,6 +207,13 @@ function updateTechTask(id, input = {}) {
     }
     const status = input.status === undefined || String(input.status).trim() === ''
       ? beforeStatus : sop.normalizeStatus(input.status);
+    if (beforeStatus === 'cancelled') {
+      // Batal terminal: tidak bisa dihidupkan/diubah lagi dari
+      // halaman tugas. Buat tugas baru bila pekerjaan dilanjutkan.
+      const e = new Error('Tugas ini sudah dibatalkan dan tidak bisa dihidupkan atau diubah lagi. Buat tugas baru bila pekerjaan dilanjutkan.');
+      e.statusCode = 409; e.code = 'TICKET_CANCELLED';
+      throw e;
+    }
     if (!['open', 'in_progress', 'pending', 'resolved', 'closed'].includes(status)) {
       throw new Error('Status tugas tidak valid: ' + input.status);
     }
@@ -258,9 +257,13 @@ function updateTechTask(id, input = {}) {
       priority !== sop.normalizePriority(existing.priority) ||
       kind !== sop.normalizeTaskKind(existing.category, existing) ||
       String(scheduledAt || '') !== String(existing.scheduled_at || '');
+    const priorityChanged = priority !== sop.normalizePriority(existing.priority);
+    const scheduleChanged = !isConsumer &&
+      String(scheduledAt || '') !== String(existing.scheduled_at || '');
     if (!changed) {
       return { before: existing, after: existing, changed: false,
-        reopening: false, reopenReason: '', scheduledPast: false };
+        reopening: false, reopenReason: '', scheduledPast: false,
+        priorityChanged: false, scheduleChanged: false };
     }
     // Gerbang stok/checklist di ticketService; dalam transaksi
     // yang sama dengan prioritas/jadwal/jenis.
@@ -284,8 +287,17 @@ function updateTechTask(id, input = {}) {
       db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at = (NOW_LOCAL()) WHERE id = ?`)
         .run(...values, ticketId);
     }
+    if (reopening) {
+      // Penanda penyelesaian kedua: bahan lama yang sama tidak
+      // dipotong lagi saat selesai ulang (techService).
+      try {
+        require('./techService').markTicketReopened(
+          ticketId, reopenReason, technicianId);
+      } catch (_) {}
+    }
     return { before: existing, after: ticketSvc.getTicketById(ticketId),
-      changed: true, reopening, reopenReason, scheduledPast };
+      changed: true, reopening, reopenReason, scheduledPast,
+      priorityChanged, scheduleChanged };
   });
   return run();
 }

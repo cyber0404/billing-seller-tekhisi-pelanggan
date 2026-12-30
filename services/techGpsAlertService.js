@@ -66,13 +66,14 @@ function createService(db) {
   function candidates() {
     if (!tableExists(db, 'technicians') || !tableExists(db, 'attendance')) return [];
     const hasLoc = tableExists(db, 'tech_live_locations');
-    const hasRecorded = hasLoc && db.prepare(
-      'PRAGMA table_info(tech_live_locations)').all()
-      .some(c => c.name === 'recorded_at_ms');
+    const locCols = hasLoc ? db.prepare(
+      'PRAGMA table_info(tech_live_locations)').all().map(c => c.name) : [];
+    const hasRecorded = locCols.includes('recorded_at_ms');
+    const hasHeartbeat = locCols.includes('heartbeat');
     return db.prepare(`
       SELECT tech.id AS technician_id, tech.name,
              att.check_in_time,
-             ${hasLoc ? `loc.is_tracking, loc.received_at_ms, ${hasRecorded ? 'loc.recorded_at_ms' : 'NULL AS recorded_at_ms'}` : 'NULL AS is_tracking, NULL AS received_at_ms, NULL AS recorded_at_ms'}
+             ${hasLoc ? `loc.is_tracking, loc.received_at_ms, ${hasRecorded ? 'loc.recorded_at_ms' : 'NULL AS recorded_at_ms'}, ${hasHeartbeat ? 'loc.heartbeat' : 'NULL AS heartbeat'}` : 'NULL AS is_tracking, NULL AS received_at_ms, NULL AS recorded_at_ms, NULL AS heartbeat'}
       FROM technicians tech
       JOIN attendance att ON att.id = (
         SELECT a.id FROM attendance a
@@ -84,7 +85,7 @@ function createService(db) {
           -- sudah terisi bukan kandidat.
           AND LOWER(TRIM(COALESCE(a.status, ''))) = 'checked_in'
           AND NULLIF(TRIM(a.check_out_time), '') IS NULL
-          AND date(a.check_in_time) >= date(NOW_LOCAL(), '-1 day')
+          AND date(a.check_in_time) = date(NOW_LOCAL())
           AND a.check_in_time <= datetime(NOW_LOCAL(), '+5 minutes')
         ORDER BY a.id DESC LIMIT 1
       )
@@ -92,7 +93,7 @@ function createService(db) {
       WHERE LOWER(TRIM(COALESCE(tech.is_active,'1'))) IN ('1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t') -- Audit45 #4
         AND LOWER(TRIM(COALESCE(att.status, ''))) = 'checked_in'
         AND NULLIF(TRIM(att.check_out_time), '') IS NULL
-        AND date(att.check_in_time) >= date(NOW_LOCAL(), '-1 day')
+        AND date(att.check_in_time) = date(NOW_LOCAL())
         AND att.check_in_time <= datetime(NOW_LOCAL(), '+5 minutes')
     `).all();
   }
@@ -137,8 +138,12 @@ function createService(db) {
       }
       receivedMs = serverReceivedMs;
     }
-    // Titik segar: GPS menyala dan terkirim.
-    if (tracking && nowMs - receivedMs <= FRESH_MS) {
+    // Titik segar ATAU heartbeat segar tiba di server:
+    // teknisi diam >5 menit dengan heartbeat tiap menit
+    // BUKAN GPS mati. Umur titik diam tidak memicu alarm.
+    const heartbeatFresh = tracking && Number(row.heartbeat || 0) === 1 &&
+      serverReceivedMs && nowMs - serverReceivedMs <= FRESH_MS;
+    if (tracking && (nowMs - receivedMs <= FRESH_MS || heartbeatFresh)) {
       if (prevLevel > 0) {
         emit({
           dedupeKey: `tech_gps_recovered:${techId}:${nowMs}`,
@@ -150,14 +155,16 @@ function createService(db) {
         });
       }
       save(0, lastNotified);
-      return { technician_id: techId, level: 0, phase: 'online', age_ms: Math.max(0, nowMs - receivedMs) };
+      return { technician_id: techId, level: 0, phase: heartbeatFresh && nowMs - receivedMs > FRESH_MS ? 'stationary_heartbeat' : 'online', age_ms: Math.max(0, nowMs - receivedMs), heartbeat_age_ms: serverReceivedMs ? Math.max(0, nowMs - serverReceivedMs) : null };
     }
 
     // Umur tanpa titik segar dihitung dari titik terakhir, atau dari
     // absen masuk bila titik belum pernah masuk / pelacakan berhenti
     // sebelum absen masuk.
     const basisMs = tracking
-      ? receivedMs
+      ? (Number(row.heartbeat || 0) === 1 && serverReceivedMs
+          ? Math.max(receivedMs || 0, serverReceivedMs)
+          : receivedMs)
       : Math.max(checkInMs || 0, receivedMs || 0) || null;
     const reason = receivedMs === null ? 'never_sent'
       : !tracking ? 'tracking_stopped' : 'stale';

@@ -74,6 +74,11 @@ class AgentHomeFragment : Fragment() {
         }
     }
 
+    /** Nomor WA Indonesia masuk akal: 628 + 7..12 digit. */
+    private fun isValidBuyerPhone(normalized: String): Boolean =
+        normalized.length in 10..15 && normalized.startsWith("628") &&
+            normalized.all { it.isDigit() }
+
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -995,6 +1000,40 @@ class AgentHomeFragment : Fragment() {
             })
         }
 
+        // Tombol bagikan seller (patokan AliJaya): nomor terisi
+        // sebelum jual -> WA seller langsung ke nomor itu; WA bot
+        // server sudah terkirim -> label Kirim Ulang. Nomor
+        // kosong/tidak masuk akal -> isian nomor + konfirmasi.
+        val waBotSent = waStatus.contains("terkirim ke pembeli")
+        val btnShareWa = Button(ctx, null,
+            com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = when {
+                buyerPhone.isBlank() -> "💬 Bagikan ke Nomor Pembeli"
+                waBotSent -> "💬 Kirim Ulang via WhatsApp ($buyerPhone)"
+                else -> "💬 Kirim via WhatsApp ($buyerPhone)"
+            }
+            setOnClickListener {
+                if (code.isBlank() || pass.isBlank()) {
+                    Toast.makeText(ctx,
+                        "Kode/kata sandi voucher belum terbaca — voucher tidak dibagikan agar tidak mengirim kredensial tebakan.",
+                        Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val normalized = normalizeBuyerPhone(buyerPhone)
+                if (buyerPhone.isNotBlank() && isValidBuyerPhone(normalized)) {
+                    openWhatsAppVoucher(normalized, code, pass, profile,
+                        validity, priceFormatted)
+                } else {
+                    if (buyerPhone.isNotBlank()) Toast.makeText(ctx,
+                        "Nomor pembeli yang diisi ($buyerPhone) tidak masuk akal / terlalu pendek. Masukkan nomor WhatsApp pembeli yang benar.",
+                        Toast.LENGTH_LONG).show()
+                    showShareVoucherPhoneDialog(code, pass, profile,
+                        validity, priceFormatted)
+                }
+            }
+        }
+        layout.addView(btnShareWa)
+
         val receiptDialog = AlertDialog.Builder(ctx)
             .setTitle("🎫 Struk Voucher Hotspot")
             .setView(scroll)
@@ -1050,25 +1089,95 @@ class AgentHomeFragment : Fragment() {
         }
     }
 
+    /**
+     * Bagikan voucher lewat WhatsApp seller sendiri (patokan
+     * AliJaya), bukan WA bot server. Format pesan AliJaya +
+     * SSID gobes.net.wifi.id + cara login singkat. Baris yang
+     * datanya kosong tidak dikarang/ditampilkan.
+     */
     private fun openWhatsAppVoucher(phone: String, code: String, pass: String, profile: String, validity: String, price: String) {
         try {
-            var p = phone.replace(Regex("[^0-9]"), "")
-            if (p.startsWith("08")) p = "62" + p.substring(1)
-            if (!p.startsWith("62")) p = "62" + p
-
-            val msg = "🎫 *VOUCHER HOTSPOT INTERNET*\n\n" +
-                      "📦 *Paket:* $profile\n" +
-                      "⏱️ *Masa Aktif:* $validity\n" +
-                      "👤 *Nama pengguna:* `$code`\n" +
-                      "🔑 *Kata sandi:* `$pass`\n" +
-                      "💰 *Harga:* $price\n\n" +
-                      "Simpan voucher ini untuk masuk di WiFi. Terima kasih telah membeli di Agen $agentName."
-
+            val p = normalizeBuyerPhone(phone)
+            val msg = buildString {
+                append("🎫 *VOUCHER HOTSPOT INTERNET*\n\n")
+                if (profile.isNotBlank()) append("📦 *Paket:* $profile\n")
+                if (validity.isNotBlank()) append("⏱️ *Masa Aktif:* $validity\n")
+                append("👤 *Nama pengguna:* `$code`\n")
+                append("🔑 *Kata sandi:* `$pass`\n")
+                if (price.isNotBlank()) append("💰 *Harga:* $price\n")
+                append("\n📶 *WiFi (SSID):* gobes.net.wifi.id\n")
+                append("Cara login: sambungkan HP ke WiFi *gobes.net.wifi.id*, " +
+                    "buka halaman login hotspot, lalu masukkan Nama pengguna & Kata sandi di atas.\n\n")
+                append("Simpan voucher ini untuk masuk di WiFi. " +
+                    "Terima kasih telah membeli di Agen $agentName.")
+            }
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$p?text=${Uri.encode(net.gobes.billing.util.SapaanPelanggan.ensure("", msg, "voucher"))}"))
             startActivity(intent)
         } catch (_: Exception) {
             Toast.makeText(context, "Tidak dapat membuka aplikasi WhatsApp", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /**
+     * Nomor pembeli kosong: isian nomor, validasi nomor
+     * Indonesia, lalu konfirmasi menampilkan nomor tujuan
+     * sebelum WhatsApp dibuka. Nomor salah/pendek ditolak
+     * dengan pesan jelas dan dialog tetap terbuka.
+     */
+    private fun showShareVoucherPhoneDialog(code: String, pass: String,
+        profile: String, validity: String, price: String) {
+        val ctx = context ?: return
+        val layout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPaddingDp(24, 16, 24, 8)
+        }
+        layout.addView(TextView(ctx).apply {
+            text = "Masukkan nomor WhatsApp pembeli. Voucher dibuka di " +
+                "WhatsApp Anda sendiri; periksa nomor tujuan sebelum mengirim."
+            textSize = 13f
+            setPaddingDp(0, 0, 0, 10)
+        })
+        val etPhone = EditText(ctx).apply {
+            hint = "No. WhatsApp pembeli (misal: 0812...)"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setSingleLine(true)
+            textSize = 15f
+            setPaddingDp(16, 14, 16, 14)
+        }
+        layout.addView(etPhone)
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle("💬 Bagikan ke Nomor Pembeli")
+            .setView(layout)
+            .setPositiveButton("Lanjut", null)
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.setOnShowListener {
+            net.gobes.billing.util.ThemeManager.styleDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                val normalized = normalizeBuyerPhone(etPhone.text.toString())
+                if (!isValidBuyerPhone(normalized)) {
+                    etPhone.error = "Nomor WhatsApp tidak masuk akal / " +
+                        "terlalu pendek. Contoh: 081234567890"
+                    Toast.makeText(ctx,
+                        "Nomor WhatsApp tidak masuk akal / terlalu pendek. Contoh: 081234567890",
+                        Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                AlertDialog.Builder(ctx)
+                    .setTitle("Kirim ke nomor ini?")
+                    .setMessage("Voucher akan dibuka di WhatsApp nomor tujuan:\n\n" +
+                        "$normalized\n\nPeriksa nomor tujuan sudah benar sebelum mengirim.")
+                    .setPositiveButton("Buka WhatsApp") { _, _ ->
+                        openWhatsAppVoucher(normalized, code, pass, profile,
+                            validity, price)
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+                    .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
+            }
+        }
+        dialog.show()
     }
 
     fun openTopupDialog() = showTopupDialog()

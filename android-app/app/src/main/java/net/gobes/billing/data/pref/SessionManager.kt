@@ -2,6 +2,8 @@ package net.gobes.billing.data.pref
 
 import android.content.Context
 import android.content.SharedPreferences
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 
 class SessionManager(context: Context) {
     private val appContext: Context = context.applicationContext
@@ -633,6 +635,70 @@ class SessionManager(context: Context) {
             .putString(KEY_PORTAL_TYPE, PORTAL_CUSTOMER)
             .putString(KEY_CUSTOM_PATH, "")
         val baseUrl = getServerBaseUrl()
+        // v187: logout juga diberitahukan ke server (token API +
+        // sesi web portal) SEBELUM token/cookie dibersihkan di
+        // bawah. Best-effort di thread latar dengan timeout pendek:
+        // logout lokal tidak pernah tertahan jaringan, dan kegagalan
+        // server tidak membatalkan logout di HP. Preset LAN yang
+        // gagal jaringan dicoba lewat www (server yang sama).
+        val logoutToken = getAuthToken()
+        val logoutPortalPath = getPortalPath()
+        val logoutCookie = try {
+            android.webkit.CookieManager.getInstance().getCookie(baseUrl)
+                ?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) { null } ?: getWebSessionCookie()
+        if (baseUrl.isNotBlank() &&
+            (logoutToken.isNotBlank() || logoutCookie.isNotBlank())) {
+            Thread {
+                try {
+                    val client = okhttp3.OkHttpClient.Builder()
+                        .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+                        .followRedirects(false).followSslRedirects(false)
+                        .build()
+                    val jsonBody = "{}"
+                    for (base in WwwFallback.bases(baseUrl)) {
+                        var answered = false
+                        // 1) Logout token API (server baru); 404 =
+                        // server lama belum punya, lanjut sesi web.
+                        if (logoutToken.isNotBlank()) {
+                            try {
+                                val req = okhttp3.Request.Builder()
+                                    .url(base + "/app/tech/logout")
+                                    .header("Authorization", "Bearer $logoutToken")
+                                    .post(jsonBody.toRequestBody(
+                                        "application/json".toMediaType()))
+                                    .build()
+                                client.newCall(req).execute().use { resp ->
+                                    answered = resp.code != 404
+                                }
+                            } catch (_: Exception) {}
+                        }
+                        // 2) Logout sesi web portal (cookie WebView).
+                        val webLogoutPath = logoutPortalPath
+                            .replace("/login", "/logout")
+                        if (logoutCookie.isNotBlank() &&
+                            webLogoutPath.endsWith("/logout")) {
+                            try {
+                                val req = okhttp3.Request.Builder()
+                                    .url(base + webLogoutPath)
+                                    .header("Cookie", logoutCookie)
+                                    .post("".toRequestBody(
+                                        "application/x-www-form-urlencoded"
+                                            .toMediaType()))
+                                    .build()
+                                client.newCall(req).execute().use { resp ->
+                                    if (resp.code != 404) answered = true
+                                }
+                            } catch (_: Exception) {}
+                        }
+                        // Server menjawab (bukan gagal jaringan):
+                        // tidak perlu mencoba alamat berikutnya.
+                        if (answered) break
+                    }
+                } catch (_: Exception) {}
+            }.apply { isDaemon = true }.start()
+        }
         clearAccountKeys(editor)
         editor.remove(KEY_WEB_SESSION_COOKIE + "_" + scope)
         val committed = editor.commit()
@@ -653,6 +719,20 @@ class SessionManager(context: Context) {
                 }
             }
             cm.flush()
+        } catch (_: Exception) {}
+        // v187: cache WebView akun lama dibersihkan saat logout
+        // (halaman/asset portal akun sebelumnya tidak tertinggal
+        // untuk akun berikutnya di HP yang sama). Cookie server
+        // lain (gateway) tidak disentuh: hanya cache + riwayat.
+        try {
+            val web = android.webkit.WebView(appContext)
+            web.clearCache(true)
+            web.clearHistory()
+            web.clearFormData()
+            web.destroy()
+        } catch (_: Exception) {}
+        try {
+            android.webkit.WebStorage.getInstance().deleteAllData()
         } catch (_: Exception) {}
         // Audit 16 #9: suara akun lama batal sesudah logout.
         try {
@@ -837,4 +917,56 @@ class SessionManager(context: Context) {
         prefs.edit().remove(
             "key_pending_" + scope + "_" + accountScope).commit()
     }
+}
+
+/**
+ * Fallback alamat publik GobesNet (v187): preset LAN/ZeroTier yang
+ * gagal JARINGAN dicoba sekali lewat https://www.gobes.my.id —
+ * server fisik yang sama (pola AttendanceFetch/DashboardFetchPolicy
+ * untuk status absen, kini disamakan ke login, kirim absen, sync
+ * antrean, dan GPS). Keputusan Imam: token ke www dianggap aman.
+ *
+ * Hanya base LAN/lokal (IP privat, .local, nama satu label) yang
+ * boleh dialihkan; server publik lain TIDAK pernah dialihkan agar
+ * kredensialnya tidak terkirim ke host GobesNet. HTTP yang dijawab
+ * server (401/403/4xx/5xx) tidak di-retry di sini — itu jawaban
+ * pasti server, bukan kegagalan jaringan.
+ */
+object WwwFallback {
+    const val PUBLIC_BASE = "https://www.gobes.my.id"
+
+    /** Base percobaan berurutan: utama, lalu www bila utama LAN. */
+    fun bases(primary: String): List<String> {
+        val clean = primary.trim().trimEnd('/')
+        if (clean.isEmpty()) return listOf(PUBLIC_BASE)
+        return if (net.gobes.billing.util.DashboardFetchPolicy.isLanBase(clean) &&
+            clean != PUBLIC_BASE) listOf(clean, PUBLIC_BASE)
+        else listOf(clean)
+    }
+
+    fun isLanBase(base: String): Boolean =
+        net.gobes.billing.util.DashboardFetchPolicy.isLanBase(base)
+
+    /**
+     * Interceptor OkHttp: request yang gagal jaringan (IOException)
+     * dan lolos [allow] dicoba sekali ke www dengan isi persis
+     * sama. Pemanggil wajib membatasi [allow] ke jalur yang
+     * aman diulang (login, absen ber-clientRequestId, sync
+     * idempotent, GPS) agar POST non-idempoten tidak dobel.
+     */
+    fun interceptor(allow: (okhttp3.Request) -> Boolean): okhttp3.Interceptor =
+        okhttp3.Interceptor { chain ->
+            val request = chain.request()
+            try {
+                chain.proceed(request)
+            } catch (e: java.io.IOException) {
+                val url = request.url
+                val origin = url.scheme + "://" + url.host +
+                    if (url.port == 80 || url.port == 443) "" else ":" + url.port
+                if (!allow(request) || !isLanBase(origin)) throw e
+                val fallbackUrl = url.newBuilder()
+                    .scheme("https").host("www.gobes.my.id").port(443).build()
+                chain.proceed(request.newBuilder().url(fallbackUrl).build())
+            }
+        }
 }

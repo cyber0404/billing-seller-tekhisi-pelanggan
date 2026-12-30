@@ -82,7 +82,7 @@ function validateLocation(lat, lng) {
   const officeLat = strictCoord(getSetting('office_lat', '0'), -90, 90);
   const officeLng = strictCoord(getSetting('office_lng', '0'), -180, 180);
   const allowedRadius = parseAttendanceRadius(getSetting('attendance_radius', '100'));
-  if (!geofencingEnabled()) return { valid: true, distance: 0, message: 'Geofencing disabled' };
+  if (!geofencingEnabled()) return { valid: true, distance: 0, message: 'Pagar lokasi (geofence) absensi nonaktif' };
   if (officeLat === null || officeLng === null || (officeLat === 0 && officeLng === 0)) {
     return { valid: true, distance: 0, message: 'Lokasi kantor belum diatur' };
   }
@@ -92,7 +92,7 @@ function validateLocation(lat, lng) {
   const la = strictCoord(lat, -90, 90);
   const ln = strictCoord(lng, -180, 180);
   if (la === null || ln === null || (la === 0 && ln === 0)) {
-    return { valid: false, distance: 0, message: 'GPS location required' };
+    return { valid: false, distance: 0, message: 'Lokasi GPS wajib terbaca untuk absensi. Nyalakan GPS lalu coba lagi.' };
   }
   const distance = calculateDistance(officeLat, officeLng, la, ln);
   if (!Number.isFinite(distance)) {
@@ -100,10 +100,10 @@ function validateLocation(lat, lng) {
   }
   if (distance <= allowedRadius) {
     return { valid: true, distance: Math.round(distance),
-      message: `Within range (${Math.round(distance)}m from office)` };
+      message: `Dalam radius absensi (${Math.round(distance)} m dari kantor)` };
   }
   return { valid: false, distance: Math.round(distance),
-    message: `Too far from office (${Math.round(distance)}m, max ${allowedRadius}m)` };
+    message: `Terlalu jauh dari kantor (${Math.round(distance)} m, maksimal ${allowedRadius} m). Dekati titik absensi lalu coba lagi.` };
 }
 
 // Create attendance record (check-in)
@@ -285,12 +285,12 @@ function cappedAttendanceDuration(rawDuration) {
 function checkOut(attendanceId, data) {
   const attendance = db.prepare('SELECT * FROM attendance WHERE id = ?').get(attendanceId);
   if (!attendance) {
-    throw new Error('Attendance record not found');
+    throw new Error('Data absensi tidak ditemukan.');
   }
   
   if (String(attendance.status || '').trim().toLowerCase() === 'checked_out' ||
       String(attendance.check_out_time || '').trim()) {
-    throw new Error('Already checked out');
+    throw new Error('Sudah absen pulang.');
   }
   
   // Validate location for check-out
@@ -407,14 +407,14 @@ function checkOut(attendanceId, data) {
   return info;
 }
 
-// Audit 17 #1: SATU definisi sesi absen aktif untuk gerbang tugas,
-// status, check-in, dan check-out. Sesi aktif = baris checked_in
-// yang belum check-out, TANPA peduli tanggal check-in-nya: teknisi
-// yang masuk kemarin dan belum pulang lewat tengah malam tetap
-// dalam sesi yang sama (tugas terbuka, tidak bisa check-in baru,
-// check-out menutup sesi kemarin itu). Dulu gerbang hanya melihat
-// tanggal hari ini (tugas terkunci) sedangkan status/check-out
-// melihat sesi kemarin (terbuka) — bertentangan.
+// SATU definisi sesi absen untuk gerbang tugas, status,
+// check-in, dan check-out (APK v187): absen masuk kemarin TIDAK
+// berlaku hari ini. Sesi terbuka dari tanggal sebelumnya =
+// zombie (lupa pulang): tugas terkunci sampai sesi itu ditutup
+// (absen pulang) lalu absen masuk baru hari ini. Baris zombie
+// tetap terbaca sebagai `active` agar check-out/koreksi admin
+// menutup baris yang benar, tetapi checkedIn/tasksLocked
+// tidak lagi menganggapnya bertugas.
 function getActiveAttendance(employeeType, employeeId) {
   return normalizeAttendanceRow(db.prepare(`
     SELECT * FROM attendance
@@ -435,29 +435,52 @@ function getAttendanceSessionState(employeeType, employeeId) {
   `).get(employeeType, employeeId)) || null;
   const current = active || today;
   const sessionDate = current ? String(current.check_in_time || '').slice(0, 10) : null;
+  const activeDate = active ? String(active.check_in_time || '').slice(0, 10) : null;
+  const zombieSession = Boolean(active && activeDate && activeDate < todayDate);
+  const checkedInToday = Boolean(active && activeDate === todayDate);
   return {
     active,
     today,
     current,
     todayDate,
     sessionDate,
-    checkedIn: Boolean(active),
-    tasksLocked: !active,
-    // Sesi aktif dimulai sebelum hari ini (lewat tengah malam).
-    previousDaySession: Boolean(active && sessionDate && sessionDate < todayDate),
-    // Audit40 #9: sesi aktif >1 hari = zombie (lupa pulang):
-    // tetap bisa ditutup/dikoreksi, tetapi GPS/baterai/
-    // briefing tidak memperlakukannya sebagai bertugas.
-    staleSession: Boolean(active && sessionDate &&
-      sessionDate < new Date(Date.parse(todayDate + 'T00:00:00Z') - 86400000)
+    checkedIn: checkedInToday,
+    tasksLocked: !checkedInToday,
+    // Sesi terbuka dimulai sebelum hari ini (zombie lupa pulang).
+    previousDaySession: zombieSession,
+    zombieSession,
+    // Sesi terbuka >1 hari: tetap zombie, label basi lama dipertahankan.
+    staleSession: Boolean(active && activeDate &&
+      activeDate < new Date(Date.parse(todayDate + 'T00:00:00Z') - 86400000)
         .toISOString().slice(0, 10)),
-    status: active ? 'checked_in' : (today ? today.status : 'none')
+    status: zombieSession ? 'zombie'
+      : active ? 'checked_in' : (today ? today.status : 'none')
   };
 }
 
-// Get today's attendance for an employee. Sesi aktif (termasuk dari
-// kemarin) selalu menang atas baris hari ini yang sudah pulang,
-// agar semua pemanggil membaca sesi yang sama dengan gerbang.
+/**
+ * Operasi sync pada cap waktu WIB tertentu sah hanya bila saat
+ * itu teknisi sedang absen masuk (interval sesi menaunginya).
+ * Lihat attendanceIntervalCovers untuk aturan zombie.
+ */
+function attendanceCoversOperation(employeeType, employeeId, opText) {
+  const op = String(opText || '').trim().slice(0, 19);
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(op)) return false;
+  const rows = db.prepare(`
+    SELECT check_in_time, check_out_time FROM attendance
+    WHERE ${SAME_EMPLOYEE_SQL}
+      AND date(check_in_time) BETWEEN date(?, '-2 day') AND date(?)
+    ORDER BY check_in_time ASC, id ASC
+  `).all(employeeType, employeeId, op.slice(0, 10), op.slice(0, 10));
+  const todayDate = db.prepare('SELECT date(NOW_LOCAL()) AS d').get().d;
+  return require('../utils/attendanceRules')
+    .attendanceIntervalCovers(op, rows, todayDate);
+}
+
+// Get today's attendance for an employee. Baris sesi terbuka
+// (termasuk zombie) selalu menang atas baris hari ini yang
+// sudah pulang, agar check-out menutup baris yang benar;
+// gerbang tugas memakai checkedIn/tasksLocked di atas.
 function getTodayAttendance(employeeType, employeeId) {
   const state = getAttendanceSessionState(employeeType, employeeId);
   return state.current || undefined;
@@ -932,6 +955,7 @@ module.exports = {
   checkOut,
   getActiveAttendance,
   getAttendanceSessionState,
+  attendanceCoversOperation,
   getTodayAttendance,
   getAttendanceHistory,
   getAttendanceByDate,

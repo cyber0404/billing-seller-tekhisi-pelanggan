@@ -1227,12 +1227,26 @@ function loadTicketForNotify(ticketId) {
   try {
     return db.prepare(`SELECT t.id, t.subject, t.message, t.status, t.priority,
         t.is_emergency, t.created_at, t.scheduled_at, t.due_at,
+        t.technician_id, t.updated_at, t.category,
         c.name AS customer_name, c.phone AS customer_phone,
         c.address AS customer_address, c.area AS customer_area,
         tech.name AS technician_name
       FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id
       LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.id=?`).get(Number(ticketId));
-  } catch (_) { return null; }
+  } catch (_) {
+    // Skema lama tanpa updated_at/category: kabar lama tetap jalan.
+    try {
+      return db.prepare(`SELECT t.id, t.subject, t.message, t.status, t.priority,
+          t.is_emergency, t.created_at, t.scheduled_at, t.due_at,
+          t.technician_id, NULL AS updated_at, NULL AS category,
+          c.name AS customer_name, c.phone AS customer_phone,
+          c.address AS customer_address, c.area AS customer_area,
+          tech.name AS technician_name
+        FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id
+        LEFT JOIN technicians tech ON tech.id=t.technician_id WHERE t.id=?`)
+        .get(Number(ticketId));
+    } catch (_) { return null; }
+  }
 }
 
 /**
@@ -1358,6 +1372,147 @@ function notifyTicketAssigned({ ticketId, technicianId = null, techName = '',
   return { queued: whatsappQueued, whatsappQueued,
     assignmentVersion: version36,
     adminWhatsappQueued: waAdmin.whatsappQueued, customerWhatsappQueued: waCustomer.whatsappQueued };
+}
+
+
+/**
+ * Kabar ke teknisi terdampak (APK v187): batal, dilepas ke
+ * pool, diganti teknisi lain, prioritas/jadwal berubah, tugas
+ * dibuka lagi, sesi absen zombie. Kanal aplikasi + Telegram
+ * lewat matriks notifikasi (pemilik eksplisit, gagal tertutup
+ * untuk teknisi lain), BUKAN WA per teknisi (anti-banned sama
+ * penugasan). Tepat sekali per kejadian: dedupeKey per
+ * tiket+teknisi+versi/cap perubahan; retry simpan yang sama
+ * tidak mengantre ulang.
+ */
+function notifyTechImpact({ dedupeKey, type, title, body, speech,
+    ticketId, technicianId, extraPayload = {}, severity = 'warning' }) {
+  const techId = Number(technicianId) || null;
+  if (!techId) return { queued: 0 };
+  const created = require('./adminNotifyService').notify({
+    dedupeKey, telegramDedupeKey: dedupeKey,
+    type, severity, immediate: true, title, body, speech,
+    payload: { ticketId: ticketId ? Number(ticketId) : null,
+      technicianId: techId, ...extraPayload }
+  });
+  return { queued: created ? 1 : 0, duplicate: !created };
+}
+function notifyTicketCancelled({ ticketId, technicianId, reason = '' } = {}) {
+  const t = loadTicketForNotify(ticketId);
+  const techId = Number(technicianId) || Number(t && t.technician_id) || null;
+  if (!t || !techId) return { queued: 0 };
+  return notifyTechImpact({
+    dedupeKey: `ticket_cancelled:${t.id}:${techId}`,
+    type: 'ticket_cancelled',
+    title: `🚫 Tugas #${t.id} dibatalkan`,
+    body: `${t.subject || 'Tugas'} dibatalkan admin${reason ? ': ' + String(reason).slice(0, 200) : ''}. Tugas ini tidak perlu dikerjakan lagi.`,
+    speech: `Tugas nomor ${t.id} dibatalkan admin. Tidak perlu dikerjakan lagi.`,
+    ticketId: t.id, technicianId: techId
+  });
+}
+function notifyTicketUnassigned({ ticketId, previousTechnicianId,
+    assignmentVersion = null, releasedToPool = false } = {}) {
+  const t = loadTicketForNotify(ticketId);
+  const prevId = Number(previousTechnicianId) || null;
+  if (!t || !prevId) return { queued: 0 };
+  const version = Number(assignmentVersion) > 0
+    ? Number(assignmentVersion)
+    : claimAssignmentVersion(t.id, prevId, t.technician_id || null);
+  const old = notifyTechImpact({
+    dedupeKey: `ticket_unassigned:${t.id}:${prevId}:v${version}`,
+    type: 'ticket_unassigned',
+    title: releasedToPool
+      ? `↩️ Tugas #${t.id} dilepas ke pool`
+      : `↩️ Tugas #${t.id} dialihkan dari Anda`,
+    body: releasedToPool
+      ? `${t.subject || 'Tugas'} dilepas admin ke pool tugas terbuka. Anda tidak lagi wajib mengerjakannya.`
+      : `${t.subject || 'Tugas'} dialihkan admin ke teknisi lain. Anda tidak lagi wajib mengerjakannya.`,
+    speech: `Tugas nomor ${t.id} ${releasedToPool ? 'dilepas ke pool' : 'dialihkan ke teknisi lain'}.`,
+    ticketId: t.id, technicianId: prevId,
+    extraPayload: { assignmentVersion: version, ticketPool: releasedToPool }
+  });
+  let pool = { queued: 0 };
+  if (releasedToPool) {
+    // Pool perlu tahu ada tugas terbuka baru; satu kabar pool
+    // per pelepasan (versi penugasan), bukan per teknisi.
+    try {
+      const created = require('./adminNotifyService').notify({
+        dedupeKey: `ticket_pool:${t.id}:v${version}`,
+        telegramDedupeKey: `ticket_pool:${t.id}:v${version}`,
+        type: 'ticket_new', severity: 'warning', immediate: true,
+        title: `🎫 Tugas pool terbuka #${t.id}`,
+        body: `${t.customer_name || 'Tugas umum'}: ${t.subject || ''} — belum ada teknisi, silakan ambil di aplikasi.`,
+        speech: `Tugas pool nomor ${t.id} terbuka dan belum ada teknisi.`,
+        payload: { ticketId: t.id, ticketPool: true,
+          assignmentVersion: version }
+      });
+      pool = { queued: created ? 1 : 0 };
+    } catch (_) {}
+  }
+  return { queued: old.queued + pool.queued, assignmentVersion: version };
+}
+function notifyTicketPriorityScheduleChanged({ ticketId, technicianId,
+    priorityChanged = false, scheduleChanged = false,
+    fromPriority = '', toPriority = '',
+    fromScheduledAt = null, toScheduledAt = null } = {}) {
+  const t = loadTicketForNotify(ticketId);
+  const techId = Number(technicianId) || Number(t && t.technician_id) || null;
+  if (!t || !techId || (!priorityChanged && !scheduleChanged)) {
+    return { queued: 0 };
+  }
+  const stamp = String(t.updated_at || nowLocal()).replace(/\D/g, '');
+  const sop = require('../utils/techTaskSop');
+  const parts = [];
+  if (priorityChanged) {
+    parts.push(`prioritas ${sop.priorityLabel(fromPriority)} → ${sop.priorityLabel(toPriority || t.priority)}`);
+  }
+  if (scheduleChanged) {
+    parts.push(`jadwal ${fromScheduledAt || 'belum dijadwalkan'} → ${toScheduledAt || t.scheduled_at || 'belum dijadwalkan'}`);
+  }
+  const type = priorityChanged && scheduleChanged
+    ? 'ticket_schedule_changed'
+    : priorityChanged ? 'ticket_priority_changed' : 'ticket_schedule_changed';
+  return notifyTechImpact({
+    dedupeKey: `${type}:${t.id}:${techId}:${stamp}:` +
+      `${priorityChanged ? 'p' + (toPriority || t.priority || '') : ''}` +
+      `${scheduleChanged ? 's' + String(toScheduledAt || t.scheduled_at || '').replace(/\D/g, '') : ''}`,
+    type, severity: 'info',
+    title: `🗓️ Tugas #${t.id} berubah: ${parts.join(', ')}`,
+    body: `${t.subject || 'Tugas'}: ${parts.join('; ')}.`,
+    speech: `Tugas nomor ${t.id} berubah, ${parts.join(', ')}.`,
+    ticketId: t.id, technicianId: techId,
+    extraPayload: { priority: t.priority || null,
+      scheduledAt: t.scheduled_at || null }
+  });
+}
+function notifyTicketReopened({ ticketId, technicianId, reason = '' } = {}) {
+  const t = loadTicketForNotify(ticketId);
+  const techId = Number(technicianId) || Number(t && t.technician_id) || null;
+  if (!t || !techId) return { queued: 0 };
+  const stamp = String(t.updated_at || nowLocal()).replace(/\D/g, '');
+  return notifyTechImpact({
+    dedupeKey: `ticket_reopened:${t.id}:${techId}:${stamp}`,
+    type: 'ticket_reopened',
+    title: `🔁 Tugas #${t.id} dibuka lagi`,
+    body: `${t.subject || 'Tugas'} dibuka lagi oleh admin${reason ? ': ' + String(reason).slice(0, 200) : ''}. Checklist wajib dicentang ulang; bahan lama yang sama tidak dipotong lagi.`,
+    speech: `Tugas nomor ${t.id} dibuka lagi oleh admin.`,
+    ticketId: t.id, technicianId: techId
+  });
+}
+function notifyAttendanceZombie({ technicianId, techName = '',
+    sessionDate = '' } = {}) {
+  const techId = Number(technicianId) || null;
+  if (!techId || !sessionDate) return { queued: 0 };
+  return notifyTechImpact({
+    dedupeKey: `attendance_zombie:${techId}:${sessionDate}`,
+    type: 'attendance_zombie', severity: 'warning',
+    title: `⏰ Absen lupa pulang: ${techName || 'Teknisi'}`,
+    body: `Sesi absen masuk ${sessionDate} belum absen pulang dan tidak berlaku hari ini. Tugas terkunci: absen pulang dulu menutup sesi itu, lalu absen masuk baru.`,
+    speech: `Absen masuk tanggal ${sessionDate} belum pulang. Tugas terkunci sampai absen pulang lalu masuk lagi.`,
+    ticketId: null, technicianId: techId,
+    extraPayload: { sessionDate, employeeType: 'technician',
+      employeeId: techId }
+  });
 }
 
 /**
@@ -1558,6 +1713,7 @@ module.exports = {
   notifyAttendance, notifyTicketCompleted, enqueueTicketCompletedWhatsApp, notifyTicketStatusChanged, notifyEmergency, notifyDailyReport,
   storedGoodsConfirmation, sanitizeGoodsConfirmation,
   enqueueWhatsAppAdmins, enqueueWhatsAppCustomer, notifyTicketNew, notifyTicketAssigned, notifyNewRegistration, claimAssignmentVersion,
+  notifyTicketCancelled, notifyTicketUnassigned, notifyTicketPriorityScheduleChanged, notifyTicketReopened, notifyAttendanceZombie,
   __setSenderForTest, __setTelegramSenderForTest, telegramEnqueue,
   _internals: { finalCustomerMessage, defaultSender, normKey, normSql }
 };

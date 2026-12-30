@@ -39,6 +39,11 @@ class SplashActivity : AppCompatActivity() {
                 val client = okhttp3.OkHttpClient.Builder()
                     .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
                     .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                    // Preset LAN/ZeroTier gagal jaringan -> coba www
+                    // (server fisik sama) agar nama ISP tetap terbaca.
+                    .addInterceptor(
+                        net.gobes.billing.data.pref.WwwFallback
+                            .interceptor { it.method == "GET" })
                     .build()
                 val req = okhttp3.Request.Builder().url("$base/api/customer/ping").build()
                 val resp = client.newCall(req).execute()

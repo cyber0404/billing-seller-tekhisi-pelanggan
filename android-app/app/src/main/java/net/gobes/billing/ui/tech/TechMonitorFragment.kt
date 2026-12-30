@@ -75,6 +75,9 @@ class TechMonitorFragment : Fragment() {
     private var lastSuccessAtMs: Long = 0L
     private var lastRefreshError: String = ""
     private var trafficStaleSinceMs: Long = 0L
+    // Sukses trafik terakhir: umur basi dihitung dari sini, bukan
+    // dari kegagalan pertama (yang membuat umur tampak lebih muda).
+    private var trafficLastSuccessMs: Long = 0L
     private val whatsAppCallPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { WhatsAppCall.onPermissionResult(this) }
@@ -340,6 +343,7 @@ class TechMonitorFragment : Fragment() {
             if (result.ok) {
                 data = result.json?.optJSONObject("data")
                 lastSuccessAtMs = System.currentTimeMillis()
+                trafficLastSuccessMs = lastSuccessAtMs
                 lastRefreshError = ""
                 render()
             } else {
@@ -371,10 +375,20 @@ class TechMonitorFragment : Fragment() {
             if (!isAdded ||
                 net.gobes.billing.CustomerApplication.sessionManager.accountScopeKey() != scopeSnapshot) return@launch
             if (!result.ok) {
-                if (trafficStaleSinceMs == 0L) trafficStaleSinceMs = System.currentTimeMillis()
+                if (trafficStaleSinceMs == 0L)
+                    trafficStaleSinceMs = System.currentTimeMillis()
+                // Perbarui label umur basi tiap gagal, jangan beku.
+                if (::statusText.isInitialized && data != null) {
+                    val since = trafficLastSuccessMs
+                        .takeIf { it > 0 } ?: trafficStaleSinceMs
+                    statusText.text = "⚠️ Trafik basi: data trafik " +
+                        "terakhir ${ageText(since)} • mencoba lagi " +
+                        "tiap 4 detik"
+                }
                 return@launch
             }
             trafficStaleSinceMs = 0L
+            trafficLastSuccessMs = System.currentTimeMillis()
             val d = result.json?.optJSONObject("data") ?: return@launch
             val total = d.optJSONObject("trafficTotal")
             fun setTag(tag: String, value: String) {
@@ -525,7 +539,7 @@ class TechMonitorFragment : Fragment() {
         statusText.text = "Data jam $time" +
             (if (serverTime != null) " (umur ${ageText(System.currentTimeMillis() - serverAgeSec * 1000)})" else "") +
             " • ${numText(intOrNull(d, "routersConfigured"))} MikroTik • trafik tiap 4 detik" +
-            if (trafficStaleSinceMs > 0) " • ⚠️ trafik basi sejak ${ageText(trafficStaleSinceMs)}" else ""
+            if (trafficStaleSinceMs > 0) " • ⚠️ trafik basi, data terakhir ${ageText(trafficLastSuccessMs.takeIf { it > 0 } ?: trafficStaleSinceMs)}" else ""
         if (lastRefreshError.isNotBlank() && lastSuccessAtMs > 0) {
             root.addView(text("⚠️ Data basi: pembaruan terakhir gagal ($lastRefreshError). " +
                 "Angka di bawah dari ${ageText(lastSuccessAtMs)}.", 12f, "#FBBF24", true)
@@ -939,7 +953,7 @@ class TechMonitorFragment : Fragment() {
         stat("🚨 Kritis", intOrNull(modem, "critical"), "#F87171")
         stat("👥 Total", intOrNull(modem, "total") ?: intOrNull(olt, "total"), "#38BDF8")
         root.addView(row); root.addView(row2)
-        root.addView(text("Lemah: RX -27 s.d. -25 dBm • Kritis: RX ≤ -27 dBm" +
+        root.addView(text("Lemah: RX di atas -27 s.d. -25 dBm • Kritis: RX -27 dBm ke bawah" +
             if ((intOrNull(modem, "rxUnknown") ?: 0) > 0) " • RX belum terbaca ${intOrNull(modem, "rxUnknown")}" else "",
             11f, "#94A3B8").apply { setPadding(0, dp(6), 0, 0) })
 

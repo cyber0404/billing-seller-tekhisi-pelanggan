@@ -119,6 +119,94 @@ function validateSopChecklist(input, extraRequired = []) {
   return { ok: missing.length === 0, missing, checklist, invalid: false };
 }
 
+// ── Checklist per jenis tugas (APK v187) ─────────────────────
+// Keluhan pelanggan: checklist pelanggan 8 item (+ ekstra admin).
+// Tugas umum / bukan keluhan: checklist umum 5 item, TANPA item
+// pelanggan (PPPoE/SSID/HP pelanggan) dan tanpa ekstra template
+// pelanggan. Satu sumber untuk endpoint GET/POST checklist,
+// penyelesaian APK/sync/legacy, dan gerbang akhir service.
+const techTaskSop = require('./techTaskSop');
+function checklistKindForTicket(ticket) {
+  const kind = techTaskSop.normalizeTaskKind(ticket && ticket.category, ticket);
+  return { kind, kindLabel: techTaskSop.taskKindLabel(ticket && ticket.category, ticket),
+    isConsumer: kind === 'keluhan',
+    checklistType: kind === 'keluhan' ? 'pelanggan' : 'umum' };
+}
+function checklistLabelsForTicket(ticket, extraRequired = []) {
+  const info = checklistKindForTicket(ticket);
+  return info.isConsumer
+    ? [...SOP_CHECKLIST_ITEMS, ...extraRequiredLabels(extraRequired)]
+    : [...techTaskSop.GENERAL_CHECKLIST_ITEMS];
+}
+function validateGeneralChecklist(input) {
+  const labels = techTaskSop.GENERAL_CHECKLIST_ITEMS;
+  const parsed = parseChecklistInput(input);
+  if (parsed === null) {
+    return { ok: false, missing: [...labels], checklist: [], invalid: true };
+  }
+  const alias = techTaskSop.GENERAL_CHECKLIST_ALIASES || {};
+  const byLabel = new Map();
+  for (const item of parsed) {
+    const canonical = alias[normalizeLabel(item.label)] || item.label;
+    const key = normalizeLabel(canonical);
+    const prev = byLabel.get(key);
+    if (!prev || (item.done && !prev.done)) {
+      byLabel.set(key, { ...item, label: canonical });
+    }
+  }
+  const missing = [];
+  const checklist = labels.map((label) => {
+    const found = byLabel.get(normalizeLabel(label));
+    if (!found || !found.done) missing.push(label);
+    return { label, done: !!(found && found.done), note: found ? found.note : '' };
+  });
+  // Item tambahan yang dikirim belum selesai tetap menghalangi,
+  // sama aturan checklist pelanggan; item pelanggan lama yang
+  // ikut terkirim dari APK lama diabaikan (bukan kewajiban umum).
+  const consumerKeys = new Set(SOP_CHECKLIST_ITEMS.map(normalizeLabel));
+  for (const item of parsed) {
+    const canonical = alias[normalizeLabel(item.label)] || item.label;
+    if (labels.some(l => normalizeLabel(l) === normalizeLabel(canonical))) continue;
+    if (consumerKeys.has(normalizeLabel(item.label))) continue;
+    checklist.push(item);
+    if (!item.done) missing.push(item.label);
+  }
+  return { ok: missing.length === 0, missing, checklist, invalid: false };
+}
+function validateChecklistForTicket(input, ticket, extraRequired = []) {
+  const info = checklistKindForTicket(ticket);
+  const result = info.isConsumer
+    ? validateSopChecklist(input, extraRequired)
+    : validateGeneralChecklist(input);
+  return { ...result, ...info,
+    template: checklistLabelsForTicket(ticket, extraRequired)
+      .map(label => ({ label, done: false })) };
+}
+function savedChecklistForTicket(checklistJson, ticket, extraRequired = []) {
+  const info = checklistKindForTicket(ticket);
+  if (!checklistJson) {
+    return { ok: false, checklist: [], ...info,
+      missing: checklistLabelsForTicket(ticket, extraRequired),
+      template: checklistLabelsForTicket(ticket, extraRequired)
+        .map(label => ({ label, done: false })) };
+  }
+  return validateChecklistForTicket(checklistJson, ticket, extraRequired);
+}
+function checklistTemplateForTicket(ticket, extraRequired = []) {
+  return checklistLabelsForTicket(ticket, extraRequired)
+    .map(label => ({ label, done: false }));
+}
+function assertChecklistForTicketComplete(input, ticket, extraRequired = []) {
+  const result = validateChecklistForTicket(input, ticket, extraRequired);
+  if (!result.ok) throw new Error(sopChecklistError(result.missing));
+  return result.checklist;
+}
+function assertSavedChecklistForTicketComplete(checklistJson, ticket, extraRequired = []) {
+  const result = savedChecklistForTicket(checklistJson, ticket, extraRequired);
+  if (!result.ok) throw new Error(sopChecklistError(result.missing));
+  return result.checklist;
+}
+
 function sopChecklistError(missing) {
   const list = (missing && missing.length ? missing : SOP_CHECKLIST_ITEMS)
     .map((label, i) => `${i + 1}. ${label}`).join('; ');
@@ -205,6 +293,11 @@ module.exports = {
   assertSavedSopChecklistComplete,
   checklistFromWebForm,
   sopChecklistTemplate,
+  checklistKindForTicket, checklistLabelsForTicket,
+  validateGeneralChecklist, validateChecklistForTicket,
+  savedChecklistForTicket, checklistTemplateForTicket,
+  assertChecklistForTicketComplete,
+  assertSavedChecklistForTicketComplete,
   sopChecklistError,
   extraRequiredLabels,
   extraLabelsFromTemplate,

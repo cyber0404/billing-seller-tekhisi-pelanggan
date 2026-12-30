@@ -339,6 +339,7 @@ function generateApiToken(payloadData) {
   const secret = currentCredentialSecret(payloadData.role, id);
   return signApiPayload({
     ...payloadData,
+    jti: crypto.randomBytes(12).toString('hex'),
     pwdv: secret === null ? '' :
       credentialFingerprint(payloadData.role, id, secret),
     iat: Date.now(),
@@ -370,6 +371,48 @@ function generateCustomerToken(customer) {
   });
 }
 
+// Logout teknisi mencabut token di server (v187): hash token
+// disimpan sampai token kedaluwarsa; token yang sama sesudah
+// logout ditolak semua endpoint. Login baru = token baru.
+let revokedTokenTableReady = false;
+function ensureRevokedTokenTable() {
+  if (revokedTokenTableReady) return;
+  db.exec(`CREATE TABLE IF NOT EXISTS api_revoked_tokens (
+    token_hash TEXT PRIMARY KEY,
+    role TEXT, account_id INTEGER,
+    revoked_at TEXT DEFAULT (NOW_LOCAL()),
+    expires_at_ms INTEGER NOT NULL
+  )`);
+  revokedTokenTableReady = true;
+}
+function apiTokenHash(rawToken) {
+  return crypto.createHash('sha256')
+    .update(String(rawToken || '').replace(/^Bearer\s+/i, '').trim())
+    .digest('hex');
+}
+function isApiTokenRevoked(rawToken) {
+  try {
+    ensureRevokedTokenTable();
+    const row = db.prepare(
+      'SELECT expires_at_ms FROM api_revoked_tokens WHERE token_hash = ?')
+      .get(apiTokenHash(rawToken));
+    return Boolean(row && Number(row.expires_at_ms) > Date.now());
+  } catch (_) { return false; }
+}
+function revokeApiToken(rawToken, payload) {
+  ensureRevokedTokenTable();
+  db.prepare(`INSERT OR REPLACE INTO api_revoked_tokens
+    (token_hash, role, account_id, expires_at_ms) VALUES (?, ?, ?, ?)`)
+    .run(apiTokenHash(rawToken),
+      String(payload && payload.role || ''),
+      Number(payload && (payload.techId || payload.id)) || null,
+      Number(payload && payload.exp) || (Date.now() + 30 * 24 * 3600 * 1000));
+  try {
+    db.prepare('DELETE FROM api_revoked_tokens WHERE expires_at_ms <= ?')
+      .run(Date.now());
+  } catch (_) {}
+}
+
 function verifyApiToken(token) {
   if (!token) return null;
   const secret = getApiSecret();
@@ -385,6 +428,7 @@ function verifyApiToken(token) {
     const payload = JSON.parse(b64urlDecodeToString(body));
     if (!payload || typeof payload !== 'object') return null;
     if (!payload.exp || Date.now() > Number(payload.exp)) return null;
+    if (isApiTokenRevoked(raw)) return null;
     return payload;
   } catch {
     return null;
@@ -801,11 +845,10 @@ function requireCollectorApiAuth(req, res, next) {
 // Teknisi wajib absen masuk (foto kamera + GPS) sebelum membuka/mengerjakan
 // tugas dan laporan kegiatan. Sesudah absen pulang, akses tugas terkunci lagi.
 // Admin/owner/root/kasir TIDAK terkunci. Hanya absensi + login yang bebas.
-// Audit 17 #1: satu definisi sesi aktif (attendanceService) untuk
-// gerbang, status, check-in, check-out, dan peta. Sesi kemarin yang
-// belum pulang lewat tengah malam = masih bertugas: tugas TERBUKA
-// (status berkata sama), check-in baru ditolak jujur, check-out
-// menutup sesi kemarin itu.
+// Satu definisi sesi (attendanceService) untuk gerbang, status,
+// check-in, check-out, dan peta. V187: absen masuk kemarin tidak
+// berlaku hari ini — sesi zombie lupa pulang mengunci tugas,
+// absen pulang menutup sesi lama lalu absen masuk baru membuka.
 function techAttendanceSession(techId) {
   return require('../services/attendanceService')
     .getAttendanceSessionState('technician', techId);
@@ -837,16 +880,30 @@ function requireTechCheckedIn(req, res, next) {
     }
     const session = techAttendanceSession(techId);
     if (!session.checkedIn) {
+      if (session.zombieSession) {
+        // Alarm admin+teknisi tepat sekali per sesi zombie
+        // (dedupe per teknisi+tanggal sesi), bukan per request.
+        try {
+          techWaNotify.notifyAttendanceZombie({
+            technicianId: techId, techName: req.tech?.name || '',
+            sessionDate: session.sessionDate });
+        } catch (_) {}
+      }
       return res.status(403).json({
         success: false,
-        code: 'ATTENDANCE_REQUIRED',
+        code: session.zombieSession
+          ? 'ATTENDANCE_ZOMBIE_SESSION' : 'ATTENDANCE_REQUIRED',
         attendanceRequired: true,
         attendanceStatus: session.status,
+        zombieSession: Boolean(session.zombieSession),
         tasksLocked: true,
         sessionDate: session.sessionDate,
-        message: session.status === 'checked_out'
-          ? 'Anda sudah absen pulang hari ini. Tugas terkunci; absen masuk lagi bila masih bertugas.'
-          : 'Absen masuk wajib dulu (foto kamera + GPS) sebelum membuka tugas dan laporan kegiatan.'
+        todayDate: session.todayDate,
+        message: session.zombieSession
+          ? `Absen masuk ${session.sessionDate} belum absen pulang dan tidak berlaku hari ini. Tugas terkunci: absen pulang dulu menutup sesi itu, lalu absen masuk baru.`
+          : session.status === 'checked_out'
+            ? 'Anda sudah absen pulang hari ini. Tugas terkunci; absen masuk lagi bila masih bertugas.'
+            : 'Absen masuk wajib dulu (foto kamera + GPS) sebelum membuka tugas dan laporan kegiatan.'
       });
     }
     req.techAttendance = session.active;
@@ -7134,13 +7191,59 @@ router.post('/app/admin/tickets/update-status', requireAdminApiAuth, requireAdmi
       // Tanpa foto (keputusan Imam): laporan stok/konfirmasi barang
       // simpel yang valid sudah cukup, screenshot tidak mengunci.
     }
-    const prevStatusRow = db.prepare('SELECT status FROM tickets WHERE id=?').get(Number(ticketId));
+    const prevStatusRow = db.prepare(
+      'SELECT status, technician_id FROM tickets WHERE id=?').get(Number(ticketId));
     if (!prevStatusRow) return res.status(404).json({ success: false, message: 'Tiket tidak ditemukan' });
+    // Tiket batal terminal: admin API tidak menghidupkan lagi.
+    if (String(prevStatusRow.status || '').trim().toLowerCase() === 'cancelled') {
+      return res.status(409).json({ success: false, code: 'TICKET_CANCELLED',
+        message: 'Tiket ini sudah dibatalkan dan tidak bisa dihidupkan lagi. Buat tiket baru bila pekerjaan dilanjutkan.' });
+    }
     // Satu jalur service sama web: validasi status/teknisi/stok.
     const ticketSvc = require('../services/ticketService');
     const techRaw = technicianId !== undefined ? technicianId : technician_id;
     ticketSvc.updateTicketStatus(Number(ticketId), finalStatus,
       techRaw === undefined ? undefined : techRaw);
+    // Buka lagi tugas selesai: penanda penyelesaian kedua
+    // (bahan sama tidak dipotong lagi) + kabar teknisi.
+    const prevDone = ['resolved','closed','done','completed','selesai','ditutup']
+      .includes(String(prevStatusRow.status || '').trim().toLowerCase());
+    const afterRow = db.prepare(
+      'SELECT status, technician_id FROM tickets WHERE id=?').get(Number(ticketId));
+    if (prevDone && !['resolved','closed'].includes(finalStatus)) {
+      try {
+        techSvc.markTicketReopened(Number(ticketId),
+          String(note || 'Dibuka lagi oleh admin'),
+          afterRow && afterRow.technician_id);
+        techWaNotify.notifyTicketReopened({
+          ticketId: Number(ticketId),
+          technicianId: afterRow && afterRow.technician_id,
+          reason: String(note || '') });
+      } catch (_) {}
+    }
+    // Ganti/lepas teknisi: teknisi lama dikabari tepat sekali,
+    // teknisi baru kabar penugasan.
+    const prevTechId = Number(prevStatusRow.technician_id) || null;
+    const nextTechId = afterRow && afterRow.technician_id
+      ? Number(afterRow.technician_id) : null;
+    if (techRaw !== undefined && prevTechId !== nextTechId) {
+      try {
+        const version = techWaNotify.claimAssignmentVersion(
+          Number(ticketId), prevTechId, nextTechId);
+        if (prevTechId) {
+          techWaNotify.notifyTicketUnassigned({
+            ticketId: Number(ticketId),
+            previousTechnicianId: prevTechId,
+            assignmentVersion: version,
+            releasedToPool: !nextTechId });
+        }
+        if (nextTechId) {
+          techWaNotify.notifyTicketAssigned({
+            ticketId: Number(ticketId), technicianId: nextTechId,
+            assignmentVersion: version });
+        }
+      } catch (_) {}
+    }
     try { techWaNotify.notifyTicketStatusChanged({ ticketId: Number(ticketId),
       fromStatus: prevStatusRow?.status, toStatus: finalStatus, actorName: 'Admin' }); } catch (_) {}
     if (['resolved','closed'].includes(finalStatus) && prevStatusRow) {
@@ -8505,10 +8608,17 @@ router.get('/app/tech/attendance/today', requireTechApiAuth, (req, res) => {
     const techId = resolveTechId(req);
     const { getSetting } = require('../config/settingsManager');
     const companyName = getSetting('company_header', 'GOBESNET');
-    // Status membaca definisi sesi aktif yang SAMA dengan gerbang
-    // tugas (audit 17 #1): sesi kemarin belum pulang = checkedIn,
-    // tugas terbuka, dan label tanggal sesinya jujur.
+    // Status membaca definisi sesi yang SAMA dengan gerbang
+    // tugas: sesi kemarin belum pulang = zombie, tugas
+    // terkunci sampai absen pulang + masuk baru.
     const session = techAttendanceSession(techId);
+    if (session.zombieSession && String(req.tech?.role || '') === 'tech') {
+      try {
+        techWaNotify.notifyAttendanceZombie({
+          technicianId: techId, techName: req.tech?.name || '',
+          sessionDate: session.sessionDate });
+      } catch (_) {}
+    }
     const today = session.current;
     const isAdmin = String(req.tech?.role || '') !== 'tech';
     const dailyReport = techDailyReportForSession(techId, session);
@@ -8524,9 +8634,11 @@ router.get('/app/tech/attendance/today', requireTechApiAuth, (req, res) => {
         sessionDate: session.sessionDate,
         todayDate: session.todayDate,
         previousDaySession: session.previousDaySession,
+        zombieSession: Boolean(session.zombieSession),
+        attendanceStatus: session.status,
         dailyReportSubmitted: Boolean(dailyReport),
         dailyReportDate: dailyReport ? dailyReport.report_date : null,
-        checkoutRequiresDailyReport: !isAdmin
+        checkoutRequiresDailyReport: !isAdmin && !session.zombieSession
       }
     });
   } catch (e) {
@@ -8575,9 +8687,9 @@ function attendanceCheckinCore(actor, body = {}, fileBuffer = null, opts = {}) {
     if (retryIn) return { ...attendanceEcho(retryIn, retryIn.id, 'checked_in', true),
       message: 'Check-in sudah tercatat.' };
     const sessionIn = techAttendanceSession(techId);
-    if (sessionIn.checkedIn) {
-      throw techErr(400, sessionIn.previousDaySession
-        ? `Anda masih absen masuk sejak ${sessionIn.sessionDate} dan belum absen pulang. Absen pulang dulu untuk menutup sesi itu, baru absen masuk lagi.`
+    if (sessionIn.checkedIn || sessionIn.active) {
+      throw techErr(400, sessionIn.zombieSession || sessionIn.previousDaySession
+        ? `Anda masih tercatat absen masuk sejak ${sessionIn.sessionDate} dan belum absen pulang; sesi itu tidak berlaku hari ini. Absen pulang dulu untuk menutup sesi lama, baru absen masuk lagi.`
         : 'Anda sudah melakukan check-in hari ini!');
     }
     // Sesudah check-out boleh check-in lagi (mis. salah pencet / tugas tambahan).
@@ -8674,11 +8786,13 @@ function attendanceCheckoutCore(actor, body = {}, fileBuffer = null, opts = {}) 
         ? 'Anda sudah check-out hari ini!'
         : 'Anda belum check-in!');
     }
-    // Absen pulang wajib sesudah laporan kegiatan harian terkirim.
-    // Sesi lewat tengah malam: laporan TANGGAL CHECK-IN diterima
-    // (juga laporan hari berjalan bila ditulis sesudah tengah malam).
+    // Absen pulang wajib sesudah laporan kegiatan harian
+    // terkirim, KECUALI menutup sesi zombie kemarin: laporan
+    // tanggal lama tidak bisa dibuat belakangan dan gerbang
+    // tugas terkunci, mewajibkannya = jalan buntu. Durasi
+    // sesi zombie tetap ditandai review oleh attendanceService.
     const dailyReport = techDailyReportForSession(techId, sessionOut);
-    if (!dailyReport) {
+    if (!dailyReport && !sessionOut.zombieSession) {
       const e = techErr(403, sessionOut.previousDaySession
         ? `Kirim laporan kegiatan harian tanggal ${sessionOut.sessionDate} (atau hari ini) dulu (menu SPK Tugas → Laporan Harian → Kirim Laporan ke Server), baru absen pulang menutup sesi ${sessionOut.sessionDate}.`
         : 'Kirim laporan kegiatan harian dulu (menu SPK Tugas → Laporan Harian → Kirim Laporan ke Server), baru absen pulang.');
@@ -9820,6 +9934,30 @@ router.post('/tech/login', apiLoginRateLimiter, express.json(), (req, res) => {
   }
 });
 
+// Logout teknisi: token yang dipakai dicabut di server dan
+// GPS live dihentikan. Bebas gerbang absen (authOnly), tetap
+// wajib token sah. Token admin/kasir/seller tidak dicabut di sini.
+function techLogoutHandler(req, res) {
+  try {
+    const actor = resolveTechActor(req, { requireTechId: true });
+    const rawToken = extractHeaderToken(req);
+    const payload = verifyApiToken(rawToken);
+    if (!payload || payload.role !== 'tech') {
+      return res.status(401).json({ success: false,
+        message: 'Logout hanya untuk token teknisi.' });
+    }
+    revokeApiToken(rawToken, payload);
+    try { techLocations.stop(actor.techId); } catch (_) {}
+    return res.json({ success: true,
+      message: 'Logout berhasil. Token sesi ini sudah dicabut di server.' });
+  } catch (e) {
+    return res.status(e.status || e.statusCode || 500)
+      .json({ success: false, message: e.message });
+  }
+}
+router.post('/app/tech/logout', requireTechApiAuth, techLogoutHandler);
+router.post('/tech/logout', requireTechApiAuth, techLogoutHandler);
+
 // Get tiket yang di-assign ke teknisi (My Tasks)
 router.get('/tech/tasks', requireTechApiAuth, (req, res) => {
   try {
@@ -9880,7 +10018,8 @@ router.post('/tech/tickets/:id/take', requireTechApiAuth, (req, res) => {
         duplicate: takeResultLegacy.duplicate === true,
         status: takenLegacy ? takenLegacy.status : 'in_progress' } });
   } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
+    res.status(e.statusCode || 500).json({ success: false,
+      code: e.code || null, message: e.message });
   }
 });
 
@@ -9921,7 +10060,8 @@ router.post('/tech/tickets/:id/update', requireTechApiAuth, express.json(), (req
           ? Number(updatedLegacy.technician_id) : null,
         status: updatedLegacy ? updatedLegacy.status : finalStatus } });
   } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
+    res.status(e.statusCode || 500).json({ success: false,
+      code: e.code || null, message: e.message });
   }
 });
 
@@ -12016,9 +12156,18 @@ const TECH_TICKET_SELECT = `
 function techTicketApi(row) {
   if (!row) return null;
   const now = techNowLocal();
-  const unresolved = !['resolved','closed','done','completed','selesai','ditutup'].includes(String(row.status || '').trim().toLowerCase());
-  let checklist = [];
-  try { checklist = row.checklist_json ? JSON.parse(row.checklist_json) : []; } catch (_) { checklist = []; }
+  const unresolved = !['resolved','closed','done','completed','selesai','ditutup','cancelled'].includes(String(row.status || '').trim().toLowerCase());
+  // Checklist sesuai jenis: Tugas Umum 5 item, Keluhan
+  // pelanggan 8 + ekstra admin; tersimpan digabung template.
+  const extraLabels = sopChecklist.configuredExtraLabels();
+  const savedChecklist = sopChecklist.savedChecklistForTicket(
+    row.checklist_json, row, extraLabels);
+  const checklist = savedChecklist.checklist.length
+    ? savedChecklist.checklist
+    : sopChecklist.checklistTemplateForTicket(row, extraLabels);
+  const kindInfo = sopChecklist.checklistKindForTicket(row);
+  const sopTask = require('../utils/techTaskSop');
+  const category = String(row.category || '').trim() || null;
   let photos = [];
   try { photos = row.photos ? JSON.parse(row.photos) : []; } catch (_) { photos = []; }
   const minutesBetween = (a, b) => {
@@ -12029,6 +12178,20 @@ function techTicketApi(row) {
   return {
     ...row,
     clientTicketId: row.client_ticket_id || null,
+    // Jenis tugas/kategori + jadwal jelas untuk APK (v187):
+    // task_kind 'umum' (Tugas Umum, checklist 5) atau
+    // 'keluhan' (Keluhan Pelanggan, checklist 8).
+    task_kind: kindInfo.kind,
+    kind: kindInfo.kind,
+    kind_label: kindInfo.kindLabel,
+    is_consumer: kindInfo.isConsumer,
+    checklist_type: kindInfo.checklistType,
+    category,
+    category_label: category ? sopTask.categoryLabel(category) : null,
+    scheduled_at: row.scheduled_at || null,
+    scheduledAt: row.scheduled_at || null,
+    scheduled: Boolean(row.scheduled_at),
+    is_cancelled: String(row.status || '').trim().toLowerCase() === 'cancelled',
     checklist,
     legacy_photos: Array.isArray(photos) ? photos : [],
     is_overdue: Boolean(unresolved && row.due_at && String(row.due_at) < now),
@@ -12077,7 +12240,26 @@ function ticketEvidenceFrozen(row) {
   return ['resolved','closed','done','completed','selesai','ditutup'].includes(
     String(row?.status || '').trim().toLowerCase());
 }
+// Tiket batal terminal di SEMUA jalur teknisi (langsung +
+// sync memakai core yang sama): tidak bisa dihidupkan,
+// berangkat/tiba/mulai/selesai, foto, checklist, bahan/stok,
+// chat, optical/speedtest/tools. Admin membuat tugas baru
+// bila pekerjaan dilanjutkan.
+function ticketCancelled(row) {
+  return String(row?.status || '').trim().toLowerCase() === 'cancelled';
+}
+function assertTicketNotCancelled(row) {
+  if (ticketCancelled(row)) {
+    const e = techErr(409,
+      'Tiket/tugas ini sudah dibatalkan admin dan tidak bisa ' +
+      'dihidupkan atau dikerjakan lagi. Buat tiket baru bila ' +
+      'pekerjaan dilanjutkan.');
+    e.code = 'TICKET_CANCELLED';
+    throw e;
+  }
+}
 function assertTicketEvidenceMutable(row) {
+  assertTicketNotCancelled(row);
   if (ticketEvidenceFrozen(row)) {
     throw techErr(409,
       'Tiket sudah selesai; bukti tiket tidak bisa diubah lagi. ' +
@@ -12376,6 +12558,7 @@ function addTicketEventCore(actor, ticketId, input) {
       return { event: existing, ticket: techTicketApi(getTechTicketRow(row.id)), duplicate: true };
     }
   }
+  assertTicketNotCancelled(row);
   if (['resolved','closed','done','completed','selesai','ditutup'].includes(String(row.status || '').trim().toLowerCase())) throw techErr(409, 'Tiket sudah selesai.');
   const needGps = type !== 'note';
   const { lat, lng } = techLatLng(input.lat, input.lng, needGps);
@@ -12455,11 +12638,14 @@ function techChecklistExtraLabels() {
 function saveChecklistCore(actor, ticketId, input) {
   const row = getTechTicketRow(ticketId);
   assertOwnTicket(actor, row);
+  assertTicketNotCancelled(row);
   const incoming = normalizeChecklist(input.checklist ?? input);
   if (!incoming.length) throw techErr(400, 'checklist tidak boleh kosong.');
-  // Gabungkan SOP + ekstra admin: item wajib yang belum dikirim
-  // tetap tersimpan (done=false), tidak hilang dari checklist.
-  const merged = sopChecklist.validateSopChecklist(incoming, techChecklistExtraLabels());
+  // Checklist sesuai jenis: Tugas Umum 5 item, Keluhan 8 +
+  // ekstra admin. Item wajib yang belum dikirim tetap
+  // tersimpan (done=false), tidak hilang dari checklist.
+  const merged = sopChecklist.validateChecklistForTicket(
+    incoming, row, techChecklistExtraLabels());
   const checklist = merged.checklist;
   if (ticketEvidenceFrozen(row)) {
     // Retry persis sama = no-op; checklist berbeda ditolak.
@@ -12468,10 +12654,12 @@ function saveChecklistCore(actor, ticketId, input) {
     if (JSON.stringify(stored) !== JSON.stringify(checklist)) {
       assertTicketEvidenceMutable(row);
     }
-    return { checklist, allDone: merged.ok, missing: merged.missing, duplicate: true };
+    return { checklist, allDone: merged.ok, missing: merged.missing,
+      checklistType: merged.checklistType, duplicate: true };
   }
   db.prepare('UPDATE tickets SET checklist_json = ?, updated_at = (NOW_LOCAL()) WHERE id = ?').run(JSON.stringify(checklist), row.id);
-  return { checklist, allDone: merged.ok, missing: merged.missing };
+  return { checklist, allDone: merged.ok, missing: merged.missing,
+    checklistType: merged.checklistType };
 }
 function saveRatingCore(actor, ticketId, input) {
   // Penilaian adalah suara pelanggan, bukan isian teknisi/admin.
@@ -12482,6 +12670,7 @@ function saveRatingCore(actor, ticketId, input) {
 function saveOpticalCore(actor, ticketId, input) {
   const row = getTechTicketRow(ticketId);
   assertOwnTicket(actor, row);
+  assertTicketNotCancelled(row);
   const rx = techNum(input.rxDbm ?? input.rx_dbm ?? input.optical_rx_dbm);
   const tx = techNum(input.txDbm ?? input.tx_dbm ?? input.optical_tx_dbm);
   const att = techNum(input.attenuationDb ?? input.attenuation_db);
@@ -12514,6 +12703,7 @@ function saveOpticalCore(actor, ticketId, input) {
 function saveSpeedtestResultCore(actor, ticketId, input) {
   const row = getTechTicketRow(ticketId);
   assertOwnTicket(actor, row);
+  assertTicketNotCancelled(row);
   const down = techNum(input.downMbps ?? input.downloadMbps ?? input.speedtest_down_mbps);
   const up = techNum(input.upMbps ?? input.uploadMbps ?? input.speedtest_up_mbps);
   const ping = techNum(input.pingMs ?? input.ping_ms);
@@ -12544,6 +12734,7 @@ function saveSpeedtestResultCore(actor, ticketId, input) {
 function saveToolsLeftCore(actor, ticketId, input) {
   const row = getTechTicketRow(ticketId);
   assertOwnTicket(actor, row);
+  assertTicketNotCancelled(row);
   const tools = String(input.toolsLeft ?? input.tools_left ?? '').trim().slice(0, 1000);
   if (!tools) throw techErr(400, 'Alat tertinggal wajib dinyatakan (isi "tidak ada" bila tidak ada).');
   if (ticketEvidenceFrozen(row)) {
@@ -12644,6 +12835,7 @@ function refreshStockReportEvidence(report, input, options, photoPath) {
   return techStockReports.getTechStockReport(report.id);
 }
 function ensureTicketStockReport(actor, row, input = {}, options = {}) {
+  assertTicketNotCancelled(row);
   validateStockItemsQty(input);
   const items = techStockReports.parseItems(input);
   const usageStatus = techStockReports.normalizeUsageStatus(input, items);
@@ -12696,6 +12888,76 @@ function ensureTicketStockReport(actor, row, input = {}, options = {}) {
     throw techErr(409, 'Tiket ini sudah dinyatakan tidak pakai bahan; laporan bahan susulan kirim lewat laporan stok mandiri agar diverifikasi admin.');
   }
   if (items.length) {
+    // Penyelesaian kedua sesudah tugas dibuka lagi (penanda
+    // event reopened): bahan yang sama persis dengan bahan
+    // tercatat TIDAK dipotong lagi; tambahan hanya selisihnya
+    // yang dibuatkan laporan. Bahan berbeda/subset ditolak
+    // jujur, bukan ditebak.
+    const reopenState = techSvc.ticketReopenState(row.id);
+    if (reopenState.reopened && existingMaterials.length) {
+      const keyOf = (itemId, qty) => `${Number(itemId)}:${Number(qty)}`;
+      const recorded = new Map();
+      for (const m of existingMaterials) {
+        const k = Number(m.item_id);
+        recorded.set(k, (recorded.get(k) || 0) + Number(m.quantity || 0));
+      }
+      const incoming = new Map();
+      for (const it of items) {
+        let k = Number(it.itemId ?? it.item_id ?? it.id);
+        if (!k) {
+          // Bahan dirujuk lewat stockId/serial: item-nya dari
+          // baris stok, agar perbandingan bahan sama tetap sah.
+          const stockId = Number(it.stockId ?? it.stock_id) || null;
+          const serial = String(it.serialNumber ?? it.serial_number ?? '').trim();
+          try {
+            const stockRow = stockId
+              ? db.prepare('SELECT item_id FROM inventory_stock WHERE id = ?').get(stockId)
+              : serial
+                ? db.prepare('SELECT item_id FROM inventory_stock WHERE serial_number = ?').get(serial)
+                : null;
+            k = Number(stockRow && stockRow.item_id) || 0;
+          } catch (_) { k = 0; }
+        }
+        incoming.set(k, (incoming.get(k) || 0) +
+          Number(it.quantity ?? it.qty ?? it.jumlah ?? 0));
+      }
+      const delta = [];
+      let subsetOrDifferent = false;
+      for (const [itemId, qty] of recorded) {
+        if ((incoming.get(itemId) || 0) < qty) subsetOrDifferent = true;
+      }
+      for (const [itemId, qty] of incoming) {
+        const extra = qty - (recorded.get(itemId) || 0);
+        if (extra > 0) delta.push({ itemId, quantity: extra });
+        if (!Number.isFinite(itemId) || itemId <= 0) subsetOrDifferent = true;
+      }
+      if (subsetOrDifferent) {
+        throw techErr(409,
+          'Bahan penyelesaian kedua berbeda dari bahan yang sudah ' +
+          'tercatat pada penyelesaian pertama. Kirim bahan yang sama ' +
+          'persis (tidak dipotong lagi) ditambah bahan baru bila ada, ' +
+          'atau hubungi admin untuk koreksi stok.');
+      }
+      if (!delta.length) {
+        const report = existingReport &&
+            existingReport.usage_status === 'used'
+          ? refreshStockReportEvidence(existingReport, input, options, photoPath)
+          : existingReport;
+        if (report) {
+          db.prepare('UPDATE tickets SET stock_usage_status = ?, stock_report_id = ? WHERE id = ?')
+            .run('used', report.id, row.id);
+        }
+        return { report, materials: existingMaterials,
+          reopenedSameMaterials: true,
+          completionCycle: reopenState.cycle };
+      }
+      const report = techStockReports.createTechStockReport(
+        { ...base, items: delta });
+      return { report,
+        materials: ticketStockMaterials(row.id),
+        reopenedDeltaOnly: true,
+        completionCycle: reopenState.cycle };
+    }
     const report = techStockReports.createTechStockReport({ ...base, items });
     return { report, materials: report.materials || report.items || [] };
   }
@@ -12719,6 +12981,7 @@ function ensureTicketStockReport(actor, row, input = {}, options = {}) {
 function addMaterialsCore(actor, ticketId, input, options = {}) {
   const row = getTechTicketRow(ticketId);
   assertOwnTicket(actor, row);
+  assertTicketNotCancelled(row);
   if (['resolved','closed','done','completed','selesai','ditutup'].includes(String(row.status || '').trim().toLowerCase())) {
     throw techErr(409, 'Tiket sudah selesai; laporan stok susulan kirim lewat laporan stok mandiri agar diverifikasi admin.');
   }
@@ -12746,6 +13009,7 @@ function createStandaloneStockReportCore(actor, input = {}, file = null) {
   if (ticketId) {
     ticket = getTechTicketRow(ticketId);
     assertOwnTicket(actor, ticket);
+    assertTicketNotCancelled(ticket);
     if (customerId && Number(ticket.customer_id || 0) !== Number(customerId)) {
       throw techErr(400, 'customerId tidak cocok dengan pelanggan tiket.');
     }
@@ -12789,6 +13053,7 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
   const finalStatus = String(status || '').toLowerCase();
   if (!['resolved', 'closed'].includes(finalStatus)) return null;
   const row = getTechTicketRow(ticketId);
+  assertTicketNotCancelled(row);
   if (['resolved','closed','done','completed','selesai','ditutup'].includes(String(row.status || '').trim().toLowerCase())) return null;
   const input = req.body || {};
   const actorTechId = techInt(techId) || techInt(row.technician_id);
@@ -12815,10 +13080,13 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
       existingReport.usage_status !== usageStatus) {
     throw techErr(409, 'Deklarasi stok berbeda dengan laporan yang sudah masuk; hubungi admin untuk koreksi.');
   }
-  // Konfirmasi barang/noGoods eksplisit sama seperti APK/web
-  // SELALU, juga bila laporan sah sudah masuk: kiriman tanpa
-  // daftar barang dan tanpa noGoods ditolak, bukan longgar.
-  const goods = parseGoodsConfirmation(input, { requireExplicit: true });
+  // Konfirmasi barang/noGoods eksplisit untuk tiket
+  // berpelanggan, juga bila laporan sah sudah masuk. Tugas
+  // tanpa pelanggan (customer_id NULL) tidak dipaksa
+  // konfirmasi barang/penerima.
+  const hasCustomer = Boolean(row.customer_id);
+  const goods = parseGoodsConfirmation(input,
+    { requireExplicit: hasCustomer });
   const tech = techSvc.getTechById(actorTechId);
   const actor = { techId: actorTechId, tech, isAdmin: false, role: 'tech' };
   // Checklist SOP baku + label ekstra admin wajib juga lewat jalur
@@ -12827,7 +13095,8 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
   const sopInput = (input.checklist === undefined || input.checklist === null ||
     (Array.isArray(input.checklist) && !input.checklist.length))
     ? (row.checklist_json || []) : input.checklist;
-  const sopResult = sopChecklist.validateSopChecklist(sopInput, techChecklistExtraLabels());
+  const sopResult = sopChecklist.validateChecklistForTicket(
+    sopInput, row, techChecklistExtraLabels());
   if (!sopResult.ok) {
     throw techErr(400, sopChecklist.sopChecklistError(sopResult.missing) +
       ' Gunakan penyelesaian lengkap di aplikasi teknisi.');
@@ -12842,7 +13111,9 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
   const legacyReceiverName = String(input.receiverName ||
     input.recipientName || input.signatureName ||
     input.signerName || '').trim().slice(0, 200);
-  db.prepare(`
+  // Tanpa pelanggan + tanpa konfirmasi dikirim: jangan
+  // menyimpan event barang palsu.
+  if (hasCustomer || goods.items.length || goods.noGoods) db.prepare(`
     INSERT INTO tech_ticket_events
       (ticket_id, technician_id, event_type, note, metadata_json)
     VALUES (?, ?, 'goods_confirmation', ?, ?)
@@ -13010,6 +13281,7 @@ function validateStockItemsQty(input = {}) {
 function completeTicketCore(actor, ticketId, input, files) {
   const row = getTechTicketRow(ticketId);
   assertOwnTicket(actor, row);
+  assertTicketNotCancelled(row);
   if (['resolved','closed','done','completed','selesai','ditutup'].includes(String(row.status || '').trim().toLowerCase())) {
     // Audit 13 #20 anti WA dobel: tiket yang sudah selesai TIDAK
     // mengantre WA laporan lagi dari jalur ini. WA hanya dikirim
@@ -13030,7 +13302,9 @@ function completeTicketCore(actor, ticketId, input, files) {
   const sopInput = (input.checklist === undefined || input.checklist === null ||
     (Array.isArray(input.checklist) && !input.checklist.length))
     ? (row.checklist_json || []) : input.checklist;
-  const sopResult = sopChecklist.validateSopChecklist(sopInput, techChecklistExtraLabels());
+  // Checklist sesuai jenis: Tugas Umum 5, Keluhan 8+ekstra.
+  const sopResult = sopChecklist.validateChecklistForTicket(
+    sopInput, row, techChecklistExtraLabels());
   if (!sopResult.ok) throw techErr(400, sopChecklist.sopChecklistError(sopResult.missing));
   const checklist = sopResult.checklist;
   const toolsLeft = String(input.toolsLeft ?? input.tools_left ?? '').trim();
@@ -13040,19 +13314,26 @@ function completeTicketCore(actor, ticketId, input, files) {
   // Bukti penerimaan = nama penerima + centang "Pekerjaan diterima" +
   // foto sesudah (wajib di bawah). Tanda tangan lama tetap diterima bila
   // antrean aplikasi lama masih mengirimnya, tetapi tidak diwajibkan.
+  // Tugas tanpa pelanggan (customer_id NULL, mis. Tugas
+  // Umum): tidak ada penerima, jadi nama penerima, centang
+  // diterima, dan konfirmasi barang tidak dipaksa.
+  const hasCustomer = Boolean(row.customer_id);
   const receiverName = String(input.receiverName || input.recipientName ||
     input.signatureName || input.signerName || '').trim();
-  if (!receiverName) throw techErr(400, 'Nama penerima pekerjaan wajib diisi.');
+  if (hasCustomer && !receiverName) throw techErr(400, 'Nama penerima pekerjaan wajib diisi.');
   const workAccepted = techBool(input.workAccepted ?? input.work_accepted ??
     input.accepted ?? input.pekerjaanDiterima);
   const sigBuffer = files?.signature?.buffer || decodeBase64Image(input.signature || input.signatureBase64, 'Tanda tangan');
   if (sigBuffer && !detectImage(sigBuffer)) throw techErr(400, 'Tanda tangan bukan gambar yang valid.');
-  if (!workAccepted && !sigBuffer) {
+  if (hasCustomer && !workAccepted && !sigBuffer) {
     throw techErr(400, 'Centang "Pekerjaan diterima" wajib diisi sebelum tiket selesai.');
   }
-  const goods = parseGoodsConfirmation(input, { requireExplicit: true });
+  const goods = parseGoodsConfirmation(input,
+    { requireExplicit: hasCustomer });
   validateStockItemsQty(input);
-  const noPhoto = goods.noPhoto;
+  // Teknisi tanpa take foto tugas: tugas umum tanpa
+  // pelanggan tidak pernah dipaksa foto/RX/speedtest.
+  const noPhoto = goods.noPhoto || !hasCustomer;
   // Foto sebelum/sesudah: dari kiriman ini atau yang sudah terunggah sebelumnya.
   const beforeInput = files?.before || (input.beforePhoto ? { base64: input.beforePhoto } : null);
   const afterInput = files?.after || (input.afterPhoto ? { base64: input.afterPhoto } : null);
@@ -13150,7 +13431,7 @@ function completeTicketCore(actor, ticketId, input, files) {
           customer_signature_path = ?, signature_name = ?, signed_at = ?, completed_at = ?,
           receiver_name = ?, work_accepted = ?, work_accepted_at = ?,
           tools_left = ?, warranty_days = ?, warranty_until = ?, updated_at = (NOW_LOCAL())
-        WHERE id = ? AND LOWER(TRIM(COALESCE(status,''))) NOT IN ('resolved','closed','done','completed','selesai','ditutup')
+        WHERE id = ? AND LOWER(TRIM(COALESCE(status,''))) NOT IN ('resolved','closed','done','completed','selesai','ditutup','cancelled')
       `).run(notes.slice(0, 5000), notes.slice(0, 5000), JSON.stringify(checklist),
         sig ? sig.filePath : (row.customer_signature_path || ''),
         sig ? receiverName.slice(0, 200) : (row.signature_name || ''),
@@ -13205,6 +13486,9 @@ function postChatCore(actor, input) {
   if (ticketId) {
     const row = getTechTicketRow(ticketId);
     assertTechTicketAccess(actor.isAdmin ? { ...actor, techId: technicianId } : actor, row);
+    // Teknisi tidak bisa chat pada tiket batal; admin tetap
+    // bisa memberi kabar pembatalan lewat chat.
+    if (!actor.isAdmin) assertTicketNotCancelled(row);
   }
   const senderRole = actor.isAdmin ? 'admin' : 'tech';
   const senderId = actor.isAdmin ? 0 : actor.techId;
@@ -13335,8 +13619,10 @@ router.get('/app/tech/dashboard/full', requireTechApiAuth, (req, res) => {
     const tomorrowRow = db.prepare("SELECT date(?, '+1 day') AS d").get(today);
     const filter = techAreaFilter(actor);
     const jadwalBesok = db.prepare(`${TECH_TICKET_SELECT}
-      WHERE date(t.scheduled_at) = ? AND (t.technician_id = ? OR (REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') = 'open' AND (t.technician_id IS NULL OR t.technician_id = 0) AND ${filter.where}))
-      ORDER BY t.scheduled_at ASC LIMIT 20`).all(tomorrowRow.d, actor.techId, ...filter.params).map(techTicketApi);
+      WHERE date(t.scheduled_at) = ? AND (t.technician_id = ? OR (REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') = 'open' AND (t.technician_id IS NULL OR t.technician_id = 0) AND (t.customer_id IS NULL OR t.customer_id = 0 OR (${filter.where}))))
+      ORDER BY t.scheduled_at ASC LIMIT 100`).all(tomorrowRow.d, actor.techId, ...filter.params).map(techTicketApi);
+    const jadwalBesokTotal = db.prepare(`SELECT COUNT(*) AS c FROM tickets t
+      WHERE date(t.scheduled_at) = ? AND (t.technician_id = ? OR (REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') = 'open' AND (t.technician_id IS NULL OR t.technician_id = 0) AND (t.customer_id IS NULL OR t.customer_id = 0 OR (${filter.where}))))`).get(tomorrowRow.d, actor.techId, ...filter.params).c;
     const unreadChat = db.prepare("SELECT COUNT(*) AS c FROM tech_chat_messages WHERE technician_id = ? AND sender_role = 'admin' AND is_read_by_tech = 0").get(actor.techId).c;
     let unreadCustomerChat = 0;
     try { unreadCustomerChat = ticketChat.unreadTotalForTech(actor.techId); } catch (_) {}
@@ -13348,7 +13634,7 @@ router.get('/app/tech/dashboard/full', requireTechApiAuth, (req, res) => {
         counts: data.counts, definitions: data.definitions,
         baru: data.baru, ditugaskan: data.ditugaskan, pending: data.pending,
         proses: data.proses, selesai: data.selesai,
-        terlambat: data.terlambat, jadwalHariIni: data.jadwalHariIni, jadwalBesok,
+        terlambat: data.terlambat, jadwalHariIni: data.jadwalHariIni, jadwalBesok, jadwalBesokTotal,
         unreadChat,
         unreadCustomerChat,
         rating: { count: rating.c, average: rating.avg === null ? null : Math.round(rating.avg * 100) / 100 }
@@ -13381,7 +13667,7 @@ router.get('/app/tech/schedule', requireTechApiAuth, (req, res) => {
     const filter = techAreaFilter(actor);
     const rows = db.prepare(`${TECH_TICKET_SELECT}
       WHERE t.scheduled_at IS NOT NULL AND date(t.scheduled_at) BETWEEN ? AND ?
-        AND (t.technician_id = ? OR (REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') = 'open' AND (t.technician_id IS NULL OR t.technician_id = 0) AND ${filter.where}))
+        AND (t.technician_id = ? OR (REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status,''))),'-','_'),' ','_') = 'open' AND (t.technician_id IS NULL OR t.technician_id = 0) AND (t.customer_id IS NULL OR t.customer_id = 0 OR (${filter.where}))))
       ORDER BY t.scheduled_at ASC LIMIT 200`).all(from, to, actor.techId, ...filter.params).map(techTicketApi);
     res.json({ success: true, data: rows, from, to });
   } catch (e) { handleTechError(res, e); }
@@ -13511,6 +13797,10 @@ router.get('/app/tech/customers/:id/network', requireTechApiAuth, async (req, re
           modem = { available: false, rxPowerDbm: null, reason: 'Perangkat tidak ditemukan di ACS.' };
         } else {
           const rx = techNum(device.rxPower);
+          // Umur inform ACS + label data lama bila basi,
+          // walau sesi PPPoE aktif (RX/SSID bisa data lama).
+          const inform = techMonitoring.acsInformAge(
+            device.lastInform, Date.now(), pppoe.active === true);
           modem = {
             available: true,
             status: device.status || null,
@@ -13524,7 +13814,11 @@ router.get('/app/tech/customers/:id/network', requireTechApiAuth, async (req, re
             pppoeIp: device.pppoeIP && device.pppoeIP !== '-' ? device.pppoeIP : null,
             pppoeUsername: device.pppoeUsername && device.pppoeUsername !== '-' ? device.pppoeUsername : null,
             uptime: device.uptime && device.uptime !== '-' ? device.uptime : null,
-            lastInform: device.lastInform && device.lastInform !== '-' ? device.lastInform : null,
+            lastInform: inform.lastInform,
+            acsInformAgeSeconds: inform.ageSeconds,
+            acsInformAgeLabel: inform.ageLabel,
+            acsInformStale: inform.stale,
+            acsDataLabel: inform.label,
             connectedUsers: Array.isArray(device.connectedUsers) ? device.connectedUsers : []
           };
         }
@@ -13619,15 +13913,25 @@ router.get('/app/tech/tickets/:id/checklist', requireTechApiAuth, (req, res) => 
     const actor = resolveTechActor(req);
     const row = getTechTicketRow(req.params.id);
     assertTechTicketAccess(actor, row);
-    const saved = techTicketApi(row).checklist;
-    const template = [...sopChecklist.sopChecklistTemplate(),
-      ...techChecklistExtraLabels().map(label => ({ label, done: false }))];
+    const apiRow = techTicketApi(row);
+    const saved = apiRow.checklist;
+    // Template sesuai jenis: Tugas Umum 5, Keluhan 8+ekstra.
+    const template = sopChecklist.checklistTemplateForTicket(
+      row, techChecklistExtraLabels());
     res.json({
       success: true,
       data: {
         checklist: saved,
         template,
-        note: 'Checklist SOP baku wajib dicentang semua sebelum tiket bisa diselesaikan.'
+        kind: apiRow.kind,
+        kindLabel: apiRow.kind_label,
+        checklistType: apiRow.checklist_type,
+        category: apiRow.category,
+        categoryLabel: apiRow.category_label,
+        scheduledAt: apiRow.scheduledAt,
+        note: apiRow.kind === 'keluhan'
+          ? 'Checklist pelanggan 8 item wajib dicentang semua sebelum keluhan bisa diselesaikan.'
+          : 'Checklist Tugas Umum 5 item wajib dicentang semua sebelum tugas bisa diselesaikan.'
       }
     });
   } catch (e) { handleTechError(res, e); }
@@ -14152,6 +14456,9 @@ router.get('/app/tech/tickets/:id/customer-chat', requireTechApiAuth, (req, res)
 router.post('/app/tech/tickets/:id/customer-chat', requireTechApiAuth, (req, res) => {
   try {
     const actor = ticketChatActorFromTechReq(req);
+    if (actor.role === 'tech') {
+      assertTicketNotCancelled(getTechTicketRow(req.params.id));
+    }
     const result = ticketChat.postMessage(actor, req.params.id, req.body || {});
     notifyTicketChat(result, actor.role);
     res.status(result.duplicate ? 200 : 201).json({ success: true, duplicate: result.duplicate, data: result.message, profanityWarning: result.profanityWarning || null });
@@ -14458,14 +14765,22 @@ router.post('/app/tech/emergency', requireTechApiAuth, (req, res) => {
 // tidak bisa membuka monitoring; admin/owner tidak terkunci.
 router.get('/app/tech/monitoring', requireTechApiAuth, async (req, res) => {
   try {
-    resolveTechActor(req);
+    const actor = resolveTechActor(req);
     const raw = await techMonitoring.getSnapshot({ force: req.query.force === '1' });
     // Sama seperti dashboard admin: monitoring langsung gagal/0
     // mencurigakan -> angka NOC cache segar berlabel sumber+umur,
     // bukan 0 online/semua offline palsu di APK teknisi/TV NOC.
     let nocSnapshot = null;
     try { nocSnapshot = require('../services/nocService').getCachedNocSnapshot(); } catch (_) {}
-    const data = techMonitoring.mergeNocCacheFallback(raw, nocSnapshot);
+    const merged = techMonitoring.mergeNocCacheFallback(raw, nocSnapshot);
+    // Pemantauan disaring wilayah teknisi seperti peta bila
+    // teknisi punya wilayah; tanpa wilayah/admin tetap semua.
+    // Penyaringan SESUDAH fallback agar angka global NOC tidak
+    // bocor ke teknisi berwilayah.
+    const filter = techAreaFilter(actor);
+    const data = filter.isRestricted
+      ? techMonitoring.filterSnapshotForAreas(merged, filter.areas)
+      : { ...merged, areaScope: { restricted: false, areas: [] } };
     // Kode/username voucher & secret AP tidak dikirim ke teknisi:
     // monitoring teknisi hanya jumlah/sesi/AP (lokasi+status).
     const safeData = techMapPrivacy.scrubTechMonitoring(data);
@@ -14612,9 +14927,70 @@ function syncCanonicalType(raw) {
   };
   return aliases[t] || t;
 }
+// Gerbang absen sync PER OPERASI (v187): operasi kerja wajib
+// dibuat saat teknisi absen masuk. Antrean offline sah yang
+// timestamp operasinya saat masih absen masuk tetap diterima
+// walau sync sesudah absen pulang; operasi BARU yang dibuat
+// sesudah absen pulang / sebelum absen masuk hari itu
+// ditolak. Tanpa timestamp = operasi baru sekarang.
+// Pengecualian sama gerbang langsung: absensi, darurat, chat.
+const SYNC_ATTENDANCE_EXEMPT = new Set([
+  'attendance_checkin', 'attendance_checkout', 'emergency',
+  'chat_message', 'ticket_customer_chat'
+]);
+function syncOpTimestamp(op) {
+  const p = op.payload || {};
+  const fields = ['createdAt', 'clientCreatedAt', 'queuedAt',
+    'timestamp', 'occurredAt', 'recordedAt',
+    'created_at', 'client_created_at', 'queued_at',
+    'occurred_at', 'recorded_at'];
+  for (const src of [op, p]) {
+    for (const f of fields) {
+      if (src[f] !== undefined && src[f] !== null && src[f] !== '') {
+        const parsed = parseTechDateTime(src[f]);
+        if (parsed === undefined) {
+          throw techErr(400, `Timestamp operasi sync (${f}) tidak valid.`);
+        }
+        if (parsed) return parsed;
+      }
+    }
+  }
+  // Bukti foto/selfie membawa cap ambilnya sendiri.
+  for (const f of ['photoCapturedAt', 'capturedAt',
+      'photo_captured_at', 'captured_at']) {
+    if (p[f]) {
+      const parsed = parseTechDateTime(p[f]);
+      if (parsed) return parsed;
+    }
+  }
+  return null;
+}
+function assertSyncOpAttendance(actor, op, type) {
+  if (SYNC_ATTENDANCE_EXEMPT.has(type)) return;
+  const opTime = syncOpTimestamp(op) || techNowLocal();
+  const now = techNowLocal();
+  if (opTime > now) {
+    const skewMs = wibTextToMs(opTime) - wibTextToMs(now);
+    if (skewMs > 10 * 60 * 1000) {
+      throw techErr(400,
+        'Timestamp operasi sync berada di masa depan, periksa jam perangkat.');
+    }
+  }
+  const covers = require('../services/attendanceService')
+    .attendanceCoversOperation('technician', actor.techId, opTime);
+  if (!covers) {
+    const e = techErr(403,
+      `Operasi dibuat ${opTime} saat Anda tidak tercatat absen masuk. ` +
+      'Operasi baru hanya bisa dibuat sesudah absen masuk dan sebelum absen pulang; ' +
+      'antrean offline yang dibuat saat absen masuk tetap diterima.');
+    e.code = 'ATTENDANCE_REQUIRED';
+    throw e;
+  }
+}
 function runTechSyncOp(actor, op, fileMap) {
   const type = syncCanonicalType(op.type);
   const p = op.payload || {};
+  assertSyncOpAttendance(actor, op, type);
   const ticketId = op.ticketId ?? p.ticketId ?? p.ticket_id;
   const fileFor = (field) => field && fileMap && fileMap[field] ? { buffer: fileMap[field].buffer } : null;
   switch (type) {
@@ -14671,6 +15047,7 @@ function runTechSyncOp(actor, op, fileMap) {
     case 'tools_left': return saveToolsLeftCore(actor, ticketId, p);
     case 'chat_message': return postChatCore(actor, p);
     case 'ticket_customer_chat': case 'customer_chat': {
+      assertTicketNotCancelled(getTechTicketRow(p.ticketId ?? ticketId));
       const result = ticketChat.postMessage(
         { role: 'tech', id: actor.techId, name: actor.tech?.name || 'Teknisi' },
         p.ticketId ?? ticketId, p);
@@ -14828,7 +15205,7 @@ router.post('/app/tech/sync', requireTechApiAuth, techUpload.any(), (req, res) =
              AND status = 'processing' AND claimed_at = ?
         `).run(err.message, canonicalType, new Date().toISOString(),
           actor.techId, clientOpId, claimToken);
-        results.push({ clientOpId, type: op.type, status: 'error', duplicate: false, error: err.message, statusCode: err.statusCode || 500 });
+        results.push({ clientOpId, type: op.type, status: 'error', duplicate: false, error: err.message, code: err.code || null, statusCode: err.statusCode || 500 });
       }
     }
     res.json({

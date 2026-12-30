@@ -131,6 +131,8 @@ class TechOpsFragment : Fragment() {
 
     private var tasks = mutableListOf<JSONObject>()
     private var tasksSkipped = 0
+    // v187: catatan daftar sebagian per bucket (total server > tampil).
+    private var partialBucketNote = ""
     private var statsJson: JSONObject? = null
     private var emergencyItems = JSONArray()
     private var emergencySending = false
@@ -256,7 +258,9 @@ class TechOpsFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        pendingInitialTicketId = arguments?.getInt("initialTicketId", 0) ?: 0
+        pendingInitialTicketId = (arguments?.getInt("initialTicketId", 0) ?: 0)
+            .takeIf { it > 0 }
+            ?: (arguments?.getLong("ticket_id", 0L) ?: 0L).toInt()
         ensureLocationPermission()
         startLocationUpdates()
         // View bisa dibuat ulang: jangan tumpuk timer/listener lama.
@@ -865,7 +869,7 @@ class TechOpsFragment : Fragment() {
     private fun distanceLabel(obj: JSONObject?): String {
         val lat = dbl(obj, "lat", "latitude", "customer_lat", "customer_latitude")
         val lng = dbl(obj, "lng", "longitude", "customer_lng", "customer_longitude")
-        if (lat == null || lng == null) return "Jarak: koordinat pelanggan tidak tersedia"
+        if (lat == null || lng == null) return "Jarak: koordinat lokasi tidak tersedia"
         val km = distanceKm(lat, lng) ?: return "Jarak: GPS HP belum terkunci"
         val etaMinutes = (km / 30.0 * 60).toInt().coerceAtLeast(1)
         return "Jarak ±" + String.format(java.util.Locale("id", "ID"), "%.1f", km) +
@@ -873,7 +877,12 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun selectedName(): String =
-        net.gobes.billing.data.pref.SessionManager.cleanDisplayName(
+        if (selectedIsGeneral()) {
+            // Tugas umum bukan orang: jangan pernah disapa
+            // "Kak Tugas Umum"; nama tampil = judul tugasnya.
+            str(selectedTask, "subject", "title")
+                .ifEmpty { "Tugas Umum" }
+        } else net.gobes.billing.data.pref.SessionManager.cleanDisplayName(
             str(selectedCustomer, "name", "customer_name")
                 .ifEmpty { str(selectedTask, "customer_name", "name") }
         )
@@ -1134,7 +1143,12 @@ class TechOpsFragment : Fragment() {
                 // Antrean dulu: event/selesai offline harus masuk sebelum
                 // dashboard dibaca agar angka yang tampil sudah terbaru.
                 val sync = store.syncQueue(loadScope)
-                var result = TechOpsApi.get("/api/customer/app/tech/dashboard/full")
+                // v187: minta 100 per bucket (batas server), bukan
+                // bawaan 20 yang memotong daftar diam-diam. Bila
+                // total server tetap lebih besar, banner menyatakan
+                // menampilkan sebagian (partialBucketNote).
+                var result = TechOpsApi.get(
+                    "/api/customer/app/tech/dashboard/full?limit=100")
                 var fromFull = result.ok
                 if (!result.ok && result.notImplemented) {
                     // Server lama belum punya dashboard/full: dashboard lama
@@ -1280,8 +1294,12 @@ class TechOpsFragment : Fragment() {
                     pendingInitialTicketId = 0
                     selectTask(initial)
                 } else if (outcome.result.ok) {
+                    // v187: tiket tujuan di luar daftar tampil
+                    // (mis. di luar 20/100 teratas bucket) tetap
+                    // dibuka: ambil per tiket dari server.
+                    val wantedId = pendingInitialTicketId
                     pendingInitialTicketId = 0
-                    toast("Tiket tujuan tidak ditemukan di daftar tugas; pilih tiketnya manual")
+                    fetchAndSelectTicket(wantedId)
                 }
             }
             if (selectedTask != null || selectedCustomer != null) { loadChat(); loadCustomerChat() }
@@ -1360,6 +1378,38 @@ class TechOpsFragment : Fragment() {
             addAll(data.optJSONArray("openTickets"), "open")
             addAll(data.optJSONArray("resolvedTickets"), "resolved")
         }
+        // v187: daftar sebagian dinyatakan jelas, tidak terpotong
+        // diam-diam. Bandingkan total counts server dengan jumlah
+        // baris bucket yang benar-benar diterima (sebelum dedupe).
+        partialBucketNote = run {
+            val counts = statsJson
+            fun total(key: String): Int? =
+                net.gobes.billing.util.JsonRows.strictCountInt(counts, key)
+            val checks = listOf(
+                Triple("baru", "baru", data.optJSONArray("baru")?.length()),
+                Triple("proses", "proses", data.optJSONArray("proses")?.length()),
+                Triple("menunggu", "pending", data.optJSONArray("pending")?.length()),
+                Triple("ditugaskan", "ditugaskanBelumProses",
+                    data.optJSONArray("ditugaskan")?.length()),
+                Triple("selesai", "selesai", data.optJSONArray("selesai")?.length()),
+                Triple("terlambat", "terlambat",
+                    data.optJSONArray("terlambat")?.length()),
+                Triple("jadwal hari ini", "jadwalHariIni",
+                    data.optJSONArray("jadwalHariIni")?.length())
+            )
+            val partial = checks.mapNotNull { (label, key, shown) ->
+                val tot = total(key)
+                if (tot != null && shown != null && tot > shown)
+                    "$label menampilkan $shown dari $tot"
+                else null
+            }
+            if (partial.isEmpty()) ""
+            else "⚠️ Daftar tugas menampilkan sebagian: " +
+                partial.joinToString("; ") +
+                ". Sisanya bisa dicari lewat Cari Pelanggan, atau " +
+                "buka dari notifikasi tiketnya (tiket tujuan tetap " +
+                "dibuka per tiket). Tarik untuk muat ulang."
+        }
         tasksSkipped = skippedRows
         emergencyItems = JSONArray()
         byId.values.filter { (net.gobes.billing.util.JsonRows.strictCountInt(it, "is_emergency") ?: 0) == 1 && !isResolved(it) && !isCancelled(it) }
@@ -1377,7 +1427,105 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun isCancelled(task: JSONObject): Boolean =
-        str(task, "status").lowercase() in setOf("cancelled", "canceled", "batal")
+        str(task, "status").lowercase().replace('-', '_').replace(' ', '_') in
+            setOf("cancelled", "canceled", "batal", "dibatalkan")
+
+    // ─── Jenis tugas, tugas umum, jadwal (v187) ───────────────────
+    // Payload server: kategori/jenis + scheduled_at/due_at;
+    // tugas umum customer_id null (tanpa pelanggan).
+    private fun taskCategoryRaw(task: JSONObject?): String =
+        str(task, "category", "kategori", "jenis", "jenis_tugas",
+            "task_type", "ticket_type", "type")
+
+    private fun isGeneralTask(task: JSONObject?): Boolean {
+        if (task == null) return false
+        val cat = taskCategoryRaw(task).lowercase()
+            .replace('-', '_').replace(' ', '_')
+        if (cat in setOf("umum", "general", "pemeliharaan",
+                "maintenance", "tugas_umum", "admin")) return true
+        // customer_id eksplisit null/0 = tanpa pelanggan. Kunci
+        // hilang (payload lama) tidak ditebak umum.
+        if (task.has("customer_id") &&
+            (net.gobes.billing.util.JsonRows.strictId(task, "customer_id")
+                ?: 0) <= 0) return true
+        if (task.has("customerId") &&
+            (net.gobes.billing.util.JsonRows.strictId(task, "customerId")
+                ?: 0) <= 0) return true
+        return str(task, "customer_name").startsWith("Tugas Umum", true)
+    }
+
+    private fun selectedIsGeneral(): Boolean = isGeneralTask(selectedTask)
+
+    private fun taskKindLabel(task: JSONObject?): String {
+        if (isGeneralTask(task)) return "Tugas Umum"
+        val cat = taskCategoryRaw(task).lowercase()
+            .replace('-', '_').replace(' ', '_')
+        return when (cat) {
+            "", "keluhan", "complaint", "gangguan", "perbaikan",
+            "repair", "kunjungan" -> "Keluhan"
+            "pemasangan", "install", "installation", "pasang_baru" ->
+                "Pemasangan"
+            "survei", "survey" -> "Survei"
+            "penarikan", "tarik", "dismantle" -> "Penarikan"
+            "garansi", "warranty" -> "Garansi"
+            "darurat", "emergency", "gangguan_massal" -> "Darurat"
+            "pemeliharaan", "maintenance" -> "Pemeliharaan"
+            else -> taskCategoryRaw(task)
+                .replace('_', ' ').replace('-', ' ')
+                .trim().replaceFirstChar { it.uppercase() }
+                .ifEmpty { "Keluhan" }
+        }
+    }
+
+    private fun taskScheduleMillis(task: JSONObject?): Long? =
+        parseTime(str(task, "scheduled_at", "scheduledAt", "jadwal",
+            "schedule_at", "scheduled_for"))
+
+    private fun taskDueMillis(task: JSONObject?): Long? =
+        parseTime(str(task, "due_at", "dueAt", "batas_at", "deadline_at"))
+
+    private fun isFutureScheduled(task: JSONObject?): Boolean {
+        if (task == null || isResolved(task) || isCancelled(task))
+            return false
+        val at = taskScheduleMillis(task) ?: return false
+        return at > System.currentTimeMillis()
+    }
+
+    private fun scheduleLine(task: JSONObject?): String {
+        val at = taskScheduleMillis(task)
+        val due = taskDueMillis(task)
+        val parts = mutableListOf<String>()
+        if (at != null) parts.add("🗓️ Jadwal: " + fmtTime(at) + " WIB")
+        if (due != null && due != at)
+            parts.add("⏰ Batas: " + fmtTime(due) + " WIB")
+        if (isFutureScheduled(task) && at != null) parts.add(
+            "⚠️ Terjadwal masa depan — belum waktunya dikerjakan/" +
+                "diselesaikan. Kerjakan lebih awal hanya bila memang " +
+                "sudah disepakati.")
+        return parts.joinToString("\n")
+    }
+
+    /** Status legacy Indonesia/Inggris -> label manusiawi. */
+    private fun taskStatusLabel(task: JSONObject): String =
+        when (str(task, "status").lowercase()
+            .replace('-', '_').replace(' ', '_')) {
+            "in_progress", "proses", "dikerjakan",
+            "sedang_dikerjakan" -> "Sedang Dikerjakan"
+            "pending", "menunggu", "tertunda" ->
+                "Menunggu — bisa dilanjutkan"
+            "done", "completed", "selesai", "resolved" -> "Selesai"
+            "closed", "ditutup" -> "Ditutup"
+            "cancelled", "canceled", "batal", "dibatalkan" ->
+                "Dibatalkan"
+            "assigned", "ditugaskan" -> "Ditugaskan"
+            "scheduled", "terjadwal" -> "Terjadwal"
+            "open", "baru" ->
+                if ((net.gobes.billing.util.JsonRows
+                        .strictId(task, "technician_id") ?: 0) > 0)
+                    "Ditugaskan ke Anda" else "Baru"
+            "" -> "Status belum terbaca — tarik untuk muat ulang"
+            else -> "Status belum diketahui — tarik untuk muat ulang"
+        }
 
     private fun isOverdue(task: JSONObject): Boolean {
         if (isResolved(task) || isCancelled(task)) return false
@@ -1421,6 +1569,41 @@ class TechOpsFragment : Fragment() {
         }
     }
 
+    /** Deep link tiket di luar daftar tampil: ambil per tiket. */
+    private fun fetchAndSelectTicket(ticketId: Int) {
+        if (ticketId <= 0 || !isAdded) return
+        val scopeSnapshot =
+            CustomerApplication.sessionManager.accountScopeKey()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                TechOpsApi.get("/api/customer/app/tech/tickets/$ticketId")
+            }
+            if (!isAdded ||
+                CustomerApplication.sessionManager.accountScopeKey() !=
+                    scopeSnapshot) return@launch
+            val ticket = result.json?.optJSONObject("data")
+                ?.optJSONObject("ticket")
+                ?: result.json?.optJSONObject("data")
+            if (result.ok && ticket != null &&
+                (net.gobes.billing.util.JsonRows.strictId(ticket, "id")
+                    ?: 0) == ticketId) {
+                val copy = JSONObject(ticket.toString())
+                copy.put("_bucket", "deep_link")
+                tasks.removeAll {
+                    (net.gobes.billing.util.JsonRows.strictId(it, "id")
+                        ?: 0) == ticketId
+                }
+                tasks.add(0, copy)
+                renderTasks()
+                selectTask(copy)
+            } else {
+                toast("Tiket #$ticketId dari notifikasi belum bisa " +
+                    "dibuka: " + result.message +
+                    ". Tarik untuk muat ulang, lalu pilih tiketnya.")
+            }
+        }
+    }
+
     private fun renderAll() {
         if (!isAdded) return
         val savedScrollY = scrollView?.scrollY ?: 0
@@ -1438,6 +1621,7 @@ class TechOpsFragment : Fragment() {
         val queueCount = store.queue().length()
         val parts = mutableListOf<String>()
         if (dataNote.isNotBlank()) parts.add(dataNote)
+        if (partialBucketNote.isNotBlank()) parts.add(partialBucketNote)
         if (tasksSkipped > 0) parts.add(
             "⚠️ $tasksSkipped baris tugas belum terbaca dan tidak ditampilkan; daftar tugas sebagian. Tarik untuk muat ulang.")
         if (queueCount > 0) parts.add("📥 $queueCount kiriman antre saat terputus, akan dikirim saat server terhubung.")
@@ -1551,68 +1735,103 @@ class TechOpsFragment : Fragment() {
             val card = card()
             val box = inner(card)
             val taskId = net.gobes.billing.util.JsonRows.strictId(task, "id") ?: 0
-            val status = when (str(task, "status").lowercase()) {
-                "in_progress", "proses" -> "Sedang Dikerjakan"
-                "pending" -> "Menunggu — bisa dilanjutkan"
-                "done", "completed", "selesai", "resolved" -> "Selesai"
-                "closed", "ditutup" -> "Ditutup"
-                "cancelled", "batal" -> "Dibatalkan"
-                "assigned" -> "Ditugaskan"
-                "open" -> if ((net.gobes.billing.util.JsonRows.strictId(task, "technician_id") ?: 0) > 0) "Ditugaskan ke Anda" else "Baru"
-                "" -> "Status belum terbaca"
-                else -> "Status belum diketahui"
-            }
+            val general = isGeneralTask(task)
+            val cancelled = isCancelled(task)
+            val status = taskStatusLabel(task)
             box.addView(
                 tv(
-                    "● $label • ${ticketLabel(task)} • $status",
+                    "● $label • ${ticketLabel(task)} • $status" +
+                        " • Jenis: " + taskKindLabel(task),
                     12f, Color.parseColor(color), bold = true
                 )
             )
             box.addView(
                 tv(
-                    str(task, "customer_name", "name").ifEmpty { "Nama belum terbaca" },
+                    if (general)
+                        str(task, "subject", "title")
+                            .ifEmpty { "Tugas Umum" }
+                    else str(task, "customer_name", "name")
+                        .ifEmpty { "Nama belum terbaca" },
                     15f, Color.WHITE, bold = true
                 ).apply { setPaddingDp(0, 4, 0, 2) }
             )
             box.addView(
                 tv(
-                    str(task, "subject", "title").ifEmpty { "Keluhan belum terbaca" } +
-                        "\n" + str(task, "message", "description"),
+                    (if (general) "" else
+                        str(task, "subject", "title")
+                            .ifEmpty { "Keluhan belum terbaca" } + "\n") +
+                        str(task, "message", "description"),
                     12.5f, Color.parseColor("#CBD5E1")
                 )
             )
+            if (cancelled) {
+                box.addView(tv(
+                    "🚫 Tugas ini DIBATALKAN. Semua tombol aksi mati; " +
+                        "detail hanya untuk dilihat. Bila ini keliru, " +
+                        "hubungi admin.",
+                    12.5f, Color.parseColor("#FCA5A5"), bold = true
+                ).apply { setPaddingDp(0, 6, 0, 2) })
+            }
             val created = parseTime(str(task, "created_at", "createdAt"))
-            val due = parseTime(str(task, "due_at", "dueAt", "scheduled_at", "scheduledAt"))
+            val sched = scheduleLine(task)
             box.addView(
                 tv(
-                    "📍 " + str(task, "customer_address", "address").ifEmpty { "Alamat belum terbaca" } +
-                        "\n📞 " + str(task, "customer_phone", "phone").ifEmpty { "Nomor belum terbaca" } +
-                        "\n🕐 Dibuat: " + (created?.let { fmtTime(it) } ?: "tidak tersedia") +
-                        (due?.let { " • Jadwal/batas: " + fmtTime(it) } ?: "") +
-                        "\n🧭 " + distanceLabel(task),
+                    buildString {
+                        if (general) {
+                            val loc = str(task, "customer_address",
+                                "address", "location", "lokasi")
+                            if (loc.isNotEmpty())
+                                append("📍 ").append(loc).append("\n")
+                            append("🧰 Tugas umum tanpa pelanggan\n")
+                        } else {
+                            append("📍 ").append(
+                                str(task, "customer_address", "address")
+                                    .ifEmpty { "Alamat belum terbaca" })
+                                .append("\n📞 ").append(
+                                    str(task, "customer_phone", "phone")
+                                        .ifEmpty { "Nomor belum terbaca" })
+                                .append("\n")
+                        }
+                        append("🕐 Dibuat: ").append(
+                            created?.let { fmtTime(it) }
+                                ?: "tidak tersedia")
+                        if (sched.isNotEmpty())
+                            append("\n").append(sched)
+                        append("\n🧭 ").append(distanceLabel(task))
+                    },
                     12f, Color.parseColor("#94A3B8")
                 ).apply { setPaddingDp(0, 6, 0, 4) }
             )
-            box.addView(
-                btnRow(
-                    btn("🗺️ Maps", "#0D9488") { openMaps(task) },
-                    btn("📞 Telepon WA", "#15803D") {
-                        callWhatsApp(task)
-                    },
-                    btn("💬 WA", "#16A34A") { openWhatsApp(task) }
+            // Tugas umum: tidak ada WA/Maps/chat pelanggan.
+            // Tugas batal: tombol kontak mati.
+            if (!general) {
+                box.addView(
+                    btnRow(
+                        btn("🗺️ Maps", "#0D9488", !cancelled) {
+                            openMaps(task)
+                        },
+                        btn("📞 Telepon WA", "#15803D", !cancelled) {
+                            callWhatsApp(task)
+                        },
+                        btn("💬 WA", "#16A34A", !cancelled) {
+                            openWhatsApp(task)
+                        }
+                    )
                 )
-            )
+            }
             box.addView(
                 btn(
                     when {
                         taskId <= 0 -> "Nomor tiket belum terbaca — muat ulang"
-                        isCancelled(task) -> "🚫 Tugas Dibatalkan"
+                        cancelled -> "🚫 Dibatalkan — Lihat Detail"
                         (net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) == taskId ->
                             "✔ Sedang Dikerjakan (Langkah 2)"
+                        isFutureScheduled(task) ->
+                            "🗓️ Terjadwal — Kerjakan Lebih Awal?"
                         else -> "🛠️ Kerjakan Tugas Ini"
                     },
                     "#2563EB",
-                    taskId > 0 && !isCancelled(task)
+                    taskId > 0
                 ) { selectTask(task) }
             )
             taskListBox.addView(card)
@@ -1626,7 +1845,7 @@ class TechOpsFragment : Fragment() {
         goodsConditionDraft = ""; goodsReceivedDraft = false
     }
 
-    private fun selectTask(task: JSONObject) {
+    private fun selectTask(task: JSONObject, confirmedEarly: Boolean = false) {
         val taskId = net.gobes.billing.util.JsonRows.strictId(task, "id") ?: 0
         if (taskId <= 0) {
             // draft jangan memakai kunci 0: draft tiket lain yang
@@ -1634,10 +1853,31 @@ class TechOpsFragment : Fragment() {
             toast("Nomor tiket belum terbaca, tugas tidak bisa dikerjakan. Tarik untuk muat ulang.")
             return
         }
-        if (isCancelled(task)) {
-            toast("${ticketLabel(task)} sudah dibatalkan.")
+        // v187: tugas terjadwal masa depan diberi peringatan jelas
+        // sebelum dikerjakan dini; teknisi tetap bisa lanjut bila
+        // memang disepakati (konfirmasi eksplisit, bukan diam-diam).
+        if (!confirmedEarly && isFutureScheduled(task)) {
+            val at = taskScheduleMillis(task)
+            AlertDialog.Builder(requireContext())
+                .setTitle("🗓️ Tugas Terjadwal Masa Depan")
+                .setMessage(
+                    "${ticketLabel(task)} (${taskKindLabel(task)}) " +
+                        "terjadwal " +
+                        (at?.let { fmtTime(it) + " WIB" }
+                            ?: "di masa depan") +
+                        ". Belum waktunya dikerjakan/diselesaikan. " +
+                        "Kerjakan lebih awal hanya bila sudah " +
+                        "disepakati dengan admin/pelanggan.")
+                .setPositiveButton("Ya, Kerjakan Lebih Awal") { _, _ ->
+                    selectTask(task, confirmedEarly = true)
+                }
+                .setNegativeButton("Batal, Tunggu Jadwal", null)
+                .show()
+                .also { net.gobes.billing.util.ThemeManager.styleDialog(it) }
             return
         }
+        // Tugas batal tetap bisa dibuka untuk dilihat; ruang kerja
+        // menampilkan banner batal dan semua aksi mati (v187).
         val sameTask = (net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) == (net.gobes.billing.util.JsonRows.strictId(task, "id") ?: 0) &&
             (net.gobes.billing.util.JsonRows.strictId(task, "id") ?: 0) > 0
         selectedTask = task
@@ -1676,7 +1916,9 @@ class TechOpsFragment : Fragment() {
         loadChat()
         loadCustomerChat()
         showStep(1)
-        toast("${ticketLabel(task)} dipilih. Lanjut Langkah 2: Kerjakan Tugas.")
+        toast(if (isCancelled(task))
+            "${ticketLabel(task)} dibatalkan — detail hanya untuk dilihat."
+        else "${ticketLabel(task)} dipilih. Lanjut Langkah 2: Kerjakan Tugas.")
     }
 
     private fun selectCustomer(customer: JSONObject) {
@@ -1828,6 +2070,10 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun openMaps(obj: JSONObject) {
+        if (isGeneralTask(obj) || selectedIsGeneral()) {
+            toast("Tugas umum tanpa pelanggan — Maps pelanggan tidak berlaku.")
+            return
+        }
         val lat = dbl(obj, "lat", "latitude", "customer_lat", "customer_latitude")
         val lng = dbl(obj, "lng", "longitude", "customer_lng", "customer_longitude")
         val name = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(str(obj, "customer_name", "name", "customerName")).ifEmpty { "Nama belum terbaca" }
@@ -1849,6 +2095,10 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun callWhatsApp(obj: JSONObject) {
+        if (isGeneralTask(obj) || selectedIsGeneral()) {
+            toast("Tugas umum tanpa pelanggan — tidak ada WhatsApp pelanggan.")
+            return
+        }
         val name = net.gobes.billing.data.pref.SessionManager.cleanDisplayName(str(obj, "customer_name", "name", "customerName")).ifEmpty { "Nama belum terbaca" }
         val techName = CustomerApplication.sessionManager.getCustomerName().ifEmpty { "Teknisi" }
         WhatsAppCall.call(
@@ -1861,6 +2111,10 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun openWhatsApp(obj: JSONObject) {
+        if (isGeneralTask(obj) || selectedIsGeneral()) {
+            toast("Tugas umum tanpa pelanggan — tidak ada WhatsApp pelanggan.")
+            return
+        }
         val raw = str(obj, "customer_phone", "phone", "customerPhone")
         var phone = raw.replace(Regex("[^0-9]"), "")
         if (phone.isBlank()) {
@@ -1925,7 +2179,10 @@ class TechOpsFragment : Fragment() {
 
     private fun restoreChecklist(ticketId: Int) {
         checklistTemplateState = if (ticketId > 0) "loading" else "loaded"
-        checklistItems = sopChecklistItems
+        // Tugas umum: checklist HANYA dari server (umum 5), jangan
+        // tampilkan SOP keluhan 8 sambil menunggu template.
+        checklistItems = if (selectedIsGeneral()) emptyList()
+            else sopChecklistItems
         checklistStates.clear()
         repeat(checklistItems.size) { checklistStates.add(false) }
         val saved = if (ticketId > 0) store.draft(draftKey("checklist", ticketId)) else ""
@@ -2027,10 +2284,18 @@ class TechOpsFragment : Fragment() {
                 }
                 // Cache label kosong = sisa bug lama (template
                 // selalu berisi SOP); jangan dianggap valid.
-                if (!labels.isNullOrEmpty()) {
+                // Cache lama tugas umum bisa berisi gabungan SOP;
+                // saring SOP keluhan agar yang tampil checklist umum.
+                val usableLabels = if (selectedIsGeneral())
+                    labels?.map { canonicalChecklistLabel(it) }
+                        ?.filterNot { it in sopChecklistItems }
+                        ?.distinct()
+                else labels
+                if (!usableLabels.isNullOrEmpty()) {
                     val previous = checklistItems.zip(checklistStates).toMap()
-                    checklistItems = (sopChecklistItems + labels)
-                        .map { canonicalChecklistLabel(it) }.distinct()
+                    checklistItems = if (selectedIsGeneral()) usableLabels
+                        else (sopChecklistItems + usableLabels)
+                            .map { canonicalChecklistLabel(it) }.distinct()
                     checklistStates.clear()
                     checklistItems.forEach {
                         checklistStates.add(
@@ -2108,8 +2373,15 @@ class TechOpsFragment : Fragment() {
                 renderWorkspacePreservingScroll()
                 return@launch
             }
-            // Gabung SOP lokal + template server (SOP + ekstra).
-            val mergedLabels = (sopChecklistItems + labels)
+            // v187: template server dipakai PERSIS sesuai jenis
+            // tugas (umum 5 / keluhan 8 + ekstra admin). Menggabung
+            // SOP lokal menelan checklist umum jadi 8+. Hanya
+            // server lama tanpa template (checklist tersimpan)
+            // yang digabung SOP, dan itu pun bukan tugas umum.
+            val mergedLabels = if (templateArr != null ||
+                    selectedIsGeneral())
+                labels.map { canonicalChecklistLabel(it) }.distinct()
+            else (sopChecklistItems + labels)
                 .map { canonicalChecklistLabel(it) }.distinct()
             checklistTemplateState = "loaded"
             checklistTemplateCachedAt = System.currentTimeMillis()
@@ -2319,7 +2591,9 @@ class TechOpsFragment : Fragment() {
             goodsConfirm.isEmpty() && !noGoodsDraft ->
                 listOf("isi konfirmasi barang atau centang tidak ada barang")
             goodsConfirm.any { !it.received } -> listOf("centang barang diterima")
-            receiverNameDraft.isBlank() -> listOf("nama penerima barang")
+            // Tugas umum tanpa pelanggan: nama penerima tidak dipaksa.
+            receiverNameDraft.isBlank() && !selectedIsGeneral() ->
+                listOf("nama penerima barang")
             else -> emptyList()
         }
         1 -> if (!checklistTemplateUsable() &&
@@ -2443,33 +2717,84 @@ class TechOpsFragment : Fragment() {
         val card = card()
         val box = inner(card)
         val taskId = (net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) ?: 0
+        val general = selectedIsGeneral()
+        val cancelled = selectedTask?.let { isCancelled(it) } == true
         box.addView(
             tv(
                 (when {
                     taskId > 0 -> "Tiket #$taskId • "
                     selectedTask != null -> "Tiket nomor belum terbaca • "
                     else -> ""
-                }) + selectedName().ifEmpty { "Nama belum terbaca" },
+                }) + selectedName().ifEmpty { "Nama belum terbaca" } +
+                    if (selectedTask != null)
+                        "\nJenis: " + taskKindLabel(selectedTask) +
+                            " • " + taskStatusLabel(selectedTask!!)
+                    else "",
                 16f, Color.WHITE, bold = true
             )
         )
         box.addView(
             tv(
-                "📍 " + selectedAddress().ifEmpty { "Alamat belum terbaca" } +
-                    "\n📞 " + selectedPhone().ifEmpty { "Nomor belum terbaca" } +
-                    "\nPPPoE: " + selectedPppoe().ifEmpty { "tidak tersedia" } +
-                    "\n🧭 " + distanceLabel(selectedCustomer ?: selectedTask),
+                if (general) {
+                    // Tugas umum tanpa pelanggan: tanpa nomor/PPPoE,
+                    // lokasi hanya bila server mengirimnya.
+                    buildString {
+                        val loc = selectedAddress().ifEmpty {
+                            str(selectedTask, "location", "lokasi") }
+                        if (loc.isNotEmpty())
+                            append("📍 ").append(loc).append("\n")
+                        append("🧰 Tugas umum tanpa pelanggan")
+                        val desc = str(selectedTask, "message",
+                            "description")
+                        if (desc.isNotEmpty())
+                            append("\n").append(desc)
+                        append("\n🧭 ").append(
+                            distanceLabel(selectedTask))
+                    }
+                } else
+                    "📍 " + selectedAddress().ifEmpty { "Alamat belum terbaca" } +
+                        "\n📞 " + selectedPhone().ifEmpty { "Nomor belum terbaca" } +
+                        "\nPPPoE: " + selectedPppoe().ifEmpty { "tidak tersedia" } +
+                        "\n🧭 " + distanceLabel(selectedCustomer ?: selectedTask),
                 12.5f, Color.parseColor("#CBD5E1")
             ).apply { setPaddingDp(0, 4, 0, 6) }
         )
-        val contactTarget = selectedCustomer ?: selectedTask ?: JSONObject()
-        box.addView(
-            btnRow(
-                btn("🗺️ Maps", "#0D9488") { openMaps(contactTarget) },
-                btn("📞 Telepon WA", "#15803D") { callWhatsApp(contactTarget) },
-                btn("💬 WA", "#16A34A") { openWhatsApp(contactTarget) }
+        val schedLine = scheduleLine(selectedTask)
+        if (schedLine.isNotEmpty()) {
+            box.addView(tv(schedLine, 12.5f,
+                Color.parseColor(
+                    if (isFutureScheduled(selectedTask)) "#FBBF24"
+                    else "#7DD3FC"), bold = true)
+                .apply { setPaddingDp(0, 2, 0, 6) })
+        }
+        if (cancelled) {
+            // v187: tiket batal tampil batal, semua aksi mati.
+            box.addView(tv(
+                "🚫 TUGAS DIBATALKAN\nTugas ini sudah dibatalkan " +
+                    "dan tidak bisa dikerjakan, diambil, atau " +
+                    "diselesaikan. Detail di atas hanya untuk " +
+                    "dilihat. Bila pembatalan ini keliru, hubungi admin.",
+                14f, Color.parseColor("#FCA5A5"), bold = true)
+                .apply { setPaddingDp(0, 10, 0, 6) })
+            box.addView(btn("⬅️ Kembali ke Langkah 1: Pilih Tugas",
+                "#2563EB") { showStep(0) })
+            workspaceBox.addView(card)
+            return
+        }
+        // Tugas umum: tombol WA/Maps/chat pelanggan disembunyikan.
+        if (!general) {
+            val contactTarget = selectedCustomer ?: selectedTask
+                ?: JSONObject()
+            box.addView(
+                btnRow(
+                    btn("🗺️ Maps", "#0D9488") { openMaps(contactTarget) },
+                    btn("📞 Telepon WA", "#15803D") {
+                        callWhatsApp(contactTarget)
+                    },
+                    btn("💬 WA", "#16A34A") { openWhatsApp(contactTarget) }
+                )
             )
-        )
+        }
 
         // Tiket pool wajib diambil dulu; pelanggan tanpa tiket dibuatkan tiket.
         // Server menolak event/foto/selesai untuk tiket bukan milik teknisi.
@@ -2615,7 +2940,10 @@ class TechOpsFragment : Fragment() {
                 noGoodsDraft = checked; if (checked) goodsConfirm.clear(); saveGoodsDraft()
             }
         })
-        val etReceiver0 = input("Nama penerima barang (wajib)")
+        val etReceiver0 = input(
+            if (selectedIsGeneral())
+                "Nama penerima barang (boleh kosong, tugas umum)"
+            else "Nama penerima barang (wajib)")
         etReceiver0.setText(receiverNameDraft)
         etReceiver0.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -2631,7 +2959,9 @@ class TechOpsFragment : Fragment() {
         1 -> {
         // Checklist pasang/perbaikan
         box.addView(
-            tv("✅ Checklist SOP Pasang / Perbaikan (semua wajib dicentang sebelum selesai)",
+            tv(if (selectedIsGeneral())
+                    "✅ Checklist Tugas Umum dari server (semua wajib dicentang sebelum selesai)"
+                else "✅ Checklist SOP Pasang / Perbaikan (semua wajib dicentang sebelum selesai)",
                 13f, Color.WHITE, bold = true).apply { setPaddingDp(0, 14, 0, 4) }
         )
         if (checklistTemplateState == "cached" &&
@@ -2851,9 +3181,14 @@ class TechOpsFragment : Fragment() {
         // Nama penerima hanya ditanyakan sekali (langkah Barang);
         // di sini hanya ringkasannya.
         box.addView(tv(
-            if (receiverNameDraft.isBlank())
-                "Nama penerima belum diisi — kembali ke langkah Barang."
-            else "Nama penerima: $receiverNameDraft",
+            when {
+                receiverNameDraft.isNotBlank() ->
+                    "Nama penerima: $receiverNameDraft"
+                selectedIsGeneral() ->
+                    "Nama penerima: — (tugas umum, tidak wajib)"
+                else ->
+                    "Nama penerima belum diisi — kembali ke langkah Barang."
+            },
             13f, Color.parseColor("#E2E8F0"), bold = true
         ).apply { setPaddingDp(0, 6, 0, 6) })
         box.addView(CheckBox(ctx).apply {
@@ -3046,6 +3381,10 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun markTravel(field: String, action: String, label: String) {
+        if (selectedTask?.let { isCancelled(it) } == true) {
+            toast("Tugas sudah dibatalkan, perjalanan tidak bisa dicatat.")
+            return
+        }
         val taskId = (net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) ?: 0
         if (taskId == 0) {
             toast("Buat tiket kunjungan dulu sebelum mencatat perjalanan")
@@ -3269,6 +3608,10 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun takeSelectedTicket() {
+        if (selectedTask?.let { isCancelled(it) } == true) {
+            toast("Tugas sudah dibatalkan, tidak bisa diambil.")
+            return
+        }
         val taskId = (net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) ?: 0
         if (taskId == 0) return
         if (!inFlight.add("take_$taskId")) { toast("Tiket sedang diambil, tunggu sebentar"); return }
@@ -3379,6 +3722,10 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun saveChecklistToServer() {
+        if (selectedTask?.let { isCancelled(it) } == true) {
+            toast("Tugas sudah dibatalkan, checklist tidak bisa disimpan.")
+            return
+        }
         val taskId = (net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) ?: 0
         if (taskId == 0 || !selectedTaskOwned()) {
             toast("Checklist server hanya untuk tiket milik Anda")
@@ -3411,7 +3758,10 @@ class TechOpsFragment : Fragment() {
         if (!checklistTemplateUsable()) problems.add("template checklist server belum terbaca dan tidak ada cache akun+tiket ini")
         if (checklistStates.any { !it }) problems.add("checklist belum semua")
         if (notesDraft.trim().length < 3) problems.add("catatan hasil pekerjaan")
-        if (receiverNameDraft.isBlank()) problems.add("nama penerima")
+        if (receiverNameDraft.isBlank() && !selectedIsGeneral())
+            problems.add("nama penerima")
+        if (selectedTask?.let { isCancelled(it) } == true)
+            problems.add("tugas sudah dibatalkan")
         if (!workAcceptedDraft) problems.add("centang Pekerjaan diterima")
         if (toolsLeftDraft.isBlank()) problems.add("pernyataan alat tertinggal")
         if (stockUsageDraft == null) problems.add("laporan stok belum dipilih")
@@ -3453,9 +3803,19 @@ class TechOpsFragment : Fragment() {
         AlertDialog.Builder(requireContext())
             .setTitle("✅ Selesaikan Pekerjaan")
             .setMessage(
+                (if (isFutureScheduled(selectedTask))
+                    "⚠️ Tugas ini terjadwal masa depan (" +
+                        (taskScheduleMillis(selectedTask)?.let {
+                            fmtTime(it) + " WIB" } ?: "") +
+                        "). Menyelesaikan sekarang berarti selesai " +
+                        "lebih awal dari jadwal.\n\n"
+                else "") +
                 "Selesaikan tiket #$taskId untuk ${selectedName()}? Konfirmasi barang, " +
                     "checklist, bahan, catatan, dan penerimaan " +
-                    "pekerjaan ($receiverNameDraft) dikirim ke " +
+                    "pekerjaan" +
+                    (if (receiverNameDraft.isNotBlank())
+                        " ($receiverNameDraft)" else "") +
+                    " dikirim ke " +
                     "server (atau antre idempotent bila terputus)."
             )
             .setPositiveButton("Selesaikan") { _, _ -> submitComplete() }
@@ -3468,7 +3828,9 @@ class TechOpsFragment : Fragment() {
         val taskId = (net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) ?: 0
         if (!inFlight.add("complete_$taskId")) { toast("Penyelesaian sedang dikirim, tunggu sebentar"); return }
         if (taskId == 0 || (goodsConfirm.isEmpty() && !noGoodsDraft) ||
-            receiverNameDraft.isBlank() || !workAcceptedDraft) {
+            (receiverNameDraft.isBlank() && !selectedIsGeneral()) ||
+            selectedTask?.let { isCancelled(it) } == true ||
+            !workAcceptedDraft) {
             inFlight.remove("complete_$taskId")
             toast("Data penyelesaian belum lengkap")
             return
@@ -3600,6 +3962,17 @@ class TechOpsFragment : Fragment() {
         if (!::opsBox.isInitialized) return
         if (selectedTask == null && selectedCustomer == null) {
             renderOpsPlaceholder()
+            return
+        }
+        if (selectedIsGeneral()) {
+            // Tugas umum tanpa pelanggan: cek teknis pelanggan
+            // (modem/RX/PPPoE) tidak berlaku, jangan tampilkan.
+            opsBox.removeAllViews()
+            opsBox.addView(tv(
+                "🧰 Tugas umum tanpa pelanggan — Cek Teknis " +
+                    "pelanggan tidak berlaku untuk tugas ini.",
+                12.5f, Color.parseColor("#94A3B8")
+            ).apply { setPaddingDp(0, 4, 0, 8) })
             return
         }
         opsBox.removeAllViews()
@@ -4898,6 +5271,17 @@ class TechOpsFragment : Fragment() {
     private var sendingAdminChat = false
 
     private fun renderCustomerChat() {
+        if (selectedIsGeneral()) {
+            // Tugas umum: tidak ada chat pelanggan.
+            extraBox.addView(sectionTitle("💬 Chat Pelanggan"))
+            extraBox.addView(tv(
+                "Tugas umum tanpa pelanggan — tidak ada chat " +
+                    "pelanggan untuk tugas ini. Koordinasi lewat " +
+                    "Chat Admin di bawah.",
+                12.5f, Color.parseColor("#94A3B8")))
+            customerChatBox = null
+            return
+        }
         extraBox.addView(sectionTitle("💬 Chat Pelanggan (admin bisa melihat)"))
         val box = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
         customerChatBox = box
@@ -5002,6 +5386,10 @@ class TechOpsFragment : Fragment() {
     }
 
     private fun loadCustomerChat() {
+        if (selectedIsGeneral()) {
+            customerChatItems = JSONArray()
+            return
+        }
         val ticketId = (net.gobes.billing.util.JsonRows.strictId(selectedTask, "id") ?: 0) ?: 0
         val gen = ++customerChatGen
         if (ticketId <= 0) {
@@ -5063,18 +5451,20 @@ class TechOpsFragment : Fragment() {
                 loadChat()
             }
         })
-        extraBox.addView(
-            btnRow(
-                btn("📞 Telepon WA pelanggan", "#15803D") {
-                    val target = selectedCustomer ?: selectedTask
-                    if (target == null) toast("Pilih tugas/pelanggan dulu") else callWhatsApp(target)
-                },
-                btn("💬 Chat via WhatsApp (cadangan)", "#16A34A") {
-                    val target = selectedCustomer ?: selectedTask
-                    if (target == null) toast("Pilih tugas/pelanggan dulu") else openWhatsApp(target)
-                }
+        if (!selectedIsGeneral()) {
+            extraBox.addView(
+                btnRow(
+                    btn("📞 Telepon WA pelanggan", "#15803D") {
+                        val target = selectedCustomer ?: selectedTask
+                        if (target == null) toast("Pilih tugas/pelanggan dulu") else callWhatsApp(target)
+                    },
+                    btn("💬 Chat via WhatsApp (cadangan)", "#16A34A") {
+                        val target = selectedCustomer ?: selectedTask
+                        if (target == null) toast("Pilih tugas/pelanggan dulu") else openWhatsApp(target)
+                    }
+                )
             )
-        )
+        }
     }
 
     private fun renderChatMessages() {

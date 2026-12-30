@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 68,
-    "versionName": "1.8.6",
+    "versionCode": 69,
+    "versionName": "1.8.7",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v186.apk",
-    "sha256": "e6f8a91359aebbeee26ea7b4ba322f20cbc83cee2d3debeeaf2901b1f7ec85df",
+    "apkFileName": "GobesNet-Billing-v187.apk",
+    "sha256": "0ce7f9b826cb28ce6e11d6a57ca30ed01342028fcd5f576aa985e89971a8b92a",
     "forceUpdate": false,
-    "releaseNotes": "Puncak Hari Ini /noc rapi tidak terpotong desktop/HP/TV; label histori kasir diperjelas total milik kasir sendiri dan auto-refresh saat dibuka kembali. Created by Cyber 004."
+    "releaseNotes": "APK v187: teknisi tiket batal tidak bisa dihidupkan, checklist Tugas Umum benar, absen sync per operasi, heartbeat GPS segar, monitoring wilayah, popup update terus; seller tombol Kirim/Bagikan WhatsApp ke pembeli. Created by Cyber 004."
   },
-  "releaseNotes": "Puncak Hari Ini /noc rapi tidak terpotong desktop/HP/TV; label histori kasir diperjelas total milik kasir sendiri dan auto-refresh saat dibuka kembali. Created by Cyber 004."
+  "releaseNotes": "APK v187: teknisi tiket batal tidak bisa dihidupkan, checklist Tugas Umum benar, absen sync per operasi, heartbeat GPS segar, monitoring wilayah, popup update terus; seller tombol Kirim/Bagikan WhatsApp ke pembeli. Created by Cyber 004."
 }

@@ -374,6 +374,14 @@ class LoginActivity : AppCompatActivity() {
                         .connectTimeout(15, TimeUnit.SECONDS)
                         .readTimeout(15, TimeUnit.SECONDS)
                         .followRedirects(false).followSslRedirects(false)
+                        // Cek tagihan publik (tanpa token, baca saja):
+                        // preset LAN gagal jaringan -> www.
+                        .addInterceptor(
+                            net.gobes.billing.data.pref.WwwFallback
+                                .interceptor {
+                                    it.url.encodedPath.endsWith(
+                                        "/public-check-bill")
+                                })
                         .build()
                     // Query di body POST, bukan URL (tidak masuk log).
                     val payload = JSONObject().put("q", query).toString()
