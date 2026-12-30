@@ -1,5 +1,6 @@
 const db = require('../config/database');
 const { cleanPersonName } = require('./adminService');
+const techTaskSop = require('../utils/techTaskSop');
 
 // Nama teknisi/pelanggan lama bisa tersimpan terkuotasi literal
 // (mis. '"Budi"'); tampilkan bersih tanpa mengubah data tersimpan.
@@ -11,15 +12,37 @@ function cleanTicketNames(row) {
 }
 const cleanTicketRows = (rows) => (rows || []).map(cleanTicketNames);
 
+// Definisi aktif teknisi sama techService (legacy 'aktif'/NULL aktif).
+function technicianIsActive(v) {
+  if (v === null || v === undefined) return true;
+  return v === true || v === 1 ||
+    ['1','true','yes','ya','on','aktif','enabled','enable','hidup','nyala','iya','benar','y','t']
+      .includes(String(v ?? '').trim().toLowerCase());
+}
+function assertActiveTechnician(technicianId) {
+  const row = db.prepare('SELECT id, is_active FROM technicians WHERE id = ?')
+    .get(technicianId);
+  if (!row) throw new Error('Teknisi yang dipilih tidak ditemukan. Penugasan lama tidak diubah.');
+  if (!technicianIsActive(row.is_active)) {
+    throw new Error('Teknisi yang dipilih sudah nonaktif. Pilih teknisi aktif; penugasan lama tidak diubah.');
+  }
+  return row;
+}
+
 // Pengaman terakhir di lapisan service: tiket teknisi (perbaikan/
 // pemasangan) tidak boleh berubah menjadi selesai sebelum laporan stok
 // sah masuk, dari pintu mana pun fungsi ini dipanggil.
 function assertStockReportBeforeComplete(ticketId, nextStatus, nextTechnicianId) {
-  const finalStatus = String(nextStatus || '').trim().toLowerCase();
+  const finalStatus = techTaskSop.normalizeStatus(nextStatus);
   if (!['resolved', 'closed'].includes(finalStatus)) return;
-  const ticket = db.prepare('SELECT id, status, technician_id, checklist_json FROM tickets WHERE id = ?').get(ticketId);
+  const gateCols = new Set(db.prepare('PRAGMA table_info(tickets)').all().map(c => c.name));
+  const ticket = db.prepare(`SELECT id, status, technician_id, checklist_json,
+    ${gateCols.has('customer_id') ? 'customer_id' : 'NULL AS customer_id'},
+    ${gateCols.has('category') ? 'category' : "'' AS category"},
+    ${gateCols.has('source') ? 'source' : "'' AS source"}
+    FROM tickets WHERE id = ?`).get(ticketId);
   if (!ticket) throw new Error('Tiket tidak ditemukan.');
-  if (['resolved','closed','done','completed','selesai','ditutup'].includes(String(ticket.status || '').trim().toLowerCase())) return;
+  if (techTaskSop.isDoneStatus(ticket.status)) return;
   // Audit 21 #5: melepas teknisi sambil menyelesaikan tidak
   // melewati stok/checklist. Tiket yang pernah/sedang
   // ditugaskan (teknisi lama) atau ditugaskan pada update ini
@@ -47,7 +70,10 @@ function assertStockReportBeforeComplete(ticketId, nextStatus, nextTechnicianId)
   if (!valid) {
     throw new Error('Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu (ada bahan terpakai atau tidak pakai bahan).');
   }
-  // Checklist SOP baku + label ekstra admin wajib lengkap.
+  // Checklist SOP pelanggan hanya untuk keluhan pelanggan.
+  // Tugas umum (cek jalur/stok/pemeliharaan) tidak dipaksa
+  // mencentang PPPoE/SSID/HP pelanggan; laporan stok tetap wajib.
+  if (!techTaskSop.isConsumerTicket(ticket)) return;
   const sop = require('../utils/techSopChecklist');
   sop.assertSavedSopChecklistComplete(ticket.checklist_json, sop.configuredExtraLabels());
 }
@@ -67,7 +93,7 @@ function getAllTickets(status = null) {
   if (status && status !== 'all') {
     // Audit42 #1: filter selesai/ditutup mencakup legacy
     // done/completed/selesai/ditutup + kapital/spasi.
-    const wanted = String(status).trim().toLowerCase();
+    const wanted = techTaskSop.normalizeStatus(status);
     if (wanted === 'resolved') {
       query += ` WHERE LOWER(TRIM(COALESCE(t.status,''))) IN ('resolved','done','completed','selesai') ORDER BY datetime(t.created_at) DESC, t.id DESC`;
       return cleanTicketRows(db.prepare(query).all());
@@ -110,20 +136,38 @@ function getTicketById(id) {
 
 function createTicket(customerId, subject, message, extraData = {}) {
   const { customerPhotos, customerPhotoMetadata, technicianId, status } = extraData;
-  const custId = (customerId && parseInt(customerId, 10) > 0) ? parseInt(customerId, 10) : 0;
-  const techId = (technicianId && parseInt(technicianId, 10) > 0) ? parseInt(technicianId, 10) : null;
-  const initialStatus = String(status || (techId ? 'in_progress' : 'open')).trim().toLowerCase();
+  // Pelanggan kosong/0 = tugas umum NULL (bukan pelanggan 0).
+  // ID rusak (abc, 3abc, negatif, pelanggan terhapus) ditolak
+  // dengan pesan manusiawi, bukan FOREIGN KEY mentah.
+  let custId = null;
+  if (!(customerId === null || customerId === undefined ||
+        String(customerId).trim() === '' || String(customerId).trim() === '0')) {
+    custId = techTaskSop.strictPositiveId(customerId, 'Pelanggan');
+    if (!db.prepare('SELECT id FROM customers WHERE id = ?').get(custId)) {
+      throw new Error('Pelanggan yang dipilih tidak ditemukan (mungkin sudah dihapus). Tiket tidak dibuat.');
+    }
+  }
+  const techId = techTaskSop.strictPositiveId(technicianId, 'Teknisi');
+  if (techId) assertActiveTechnician(techId);
+  const initialStatus = techTaskSop.normalizeStatus(
+    status || (techId ? 'in_progress' : 'open'));
   if (!['open', 'in_progress', 'pending'].includes(initialStatus)) {
     throw new Error('Tiket baru tidak bisa langsung selesai: teknisi wajib mengerjakan dan mengirim laporan stok dulu (ada bahan terpakai atau tidak pakai bahan).');
   }
-  
+  const cleanSubject = String(subject || '').trim();
+  const cleanMessage = String(message || '').trim();
+  if (!cleanSubject) throw new Error('Judul/subjek tiket wajib diisi.');
+  if (cleanSubject.length > 200) throw new Error('Judul/subjek tiket maksimal 200 karakter.');
+  if (!cleanMessage) throw new Error('Detail pesan tiket wajib diisi.');
+  if (cleanMessage.length > 4000) throw new Error('Detail pesan tiket maksimal 4000 karakter.');
+
   return db.prepare(`
     INSERT INTO tickets (customer_id, subject, message, status, technician_id, customer_photos, customer_photo_metadata, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, (NOW_LOCAL()), (NOW_LOCAL()))
   `).run(
     custId,
-    subject,
-    message,
+    cleanSubject,
+    cleanMessage,
     initialStatus,
     techId,
     customerPhotos || '',
@@ -133,44 +177,41 @@ function createTicket(customerId, subject, message, extraData = {}) {
 
 const TICKET_STATUSES = ['open', 'in_progress', 'pending', 'resolved', 'closed'];
 function updateTicketStatus(id, status, technicianId = undefined) {
-  const finalStatus = String(status || '').trim().toLowerCase();
-  if (!finalStatus) throw new Error('Status tiket wajib dipilih. Status lama tidak diubah.');
+  const finalStatus = techTaskSop.normalizeStatus(status);
+  if (!String(status || '').trim()) throw new Error('Status tiket wajib dipilih. Status lama tidak diubah.');
   if (!TICKET_STATUSES.includes(finalStatus)) {
-    throw new Error('Status tiket tidak valid: ' + finalStatus);
+    throw new Error('Status tiket tidak valid: ' + status);
   }
-  const existingTicket = db.prepare('SELECT id FROM tickets WHERE id = ?').get(id);
+  const ticketId = techTaskSop.strictPositiveId(id, 'Tiket');
+  const existingTicket = db.prepare('SELECT id, status FROM tickets WHERE id = ?').get(ticketId);
   if (!existingTicket) throw new Error('Tiket tidak ditemukan.');
-  if (technicianId !== undefined && technicianId !== null && String(technicianId).trim() !== '') {
-    const tid = parseInt(technicianId, 10);
-    if (!Number.isInteger(tid) || tid <= 0 ||
-        !db.prepare('SELECT id FROM technicians WHERE id = ?').get(tid)) {
-      throw new Error('Teknisi yang dipilih tidak ditemukan. Penugasan lama tidak diubah.');
-    }
-  }
-  assertStockReportBeforeComplete(id, finalStatus,
-    technicianId === undefined ? undefined
-      : ((technicianId && parseInt(technicianId, 10) > 0) ? parseInt(technicianId, 10) : null));
-  status = finalStatus;
+  let techId = undefined;
   if (technicianId !== undefined) {
-    const techId = (technicianId && parseInt(technicianId, 10) > 0) ? parseInt(technicianId, 10) : null;
+    techId = techTaskSop.strictPositiveId(technicianId, 'Teknisi');
+    if (techId) assertActiveTechnician(techId);
+  }
+  assertStockReportBeforeComplete(ticketId, finalStatus, techId);
+  status = finalStatus;
+  // completed_at lama dipertahankan pada retry selesai legacy
+  // (done/selesai) agar WA selesai tidak terkirim ulang.
+  if (techId !== undefined) {
     return db.prepare(`
-      UPDATE tickets 
+      UPDATE tickets
       SET status = ?, technician_id = ?,
           completed_at = CASE WHEN ? IN ('resolved','closed')
             THEN COALESCE(NULLIF(TRIM(completed_at), ''), (NOW_LOCAL())) ELSE NULL END,
           updated_at = (NOW_LOCAL())
       WHERE id = ?
-    `).run(status, techId, status, id);
-  } else {
-    return db.prepare(`
-      UPDATE tickets 
-      SET status = ?,
-          completed_at = CASE WHEN ? IN ('resolved','closed')
-            THEN COALESCE(NULLIF(TRIM(completed_at), ''), (NOW_LOCAL())) ELSE NULL END,
-          updated_at = (NOW_LOCAL())
-      WHERE id = ?
-    `).run(status, status, id);
+    `).run(status, techId, status, ticketId);
   }
+  return db.prepare(`
+    UPDATE tickets
+    SET status = ?,
+        completed_at = CASE WHEN ? IN ('resolved','closed')
+          THEN COALESCE(NULLIF(TRIM(completed_at), ''), (NOW_LOCAL())) ELSE NULL END,
+        updated_at = (NOW_LOCAL())
+    WHERE id = ?
+  `).run(status, status, ticketId);
 }
 
 // Edit subjek/pesan tiket (admin). Validasi sama seperti buat tiket:
@@ -198,7 +239,7 @@ const TICKET_STATUS_LABELS = {
   closed: 'Ditutup', ditutup: 'Ditutup'
 };
 function ticketStatusLabel(status) {
-  return TICKET_STATUS_LABELS[String(status || '').trim().toLowerCase()] || 'Status tidak dikenal';
+  return TICKET_STATUS_LABELS[techTaskSop.normalizeStatus(status)] || 'Status tidak dikenal';
 }
 function getTicketStats() {
   const row = db.prepare(`
@@ -231,6 +272,8 @@ module.exports = {
   deleteTicket,
   getTicketStats,
   ticketStatusLabel,
+  technicianIsActive,
+  assertActiveTechnician,
   TICKET_STATUS_LABELS,
   TICKET_STATUSES
 };

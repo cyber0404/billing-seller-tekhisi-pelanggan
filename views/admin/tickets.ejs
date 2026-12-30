@@ -189,7 +189,7 @@
         <div class="fg">
           <label class="fl">Pilih Pelanggan (Opsional)</label>
           <select class="fs" name="customer_id" id="createCustomerId">
-            <option value="0">-- Tugas Umum / Non-Pelanggan (Maintenance) --</option>
+            <option value="">-- Tugas Umum / Non-Pelanggan (Maintenance) --</option>
             <% if (typeof customers !== 'undefined' && customers) { %>
               <% customers.forEach(c => { %>
                 <option value="<%= c.id %>"><%= c.name %> (<%= c.phone || '-' %>) - <%= c.address || '' %></option>

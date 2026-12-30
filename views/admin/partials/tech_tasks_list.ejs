@@ -1,0 +1,151 @@
+<% if (!tasks.length) { %>
+  <div class="text-center text-muted" style="padding:32px">Tidak ada tugas yang cocok dengan filter.</div>
+<% } %>
+<% tasks.forEach(function(task){ %>
+<article class="tt-task">
+  <div class="tt-head">
+    <div>
+      <div style="font-weight:800">#<%= task.id %> • <%= task.subject %></div>
+      <div style="font-size:12px;color:var(--muted)">
+        <%= task.customer_name %><% if (task.customer_phone && task.customer_phone!=='-') { %> • <%= task.customer_phone %><% } %>
+        • Dibuat <%= typeof formatDateLocal === 'function' ? formatDateLocal(task.created_at) : (task.created_at || '-') %> WIB
+        <% if (task.scheduled_at) { %> • Jadwal <%= typeof formatDateLocal === 'function' ? formatDateLocal(task.scheduled_at) : task.scheduled_at %> WIB<% } %>
+      </div>
+    </div>
+    <div class="tt-badges">
+      <span class="tt-badge"><%= task.kind_label %></span>
+      <span class="tt-badge <%= task.priority_key==='urgent'?'tt-urgent':(task.priority_key==='high'?'tt-high':'') %>">Prioritas <%= task.priority_label %></span>
+      <span class="tt-badge"><%= task.status_label %></span>
+      <span class="tt-badge"><i class="bi bi-person-badge"></i> <%= task.technician_name || 'Belum ada teknisi' %></span>
+      <span class="tt-badge">Laporan SOP <%= task.sop_report.done %>/<%= task.sop_report.total %></span>
+    </div>
+  </div>
+
+  <div class="tt-grid">
+    <section class="tt-box">
+      <h6><%= task.is_consumer ? 'Keluhan Konsumen (tidak diubah di sini)' : 'Detail Tugas' %></h6>
+      <div style="white-space:pre-wrap"><%= task.message %></div>
+      <% if (task.customer_address && task.customer_address!=='-') { %>
+      <div style="margin-top:8px"><i class="bi bi-geo-alt"></i> <%= task.customer_address %></div>
+      <% } %>
+      <% if (task.last_lat != null && task.last_lng != null) { %>
+      <div style="margin-top:6px"><a href="https://www.google.com/maps?q=<%= task.last_lat %>,<%= task.last_lng %>" target="_blank" rel="noopener"><i class="bi bi-pin-map"></i> Lokasi laporan teknisi</a></div>
+      <% } %>
+      <div style="margin-top:8px;color:var(--muted);font-size:12px">
+        Jam (WIB): dibuat <%= typeof formatDateLocal === 'function' ? formatDateLocal(task.created_at) : (task.created_at || '-') %>
+        <% if (task.started_trip_at) { %> • berangkat <%= typeof formatDateLocal === 'function' ? formatDateLocal(task.started_trip_at) : task.started_trip_at %><% } %>
+        <% if (task.arrived_at) { %> • tiba <%= typeof formatDateLocal === 'function' ? formatDateLocal(task.arrived_at) : task.arrived_at %><% } %>
+        <% if (task.work_started_at) { %> • mulai kerja <%= typeof formatDateLocal === 'function' ? formatDateLocal(task.work_started_at) : task.work_started_at %><% } %>
+        <% if (task.completed_at) { %> • selesai <%= typeof formatDateLocal === 'function' ? formatDateLocal(task.completed_at) : task.completed_at %><% } %>
+      </div>
+    </section>
+
+    <section class="tt-box">
+      <h6>Foto Sebelum / Sesudah</h6>
+      <% if (!task.before_photos.length && !task.after_photos.length && !task.other_photos.length && !task.customer_photo_list.length && !task.legacy_photo_list.length) { %>
+        <div class="text-muted">Foto belum masuk.</div>
+      <% } %>
+      <% if (task.customer_photo_list.length) { %><div style="font-weight:700;margin-bottom:6px">Foto dari Pelanggan</div>
+      <div class="tt-photos"><% task.customer_photo_list.forEach(function(src){ %><a href="<%= src %>" target="_blank" rel="noopener"><img src="<%= src %>" alt="Foto pelanggan tugas <%= task.id %>" loading="lazy"></a><% }) %></div><% } %>
+      <% if (task.before_photos.length) { %><div style="font-weight:700;margin:10px 0 6px">Sebelum</div>
+      <div class="tt-photos"><% task.before_photos.forEach(function(p){ %><a href="<%= p.file_path %>" target="_blank" rel="noopener"><img src="<%= p.file_path %>" alt="Foto sebelum tugas <%= task.id %>" loading="lazy"></a><% }) %></div><% } %>
+      <% if (task.after_photos.length) { %><div style="font-weight:700;margin:10px 0 6px">Sesudah</div>
+      <div class="tt-photos"><% task.after_photos.forEach(function(p){ %><a href="<%= p.file_path %>" target="_blank" rel="noopener"><img src="<%= p.file_path %>" alt="Foto sesudah tugas <%= task.id %>" loading="lazy"></a><% }) %></div><% } %>
+      <% if (task.other_photos.length) { %><div style="font-weight:700;margin:10px 0 6px">Foto Lain</div>
+      <div class="tt-photos"><% task.other_photos.forEach(function(p){ %><a href="<%= p.file_path %>" target="_blank" rel="noopener"><img src="<%= p.file_path %>" alt="Foto tugas <%= task.id %>" loading="lazy"></a><% }) %></div><% } %>
+      <% if (task.legacy_photo_list.length) { %><div style="font-weight:700;margin:10px 0 6px">Foto Teknisi</div>
+      <div class="tt-photos"><% task.legacy_photo_list.forEach(function(src){ %><a href="<%= src %>" target="_blank" rel="noopener"><img src="<%= src %>" alt="Foto teknisi tugas <%= task.id %>" loading="lazy"></a><% }) %></div><% } %>
+    </section>
+
+    <section class="tt-box">
+      <h6>Stok / Bahan Terpakai</h6>
+      <% if (!task.materials.length) { %>
+        <div class="text-muted"><%= task.has_stock_report ? 'Laporan stok masuk: tidak pakai bahan.' : 'Laporan stok belum masuk.' %></div>
+      <% } else { %>
+        <ul style="margin:0;padding-left:18px">
+        <% task.materials.forEach(function(m){ %><li><%= m.item_name %> — <%= m.quantity %> <%= m.unit || 'pcs' %></li><% }) %>
+        </ul>
+      <% } %>
+      <h6 style="margin-top:14px">Catatan Hasil</h6>
+      <div style="white-space:pre-wrap"><%= task.completion_notes || task.technician_notes || 'Catatan hasil belum masuk.' %></div>
+    </section>
+
+    <section class="tt-box">
+      <h6>Laporan SOP <%= task.sop_report.done %>/<%= task.sop_report.total %></h6>
+      <div class="tt-progress"><i style="width:<%= Math.round(task.sop_report.done * 100 / task.sop_report.total) %>%"></i></div>
+      <ul style="margin:0;padding-left:18px">
+        <% task.sop_report.items.forEach(function(item){ %>
+        <li><%= item.done ? '✓' : '○' %> <%= item.label %></li>
+        <% }) %>
+      </ul>
+      <h6 style="margin-top:14px">Checklist Penyelesaian <%= task.sop_report.checklistDone %>/<%= task.sop_report.checklistTotal %><%= task.checklist_saved ? '' : ' (belum disimpan teknisi)' %></h6>
+      <ul style="margin:0;padding-left:18px">
+        <% task.checklist.forEach(function(item){ %>
+        <li><%= item.done ? '✓' : '○' %> <%= item.label %></li>
+        <% }) %>
+      </ul>
+    </section>
+  </div>
+
+  <form method="POST" action="/admin/tech-tasks/<%= task.id %>/update" class="tt-form tt-assign-form">
+    <input type="hidden" name="expected_updated_at" value="<%= task.updated_at || '' %>">
+    <div class="fg"><label class="fl">Teknisi Ditugaskan</label>
+      <select class="fs" name="technician_id">
+        <option value="">Belum ditugaskan</option>
+        <% technicians.forEach(function(tech){ %>
+          <% if (tech.active || Number(task.technician_id)===Number(tech.id)) { %>
+          <option value="<%= tech.id %>" <%= Number(task.technician_id)===Number(tech.id)?'selected':'' %>><%= tech.name %><%= tech.active ? '' : ' (nonaktif, penugasan lama)' %></option>
+          <% } %>
+        <% }) %>
+      </select></div>
+    <div class="fg"><label class="fl">Prioritas</label>
+      <select class="fs" name="priority">
+        <% priorities.forEach(function(p){ %>
+        <option value="<%= p.key %>" <%= task.priority_key===p.key?'selected':'' %>><%= p.label %></option>
+        <% }) %>
+      </select></div>
+    <div class="fg"><label class="fl">Status</label>
+      <select class="fs" name="status">
+        <option value="open" <%= task.status_key==='open'?'selected':'' %>>Belum Ditangani</option>
+        <option value="in_progress" <%= task.status_key==='in_progress'?'selected':'' %>>Sedang Dikerjakan</option>
+        <option value="pending" <%= task.status_key==='pending'?'selected':'' %>>Menunggu</option>
+        <option value="resolved" <%= task.status_key==='resolved'?'selected':'' %>>Selesai</option>
+        <option value="closed" <%= task.status_key==='closed'?'selected':'' %>>Ditutup</option>
+        <% if (!['open','in_progress','pending','resolved','closed'].includes(task.status_key)) { %>
+        <option value="<%= task.status_key %>" selected><%= task.status_label %> (status lama)</option>
+        <% } %>
+      </select></div>
+    <% if (!task.is_consumer) { %>
+    <div class="fg"><label class="fl">Jenis Tugas</label>
+      <select class="fs" name="kind">
+        <% taskKinds.filter(function(k){return k.key!=='keluhan'}).forEach(function(k){ %>
+        <option value="<%= k.key %>" <%= task.kind===k.key?'selected':'' %>><%= k.label %></option>
+        <% }) %>
+      </select></div>
+    <div class="fg"><label class="fl">Jadwal</label>
+      <input class="fc" type="datetime-local" name="scheduled_at" value="<%= task.scheduled_at ? String(task.scheduled_at).replace(' ','T').slice(0,16) : '' %>"></div>
+    <% } %>
+    <% if (['resolved','closed'].includes(task.status_key)) { %>
+    <div class="fg" style="flex:2"><label class="fl">Alasan membuka lagi (wajib bila status diubah dari selesai)</label>
+      <input class="fc" name="reopen_reason" maxlength="300" placeholder="Contoh: pelanggan lapor gangguan lagi"></div>
+    <% } %>
+    <button type="submit" class="btn btn-p btn-sm"><i class="bi bi-check-lg"></i> Simpan Penugasan</button>
+  </form>
+  <div style="font-size:11px;color:var(--muted);margin-top:6px">Status Selesai/Ditutup tetap wajib laporan stok<%= task.is_consumer ? ' + checklist SOP pelanggan lengkap' : '' %> dari teknisi.</div>
+  <% if (!task.is_consumer && !['resolved','closed','cancelled'].includes(task.status_key)) { %>
+  <form method="POST" action="/admin/tech-tasks/<%= task.id %>/cancel" class="tt-form" onsubmit="return confirm('Batalkan tugas umum ini? Riwayat tetap tersimpan.')">
+    <div class="fg" style="flex:2"><label class="fl">Alasan batal tugas umum</label>
+      <input class="fc" name="reason" maxlength="300" required placeholder="Wajib diisi bila membatalkan"></div>
+    <button type="submit" class="btn btn-d btn-sm">Batalkan Tugas</button>
+  </form>
+  <% } %>
+</article>
+<% }) %>
+<% if (pages > 1) { %>
+<nav style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px" aria-label="Halaman daftar tugas">
+  <% var qs = function(p){ var u=new URLSearchParams(); if(filters.q)u.set('q',filters.q); if(filters.status&&filters.status!=='all')u.set('status',filters.status); if(filters.technician_id)u.set('technician_id',filters.technician_id); if(filters.priority)u.set('priority',filters.priority); if(filters.kind)u.set('kind',filters.kind); if(filters.unassigned==='1')u.set('unassigned','1'); u.set('page',p); return '/admin/tech-tasks?'+u.toString(); }; %>
+  <% if (page > 1) { %><a class="btn btn-g btn-sm" href="<%= qs(page-1) %>">← Sebelumnya</a><% } %>
+  <span style="font-size:13px">Halaman <%= page %> dari <%= pages %> • <%= total %> tugas cocok filter</span>
+  <% if (page < pages) { %><a class="btn btn-g btn-sm" href="<%= qs(page+1) %>">Berikutnya →</a><% } %>
+</nav>
+<% } %>

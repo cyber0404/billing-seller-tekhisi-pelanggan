@@ -1,5 +1,6 @@
 const db = require('../config/database');
 const { stableStringify } = require('../utils/techAudit32Guard');
+const techTaskSop = require('../utils/techTaskSop');
 // Audit38 #8: metadata bukti dibandingkan/didedupe secara
 // kanonis JSON (urutan kunci objek tidak mengubah bukti);
 // metadata berbentuk teks JSON diurai dulu agar retry sync
@@ -21,7 +22,12 @@ function canonicalMetaKey(item) {
 function assertStockReportBeforeComplete(ticketId, nextStatus) {
   const finalStatus = normalizeTicketStatus46(nextStatus); // Audit46 #4
   if (!['resolved', 'closed'].includes(finalStatus)) return;
-  const ticket = db.prepare('SELECT id, status, technician_id, checklist_json FROM tickets WHERE id = ?').get(ticketId);
+  const gateCols = new Set(db.prepare('PRAGMA table_info(tickets)').all().map(c => c.name));
+  const ticket = db.prepare(`SELECT id, status, technician_id, checklist_json,
+    ${gateCols.has('customer_id') ? 'customer_id' : 'NULL AS customer_id'},
+    ${gateCols.has('category') ? 'category' : "'' AS category"},
+    ${gateCols.has('source') ? 'source' : "'' AS source"}
+    FROM tickets WHERE id = ?`).get(ticketId);
   if (!ticket) throw new Error('Tiket tidak ditemukan.');
   if (['resolved', 'closed'].includes(normalizeTicketStatus46(ticket.status))) return; // Audit46 #4
   if (!ticket.technician_id) return;
@@ -30,6 +36,9 @@ function assertStockReportBeforeComplete(ticketId, nextStatus) {
     throw new Error('Tiket tidak bisa diselesaikan tanpa konfirmasi barang/laporan stok: kirim daftar barang diterima atau tidak ada barang (noGoods), beserta bahan terpakai atau deklarasi tidak pakai bahan. Foto tidak wajib.');
   }
   // Checklist SOP baku + label ekstra admin wajib lengkap.
+  // Tugas umum tanpa pelanggan tidak dipaksa checklist pelanggan
+  // (PPPoE/SSID/HP pelanggan); laporan stok tetap wajib di atas.
+  if (!techTaskSop.isConsumerTicket(ticket)) return;
   const sop = require('../utils/techSopChecklist');
   sop.assertSavedSopChecklistComplete(ticket.checklist_json, sop.configuredExtraLabels());
 }
@@ -119,10 +128,11 @@ function getTechStats(techId) {
     const filter = getTechAreaWhere(techId, 'c');
     if (filter.isRestricted) {
       open = db.prepare(`
-        SELECT COUNT(*) as count 
-        FROM tickets t 
-        JOIN customers c ON t.customer_id = c.id 
-        WHERE ${TICKET_OPEN_SQL('t.status')} AND (t.technician_id IS NULL OR t.technician_id = 0) AND ${filter.where}
+        SELECT COUNT(*) as count
+        FROM tickets t
+        LEFT JOIN customers c ON t.customer_id = c.id
+        WHERE ${TICKET_OPEN_SQL('t.status')} AND (t.technician_id IS NULL OR t.technician_id = 0)
+          AND (t.customer_id IS NULL OR t.customer_id = 0 OR (${filter.where}))
       `).get(...filter.params).count;
     } else {
       open = db.prepare(`SELECT COUNT(*) as count FROM tickets WHERE ${TICKET_OPEN_SQL()} AND (technician_id IS NULL OR technician_id = 0)`).get().count;
@@ -210,7 +220,7 @@ function canTechAccessCustomer(technician, customer) {
 
 function getAssignedTickets(techId) {
   return db.prepare(`
-    SELECT t.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
+    SELECT t.*, COALESCE(c.name, 'Tugas Umum / Pemeliharaan Admin') as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
     FROM tickets t
     LEFT JOIN customers c ON t.customer_id = c.id
     WHERE t.technician_id = ? AND ${TICKET_ACTIVE_SQL('t.status')}
@@ -224,17 +234,18 @@ function getOpenTickets(techId = null) {
     const filter = getTechAreaWhere(techId, 'c');
     if (filter.isRestricted) {
       return db.prepare(`
-        SELECT t.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
-        FROM tickets t 
-        JOIN customers c ON t.customer_id = c.id 
-        WHERE ${TICKET_OPEN_SQL('t.status')} AND (t.technician_id IS NULL OR t.technician_id = 0) AND ${filter.where}
+        SELECT t.*, COALESCE(c.name, 'Tugas Umum / Pemeliharaan Admin') as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area
+        FROM tickets t
+        LEFT JOIN customers c ON t.customer_id = c.id
+        WHERE ${TICKET_OPEN_SQL('t.status')} AND (t.technician_id IS NULL OR t.technician_id = 0)
+          AND (t.customer_id IS NULL OR t.customer_id = 0 OR (${filter.where}))
         ORDER BY t.created_at DESC
       `).all(...filter.params);
     }
   }
 
   return db.prepare(`
-    SELECT t.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
+    SELECT t.*, COALESCE(c.name, 'Tugas Umum / Pemeliharaan Admin') as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
     FROM tickets t
     LEFT JOIN customers c ON t.customer_id = c.id
     WHERE ${TICKET_OPEN_SQL('t.status')} AND (t.technician_id IS NULL OR t.technician_id = 0)
@@ -244,7 +255,7 @@ function getOpenTickets(techId = null) {
 
 function getResolvedTickets(techId) {
   return db.prepare(`
-    SELECT t.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
+    SELECT t.*, COALESCE(c.name, 'Tugas Umum / Pemeliharaan Admin') as customer_name, c.phone as customer_phone, c.address as customer_address, c.area as customer_area 
     FROM tickets t
     LEFT JOIN customers c ON t.customer_id = c.id
     WHERE t.technician_id = ? AND ${TICKET_DONE_SQL('t.status')}

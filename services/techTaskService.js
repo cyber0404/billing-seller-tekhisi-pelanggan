@@ -2,8 +2,8 @@
 /* Halaman Tugas Teknisi (admin): mengawal tiket yang sama dengan
    Keluhan Pelanggan menurut SOP Teknisi WiFi. Isi keluhan konsumen
    tidak pernah diubah di sini; yang diatur hanya penugasan
-   teknisi, prioritas, dan status (gerbang laporan stok + checklist
-   SOP penyelesaian tetap berlaku lewat ticketService). */
+   teknisi, prioritas, status, jadwal/jenis tugas umum (gerbang
+   laporan stok + checklist SOP penyelesaian tetap berlaku). */
 const db = require('../config/database');
 const ticketSvc = require('./ticketService');
 const sop = require('../utils/techTaskSop');
@@ -19,25 +19,20 @@ function ticketColumns() {
   try { return new Set(db.prepare('PRAGMA table_info(tickets)').all().map(c => c.name)); }
   catch (_) { return new Set(); }
 }
-
-function listTechTasks(filters = {}) {
-  const status = String(filters.status || 'all').trim().toLowerCase();
-  let tasks = ticketSvc.getAllTickets(status === 'all' ? null : status);
-  const technicianId = parseInt(filters.technician_id, 10) || 0;
-  if (technicianId) tasks = tasks.filter(t => Number(t.technician_id) === technicianId);
-  if (filters.unassigned === '1') tasks = tasks.filter(t => !t.technician_id);
-  const priority = String(filters.priority || '').trim().toLowerCase();
-  if (priority) tasks = tasks.filter(t => sop.normalizePriority(t.priority) === priority);
-  const kind = String(filters.kind || '').trim().toLowerCase();
-  if (kind) tasks = tasks.filter(t => sop.normalizeTaskKind(t.category, t) === kind);
-  const q = String(filters.q || '').trim().toLowerCase();
-  if (q) {
-    tasks = tasks.filter(t => [t.id, t.customer_name, t.customer_phone,
-      t.subject, t.message, t.technician_name]
-      .some(v => String(v || '').toLowerCase().includes(q)));
+function parsePhotoList(raw) {
+  let list = raw;
+  if (typeof list === 'string') {
+    if (!list.trim()) return [];
+    try { list = JSON.parse(list); } catch (_) { list = [list]; }
   }
-  if (!tasks.length) return tasks;
+  if (!Array.isArray(list)) return [];
+  return list.map(v => sop.safePhotoPath(
+    typeof v === 'string' ? v : (v && (v.file_path || v.path || v.url))))
+    .filter(Boolean);
+}
 
+function enrichTasks(tasks) {
+  if (!tasks.length) return tasks;
   const ids = tasks.map(t => Number(t.id));
   const marks = ids.map(() => '?').join(',');
   const photosBy = new Map(); const materialsBy = new Map(); const eventsBy = new Map();
@@ -46,13 +41,15 @@ function listTechTasks(filters = {}) {
       `SELECT ticket_id, phase, file_path, captured_at, created_at, lat, lng
          FROM tech_ticket_photos WHERE ticket_id IN (${marks})
         ORDER BY created_at ASC, id ASC`).all(...ids)) {
+      const safe = sop.safePhotoPath(p.file_path);
+      if (!safe) continue;
       if (!photosBy.has(p.ticket_id)) photosBy.set(p.ticket_id, []);
-      photosBy.get(p.ticket_id).push(p);
+      photosBy.get(p.ticket_id).push({ ...p, file_path: safe });
     }
   }
   if (tableExists('tech_ticket_materials')) {
     for (const m of db.prepare(
-      `SELECT m.ticket_id, m.quantity, m.unit, m.note,
+      `SELECT m.ticket_id, m.technician_id, m.quantity, m.unit, m.note,
               COALESCE(i.name, m.note, 'Bahan') AS item_name
          FROM tech_ticket_materials m
          LEFT JOIN inventory_items i ON i.id = m.item_id
@@ -63,7 +60,7 @@ function listTechTasks(filters = {}) {
   }
   if (tableExists('tech_ticket_events')) {
     for (const e of db.prepare(
-      `SELECT ticket_id, event_type, note, lat, lng, created_at
+      `SELECT ticket_id, technician_id, event_type, note, lat, lng, created_at
          FROM tech_ticket_events WHERE ticket_id IN (${marks})
         ORDER BY created_at ASC, id ASC`).all(...ids)) {
       if (!eventsBy.has(e.ticket_id)) eventsBy.set(e.ticket_id, []);
@@ -84,91 +81,293 @@ function listTechTasks(filters = {}) {
     t.other_photos = photos.filter(p => !['before', 'after'].includes(p.phase));
     t.before_photo_count = t.before_photos.length;
     t.after_photo_count = t.after_photos.length;
+    t.customer_photo_list = parsePhotoList(t.customer_photos);
+    t.legacy_photo_list = parsePhotoList(t.photos);
     t.materials = materialsBy.get(t.id) || [];
     t.events = eventsBy.get(t.id) || [];
-    const located = [...t.events].reverse().find(e => e.lat != null && e.lng != null)
-      || [...photos].reverse().find(p => p.lat != null && p.lng != null);
-    t.last_lat = located ? located.lat : null;
-    t.last_lng = located ? located.lng : null;
+    t.has_technician_evidence =
+      t.events.some(e => e.technician_id) || t.materials.length > 0;
+    const located = [...t.events].reverse()
+      .find(e => sop.validLatLng(e.lat, e.lng)) ||
+      [...photos].reverse().find(p => sop.validLatLng(p.lat, p.lng));
+    t.last_lat = located ? Number(located.lat) : null;
+    t.last_lng = located ? Number(located.lng) : null;
     t.has_stock_report = stockReportIds.has(Number(t.id));
-    try {
-      t.checklist = savedSopChecklist(t.checklist_json, extraLabels).checklist || [];
-      if (!t.checklist.length) {
-        t.checklist = [...sopChecklistTemplate(),
-          ...extraLabels.map(label => ({ label, done: false }))];
-      }
-    } catch (_) { t.checklist = sopChecklistTemplate(); }
     t.kind = sop.normalizeTaskKind(t.category, t);
     t.kind_label = sop.taskKindLabel(t.category, t);
     t.is_consumer = sop.isConsumerTicket(t);
+    t.priority_key = sop.normalizePriority(t.priority);
     t.priority_label = sop.priorityLabel(t.priority);
+    t.status_key = sop.normalizeStatus(t.status);
     t.status_label = ticketSvc.ticketStatusLabel(t.status);
+    t.checklist_saved = !!String(t.checklist_json || '').trim();
+    try {
+      const saved = savedSopChecklist(t.checklist_json, extraLabels).checklist || [];
+      if (t.is_consumer) {
+        t.checklist = saved.length ? saved
+          : [...sopChecklistTemplate(),
+            ...extraLabels.map(label => ({ label, done: false }))];
+      } else {
+        const byLabel = new Map(saved.map(i =>
+          [String(i.label || '').toLowerCase(), !!i.done]));
+        t.checklist = sop.GENERAL_CHECKLIST_ITEMS.map(label => ({
+          label, done: !!byLabel.get(label.toLowerCase())
+        }));
+      }
+    } catch (_) {
+      t.checklist = t.is_consumer ? sopChecklistTemplate()
+        : sop.GENERAL_CHECKLIST_ITEMS.map(label => ({ label, done: false }));
+    }
     t.sop_report = sop.sopReportSummary(t);
   }
   return tasks;
 }
 
-function techTaskStats(tasks) {
-  const list = tasks || [];
-  const active = list.filter(t => ['open', 'in_progress', 'pending']
-    .includes(String(t.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_')));
+function filterTasks(filters = {}) {
+  const status = sop.normalizeStatus(filters.status || 'all');
+  let tasks = ticketSvc.getAllTickets(
+    (!status || status === 'all') ? null : status);
+  const technicianId = sop.strictPositiveId(filters.technician_id, 'Teknisi');
+  if (technicianId) tasks = tasks.filter(t => Number(t.technician_id) === technicianId);
+  if (filters.unassigned === '1') {
+    tasks = tasks.filter(t => !t.technician_id && sop.isActiveStatus(t.status));
+  }
+  const priority = String(filters.priority || '').trim();
+  if (priority) {
+    const wanted = sop.parsePriorityStrict(priority);
+    tasks = tasks.filter(t => sop.normalizePriority(t.priority) === wanted);
+  }
+  const kind = String(filters.kind || '').trim().toLowerCase();
+  if (kind) {
+    if (!sop.TASK_KIND_KEYS.includes(kind)) throw new Error('Jenis tugas filter tidak valid.');
+    tasks = tasks.filter(t => sop.normalizeTaskKind(t.category, t) === kind);
+  }
+  const q = String(filters.q || '').trim().toLowerCase();
+  if (q) {
+    tasks = tasks.filter(t => [t.id, t.customer_name, t.customer_phone,
+      t.customer_address, t.subject, t.message, t.technician_name,
+      sop.taskKindLabel(t.category, t), sop.priorityLabel(t.priority),
+      ticketSvc.ticketStatusLabel(t.status), t.category]
+      .some(v => String(v || '').toLowerCase().includes(q)));
+  }
+  return tasks;
+}
+
+function listTechTasksPage(filters = {}) {
+  const all = filterTasks(filters);
+  const perPage = Math.min(50, Math.max(5,
+    parseInt(filters.per_page, 10) || 25));
+  const pages = Math.max(1, Math.ceil(all.length / perPage));
+  const page = Math.min(pages, Math.max(1, parseInt(filters.page, 10) || 1));
+  const tasks = enrichTasks(all.slice((page - 1) * perPage, page * perPage));
+  return { tasks, total: all.length, page, pages, perPage };
+}
+function listTechTasks(filters = {}) {
+  return listTechTasksPage({ ...filters, page: 1, per_page: 50 }).tasks;
+}
+
+/* Statistik SELALU total semua tugas, bukan hasil filter. */
+function techTaskStats() {
+  const rows = ticketSvc.getAllTickets(null);
+  const active = rows.filter(t => sop.isActiveStatus(t.status));
+  let sopComplete = 0;
+  // Kelengkapan SOP dihitung dari bukti nyata per tiket; daftar
+  // halaman tetap ringan karena hanya 25 kartu yang dirender.
+  const enriched = enrichTasks(rows.map(t => ({ ...t })));
+  sopComplete = enriched.filter(t => t.sop_report && t.sop_report.complete).length;
   return {
-    total: list.length,
+    total: rows.length,
     active: active.length,
     unassigned: active.filter(t => !t.technician_id).length,
     urgent: active.filter(t => sop.normalizePriority(t.priority) === 'urgent').length,
-    consumer: list.filter(t => t.is_consumer).length,
-    general: list.filter(t => !t.is_consumer).length,
-    sopComplete: list.filter(t => t.sop_report && t.sop_report.complete).length
+    consumer: rows.filter(t => sop.isConsumerTicket(t)).length,
+    general: rows.filter(t => !sop.isConsumerTicket(t)).length,
+    sopComplete
   };
 }
 
-// Atur penugasan/prioritas/status saja. Subjek, pesan, dan pelanggan
-// keluhan konsumen tidak disentuh sama sekali.
-function updateTechTask(id, input = {}) {
-  const ticketId = parseInt(id, 10);
-  const existing = ticketSvc.getTicketById(ticketId);
-  if (!existing) throw new Error('Tugas/tiket tidak ditemukan.');
-  const status = String(input.status || existing.status || '').trim().toLowerCase();
-  const technicianId = input.technician_id === undefined ? undefined
-    : ((input.technician_id && parseInt(input.technician_id, 10) > 0)
-      ? parseInt(input.technician_id, 10) : null);
-  const priority = sop.normalizePriority(input.priority || existing.priority);
-  // Status+penugasan dulu (gerbang stok/checklist di ticketService):
-  // bila ditolak, prioritas lama juga tidak berubah.
-  ticketSvc.updateTicketStatus(ticketId, status, technicianId);
-  const cols = ticketColumns();
-  if (cols.has('priority')) {
-    db.prepare('UPDATE tickets SET priority = ?, updated_at = (NOW_LOCAL()) WHERE id = ?')
-      .run(priority, ticketId);
+function assertTechnicianAssignable(technicianId, existing) {
+  if (!technicianId) return;
+  // Teknisi lama yang sudah terpasang boleh dipertahankan walau
+  // kini nonaktif (tidak dilepas diam-diam); penugasan BARU ke
+  // teknisi nonaktif ditolak.
+  if (existing && Number(existing.technician_id || 0) === Number(technicianId)) {
+    const row = db.prepare('SELECT id FROM technicians WHERE id = ?').get(technicianId);
+    if (!row) throw new Error('Teknisi yang dipilih tidak ditemukan. Penugasan lama tidak diubah.');
+    return;
   }
-  return { before: existing, after: ticketSvc.getTicketById(ticketId) };
+  ticketSvc.assertActiveTechnician(technicianId);
 }
 
-// Tugas umum SOP (cek jalur, pemeliharaan, stok, dll) tanpa
-// pelanggan. Keluhan konsumen tetap dibuat dari menu keluhan.
+/* Atur penugasan/prioritas/status (+ jadwal/jenis tugas umum).
+   Subjek, pesan, dan pelanggan keluhan konsumen tidak disentuh.
+   Atomik: satu transaksi, gagal = tidak ada yang berubah. */
+function updateTechTask(id, input = {}) {
+  const ticketId = sop.strictPositiveId(id, 'Tugas');
+  if (!ticketId) throw new Error('Tugas/tiket tidak ditemukan.');
+  const run = db.transaction(() => {
+    const existing = ticketSvc.getTicketById(ticketId);
+    if (!existing) throw new Error('Tugas/tiket tidak ditemukan.');
+    const beforeStatus = sop.normalizeStatus(existing.status);
+    if (input.expected_updated_at &&
+        String(input.expected_updated_at) !== String(existing.updated_at || '')) {
+      throw new Error('Tugas ini baru diubah admin lain. Muat ulang halaman agar tidak menimpa perubahan terbaru.');
+    }
+    const status = input.status === undefined || String(input.status).trim() === ''
+      ? beforeStatus : sop.normalizeStatus(input.status);
+    if (!['open', 'in_progress', 'pending', 'resolved', 'closed'].includes(status)) {
+      throw new Error('Status tugas tidak valid: ' + input.status);
+    }
+    const technicianId = input.technician_id === undefined
+      ? (existing.technician_id ? Number(existing.technician_id) : null)
+      : sop.strictPositiveId(input.technician_id, 'Teknisi');
+    assertTechnicianAssignable(technicianId, existing);
+    const priority = sop.parsePriorityStrict(input.priority, existing.priority);
+    // Buka lagi tugas selesai wajib alasan (anti WA selesai dobel
+    // tanpa jejak); simpan tanpa perubahan bukan pembukaan ulang.
+    const reopening = sop.isDoneStatus(beforeStatus) && !sop.isDoneStatus(status);
+    const reopenReason = String(input.reopen_reason || '').trim();
+    if (reopening && reopenReason.length < 5) {
+      throw new Error('Membuka lagi tugas yang sudah selesai wajib alasan (minimal 5 karakter).');
+    }
+    // Jadwal/jenis hanya tugas umum; keluhan konsumen tidak diubah.
+    const isConsumer = sop.isConsumerTicket(existing);
+    let kind = sop.normalizeTaskKind(existing.category, existing);
+    let scheduledAt = existing.scheduled_at || null;
+    let scheduledPast = false;
+    if (!isConsumer && input.kind !== undefined &&
+        String(input.kind).trim() !== '') {
+      const kindRaw = String(input.kind).trim().toLowerCase();
+      if (!sop.TASK_KIND_KEYS.includes(kindRaw) || kindRaw === 'keluhan') {
+        throw new Error('Jenis tugas tidak valid.');
+      }
+      kind = kindRaw;
+    }
+    if (!isConsumer && input.scheduled_at !== undefined) {
+      const parsed = sop.parseScheduledAt(input.scheduled_at);
+      scheduledAt = parsed.scheduledAt;
+      scheduledPast = parsed.scheduledPast;
+    }
+    // Melepas teknisi saat sedang dikerjakan mengembalikan tugas
+    // ke pool terbuka, bukan hilang dari daftar teknisi.
+    const effectiveStatus = (!technicianId && status === 'in_progress')
+      ? 'open' : status;
+    const changed =
+      effectiveStatus !== beforeStatus ||
+      Number(technicianId || 0) !== Number(existing.technician_id || 0) ||
+      priority !== sop.normalizePriority(existing.priority) ||
+      kind !== sop.normalizeTaskKind(existing.category, existing) ||
+      String(scheduledAt || '') !== String(existing.scheduled_at || '');
+    if (!changed) {
+      return { before: existing, after: existing, changed: false,
+        reopening: false, reopenReason: '', scheduledPast: false };
+    }
+    // Gerbang stok/checklist di ticketService; dalam transaksi
+    // yang sama dengan prioritas/jadwal/jenis.
+    ticketSvc.updateTicketStatus(ticketId, effectiveStatus, technicianId);
+    const cols = ticketColumns();
+    const sets = []; const values = [];
+    if (cols.has('priority')) { sets.push('priority = ?'); values.push(priority); }
+    if (!isConsumer && cols.has('category')) { sets.push('category = ?'); values.push(kind); }
+    if (!isConsumer && cols.has('scheduled_at')) {
+      sets.push('scheduled_at = ?'); values.push(scheduledAt);
+    }
+    if (!isConsumer && cols.has('due_at')) {
+      sets.push('due_at = ?'); values.push(scheduledAt);
+    }
+    if (reopening && cols.has('checklist_json')) {
+      // Bukti penyelesaian lama tidak dipakai ulang diam-diam:
+      // checklist wajib dicentang ulang teknisi.
+      sets.push("checklist_json = ''");
+    }
+    if (sets.length) {
+      db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at = (NOW_LOCAL()) WHERE id = ?`)
+        .run(...values, ticketId);
+    }
+    return { before: existing, after: ticketSvc.getTicketById(ticketId),
+      changed: true, reopening, reopenReason, scheduledPast };
+  });
+  return run();
+}
+
+/* Tugas umum SOP tanpa pelanggan (customer_id NULL). Idempotent
+   per client_request_id: klik dobel/retry tidak membuat dobel.
+   Atomik: insert + kategori/prioritas/jadwal satu transaksi. */
 function createGeneralTask(input = {}) {
   const data = sop.validateGeneralTaskInput(input);
-  if (data.technicianId &&
-      !db.prepare('SELECT id FROM technicians WHERE id = ?').get(data.technicianId)) {
-    throw new Error('Teknisi yang dipilih tidak ditemukan.');
-  }
-  const result = ticketSvc.createTicket(0, data.subject, data.message, {
-    technicianId: data.technicianId,
-    status: data.technicianId ? 'in_progress' : 'open'
+  const run = db.transaction(() => {
+    if (data.clientRequestId) {
+      const cols0 = ticketColumns();
+      if (cols0.has('client_ticket_id')) {
+        const dup = db.prepare(
+          `SELECT id FROM tickets WHERE source = 'admin-sop'
+             AND client_ticket_id = ? ORDER BY id ASC LIMIT 1`)
+          .get(data.clientRequestId);
+        if (dup) {
+          return { task: ticketSvc.getTicketById(dup.id), duplicate: true,
+            scheduledPast: data.scheduledPast };
+        }
+      }
+    }
+    assertTechnicianAssignable(data.technicianId, null);
+    const result = ticketSvc.createTicket(null, data.subject, data.message, {
+      technicianId: data.technicianId,
+      status: data.technicianId ? 'in_progress' : 'open'
+    });
+    const ticketId = Number(result.lastInsertRowid);
+    const cols = ticketColumns();
+    const sets = []; const values = [];
+    if (cols.has('category')) { sets.push('category = ?'); values.push(data.kind); }
+    if (cols.has('priority')) { sets.push('priority = ?'); values.push(data.priority); }
+    if (cols.has('source')) { sets.push('source = ?'); values.push('admin-sop'); }
+    if (cols.has('scheduled_at')) { sets.push('scheduled_at = ?'); values.push(data.scheduledAt); }
+    if (cols.has('due_at')) { sets.push('due_at = ?'); values.push(data.scheduledAt); }
+    if (cols.has('client_ticket_id') && data.clientRequestId) {
+      sets.push('client_ticket_id = ?'); values.push(data.clientRequestId);
+    }
+    if (sets.length) {
+      db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at = (NOW_LOCAL()) WHERE id = ?`)
+        .run(...values, ticketId);
+    }
+    return { task: ticketSvc.getTicketById(ticketId), duplicate: false,
+      scheduledPast: data.scheduledPast };
   });
-  const ticketId = Number(result.lastInsertRowid);
-  const cols = ticketColumns();
-  const sets = []; const values = [];
-  if (cols.has('category')) { sets.push('category = ?'); values.push(data.kind); }
-  if (cols.has('priority')) { sets.push('priority = ?'); values.push(data.priority); }
-  if (cols.has('source')) { sets.push('source = ?'); values.push('admin-sop'); }
-  if (cols.has('scheduled_at')) { sets.push('scheduled_at = ?'); values.push(data.scheduledAt); }
-  if (sets.length) {
-    db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at = (NOW_LOCAL()) WHERE id = ?`)
-      .run(...values, ticketId);
-  }
-  return ticketSvc.getTicketById(ticketId);
+  const out = run();
+  // Kompatibilitas pemanggil lama yang mengira hasil = tiket.
+  out.task.duplicate = out.duplicate;
+  out.task.scheduledPast = out.scheduledPast;
+  return out.task;
 }
 
-module.exports = { listTechTasks, techTaskStats, updateTechTask, createGeneralTask };
+/* Batalkan tugas umum yang belum dikerjakan (bukan hapus riwayat
+   keluhan konsumen). Status cancelled, bukti tetap tersimpan. */
+function cancelGeneralTask(id, reason) {
+  const ticketId = sop.strictPositiveId(id, 'Tugas');
+  const cleanReason = String(reason || '').trim();
+  if (cleanReason.length < 5) {
+    throw new Error('Alasan membatalkan tugas wajib diisi (minimal 5 karakter).');
+  }
+  const run = db.transaction(() => {
+    const existing = ticketSvc.getTicketById(ticketId);
+    if (!existing) throw new Error('Tugas/tiket tidak ditemukan.');
+    if (sop.isConsumerTicket(existing)) {
+      throw new Error('Keluhan konsumen tidak dibatalkan dari Tugas Teknisi; gunakan menu Keluhan Pelanggan.');
+    }
+    if (sop.normalizeStatus(existing.status) === 'cancelled') {
+      return { before: existing, after: existing, changed: false };
+    }
+    if (sop.isDoneStatus(existing.status)) {
+      throw new Error('Tugas yang sudah selesai tidak bisa dibatalkan.');
+    }
+    db.prepare(`UPDATE tickets SET status = 'cancelled',
+      technician_notes = CASE WHEN TRIM(COALESCE(technician_notes,'')) = ''
+        THEN ? ELSE technician_notes || ' | Batal: ' || ? END,
+      updated_at = (NOW_LOCAL()) WHERE id = ?`)
+      .run('Batal: ' + cleanReason.slice(0, 300), cleanReason.slice(0, 300), ticketId);
+    return { before: existing, after: ticketSvc.getTicketById(ticketId), changed: true };
+  });
+  return run();
+}
+
+module.exports = { listTechTasks, listTechTasksPage, techTaskStats,
+  updateTechTask, createGeneralTask, cancelGeneralTask };

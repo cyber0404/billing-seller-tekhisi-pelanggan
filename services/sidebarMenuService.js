@@ -308,7 +308,7 @@ function enrichMenu(menu, states) {
     hidden,
     premium: isPremiumMenu(menu.key),
     hrefResolved: menu.href,
-    lockedMessage: locked
+    lockedMessage: locked && isPremiumMenu(menu.key)
       ? `Menu premium "${menu.labelDefault}" terkunci. Aktivasi lifetime Rp250.000 sekali donasi untuk 1 device, verifikasi manual lewat WhatsApp ${getFeatureContactPhone()} dengan ID instalasi ${formatInstallId(getOrCreateInstallId())}. Kode sekali pakai khusus device ini.`
       : ''
   };
@@ -450,6 +450,12 @@ function evaluateMenuAccess(menuKey, session) {
     return { allowed: false, state, menu, reason: 'hidden' };
   }
   if (state === STATE_LOCKED) {
+    // Terkunci premium hanya menu premium; menu biasa yang
+    // ter-set locked diperlakukan tersembunyi, bukan ditawari
+    // aktivasi lifetime Rp250.000 yang tidak relevan.
+    if (!isPremiumMenu(menu.key)) {
+      return { allowed: false, state: STATE_HIDDEN, menu, reason: 'hidden' };
+    }
     return { allowed: false, state, menu, reason: 'locked' };
   }
   return { allowed: true, state, menu, reason: null };

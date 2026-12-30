@@ -9765,7 +9765,7 @@ router.get('/tech/pool', requireTechApiAuth, (req, res) => {
     for (const c of customers) customerMap[c.id] = c;
     const enriched = open.map(t => ({
       ...t,
-      customer_name: customerMap[t.customer_id]?.name || `Pelanggan #${t.customer_id}`,
+      customer_name: customerMap[t.customer_id]?.name || (t.customer_id ? `Pelanggan #${t.customer_id}` : 'Tugas Umum / Pemeliharaan Admin'),
       customer_phone: customerMap[t.customer_id]?.phone || '',
       customer_address: customerMap[t.customer_id]?.address || ''
     }));
@@ -11923,7 +11923,7 @@ function assertTechCustomerAccess(actor, customer) {
   }
 }
 const TECH_TICKET_SELECT = `
-  SELECT t.*, c.name AS customer_name, c.phone AS customer_phone, c.address AS customer_address,
+  SELECT t.*, COALESCE(c.name, 'Tugas Umum / Pemeliharaan Admin') AS customer_name, c.phone AS customer_phone, c.address AS customer_address,
          c.area AS customer_area, c.lat AS customer_lat, c.lng AS customer_lng,
          c.pppoe_username AS customer_pppoe_username, c.odp_id AS customer_odp_id,
          c.pon_port AS customer_pon_port, tech.name AS technician_name,
@@ -12015,7 +12015,7 @@ function techTicketLists(actor, limit = 20) {
   // open/in_progress/pending, selesai legacy resolved/closed/
   // done/completed/selesai/ditutup (audit42 #1).
   const tStatus = "REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status, ''))), '-', '_'), ' ', '_')";
-  const poolWhere = `${tStatus} = 'open' AND (t.technician_id IS NULL OR t.technician_id = 0) AND ${filter.where}`;
+  const poolWhere = `${tStatus} = 'open' AND (t.technician_id IS NULL OR t.technician_id = 0) AND (t.customer_id IS NULL OR t.customer_id = 0 OR (${filter.where}))`;
   const q = (where, params, order = 't.created_at DESC') =>
     db.prepare(`${TECH_TICKET_SELECT} WHERE ${where} ORDER BY ${order} LIMIT ?`).all(...params, lim).map(techTicketApi);
   const count = (where, params) =>

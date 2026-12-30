@@ -29,7 +29,9 @@ test('jenis tugas: keluhan konsumen dikenali, kategori lama tidak ditebak', () =
   assert.equal(sop.normalizeTaskKind('', { customer_id: 7 }), 'keluhan');
   assert.equal(sop.normalizeTaskKind('', { customer_id: 0 }), 'umum');
   assert.equal(sop.normalizeTaskKind('cek-jalur', { customer_id: 0 }), 'cek-jalur');
-  assert.equal(sop.normalizeTaskKind('kategori-asing', { customer_id: 7 }), 'keluhan');
+  assert.equal(sop.normalizeTaskKind('kategori-asing', { customer_id: 7 }), 'umum');
+  assert.equal(sop.normalizeTaskKind('perbaikan', { customer_id: 7 }), 'perbaikan');
+  assert.equal(sop.isConsumerTicket({ customer_id: 7, category: 'perbaikan' }), false);
   assert.equal(sop.isConsumerTicket({ customer_id: 7 }), true);
   assert.equal(sop.isConsumerTicket({ customer_id: 0 }), false);
   assert.equal(sop.priorityLabel('urgent'), 'Darurat');
@@ -43,7 +45,7 @@ test('tugas umum SOP valid; keluhan konsumen ditolak dari halaman tugas', () => 
   assert.equal(ok.kind, 'cek-jalur');
   assert.equal(ok.technicianId, 3);
   assert.equal(ok.priority, 'high');
-  assert.equal(ok.scheduledAt, '2026-12-31 08:00');
+  assert.equal(ok.scheduledAt, '2026-12-31 08:00:00');
   assert.throws(() => sop.validateGeneralTaskInput({
     kind: 'keluhan', subject: 'x', message: 'y' }), /Keluhan Pelanggan/);
   assert.throws(() => sop.validateGeneralTaskInput({
@@ -67,7 +69,9 @@ test('ringkasan laporan SOP jujur: belum lengkap tidak dikarang lengkap', () => 
 
 test('rute + menu: halaman khusus admin, keluhan konsumen tidak diubah', () => {
   const routes = read('routes/adminPortal.js');
-  assert.match(routes, /router\.get\('\/tech-tasks', requireAdminSession, restrictToAdmin,\s*\n\s*requireSidebarMenuAccess\('tech_tasks'\)/);
+  // Menu disembunyikan hanya menyembunyikan menu; halaman admin
+  // tetap restrictToAdmin dan tidak dimatikan requireSidebarMenuAccess.
+  assert.match(routes, /router\.get\('\/tech-tasks', requireAdminSession, restrictToAdmin, \(req, res\)/);
   assert.match(routes, /router\.post\('\/tech-tasks\/create', requireAdminSession, restrictToAdmin/);
   assert.match(routes, /router\.post\('\/tech-tasks\/:id\/update', requireAdminSession, restrictToAdmin/);
   const service = read('services/techTaskService.js');
@@ -83,7 +87,8 @@ test('rute + menu: halaman khusus admin, keluhan konsumen tidak diubah', () => {
 });
 
 test('tampilan: isi sesuai permintaan Imam + responsif', () => {
-  const view = read('views/admin/tech_tasks.ejs');
+  const view = read('views/admin/tech_tasks.ejs') +
+    read('views/admin/partials/tech_tasks_list.ejs');
   for (const label of ['Tugas Teknisi', 'SOP Teknisi WiFi Gobes.Net',
     'Buat Tugas Umum SOP', 'Keluhan Konsumen (tidak diubah di sini)',
     'Foto Sebelum / Sesudah', 'Stok / Bahan Terpakai', 'Catatan Hasil',

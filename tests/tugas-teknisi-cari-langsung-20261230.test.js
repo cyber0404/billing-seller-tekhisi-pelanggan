@@ -16,8 +16,8 @@ test('kotak cari ketik langsung: input memicu pencarian tanpa tombol', () => {
   const view = read('views/admin/tech_tasks.ejs');
   assert.match(view, /id="tt-filter-form"/);
   assert.match(view, /id="tt-q" name="q"[\s\S]*?autocomplete="off"/);
-  assert.match(view, /input\.addEventListener\('input',schedule\)/);
-  assert.match(view, /setTimeout\(liveSearch,300\)/);
+  assert.match(view, /input\.addEventListener\('input',function\(\)\{schedule\(false\);\}\);/);
+  assert.match(view, /setTimeout\(function\(\)\{liveSearch\(push\);\},300\)/);
   assert.match(view, /ketik nama pelanggan \(mis\. Asep\) hasil langsung keluar sendiri/);
   // Filter lain ikut hidup, tombol Cari/Enter tetap ada.
   assert.match(view, /querySelectorAll\('select,input\[type="checkbox"\]'\)/);
@@ -29,19 +29,19 @@ test('hasil diambil dari server sama, daftar+jumlah diganti tanpa reload', () =>
   assert.match(view, /id="tt-list"/);
   assert.match(view, /id="tt-count"/);
   assert.match(view, /new URLSearchParams\(new FormData\(form\)\)/);
-  assert.match(view, /fetch\(url,\{credentials:'same-origin'/);
-  assert.match(view, /list\.innerHTML=fresh\.innerHTML/);
-  assert.match(view, /count\.textContent=freshCount\.textContent/);
+  assert.match(view, /partial','1'/);
+  assert.match(view, /list\.innerHTML=data\.html/);
+  assert.match(view, /count\.textContent=data\.total/);
   // Jawaban lama tidak menimpa ketikan terbaru; gagal ambil hasil
-  // menyaring daftar tampil, layar tidak dikosongkan.
+  // memberi peringatan jelas, daftar lama tidak dikosongkan.
   assert.match(view, /if\(mySeq!==seq\)return;/);
-  assert.match(view, /card\.textContent\.toLowerCase\(\)\.includes\(q\)/);
+  assert.match(view, /Pencarian langsung gagal/);
 });
 
 test('server: q menyaring nama pelanggan/teknisi/keluhan/nomor tiket', () => {
   const service = read('services/techTaskService.js');
   assert.match(service, /const q = String\(filters\.q \|\| ''\)\.trim\(\)\.toLowerCase\(\);/);
-  assert.match(service, /\[t\.id, t\.customer_name, t\.customer_phone,\s*\n\s*t\.subject, t\.message, t\.technician_name\]/);
+  assert.match(service, /t\.customer_address, t\.subject, t\.message, t\.technician_name,/);
   // Logika saring yang sama: "asep" menemukan pelanggan ASEP.
   const tasks = [
     { id: 1, customer_name: 'ASEP HIDAYAT', customer_phone: '08', subject: 'Gangguan', message: '', technician_name: 'Budi' },
@@ -58,6 +58,6 @@ test('server: q menyaring nama pelanggan/teknisi/keluhan/nomor tiket', () => {
 test('rute tetap khusus admin; keluhan konsumen tidak diubah', () => {
   const routes = read('routes/adminPortal.js');
   assert.match(routes, /router\.get\('\/tech-tasks', requireAdminSession, restrictToAdmin,/);
-  const view = read('views/admin/tech_tasks.ejs');
+  const view = read('views/admin/partials/tech_tasks_list.ejs');
   assert.match(view, /Keluhan Konsumen \(tidak diubah di sini\)/);
 });

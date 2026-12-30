@@ -173,7 +173,7 @@ function logAdminActivity(req, action, entityType, actorName, details) {
     auditSvc.logAuditTrail({
       action,
       entity_type: entityType,
-      entity_id: null,
+      entity_id: details && details.entity_id !== undefined ? details.entity_id : null,
       actor_type: 'admin',
       actor_id: String(actorName || 'admin').slice(0, 80),
       actor_name: String(actorName || 'Admin').slice(0, 80),
@@ -6333,54 +6333,111 @@ router.get('/tickets', requireAdminSession, requireSidebarMenuAccess('tickets'),
   const stats = ticketSvc.getTicketStats();
   const customers = customerSvc.getAllCustomers();
   const techSvc = require('../services/techService');
-  const technicians = techSvc.getAllTechnicians().filter(t => t.is_active === 1)
+  const technicians = techSvc.getAllTechnicians().filter(t => techSvc.techIsActive(t.is_active))
     .map(t => ({ ...t, name: adminSvc.cleanPersonName(t.name) }));
-  
+
   res.render('admin/tickets', {
-    title: 'Keluhan & Tugas Teknisi', company: company(), activePage: 'tickets',
+    title: 'Keluhan Pelanggan', company: company(), activePage: 'tickets',
     tickets, stats, customers, technicians, filterStatus: status, msg: flashMsg(req)
   });
 });
 
 // ─── TUGAS TEKNISI (SOP Teknisi WiFi, Imam 2026-12-30) ────────────────────
 // Halaman khusus admin mengawal tiket yang sama dengan Keluhan
-// Pelanggan: penugasan teknisi, prioritas, status, foto sebelum/
-// sesudah, lokasi/jam, stok, dan laporan SOP. Isi keluhan konsumen
-// tidak diubah dari halaman ini.
+// Pelanggan. Isi keluhan konsumen tidak diubah dari halaman ini.
+// Menu sidebar disembunyikan hanya menyembunyikan menu; halaman
+// admin ini tetap bisa dibuka/disimpan langsung (restrictToAdmin).
 const techTaskSvc = require('../services/techTaskService');
 const techTaskSop = require('../utils/techTaskSop');
 
-router.get('/tech-tasks', requireAdminSession, restrictToAdmin,
-  requireSidebarMenuAccess('tech_tasks'), (req, res) => {
-    const filters = {
-      status: String(req.query.status || 'all'),
-      technician_id: String(req.query.technician_id || ''),
-      priority: String(req.query.priority || ''),
-      kind: String(req.query.kind || ''),
-      unassigned: String(req.query.unassigned || ''),
-      q: String(req.query.q || '')
-    };
-    const tasks = techTaskSvc.listTechTasks(filters);
-    const techSvc = require('../services/techService');
-    const technicians = techSvc.getAllTechnicians().filter(t => t.is_active === 1)
-      .map(t => ({ ...t, name: adminSvc.cleanPersonName(t.name) }));
-    res.render('admin/tech_tasks', {
+function techTaskHumanError(e) {
+  const msg = String(e && e.message || e || '');
+  if (/FOREIGN KEY/i.test(msg)) {
+    return 'Data yang dipilih tidak ditemukan (pelanggan/teknisi mungkin sudah dihapus). Tugas tidak disimpan.';
+  }
+  if (/SQLITE_|constraint/i.test(msg)) {
+    return 'Tugas tidak bisa disimpan karena data bentrok di database. Muat ulang halaman lalu coba lagi.';
+  }
+  return msg || 'Terjadi kesalahan. Tugas tidak disimpan.';
+}
+function techTaskTechnicians() {
+  const techSvc = require('../services/techService');
+  return techSvc.getAllTechnicians()
+    .map(t => ({ ...t, name: adminSvc.cleanPersonName(t.name),
+      active: techSvc.techIsActive(t.is_active) }));
+}
+function techTaskFilters(req) {
+  return {
+    status: String(req.query.status || 'all'),
+    technician_id: String(req.query.technician_id || ''),
+    priority: String(req.query.priority || ''),
+    kind: String(req.query.kind || ''),
+    unassigned: String(req.query.unassigned || ''),
+    q: String(req.query.q || ''),
+    page: String(req.query.page || '1')
+  };
+}
+function techTaskNotifyFailures(req, failures, ticketId) {
+  if (!failures.length) return '';
+  req.session._techTaskNotifyRetry = Number(ticketId) || null;
+  return ' Namun notifikasi gagal diantrekan (' + failures.join('; ') +
+    '). Tugas tetap tersimpan; gunakan tombol Kirim Ulang Notifikasi.';
+}
+
+router.get('/tech-tasks', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const filters = techTaskFilters(req);
+    const pageData = techTaskSvc.listTechTasksPage(filters);
+    const stats = techTaskSvc.techTaskStats();
+    const technicians = techTaskTechnicians();
+    const viewData = {
       title: 'Tugas Teknisi', company: company(), activePage: 'tech_tasks',
-      tasks, stats: techTaskSvc.techTaskStats(tasks), technicians, filters,
+      tasks: pageData.tasks, total: pageData.total, page: pageData.page,
+      pages: pageData.pages, perPage: pageData.perPage,
+      stats, technicians, filters,
       sopPoints: techTaskSop.SOP_TEKNISI_WIFI,
       taskKinds: techTaskSop.TASK_KINDS, priorities: techTaskSop.PRIORITIES,
+      form: req.session._techTaskForm || null,
+      notifyRetryId: req.session._techTaskNotifyRetry || null,
+      formToken: crypto.randomBytes(12).toString('hex'),
       msg: flashMsg(req)
-    });
-  });
+    };
+    delete req.session._techTaskForm;
+    if (String(req.query.partial || '') === '1') {
+      // Pencarian langsung: hanya daftar + statistik, bukan
+      // halaman penuh (sidebar/SOP/form tidak ikut terkirim).
+      return res.render('admin/partials/tech_tasks_list', viewData,
+        (err, html) => {
+          if (err) return res.status(500).json({ success: false, message: 'Daftar tugas gagal dimuat.' });
+          return res.json({ success: true, html, total: pageData.total,
+            page: pageData.page, pages: pageData.pages, stats });
+        });
+    }
+    return res.render('admin/tech_tasks', viewData);
+  } catch (e) {
+    if (String(req.query.partial || '') === '1') {
+      return res.status(400).json({ success: false, message: techTaskHumanError(e) });
+    }
+    req.session._msg = { type: 'error', text: 'Gagal membuka Tugas Teknisi: ' + techTaskHumanError(e) };
+    return res.redirect('/admin');
+  }
+});
 
 router.post('/tech-tasks/create', requireAdminSession, restrictToAdmin,
-  requireSidebarMenuAccess('tech_tasks'),
   express.urlencoded({ extended: true }), (req, res) => {
+    const body = req.body || {};
     try {
-      const task = techTaskSvc.createGeneralTask(req.body || {});
+      const task = techTaskSvc.createGeneralTask(body);
+      if (task.duplicate) {
+        req.session._msg = { type: 'success',
+          text: `Tugas #${task.id} sudah dibuat dari kiriman sebelumnya; tidak dibuat dobel.` };
+        return res.redirect('/admin/tech-tasks');
+      }
       logAdminActivity(req, 'CREATE', 'tickets',
         req.session.adminName || req.session.username || 'Admin',
-        { message: `Tugas teknisi umum #${task.id} dibuat (${task.category || 'umum'}): ${String(task.subject || '').slice(0, 120)}` });
+        { entity_id: task.id,
+          message: `Tugas teknisi umum #${task.id} dibuat (${task.category || 'umum'}): ${String(task.subject || '').slice(0, 120)}` });
+      const failures = [];
       try {
         const techSvc = require('../services/techService');
         const tech = task.technician_id ? techSvc.getTechById(task.technician_id) : null;
@@ -6390,7 +6447,8 @@ router.post('/tech-tasks/create', requireAdminSession, restrictToAdmin,
           title: `🎫 Tugas teknisi baru #${task.id}`,
           body: `Tugas umum: ${task.subject} ${task.message}`.trim(),
           speech: `Tugas teknisi baru nomor ${task.id}. ${task.subject}`,
-          payload: { ticketId: task.id, technicianId: task.technician_id },
+          payload: { ticketId: task.id, technicianId: task.technician_id,
+            ticketPool: !task.technician_id },
           telegramText: `📌 *TUGAS TEKNISI BARU DARI ADMIN*\n\n` +
             `🎫 *ID Tiket:* #${task.id}\n` +
             `🛠️ *Teknisi:* ${tech ? tech.name : 'belum ditugaskan (semua teknisi via aplikasi)'}\n` +
@@ -6398,30 +6456,67 @@ router.post('/tech-tasks/create', requireAdminSession, restrictToAdmin,
             `💬 *Detail:* ${task.message}\n\n` +
             `Silakan cek di portal teknisi/admin untuk menindaklanjuti.`
         });
+      } catch (e) { failures.push('Telegram/aplikasi: ' + techTaskHumanError(e)); }
+      try {
         require('../services/techWaNotifyService').notifyTicketNew({
           ticketId: Number(task.id), source: 'Admin' });
-      } catch (_) {}
-      req.session._msg = { type: 'success', text: 'Tugas teknisi berhasil dibuat!' };
+      } catch (e) { failures.push('WhatsApp: ' + techTaskHumanError(e)); }
+      req.session._msg = { type: failures.length ? 'error' : 'success',
+        text: 'Tugas teknisi berhasil dibuat!' +
+          (task.scheduledPast ? ' Perhatian: jadwal yang dipilih sudah lewat.' : '') +
+          techTaskNotifyFailures(req, failures, task.id) };
     } catch (e) {
-      req.session._msg = { type: 'error', text: 'Gagal membuat tugas: ' + e.message };
+      // Isian form dipertahankan agar tidak mengetik ulang.
+      req.session._techTaskForm = {
+        kind: String(body.kind || ''), subject: String(body.subject || ''),
+        message: String(body.message || ''),
+        technician_id: String(body.technician_id || ''),
+        priority: String(body.priority || 'normal'),
+        scheduled_at: String(body.scheduled_at || ''),
+        client_request_id: String(body.client_request_id || '')
+      };
+      logAdminActivity(req, 'CREATE_FAILED', 'tickets',
+        req.session.adminName || req.session.username || 'Admin',
+        { message: 'Gagal membuat tugas teknisi umum: ' + techTaskHumanError(e) });
+      req.session._msg = { type: 'error', text: 'Gagal membuat tugas: ' + techTaskHumanError(e) };
     }
-    res.redirect('/admin/tech-tasks');
+    return res.redirect('/admin/tech-tasks');
   });
 
 router.post('/tech-tasks/:id/update', requireAdminSession, restrictToAdmin,
-  requireSidebarMenuAccess('tech_tasks'),
   express.urlencoded({ extended: true }), (req, res) => {
     try {
-      const { before, after } = techTaskSvc.updateTechTask(req.params.id, req.body || {});
+      const { before, after, changed, reopening, reopenReason, scheduledPast } =
+        techTaskSvc.updateTechTask(req.params.id, req.body || {});
+      if (!changed) {
+        req.session._msg = { type: 'success', text: 'Tidak ada perubahan; penugasan tetap seperti sebelumnya.' };
+        return res.redirect(safeBackRedirect(req, '/admin/tech-tasks'));
+      }
       logAdminActivity(req, 'UPDATE', 'tickets',
         req.session.adminName || req.session.username || 'Admin',
-        { message: `Penugasan tugas #${after.id} diperbarui: teknisi ${before.technician_id || '-'}→${after.technician_id || '-'}, prioritas ${before.priority || 'normal'}→${after.priority || 'normal'}, status ${before.status}→${after.status}. Isi keluhan tidak diubah.` });
-      try {
-        require('../services/techWaNotifyService').notifyTicketStatusChanged({
-          ticketId: Number(after.id), fromStatus: before.status,
-          toStatus: after.status, actorName: 'Admin' });
-        if (after.technician_id &&
-            Number(before.technician_id || 0) !== Number(after.technician_id)) {
+        { entity_id: after.id,
+          message: `Penugasan tugas #${after.id} diperbarui: teknisi ${before.technician_id || '-'}→${after.technician_id || '-'}, prioritas ${before.priority || 'normal'}→${after.priority || 'normal'}, status ${before.status}→${after.status}.` +
+            (reopening ? ` Dibuka lagi, alasan: ${reopenReason.slice(0, 200)}.` : '') +
+            ' Isi keluhan tidak diubah.' });
+      const failures = [];
+      const statusChanged = techTaskSop.normalizeStatus(before.status) !==
+        techTaskSop.normalizeStatus(after.status);
+      const techChanged = Number(before.technician_id || 0) !==
+        Number(after.technician_id || 0);
+      // Satu simpan = notifikasi seperlunya saja: status berubah
+      // tanpa ganti teknisi, atau penugasan baru, atau selesai.
+      // Selesai tidak ditambah kabar status terpisah (anti-spam).
+      const completedNow = statusChanged &&
+        techTaskSop.isDoneStatus(after.status);
+      if (statusChanged && !completedNow && !techChanged) {
+        try {
+          require('../services/techWaNotifyService').notifyTicketStatusChanged({
+            ticketId: Number(after.id), fromStatus: before.status,
+            toStatus: after.status, actorName: 'Admin' });
+        } catch (e) { failures.push('status WhatsApp/Telegram: ' + techTaskHumanError(e)); }
+      }
+      if (techChanged && after.technician_id) {
+        try {
           const techSvc = require('../services/techService');
           const newTech = techSvc.getTechById(after.technician_id);
           const assignVersion = require('../services/techWaNotifyService')
@@ -6431,7 +6526,7 @@ router.post('/tech-tasks/:id/update', requireAdminSession, restrictToAdmin,
             telegramDedupeKey: `ticket:assigned:${after.id}:${after.technician_id}:v${assignVersion}`,
             type: 'ticket_assigned', severity: 'info', immediate: true,
             title: `📌 Tiket #${after.id} ditugaskan ke ${newTech ? newTech.name : 'teknisi'}`,
-            body: `${after.customer_name || 'Pelanggan'}: ${after.subject || ''}`,
+            body: `${after.customer_name || 'Tugas umum'}: ${after.subject || ''}`,
             speech: `Tiket nomor ${after.id} ditugaskan ke teknisi ${newTech ? newTech.name : ''}.`,
             payload: { ticketId: after.id, technicianId: after.technician_id }
           });
@@ -6440,17 +6535,80 @@ router.post('/tech-tasks/:id/update', requireAdminSession, restrictToAdmin,
             techName: newTech ? newTech.name : '',
             previousTechnicianId: before.technician_id || null,
             assignmentVersion: assignVersion });
-        }
-        if (['resolved', 'closed'].includes(String(after.status || '').toLowerCase())) {
+        } catch (e) { failures.push('penugasan WhatsApp/Telegram: ' + techTaskHumanError(e)); }
+      }
+      if (completedNow) {
+        try {
           require('../services/techWaNotifyService').notifyTicketCompleted({
             ticket: after, techName: after.technician_name || 'Admin', extra: {} });
-        }
-      } catch (_) {}
-      req.session._msg = { type: 'success', text: 'Penugasan tugas berhasil diperbarui. Isi keluhan konsumen tidak diubah.' };
+        } catch (e) { failures.push('selesai WhatsApp/Telegram: ' + techTaskHumanError(e)); }
+      }
+      req.session._msg = { type: failures.length ? 'error' : 'success',
+        text: 'Penugasan tugas berhasil diperbarui. Isi keluhan konsumen tidak diubah.' +
+          (scheduledPast ? ' Perhatian: jadwal yang dipilih sudah lewat.' : '') +
+          techTaskNotifyFailures(req, failures, after.id) };
     } catch (e) {
-      req.session._msg = { type: 'error', text: 'Gagal memperbarui tugas: ' + e.message };
+      logAdminActivity(req, 'UPDATE_FAILED', 'tickets',
+        req.session.adminName || req.session.username || 'Admin',
+        { entity_id: req.params.id,
+          message: 'Gagal memperbarui tugas teknisi: ' + techTaskHumanError(e) });
+      req.session._msg = { type: 'error', text: 'Gagal memperbarui tugas: ' + techTaskHumanError(e) };
     }
-    res.redirect(safeBackRedirect(req, '/admin/tech-tasks'));
+    return res.redirect(safeBackRedirect(req, '/admin/tech-tasks'));
+  });
+
+router.post('/tech-tasks/:id/cancel', requireAdminSession, restrictToAdmin,
+  express.urlencoded({ extended: true }), (req, res) => {
+    try {
+      const { after, changed } = techTaskSvc.cancelGeneralTask(
+        req.params.id, req.body && req.body.reason);
+      if (changed) {
+        logAdminActivity(req, 'CANCEL', 'tickets',
+          req.session.adminName || req.session.username || 'Admin',
+          { entity_id: after.id,
+            message: `Tugas umum #${after.id} dibatalkan. Alasan: ${String(req.body.reason || '').trim().slice(0, 200)}` });
+      }
+      req.session._msg = { type: 'success',
+        text: changed ? 'Tugas umum dibatalkan; riwayat tetap tersimpan.' : 'Tugas sudah dibatalkan sebelumnya.' };
+    } catch (e) {
+      req.session._msg = { type: 'error', text: 'Gagal membatalkan tugas: ' + techTaskHumanError(e) };
+    }
+    return res.redirect(safeBackRedirect(req, '/admin/tech-tasks'));
+  });
+
+// Kirim ulang notifikasi yang gagal antre; dedupe kunci yang sama
+// mencegah dobel bila ternyata sudah terantre.
+router.post('/tech-tasks/:id/retry-notify', requireAdminSession, restrictToAdmin,
+  express.urlencoded({ extended: true }), (req, res) => {
+    try {
+      const task = ticketSvc.getTicketById(
+        techTaskSop.strictPositiveId(req.params.id, 'Tugas'));
+      if (!task) throw new Error('Tugas/tiket tidak ditemukan.');
+      const failures = [];
+      try {
+        require('../services/adminNotifyService').notify({
+          dedupeKey: `ticket_new:${task.id}`,
+          type: 'ticket_new', severity: 'warning', immediate: true,
+          title: `🎫 Tugas teknisi #${task.id}`,
+          body: `${task.customer_name || 'Tugas umum'}: ${task.subject || ''}`,
+          speech: `Tugas teknisi nomor ${task.id}. ${task.subject || ''}`,
+          payload: { ticketId: task.id, technicianId: task.technician_id,
+            ticketPool: !task.technician_id }
+        });
+      } catch (e) { failures.push('Telegram/aplikasi: ' + techTaskHumanError(e)); }
+      try {
+        require('../services/techWaNotifyService').notifyTicketNew({
+          ticketId: Number(task.id), source: 'Admin (kirim ulang)' });
+      } catch (e) { failures.push('WhatsApp: ' + techTaskHumanError(e)); }
+      if (!failures.length) delete req.session._techTaskNotifyRetry;
+      req.session._msg = { type: failures.length ? 'error' : 'success',
+        text: failures.length
+          ? 'Notifikasi masih gagal diantrekan: ' + failures.join('; ')
+          : 'Notifikasi tugas diantrekan ulang (dedupe mencegah dobel).' };
+    } catch (e) {
+      req.session._msg = { type: 'error', text: 'Gagal kirim ulang notifikasi: ' + techTaskHumanError(e) };
+    }
+    return res.redirect(safeBackRedirect(req, '/admin/tech-tasks'));
   });
 
 // Arsip chat per tiket: khusus admin utama (kasir tidak ikut), bisa dicari,
@@ -6546,9 +6704,14 @@ router.post('/tickets/create', requireAdminSession, express.urlencoded({ extende
       return res.redirect('/admin/tickets');
     }
 
-    const custId = customer_id ? parseInt(customer_id, 10) : 0;
-    const techId = technician_id ? parseInt(technician_id, 10) : null;
-    const ticketStatus = String(status || (techId ? 'in_progress' : 'open')).trim().toLowerCase();
+    // Kosong/0 = tugas umum (customer_id NULL); ID rusak ditolak
+    // pesan manusiawi oleh service, bukan FOREIGN KEY mentah.
+    const custId = (customer_id === undefined || customer_id === null ||
+      String(customer_id).trim() === '' || String(customer_id).trim() === '0')
+      ? null : techTaskSop.strictPositiveId(customer_id, 'Pelanggan');
+    const techId = techTaskSop.strictPositiveId(technician_id, 'Teknisi');
+    const ticketStatus = techTaskSop.normalizeStatus(
+      status || (techId ? 'in_progress' : 'open'));
     if (!['open', 'in_progress', 'pending'].includes(ticketStatus)) {
       req.session._msg = { type: 'error', text: 'Tiket baru tidak bisa langsung selesai: teknisi wajib mengerjakan dan mengirim laporan stok dulu (ada bahan terpakai atau tidak pakai bahan).' };
       return res.redirect('/admin/tickets');
@@ -6622,8 +6785,9 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
       return res.redirect(safeBackRedirect(req, '/admin'));
     }
     const cashierOnly = isCashierOnlySession(req);
+    const canonicalStatus = techTaskSop.normalizeStatus(status);
     if (cashierOnly) {
-      if (['resolved', 'closed'].includes(String(status).trim().toLowerCase())) {
+      if (['resolved', 'closed'].includes(canonicalStatus)) {
         req.session._msg = { type: 'error', text: 'Kasir tidak boleh menyelesaikan/menutup tiket. Minta Admin/teknisi.' };
         return res.redirect(safeBackRedirect(req, '/admin'));
       }
@@ -6639,10 +6803,10 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
     // technician_id tidak dikirim = penugasan tetap; kosong eksplisit
     // dari admin = lepas penugasan.
     const techId = technician_id === undefined ? undefined
-      : ((technician_id && parseInt(technician_id, 10) > 0) ? parseInt(technician_id, 10) : null);
-    if (['resolved', 'closed'].includes(String(status || '').toLowerCase()) && oldTicket &&
+      : techTaskSop.strictPositiveId(technician_id, 'Teknisi');
+    if (['resolved', 'closed'].includes(canonicalStatus) && oldTicket &&
         (oldTicket.technician_id || techId) &&
-        !['resolved', 'closed'].includes(String(oldTicket.status || '').toLowerCase())) {
+        !techTaskSop.isDoneStatus(oldTicket.status)) {
       const hasStockReport = techStockReports.validTicketStockReport(Number(ticketId));
       if (!hasStockReport) {
         req.session._msg = { type: 'error', text: 'Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu (ada bahan terpakai atau tidak pakai bahan).' };
@@ -6650,14 +6814,17 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
       }
     }
     if (contentChanged) ticketSvc.updateTicketContent(ticketId, { subject, message });
-    ticketSvc.updateTicketStatus(ticketId, status, techId);
+    ticketSvc.updateTicketStatus(ticketId, canonicalStatus, techId);
     if (contentChanged) {
       logAdminActivity(req, 'UPDATE', 'tickets',
         req.session.adminName || req.session.username || 'Admin',
         { message: `Subjek/pesan tiket #${ticketId} diubah dari "${String(oldTicket.subject || '').slice(0, 80)}" menjadi "${String(subject).trim().slice(0, 80)}". Alasan: ${String(edit_reason).trim().slice(0, 150)}` });
     }
-    try { require('../services/techWaNotifyService').notifyTicketStatusChanged({
-      ticketId: Number(ticketId), fromStatus: oldTicket?.status, toStatus: status, actorName: 'Admin' }); } catch (_) {}
+    if (techTaskSop.normalizeStatus(oldTicket?.status) !== canonicalStatus &&
+        !techTaskSop.isDoneStatus(canonicalStatus)) {
+      try { require('../services/techWaNotifyService').notifyTicketStatusChanged({
+        ticketId: Number(ticketId), fromStatus: oldTicket?.status, toStatus: canonicalStatus, actorName: 'Admin' }); } catch (_) {}
+    }
     req.session._msg = { type: 'success', text: contentChanged ? 'Keluhan berhasil diperbarui (subjek/pesan, status & penugasan).' : 'Status & penugasan keluhan berhasil diperbarui.' };
 
     // Penugasan teknisi (Imam 23 Des): WA admin + WA pelanggan +
@@ -6707,7 +6874,8 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
 
     // Tiket selesai (Imam 23 Des): WA admin + WA pelanggan/user +
     // Telegram + aplikasi, satu pintu techWaNotify (dedupe+waGuard).
-    if (['resolved', 'closed'].includes(String(status || '').toLowerCase()) && oldTicket) {
+    if (techTaskSop.isDoneStatus(canonicalStatus) && oldTicket &&
+        !techTaskSop.isDoneStatus(oldTicket.status)) {
       // Retry tiket sudah selesai juga mengantre WA lagi; dedupe
       // per tiket+completed_at+nomor mencegah dobel.
       try {

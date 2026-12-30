@@ -203,7 +203,8 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS tickets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    -- NULL = tugas umum SOP tanpa pelanggan (bukan 0).
+    customer_id INTEGER REFERENCES customers(id) ON DELETE CASCADE,
     subject TEXT NOT NULL,
     message TEXT NOT NULL,
     status TEXT DEFAULT 'open', -- open, in_progress, resolved
@@ -1710,6 +1711,23 @@ try {
   try { require('../services/moneyAudit32Service').ensureMoneyAudit32Schema(db); } catch (e) { console.warn('[DB] Audit32 schema:', e.message); }
 } catch (e) {
   console.error('Failed to migrate technician API tables:', e);
+}
+
+// Tugas umum SOP tanpa pelanggan: tickets.customer_id boleh NULL.
+// Database lama NOT NULL dibangunk ulang hati-hati (backup VACUUM
+// INTO dulu, transaksi, foreign_key_check); gagal = rollback,
+// tabel lama utuh dan aplikasi tetap jalan.
+try {
+  const ticketMigration = require('./ticketsCustomerNullableMigration')
+    .migrateTicketsCustomerNullable(db, {
+      backupDir: path.join(dbDir, 'backups')
+    });
+  if (ticketMigration.migrated) {
+    console.log('[DB] Migrasi tickets.customer_id boleh NULL selesai; backup: ' +
+      ticketMigration.backupPath);
+  }
+} catch (e) {
+  console.error('[DB] Migrasi tickets.customer_id gagal (data lama utuh):', e.message);
 }
 
 module.exports = db;
