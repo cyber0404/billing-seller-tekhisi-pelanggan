@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.235105",
-  "notes": "APK v187 teknisi + tombol bagikan seller: tiket batal terminal, checklist umum, absen sync, heartbeat GPS, monitoring wilayah, popup update terus, WA pembeli seller",
+  "version": "2026.12.31.024835",
+  "notes": "APK v188 teknisi saja absensi tidak bisa di-skip laporan Langkah 1 layar Absensi dasbor fallback www",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -170,58 +170,63 @@
       "size": 3179
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.01.txt",
-      "sha256": "2645c3bebffff49ef28defc894bc5b358208f7dce5d5f7ab8cbd08d20551a988",
+      "path": "docs/apk/gobesnet-billing-v188.b64.01.txt",
+      "sha256": "0398541b0c586735c3ec6a78fcc758365c58ad5eb2cf01d45a4db87d49981b23",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.02.txt",
-      "sha256": "c0f39cdf606df3fd6c4b80ecfb83e562f94712dd4d7ea57aa8b90affa5a16bd9",
+      "path": "docs/apk/gobesnet-billing-v188.b64.02.txt",
+      "sha256": "6d23a3f982c4ff281e7e081e6ded7f2853b3ada016d80fa04ef95d62905ae9fd",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.03.txt",
-      "sha256": "9415586584eaa01ca1f1cab2706042d1aea010911b5c0af4eda10f749b1b4b19",
+      "path": "docs/apk/gobesnet-billing-v188.b64.03.txt",
+      "sha256": "36342fe4840beae52b11ffeafef891c79a801c7a914a3c6ad5d328024159cc22",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.04.txt",
-      "sha256": "e5d3bb4317a489d8595e96d2bf1043a813aecd02bc55b63942ec70b197e9b3c7",
+      "path": "docs/apk/gobesnet-billing-v188.b64.04.txt",
+      "sha256": "0c385b8b732fef828281fa66a2a318c0e46ea1ed6e6bc84d68b358b0a1fd790e",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.05.txt",
-      "sha256": "b1e99b55e932ec9b3cb9cbf9c3b45c7e5344fb17615738b2351a4678ecc38a90",
+      "path": "docs/apk/gobesnet-billing-v188.b64.05.txt",
+      "sha256": "d8f62598de98b6fa9184453a4f27a302e2c6639fc468f08c0e4da87074f267dc",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.06.txt",
-      "sha256": "a8123503fe1b8201cf9cb6aa70eabcbf530bd6404b5dacef823ebb0a290758cf",
+      "path": "docs/apk/gobesnet-billing-v188.b64.06.txt",
+      "sha256": "c7084863022658b321c9e507e4f5a77454c1cc568df177ab3285d5b13900231a",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.07.txt",
-      "sha256": "fd48fc5f756c32b063f10f7b744f806a54084c00636bda08958840979dcdd758",
+      "path": "docs/apk/gobesnet-billing-v188.b64.07.txt",
+      "sha256": "be01ee20817686803d53abab93a309b8b9b44a790aa2f7ce208abe4e4c291ddf",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.08.txt",
-      "sha256": "40267a60ee8f29abb90c03a141a7dced2fe8cceff1e923889fe2e0eb1a1adbd7",
+      "path": "docs/apk/gobesnet-billing-v188.b64.08.txt",
+      "sha256": "347e2bf3241f4780650448eece07a2f31ad52ddad60a836856b3386e68c679a3",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.09.txt",
-      "sha256": "8caaa01067cb1b2faa5388fdd5b4f4643ff49fa7f97f8b49e6ef0eb2438d4419",
+      "path": "docs/apk/gobesnet-billing-v188.b64.09.txt",
+      "sha256": "827259815ef0e80049fd7f91bb1dc033c67bff7217ebf7e5f2b5f524224decf0",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.b64.10.txt",
-      "sha256": "3560d8b0c836ff844374610d7846d64de749d908b12951b629fc3b8e960fe3f4",
-      "size": 997702
+      "path": "docs/apk/gobesnet-billing-v188.b64.10.txt",
+      "sha256": "cafd86064f04a0c0813d017ce38d0fd97e08e8d2f42475d1210e964f9741bb38",
+      "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v187.json",
-      "sha256": "d2f9f0e783829726254b7b9df9df62ef75aec0c59e4ebae519a65f8fe746e2bf",
+      "path": "docs/apk/gobesnet-billing-v188.b64.11.txt",
+      "sha256": "6b8c6dc91cd7dad45b16b072de99c7b87fe90fbf80349f2cca5589226f5afe92",
+      "size": 8368
+    },
+    {
+      "path": "docs/apk/gobesnet-billing-v188.json",
+      "sha256": "60cbc5506298c01e8ac051bc2fdc4ff63d0f7c4bfd40d3e5e3d3c33534f40b77",
       "size": 156
     },
     {
@@ -339,8 +344,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "636e41584ec792c2ef41a70e3643b02eed02eb2991ce1819636e316ec9de4831",
-      "size": 840
+      "sha256": "88f5023ac2843be7e42d045a6454e433a2f296e9f1b575bf312d0f80cc55be18",
+      "size": 946
     },
     {
       "path": "public/css/admin.css",
@@ -484,8 +489,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "e4a2c16acc9348abfa4883059b89a15065a6285f6025dadf33f2472b6b496e52",
-      "size": 740771
+      "sha256": "af08975c9e81718abaa7d61eaae02aa5bcc977c2786266fd5bfe0e367d347ed2",
+      "size": 741966
     },
     {
       "path": "routes/agentPortal.js",
@@ -499,8 +504,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "b331d05a77d4b6a3716468412acf88e18125566c724ff026a5431b4e707f4d7c",
-      "size": 790374
+      "sha256": "e8e8c3862aa4bc6684c346698a4255dee20984d9aa25773d7ad117ece31b06ec",
+      "size": 792280
     },
     {
       "path": "routes/customerPortal.js",
@@ -519,8 +524,8 @@
     },
     {
       "path": "routes/techPortal.js",
-      "sha256": "1a0612d06a4585032f9e1da283d7580076cf9530cac9baf68217ca067381b3f9",
-      "size": 113177
+      "sha256": "b04c11bbe6254a0bc5e913f0b4b86545e9236d0762a3926c8640d8277a895740",
+      "size": 113220
     },
     {
       "path": "scripts/decrypt-gobesnet-backup.js",
@@ -2179,8 +2184,8 @@
     },
     {
       "path": "services/techService.js",
-      "sha256": "aefc6ff96dc78f59bf43c8adc9f180b7ccf868cd32fb7dc80f3ef838fc2e0538",
-      "size": 26811
+      "sha256": "66192c142371113a459f5eef1d6fd64e1644db7a4b31b3c73454b379d8c4cdc7",
+      "size": 27428
     },
     {
       "path": "services/techStockHoldingService.js",
@@ -2529,8 +2534,8 @@
     },
     {
       "path": "utils/techAudit32Guard.js",
-      "sha256": "109e9655b99ba1b248e342af0baee39c1c89a326fc73534f96ff2a3c16f9d0dc",
-      "size": 41953
+      "sha256": "9e589c17a5981e21de6a4559cdd2b57d5a32cfd1a59407ebbcc59134911f9972",
+      "size": 42299
     },
     {
       "path": "utils/techChatTemplates.js",
@@ -2554,8 +2559,8 @@
     },
     {
       "path": "utils/techTaskSop.js",
-      "sha256": "9852aacf42be38a55292b2dc90aab9916822a6db01520ed4aa6d121fb0d19e07",
-      "size": 13220
+      "sha256": "1c2a886dd95fe8d6b27661fc5266c26f77d4064367db67a4781b5798ab970506",
+      "size": 13644
     },
     {
       "path": "utils/telegramGuard.js",
