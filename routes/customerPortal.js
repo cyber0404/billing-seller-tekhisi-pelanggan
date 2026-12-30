@@ -9,6 +9,7 @@ const paymentSvc = require('../services/paymentService');
 const customerSvc = require('../services/customerService');
 const mikrotikService = require('../services/mikrotikService');
 const { resolveVoucherCodeOptions, generateVoucherCode } = require('../utils/voucherBatchCodes');
+const { tryEnsureVoucherProfileFoundationByName } = require('../utils/voucherProfileFoundation');
 const { logoutRoles, preservedRoleData, stampSessionCredential,
   sessionCredentialStamp, sessionCredentialOk,
   revokeStaleSessionRoles } = require('../utils/roleSession');
@@ -4953,6 +4954,21 @@ router.post('/payment/callback', express.json({
           const prefix = codeOpts.prefix;
           const codeLength = codeOpts.codeLength;
           const charset = codeOpts.charset;
+          // Fondasi remc upaya-terbaik: pesanan sudah dibayar,
+          // gagal perbaikan tidak menggagalkan voucher pembeli.
+          await tryEnsureVoucherProfileFoundationByName({
+            profileName: fresh.profile_name,
+            routerId: fresh.router_id ?? null, pkg, mikrotikService,
+            audit: ({ action, entityType, entityId, details }) =>
+              require('../services/auditTrailService').logAuditTrail({
+                action, entity_type: entityType,
+                entity_id: String(entityId ?? ''),
+                actor_type: 'system', actor_id: 'public-fulfillment',
+                actor_name: 'Fulfillment Publik',
+                details: { ...details, via: 'public-order' } }),
+            onError: (e) => logger.warn(
+              '[Voucher] Auto-fix fondasi remc fulfillment gagal: ' + e.message)
+          });
 
           while (attempt < 10) {
             attempt++;

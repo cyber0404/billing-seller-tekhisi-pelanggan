@@ -172,11 +172,11 @@
           </div>
           <div class="fg w120">
             <label class="fl"><%= t('admin.vouchers.create.length', 'Panjang') %></label>
-            <input class="fc" id="codeLength" type="number" min="4" max="16" value="8">
+            <input class="fc" id="codeLength" type="number" min="4" max="16" value="8" oninput="onCodeLengthManual()">
           </div>
           <div class="fg w120">
             <label class="fl"><%= t('admin.vouchers.create.prefix', 'Awalan Kode') %></label>
-            <input class="fc" id="prefix" placeholder="Opsional">
+            <input class="fc" id="prefix" placeholder="Opsional" oninput="onPrefixChanged()">
           </div>
           <div class="fg w160">
             <label class="fl">Seller Fisik (Opsional)</label>
@@ -192,7 +192,7 @@
           </div>
         </div>
         <div class="hint" style="margin-top:10px" id="modeHint">
-          <%= t('admin.vouchers.create.hint_default', 'Durasi diambil dari metadata profil. Harga mengikuti profil MikroTik setiap ganti profil. Awalan kode, karakter, dan panjang kode mengikuti Paket Voucher.') %>
+          <%= t('admin.vouchers.create.hint_default', 'Durasi diambil dari metadata profil. Harga mengikuti profil MikroTik setiap ganti profil. Awalan kode dan karakter mengikuti Paket Voucher; panjang kode bawaan 8 karakter.') %>
           Batch fisik untuk seller: pilih seller-nya agar comment Mikhmon menjadi vc-nomorBatch-tanggal-seller durasi (contoh vc-9-12.22.26-Seller 7h; filter Mikhmon tampil vc-9-12.22.26-Seller 7-Jam [5]), terbaca omzet seller.
         </div>
       </div>
@@ -800,7 +800,7 @@
       } else {
         const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.raw.validity_label || x.meta.validity})`
           + (x.raw.batch_foundation_ok === false
-            ? ' — belum fondasi remc, tekan Buat untuk memperbaiki' : '');
+            ? ' — fondasi remc diperbaiki otomatis saat Buat' : '');
         sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}">${esc(label)}</option>`);
       }
     }
@@ -822,6 +822,32 @@
     if (!ps) return;
     syncPrintStyleControls(ps.value);
   })();
+
+  // Default panjang kode Imam: 8 karakter. Paket lama berpanjang
+  // 6 tidak boleh menimpa form lagi. Sekali Imam sengaja mengganti
+  // panjang manual dalam sesi ini, pilihan itu dihormati dan tidak
+  // ditimpa ganti profil/prefix/charset.
+  let codeLengthManual = false;
+  function onCodeLengthManual() { codeLengthManual = true; }
+  function safeDefaultCodeLength(prefix, charset) {
+    const minCore = charset === 'numbers' ? 6 : 5;
+    return Math.min(16, Math.max(8, String(prefix || '').length + minCore));
+  }
+  function applyDefaultCodeLength(prefix, charset, storedLength) {
+    if (codeLengthManual) return;
+    const el = document.getElementById('codeLength');
+    if (!el) return;
+    el.value = String(Math.max(
+      safeDefaultCodeLength(prefix, charset),
+      Math.min(16, Number(storedLength) || 8)));
+  }
+  function onPrefixChanged() {
+    if (codeLengthManual) return;
+    applyDefaultCodeLength(
+      document.getElementById('prefix')?.value || '',
+      document.getElementById('charset')?.value || 'mixed',
+      document.getElementById('codeLength')?.value);
+  }
 
   function onProfileChanged() {
     const name = document.getElementById('profileName')?.value;
@@ -846,14 +872,18 @@
     document.getElementById('price').value = String(Number(meta.price || 0));
     if (pkg) {
       document.getElementById('charset').value = pkg.charset || 'mixed';
-      document.getElementById('codeLength').value = Number(pkg.code_length || 8);
       document.getElementById('prefix').value = cleanPrefixForCharset(pkg.prefix || '', document.getElementById('charset').value);
+      applyDefaultCodeLength(document.getElementById('prefix').value,
+        document.getElementById('charset').value, pkg.code_length);
+    } else if (!codeLengthManual) {
+      applyDefaultCodeLength(document.getElementById('prefix')?.value || '',
+        document.getElementById('charset')?.value || 'mixed', 8);
     }
     let text = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${raw.validity_label || meta.validity}`;
     if (meta.source === 'paket') text += ' • Harga/durasi dari Paket Voucher (metadata MikroTik belum terbaca)';
     if (pkg) {
       const charsetLabel = pkg.charset === 'numbers' ? 'hanya angka' : (pkg.charset === 'letters' ? 'hanya huruf kecil' : 'huruf & angka');
-      text += ` • Kode: ${pkg.prefix ? 'awalan ' + pkg.prefix + ', ' : ''}${charsetLabel}, panjang ${pkg.code_length}`;
+      text += ` • Kode: ${pkg.prefix ? 'awalan ' + pkg.prefix + ', ' : ''}${charsetLabel}, panjang ${document.getElementById('codeLength')?.value || 8}`;
       if (pkg.price_conflict || pkg.validity_conflict) {
         text += ` • Konflik paket: Rp ${Number(pkg.price||0).toLocaleString('id-ID')} / ${pkg.validity}; harga/durasi tidak diubah otomatis`;
       }
@@ -861,18 +891,15 @@
       text += ' • Konfigurasi paket belum ada; awalan kode/karakter/panjang memakai isian formulir';
     }
     // Generate batch admin wajib fondasi Remove & Record (remc)
-    // utuh; server tetap penjaga utama. Tombol Buat TIDAK
-    // dimatikan diam-diam (profil lama mode rem membuat tombol
-    // terlihat rusak, Imam 2026-12-30): klik Buat menawarkan
-    // perbaikan profil jadi remc sekali klik, harga/durasi sama,
-    // voucher lama tidak diubah, lalu batch dilanjutkan.
+    // utuh; server memperbaikinya OTOMATIS saat Buat tanpa dialog
+    // konfirmasi (Imam 2026-12-30), harga/durasi/cost sama,
+    // voucher lama tidak diubah, lalu batch dilanjutkan. Gagal
+    // perbaikan = batch tidak dibuat dan error jelas tampil.
     const foundationMissing = raw.batch_foundation_ok === false;
     if (foundationMissing) {
-      text += ' • PERINGATAN: profil ini belum fondasi remc utuh'
+      text += ' • Fondasi remc profil ini akan diperbaiki otomatis saat Buat'
         + (raw.batch_foundation_mode ? ` (mode ${raw.batch_foundation_mode})` : '')
-        + ((raw.batch_foundation_missing || []).length
-          ? `, kurang: ${raw.batch_foundation_missing.join(', ')}` : '')
-        + '. Tekan Buat: sistem menawarkan memperbaiki profil ini jadi remc (harga/durasi sama, voucher lama tidak diubah) lalu batch dilanjutkan.';
+        + ' tanpa konfirmasi, harga/durasi sama, voucher lama tidak diubah.';
     }
     const btnCreate = document.getElementById('btnCreate');
     if (btnCreate) btnCreate.disabled = false;
@@ -889,6 +916,10 @@
     const cs = document.getElementById('charset');
     const pf = document.getElementById('prefix');
     if (cs && pf) pf.value = cleanPrefixForCharset(pf.value, cs.value);
+    if (!codeLengthManual && cs && pf) {
+      applyDefaultCodeLength(pf.value, cs.value,
+        document.getElementById('codeLength')?.value);
+    }
   }
   function onModeChanged() {
     const mode = document.getElementById('mode')?.value;
@@ -926,55 +957,10 @@
       return alert('PERINGATAN: tujuan bukan MikroTik Voucher. Pilih MikroTik Voucher atau konfirmasi dulu pada pilihan Router Tujuan Voucher.');
     }
     const confirm = destinationConfirmedFor ? '&confirmPppoeRouter=1&confirmPppoeRouterForRouterId=' + encodeURIComponent(destinationConfirmedFor) : '';
-    // Profil lama belum remc: tawarkan perbaikan sekali klik di
-    // sini (bukan tombol mati / batch ditolak). Harga/durasi/cost
-    // sama persis dari meta asli, voucher lama tidak diubah.
-    // Batal = tidak ada yang diubah dan batch tidak dibuat.
-    const rawProfile = profilesCache.find(p => p.name === profile);
-    if (rawProfile && rawProfile.batch_foundation_ok === false) {
-      const missing = (rawProfile.batch_foundation_missing || []).join(', ');
-      const fixNow = window.confirm(
-        `Profil "${profile}" belum fondasi Remove & Record (remc) utuh` +
-        (rawProfile.batch_foundation_mode ? ` (mode ${rawProfile.batch_foundation_mode})` : '') +
-        (missing ? `, kurang: ${missing}` : '') + '.\n\n' +
-        'Perbaiki profil ini jadi remc sekarang? Harga, durasi, dan ' +
-        'voucher lama tidak diubah. Sesudah terbukti remc, batch ' +
-        'langsung dilanjutkan. Pilih Batal bila tidak mau mengubah profil.');
-      if (!fixNow) {
-        return alert('Batch tidak dibuat dan profil tidak diubah. Pilih profil remc lain atau perbaiki profil ini dulu.');
-      }
-      const fixBtn = document.getElementById('btnCreate');
-      // Isian manual Imam (jumlah/panjang/prefix/seller dll)
-      // dipertahankan persis melewati muat ulang profile.
-      const savedInputs = {};
-      ['qty','price','price_override_reason','mode','charset','codeLength','prefix','sellerId']
-        .forEach(id => { const el = document.getElementById(id); if (el) savedInputs[id] = el.value; });
-      if (fixBtn) { fixBtn.disabled = true; fixBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Memperbaiki profil…'; }
-      try {
-        const fixRes = await fetch(
-          `/admin/api/vouchers/profiles/${encodeURIComponent(rawProfile.id || rawProfile['.id'] || '')}/fix-foundation?routerId=${routerId}${confirm}`,
-          { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ confirm: true, profile }) });
-        const fixData = await fixRes.json().catch(() => ({}));
-        if (!fixRes.ok) {
-          return alert(gobesErrorText(fixData && fixData.error, 'Gagal memperbaiki fondasi profil.') + ' Batch tidak dibuat, isian tidak dihapus.');
-        }
-        await loadProfiles();
-        const refreshed = profilesCache.find(p => p.name === profile);
-        if (!refreshed || refreshed.batch_foundation_ok === false) {
-          return alert(`Profil "${profile}" belum terbukti remc sesudah perbaikan. Batch tidak dibuat; muat ulang halaman dan periksa profil ini.`);
-        }
-        onProfileChanged();
-        Object.entries(savedInputs).forEach(([id, value]) => {
-          const el = document.getElementById(id);
-          if (el) el.value = value;
-        });
-      } catch (e) {
-        return alert(gobesErrorText(e, 'Gagal memperbaiki fondasi profil.') + ' Batch tidak dibuat, isian tidak dihapus.');
-      } finally {
-        if (fixBtn) { fixBtn.disabled = false; fixBtn.innerHTML = '<i class="bi bi-magic"></i> ' + I18N.createBtn; }
-      }
-    }
+    // Profil lama belum remc diperbaiki OTOMATIS oleh server di
+    // endpoint batch ini, tanpa dialog konfirmasi dan tanpa
+    // mengubah isian manual di atas. Gagal perbaikan = server
+    // menolak sebelum batch dibuat, errornya tampil di bawah.
     const url = routerId ? `/admin/api/vouchers/batches?routerId=${routerId}${confirm}` : `/admin/api/vouchers/batches`;
     const btn = document.getElementById('btnCreate');
     if (btn.disabled) return;
@@ -1042,7 +1028,10 @@
       await reloadBatches();
       // Tersimpan != siap di MikroTik: hasil sinkron (siap/
       // sebagian/gagal) baru diketahui dari status batch.
-      alert(`${I18N.batchCreatedPrefix} ${batchLabel(data && data.batchId)} tersimpan dan sedang disinkronkan ke MikroTik. Periksa status batch: siap, sebagian berhasil, atau gagal.`);
+      alert(`${I18N.batchCreatedPrefix} ${batchLabel(data && data.batchId)} tersimpan dan sedang disinkronkan ke MikroTik. Periksa status batch: siap, sebagian berhasil, atau gagal.` +
+        (data && data.foundationFixed
+          ? ` Fondasi remc profil ${profile} sudah diperbaiki otomatis (harga/durasi sama, voucher lama tidak diubah).`
+          : ''));
     } catch (e) {
       alert(e.name === 'AbortError'
         ? 'Waktu tunggu habis. Hasil belum diketahui, batch mungkin sedang dibuat; isian tetap terkunci. Tekan Buat lagi dengan kunci yang sama agar tidak dobel, atau muat ulang daftar batch.'

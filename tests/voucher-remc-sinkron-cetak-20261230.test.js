@@ -298,15 +298,21 @@ test('rute: gerbang remc sebelum batch/user, sinkron anti-timpa, cetak berpenand
     'fondasi dinilai sebelum efek idempotency');
   assert.ok(guardAt < gen.indexOf('INSERT INTO voucher_batches'),
     'fondasi dinilai sebelum batch dibuat');
-  assert.match(gen, /VOUCHER_PROFILE_FOUNDATION_REQUIRED/);
+  // Imam 2026-12-30: profil lama tidak ditolak/ditanya lagi,
+  // fondasi remc diperbaiki otomatis sebelum batch dibuat.
+  assert.ok(!gen.includes('VOUCHER_PROFILE_FOUNDATION_REQUIRED'));
+  assert.match(gen, /ensureFoundationForAdmin/);
+  assert.ok(gen.indexOf('ensureFoundationForAdmin')
+    < gen.indexOf('INSERT INTO voucher_batches'),
+    'auto-fix sebelum batch dibuat');
   assert.match(gen, /releaseProvenNoEffect/);
 
   const retryEnd = src.indexOf("router.post('/api/vouchers/batches/:id/sync'");
   const retry = src.slice(genEnd, retryEnd);
-  assert.ok(retry.indexOf('guardVoucherBatchProfileFoundation(candidate)') > 0
-    && retry.indexOf('guardVoucherBatchProfileFoundation(candidate)')
+  assert.ok(retry.indexOf('ensureFoundationForAdmin') > 0
+    && retry.indexOf('ensureFoundationForAdmin')
       < retry.indexOf("status='creating'"),
-    'buat ulang menilai fondasi sebelum status/user disentuh');
+    'buat ulang auto-fix fondasi sebelum status/user disentuh');
 
   const syncEnd = src.indexOf("router.post('/api/vouchers/batches/:id/delete'");
   const sync = src.slice(retryEnd, syncEnd);

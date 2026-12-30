@@ -596,6 +596,7 @@ const { renderMikhmonPrint, stripUnsafeVoucherTemplate } = require('../utils/mik
 const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings, sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel, guardHotspotProfileFoundation, guardVoucherBatchProfileFoundation } = require('../utils/mikhmonParser');
 const { buildMikhmonOnLoginScript } = require('../utils/mikhmonOnLoginTemplate');
+const { ensureVoucherProfileFoundation } = require('../utils/voucherProfileFoundation');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync, hasBatchOwnershipEvidence, decideBatchCommentRepair, trustedBatchCommentOwner } = require('../utils/voucherBatchSync');
@@ -864,7 +865,7 @@ router.use(createMenuRouteGate({
 
 // ─── Kebijakan uang per peran (utils/moneyRolePolicy) ───
 const { generateUniqueVoucherCodes, resolveVoucherCodeOptions,
-  validateVoucherPackageCodeOptions,
+  validateVoucherPackageCodeOptions, voucherCodeMetadata,
   generateVoucherCode, batchFinalStatus } = require('../utils/voucherBatchCodes');
 const voucherBatchWorker = require('../utils/voucherBatchWorker');
 // Idempotency uang PERSISTEN tabel DB: restart server / lewat
@@ -879,6 +880,18 @@ function definiteNoEffectError(e) {
   // seperti "tidak ditemukan/wajib/constraint" bisa muncul sesudah
   // efek sebagian, jadi tidak pernah cukup untuk melepas kunci.
   return Boolean(e && e.definiteNoEffect === true);
+}
+// Fondasi remc otomatis tanpa dialog konfirmasi (Imam
+// 2026-12-30): profil sudah remc tidak diubah; profil lama hanya
+// on-login diganti template remc harga/durasi/cost sama, terbukti
+// baca ulang, audit aktor sesi tercatat. Gagal = error sebelum
+// batch/user dibuat.
+function ensureFoundationForAdmin(req, profile, routerId, pkg) {
+  return ensureVoucherProfileFoundation({
+    profile, routerId, pkg, mikrotikService,
+    audit: ({ action, entityType, entityId, details }) =>
+      auditActorAction(req, action, entityType, entityId, details)
+  });
 }
 function regenerateSession(req) {
   return new Promise((resolve) => {
@@ -4811,6 +4824,9 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
         const conflict = conflictById.get(Number(r.id)) || null;
         return {
           ...r,
+          // Panjang efektif default 8: paket lama 6 tidak tampil
+          // pendek lagi, sama dengan yang dipakai generate.
+          code_length: voucherCodeMetadata(r).code_length,
           router_name: r.router_name || 'Router tidak tercatat',
           legacy: r.router_id === null || r.router_id === undefined,
           validity_label: formatVoucherValidity(r.validity),
@@ -10710,29 +10726,14 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       .filter(p => String((p && p.name) || '').trim() === profileName);
     if (!matchingProfiles.length) { if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'validasi batch gagal sebelum batch dibuat'); return res.status(400).json({ error: 'Profile Hotspot tidak ditemukan di router tujuan. Pilih profile dari router itu.' }); }
 
-    // Fondasi batch admin WAJIB Remove & Record (remc) utuh:
-    // meta remc + badan scheduler monitor + badan record omzet,
-    // dinilai dari on-login profil di router tujuan SEBELUM batch
-    // dan user voucher dibuat. Profil rem/ntc/ntfc/meta saja
-    // ditolak jelas di sini; harga/durasi Paket Voucher tidak
-    // menggantikan fondasi. Voucher lama tidak diubah/dimigrasi.
-    let profile = null;
-    let foundationGuard = null;
-    for (const candidate of matchingProfiles) {
-      const guard = guardVoucherBatchProfileFoundation(candidate);
-      if (!foundationGuard) foundationGuard = guard;
-      if (guard.ok) { profile = candidate; foundationGuard = guard; break; }
-    }
-    if (!profile) {
-      if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'fondasi profil batch ditolak sebelum batch/user dibuat');
-      return res.status(400).json({
-        error: foundationGuard.error,
-        code: 'VOUCHER_PROFILE_FOUNDATION_REQUIRED',
-        profile: profileName,
-        foundationMode: foundationGuard.mode,
-        foundationMissing: foundationGuard.missing
-      });
-    }
+    // Fondasi batch admin WAJIB Remove & Record (remc) utuh.
+    // Profil yang sudah remc dipilih apa adanya; profil lama
+    // rem/ntc/ntfc/meta saja diperbaiki OTOMATIS sesudah semua
+    // validasi batch lolos (di bawah, sebelum batch/user dibuat),
+    // tanpa dialog konfirmasi. Voucher lama tidak diubah.
+    let profile = matchingProfiles.find(
+      candidate => guardVoucherBatchProfileFoundation(candidate).ok)
+      || matchingProfiles[0];
 
     // Metadata efektif satu sumber dengan tampilan/Paket Voucher
     // untuk harga/durasi batch; fondasi di atas sudah terbukti
@@ -10834,6 +10835,22 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       commentOwner = String(seller.name || seller.username || '').trim();
     }
 
+    // Semua validasi lolos: pastikan fondasi remc otomatis.
+    // Gagal = batch/user belum dibuat, kunci dilepas, error jelas.
+    let foundationResult;
+    try {
+      foundationResult = await ensureFoundationForAdmin(
+        req, profile, routerId, pkg);
+      profile = foundationResult.profile || profile;
+    } catch (foundationErr) {
+      if (req._voucherBatchIdemScope) moneyIdemStore.releaseProvenNoEffect(req._voucherBatchIdemScope, 'perbaikan fondasi otomatis gagal sebelum batch/user dibuat');
+      return res.status(foundationErr.statusCode || 502).json({
+        error: foundationErr.message,
+        code: foundationErr.code || 'VOUCHER_PROFILE_FOUNDATION_AUTO_FIX_FAILED',
+        profile: profileName
+      });
+    }
+
     if (req._voucherBatchIdemScope) moneyIdemStore.beginEffect(req._voucherBatchIdemScope);
     const insertBatch = db.prepare(`
       INSERT INTO voucher_batches (router_id, profile_name, qty_total, qty_created, qty_failed, price, validity, prefix, code_length, status, created_by, mode, charset)
@@ -10920,7 +10937,10 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     const destRouter = db.prepare('SELECT id, name FROM routers WHERE id = ?').get(routerId);
     const payload = {
       success: true, batchId, routerId,
-      routerName: destRouter ? destRouter.name : null, comment
+      routerName: destRouter ? destRouter.name : null, comment,
+      foundationFixed: !!(foundationResult && foundationResult.fixed),
+      foundationAuditRecorded: foundationResult
+        ? foundationResult.auditRecorded : null
     };
     if (req._voucherBatchIdemScope) moneyIdemStore.complete(req._voucherBatchIdemScope, payload);
     res.json(payload);
@@ -10959,11 +10979,10 @@ router.post('/api/vouchers/batches/:id/retry-failed', requireAdmin, async (req, 
          AND LOWER(TRIM(COALESCE(status,''))) IN ('failed','missing')`
     ).get(batchId).c;
     if (!failed) return res.json({ success: true, batchId, retried: 0, message: 'Tidak ada voucher gagal di batch ini.' });
-    // Buat ulang membuat user voucher baru, jadi fondasi profil
-    // dinilai lagi persis generate batch: wajib remc utuh di
-    // router batch ini sebelum status/user disentuh. Batch dan
-    // voucher lama tidak diubah bila profilnya kini rem/ntc/
-    // meta saja; perbaiki profil dulu lalu buat ulang.
+    // Buat ulang membuat user voucher baru, jadi fondasi remc
+    // dipastikan lagi persis generate batch: profil lama
+    // diperbaiki OTOMATIS tanpa konfirmasi sebelum status/user
+    // disentuh. Gagal perbaikan = batch/voucher lama utuh.
     let retryRouterId;
     try {
       retryRouterId = voucherDestinationRouterId(
@@ -10988,24 +11007,31 @@ router.post('/api/vouchers/batches/:id/retry-failed', requireAdmin, async (req, 
         error: `Profil "${batch.profile_name}" tidak ditemukan di router batch ini. Buat ulang ditahan dan tidak ada user voucher yang dibuat; voucher lama tidak diubah.`,
         code: 'VOUCHER_PROFILE_NOT_FOUND' });
     }
-    let retryGuard = null;
-    for (const candidate of retryCandidates) {
-      const guard = guardVoucherBatchProfileFoundation(candidate);
-      if (!retryGuard) retryGuard = guard;
-      if (guard.ok) { retryGuard = guard; break; }
-    }
-    if (!retryGuard.ok) {
-      return res.status(400).json({
-        error: retryGuard.error,
-        code: 'VOUCHER_PROFILE_FOUNDATION_REQUIRED',
-        profile: batch.profile_name,
-        foundationMode: retryGuard.mode,
-        foundationMissing: retryGuard.missing });
+    const retryProfile = retryCandidates.find(
+      candidate => guardVoucherBatchProfileFoundation(candidate).ok)
+      || retryCandidates[0];
+    let retryPkg = null;
+    try {
+      retryPkg = db.prepare(`
+        SELECT price, validity, prefix, code_length, charset, is_active
+        FROM voucher_packages WHERE router_id = ? AND profile_name = ?
+      `).get(retryRouterId, batch.profile_name) || null;
+    } catch (_) {}
+    let retryFoundation;
+    try {
+      retryFoundation = await ensureFoundationForAdmin(
+        req, retryProfile, retryRouterId, retryPkg);
+    } catch (foundationErr) {
+      return res.status(foundationErr.statusCode || 502).json({
+        error: foundationErr.message,
+        code: foundationErr.code || 'VOUCHER_PROFILE_FOUNDATION_AUTO_FIX_FAILED',
+        profile: batch.profile_name });
     }
     db.prepare("UPDATE voucher_batches SET status='creating' WHERE id=?").run(batchId);
     setImmediate(() => createVoucherBatchAsync(batchId, { includeFailed: true })
       .catch(e => logger.error('[VoucherBatch] Buat ulang gagal: ' + (e?.message || e))));
     return res.json({ success: true, batchId, retried: failed,
+      foundationFixed: !!(retryFoundation && retryFoundation.fixed),
       message: failed + ' voucher gagal sedang dibuat ulang dalam batch yang sama.' });
   } catch (e) { return res.status(500).json({ error: e.message }); }
 });
@@ -11555,8 +11581,9 @@ router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res)
       const pkg = packageByProfile.get(String(r.name || '').trim()) || null;
       const meta = resolveVoucherProfileMetadata(r, pkg);
       const mikrotikMeta = meta && meta.mikrotik;
-      // Fondasi generate batch admin (remc utuh) agar pilihan
-      // profil bisa memperingatkan sebelum generate ditolak server.
+      // Fondasi generate batch admin (remc utuh): profil lama
+      // ditandai agar halaman tahu fondasinya diperbaiki otomatis
+      // saat Buat, bukan ditolak/ditanya konfirmasi.
       const batchFoundation = guardVoucherBatchProfileFoundation(r);
       return {
         ...r,
@@ -11577,7 +11604,7 @@ router.get('/api/mikrotik/hotspot-user-profiles', requireAdmin, async (req, res)
           price: Number(pkg.price || 0),
           validity: pkg.validity,
           prefix: pkg.prefix || '',
-          code_length: Number(pkg.code_length || 8),
+          code_length: voucherCodeMetadata(pkg).code_length,
           charset: pkg.charset || 'mixed',
           is_active: Number(pkg.is_active || 0),
           price_conflict: !!(meta && meta.price_conflict),
@@ -11635,32 +11662,22 @@ router.post('/api/mikrotik/hotspot-user-profiles/:id/update', requireAdmin, expr
     res.json({ success: true, auditRecorded });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
-// Perbaiki fondasi profil lama (rem/ntc/meta saja) menjadi
-// Remove & Record (remc) utuh dari halaman Voucher, sesudah
-// konfirmasi eksplisit admin. Harga/durasi/cost diambil dari
-// meta on-login asli (cadangan Paket Voucher router+profil
-// sama) dan TIDAK diubah; hanya on-login yang diganti template
-// remc, rate-limit/shared-users/session-timeout tidak disentuh.
-// Voucher lama tidak diubah; login pertamanya sesudah ini
-// mencatat record + scheduler masa habis. Hasil diverifikasi
-// baca ulang dari MikroTik sebelum dinyatakan berhasil.
+// Perbaiki fondasi profil lama (rem/ntc/ntfc/meta saja) menjadi
+// Remove & Record (remc) utuh. Otomatis tanpa konfirmasi
+// (Imam 2026-12-30); endpoint ini tetap ada untuk pemanggil lama,
+// jalur utama sekarang auto-fix di endpoint buat batch/satuan.
+// Harga/durasi/cost persis meta asli (cadangan Paket Voucher),
+// hanya on-login diganti, voucher lama tidak diubah, hasil
+// terbukti baca ulang, audit aktor tercatat.
 router.post('/api/vouchers/profiles/:id/fix-foundation', requireAdmin, express.json(), async (req, res) => {
   try {
     const routerId = voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId));
-    if (!(req.body && (req.body.confirm === true || req.body.confirm === 'true'))) {
-      return res.status(409).json({ error: 'Perbaikan fondasi profil wajib konfirmasi eksplisit admin.', code: 'CONFIRM_REQUIRED' });
-    }
     const original = await mikrotikService.getHotspotUserProfileById(req.params.id, routerId);
     if (!original) return res.status(404).json({ error: 'Profile tidak ditemukan di router tujuan.' });
     const profileName = String(original.name || '').trim();
     const expectedName = String((req.body && req.body.profile) || '').trim();
     if (expectedName && expectedName !== profileName) {
       return res.status(409).json({ error: `Profil berubah: yang dipilih "${expectedName}", yang terbaca "${profileName}". Muat ulang halaman lalu coba lagi.` });
-    }
-    const before = guardVoucherBatchProfileFoundation(original);
-    if (before.ok) {
-      return res.json({ success: true, alreadyOk: true, profile: profileName,
-        message: `Profil "${profileName}" sudah fondasi remc utuh, tidak diubah.` });
     }
     let pkg = null;
     try {
@@ -11669,38 +11686,19 @@ router.post('/api/vouchers/profiles/:id/fix-foundation', requireAdmin, express.j
         FROM voucher_packages WHERE router_id = ? AND profile_name = ?
       `).get(routerId, profileName) || null;
     } catch (_) {}
-    const meta = resolveVoucherProfileMetadata(original, pkg);
-    const rawMeta = parseMikhmonOnLogin(
-      original.onLogin || original['on-login'] || '', { allowZeroPrice: true });
-    const price = meta ? Number(meta.price || 0) : 0;
-    const validity = meta ? String(meta.validity || '').trim() : '';
-    const cost = rawMeta ? Number(rawMeta.cost || 0) : 0;
-    const script = buildMikhmonOnLoginScript(
-      { price, validity, cost, profileName });
-    if (!script) {
-      return res.status(400).json({ error: `Harga/durasi profil "${profileName}" belum terbaca dari MikroTik maupun Paket Voucher, jadi fondasi remc tidak bisa dibuat tanpa mengarang. Isi Harga/Durasi profil ini di Manajemen MikroTik dulu.` });
-    }
-    const planned = guardVoucherBatchProfileFoundation(
-      { name: profileName, onLogin: script });
-    if (!planned.ok) {
-      return res.status(500).json({ error: 'Script fondasi remc yang dibuat tidak lolos pemeriksaan sendiri; profil tidak diubah.' });
-    }
-    await mikrotikService.updateHotspotUserProfile(
-      req.params.id, { 'on-login': script }, routerId);
-    const auditRecorded = auditActorAction(req,
-      'MIKROTIK_HOTSPOT_PROFILE_FIX_FOUNDATION', 'mikrotik_hotspot_profile',
-      req.params.id, { routerId, profile: profileName,
-        fromMode: before.mode, missing: before.missing,
-        price, validity, cost });
-    const after = await mikrotikService.getHotspotUserProfileById(req.params.id, routerId);
-    const verified = after ? guardVoucherBatchProfileFoundation(after) : null;
-    if (!verified || !verified.ok) {
-      return res.status(502).json({ error: `On-login profil "${profileName}" sudah dikirim ke MikroTik tetapi baca ulang belum membuktikan fondasi remc utuh. Muat ulang halaman Voucher dan periksa profil ini sebelum membuat batch.`, auditRecorded });
+    const result = await ensureFoundationForAdmin(req, original, routerId, pkg);
+    if (result.alreadyOk) {
+      return res.json({ success: true, alreadyOk: true, profile: profileName,
+        message: `Profil "${profileName}" sudah fondasi remc utuh, tidak diubah.` });
     }
     return res.json({ success: true, alreadyOk: false, profile: profileName,
-      price, validity, cost, auditRecorded,
+      price: result.price, validity: result.validity, cost: result.cost,
+      auditRecorded: result.auditRecorded,
       message: `Profil "${profileName}" sekarang fondasi remc utuh (harga/durasi sama). Voucher lama tidak diubah.` });
-  } catch (e) { return res.status(500).json({ error: e.message }); }
+  } catch (e) {
+    return res.status(e.statusCode || 500).json({
+      error: e.message, code: e.code || null });
+  }
 });
 router.post('/api/mikrotik/hotspot-user-profiles/:id/delete', requireAdmin, async (req, res) => {
   try { await mikrotikService.deleteHotspotUserProfile(req.params.id, voucherDestinationRouterId(req, req.query.routerId)); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }

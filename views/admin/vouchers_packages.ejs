@@ -171,7 +171,7 @@
           </div>
           <div class="fg">
             <label class="fl">Panjang Kode (Jumlah Digit) *</label>
-            <input class="fc" id="form_code_length" type="number" min="4" max="16" value="8" required>
+            <input class="fc" id="form_code_length" type="number" min="8" max="16" value="8" required>
           </div>
         </div>
 
@@ -392,7 +392,7 @@
             <td class="fw6" style="color:var(--success)">${priceCell}</td>
             <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span>${locked30 && p.validity ? `<div class="hint">metadata lama ${esc(p.validity)}</div>` : ''}${p.conflict?.validity_conflict ? `<div class="conflict-note">MikroTik ${esc(p.mikrotik_validity_label || p.mikrotik_validity)}</div>` : ''}${p.duration_mismatch ? ` <span class="badge bw" title="Nama paket menjanjikan ${esc(p.duration_mismatch.expectedLabel)}, masa aktif nyata ${esc(p.duration_mismatch.actualLabel)}. Harga dan voucher aktif tidak diubah otomatis. Keputusan pemilik: ganti nama profil di MikroTik mengikuti durasi nyata, atau ubah durasi profil mengikuti nama.">⚠ nama ${esc(p.duration_mismatch.expectedLabel)} ≠ nyata ${esc(p.duration_mismatch.actualLabel)}</span>` : ''}</td>
             <td class="mono">${p.prefix ? esc(p.prefix) : '<span class="text-muted">—</span>'}</td>
-            <td class="text-center">${esc(p.code_length || '-')} digit</td>
+            <td class="text-center">${esc(Math.max(8, Number(p.code_length) || 8))} digit</td>
             <td>${charsetText}</td>
             <td>${p.stock_available === null || p.stock_available === undefined ? '<span class="text-muted">Belum terbaca</span>' : `<b>${Number(p.stock_available).toLocaleString('id-ID')}</b> tersedia<div class="hint">terpakai ${Number(p.stock_used || 0).toLocaleString('id-ID')} • online ${Number(p.stock_online || 0).toLocaleString('id-ID')} • total ${Number(p.stock_total || 0).toLocaleString('id-ID')}</div>`}</td>
             <td>${statusBadge}</td>
@@ -539,6 +539,14 @@
     return parseMikhmonOnLogin(p.onLogin || p['on-login']);
   }
 
+  // Default panjang kode Imam 8 karakter: paket lama 6 tampil
+  // efektif 8 (inti acak cukup), bukan menimpa form jadi pendek.
+  function effectivePackageCodeLength(prefix, charset, stored) {
+    const minCore = charset === 'numbers' ? 6 : 5;
+    return Math.min(16, Math.max(8, Number(stored) || 8,
+      String(prefix || '').length + minCore));
+  }
+
   // Isi harga dan durasi otomatis dari profil terpilih
   function onProfileSelected() {
     const profileName = document.getElementById('form_profile_select').value;
@@ -566,8 +574,9 @@
       const pkg = profile.package_config;
       if (pkg) {
         document.getElementById('form_prefix').value = pkg.prefix || '';
-        document.getElementById('form_code_length').value = Number(pkg.code_length || 8);
         document.getElementById('form_charset').value = pkg.charset || 'mixed';
+        document.getElementById('form_code_length').value =
+          effectivePackageCodeLength(pkg.prefix, pkg.charset, pkg.code_length);
       }
     } else {
       if (!editingLocked30) document.getElementById('form_price').value = '';
@@ -616,8 +625,9 @@
       (p.price === null || p.price === undefined) ? '' : p.price;
     document.getElementById('form_validity').value = p.validity || '';
     document.getElementById('form_prefix').value = p.prefix || '';
-    document.getElementById('form_code_length').value = p.code_length || 8;
     document.getElementById('form_charset').value = p.charset || 'mixed';
+    document.getElementById('form_code_length').value =
+      effectivePackageCodeLength(p.prefix, p.charset, p.code_length);
     document.getElementById('form_is_active').value = p.is_active ? '1' : '0';
     document.getElementById('profileHint').innerText = '';
     checkDurationMismatch();

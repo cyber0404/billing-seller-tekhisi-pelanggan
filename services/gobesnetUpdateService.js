@@ -544,6 +544,8 @@ const PERMANENT_FILES = [
   'utils/isolirSchedule.js',
   'utils/menuRouteGate.js',
   'utils/mikhmonParser.js',
+  'utils/mikhmonOnLoginTemplate.js',
+  'utils/voucherProfileFoundation.js',
   'utils/mikhmonPrintTemplate.js',
   'utils/mikrotikInterfaceRoles.js',
   'utils/moneyRolePolicy.js',

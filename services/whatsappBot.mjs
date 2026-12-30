@@ -27,6 +27,7 @@ const techLocations = require('./techLocationService.js');
 const waGuard = require('../utils/waGuard.js');
 const moneyPolicy = require('../utils/moneyRolePolicy.js');
 const { resolveVoucherCodeOptions, generateVoucherCode } = require('../utils/voucherBatchCodes.js');
+const { ensureVoucherProfileFoundation } = require('../utils/voucherProfileFoundation.js');
 const { resolveWaAuthFolder, waAuthFolderOrDefault, waLidMapFileOrDefault } = require('../utils/waSessionPath.js');
 const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary.js');
 const { parseMikhmonOnLogin } = require('../utils/mikhmonParser.js');
@@ -2116,15 +2117,27 @@ async function createWaAdminVoucher(code, profile, password) {
   // Cindy/Telegram/web/API/seller.
   const pkg = assertVoucherPackageSellable(db, routerId, profile).row;
   let limit = pkg && pkg.validity ? String(pkg.validity) : '';
+  const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
+  const prof = (profiles || []).find((x) => String(x.name || '') === String(profile));
+  if (!prof) throw new Error(`Profil ${profile} tidak ditemukan di MikroTik Voucher; voucher tidak dibuat.`);
   if (!limit) {
-    const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
-    const prof = (profiles || []).find((x) => String(x.name || '') === String(profile));
-    const meta = prof ? parseMikhmonOnLogin(prof.onLogin || prof['on-login']) : null;
+    const meta = parseMikhmonOnLogin(prof.onLogin || prof['on-login']);
     if (meta && meta.validity) limit = String(meta.validity);
   }
   if (!limit) throw new Error(`Durasi paket ${profile} belum terbaca; voucher tidak dibuat tanpa limit-uptime.`);
   const cleanPass = password === undefined ? cleanCode : String(password || '').trim();
   if (cleanPass.length < 6) throw new Error('Password hotspot manual wajib minimal 6 karakter.');
+  // Fondasi remc otomatis tanpa konfirmasi sebelum user dibuat.
+  await ensureVoucherProfileFoundation({
+    profile: prof, routerId, pkg, mikrotikService: mikrotikSvc,
+    audit: ({ action, entityType, entityId, details }) =>
+      require('./auditTrailService.js').logAuditTrail({
+        action, entity_type: entityType,
+        entity_id: String(entityId ?? ''),
+        actor_type: 'admin', actor_id: 'wa-admin',
+        actor_name: 'Admin WA',
+        details: { ...details, via: 'wa-admin' } })
+  });
   const comment = buildMikhmonVoucherComment({ batchId: 0, owner: 'AdminWA', validity: limit });
   await mikrotikSvc.addHotspotUser({
     server: 'all', name: cleanCode, password: cleanPass, profile: String(profile),

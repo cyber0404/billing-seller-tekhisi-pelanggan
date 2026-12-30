@@ -9,6 +9,7 @@ const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds,
 const { voucherMetadataConflictLabel } = require('../utils/voucherSourceSummary');
 const { sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { generateVoucherCode, resolveVoucherCodeOptions } = require('../utils/voucherBatchCodes');
+const { ensureVoucherProfileFoundation } = require('../utils/voucherProfileFoundation');
 const moneyPolicy = require('../utils/moneyRolePolicy');
 const moneyStatus42 = require('../utils/moneyStatus');
 const agentPriceBatch = require('../utils/agentPriceBatch');
@@ -1025,6 +1026,22 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   const charset = codeOpts.charset;
   const prefix = codeOpts.prefix;
   const length = codeOpts.codeLength;
+
+  // Fondasi remc otomatis tanpa konfirmasi sebelum user dibuat
+  // dan sebelum saldo dipotong: penjualan seller di profil rem
+  // lama sebelumnya berhasil tetapi record omzet tidak tercatat.
+  // Gagal perbaikan = definiteNoEffect, saldo utuh, user tidak
+  // dibuat. Profil sudah remc tidak diubah.
+  await ensureVoucherProfileFoundation({
+    profile: prof, routerId, pkg: pkgMeta, mikrotikService: mikrotikSvc,
+    audit: ({ action, entityType, entityId, details }) =>
+      require('./auditTrailService').logAuditTrail({
+        action, entity_type: entityType,
+        entity_id: String(entityId ?? ''),
+        actor_type: 'agent', actor_id: String(agentId),
+        actor_name: agent.name || agent.username || 'Seller',
+        details: { ...details, via: 'seller' } })
+  });
 
   let created = null;
   let attempt = 0;

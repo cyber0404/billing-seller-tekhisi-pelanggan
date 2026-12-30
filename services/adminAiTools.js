@@ -18,6 +18,7 @@ const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary');
 const { parseMikhmonOnLogin } = require('../utils/mikhmonParser');
 const { assertVoucherPackageSellable, voucherPackageStatusLabel } =
   require('../utils/voucherPackageSync');
+const { ensureVoucherProfileFoundation } = require('../utils/voucherProfileFoundation');
 
 /**
  * Satu definisi redaman dengan NOC: LOS/kritis <= -27, lemah
@@ -1509,13 +1510,19 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
           pkg = assertVoucherPackageSellable(db, routerId, profile).row;
         } catch (e) { return e.message; }
         let validity = pkg && pkg.validity ? String(pkg.validity) : '';
-        if (!validity) {
-          try {
-            const profiles = await mikrotikService.getHotspotUserProfiles(routerId);
-            const prof = (profiles || []).find((x) => String(x.name || '') === String(profile));
-            const meta = prof ? parseMikhmonOnLogin(prof.onLogin || prof['on-login']) : null;
+        let prof = null;
+        try {
+          const profiles = await mikrotikService.getHotspotUserProfiles(routerId);
+          prof = (profiles || []).find((x) => String(x.name || '') === String(profile)) || null;
+          if (!validity && prof) {
+            const meta = parseMikhmonOnLogin(prof.onLogin || prof['on-login']);
             if (meta && meta.validity) validity = String(meta.validity);
-          } catch (_) {}
+          }
+        } catch (e) {
+          return 'Profil voucher router tujuan belum terbaca: ' + e.message + ' Voucher tidak dibuat.';
+        }
+        if (!prof) {
+          return `Profil ${profile} tidak ditemukan di MikroTik Voucher, voucher tidak dibuat.`;
         }
         if (!validity) {
           return `Durasi paket ${profile} belum terbaca dari Paket Voucher/Mikhmon, voucher tidak dibuat tanpa limit-uptime.`;
@@ -1523,6 +1530,19 @@ async function executeAdminTool(toolName, args, extraContext = {}) {
         let codeOpts;
         try {
           codeOpts = resolveVoucherCodeOptions({}, pkg, { strongCore: true });
+        } catch (e) { return e.message; }
+        // Fondasi remc otomatis tanpa konfirmasi sebelum user dibuat.
+        try {
+          await ensureVoucherProfileFoundation({
+            profile: prof, routerId, pkg, mikrotikService,
+            audit: ({ action, entityType, entityId, details }) =>
+              require('./auditTrailService').logAuditTrail({
+                action, entity_type: entityType,
+                entity_id: String(entityId ?? ''),
+                actor_type: 'admin', actor_id: 'ai-cindy',
+                actor_name: 'AI Cindy',
+                details: { ...details, via: 'ai' } })
+          });
         } catch (e) { return e.message; }
         const comment = buildMikhmonVoucherComment({ batchId: 0, owner: 'AI', validity });
         const created = [];

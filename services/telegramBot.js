@@ -18,6 +18,7 @@ const { buildMikhmonVoucherComment } = require('../utils/voucherSourceSummary');
 const { parseMikhmonOnLogin } = require('../utils/mikhmonParser');
 const { assertVoucherPackageSellable, filterSellableVoucherProfiles } =
   require('../utils/voucherPackageSync');
+const { ensureVoucherProfileFoundation } = require('../utils/voucherProfileFoundation');
 
 // Admin Telegram HANYA orang (fromId) dari telegram_admin_id.
 // chatId grup hanya tujuan notifikasi, tidak pernah otorisasi.
@@ -55,16 +56,31 @@ async function createTelegramVoucher({ profile, validity, owner = 'Telegram', ma
     pkg = assertVoucherPackageSellable(db, routerId, profile).row;
   } catch (e) { e.definiteNoEffect = true; throw e; }
   let limit = String(validity || (pkg && pkg.validity) || '').trim();
+  const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
+  const prof = (profiles || []).find((x) => String(x.name || '') === String(profile));
+  if (!prof) {
+    const e = new Error(`Profil ${profile} tidak ditemukan di MikroTik Voucher; voucher tidak dibuat.`);
+    e.definiteNoEffect = true; throw e;
+  }
   if (!limit) {
-    const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
-    const prof = (profiles || []).find((x) => String(x.name || '') === String(profile));
-    const meta = prof ? parseMikhmonOnLogin(prof.onLogin || prof['on-login'], { allowZeroPrice: true }) : null;
+    const meta = parseMikhmonOnLogin(prof.onLogin || prof['on-login'], { allowZeroPrice: true });
     if (meta && meta.validity) limit = String(meta.validity);
   }
   if (!limit) {
     const e = new Error(`Durasi paket ${profile} belum terbaca; voucher tidak dibuat tanpa limit-uptime.`);
     e.definiteNoEffect = true; throw e;
   }
+  // Fondasi remc otomatis tanpa konfirmasi sebelum user dibuat.
+  await ensureVoucherProfileFoundation({
+    profile: prof, routerId, pkg, mikrotikService: mikrotikSvc,
+    audit: ({ action, entityType, entityId, details }) =>
+      require('./auditTrailService').logAuditTrail({
+        action, entity_type: entityType,
+        entity_id: String(entityId ?? ''),
+        actor_type: 'admin', actor_id: 'telegram',
+        actor_name: owner || 'Telegram',
+        details: { ...details, via: 'telegram' } })
+  });
   const comment = buildMikhmonVoucherComment({ batchId: 0, owner, validity: limit });
   if (manualCode) {
     const code = String(manualCode).trim();

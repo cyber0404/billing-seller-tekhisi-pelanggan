@@ -71,26 +71,43 @@ function normalizeVoucherCharset(raw, fallback = 'numbers') {
   return map[v] || null;
 }
 
-function voucherCodeMetadata(pkg) {
-  const charset = normalizeVoucherCharset(pkg && pkg.charset, 'numbers') || 'numbers';
-  const prefix = sanitizeVoucherPrefix((pkg && pkg.prefix) || '', charset);
-  const rawLen = Number(pkg && pkg.code_length);
-  const codeLength = Number.isFinite(rawLen) && rawLen > 0
-    ? Math.max(4, Math.min(16, Math.floor(rawLen))) : 8;
-  return { prefix, code_length: codeLength, codeLength, charset };
-}
+// Default panjang kode/password voucher Imam 2026-12-30: 8
+// karakter. Nilai paket lama di bawah 8 (mis. 6 awalan 7h) adalah
+// ingatan lama yang menimpa form jadi 6 lalu kena dialog kode
+// lemah; efektifnya dinaikkan ke 8 di satu sumber ini. Pilihan
+// manual eksplisit di body generate tetap menang (lihat
+// resolveVoucherCodeOptions), tidak diam-diam diubah.
+const DEFAULT_VOUCHER_CODE_LENGTH = 8;
 
-/**
- * Pilihan kode efektif SATU sumber web + API: isian menang, kosong
- * ikut Paket Voucher, tanpa paket default 8 angka. Prefix sepanjang/
- * melebihi codeLength ditolak; total kode TEPAT codeLength
- * (prefix + inti), tidak ada lantai 4 yang membuat total meleset.
- */
 // Inti acak minimum agar kode tidak mudah ditebak: angka murni
 // butuh lebih panjang daripada campuran huruf+angka.
 function minRandomCore(charset) {
   return normalizeVoucherCharset(charset) === 'numbers' ? 6 : 5;
 }
+
+/** Panjang bawaan aman: minimal 8 dan inti acak cukup. */
+function defaultVoucherCodeLength(prefix, charset) {
+  return Math.min(16, Math.max(DEFAULT_VOUCHER_CODE_LENGTH,
+    String(prefix || '').length + minRandomCore(charset)));
+}
+
+function voucherCodeMetadata(pkg) {
+  const charset = normalizeVoucherCharset(pkg && pkg.charset, 'numbers') || 'numbers';
+  const prefix = sanitizeVoucherPrefix((pkg && pkg.prefix) || '', charset);
+  const rawLen = Number(pkg && pkg.code_length);
+  const stored = Number.isFinite(rawLen) && rawLen > 0
+    ? Math.min(16, Math.floor(rawLen)) : DEFAULT_VOUCHER_CODE_LENGTH;
+  const codeLength = Math.max(stored,
+    defaultVoucherCodeLength(prefix, charset));
+  return { prefix, code_length: codeLength, codeLength, charset };
+}
+
+/**
+ * Pilihan kode efektif SATU sumber web + API: isian manual menang,
+ * kosong memakai bawaan 8 karakter (paket lama di bawah 8 tidak
+ * menimpa jadi pendek lagi). Prefix sepanjang/melebihi codeLength
+ * ditolak; total kode TEPAT codeLength (prefix + inti).
+ */
 function resolveVoucherCodeOptions(body, pkg, opts = {}) {
   const meta = voucherCodeMetadata(pkg);
   const has = (k) => body && body[k] !== undefined && body[k] !== null
@@ -101,17 +118,19 @@ function resolveVoucherCodeOptions(body, pkg, opts = {}) {
     e.statusCode = 400;
     throw e;
   }
-  const rawLength = has('codeLength') ? body.codeLength
-    : (has('code_length') ? body.code_length : meta.codeLength);
-  const codeLength = Math.max(4, Math.min(16, Math.floor(Number(rawLength)) || 8));
   const rawPrefix = has('prefix') ? String(body.prefix).trim() : meta.prefix;
-  if (rawPrefix.length >= codeLength) {
-    const e = new Error('Prefix terlalu panjang untuk panjang kode yang dipilih');
-    e.statusCode = 400;
-    throw e;
-  }
   const prefix = sanitizeVoucherPrefix(rawPrefix, charset);
-  if (prefix.length >= codeLength) {
+  // Panjang eksplisit = pilihan manual, dipakai persis (peringatan
+  // inti lemah tetap berlaku). Tanpa panjang eksplisit, bawaan
+  // aman 8+ mengikuti prefix/charset efektif agar jalur normal
+  // tidak kena dialog kode lemah.
+  const rawLength = has('codeLength') ? body.codeLength
+    : (has('code_length') ? body.code_length
+      : Math.max(meta.codeLength,
+        defaultVoucherCodeLength(prefix, charset)));
+  const codeLength = Math.max(4, Math.min(16,
+    Math.floor(Number(rawLength)) || DEFAULT_VOUCHER_CODE_LENGTH));
+  if (rawPrefix.length >= codeLength || prefix.length >= codeLength) {
     const e = new Error('Prefix terlalu panjang untuk panjang kode yang dipilih');
     e.statusCode = 400;
     throw e;
@@ -139,8 +158,9 @@ function resolveVoucherCodeOptions(body, pkg, opts = {}) {
  * Validasi simpan Paket Voucher: isian yang tidak cocok charset /
  * panjang DITOLAK jujur di halaman simpan, bukan disimpan lalu
  * diam-diam dibuang/dijepit saat generate. Kosong memakai bawaan
- * lama (8/mixed/prefix kosong) agar pemanggil lama tetap jalan;
- * isian yang dikirim wajib sah persis.
+ * 8/mixed/prefix kosong. Panjang paket minimal 8 (default Imam)
+ * dan inti acak wajib cukup, agar seller/kasir/publik tidak
+ * ditolak belakangan karena paket lama berinti lemah.
  */
 function validateVoucherPackageCodeOptions(body = {}) {
   const fail = (message) => {
@@ -156,12 +176,13 @@ function validateVoucherPackageCodeOptions(body = {}) {
   if (!charset) {
     fail('Tipe karakter kode tidak valid. Pilih Hanya Angka, Hanya Huruf, atau Kombinasi.');
   }
-  let codeLength = 8;
+  let codeLength = DEFAULT_VOUCHER_CODE_LENGTH;
   if (has('code_length') || has('codeLength')) {
     const raw = has('code_length') ? body.code_length : body.codeLength;
     codeLength = Number(raw);
-    if (!Number.isInteger(codeLength) || codeLength < 4 || codeLength > 16) {
-      fail('Panjang kode wajib angka bulat 4-16. Isian tidak diubah diam-diam.');
+    if (!Number.isInteger(codeLength)
+        || codeLength < DEFAULT_VOUCHER_CODE_LENGTH || codeLength > 16) {
+      fail('Panjang kode paket wajib angka bulat 8-16 (default 8 karakter). Isian tidak diubah diam-diam.');
     }
   }
   const prefix = String(body.prefix ?? '').trim();
@@ -187,9 +208,15 @@ function validateVoucherPackageCodeOptions(body = {}) {
     fail('Awalan kode tidak cocok tipe karakter: awalan wajib ' + label + '.');
   }
   const coreLength = codeLength - prefix.length;
+  if (coreLength < minRandomCore(charset)) {
+    fail('Inti acak kode paket hanya ' + coreLength +
+      ' karakter sehingga mudah ditebak. Perpanjang kode menjadi minimal ' +
+      defaultVoucherCodeLength(prefix, charset) +
+      ' karakter atau kurangi awalan kode.');
+  }
   return { prefix, codeLength, code_length: codeLength, charset, coreLength,
     minCoreLength: minRandomCore(charset),
-    weakCore: coreLength < minRandomCore(charset) };
+    weakCore: false };
 }
 
 /** Kode acak panjang TEPAT seperti diminta (0 = kosong). */
@@ -225,6 +252,7 @@ function batchFinalStatus(created, failed, total) {
 }
 
 module.exports = {
+  DEFAULT_VOUCHER_CODE_LENGTH, defaultVoucherCodeLength,
   generateUniqueVoucherCodes, codeSpaceExhaustedError,
   normalizeVoucherCharset, voucherCodeMetadata,
   resolveVoucherCodeOptions, validateVoucherPackageCodeOptions,

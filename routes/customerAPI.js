@@ -15,6 +15,7 @@ const { buildMikhmonVoucherComment, parseVoucherCommentSource, batchSellerName, 
 const { resolveHotspotHost, sanitizeVoucherPrefix, qrPayload, loginUrl, normalizeHost } = require('../utils/hotspotLoginQr');
 const { renderMikhmonPrint } = require('../utils/mikhmonPrintTemplate');
 const { deleteVoucherBatchUsers } = require('../utils/voucherBatchDelete');
+const { ensureVoucherProfileFoundation } = require('../utils/voucherProfileFoundation');
 const { logger } = require('../config/logger');
 const customerSvc = require('../services/customerService');
 const customerPermanentDelete = require('../services/customerPermanentDeleteService');
@@ -4403,6 +4404,28 @@ router.get('/app/admin/vouchers/options', requireAdminApiAuth, requireAdminOnlyA
   }
 });
 
+// Fondasi remc otomatis tanpa konfirmasi (Imam 2026-12-30)
+// untuk endpoint APK/admin/kasir: profil sudah remc tidak
+// diubah; profil lama hanya on-login diganti harga/durasi/cost
+// sama, terbukti baca ulang, audit aktor API tercatat. Gagal =
+// error sebelum batch/user/saldo disentuh.
+function ensureFoundationForApi(req, profile, routerId, pkg) {
+  return ensureVoucherProfileFoundation({
+    profile, routerId, pkg, mikrotikService,
+    audit: ({ action, entityType, entityId, details }) =>
+      auditTrail.logAuditTrail({
+        action, entity_type: entityType,
+        entity_id: String(entityId ?? ''),
+        actor_type: isCashierApi(req) ? 'cashier' : 'admin',
+        actor_id: String(req.admin?.id || req.admin?.username || ''),
+        actor_name: req.admin?.name || req.admin?.username || 'Admin',
+        details: { ...details, via: 'apk' },
+        ip_address: req.ip || '',
+        user_agent: String(req.headers['user-agent'] || '').slice(0, 300)
+      })
+  });
+}
+
 router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, requireAdminOnlyApiAuth, express.json(), async (req, res) => {
   const idemKey = requireIdemKey(req, res);
   if (!idemKey) return;
@@ -4560,6 +4583,20 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, requireAdm
       password = username;
     }
 
+    let foundationSingle;
+    try {
+      foundationSingle = await ensureFoundationForApi(
+        req, profileRowSingle, routerId,
+        voucherPackageRow(routerId, profileName));
+    } catch (foundationErr) {
+      if (idemScope) moneyIdemStore.releaseProvenNoEffect(idemScope, 'perbaikan fondasi otomatis gagal sebelum voucher dibuat');
+      if (req._cashierVoucherReserveKey) { try { require('../services/moneyAudit32Service')
+        .releaseCashierReservation(db, req._cashierVoucherReserveKey, true); } catch (_) {} }
+      return res.status(foundationErr.statusCode || 502).json({
+        success: false, message: foundationErr.message,
+        code: foundationErr.code || 'VOUCHER_PROFILE_FOUNDATION_AUTO_FIX_FAILED' });
+    }
+
     if (idemScope) moneyIdemStore.beginEffect(idemScope);
     const insertBatch = db.prepare(`
       INSERT INTO voucher_batches (router_id, profile_name, qty_total, qty_created, qty_failed, price, validity, prefix, code_length, status, created_by, mode, charset, updated_at)
@@ -4684,7 +4721,8 @@ router.post('/app/admin/vouchers/create-single', requireAdminApiAuth, requireAdm
         codeLength: codeOpts.codeLength, charset: codeOpts.charset,
         routerId, seller: commentOwner, status: 'completed',
         metadata_source: metaSingle.metadata_source,
-        metadata_conflict_label: metaSingle.metadata_conflict_label
+        metadata_conflict_label: metaSingle.metadata_conflict_label,
+        foundationFixed: !!(foundationSingle && foundationSingle.fixed)
       }
     };
     if (idemScope) moneyIdemStore.complete(idemScope, payload);
@@ -4805,6 +4843,18 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, requireAdmi
         { routerId, profile: profileName });
     }
 
+    let foundationBatch;
+    try {
+      foundationBatch = await ensureFoundationForApi(
+        req, profileRowBatch, routerId,
+        voucherPackageRow(routerId, profileName));
+    } catch (foundationErr) {
+      if (idemScope) moneyIdemStore.releaseProvenNoEffect(idemScope, 'perbaikan fondasi otomatis gagal sebelum batch dibuat');
+      return res.status(foundationErr.statusCode || 502).json({
+        success: false, message: foundationErr.message,
+        code: foundationErr.code || 'VOUCHER_PROFILE_FOUNDATION_AUTO_FIX_FAILED' });
+    }
+
     if (idemScope) moneyIdemStore.beginEffect(idemScope);
     const insertBatch = db.prepare(`
       INSERT INTO voucher_batches (router_id, profile_name, qty_total, qty_created, qty_failed, price, validity, prefix, code_length, status, created_by, mode, charset, updated_at)
@@ -4893,6 +4943,7 @@ router.post('/app/admin/vouchers/create-batch', requireAdminApiAuth, requireAdmi
         comment: batchComment,
         status: 'creating',
         prefix, code_length: codeLength, codeLength, charset, mode,
+        foundationFixed: !!(foundationBatch && foundationBatch.fixed),
         metadata_source: metaBatch.metadata_source,
         metadata_conflict_label: metaBatch.metadata_conflict_label
       }

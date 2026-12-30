@@ -48,6 +48,7 @@ const { getSetting, getSettingsWithCache, ensureDefaultSettings, getNowLocal, fo
 const { SUPPORTED_LANGS, FALLBACK_LANG, normalizeLang, t } = require('./config/i18n');
 const { formatVoucherValidity } = require('./utils/mikhmonParser');
 const { resolveVoucherCodeOptions, generateVoucherCode } = require('./utils/voucherBatchCodes');
+const { tryEnsureVoucherProfileFoundationByName } = require('./utils/voucherProfileFoundation');
 const { publicVoucherPackageState } = require('./utils/voucherPackageSync');
 const { revokeStaleSessionRoles, sessionCredentialOk } =
   require('./utils/roleSession');
@@ -1098,6 +1099,21 @@ async function fulfillVoucherOrder(settings, orderId) {
   const prefix = codeOpts.prefix;
   const codeLength = codeOpts.codeLength;
   const charset = codeOpts.charset;
+  // Fondasi remc upaya-terbaik: pesanan sudah dibayar, gagal
+  // perbaikan tidak menggagalkan voucher pembeli.
+  await tryEnsureVoucherProfileFoundationByName({
+    profileName: ord.profile_name, routerId: ord.router_id ?? null,
+    pkg, mikrotikService,
+    audit: ({ action, entityType, entityId, details }) =>
+      require('./services/auditTrailService').logAuditTrail({
+        action, entity_type: entityType,
+        entity_id: String(entityId ?? ''),
+        actor_type: 'system', actor_id: 'public-fulfillment',
+        actor_name: 'Fulfillment Publik',
+        details: { ...details, via: 'public-order' } }),
+    onError: (e) => logger.warn(
+      '[Voucher] Auto-fix fondasi remc fulfillment gagal: ' + e.message)
+  });
 
   let created = null;
   let attempt = 0;

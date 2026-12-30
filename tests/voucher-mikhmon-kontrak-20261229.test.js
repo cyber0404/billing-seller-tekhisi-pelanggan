@@ -60,10 +60,12 @@ assert.strictEqual(r.counts.missing, 0);
     db, batchId: 1, includeFailed: true, retryDelayMs: 0,
     addHotspotUser: async () => { added++; },
   });
-  assert.strictEqual(added, 1, 'hanya failed dibuat ulang');
-  assert.strictEqual(out.created, 2);
-  assert.strictEqual(out.failed, 1, 'missing tidak dihitung terbuat');
-  assert.strictEqual(out.status, 'partial');
+  // Buat Ulang Gagal mencakup failed + missing belum terpakai
+  // (sama hitungan endpoint retry-failed), bukan failed saja.
+  assert.strictEqual(added, 2, 'failed + missing dibuat ulang');
+  assert.strictEqual(out.created, 3);
+  assert.strictEqual(out.failed, 0);
+  assert.strictEqual(out.status, 'ready');
 
   // CSV hanya siap, endpoint retry, resume startup, piutang creating.
   const admin = fs.readFileSync('routes/adminPortal.js', 'utf8');
