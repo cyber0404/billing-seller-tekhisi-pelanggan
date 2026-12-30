@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.105407",
-  "notes": "pencarian tugas teknisi ketik langsung nama pelanggan keluar sendiri",
+  "version": "2026.12.30.111216",
+  "notes": "perbaiki semua error tugas teknisi migrasi customer_id nullable backup",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -91,8 +91,8 @@
     },
     {
       "path": "config/database.js",
-      "sha256": "0429331c4d8a1a73be75bb77177f36a489b96a09ad4139934f2221010bb566d2",
-      "size": 75768
+      "sha256": "74baf2626a20f36095c5001c86f720db3622cd0aa762af3af2f8a5f40034fc98",
+      "size": 76490
     },
     {
       "path": "config/donationQris.js",
@@ -148,6 +148,11 @@
       "path": "config/sidebarPremium.js",
       "sha256": "420e07af3cd07c0000bdef7c96f1bdee71cb872c7388ec4cb470264a36afe87b",
       "size": 1694
+    },
+    {
+      "path": "config/ticketsCustomerNullableMigration.js",
+      "sha256": "1037838b2b1510d379dc889858821ed1eac3bd66c401c89e45de7ea66c2a38a3",
+      "size": 5887
     },
     {
       "path": "docs/DEPLOY-STB.md",
@@ -479,8 +484,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "bd7fb781d92e58d0c28c58ed43abf1ad65e377bb4cc99e65e575c477cb0d4c3a",
-      "size": 721198
+      "sha256": "acad64dfd8ca2cc9078da3bcab7b93559fb8d22e8c5ab6a2995b60630d3dcb26",
+      "size": 729523
     },
     {
       "path": "routes/agentPortal.js",
@@ -494,8 +499,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "eee32e6157a3a6db8e0caf2126b4e78a9d14a1473b41849ab02c20e16222f69d",
-      "size": 769207
+      "sha256": "676449adc218ed380f62002674dee82bc10b080f67f064c08ee75b0d2fa65c44",
+      "size": 769356
     },
     {
       "path": "routes/customerPortal.js",
@@ -2119,8 +2124,8 @@
     },
     {
       "path": "services/sidebarMenuService.js",
-      "sha256": "c7ab3436aff481a88044d88b041b72a96a72295b9c7f26dfdd10716826fa429e",
-      "size": 27975
+      "sha256": "eeab3a9e31db29f9a03068bcab9c09e52cc961f74ee4446b1923039123df443b",
+      "size": 28300
     },
     {
       "path": "services/soundboxService.js",
@@ -2174,8 +2179,8 @@
     },
     {
       "path": "services/techService.js",
-      "sha256": "b6837c248ef6f90756276823de1a0f72dc98bea2810ce253340352a6055c9417",
-      "size": 22879
+      "sha256": "c8c36eb920a42a5df1075ad8a0b0be1ccdae91f15f948ce1f760c011edfcb5ad",
+      "size": 23718
     },
     {
       "path": "services/techStockHoldingService.js",
@@ -2194,8 +2199,8 @@
     },
     {
       "path": "services/techTaskService.js",
-      "sha256": "57aa7167d48ba3a2f0dd91faa1e85929c6bce52f14fe9618afc5f4a30a6752b3",
-      "size": 8214
+      "sha256": "debb3a09947e3682bce0abafb5543b132c81663e9b34a0bf0be65e6fe42e4c62",
+      "size": 17277
     },
     {
       "path": "services/techWaNotifyService.js",
@@ -2224,8 +2229,8 @@
     },
     {
       "path": "services/ticketService.js",
-      "sha256": "aa10af5c249ef35964823642dbd97ebf61a8896a3c67c2df21a3d8e55a501c90",
-      "size": 11118
+      "sha256": "88ed86934918a162653110b38bb38eac2580207aa0e541531b12c0aaf5e729a7",
+      "size": 13123
     },
     {
       "path": "services/topologyService.js",
@@ -2544,8 +2549,8 @@
     },
     {
       "path": "utils/techTaskSop.js",
-      "sha256": "e19dc38812a9d035a338e7cdf2821d1db3698c13eb3c84ff5d12ee766466f642",
-      "size": 5306
+      "sha256": "13f51db82f606fdcb35e912297d2066449afe04e9b1c885571bb862d492c4b6b",
+      "size": 11695
     },
     {
       "path": "utils/telegramGuard.js",
@@ -2838,6 +2843,11 @@
       "size": 27294
     },
     {
+      "path": "views/admin/partials/tech_tasks_list.ejs",
+      "sha256": "cfb08dccd382b0aad6f855190363092286631c4d44f5f0165148685bb19af4f2",
+      "size": 11191
+    },
+    {
       "path": "views/admin/partials/topology_schematic.ejs",
       "sha256": "2c1a7548a530830aca9d8ab65b74a998b2db1f681111c6fa9a962f603bfba4a6",
       "size": 5015
@@ -2904,8 +2914,8 @@
     },
     {
       "path": "views/admin/tech_tasks.ejs",
-      "sha256": "c44d04e2935a6ccdfbabb15e0d4079976c8ace488af493f93be3811d8dfb0ff4",
-      "size": 21193
+      "sha256": "88f0ef19b1478004f1c162c4577dcb14600b89dbd2385e306121307dcb434c7f",
+      "size": 16970
     },
     {
       "path": "views/admin/technicians.ejs",
@@ -2919,8 +2929,8 @@
     },
     {
       "path": "views/admin/tickets.ejs",
-      "sha256": "43d1f3afb41d6fb4f3a4e40389ad2f9937f71bacdbf91e0926877c29fe8d9167",
-      "size": 31015
+      "sha256": "451293609e0e10bb5b38fc699a57ea31115c6913eb134e086865a5ec989883ce",
+      "size": 31014
     },
     {
       "path": "views/admin/update.ejs",
