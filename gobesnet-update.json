@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.062715",
-  "notes": "Voucher inti Mikhmon fondasi server scheduler yatim piutang legacy generate gagal",
+  "version": "2026.12.30.070324",
+  "notes": "Voucher seller saling cek masa habis omzet harga Mikhmon cetak tidak dobel laporan",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "529d03ad6089574d49d67324d30a38ca6e08b2e934416fc59d62c330c1ea03d4",
-      "size": 697583
+      "sha256": "8e2d8d74d2f02f17848a1c3e9ddb71e0c351dbaa239ee2b745bf0ad6438c90e8",
+      "size": 703808
     },
     {
       "path": "routes/agentPortal.js",
@@ -494,8 +494,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "f3d4b47573d10bbd5c964a3510c67c345bb240b0094984a0f46657f0318c1cfc",
-      "size": 766028
+      "sha256": "eee32e6157a3a6db8e0caf2126b4e78a9d14a1473b41849ab02c20e16222f69d",
+      "size": 769207
     },
     {
       "path": "routes/customerPortal.js",
@@ -2389,8 +2389,8 @@
     },
     {
       "path": "utils/mikhmonParser.js",
-      "sha256": "6040a2ef341f4309fce2dc654b2cce18935d62a2a630238756243c05516b2d84",
-      "size": 16298
+      "sha256": "52e25bfcefae54a6f4ee99b479419c0c490a4bc5e618361c0d501879ed65b2e9",
+      "size": 24431
     },
     {
       "path": "utils/mikhmonPrintTemplate.js",
@@ -2559,18 +2559,18 @@
     },
     {
       "path": "utils/voucherBatchDelete.js",
-      "sha256": "83dcda133734384c4767a556250c2577648687da02f80c138ead1279ad71810e",
-      "size": 13622
+      "sha256": "68dcb1ef0308f1513110fa88ac14f24322dd5cc2d357201309edc8e37f9ffb4a",
+      "size": 15591
     },
     {
       "path": "utils/voucherBatchSync.js",
-      "sha256": "b7184ff441555b678450f1d0b017527f09a8f469577c2d49f2deb772007bb272",
-      "size": 6251
+      "sha256": "ccbed432a5bcfe18c333c97bc665a508879612704346bc88fd10033020931773",
+      "size": 9453
     },
     {
       "path": "utils/voucherBatchWorker.js",
-      "sha256": "b5d5bfd775202e3792858b03b99fa3caac04b1b1cdabadb43b95082cd31284f1",
-      "size": 19524
+      "sha256": "79af6f08efb3dac1ecb659c305fcaa8a658c808a5a6aa6b60340157583067361",
+      "size": 19546
     },
     {
       "path": "utils/voucherCodeDetail.js",
@@ -2579,8 +2579,8 @@
     },
     {
       "path": "utils/voucherPackageSync.js",
-      "sha256": "9c30ba4afc9c9ae2549109d9fb72e4d94a749e619067e544162a808eeb94044f",
-      "size": 9808
+      "sha256": "bb63f769a581fd618f5bbb1ec9f733c6589ee5381dccc166fffa47062d63a2c4",
+      "size": 10807
     },
     {
       "path": "utils/voucherReportFinance.js",
@@ -2594,8 +2594,8 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "0a1902ee5b582458e7f99c87c23d5d83f4f18d36dfdc9d213934b44eea474292",
-      "size": 91602
+      "sha256": "28a6fcedd57ae520cba3ac3547f9f69b5898cd13394a4ab201dc7dd20eaa1296",
+      "size": 96434
     },
     {
       "path": "utils/waGuard.js",
@@ -2834,8 +2834,8 @@
     },
     {
       "path": "views/admin/print_vouchers.ejs",
-      "sha256": "8c011b97546d413d77c27c86c2988d7bdd7ed43a0a1a34bfb000a32bc3c99c7a",
-      "size": 8927
+      "sha256": "80ead1e93bdd223a8903244b5906e6c65117b87de780f8e8ead4e22fead256d1",
+      "size": 9144
     },
     {
       "path": "views/admin/promo_slides.ejs",
