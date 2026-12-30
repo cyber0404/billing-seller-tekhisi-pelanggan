@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.103304",
-  "notes": "halaman tugas teknisi SOP keluhan konsumen tidak diubah",
+  "version": "2026.12.30.105407",
+  "notes": "pencarian tugas teknisi ketik langsung nama pelanggan keluar sendiri",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2904,8 +2904,8 @@
     },
     {
       "path": "views/admin/tech_tasks.ejs",
-      "sha256": "f505b0be426cb67aa21ceaa579a1b958d7200f37cc9c8118c84e0741c2d4d9ec",
-      "size": 18400
+      "sha256": "c44d04e2935a6ccdfbabb15e0d4079976c8ace488af493f93be3811d8dfb0ff4",
+      "size": 21193
     },
     {
       "path": "views/admin/technicians.ejs",
