@@ -595,6 +595,7 @@ const whatsappService = require('../services/whatsappService');
 const { renderMikhmonPrint, stripUnsafeVoucherTemplate } = require('../utils/mikhmonPrintTemplate');
 const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings, sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel, guardHotspotProfileFoundation, guardVoucherBatchProfileFoundation } = require('../utils/mikhmonParser');
+const { buildMikhmonOnLoginScript } = require('../utils/mikhmonOnLoginTemplate');
 const { paginateHotspotUsers } = require('../utils/hotspotUserList');
 const { syncVoucherPackagesFromProfiles } = require('../utils/voucherPackageSync');
 const { classifyBatchSync, hasBatchOwnershipEvidence, decideBatchCommentRepair, trustedBatchCommentOwner } = require('../utils/voucherBatchSync');
@@ -11633,6 +11634,73 @@ router.post('/api/mikrotik/hotspot-user-profiles/:id/update', requireAdmin, expr
       req.params.id, mikrotikCrudAuditDetails(routerId, safeBody));
     res.json({ success: true, auditRecorded });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+// Perbaiki fondasi profil lama (rem/ntc/meta saja) menjadi
+// Remove & Record (remc) utuh dari halaman Voucher, sesudah
+// konfirmasi eksplisit admin. Harga/durasi/cost diambil dari
+// meta on-login asli (cadangan Paket Voucher router+profil
+// sama) dan TIDAK diubah; hanya on-login yang diganti template
+// remc, rate-limit/shared-users/session-timeout tidak disentuh.
+// Voucher lama tidak diubah; login pertamanya sesudah ini
+// mencatat record + scheduler masa habis. Hasil diverifikasi
+// baca ulang dari MikroTik sebelum dinyatakan berhasil.
+router.post('/api/vouchers/profiles/:id/fix-foundation', requireAdmin, express.json(), async (req, res) => {
+  try {
+    const routerId = voucherDestinationRouterId(req, req.query.routerId ?? (req.body && req.body.routerId));
+    if (!(req.body && (req.body.confirm === true || req.body.confirm === 'true'))) {
+      return res.status(409).json({ error: 'Perbaikan fondasi profil wajib konfirmasi eksplisit admin.', code: 'CONFIRM_REQUIRED' });
+    }
+    const original = await mikrotikService.getHotspotUserProfileById(req.params.id, routerId);
+    if (!original) return res.status(404).json({ error: 'Profile tidak ditemukan di router tujuan.' });
+    const profileName = String(original.name || '').trim();
+    const expectedName = String((req.body && req.body.profile) || '').trim();
+    if (expectedName && expectedName !== profileName) {
+      return res.status(409).json({ error: `Profil berubah: yang dipilih "${expectedName}", yang terbaca "${profileName}". Muat ulang halaman lalu coba lagi.` });
+    }
+    const before = guardVoucherBatchProfileFoundation(original);
+    if (before.ok) {
+      return res.json({ success: true, alreadyOk: true, profile: profileName,
+        message: `Profil "${profileName}" sudah fondasi remc utuh, tidak diubah.` });
+    }
+    let pkg = null;
+    try {
+      pkg = db.prepare(`
+        SELECT price, validity, prefix, code_length, charset, is_active
+        FROM voucher_packages WHERE router_id = ? AND profile_name = ?
+      `).get(routerId, profileName) || null;
+    } catch (_) {}
+    const meta = resolveVoucherProfileMetadata(original, pkg);
+    const rawMeta = parseMikhmonOnLogin(
+      original.onLogin || original['on-login'] || '', { allowZeroPrice: true });
+    const price = meta ? Number(meta.price || 0) : 0;
+    const validity = meta ? String(meta.validity || '').trim() : '';
+    const cost = rawMeta ? Number(rawMeta.cost || 0) : 0;
+    const script = buildMikhmonOnLoginScript(
+      { price, validity, cost, profileName });
+    if (!script) {
+      return res.status(400).json({ error: `Harga/durasi profil "${profileName}" belum terbaca dari MikroTik maupun Paket Voucher, jadi fondasi remc tidak bisa dibuat tanpa mengarang. Isi Harga/Durasi profil ini di Manajemen MikroTik dulu.` });
+    }
+    const planned = guardVoucherBatchProfileFoundation(
+      { name: profileName, onLogin: script });
+    if (!planned.ok) {
+      return res.status(500).json({ error: 'Script fondasi remc yang dibuat tidak lolos pemeriksaan sendiri; profil tidak diubah.' });
+    }
+    await mikrotikService.updateHotspotUserProfile(
+      req.params.id, { 'on-login': script }, routerId);
+    const auditRecorded = auditActorAction(req,
+      'MIKROTIK_HOTSPOT_PROFILE_FIX_FOUNDATION', 'mikrotik_hotspot_profile',
+      req.params.id, { routerId, profile: profileName,
+        fromMode: before.mode, missing: before.missing,
+        price, validity, cost });
+    const after = await mikrotikService.getHotspotUserProfileById(req.params.id, routerId);
+    const verified = after ? guardVoucherBatchProfileFoundation(after) : null;
+    if (!verified || !verified.ok) {
+      return res.status(502).json({ error: `On-login profil "${profileName}" sudah dikirim ke MikroTik tetapi baca ulang belum membuktikan fondasi remc utuh. Muat ulang halaman Voucher dan periksa profil ini sebelum membuat batch.`, auditRecorded });
+    }
+    return res.json({ success: true, alreadyOk: false, profile: profileName,
+      price, validity, cost, auditRecorded,
+      message: `Profil "${profileName}" sekarang fondasi remc utuh (harga/durasi sama). Voucher lama tidak diubah.` });
+  } catch (e) { return res.status(500).json({ error: e.message }); }
 });
 router.post('/api/mikrotik/hotspot-user-profiles/:id/delete', requireAdmin, async (req, res) => {
   try { await mikrotikService.deleteHotspotUserProfile(req.params.id, voucherDestinationRouterId(req, req.query.routerId)); res.json({ success: true }); } catch (e) { res.status(500).json({ error: e.message }); }

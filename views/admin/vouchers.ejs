@@ -768,8 +768,11 @@
       const selErr = document.getElementById('profileName');
       selErr.innerHTML = '<option value="">Profil gagal dimuat — coba lagi</option>';
       document.getElementById('profileHint').innerText =
-        gobesErrorText(e) + ' Isian lain tidak dihapus. Tombol Buat dinonaktifkan sampai profile router tujuan terbaca.';
-      document.getElementById('btnCreate').disabled = true;
+        gobesErrorText(e) + ' Isian lain tidak dihapus. Tekan Buat untuk mencoba memuat profile lagi.';
+      // Tombol tidak dimatikan diam-diam: klik menjelaskan sebab
+      // dan memuat ulang profile (Imam 2026-12-30 tombol Buat
+      // terlihat tidak berfungsi tanpa penjelasan).
+      document.getElementById('btnCreate').disabled = false;
       return;
     }
     document.getElementById('btnCreate').disabled = false;
@@ -797,7 +800,7 @@
       } else {
         const label = `${x.raw.name} (Rp ${Number(x.meta.price || 0).toLocaleString('id-ID')} • ${x.raw.validity_label || x.meta.validity})`
           + (x.raw.batch_foundation_ok === false
-            ? ' — belum fondasi remc, batch ditolak' : '');
+            ? ' — belum fondasi remc, tekan Buat untuk memperbaiki' : '');
         sel.insertAdjacentHTML('beforeend', `<option value="${esc(x.raw.name)}">${esc(label)}</option>`);
       }
     }
@@ -858,18 +861,21 @@
       text += ' • Konfigurasi paket belum ada; awalan kode/karakter/panjang memakai isian formulir';
     }
     // Generate batch admin wajib fondasi Remove & Record (remc)
-    // utuh; server tetap penjaga utama, UI hanya memperingatkan
-    // dan menahan tombol agar tidak membuat batch yang pasti ditolak.
+    // utuh; server tetap penjaga utama. Tombol Buat TIDAK
+    // dimatikan diam-diam (profil lama mode rem membuat tombol
+    // terlihat rusak, Imam 2026-12-30): klik Buat menawarkan
+    // perbaikan profil jadi remc sekali klik, harga/durasi sama,
+    // voucher lama tidak diubah, lalu batch dilanjutkan.
     const foundationMissing = raw.batch_foundation_ok === false;
     if (foundationMissing) {
       text += ' • PERINGATAN: profil ini belum fondasi remc utuh'
         + (raw.batch_foundation_mode ? ` (mode ${raw.batch_foundation_mode})` : '')
         + ((raw.batch_foundation_missing || []).length
           ? `, kurang: ${raw.batch_foundation_missing.join(', ')}` : '')
-        + '. Batch tidak akan dibuat; perbaiki profil di Manajemen MikroTik atau pilih profil remc lain. Voucher lama tidak diubah.';
+        + '. Tekan Buat: sistem menawarkan memperbaiki profil ini jadi remc (harga/durasi sama, voucher lama tidak diubah) lalu batch dilanjutkan.';
     }
     const btnCreate = document.getElementById('btnCreate');
-    if (btnCreate) btnCreate.disabled = foundationMissing;
+    if (btnCreate) btnCreate.disabled = false;
     hint.innerText = text;
   }
 
@@ -905,7 +911,11 @@
     const price_override_reason = document.getElementById('price_override_reason')?.value?.trim() || '';
     const sellerId = Number(document.getElementById('sellerId')?.value || 0) || undefined;
 
-    if (!profile) return alert(I18N.chooseProfileFirst);
+    if (!profile) {
+      alert(I18N.chooseProfileFirst + ' Bila profile gagal dimuat, sistem memuat ulang sekarang.');
+      await loadProfiles();
+      return;
+    }
     if (is30HariName(profile)) {
       return alert('Paket 30-Hari nonaktif karena sengaja dimatikan Imam. Batch baru tidak dibuat dari halaman ini.');
     }
@@ -916,6 +926,55 @@
       return alert('PERINGATAN: tujuan bukan MikroTik Voucher. Pilih MikroTik Voucher atau konfirmasi dulu pada pilihan Router Tujuan Voucher.');
     }
     const confirm = destinationConfirmedFor ? '&confirmPppoeRouter=1&confirmPppoeRouterForRouterId=' + encodeURIComponent(destinationConfirmedFor) : '';
+    // Profil lama belum remc: tawarkan perbaikan sekali klik di
+    // sini (bukan tombol mati / batch ditolak). Harga/durasi/cost
+    // sama persis dari meta asli, voucher lama tidak diubah.
+    // Batal = tidak ada yang diubah dan batch tidak dibuat.
+    const rawProfile = profilesCache.find(p => p.name === profile);
+    if (rawProfile && rawProfile.batch_foundation_ok === false) {
+      const missing = (rawProfile.batch_foundation_missing || []).join(', ');
+      const fixNow = window.confirm(
+        `Profil "${profile}" belum fondasi Remove & Record (remc) utuh` +
+        (rawProfile.batch_foundation_mode ? ` (mode ${rawProfile.batch_foundation_mode})` : '') +
+        (missing ? `, kurang: ${missing}` : '') + '.\n\n' +
+        'Perbaiki profil ini jadi remc sekarang? Harga, durasi, dan ' +
+        'voucher lama tidak diubah. Sesudah terbukti remc, batch ' +
+        'langsung dilanjutkan. Pilih Batal bila tidak mau mengubah profil.');
+      if (!fixNow) {
+        return alert('Batch tidak dibuat dan profil tidak diubah. Pilih profil remc lain atau perbaiki profil ini dulu.');
+      }
+      const fixBtn = document.getElementById('btnCreate');
+      // Isian manual Imam (jumlah/panjang/prefix/seller dll)
+      // dipertahankan persis melewati muat ulang profile.
+      const savedInputs = {};
+      ['qty','price','price_override_reason','mode','charset','codeLength','prefix','sellerId']
+        .forEach(id => { const el = document.getElementById(id); if (el) savedInputs[id] = el.value; });
+      if (fixBtn) { fixBtn.disabled = true; fixBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Memperbaiki profil…'; }
+      try {
+        const fixRes = await fetch(
+          `/admin/api/vouchers/profiles/${encodeURIComponent(rawProfile.id || rawProfile['.id'] || '')}/fix-foundation?routerId=${routerId}${confirm}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ confirm: true, profile }) });
+        const fixData = await fixRes.json().catch(() => ({}));
+        if (!fixRes.ok) {
+          return alert(gobesErrorText(fixData && fixData.error, 'Gagal memperbaiki fondasi profil.') + ' Batch tidak dibuat, isian tidak dihapus.');
+        }
+        await loadProfiles();
+        const refreshed = profilesCache.find(p => p.name === profile);
+        if (!refreshed || refreshed.batch_foundation_ok === false) {
+          return alert(`Profil "${profile}" belum terbukti remc sesudah perbaikan. Batch tidak dibuat; muat ulang halaman dan periksa profil ini.`);
+        }
+        onProfileChanged();
+        Object.entries(savedInputs).forEach(([id, value]) => {
+          const el = document.getElementById(id);
+          if (el) el.value = value;
+        });
+      } catch (e) {
+        return alert(gobesErrorText(e, 'Gagal memperbaiki fondasi profil.') + ' Batch tidak dibuat, isian tidak dihapus.');
+      } finally {
+        if (fixBtn) { fixBtn.disabled = false; fixBtn.innerHTML = '<i class="bi bi-magic"></i> ' + I18N.createBtn; }
+      }
+    }
     const url = routerId ? `/admin/api/vouchers/batches?routerId=${routerId}${confirm}` : `/admin/api/vouchers/batches`;
     const btn = document.getElementById('btnCreate');
     if (btn.disabled) return;
