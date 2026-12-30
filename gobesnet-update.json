@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.111216",
-  "notes": "perbaiki semua error tugas teknisi migrasi customer_id nullable backup",
+  "version": "2026.12.30.121238",
+  "notes": "perbaiki tombol Buat voucher profil lama rem ditawarkan perbaikan remc sekali klik",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -484,8 +484,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "acad64dfd8ca2cc9078da3bcab7b93559fb8d22e8c5ab6a2995b60630d3dcb26",
-      "size": 729523
+      "sha256": "9c3b03713d8d529e3374abf4af73197093e3ae5057463bab555d8a445001c3fd",
+      "size": 733839
     },
     {
       "path": "routes/agentPortal.js",
@@ -2398,6 +2398,11 @@
       "size": 10753
     },
     {
+      "path": "utils/mikhmonOnLoginTemplate.js",
+      "sha256": "98a1ec5f2bb94be9475537699a050d7d424d612f98392940a3de5c2307e4139f",
+      "size": 3146
+    },
+    {
       "path": "utils/mikhmonParser.js",
       "sha256": "2a74dffe9169cab30e1d295afbc03ea0450dcb977787592825788b0af3ee47f8",
       "size": 27706
@@ -2944,8 +2949,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "01661a984fa5ee0dc67a2439827f1b48322ed4c55af722df5b71fef57c392cb2",
-      "size": 104216
+      "sha256": "198660b781a2ca7dce3afa18f203c3e6d2d4f3447ba2006325922621af4a815b",
+      "size": 107730
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
