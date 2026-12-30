@@ -43,7 +43,8 @@ data class TechApiResult(val code: Int, val json: JSONObject?, val error: String
         // v188: pesan server lewat penyaring manusiawi yang sama
         // (SQL/MikroTik/exception mentah tidak tampil ke teknisi).
         get() = json?.let {
-                net.gobes.billing.util.JsonRows.serverToastText(it) }
+                net.gobes.billing.util.JsonRows.serverToastText(
+                        net.gobes.billing.util.JsonRows.clean(it, "message"), "") }
             ?.takeIf { it.isNotBlank() }
             ?: error.takeIf { it.isNotBlank() && !it.equals("null", true) }
             ?: if (code == 0) "Tidak terhubung ke server" else "Server menjawab HTTP $code"

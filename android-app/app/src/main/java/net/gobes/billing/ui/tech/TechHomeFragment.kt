@@ -410,7 +410,8 @@ class TechHomeFragment : Fragment() {
                     net.gobes.billing.util.JsonRows.clean(it, "code") }
                     .orEmpty()
                 val errMsg = errJson?.let {
-                    net.gobes.billing.util.JsonRows.serverToastText(it) }
+                    net.gobes.billing.util.JsonRows.serverToastText(
+                        net.gobes.billing.util.JsonRows.clean(it, "message"), "") }
                     .orEmpty()
                 when {
                     httpCode == 403 && errCode.startsWith("ATTENDANCE") -> {

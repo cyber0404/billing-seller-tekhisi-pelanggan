@@ -1196,8 +1196,8 @@ class TechAttendanceFragment : Fragment() {
                 zombieSession ->
                     "⚠️ SESI KEMARIN BELUM ABSEN PULANG — TUGAS TERKUNCI"
                 status == "checked_in" -> "🟢 SEDANG BERTUGAS (SUDAH ABSEN MASUK)"
-                "checked_out" -> "🏁 SUDAH PULANG (SUDAH ABSEN PULANG)"
-                "none" -> "⚪ BELUM ABSEN MASUK HARI INI"
+                status == "checked_out" -> "🏁 SUDAH PULANG (SUDAH ABSEN PULANG)"
+                status == "none" -> "⚪ BELUM ABSEN MASUK HARI INI"
                 else -> "⚠️ STATUS ABSENSI BELUM TERBACA"
             }
             val badgeColor = when (status) {

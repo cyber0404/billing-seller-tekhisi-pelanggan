@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 69,
-    "versionName": "1.8.7",
+    "versionCode": 70,
+    "versionName": "1.8.8",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v187.apk",
-    "sha256": "0ce7f9b826cb28ce6e11d6a57ca30ed01342028fcd5f576aa985e89971a8b92a",
+    "apkFileName": "GobesNet-Billing-v188.apk",
+    "sha256": "27621328a4c174dae58e13d279c69ee10f9c1c7fbe637c706f810110ba1c5a3a",
     "forceUpdate": false,
-    "releaseNotes": "APK v187: teknisi tiket batal tidak bisa dihidupkan, checklist Tugas Umum benar, absen sync per operasi, heartbeat GPS segar, monitoring wilayah, popup update terus; seller tombol Kirim/Bagikan WhatsApp ke pembeli. Created by Cyber 004."
+    "releaseNotes": "APK v188 teknisi saja: absensi tidak bisa di-skip (sesi kemarin belum pulang terkunci), Langkah 1 laporan kegiatan di layar Absensi termasuk tidak ada tugas, Langkah 2 selfie absen pulang, dasbor SPK fallback www dan sebab error jujur, tombol Laporan Harian terlihat. Created by Cyber 004."
   },
-  "releaseNotes": "APK v187: teknisi tiket batal tidak bisa dihidupkan, checklist Tugas Umum benar, absen sync per operasi, heartbeat GPS segar, monitoring wilayah, popup update terus; seller tombol Kirim/Bagikan WhatsApp ke pembeli. Created by Cyber 004."
+  "releaseNotes": "APK v188 teknisi saja: absensi tidak bisa di-skip (sesi kemarin belum pulang terkunci), Langkah 1 laporan kegiatan di layar Absensi termasuk tidak ada tugas, Langkah 2 selfie absen pulang, dasbor SPK fallback www dan sebab error jujur, tombol Laporan Harian terlihat. Created by Cyber 004."
 }
