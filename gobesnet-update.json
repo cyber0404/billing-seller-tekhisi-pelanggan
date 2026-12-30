@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.153616",
-  "notes": "warna cetak voucher beda per profil semua template",
+  "version": "2026.12.30.160438",
+  "notes": "GPS teknisi anti-flapping dan klik notifikasi ke halaman Teknisi bukan JSON mentah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -484,8 +484,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "228055d83be2ac4dda01b7ec38e9e21e4a0467067c66b3e9c0520b5723ef56f5",
-      "size": 733894
+      "sha256": "485bd45111252168a5220825d5e8eb1326d0ddcfb69353fe7d1d11ecbc97be1c",
+      "size": 734692
     },
     {
       "path": "routes/agentPortal.js",
@@ -499,8 +499,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "05de82108a6f2289771371effed60683015e7aa6beaf17c35018020c10e832ef",
-      "size": 771867
+      "sha256": "b8736889c7bf7c96a3f29f509747c344ae44bf0f6e205c2767ae6898bdd67262",
+      "size": 772062
     },
     {
       "path": "routes/customerPortal.js",
@@ -584,8 +584,8 @@
     },
     {
       "path": "scripts/test-anti-spam-notif.js",
-      "sha256": "5b04e5114353e9c53d8d69d2caa73d0c87e53187f4dcc70084e0a9cd32395fb1",
-      "size": 2715
+      "sha256": "373aebb1d199dd989bac0452225254fe4b0ffed50bb1015be9c6b478ecd3a2b7",
+      "size": 2730
     },
     {
       "path": "scripts/test-antrean-20261221.js",
@@ -1214,8 +1214,8 @@
     },
     {
       "path": "scripts/test-baterai-teknisi.js",
-      "sha256": "36b694d2bc177a56737de2914363817b6bd64a2d5901d01677228abdd558c9a8",
-      "size": 8072
+      "sha256": "8c5d7bb22d3a05224c8ddd67fd4a96b855b5bb0a9394f66af36b7177c980eba2",
+      "size": 8075
     },
     {
       "path": "scripts/test-bc28-catchup-20261226.js",
@@ -1329,8 +1329,8 @@
     },
     {
       "path": "scripts/test-gps-palsu-teknisi.js",
-      "sha256": "6f57bbe07e5776fcea099d94a9b7cbb2c7552c24b117e35de0bd70dc188086b9",
-      "size": 9258
+      "sha256": "4eebd852256ae9d2c3999cf41990e95b84368fa9559799dfa31a021b11cd9a0f",
+      "size": 10388
     },
     {
       "path": "scripts/test-gps-teknisi-wajib.js",
@@ -1699,8 +1699,8 @@
     },
     {
       "path": "scripts/test-tech-live-location.js",
-      "sha256": "6cde6a07ebfb6a755582e6d3ac5b37a57ad6c3828ae6ea45c3be661ac9166b84",
-      "size": 8394
+      "sha256": "a510f1c765459e3890a602434821d606f3de37b7779c96e89da52ba4356e35b0",
+      "size": 8405
     },
     {
       "path": "scripts/test-tech-route-history.js",
@@ -2159,13 +2159,13 @@
     },
     {
       "path": "services/techGpsIntegrityService.js",
-      "sha256": "4224e990cd67fb8ea61ce85a36e00a4ec08ff21b734bf7f2464ab8c877a90393",
-      "size": 16182
+      "sha256": "82d6c7d9cceda3de98202d74e54e182c8847d701bcfba294026453652c0ef696",
+      "size": 24212
     },
     {
       "path": "services/techLocationService.js",
-      "sha256": "1d02d7dddb537a67312d54b0cb501b6935c61543ced898e748e3be3c2e035e95",
-      "size": 38789
+      "sha256": "33644b78a782c4e4f6d4a12a336e6c10a9312c8cfe63a8ee1612ee434fcb9b2a",
+      "size": 40821
     },
     {
       "path": "services/techMonitoringService.js",
@@ -2474,8 +2474,8 @@
     },
     {
       "path": "utils/notificationMatrix.js",
-      "sha256": "392766913fdc4e8843265a71e3df2dc98710ff5d91a6bb473309e1d1bc524901",
-      "size": 51558
+      "sha256": "e8a4e08a9a91a679bcd48e558e3b03952d425dff7060aeb03c1b75355e1a8241",
+      "size": 51751
     },
     {
       "path": "utils/paymentCallbackGuard.js",
@@ -2929,8 +2929,8 @@
     },
     {
       "path": "views/admin/technicians.ejs",
-      "sha256": "7d169e3125fe38ba60d4599819cf0e92ec49f41069cd4804e886b2dd4776c017",
-      "size": 20943
+      "sha256": "a082775a3b148ab3e7b98034312a4f7f2734e6f2e5a6f9ca577a4111c8b21e7c",
+      "size": 21085
     },
     {
       "path": "views/admin/ticket_chats.ejs",
