@@ -616,6 +616,23 @@ function startCronJobs() {
   // pelanggan (status active/aktif), sebelum tanggalnya tidak.
   scheduleJob('0 12 * * *', () => runAutoIsolate('postpaid'));
   scheduleJob('15 * * * *', () => runAutoIsolate('catchup'));
+  // Buka isolir sesudah lunas yang MikroTik-nya gagal: retry
+  // hitungan menit, bukan menunggu catchup per jam. Hanya
+  // pelanggan berpenanda aktivasi; tanpa WA/status dobel.
+  let activateRetryRunning = false;
+  const runActivateRetry = async () => {
+    if (activateRetryRunning) return;
+    activateRetryRunning = true;
+    try {
+      for (const rid of customerSvc.listMikrotikRetryIds('aktivasi')) {
+        try {
+          const r = await customerSvc.retryActivateMikrotik(rid);
+          if (r && r.activated) logger.info(`[CRON] Retry buka isolir MikroTik pelanggan ${rid} berhasil.`);
+        } catch (e) { logger.error(`[CRON] Retry buka isolir pelanggan ${rid}: ${e.message}`); }
+      }
+    } finally { activateRetryRunning = false; }
+  };
+  scheduleJob('2-59/5 * * * *', runActivateRetry);
   setTimeout(() => runAutoIsolate('catchup'), 90000);
   // Tick susulan startup: gerbang tanggal+jam di handler mencegah
   // isolir sebelum waktunya; server mati lewat jadwal dikejar.

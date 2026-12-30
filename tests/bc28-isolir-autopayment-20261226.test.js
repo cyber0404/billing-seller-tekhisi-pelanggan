@@ -430,14 +430,16 @@ INSERT INTO agent_topup_requests (id, agent_id, amount, status, qris_unique_code
     customerSvc.activateCustomer(12),
     customerSvc.activateCustomer(12),
   ]);
-  eq(mikrotikStub.calls.length, callsBuka0 + 1,
-    'buka isolir paralel: MikroTik hanya sekali');
+  // 31 Des: yang kedua tidak percaya status database, ia
+  // memverifikasi MikroTik terbuka (1 buka + 1 verifikasi).
+  eq(mikrotikStub.calls.length, callsBuka0 + 2,
+    'buka isolir paralel: sekali buka + sekali verifikasi MikroTik');
   ok(a1.activated && (a2.activated || a2.alreadyActive),
     'buka isolir paralel: keduanya hasil aktif jujur');
   const a3 = await customerSvc.activateCustomer(12);
   eq(a3.alreadyActive, true, 'buka isolir kedua: sudah aktif');
-  eq(mikrotikStub.calls.length, callsBuka0 + 1,
-    'buka isolir kedua tidak menyentuh MikroTik');
+  eq(mikrotikStub.calls.length, callsBuka0 + 3,
+    'buka isolir kedua memverifikasi MikroTik, bukan percaya database');
 
   mikrotikStub.fail = true;
   const b1 = await customerSvc.activateCustomer(13);

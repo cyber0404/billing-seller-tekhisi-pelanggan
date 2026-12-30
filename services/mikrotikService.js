@@ -531,6 +531,34 @@ async function getPppoeUsers(routerId = null) {
   }
 }
 
+/**
+ * Putus semua sesi PPPoE aktif dan BUKTIKAN sudah hilang.
+ * Gagal remove / sesi masih ada = throw, tidak ditelan diam
+ * (dulu kick gagal dianggap berhasil: profil sudah normal,
+ * WA lunas terkirim, sesi isolir lama tetap hidup).
+ */
+async function kickPppoeSessionsVerified(conn, username) {
+  const activeMenu = conn.client.menu('/ppp/active');
+  const sessions = await activeMenu.where('name', username).get();
+  const list = Array.isArray(sessions) ? sessions : [];
+  for (const s of list) {
+    const sessionId = s['.id'] || s.id;
+    if (!sessionId) {
+      throw new Error(`Sesi PPPoE ${username} tidak bisa diputus (id sesi tidak terbaca)`);
+    }
+    await activeMenu.remove(sessionId);
+  }
+  if (list.length > 0) {
+    const remain = await activeMenu.where('name', username).get();
+    if (Array.isArray(remain) && remain.length > 0) {
+      throw new Error(`Sesi PPPoE lama ${username} belum terputus di MikroTik`);
+    }
+    activeSessionsMapCache = { ts: 0, data: new Map() };
+    logger.info(`[MikroTik] Kicked ${list.length} active session(s) for user: ${username} (terbukti hilang)`);
+  }
+  return list.length;
+}
+
 // Function to isolate a user
 async function setPppoeProfile(username, profileName, routerId = null) {
   let conn = null;
@@ -538,7 +566,7 @@ async function setPppoeProfile(username, profileName, routerId = null) {
     conn = await getConnection(routerId);
     const secretMenu = conn.client.menu('/ppp/secret');
     const secrets = await secretMenu.where('name', username).get();
-    
+
     if (!secrets || secrets.length === 0) {
       throw new Error(`PPPoE User ${username} not found in MikroTik`);
     }
@@ -550,13 +578,13 @@ async function setPppoeProfile(username, profileName, routerId = null) {
     }
     const currentProfile = secret.profile;
 
-    // Hanya update dan kick jika profil berubah
+    // Hanya update dan kick jika profil berubah. Kick wajib
+    // terbukti: gagal = throw agar pemanggil menandai retry,
+    // bukan sukses palsu.
     if (currentProfile !== profileName) {
       logger.info(`[MikroTik] Changing profile for ${username}: ${currentProfile} -> ${profileName}`);
       await secretMenu.set({ profile: profileName }, secretId);
-      
-      // Disconnect active connection so they reconnect with new profile
-      await kickPppoeUser(username, routerId);
+      await kickPppoeSessionsVerified(conn, username);
     } else {
       logger.info(`[MikroTik] Profile for ${username} is already ${profileName}. Skipping update and kick.`);
     }
@@ -564,6 +592,54 @@ async function setPppoeProfile(username, profileName, routerId = null) {
     return true;
   } catch (e) {
     logger.error(`Error setting PPPoE profile for ${username}:`, e);
+    throw e;
+  } finally {
+    if (conn && conn.api) conn.api.close();
+  }
+}
+
+/**
+ * Buka isolir terbukti di MikroTik (patokan AliJaya + bukti):
+ * secret wajib berprofil paket DAN disabled=no, dibaca ulang
+ * sesudah diubah. Sesi lama diputus terbukti bila profil/
+ * disabled berubah, atau pemanggil memaksa (pelanggan memang
+ * terisolir: sesi yang jalan adalah sesi isolir walau profil
+ * secret sudah benar). Pelanggan aktif normal yang membayar
+ * bulan depan tidak diputus sesinya. Throw = belum terbuka.
+ */
+async function ensurePppoeActive(username, profileName, routerId = null, opts = {}) {
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const secretMenu = conn.client.menu('/ppp/secret');
+    const secrets = await secretMenu.where('name', username).get();
+    if (!secrets || secrets.length === 0) {
+      throw new Error(`PPPoE User ${username} not found in MikroTik`);
+    }
+    const secret = secrets[0];
+    const secretId = secret['.id'] || secret.id;
+    if (!secretId) {
+      throw new Error(`PPPoE secret ID not found for user ${username}`);
+    }
+    const wasDisabled = secret.disabled === 'true' || secret.disabled === true;
+    const changed = secret.profile !== profileName || wasDisabled;
+    if (changed) {
+      logger.info(`[MikroTik] Buka isolir ${username}: profil ${secret.profile} -> ${profileName}, disabled=${wasDisabled} -> no`);
+      await secretMenu.set({ profile: profileName, disabled: 'false' }, secretId);
+      const verify = await secretMenu.where('name', username).get();
+      const after = Array.isArray(verify) && verify.length ? verify[0] : null;
+      if (!after || after.profile !== profileName ||
+          after.disabled === 'true' || after.disabled === true) {
+        throw new Error(`Secret ${username} belum terbukti aktif di MikroTik (profil/disabled tidak berubah)`);
+      }
+    }
+    let kicked = 0;
+    if (changed || opts.forceKick === true) {
+      kicked = await kickPppoeSessionsVerified(conn, username);
+    }
+    return { verified: true, changed, kicked };
+  } catch (e) {
+    logger.error(`Error ensuring PPPoE active for ${username}:`, e);
     throw e;
   } finally {
     if (conn && conn.api) conn.api.close();
@@ -3035,6 +3111,7 @@ module.exports = {
   getPppoeProfiles,
   getPppoeUsers,
   setPppoeProfile,
+  ensurePppoeActive,
   getPppoeSecrets,
   addPppoeSecret,
   createPppoeSecret,

@@ -3193,8 +3193,10 @@ function _handleUnsuspendInvoice(id, customer, wasSuspended, targetStatus) {
   }
 }
 
-/** Terapkan buka isolir ke MikroTik saja. Throw = gagal. */
-async function applyMikrotikActivate(customer) {
+/** Terapkan buka isolir ke MikroTik saja. Throw = gagal.
+ * opts.forceKickSession: pelanggan memang terisolir, sesi yang
+ * jalan sesi isolir wajib diputus walau profil sudah benar. */
+async function applyMikrotikActivate(customer, opts = {}) {
   const connType = normalizeConnectionType44(customer.connection_type || 'pppoe');
   const effectiveRouterId = getEffectiveRouterId(customer.router_id);
   const hasConn = connType === 'pppoe' && customer.pppoe_username ||
@@ -3221,13 +3223,32 @@ async function applyMikrotikActivate(customer) {
   } else if (connType === 'pppoe' && customer.pppoe_username) {
     const pkg = getPackageById(customer.package_id);
     const targetProfile = pkg ? pkg.name : 'default';
-    await mikrotikSvc.setPppoeProfile(
-      customer.pppoe_username, targetProfile, effectiveRouterId);
+    // Buka isolir wajib terbukti: profil paket + disabled=no
+    // dibaca ulang, sesi isolir diputus terbukti. Jalan lama
+    // setPppoeProfile hanya ganti profil bila berubah dan kick
+    // gagal ditelan, itu akar lunas tapi tidak reconnect.
+    if (typeof mikrotikSvc.ensurePppoeActive === 'function') {
+      await mikrotikSvc.ensurePppoeActive(
+        customer.pppoe_username, targetProfile, effectiveRouterId,
+        { forceKick: opts.forceKickSession === true });
+    } else {
+      await mikrotikSvc.setPppoeProfile(
+        customer.pppoe_username, targetProfile, effectiveRouterId);
+    }
   } else if (connType === 'hotspot' && customer.hotspot_username) {
     const pkg = getPackageById(customer.package_id);
     const targetProfile = String(customer.hotspot_profile || '').trim() ||
       (pkg ? pkg.name : '');
-    await mikrotikSvc.upsertHotspotUser({
+    // Baca dulu: user hotspot sudah benar tidak ditulis ulang
+    // (password/profile asli tidak ditimpa tiap pembayaran).
+    let hsOk = false;
+    if (typeof mikrotikSvc.getHotspotUserByName === 'function') {
+      const hs = await mikrotikSvc.getHotspotUserByName(
+        String(customer.hotspot_username || '').trim(), effectiveRouterId);
+      hsOk = Boolean(hs) && hs.disabled !== 'true' && hs.disabled !== true &&
+        (!targetProfile || String(hs.profile || '') === targetProfile);
+    }
+    if (!hsOk) await mikrotikSvc.upsertHotspotUser({
       username: String(customer.hotspot_username || '').trim(),
       password: String(customer.hotspot_password || customer.hotspot_username || ''),
       profile: targetProfile,
@@ -3265,7 +3286,9 @@ async function retryActivateMikrotikInner(id) {
     return { activated: false, skipped: true, maintenance: true, message: e.message };
   }
   try {
-    await applyMikrotikActivate(customer);
+    // Retry = buka isolir kemarin belum terbukti: sesi lama
+    // wajib diputus walau profil secret sudah benar.
+    await applyMikrotikActivate(customer, { forceKickSession: true });
   } catch (e) {
     markMikrotikRetry('aktivasi', id, e.message);
     return { activated: false, localOnly: true, mikrotikOk: false,
@@ -3336,8 +3359,27 @@ async function activateCustomerInner(id, targetStatus = 'active') {
     if (hasMikrotikRetry('aktivasi', id)) {
       return retryActivateMikrotikInner(id);
     }
+    // Status database aktif BUKAN bukti MikroTik terbuka:
+    // secret bisa masih profil isolir/disabled (buka isolir
+    // kemarin gagal, isolir manual WinBox). Buktikan dulu;
+    // sesi normal tidak diputus, hanya profil/disabled yang
+    // salah yang diperbaiki + sesi isolirnya diputus.
+    try {
+      await applyMikrotikActivate(customer);
+    } catch (mtErr) {
+      markMikrotikRetry('aktivasi', id, mtErr.message);
+      try { require('./moneyAudit32Service').queueReviewAndAlert(db, {
+        kind: 'aktivasi_mikrotik_gagal', entityType: 'customer', entityId: id,
+        reason: 'Pelanggan sudah lunas/aktif di database tetapi MikroTik BELUM terbukti terbuka (' +
+          mtErr.message + '); retry otomatis tiap 5 menit dijadwalkan.',
+        dedupeKey: 'aktivasi-mikrotik-gagal:' + id + ':' + todayLocalYmd() }); } catch (_) {}
+      return { activated: false, alreadyActive: true, localOnly: true,
+        mikrotikOk: false, retryPending: true,
+        message: 'Status lokal aktif, MikroTik BELUM terbukti terbuka: ' + mtErr.message };
+    }
+    clearMikrotikRetry('isolir', id);
     return { activated: true, alreadyActive: true, mikrotikOk: true,
-      message: 'Pelanggan sudah aktif; buka isolir tidak diulang.' };
+      message: 'Pelanggan sudah aktif dan MikroTik terbukti terbuka.' };
   }
   // Tulis HANYA kolom status dari snapshot segar bersyarat status
   // awal: edit paket/saldo/tanggal isolir yang masuk selama
@@ -3386,7 +3428,8 @@ async function activateCustomerInner(id, targetStatus = 'active') {
 
   // UPDATE MIKROTIK DULU sebelum update database status (priority: network change)
   try {
-    await applyMikrotikActivate(customer);
+    await applyMikrotikActivate(customer,
+      { forceKickSession: wasSuspended });
   } catch (mikrotikErr) {
     mikrotikOk42 = false; mikrotikError42 = mikrotikErr.message;
     logger.error(`[activateCustomer] GAGAL ubah profil di MikroTik: ${mikrotikErr.message}. Tetap update status ke database.`);

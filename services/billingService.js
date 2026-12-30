@@ -1113,7 +1113,12 @@ function runPaidEffects(existing, paidByName, actor, paidEventNo) {
           invoices: unpaidRows }).length;
       if (unpaidRemaining === 0) {
         const cust = db.prepare('SELECT id, status FROM customers WHERE id=?').get(existing.customer_id);
-        if (cust && moneyStatus.isCustomerIsolatedLegacyStatus(cust.status)) { // Audit46 #1 alias isolir/terisolir
+        // Terisolir dibuka; sudah aktif pun DIBUKTIKAN MikroTik
+        // terbuka (status database aktif tapi secret masih
+        // profil isolir = lunas tapi tidak reconnect). Nonaktif
+        // dan ditangguhkan TIDAK dibuka oleh pembayaran.
+        if (cust && (moneyStatus.isCustomerIsolatedLegacyStatus(cust.status) ||
+            moneyStatus.isCustomerActiveStatus(cust.status))) {
           const customerSvc = require('./customerService');
           customerSvc.activateCustomer(existing.customer_id).then(r42 => {
             const act42 = require('../utils/activateResult')
