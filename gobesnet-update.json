@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.030115",
-  "notes": "buka isolir sesudah lunas wajib terbukti di MikroTik patokan AliJaya",
+  "version": "2026.12.31.032044",
+  "notes": "isolir manual auto terbukti reconnect WA isolir patokan AliJaya",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1954,8 +1954,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "fd7e6b293816026eae0a5d16a9cf0d862f32a641621b33a305952d5ccee7829d",
-      "size": 110798
+      "sha256": "dea489eaea682890cf47b44f67b9acb9755e16000694decae0a0e59b094ff346",
+      "size": 111631
     },
     {
       "path": "services/customerDeviceService.js",
@@ -1969,8 +1969,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "588d2d19fd6a27e0a74243144996000a8732b4b8619608aed5e1a94c9f2790c0",
-      "size": 182514
+      "sha256": "aea9a3858480ae8d0dcde2249d3318322d25c41d1d4a2f840d727fb81a59401e",
+      "size": 187262
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -2024,8 +2024,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "e82918b9932dedb7785f7186eace5c35ddcfa90aae87bd00fa257d37c4792a1c",
-      "size": 125149
+      "sha256": "2da5bcba8ba8488cde2c8556e818d2d27dd32d5f34bdea0d1078cde5cc34ca4d",
+      "size": 126878
     },
     {
       "path": "services/moneyAudit32Service.js",
@@ -2124,8 +2124,8 @@
     },
     {
       "path": "services/selfHealingService.js",
-      "sha256": "c0a8ffe74291e2f730ab3bb335350bc803ffccd5336d1a527bd7482d366d434d",
-      "size": 17086
+      "sha256": "237cc4350c01a5c946fdd542d01e9acd2013b1f2b1eb3909e74245b4de8f86c3",
+      "size": 17560
     },
     {
       "path": "services/sidebarMenuService.js",
@@ -2219,8 +2219,8 @@
     },
     {
       "path": "services/telegramBot.js",
-      "sha256": "0d38d6fb64e247089fceff871eb4a9ac711b3d2be9b526027285eb1468ebe506",
-      "size": 83508
+      "sha256": "e1a9882278a8d1a55d362362cafe9886a99f0f40f0e63ad2a3d668becaba084a",
+      "size": 83801
     },
     {
       "path": "services/ticketChatArchiveService.js",
