@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.032044",
-  "notes": "isolir manual auto terbukti reconnect WA isolir patokan AliJaya",
+  "version": "2026.12.31.033042",
+  "notes": "APK v189 teknisi saja tombol Absen Pulang Sesi Kemarin zombie basis 032044",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -170,63 +170,63 @@
       "size": 3179
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.01.txt",
+      "path": "docs/apk/gobesnet-billing-v189.b64.01.txt",
       "sha256": "0398541b0c586735c3ec6a78fcc758365c58ad5eb2cf01d45a4db87d49981b23",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.02.txt",
+      "path": "docs/apk/gobesnet-billing-v189.b64.02.txt",
       "sha256": "6d23a3f982c4ff281e7e081e6ded7f2853b3ada016d80fa04ef95d62905ae9fd",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.03.txt",
+      "path": "docs/apk/gobesnet-billing-v189.b64.03.txt",
       "sha256": "36342fe4840beae52b11ffeafef891c79a801c7a914a3c6ad5d328024159cc22",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.04.txt",
+      "path": "docs/apk/gobesnet-billing-v189.b64.04.txt",
       "sha256": "0c385b8b732fef828281fa66a2a318c0e46ea1ed6e6bc84d68b358b0a1fd790e",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.05.txt",
-      "sha256": "d8f62598de98b6fa9184453a4f27a302e2c6639fc468f08c0e4da87074f267dc",
+      "path": "docs/apk/gobesnet-billing-v189.b64.05.txt",
+      "sha256": "3c34a601ecdb2f1abbf5512cfef2740608326cd36c73e7b21845784b34e4d5fe",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.06.txt",
-      "sha256": "c7084863022658b321c9e507e4f5a77454c1cc568df177ab3285d5b13900231a",
+      "path": "docs/apk/gobesnet-billing-v189.b64.06.txt",
+      "sha256": "a120fafab2d0101f9fd81f69cb5311556e3df9048c425cb8a03c44c9a5504c33",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.07.txt",
-      "sha256": "be01ee20817686803d53abab93a309b8b9b44a790aa2f7ce208abe4e4c291ddf",
+      "path": "docs/apk/gobesnet-billing-v189.b64.07.txt",
+      "sha256": "340bf5c50f9c914e234538e51e0fc36afcc2a9ff9015b95d3cce5ee0b6a7c662",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.08.txt",
-      "sha256": "347e2bf3241f4780650448eece07a2f31ad52ddad60a836856b3386e68c679a3",
+      "path": "docs/apk/gobesnet-billing-v189.b64.08.txt",
+      "sha256": "dccc36996a7794ba14b3cf8b26ebe0903d7ea743834534192bbe2c5a935fea57",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.09.txt",
-      "sha256": "827259815ef0e80049fd7f91bb1dc033c67bff7217ebf7e5f2b5f524224decf0",
+      "path": "docs/apk/gobesnet-billing-v189.b64.09.txt",
+      "sha256": "ee3b95e247d0efd798e4f846bea9b0d642091fbc3db83181d4106b7da2e66608",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.10.txt",
-      "sha256": "cafd86064f04a0c0813d017ce38d0fd97e08e8d2f42475d1210e964f9741bb38",
+      "path": "docs/apk/gobesnet-billing-v189.b64.10.txt",
+      "sha256": "11322ff35a9d7cc5e9cf281bcba66e8f4a65aff19a926a232365b1f2c5509704",
       "size": 997710
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.b64.11.txt",
-      "sha256": "6b8c6dc91cd7dad45b16b072de99c7b87fe90fbf80349f2cca5589226f5afe92",
-      "size": 8368
+      "path": "docs/apk/gobesnet-billing-v189.b64.11.txt",
+      "sha256": "af213beaec4b7b35119ea0f317214fcf18e609c5d9cdb1be03aea16564a5b7bc",
+      "size": 9172
     },
     {
-      "path": "docs/apk/gobesnet-billing-v188.json",
-      "sha256": "60cbc5506298c01e8ac051bc2fdc4ff63d0f7c4bfd40d3e5e3d3c33534f40b77",
+      "path": "docs/apk/gobesnet-billing-v189.json",
+      "sha256": "7759bb98ac2fe4cfa47371bc5981997bf18c15fbdd1e1f934fa8702203af6741",
       "size": 156
     },
     {
@@ -344,8 +344,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "88f5023ac2843be7e42d045a6454e433a2f296e9f1b575bf312d0f80cc55be18",
-      "size": 946
+      "sha256": "1a0f62e0cd71cfbb364e30127af51a6d046e6f9f3becf2ed34da7ae9d421127e",
+      "size": 854
     },
     {
       "path": "public/css/admin.css",
