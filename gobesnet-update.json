@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.024835",
-  "notes": "APK v188 teknisi saja absensi tidak bisa di-skip laporan Langkah 1 layar Absensi dasbor fallback www",
+  "version": "2026.12.31.030115",
+  "notes": "buka isolir sesudah lunas wajib terbukti di MikroTik patokan AliJaya",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1939,8 +1939,8 @@
     },
     {
       "path": "services/billingService.js",
-      "sha256": "38382e5ebd26e2d5d66e0ec5ee107a20a18144bbd38bafd67d54761625e816d7",
-      "size": 103600
+      "sha256": "ec0b20141f59a228c25fbf4b1e6e86ce364247c902a6d3d87b5d9f3057ba2ccf",
+      "size": 103876
     },
     {
       "path": "services/bruteUnblockService.js",
@@ -1954,8 +1954,8 @@
     },
     {
       "path": "services/cronService.js",
-      "sha256": "d43cd7032de4b054b9bbf986c536b363d65214f302687ea405981c4de553334d",
-      "size": 109990
+      "sha256": "fd7e6b293816026eae0a5d16a9cf0d862f32a641621b33a305952d5ccee7829d",
+      "size": 110798
     },
     {
       "path": "services/customerDeviceService.js",
@@ -1969,8 +1969,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "aa91b560407355d3d0270e334bc402b21d11d7182e9d9b99dc72498dc23224be",
-      "size": 180077
+      "sha256": "588d2d19fd6a27e0a74243144996000a8732b4b8619608aed5e1a94c9f2790c0",
+      "size": 182514
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -2024,8 +2024,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "470aa15d4e16b76ca75048621ffd3758d7ed5f0b4d18b6192901dd6f38c5af8b",
-      "size": 121827
+      "sha256": "e82918b9932dedb7785f7186eace5c35ddcfa90aae87bd00fa257d37c4792a1c",
+      "size": 125149
     },
     {
       "path": "services/moneyAudit32Service.js",
