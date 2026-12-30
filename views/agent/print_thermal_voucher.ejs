@@ -23,7 +23,8 @@
     }
     .text-center { text-align: center; }
     .bold { font-weight: bold; }
-    .divider { border-bottom: 1px dashed #000; margin: 8px 0; }
+    .divider { border-bottom: 1px dashed var(--vc, #000); margin: 8px 0; }
+    .profile-accent { color: var(--vc, #000); }
     .row { display: flex; justify-content: space-between; gap: 10px; }
     .row > div { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
     .row > div:last-child { text-align: right; }
@@ -58,7 +59,7 @@
     }
   </style>
 </head>
-<body>
+<body style="--vc:<%= (typeof printColor !== 'undefined' && printColor) ? printColor : '#000' %>">
   <div class="top-actions">
     <button type="button" onclick="window.print()"><%= t('agent.print_thermal', 'Cetak Struk') %></button>
     <button type="button" onclick="try{window.close()}catch(e){}">Tutup</button>
@@ -87,7 +88,7 @@
   <div class="divider"></div>
 
   <div class="small">
-    <div class="row"><div><%= t('agent.package', 'Paket') %></div><div class="bold"><%= tx.profile_name || '-' %></div></div>
+    <div class="row"><div><%= t('agent.package', 'Paket') %></div><div class="bold profile-accent"><%= tx.profile_name || '-' %></div></div>
     <% if (tx.router_name) { %>
       <div class="row"><div><%= t('agent.receipt.router', 'Router') %></div><div class="bold"><%= tx.router_name %></div></div>
     <% } %>

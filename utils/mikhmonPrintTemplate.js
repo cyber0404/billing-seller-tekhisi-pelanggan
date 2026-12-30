@@ -3,7 +3,43 @@
 // Ukuran Imam: A4 potret muat 32 voucher (4 kolom x 8 baris).
 // Margin 5mm -> area 200x287mm; kartu 49,25x35mm + jarak 1mm
 // (4x49,25+3=200, 8x35+7=287), jadi tepat satu lembar per 32.
-function colorForPrice(price){const p=Number(price||0);if(p===2500)return'#000000';if(p===3500||p===5000)return'#800080';if(p===6000)return'#8A6D00';if(p===15000)return'#1433FD';if(p===45000)return'#663399';return'#C2185B';}
+// Warna cetak per profil Imam (30 Des 2026). Jangkar HTML Mikhmon
+// asli dipertahankan: Rp2.500 hitam, Rp3.500 ungu. Pemetaan harga
+// lama membuat Rp3.500=Rp5.000 ungu dan Rp8.000/Rp18.000/Rp50.000
+// sama-sama pink, jadi profil sekarang dibedakan tegas:
+// 7-Jam hitam, 13-Jam ungu, 1-Hari biru, 2-Hari hijau,
+// 7-Hari merah, 30-Hari coklat emas. Semua kontras >=4,5 di putih
+// dan untuk teks putih footer. Harga lama Mikhmon (6000 emas,
+// 15000 biru terang, 45000 ungu tua, lain pink) tetap dikenali
+// bila hanya harga yang terbaca.
+const PROFILE_PRINT_COLORS={
+ '7jam':'#000000','13jam':'#800080','1hari':'#0B4FA2',
+ '2hari':'#137333','7hari':'#B42318','30hari':'#8A5A00'
+};
+const PRICE_PRINT_COLORS={
+ 2500:'#000000',3500:'#800080',5000:'#0B4FA2',8000:'#137333',
+ 18000:'#B42318',50000:'#8A5A00',
+ 6000:'#8A6D00',15000:'#1433FD',45000:'#663399'
+};
+// Profil baru/asing: warna cadangan stabil dari sidik nama+validity+
+// harga (bukan acak tiap cetak), dipilih di luar warna profil Imam.
+const FALLBACK_PRINT_COLORS=['#0F766E','#9D174D','#5B21B6','#374151','#155E75','#4D7C0F'];
+function normalizeProfileKey(name){return String(name||'').toLowerCase().replace(/[^a-z0-9]/g,'');}
+function colorForPrice(price){return PRICE_PRINT_COLORS[Number(price||0)]||'#C2185B';}
+function colorForVoucherProfile(batch){
+ const b=batch||{};
+ const nameKey=normalizeProfileKey(b.profile_name||b.profileName||b.profile||'');
+ if(PROFILE_PRINT_COLORS[nameKey])return PROFILE_PRINT_COLORS[nameKey];
+ const validity=String(b.validity||'').trim().toLowerCase();
+ const price=Number(b.price||0);
+ const pair={'7h|2500':'#000000','13h|3500':'#800080','1d|5000':'#0B4FA2','2d|8000':'#137333','7d|18000':'#B42318','4w|50000':'#8A5A00','30d|50000':'#8A5A00'};
+ if(pair[validity+'|'+price])return pair[validity+'|'+price];
+ if(PRICE_PRINT_COLORS[price])return PRICE_PRINT_COLORS[price];
+ if(!nameKey&&!validity)return colorForPrice(price);
+ const seed=nameKey+'|'+validity+'|'+price;
+ let hash=0;for(let i=0;i<seed.length;i++)hash=((hash*31)+seed.charCodeAt(i))>>>0;
+ return FALLBACK_PRINT_COLORS[hash%FALLBACK_PRINT_COLORS.length];
+}
 // Font kode mengecil mengikuti panjang agar 12-16 karakter tidak
 // terpotong di kolom kiri 30mm; geometri kartu tidak berubah.
 // Perkiraan lebar Arial tebal 0,68em/karakter + letter-spacing.
@@ -19,7 +55,7 @@ function masaAktif(validity){const v=String(validity||'').trim();const m=v.match
 function durasi(timelimit){const v=String(timelimit||'').trim();const m=v.match(/^(\d+)([dhw])$/i);if(!m)return v?('Durasi:'+v):'';const n=m[1],u=m[2].toLowerCase();if(u==='d')return 'Durasi:'+n+' HARI';if(u==='h')return 'Durasi:'+n+'Jam';return 'Durasi:'+(Number(n)*7)+' HARI';}
 function renderMikhmonPrint({vouchers=[],batch={},logo='/img/logo-voucher-gobesnet.svg?v=20261222b',qrByCode={},hotspotHost='',phone=''}={}){
  const csPhone=String(phone||'').trim()||'belum diatur';
- const color=colorForPrice(batch.price);
+ const color=colorForVoucherProfile(batch);
  const price='Rp '+Number(batch.price||0).toLocaleString('id-ID');
  const validity=masaAktif(batch.validity);
  const limit=(batch.timelimit&&String(batch.timelimit)!==String(batch.validity))?durasi(batch.timelimit):'';
@@ -192,4 +228,4 @@ function stripUnsafeVoucherTemplate(html){
  }
  return out;
 }
-module.exports={colorForPrice,mksCodeFont,masaAktif,durasi,renderMikhmonPrint,stripUnsafeVoucherTemplate};
+module.exports={colorForPrice,colorForVoucherProfile,PROFILE_PRINT_COLORS,mksCodeFont,masaAktif,durasi,renderMikhmonPrint,stripUnsafeVoucherTemplate};

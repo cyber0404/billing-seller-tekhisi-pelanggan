@@ -13,6 +13,7 @@ const db = require('../config/database');
 const securityWatchdog = require('../services/securityWatchdogService');
 const { formatVoucherValidity } = require('../utils/mikhmonParser');
 const { pickPrintPhone } = require('../utils/voucherSourceSummary');
+const { colorForVoucherProfile } = require('../utils/mikhmonPrintTemplate');
 const mikrotikService = require('../services/mikrotikService');
 const { resolveHotspotHost, qrPayload } = require('../utils/hotspotLoginQr');
 const moneyPolicy = require('../utils/moneyRolePolicy');
@@ -952,6 +953,7 @@ router.get('/print/tx/:id', requireAgentSession, async (req, res) => {
         company: company(),
         settings,
         printPhone: pickPrintPhone(settings),
+        printColor: colorForVoucherProfile({ profile_name: tx.profile_name, price: tx.amount_sell }),
         qrLogin,
         tx
       });

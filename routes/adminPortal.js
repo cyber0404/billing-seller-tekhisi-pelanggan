@@ -592,7 +592,7 @@ function routerRoleLabel(role, name) {
   return `Router${suffix}`;
 }
 const whatsappService = require('../services/whatsappService');
-const { renderMikhmonPrint, stripUnsafeVoucherTemplate } = require('../utils/mikhmonPrintTemplate');
+const { renderMikhmonPrint, stripUnsafeVoucherTemplate, colorForVoucherProfile } = require('../utils/mikhmonPrintTemplate');
 const { resolveHotspotHost, qrPayload, loginUrl, normalizeHost, hostFromSettings, sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
 const { parseMikhmonOnLogin, resolveVoucherProfileMetadata, formatVoucherValidity, voucherValidityLabelForProfile, parseVoucherValiditySeconds, voucherNameDurationMismatch, voucherMismatchLabel, guardHotspotProfileFoundation, guardVoucherBatchProfileFoundation } = require('../utils/mikhmonParser');
 const { buildMikhmonOnLoginScript } = require('../utils/mikhmonOnLoginTemplate');
@@ -9682,9 +9682,9 @@ const DEFAULT_VOUCHER_TEMPLATE = {
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 32px;min-height:110px;position:relative;break-inside:avoid}
+.card{border:1.5px solid %color%;border-radius:10px;padding:8px 8px 32px;min-height:110px;position:relative;break-inside:avoid}
 .hd{font-weight:800;font-size:11px}
-.code{font-weight:900;font-size:22px;letter-spacing:1px;margin-top:6px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}
+.code{color:%color%;font-weight:900;font-size:22px;letter-spacing:1px;margin-top:6px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}
 .meta{font-size:10px;color:#334155;margin-top:4px;overflow-wrap:anywhere}
 .wa{position:absolute;left:8px;right:8px;bottom:6px;text-align:center;font-size:8.5px;color:#334155;line-height:1.3;overflow-wrap:anywhere}
 .rowflex{display:flex;gap:8px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:70px;text-align:center}.qrcol img{display:block;width:64px;height:64px;margin:0 auto}.host{font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}
@@ -10133,6 +10133,7 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, 
     const priceNumber = Number(batch.price || 0);
     const priceText = priceNumber.toLocaleString('id-ID');
     const validityText = formatValidity(batch.validity);
+    const printColor = colorForVoucherProfile(batch);
 
     const rows = (vouchers || []).map((v, i) => {
       const credential = (String(v.code) === String(v.password))
@@ -10155,6 +10156,7 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, 
         qr: qrByCode[v.code] || '',
         loginUrl: escapeHtml(loginUrl(hotspot.host, v.code, v.password)),
         host: escapeHtml(hotspot.host || ''),
+        color: printColor,
       };
     });
 
@@ -10164,16 +10166,16 @@ router.get('/vouchers/batches/:id/print', requireAdminSession, restrictToAdmin, 
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .v-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.vc{border:1px solid #0f172a;border-radius:10px;min-height:110px;padding:8px;position:relative;break-inside:avoid;overflow:hidden}
+.vc{border:1.5px solid var(--vc,#0f172a);border-radius:10px;min-height:110px;padding:8px;position:relative;break-inside:avoid;overflow:hidden}
 .vc:before{content:"";position:absolute;inset:0;background:linear-gradient(120deg,rgba(59,130,246,.03),rgba(16,185,129,.025))}
 .vc>*{position:relative}
 .vh{font-weight:900;font-size:11px;letter-spacing:.2px}
-.vp{position:absolute;top:8px;right:8px;font-size:10.5px;font-weight:800;background:rgba(16,185,129,.16);border:1px solid rgba(16,185,129,.35);padding:2px 7px;border-radius:999px}
+.vp{position:absolute;top:8px;right:8px;font-size:10.5px;font-weight:800;color:#fff;background:var(--vc,#0f172a);border:1px solid var(--vc,#0f172a);padding:2px 7px;border-radius:999px}
 .vm{font-size:10px;color:#334155;margin-top:6px}
-.vu{font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace;line-height:1.15}
+.vu{color:var(--vc,#0f172a);font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace;line-height:1.15}
 .vf{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:8.5px;color:#334155;white-space:nowrap}
 </style>`;
-      const html = rows.map(r => `<div class="vc">
+      const html = rows.map(r => `<div class="vc" style="--vc:${r.color}">
   <div class="vh">${r.company}</div>
   <div class="vp">${r.currency} ${r.priceText}</div>
   <div class="vm">${r.profile} • ${r.validityText}</div>
@@ -10189,14 +10191,14 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.card{border:1.5px solid #334155;border-radius:10px;padding:8px 8px 32px;min-height:110px;position:relative;break-inside:avoid}
+.card{border:1.5px solid var(--vc,#334155);border-radius:10px;padding:8px 8px 32px;min-height:110px;position:relative;break-inside:avoid}
 .hd{font-weight:800;font-size:11px}
-.code{font-weight:900;font-size:22px;letter-spacing:1px;margin-top:6px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}
+.code{color:var(--vc,#0f172a);font-weight:900;font-size:22px;letter-spacing:1px;margin-top:6px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}
 .meta{font-size:10px;color:#334155;margin-top:4px;overflow-wrap:anywhere}
 .wa{position:absolute;left:8px;right:8px;bottom:6px;text-align:center;font-size:8.5px;color:#334155;line-height:1.3;overflow-wrap:anywhere}
 .rowflex{display:flex;gap:8px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:70px;text-align:center}.qrcol img{display:block;width:64px;height:64px;margin:0 auto}.host{font-size:7.5px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}
 </style>`;
-      const html = rows.map(r => `<div class="card"><div class="rowflex"><div class="txt">
+      const html = rows.map(r => `<div class="card" style="--vc:${r.color}"><div class="rowflex"><div class="txt">
   <div class="hd">${r.company}</div>
   <div class="meta">${r.profile} • ${r.validityText} • ${r.currency} ${r.priceText}</div>
   <div class="code">${r.credential}</div>
@@ -10213,14 +10215,14 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 .g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.c{border:1px dashed #334155;border-radius:8px;padding:6px 6px 30px;min-height:84px;position:relative;break-inside:avoid}
+.c{border:1.5px dashed var(--vc,#334155);border-radius:8px;padding:6px 6px 30px;min-height:84px;position:relative;break-inside:avoid}
 .t{font-weight:900;font-size:10px;overflow-wrap:anywhere;line-height:1.25}
 .m{font-size:9.5px;color:#334155;margin-top:4px;overflow-wrap:anywhere;line-height:1.25}
-.k{font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}
+.k{color:var(--vc,#0f172a);font-weight:950;font-size:18px;letter-spacing:1px;margin-top:8px;font-family:Consolas,monospace;line-height:1.15;overflow-wrap:anywhere;word-break:break-all;max-width:100%}
 .w{position:absolute;left:6px;right:6px;bottom:5px;font-size:7.5px;color:#334155;line-height:1.3;overflow-wrap:anywhere}
 .rowflex{display:flex;gap:6px;align-items:flex-start}.txt{flex:1;min-width:0}.qrcol{flex:none;width:54px;text-align:center}.qrcol img{display:block;width:48px;height:48px;margin:0 auto}.host{font-size:7px;font-weight:700;color:#334155;overflow-wrap:anywhere;line-height:1.2;margin-top:2px}
 </style>`;
-      const html = rows.map(r => `<div class="c"><div class="rowflex"><div class="txt">
+      const html = rows.map(r => `<div class="c" style="--vc:${r.color}"><div class="rowflex"><div class="txt">
   <div class="t">${r.company}</div>
   <div class="m">${r.profile}</div>
   <div class="k">${r.credential}</div>
@@ -10274,7 +10276,9 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
         timeStamp: escapeHtml(timeStamp),
         currency: 'Rp',
         validityText: escapeHtml(validityText),
-        priceText: escapeHtml(priceText)
+        priceText: escapeHtml(priceText),
+        color: colorForVoucherProfile(batch),
+        profile_color: colorForVoucherProfile(batch)
       })));
 
       vouchers.forEach((v, i) => {
@@ -10297,6 +10301,8 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
           qrcode: qrByCode[v.code] ? `<img src="${qrByCode[v.code]}" alt="QR login" style="width:64px;height:64px">` : '',
           login_url: escapeHtml(loginUrl(hotspot.host, v.code, v.password)),
           hotspot_host: escapeHtml(hotspot.host || ''),
+          color: colorForVoucherProfile(batch),
+          profile_color: colorForVoucherProfile(batch),
           credential
         };
         parts.push(stripUnsafe(applyVars(rowTpl, vars)));
@@ -10308,7 +10314,9 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
         timeStamp: escapeHtml(timeStamp),
         currency: 'Rp',
         validityText: escapeHtml(validityText),
-        priceText: escapeHtml(priceText)
+        priceText: escapeHtml(priceText),
+        color: colorForVoucherProfile(batch),
+        profile_color: colorForVoucherProfile(batch)
       })));
 
       renderedHtml = parts.join('\n');
@@ -10356,6 +10364,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
     hotspotQrNotice,
     templateError,
     printPhone: pickPrintPhone(settings),
+    printColor: colorForVoucherProfile(batch),
     printReadyCount: printGuard.ready,
     printSkippedCount: printGuard.skipped,
     printTotalCount: printGuard.qtyTotal,
