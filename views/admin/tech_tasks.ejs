@@ -99,10 +99,10 @@
     </div>
 
     <div class="card" style="margin-top:14px">
-      <div class="card-hd"><h6><i class="bi bi-list-ul"></i> Daftar Tugas (<%= tasks.length %>)</h6></div>
+      <div class="card-hd"><h6><i class="bi bi-list-ul"></i> Daftar Tugas (<span id="tt-count"><%= tasks.length %></span>)</h6></div>
       <div class="card-bd">
-        <form method="GET" action="/admin/tech-tasks" class="tt-filters" style="margin-bottom:14px">
-          <input class="fc" name="q" value="<%= filters.q || '' %>" placeholder="Cari pelanggan, keluhan, teknisi, nomor tiket">
+        <form method="GET" action="/admin/tech-tasks" class="tt-filters" id="tt-filter-form" style="margin-bottom:6px">
+          <input class="fc" id="tt-q" name="q" value="<%= filters.q || '' %>" autocomplete="off" placeholder="Cari pelanggan, keluhan, teknisi, nomor tiket">
           <select class="fs" name="status">
             <option value="all" <%= filters.status==='all'?'selected':'' %>>Semua Status</option>
             <option value="open" <%= filters.status==='open'?'selected':'' %>>Belum Ditangani</option>
@@ -135,7 +135,9 @@
           <button type="submit" class="btn btn-p btn-sm"><i class="bi bi-search"></i> Cari / Filter</button>
           <a href="/admin/tech-tasks" class="btn btn-g btn-sm">Atur Ulang</a>
         </form>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:14px">Satu kotak cari: ketik nama pelanggan (mis. Asep) hasil langsung keluar sendiri, tanpa pencet Cari.</div>
 
+        <div id="tt-list">
         <% if (!tasks.length) { %>
           <div class="text-center text-muted" style="padding:32px">Tidak ada tugas yang cocok dengan filter.</div>
         <% } %>
@@ -249,12 +251,64 @@
           <div style="font-size:11px;color:var(--muted);margin-top:6px">Status Selesai/Ditutup tetap wajib laporan stok + checklist SOP lengkap dari teknisi.</div>
         </article>
         <% }) %>
+        </div>
       </div>
     </div>
   </div>
 </div>
 <script>
 setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.style.display='none'),5000);
+// Pencarian ketik langsung (Imam 2026-12-30): ketik nama pelanggan
+// mis. "Asep", daftar tugas langsung menyaring sendiri tanpa pencet
+// Cari dan tanpa reload halaman (fokus kotak cari tidak hilang di HP).
+// Hasil diambil dari server yang sama (filter status/teknisi/prioritas/
+// jenis ikut), jadi tugas yang belum tampil pun tetap ketemu.
+// Tombol Cari / Filter dan Enter tetap jalan seperti semula.
+(function(){
+  var form=document.getElementById('tt-filter-form');
+  var input=document.getElementById('tt-q');
+  var list=document.getElementById('tt-list');
+  var count=document.getElementById('tt-count');
+  if(!form||!input||!list)return;
+  var timer=null,seq=0,ctrl=null;
+  function liveSearch(){
+    var mySeq=++seq;
+    var params=new URLSearchParams(new FormData(form));
+    if(!params.get('q'))params.delete('q');
+    var url='/admin/tech-tasks'+(params.toString()?'?'+params.toString():'');
+    if(ctrl)ctrl.abort();
+    ctrl=('AbortController' in window)?new AbortController():null;
+    list.style.opacity='0.55';
+    fetch(url,{credentials:'same-origin',headers:{'X-Requested-With':'fetch'},
+      signal:ctrl?ctrl.signal:undefined})
+      .then(function(r){if(!r.ok)throw new Error(r.status);return r.text();})
+      .then(function(html){
+        if(mySeq!==seq)return; // jawaban lama, abaikan
+        var doc=new DOMParser().parseFromString(html,'text/html');
+        var fresh=doc.getElementById('tt-list');
+        var freshCount=doc.getElementById('tt-count');
+        if(!fresh)throw new Error('daftar tidak terbaca');
+        list.innerHTML=fresh.innerHTML;
+        if(count&&freshCount)count.textContent=freshCount.textContent;
+        try{history.replaceState(null,'',url);}catch(e){}
+      })
+      .catch(function(err){
+        if(mySeq!==seq||(err&&err.name==='AbortError'))return;
+        // Gagal ambil hasil: saring daftar yang sudah tampil saja,
+        // jangan kosongkan layar; tombol Cari tetap bisa dipakai.
+        var q=input.value.trim().toLowerCase();
+        list.querySelectorAll('.tt-task').forEach(function(card){
+          card.style.display=(!q||card.textContent.toLowerCase().includes(q))?'':'none';
+        });
+      })
+      .then(function(){if(mySeq===seq)list.style.opacity='';});
+  }
+  function schedule(){clearTimeout(timer);timer=setTimeout(liveSearch,300);}
+  input.addEventListener('input',schedule);
+  form.querySelectorAll('select,input[type="checkbox"]').forEach(function(el){
+    el.addEventListener('change',schedule);
+  });
+})();
 </script>
 </body>
 </html>
