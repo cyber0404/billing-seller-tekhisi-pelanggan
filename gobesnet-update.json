@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.30.093641",
-  "notes": "voucher seller laporan patokan Mikhmon remc cetak berpenanda harga beli jelas",
+  "version": "2026.12.30.103304",
+  "notes": "halaman tugas teknisi SOP keluhan konsumen tidak diubah",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -304,13 +304,13 @@
     },
     {
       "path": "locales/en.json",
-      "sha256": "f47cfe222b5e4f2957fa6d95ffb20f63c9be0a2df0b1a6533cd87c83f070aca9",
-      "size": 73283
+      "sha256": "0b1b13b5d8d35172b8bb5c8419b32814569be4decbd4caf954f69d55e62850e4",
+      "size": 73365
     },
     {
       "path": "locales/id.json",
-      "sha256": "7f70b7326430195c605babf1563ba5802f760e02e5988b62bde2a936a2ec3bf3",
-      "size": 75043
+      "sha256": "41b8e2891a63fba79c3ca5a9cc3280f936ddc175427d433b529cccf6558f6a5f",
+      "size": 75119
     },
     {
       "path": "middleware/attendanceUpload.js",
@@ -479,8 +479,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "83e15f2c16b8451d76ad887b02ae60d7e085eb1a42bb1c772ad1b745dcfd0c38",
-      "size": 714843
+      "sha256": "bd7fb781d92e58d0c28c58ed43abf1ad65e377bb4cc99e65e575c477cb0d4c3a",
+      "size": 721198
     },
     {
       "path": "routes/agentPortal.js",
@@ -2119,8 +2119,8 @@
     },
     {
       "path": "services/sidebarMenuService.js",
-      "sha256": "1e10cbf21ea0bf1530471a8e004d6395cbb9327992bdde4818bd68e9adba4bbb",
-      "size": 27743
+      "sha256": "c7ab3436aff481a88044d88b041b72a96a72295b9c7f26dfdd10716826fa429e",
+      "size": 27975
     },
     {
       "path": "services/soundboxService.js",
@@ -2191,6 +2191,11 @@
       "path": "services/techStockTransferService.js",
       "sha256": "f96d8bc596a6c178db82d35b9d57125c263cfb5cc1e2ce09c7015cbeaff441b9",
       "size": 29545
+    },
+    {
+      "path": "services/techTaskService.js",
+      "sha256": "57aa7167d48ba3a2f0dd91faa1e85929c6bce52f14fe9618afc5f4a30a6752b3",
+      "size": 8214
     },
     {
       "path": "services/techWaNotifyService.js",
@@ -2536,6 +2541,11 @@
       "path": "utils/techSopChecklist.js",
       "sha256": "cda5669905b2d7213e4c2805372fc0111a82bb139a5a6060ee6f62d94f7fe824",
       "size": 9007
+    },
+    {
+      "path": "utils/techTaskSop.js",
+      "sha256": "e19dc38812a9d035a338e7cdf2821d1db3698c13eb3c84ff5d12ee766466f642",
+      "size": 5306
     },
     {
       "path": "utils/telegramGuard.js",
@@ -2891,6 +2901,11 @@
       "path": "views/admin/tech_route_history.ejs",
       "sha256": "952ebb315c483dbaccead69a956178d9ee67fb18b796bcac1bd8406693fd8fa5",
       "size": 10470
+    },
+    {
+      "path": "views/admin/tech_tasks.ejs",
+      "sha256": "f505b0be426cb67aa21ceaa579a1b958d7200f37cc9c8118c84e0741c2d4d9ec",
+      "size": 18400
     },
     {
       "path": "views/admin/technicians.ejs",
