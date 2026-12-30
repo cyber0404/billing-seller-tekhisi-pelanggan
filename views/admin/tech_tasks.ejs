@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="<%= lang || 'id' %>">
+<head>
+  <meta name="color-scheme" content="dark light">
+  <style id="gobes-critical-bg">html{background:#1c2739;color-scheme:dark}html[data-theme="dark"]{background:#0b1220}html[data-theme="dim"]{background:#1c2739}html[data-theme="light"]{background:#f4f1e8;color-scheme:light}</style>
+  <script>(function(){try{var t=localStorage.getItem('app-theme');if(['light','dim','dark'].indexOf(t)<0)t='dim';var d=document.documentElement;if(!d)return;d.setAttribute('data-theme',t);d.setAttribute('data-palette',localStorage.getItem('gobes-palette')||'gobes');d.classList.toggle('light-theme',t==='light');d.classList.toggle('gobes-dock',localStorage.getItem('gobes-dock-v2')==='1');}catch(e){try{document.documentElement.setAttribute('data-theme','dim');}catch(_){}}})();</script>
+  <link rel="icon" href="/favicon.ico?v=gn20261220" sizes="any">
+  <link rel="icon" type="image/png" href="/img/logo-gn.png?v=gn20261220">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tugas Teknisi | <%= company %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/css/admin.css<%= (typeof assetVersion !== 'undefined' && assetVersion) ? '?v=' + assetVersion : '' %>">
+  <style>
+    .tt-filters{display:flex;gap:8px;flex-wrap:wrap}.tt-filters .fs,.tt-filters .fc{width:auto;min-width:150px;flex:1}
+    .tt-task{border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;background:var(--card,var(--bg2))}
+    .tt-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start}
+    .tt-badges{display:flex;gap:6px;flex-wrap:wrap}.tt-badge{font-size:11px;font-weight:700;border:1px solid var(--border);border-radius:999px;padding:2px 9px}
+    .tt-urgent{color:#f87171}.tt-high{color:#fbbf24}
+    .tt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:10px}
+    .tt-box{border:1px solid var(--border);border-radius:10px;padding:10px;font-size:13px}
+    .tt-box h6{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+    .tt-photos{display:flex;gap:8px;flex-wrap:wrap}.tt-photos img{width:92px;height:92px;object-fit:cover;border-radius:8px;border:1px solid var(--border)}
+    .tt-form{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px}
+    .tt-form .fg{flex:1;min-width:150px}.tt-sop li{margin-bottom:6px;font-size:13px}
+    .tt-progress{height:8px;border-radius:99px;background:var(--border);overflow:hidden;margin:6px 0}
+    .tt-progress i{display:block;height:100%;background:#22c55e}
+    @media(max-width:640px){.tt-filters .fs,.tt-filters .fc{min-width:calc(50% - 4px)}.tt-form .fg{min-width:calc(50% - 4px)}}
+  </style>
+</head>
+<body>
+<%- include('partials/sidebar', { activePage: 'tech_tasks', company }) %>
+<div class="mw">
+  <div class="topbar">
+    <div class="tb-title"><button aria-label="Buka menu" class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-tools"></i> Tugas Teknisi</div>
+    <div class="tb-right">
+      <span class="adm-badge"><i class="bi bi-person-fill"></i> Admin</span>
+      <form method="POST" action="/admin/logout" style="display:inline;margin:0"><button type="submit" class="btn btn-g btn-sm" aria-label="Keluar" title="Keluar" style="cursor:pointer"><i class="bi bi-box-arrow-left"></i></button></form>
+    </div>
+  </div>
+  <div class="page">
+    <% if (msg) { %>
+    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>" data-flash="1" role="alert">
+      <i class="bi bi-<%= msg.type==='success'?'check-circle':'exclamation-circle' %>"></i> <%= msg.text %>
+    </div>
+    <% } %>
+
+    <div class="stat-grid stat-grid-6">
+      <div class="sc p"><i class="bi bi-tools sc-icon"></i><div class="sc-label">Total Tugas</div><div class="sc-val"><%= stats.total %></div></div>
+      <div class="sc w"><i class="bi bi-hourglass-split sc-icon"></i><div class="sc-label">Aktif</div><div class="sc-val"><%= stats.active %></div></div>
+      <div class="sc d"><i class="bi bi-person-exclamation sc-icon"></i><div class="sc-label">Belum Ada Teknisi</div><div class="sc-val"><%= stats.unassigned %></div></div>
+      <div class="sc d"><i class="bi bi-exclamation-triangle sc-icon"></i><div class="sc-label">Darurat Aktif</div><div class="sc-val"><%= stats.urgent %></div></div>
+      <div class="sc"><i class="bi bi-headset sc-icon"></i><div class="sc-label">Dari Keluhan Konsumen</div><div class="sc-val"><%= stats.consumer %></div></div>
+      <div class="sc s"><i class="bi bi-clipboard-check sc-icon"></i><div class="sc-label">Laporan SOP Lengkap</div><div class="sc-val"><%= stats.sopComplete %></div></div>
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px">
+      Satu tiket yang sama dengan menu <a href="/admin/tickets">Keluhan Pelanggan</a>. Halaman ini hanya menugaskan teknisi, prioritas, dan status — isi keluhan konsumen tidak diubah di sini.
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-hd"><h6><i class="bi bi-journal-check"></i> SOP Teknisi WiFi Gobes.Net (ringkas)</h6></div>
+      <div class="card-bd">
+        <ol class="tt-sop" style="margin:0;padding-left:20px">
+          <% sopPoints.forEach(function(point){ %><li><%= point %></li><% }) %>
+        </ol>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-hd"><h6><i class="bi bi-plus-circle"></i> Buat Tugas Umum SOP</h6></div>
+      <div class="card-bd">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px">Untuk cek jalur kabel, pemeliharaan, stok, dan pekerjaan lapangan tanpa pelanggan. Keluhan konsumen tetap masuk lewat menu Keluhan Pelanggan.</div>
+        <form method="POST" action="/admin/tech-tasks/create">
+          <div class="tt-form" style="margin-top:0">
+            <div class="fg"><label class="fl">Jenis Tugas</label>
+              <select class="fs" name="kind" required>
+                <% taskKinds.filter(function(k){return k.key!=='keluhan'}).forEach(function(k){ %>
+                <option value="<%= k.key %>"><%= k.label %></option>
+                <% }) %>
+              </select></div>
+            <div class="fg" style="flex:2"><label class="fl">Judul Tugas</label>
+              <input class="fc" name="subject" maxlength="200" required placeholder="Contoh: Cek jalur kabel ODP Mendem"></div>
+            <div class="fg"><label class="fl">Teknisi</label>
+              <select class="fs" name="technician_id">
+                <option value="">Belum ditugaskan</option>
+                <% technicians.forEach(function(tech){ %><option value="<%= tech.id %>"><%= tech.name %></option><% }) %>
+              </select></div>
+            <div class="fg"><label class="fl">Prioritas</label>
+              <select class="fs" name="priority">
+                <% priorities.forEach(function(p){ %><option value="<%= p.key %>" <%= p.key==='normal'?'selected':'' %>><%= p.label %></option><% }) %>
+              </select></div>
+            <div class="fg"><label class="fl">Jadwal (boleh kosong)</label>
+              <input class="fc" type="datetime-local" name="scheduled_at"></div>
+          </div>
+          <div class="fg" style="margin-top:10px"><label class="fl">Detail Tugas</label>
+            <textarea class="fc" name="message" rows="3" maxlength="4000" required placeholder="Lokasi, pekerjaan yang harus dilakukan, dan laporan yang wajib dikirim teknisi"></textarea></div>
+          <button type="submit" class="btn btn-p" style="margin-top:10px"><i class="bi bi-send"></i> Simpan &amp; Tugaskan</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-hd"><h6><i class="bi bi-list-ul"></i> Daftar Tugas (<%= tasks.length %>)</h6></div>
+      <div class="card-bd">
+        <form method="GET" action="/admin/tech-tasks" class="tt-filters" style="margin-bottom:14px">
+          <input class="fc" name="q" value="<%= filters.q || '' %>" placeholder="Cari pelanggan, keluhan, teknisi, nomor tiket">
+          <select class="fs" name="status">
+            <option value="all" <%= filters.status==='all'?'selected':'' %>>Semua Status</option>
+            <option value="open" <%= filters.status==='open'?'selected':'' %>>Belum Ditangani</option>
+            <option value="in_progress" <%= filters.status==='in_progress'?'selected':'' %>>Sedang Dikerjakan</option>
+            <option value="pending" <%= filters.status==='pending'?'selected':'' %>>Menunggu</option>
+            <option value="resolved" <%= filters.status==='resolved'?'selected':'' %>>Selesai</option>
+            <option value="closed" <%= filters.status==='closed'?'selected':'' %>>Ditutup</option>
+          </select>
+          <select class="fs" name="technician_id">
+            <option value="">Semua Teknisi</option>
+            <% technicians.forEach(function(tech){ %>
+            <option value="<%= tech.id %>" <%= String(filters.technician_id||'')===String(tech.id)?'selected':'' %>><%= tech.name %></option>
+            <% }) %>
+          </select>
+          <select class="fs" name="priority">
+            <option value="">Semua Prioritas</option>
+            <% priorities.forEach(function(p){ %>
+            <option value="<%= p.key %>" <%= filters.priority===p.key?'selected':'' %>><%= p.label %></option>
+            <% }) %>
+          </select>
+          <select class="fs" name="kind">
+            <option value="">Semua Jenis</option>
+            <% taskKinds.forEach(function(k){ %>
+            <option value="<%= k.key %>" <%= filters.kind===k.key?'selected':'' %>><%= k.label %></option>
+            <% }) %>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+            <input type="checkbox" name="unassigned" value="1" <%= filters.unassigned==='1'?'checked':'' %>> Belum ada teknisi
+          </label>
+          <button type="submit" class="btn btn-p btn-sm"><i class="bi bi-search"></i> Cari / Filter</button>
+          <a href="/admin/tech-tasks" class="btn btn-g btn-sm">Atur Ulang</a>
+        </form>
+
+        <% if (!tasks.length) { %>
+          <div class="text-center text-muted" style="padding:32px">Tidak ada tugas yang cocok dengan filter.</div>
+        <% } %>
+
+        <% tasks.forEach(function(task){ %>
+        <article class="tt-task">
+          <div class="tt-head">
+            <div>
+              <div style="font-weight:800">#<%= task.id %> • <%= task.subject %></div>
+              <div style="font-size:12px;color:var(--muted)">
+                <%= task.customer_name %><% if (task.customer_phone && task.customer_phone!=='-') { %> • <%= task.customer_phone %><% } %>
+                • Dibuat <%= typeof formatDateLocal === 'function' ? formatDateLocal(task.created_at) : (task.created_at || '-') %>
+                <% if (task.scheduled_at) { %> • Jadwal <%= typeof formatDateLocal === 'function' ? formatDateLocal(task.scheduled_at) : task.scheduled_at %><% } %>
+              </div>
+            </div>
+            <div class="tt-badges">
+              <span class="tt-badge"><%= task.kind_label %></span>
+              <span class="tt-badge <%= task.priority==='urgent'?'tt-urgent':(task.priority==='high'?'tt-high':'') %>">Prioritas <%= task.priority_label %></span>
+              <span class="tt-badge"><%= task.status_label %></span>
+              <span class="tt-badge"><i class="bi bi-person-badge"></i> <%= task.technician_name || 'Belum ada teknisi' %></span>
+              <span class="tt-badge">Laporan SOP <%= task.sop_report.done %>/<%= task.sop_report.total %></span>
+            </div>
+          </div>
+
+          <div class="tt-grid">
+            <section class="tt-box">
+              <h6><%= task.is_consumer ? 'Keluhan Konsumen (tidak diubah di sini)' : 'Detail Tugas' %></h6>
+              <div style="white-space:pre-wrap"><%= task.message %></div>
+              <% if (task.customer_address && task.customer_address!=='-') { %>
+              <div style="margin-top:8px"><i class="bi bi-geo-alt"></i> <%= task.customer_address %></div>
+              <% } %>
+              <% if (task.last_lat != null && task.last_lng != null) { %>
+              <div style="margin-top:6px"><a href="https://www.google.com/maps?q=<%= task.last_lat %>,<%= task.last_lng %>" target="_blank" rel="noopener"><i class="bi bi-pin-map"></i> Lokasi laporan teknisi</a></div>
+              <% } %>
+              <div style="margin-top:8px;color:var(--muted);font-size:12px">
+                Jam: dibuat <%= task.created_at || '-' %>
+                <% if (task.started_trip_at) { %> • berangkat <%= task.started_trip_at %><% } %>
+                <% if (task.arrived_at) { %> • tiba <%= task.arrived_at %><% } %>
+                <% if (task.work_started_at) { %> • mulai kerja <%= task.work_started_at %><% } %>
+                <% if (task.completed_at) { %> • selesai <%= task.completed_at %><% } %>
+              </div>
+            </section>
+
+            <section class="tt-box">
+              <h6>Foto Sebelum / Sesudah</h6>
+              <% if (!task.before_photos.length && !task.after_photos.length && !task.other_photos.length) { %>
+                <div class="text-muted">Foto belum masuk.</div>
+              <% } %>
+              <% if (task.before_photos.length) { %><div style="font-weight:700;margin-bottom:6px">Sebelum</div>
+              <div class="tt-photos"><% task.before_photos.forEach(function(p){ %><a href="<%= p.file_path %>" target="_blank" rel="noopener"><img src="<%= p.file_path %>" alt="Foto sebelum tugas <%= task.id %>" loading="lazy"></a><% }) %></div><% } %>
+              <% if (task.after_photos.length) { %><div style="font-weight:700;margin:10px 0 6px">Sesudah</div>
+              <div class="tt-photos"><% task.after_photos.forEach(function(p){ %><a href="<%= p.file_path %>" target="_blank" rel="noopener"><img src="<%= p.file_path %>" alt="Foto sesudah tugas <%= task.id %>" loading="lazy"></a><% }) %></div><% } %>
+              <% if (task.other_photos.length) { %><div style="font-weight:700;margin:10px 0 6px">Foto Lain</div>
+              <div class="tt-photos"><% task.other_photos.forEach(function(p){ %><a href="<%= p.file_path %>" target="_blank" rel="noopener"><img src="<%= p.file_path %>" alt="Foto tugas <%= task.id %>" loading="lazy"></a><% }) %></div><% } %>
+            </section>
+
+            <section class="tt-box">
+              <h6>Stok / Bahan Terpakai</h6>
+              <% if (!task.materials.length) { %>
+                <div class="text-muted"><%= task.has_stock_report ? 'Laporan stok masuk: tidak pakai bahan.' : 'Laporan stok belum masuk.' %></div>
+              <% } else { %>
+                <ul style="margin:0;padding-left:18px">
+                <% task.materials.forEach(function(m){ %><li><%= m.item_name %> — <%= m.quantity %> <%= m.unit || 'pcs' %></li><% }) %>
+                </ul>
+              <% } %>
+              <h6 style="margin-top:14px">Catatan Hasil</h6>
+              <div style="white-space:pre-wrap"><%= task.completion_notes || task.technician_notes || 'Catatan hasil belum masuk.' %></div>
+            </section>
+
+            <section class="tt-box">
+              <h6>Laporan SOP <%= task.sop_report.done %>/<%= task.sop_report.total %></h6>
+              <div class="tt-progress"><i style="width:<%= Math.round(task.sop_report.done * 100 / task.sop_report.total) %>%"></i></div>
+              <ul style="margin:0;padding-left:18px">
+                <% task.sop_report.items.forEach(function(item){ %>
+                <li><%= item.done ? '✓' : '○' %> <%= item.label %></li>
+                <% }) %>
+              </ul>
+              <h6 style="margin-top:14px">Checklist Penyelesaian <%= task.sop_report.checklistDone %>/<%= task.sop_report.checklistTotal %></h6>
+              <ul style="margin:0;padding-left:18px">
+                <% task.checklist.forEach(function(item){ %>
+                <li><%= item.done ? '✓' : '○' %> <%= item.label %></li>
+                <% }) %>
+              </ul>
+            </section>
+          </div>
+
+          <form method="POST" action="/admin/tech-tasks/<%= task.id %>/update" class="tt-form">
+            <div class="fg"><label class="fl">Teknisi Ditugaskan</label>
+              <select class="fs" name="technician_id">
+                <option value="">Belum ditugaskan</option>
+                <% technicians.forEach(function(tech){ %>
+                <option value="<%= tech.id %>" <%= Number(task.technician_id)===Number(tech.id)?'selected':'' %>><%= tech.name %></option>
+                <% }) %>
+              </select></div>
+            <div class="fg"><label class="fl">Prioritas</label>
+              <select class="fs" name="priority">
+                <% priorities.forEach(function(p){ %>
+                <option value="<%= p.key %>" <%= task.priority===p.key?'selected':'' %>><%= p.label %></option>
+                <% }) %>
+              </select></div>
+            <div class="fg"><label class="fl">Status</label>
+              <select class="fs" name="status">
+                <option value="open" <%= task.status==='open'?'selected':'' %>>Belum Ditangani</option>
+                <option value="in_progress" <%= task.status==='in_progress'?'selected':'' %>>Sedang Dikerjakan</option>
+                <option value="pending" <%= task.status==='pending'?'selected':'' %>>Menunggu</option>
+                <option value="resolved" <%= ['resolved','done','completed','selesai'].includes(String(task.status||'').toLowerCase())?'selected':'' %>>Selesai</option>
+                <option value="closed" <%= ['closed','ditutup'].includes(String(task.status||'').toLowerCase())?'selected':'' %>>Ditutup</option>
+              </select></div>
+            <button type="submit" class="btn btn-p btn-sm"><i class="bi bi-check-lg"></i> Simpan Penugasan</button>
+          </form>
+          <div style="font-size:11px;color:var(--muted);margin-top:6px">Status Selesai/Ditutup tetap wajib laporan stok + checklist SOP lengkap dari teknisi.</div>
+        </article>
+        <% }) %>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.style.display='none'),5000);
+</script>
+</body>
+</html>
