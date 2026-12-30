@@ -5314,17 +5314,6 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
     if (!recvDec35.ok)
       return res.status(409).json({ success: false, code: 'BATCH_RECEIVABLE_WRITEOFF_CONFIRM_REQUIRED', needsConfirm: true, message: recvDec35.message, receivableDue: receivableDue35 });
     const vouchers = db.prepare('SELECT id, code, password, comment, last_seen_comment, last_seen_uptime, profile_name, router_id, status, used_at FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId) || [];
-    try {
-      const users34 = await mikrotikService.getHotspotUsers(batch.router_id ?? null);
-      const { classifyBatchSync } = require('../utils/voucherBatchSync');
-      const sync34 = classifyBatchSync(vouchers, users34, batch.profile_name);
-      const usedMikrotik = sync34.counts.usedNew + sync34.counts.keptUsed;
-      const decision34 = require('../services/moneyAudit34Service').batchDeleteDecision({
-        mikrotikSynced: true, usedCount: usedMikrotik, confirmRisk: confirmUsed });
-      if (!decision34.ok) return res.status(409).json({ success: false, code: 'BATCH_USED_MIKROTIK_CONFIRM_REQUIRED', needsConfirm: true, message: decision34.message, usedCount: usedMikrotik });
-    } catch (e) {
-      return res.status(502).json({ success: false, message: 'Status MikroTik batch belum tersinkron (' + e.message + '); hapus berhenti.' });
-    }
     let routerId;
     try {
       routerId = mikrotikService.lockedVoucherRouterId(
@@ -5334,16 +5323,34 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
       if (isVoucherConfirmRequired(e)) return voucherConfirmRequiredResponse(res, e, batch.router_id ?? req.query.routerId ?? null);
       return res.status(400).json({ success: false, message: e.message, code: e.code || null });
     }
+    // Bacaan segar sekali: cek terpakai + bacaan awal hapus.
+    let initialUsers34 = null;
+    try {
+      const users34 = await mikrotikService.getHotspotUsers(routerId, { force: true });
+      initialUsers34 = users34;
+      const { classifyBatchSync } = require('../utils/voucherBatchSync');
+      const sync34 = classifyBatchSync(vouchers, users34, batch.profile_name);
+      const usedMikrotik = sync34.counts.usedNew + sync34.counts.keptUsed;
+      const decision34 = require('../services/moneyAudit34Service').batchDeleteDecision({
+        mikrotikSynced: true, usedCount: usedMikrotik, confirmRisk: confirmUsed });
+      if (!decision34.ok) return res.status(409).json({ success: false, code: 'BATCH_USED_MIKROTIK_CONFIRM_REQUIRED', needsConfirm: true, message: decision34.message, usedCount: usedMikrotik });
+    } catch (e) {
+      return res.status(502).json({ success: false, message: 'Status MikroTik batch belum tersinkron (' + e.message + '); hapus berhenti.' });
+    }
     // MikroTik dulu + verifikasi hilang; gagal = batch tidak dihapus.
     let mikrotikResult;
     try {
       mikrotikResult = await deleteVoucherBatchUsers({
-        batch, vouchers, routerId, mikrotik: mikrotikService,
+        batch, vouchers, routerId, mikrotik: mikrotikService, initialUsers: initialUsers34,
         confirmUsed,
         confirmSkipForeign: ['1', 'true', 'yes'].includes(
           String(req.body?.confirm_skip_foreign || req.query?.confirm_skip_foreign || '').toLowerCase())
       });
     } catch (e) {
+      if (e && e.code === 'VOUCHER_BATCH_DELETE_IN_PROGRESS') {
+        return res.status(409).json({ success: false, message: e.message,
+          code: e.code, details: e.details || null });
+      }
       if (e && e.code === 'BATCH_FOREIGN_USER_CONFIRM_REQUIRED') {
         return res.status(409).json({
           success: false, message: e.message, code: e.code,
@@ -5357,17 +5364,30 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
         code: e.code || 'VOUCHER_BATCH_DELETE_FAILED', details: e.details || null
       });
     }
-    if (receivableDue35 > 0) {
-      m35del.recordBatchReceivableWriteOff(db, { batch,
-        actor: { type: 'admin', name: req.admin?.name || req.admin?.username || 'Admin' },
-        reason: deleteReason });
+    if (mikrotikResult.schedulerVerified === false ||
+        mikrotikResult.sessionVerified === false) {
+      return res.status(502).json({ success: false,
+        code: 'VOUCHER_SCHEDULER_UNVERIFIED',
+        message: 'User MikroTik batch sudah dibersihkan, tetapi scheduler monitor/sesi voucher belum terverifikasi bersih; batch Billing belum dihapus. Coba hapus lagi.',
+        details: { scheduler: mikrotikResult.scheduler || null,
+          sessions: mikrotikResult.sessions || null } });
     }
+    // Piutang + hapus batch satu transaksi akhir anti-dobel.
     let deletedBatch = 0;
-    db.transaction(() => {
-      db.prepare('DELETE FROM vouchers WHERE batch_id = ?').run(batchId);
-      deletedBatch = db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId).changes;
-    })();
-    if (deletedBatch !== 1) return res.status(409).json({ success: false, message: 'Batch berubah saat dihapus; periksa ulang.' });
+    try {
+      db.transaction(() => {
+        if (receivableDue35 > 0) {
+          m35del.recordBatchReceivableWriteOff(db, { batch,
+            actor: { type: 'admin', name: req.admin?.name || req.admin?.username || 'Admin' },
+            reason: deleteReason });
+        }
+        db.prepare('DELETE FROM vouchers WHERE batch_id = ?').run(batchId);
+        deletedBatch = db.prepare('DELETE FROM voucher_batches WHERE id = ?').run(batchId).changes;
+        if (deletedBatch !== 1) throw new Error('Batch berubah saat dihapus; periksa ulang.');
+      })();
+    } catch (e) {
+      return res.status(409).json({ success: false, message: e.message });
+    }
     try { auditTrail.logAuditTrail({ action: 'DELETE_VOUCHER_BATCH', entity_type: 'voucher_batch',
       entity_id: String(batchId), actor_type: 'admin',
       actor_id: String(req.admin?.id || req.admin?.username || ''),
@@ -5385,7 +5405,12 @@ router.delete('/app/admin/vouchers/batch/:id', requireAdminApiAuth, requireAdmin
         alreadyMissingMikrotikUsers: mikrotikResult.alreadyMissing,
         verifiedMissingMikrotikUsers: mikrotikResult.verifiedMissing,
         skippedForeignMikrotikUsers: mikrotikResult.skippedForeignCount || 0,
-        skippedForeignCodes: (mikrotikResult.skippedForeign || []).map(f => f.code)
+        skippedForeignCodes: (mikrotikResult.skippedForeign || []).map(f => f.code),
+        deletedMonitorSchedulers: mikrotikResult.schedulerDeleted || 0,
+        schedulerVerified: mikrotikResult.schedulerVerified === true,
+        deletedActiveSessions: mikrotikResult.activeSessionsDeleted || 0,
+        deletedCookies: mikrotikResult.cookiesDeleted || 0,
+        sessionVerified: mikrotikResult.sessionVerified === true
       }
     });
   } catch (e) {

@@ -1780,8 +1780,13 @@ async function deleteVoucherMonitorSchedulers(name, routerId = null) {
     if (conn && conn.api) conn.api.close();
   }
 }
-/** Satu koneksi untuk banyak kode (hapus batch): hasil per kode
- *  dirinci, gagal satu kode tidak menghentikan kode lain. */
+/** Satu koneksi untuk banyak kode (hapus batch): daftar scheduler
+ *  dibaca SEKALI untuk semua kode (proplist ringan), hanya
+ *  scheduler monitor bernama kode itu yang dihapus, lalu dibaca
+ *  ulang SEKALI untuk verifikasi. Cara lama menanya scheduler
+ *  per kode dua kali (sebelum+sesudah) sehingga batch 500
+ *  menjadi ribuan panggilan berurutan. Scheduler bukan monitor
+ *  tidak disentuh dan dilaporkan skippedNonMonitor. */
 async function deleteVoucherMonitorSchedulersForNames(names, routerId = null) {
   const codes = [...new Set((Array.isArray(names) ? names : [])
     .map(x => String(x || '').trim()).filter(Boolean))];
@@ -1790,22 +1795,162 @@ async function deleteVoucherMonitorSchedulersForNames(names, routerId = null) {
     failures: [] };
   if (!codes.length) return out;
   routerId = lockedVoucherRouterId(routerId);
+  const wanted = new Set(codes);
   let conn = null;
   try {
     conn = await getConnection(routerId);
-    for (const code of codes) {
+    const readSchedulers = async () => {
+      const rows = await withTimeout(conn.api.send([
+        '/system/scheduler/print',
+        '=.proplist=.id,name,comment']), 20000,
+        'deleteVoucherMonitorSchedulersForNames.read');
+      return (Array.isArray(rows) ? rows : [])
+        .filter(r => wanted.has(String((r && r.name) || '')));
+    };
+    const before = await readSchedulers();
+    const monitor = before.filter(r =>
+      isMonitorScheduler(r, String(r.name || '')));
+    out.found = monitor.length;
+    for (const row of monitor) {
+      const name = String(row.name || '');
+      const sid = row['.id'] || row.id;
+      if (!sid) {
+        out.failures.push({ code: name,
+          reason: `ID scheduler monitor ${name} kosong` });
+        continue;
+      }
       try {
-        const r = await deleteMonitorSchedulersOnConn(conn, code);
-        out.found += r.found;
-        out.deleted += r.deleted;
-        out.verifiedMissing += r.verifiedMissing;
-        out.remaining.push(...r.remaining);
-        out.skippedNonMonitor.push(...r.skippedNonMonitor);
+        await withTimeout(conn.client.menu('/system/scheduler')
+          .remove(sid), 15000, 'scheduler.remove');
+        out.deleted++;
       } catch (e) {
-        out.failures.push({ code,
+        out.failures.push({ code: name,
           reason: String((e && e.message) || e || 'gagal hapus scheduler') });
       }
     }
+    const after = await readSchedulers();
+    const remainingMonitor = after.filter(r =>
+      isMonitorScheduler(r, String(r.name || '')));
+    out.remaining = remainingMonitor.map(r => String(r.name || ''));
+    out.skippedNonMonitor = after
+      .filter(r => !isMonitorScheduler(r, String(r.name || '')))
+      .map(r => String(r.name || ''));
+    const remainingSet = new Set(out.remaining);
+    out.verifiedMissing = codes
+      .filter(c => !remainingSet.has(c)).length;
+    return out;
+  } finally {
+    if (conn && conn.api) conn.api.close();
+  }
+}
+/** Hapus banyak user hotspot paralel terbatas (hapus batch):
+ *  tiap worker koneksi sendiri dipakai ulang untuk user
+ *  berikutnya, tanpa mencari ulang user dan tanpa cek scheduler
+ *  per user (pemanggil membersihkan scheduler sekali untuk
+ *  semua + verifikasi baca ulang). Hasil per user dirinci;
+ *  gagal satu user tidak menghentikan user lain dan tidak
+ *  diklaim terhapus. */
+async function deleteHotspotUsersBulk(items, routerId = null, opts = {}) {
+  const list = (Array.isArray(items) ? items : [])
+    .filter(it => it && String(it.id || '').trim());
+  const results = new Array(list.length);
+  if (!list.length) return results;
+  routerId = lockedVoucherRouterId(routerId);
+  const workers = Math.max(1, Math.min(4,
+    Number(opts && opts.workers) || 4, list.length));
+  let next = 0;
+  const worker = async () => {
+    let conn = null;
+    try {
+      while (next < list.length) {
+        const i = next++;
+        const item = list[i];
+        try {
+          if (!conn) conn = await getConnection(routerId);
+          await withTimeout(conn.client.menu('/ip/hotspot/user')
+            .remove(String(item.id)), 15000, 'hotspotUser.remove');
+          results[i] = { id: item.id, code: item.code || '', ok: true };
+        } catch (e) {
+          results[i] = { id: item.id, code: item.code || '',
+            ok: false,
+            error: String((e && e.message) || e || 'gagal hapus'),
+            errorCode: String((e && e.code) || '') };
+          // Koneksi yang error/timeout tidak dipakai ulang.
+          if (conn && conn.api) { try { conn.api.close(); } catch (_) {} }
+          conn = null;
+        }
+      }
+    } finally {
+      if (conn && conn.api) { try { conn.api.close(); } catch (_) {} }
+    }
+  };
+  await Promise.all(Array.from({ length: workers }, worker));
+  invalidateHotspotUsersCache(routerId);
+  listCache.delete(cacheKey(routerId, 'hotspotActive'));
+  return results;
+}
+/** Putus sesi aktif + cookie hotspot untuk banyak kode voucher
+ *  (hapus batch): daftar aktif dan cookie masing-masing dibaca
+ *  SEKALI, hanya baris user-nya persis kode batch terverifikasi
+ *  yang dihapus, lalu dibaca ulang SEKALI untuk verifikasi.
+ *  Voucher terpakai yang sedang online tidak tetap jalan
+ *  sesudah user-nya dihapus. */
+async function deleteHotspotSessionsForUsers(names, routerId = null) {
+  const codes = [...new Set((Array.isArray(names) ? names : [])
+    .map(x => String(x || '').trim()).filter(Boolean))];
+  const out = { checked: codes.length, activeFound: 0,
+    activeDeleted: 0, cookieFound: 0, cookieDeleted: 0,
+    remainingActive: [], remainingCookies: [], failures: [] };
+  if (!codes.length) return out;
+  routerId = lockedVoucherRouterId(routerId);
+  const wanted = new Set(codes);
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const readRows = async (menuPath, label) => {
+      const rows = await withTimeout(conn.api.send([
+        menuPath + '/print', '=.proplist=.id,user']), 20000, label);
+      return (Array.isArray(rows) ? rows : [])
+        .filter(r => wanted.has(String((r && r.user) || '')));
+    };
+    const removeRows = async (menuPath, rows, label) => {
+      let deleted = 0;
+      for (const row of rows) {
+        const user = String(row.user || '');
+        const sid = row['.id'] || row.id;
+        if (!sid) {
+          out.failures.push({ code: user,
+            reason: `ID ${label} ${user} kosong` });
+          continue;
+        }
+        try {
+          await withTimeout(conn.client.menu(menuPath).remove(sid),
+            15000, label + '.remove');
+          deleted++;
+        } catch (e) {
+          out.failures.push({ code: user,
+            reason: String((e && e.message) || e || `gagal hapus ${label}`) });
+        }
+      }
+      return deleted;
+    };
+    const active = await readRows('/ip/hotspot/active',
+      'deleteHotspotSessionsForUsers.active');
+    out.activeFound = active.length;
+    out.activeDeleted = await removeRows('/ip/hotspot/active',
+      active, 'sesi aktif');
+    const cookies = await readRows('/ip/hotspot/cookie',
+      'deleteHotspotSessionsForUsers.cookie');
+    out.cookieFound = cookies.length;
+    out.cookieDeleted = await removeRows('/ip/hotspot/cookie',
+      cookies, 'cookie');
+    out.remainingActive = (await readRows('/ip/hotspot/active',
+      'deleteHotspotSessionsForUsers.active.verify'))
+      .map(r => String(r.user || ''));
+    out.remainingCookies = (await readRows('/ip/hotspot/cookie',
+      'deleteHotspotSessionsForUsers.cookie.verify'))
+      .map(r => String(r.user || ''));
+    listCache.delete(cacheKey(routerId, 'hotspotActive'));
     return out;
   } finally {
     if (conn && conn.api) conn.api.close();
@@ -1895,7 +2040,7 @@ async function updateHotspotUser(id, data, routerId = null) {
   }
 }
 
-async function deleteHotspotUser(id, routerId = null) {
+async function deleteHotspotUser(id, routerId = null, opts = {}) {
   routerId = lockedVoucherRouterId(routerId);
   let conn = null;
   try {
@@ -1903,6 +2048,16 @@ async function deleteHotspotUser(id, routerId = null) {
     // Nama dibaca sebelum user hilang agar scheduler monitor
     // bernama user itu ikut dihapus + diverifikasi; tanpa itu
     // scheduler yatim membunuh kode sama yang digenerate ulang.
+    // Jalur hapus batch: kepemilikan sudah dibuktikan pemanggil
+    // dari bacaan awal dan scheduler dibersihkan sekali untuk
+    // semua kode; cari ulang + cek scheduler per user di sini
+    // hanya membuat batch besar lambat berurutan.
+    if (opts && opts.skipSchedulerCleanup) {
+      const res = await conn.client.menu('/ip/hotspot/user').remove(id);
+      invalidateHotspotUsersCache(routerId);
+      listCache.delete(cacheKey(routerId, 'hotspotActive'));
+      return res;
+    }
     let userName = '';
     let lookupError = null;
     try {
@@ -2896,6 +3051,8 @@ module.exports = {
   deleteHotspotUser,
   deleteVoucherMonitorSchedulers,
   deleteVoucherMonitorSchedulersForNames,
+  deleteHotspotUsersBulk,
+  deleteHotspotSessionsForUsers,
   cleanStaleVoucherScheduler,
   getHotspotUserByName,
   getHotspotActiveByUser,

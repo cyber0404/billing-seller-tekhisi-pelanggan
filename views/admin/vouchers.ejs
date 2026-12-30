@@ -1511,6 +1511,21 @@
     const routerId = getRouterId();
     const url = routerId ? `/admin/api/vouchers/batches/${id}/delete?routerId=${routerId}` : `/admin/api/vouchers/batches/${id}/delete`;
     this.disabled = true;
+    const submitBtn = this;
+    const submitLabel = submitBtn.innerHTML;
+    submitBtn.textContent = 'Menghapus...';
+    // Progres jujur dari server selama hapus berjalan (batch
+    // besar tidak lagi diam tanpa kabar): x dari y voucher.
+    const progressTimer = setInterval(async () => {
+      try {
+        const pr = await fetch(`/admin/api/vouchers/batches/${id}/delete-progress`);
+        const pd = await pr.json().catch(() => null);
+        if (pd && pd.running && pd.progress) {
+          submitBtn.textContent = 'Menghapus ' + pd.progress.done +
+            ' dari ' + pd.progress.total + '...';
+        }
+      } catch (_) {}
+    }, 800);
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -1572,6 +1587,8 @@
     } catch (e) {
       showDeleteBatchError(gobesErrorText(e));
     } finally {
+      clearInterval(progressTimer);
+      submitBtn.innerHTML = submitLabel;
       this.disabled = false;
     }
   });
