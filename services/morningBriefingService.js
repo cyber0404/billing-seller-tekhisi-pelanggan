@@ -227,7 +227,8 @@ function briefingExpiresAt(dateWib, slotName, role) {
     // dikirim basi besok pagi berlabel "hari ini/selamat
     // malam" saldo lama; kedaluwarsa akhir hari slot, pagi
     // berikutnya briefing pagi mencakup kemarin.
-    if (String(role || '').toLowerCase() === 'seller') {
+    if (['seller','teknisi','tech','technician']
+        .includes(String(role || '').toLowerCase())) {
       return new Date(`${date}T23:59:59+07:00`).getTime();
     }
     return new Date(
@@ -472,6 +473,142 @@ function mergeSellerBriefingData(base, metrics, agentId, dateWib) {
   if(dateWib===today||dateWib===yesterday){const r=pick('yesterday');out.yesterdayCount=r.count;out.yesterdaySell=r.amount;out.yesterdayFisik=r.fisikCount;out.yesterdayGenerate=r.generateCount;}
   if(String(dateWib).slice(0,7)===today.slice(0,7)){const r=pick('month');out.monthCount=r.count;out.monthSell=r.amount;out.monthFisik=r.fisikCount;out.monthGenerate=r.generateCount;}
   return out;
+}
+
+
+/** Briefing teknisi PRIBADI (Imam 31 Des, sesuaikan APK
+ *  teknisi v189): tugas dia sendiri, bukan tiket semua
+ *  orang. Gagal baca = null (belum terbaca), bukan 0. */
+const TECH_ACTIVE_STATUS = ['open','in_progress','pending',
+  'baru','belum_ditangani','sedang_dikerjakan','menunggu',
+  'proses','dikerjakan'];
+const TECH_DONE_STATUS = ['closed','resolved','done',
+  'completed','selesai','ditutup'];
+const techStatusSql = (col, list) =>
+  `REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col},''))),'-','_'),' ','_') IN (${list.map(x=>`'${x}'`).join(',')})`;
+function queryTechBriefingData(dbx, techId, dateWib) {
+  const id = Number(techId);
+  const out = { area: null, active: null, scheduledToday: null,
+    doneToday: null, areaOpen: null, attendance: null };
+  const techCols = dbx.prepare(
+    'PRAGMA table_info(technicians)').all().map(c => c.name);
+  const tech = dbx.prepare(`SELECT id, name${techCols.includes('area') ? ', area' : ", '' AS area"}
+    FROM technicians WHERE id=?`).get(id);
+  if (!tech) return out;
+  out.area = String(tech.area || '').trim();
+  const tCols = dbx.prepare('PRAGMA table_info(tickets)')
+    .all().map(c => c.name);
+  const schedExpr = tCols.includes('scheduled_at')
+    ? "COALESCE(NULLIF(TRIM(t.scheduled_at),''), NULLIF(TRIM(t.due_at),''))"
+    : (tCols.includes('due_at') ? "NULLIF(TRIM(t.due_at),'')" : 'NULL');
+  const doneExpr = tCols.includes('completed_at')
+    ? "COALESCE(NULLIF(TRIM(t.completed_at),''), NULLIF(TRIM(t.updated_at),''))"
+    : 't.updated_at';
+  const base = `SELECT t.id, t.subject, t.status, t.customer_id,
+      ${schedExpr} AS scheduled_at,
+      COALESCE(c.name,'Tugas Umum') AS customer_name,
+      COALESCE(c.area,'') AS customer_area
+    FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id`;
+  out.active = dbx.prepare(`${base}
+    WHERE t.technician_id=? AND ${techStatusSql('t.status', TECH_ACTIVE_STATUS)}
+    ORDER BY CASE WHEN ${techStatusSql('t.status',['in_progress','sedang_dikerjakan','proses','dikerjakan'])} THEN 0
+      WHEN ${techStatusSql('t.status',['pending','menunggu'])} THEN 1 ELSE 2 END,
+      t.created_at ASC LIMIT 20`).all(id);
+  out.scheduledToday = out.active.filter(t =>
+    String(t.scheduled_at || '').slice(0, 10) === dateWib);
+  const b = wibDayBounds(dateWib);
+  out.doneToday = dbx.prepare(`${base}
+    WHERE t.technician_id=? AND ${techStatusSql('t.status', TECH_DONE_STATUS)}
+      AND ${doneExpr} >= ? AND ${doneExpr} < ?
+    ORDER BY ${doneExpr} ASC LIMIT 20`).all(id, b.start, b.end);
+  // Gangguan wilayahnya: tiket terbuka belum ada teknisi,
+  // pelanggan di wilayah dia (sama saringan aplikasi
+  // teknisi). Wilayah bebas/kosong = semua wilayah.
+  let areas = [];
+  try {
+    areas = require('./techService').techAreasOf
+      ? require('./techService').techAreasOf(tech) : [];
+  } catch (_) {}
+  if (!areas.length) {
+    // techAreasOf tidak diekspor: normalisasi sama di sini.
+    const norm = (v) => String(v || '').trim().toLowerCase()
+      .replace(/[\s_\-.\/\\–—()\[\]:;]+/g, ' ').trim();
+    const free = new Set(['','semua','all','bebas','semua area',
+      'semua wilayah','semua area bebas','semua bebas',
+      'all areas','seluruh area','seluruh wilayah','*','-']);
+    areas = String(tech.area || '').split(/[,;|&]+/)
+      .map(norm).filter(a => a && !free.has(a));
+    out._norm = norm;
+  }
+  const unassigned = dbx.prepare(`${base}
+    WHERE (t.technician_id IS NULL OR t.technician_id=0)
+      AND ${techStatusSql('t.status', ['open','baru','belum_ditangani'])}
+    ORDER BY t.created_at ASC LIMIT 100`).all();
+  out.areaOpen = areas.length
+    ? unassigned.filter(t => t.customer_id &&
+        areas.includes((out._norm || ((v)=>String(v||'').trim().toLowerCase()))(t.customer_area)))
+    : unassigned;
+  delete out._norm;
+  // Absen dirinya: sesi hari ini + sesi lama belum pulang
+  // disebut tanggalnya jujur (zombie v189).
+  const rows = dbx.prepare(`
+    SELECT id, check_in_time, check_out_time FROM attendance
+    WHERE employee_id=?
+      AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(employee_type,''))),'-','_'),' ','_')
+        IN ('technician','teknisi','tech')
+      AND (date(check_in_time)=?
+        OR date(check_out_time)=?
+        OR (NULLIF(TRIM(check_out_time),'') IS NULL
+          AND date(check_in_time) < ?))
+    ORDER BY check_in_time ASC, id ASC`)
+    .all(id, dateWib, dateWib, dateWib);
+  const todayRows = rows.filter(r =>
+    String(r.check_in_time).slice(0, 10) === dateWib);
+  const openOld = rows.filter(r =>
+    String(r.check_in_time).slice(0, 10) < dateWib &&
+    !String(r.check_out_time || '').trim());
+  out.attendance = {
+    checkedInToday: todayRows.length > 0,
+    checkInTime: todayRows.length
+      ? String(todayRows[0].check_in_time).slice(11, 16) : null,
+    checkedOutToday: rows.some(r =>
+      String(r.check_out_time || '').slice(0, 10) === dateWib),
+    checkOutTime: (() => { const r = rows.find(r =>
+      String(r.check_out_time || '').slice(0, 10) === dateWib);
+      return r ? String(r.check_out_time).slice(11, 16) : null; })(),
+    openSince: openOld.length
+      ? String(openOld[0].check_in_time).slice(0, 10) : null
+  };
+  return out;
+}
+/** Satu baris kondisi jaringan jujur untuk teknisi. */
+function techNetworkCondition(m) {
+  const net = (m && m.network) || null;
+  if (!net) return 'belum terbaca';
+  const cat = net.categories || {};
+  const readable = (cat.pppoeSecrets &&
+      cat.pppoeSecrets.enabled !== null &&
+      cat.pppoeSecrets.enabled !== undefined) ||
+    net.acsAvailable || (m.olt && m.olt.total != null);
+  if (!readable) return 'belum terbaca';
+  const problems = [];
+  if (net.acsConfigured && !net.acsAvailable)
+    problems.push('ACS belum terhubung');
+  if ((net.offlineAcs || 0) > 0)
+    problems.push(`${net.offlineAcs} ONT offline`);
+  if ((net.criticalCount || 0) > 0)
+    problems.push(`${net.criticalCount} RX kritis/LOS segar`);
+  if ((net.weakCount || 0) > 0)
+    problems.push(`${net.weakCount} sinyal lemah`);
+  if ((net.nocAlerts || []).length)
+    problems.push(net.nocAlerts[0].message || 'alert jaringan');
+  if (m.olt && (m.olt.offline || 0) > 0)
+    problems.push(`${m.olt.offline} ONU OLT offline`);
+  if (cat.apVoucher && !cat.apVoucher.available)
+    problems.push('AP Voucher belum terbaca');
+  return problems.length
+    ? 'PERLU PERHATIAN — ' + problems.join(', ')
+    : 'NORMAL';
 }
 
 class MorningBriefingService {
@@ -898,6 +1035,95 @@ class MorningBriefingService {
       'Salam, Tim Gobes Net'
     ].join('\n');
   }
+
+  techBriefingData(techId, dateWib, dbx) {
+    try {
+      return queryTechBriefingData(dbx || db, techId,
+        dateWib || jakartaDateString());
+    } catch (_) {
+      return { area: null, active: null, scheduledToday: null,
+        doneToday: null, areaOpen: null, attendance: null };
+    }
+  }
+  formatTechBriefing(tech, slotName, dateWib, metrics, dbx) {
+    const d = this.techBriefingData(tech.id, dateWib, dbx);
+    const sore = normalizeBriefingSlot44(slotName) === 'sore';
+    const nama = String(tech.name || '').trim();
+    const cnt = (arr) => arr === null || arr === undefined
+      ? 'belum terbaca' : String(arr.length);
+    const label = { open: 'belum ditangani', baru: 'belum ditangani',
+      belum_ditangani: 'belum ditangani',
+      in_progress: 'sedang dikerjakan',
+      sedang_dikerjakan: 'sedang dikerjakan',
+      pending: 'menunggu', menunggu: 'menunggu' };
+    const list = (arr, max = 5) => (arr || []).slice(0, max)
+      .map((t, i) => `${i + 1}. ${t.customer_name} — ${t.subject}` +
+        (label[String(t.status || '').toLowerCase()]
+          ? ` (${label[String(t.status || '').toLowerCase()]})` : ''))
+      .join('\n');
+    const att = d.attendance;
+    const absen = !att ? 'belum terbaca'
+      : att.openSince
+        ? `sesi ${att.openSince} belum absen pulang`
+        : att.checkedOutToday
+          ? (sore ? 'sudah absen pulang'
+            : `sudah absen masuk pukul ${att.checkInTime} WIB`)
+          : att.checkedInToday
+            ? (sore ? 'sudah absen masuk, belum absen pulang'
+              : `sudah absen masuk pukul ${att.checkInTime} WIB`)
+            : 'belum absen masuk';
+    const net = (metrics && metrics.network) || {};
+    const gangguan = d.areaOpen === null
+        || d.areaOpen === undefined
+      ? 'belum terbaca'
+      : d.areaOpen.length
+        ? `${d.areaOpen.length} tiket belum ada teknisi`
+        : (net.criticalCount || 0) > 0
+          ? `${net.criticalCount} RX kritis`
+          : 'tidak ada RX kritis';
+    const kondisiRaw = techNetworkCondition(metrics);
+    const kondisi = kondisiRaw === 'NORMAL' ? 'normal'
+      : kondisiRaw === 'belum terbaca' ? 'belum terbaca'
+      : 'perlu perhatian';
+    if (sore) {
+      return [
+        'Ini pesan sistem Billing Gobes Net.',
+        '',
+        `Assalamualaikum, selamat sore Kak ${nama}.`,
+        'Terima kasih atas kerja keras Kakak hari ini.',
+        '',
+        'BRIEFING SORE TEKNISI — GOBES NET',
+        `Tugas Kakak selesai hari ini: ${cnt(d.doneToday)} tugas`,
+        ...(d.doneToday && d.doneToday.length ? [list(d.doneToday)] : []),
+        `Sisa tugas Kakak: ${cnt(d.active)} tugas`,
+        ...(d.active && d.active.length ? [list(d.active)] : []),
+        `Absensi Kakak: ${absen}`,
+        `Gangguan wilayah Kakak: ${gangguan}`,
+        `Kondisi jaringan: ${kondisi}`,
+        '',
+        'Jangan lupa absen pulang di aplikasi teknisi. Istirahat yang cukup.',
+        'Salam, Tim Gobes Net'
+      ].join('\n');
+    }
+    const hariIni = d.scheduledToday && d.scheduledToday.length
+      ? d.scheduledToday : d.active;
+    return [
+      'Ini pesan sistem Billing Gobes Net.',
+      '',
+      `Assalamualaikum, selamat pagi Kak ${nama}.`,
+      'Semangat bekerja hari ini, jaga keselamatan dan kesehatan.',
+      '',
+      'BRIEFING PAGI TEKNISI — GOBES NET',
+      `Absensi Kakak: ${absen}`,
+      `Tugas Kakak hari ini: ${cnt(hariIni)} tugas`,
+      ...(hariIni && hariIni.length ? [list(hariIni)] : []),
+      `Gangguan wilayah Kakak: ${gangguan}`,
+      `Kondisi jaringan: ${kondisi}`,
+      '',
+      'Buka aplikasi teknisi untuk absen dan melihat tugas.',
+      'Salam, Tim Gobes Net'
+    ].join('\n');
+  }
   async getFormattedBriefing(recipient = {}) {
     const metrics = await this.collectBriefingMetrics();
     return this.formatBriefingMessage(metrics, recipient);
@@ -1065,8 +1291,13 @@ class MorningBriefingService {
       const textFor = (rec) => rec.role === 'seller'
         ? this.formatSellerBriefing(
             { id: rec.agentId, name: rec.name }, slotName, dateWib, metrics)
-        : this.formatBriefingMessage(metrics,
-            { ...rec, slotName, dateWib });
+        : ['teknisi','tech','technician'].includes(
+            String(rec.role || '').toLowerCase())
+          ? this.formatTechBriefing(
+              { id: rec.techId, name: rec.name },
+              slotName, dateWib, metrics, dbx)
+          : this.formatBriefingMessage(metrics,
+              { ...rec, slotName, dateWib });
 
       // Popup aplikasi per peran+pengguna (admin satu baris peran
       // admin; teknisi/seller per orang, payload pemilik wajib).
@@ -1102,7 +1333,9 @@ class MorningBriefingService {
             type: `briefing_tech_${slotName}`,
             severity: 'info', telegram: false,
             title: `${slotName === 'sore' ? '🌇' : '☀️'} Briefing ${slotName} Teknisi`,
-            body: briefingPopupSummary('teknisi', metrics, null, slotName),
+            body: this.formatTechBriefing(
+              { id: t.id, name: t.name }, slotName, dateWib,
+              metrics, dbx),
             speech: `Briefing ${slotName} teknisi sudah dibuat.`,
             payload: { technicianId: t.id, date: dateWib, slotName, slotHour: slotName === 'sore' ? 17 : 7 }
           });
@@ -1333,9 +1566,10 @@ class MorningBriefingService {
           Number(entry.expiresAt) || 0,
           briefingExpiresAt(entry.dateWib, entry.slotName,
             entry.role));
-        // Entry seller malam lama tidak dihidupkan melewati
-        // akhir hari slot (teks basi "hari ini").
-        if (String(entry.role || '').toLowerCase() === 'seller' &&
+        // Entry seller/teknisi sore lama tidak dihidupkan
+        // melewati akhir hari slot (teks basi "hari ini").
+        if (['seller','teknisi','tech','technician']
+            .includes(String(entry.role || '').toLowerCase()) &&
             normalizeBriefingSlot44(entry.slotName) === 'sore') {
           rescuedExpiresAt = Math.min(rescuedExpiresAt,
             briefingExpiresAt(entry.dateWib, entry.slotName,
@@ -1395,6 +1629,7 @@ module.exports._internals = { normalizeWaNumber, briefingSlot,
   briefingChannel, jakartaDateString, addDaysDateString,
   wibDayBounds, wibMonthBounds, querySellerBriefingData, mergeSellerBriefingData,
   countClosedYesterday, queryAttendanceToday,
+  queryTechBriefingData, techNetworkCondition,
   slotDateTime, briefingExpiresAt, briefingQuietEndAt,
   claimBriefing, settleBriefing, briefingStore,
   normalizeBriefingSlot44, normalizeBriefingStatus44,
