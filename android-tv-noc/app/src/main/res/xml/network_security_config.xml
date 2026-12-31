@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  GobesNet NOC TV: domain saja (www.gobes.my.id), tanpa server lokal,
+  tanpa percaya semua sertifikat. Android 7+ (API 24+) memakai config
+  ini: trust anchor sistem DIGABUNG root CA bundel modern (termasuk
+  SSL.com TLS ECC/RSA Root CA 2022, rantai Cloudflare saat ini) agar
+  WebView langsung mengenali sertifikat domain. Android 6 (API 23)
+  mengabaikan network security config, jadi jalur proksi NocTls di
+  MainActivity yang memakai root bundel yang sama.
+  Cleartext HTTP dimatikan: wallboard dan update hanya HTTPS domain.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/ca_isrg_root_x1" />
+            <certificates src="@raw/ca_isrg_root_x2" />
+            <certificates src="@raw/ca_gts_root_r1" />
+            <certificates src="@raw/ca_gts_root_r3" />
+            <certificates src="@raw/ca_gts_root_r4" />
+            <certificates src="@raw/ca_digicert_global_root_g2" />
+            <certificates src="@raw/ca_usertrust_rsa" />
+            <certificates src="@raw/ca_isrg_root_ye" />
+            <certificates src="@raw/ca_sslcom_tls_ecc_root_2022" />
+            <certificates src="@raw/ca_sslcom_tls_rsa_root_2022" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

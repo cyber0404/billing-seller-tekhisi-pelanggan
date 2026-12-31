@@ -16,7 +16,11 @@ import javax.net.ssl.X509TrustManager
  * Trust store tambahan untuk STB Android 6 yang CA-nya sudah tua.
  *
  * Root CA publik dibundel di res/raw (ISRG/Let's Encrypt, Google Trust
- * Services, DigiCert, USERTrust/Sectigo) dan DIGABUNG dengan trust store
+ * Services, DigiCert, USERTrust/Sectigo, SSL.com TLS ECC/RSA Root CA
+ * 2022 + ISRG Root YE — rantai www.gobes.my.id saat ini Let's Encrypt
+ * YE2 -> Root YE -> ISRG Root X2; Root YE dijadikan anchor agar rantai
+ * pendek di Android 6, SSL.com untuk rotasi issuer Cloudflare) dan
+ * DIGABUNG dengan trust store
  * sistem: sertifikat tetap divalidasi penuh (rantai + hostname oleh
  * HttpsURLConnection), tidak ada "percaya semua sertifikat".
  * Ini menutup error "Trust anchor for certification path not found"
@@ -31,7 +35,10 @@ object NocTls {
         R.raw.ca_gts_root_r3,
         R.raw.ca_gts_root_r4,
         R.raw.ca_digicert_global_root_g2,
-        R.raw.ca_usertrust_rsa
+        R.raw.ca_usertrust_rsa,
+        R.raw.ca_isrg_root_ye,
+        R.raw.ca_sslcom_tls_ecc_root_2022,
+        R.raw.ca_sslcom_tls_rsa_root_2022
     )
 
     @Volatile private var cached: SSLContext? = null
@@ -114,7 +121,7 @@ object NocTls {
                 msg.contains("CertPathValidator", true) ||
                 msg.contains("SSLHandshake", true) ||
                 msg.contains("certificate", true) ->
-                "Sertifikat keamanan server tidak dikenali TV ini. Aplikasi akan mencoba server lokal."
+                "Sertifikat keamanan server tidak dikenali TV ini. Periksa jam/tanggal TV dan internetnya."
             msg.contains("UnknownHost", true) ->
                 "Alamat server tidak ditemukan. Periksa internet/DNS TV."
             msg.contains("timed out", true) || msg.contains("SocketTimeout", true) ->

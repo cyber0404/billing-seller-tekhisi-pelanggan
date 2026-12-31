@@ -30,7 +30,7 @@ object NocLoadingLogic {
     }
 
     fun probeTimeoutMs(url: String): Int =
-        if (NocServerLogic.isLocal(url) || endpoint(url)?.secure == false) {
+        if (endpoint(url)?.secure == false) {
             LOCAL_PROBE_TIMEOUT_MS
         } else {
             PUBLIC_PROBE_TIMEOUT_MS

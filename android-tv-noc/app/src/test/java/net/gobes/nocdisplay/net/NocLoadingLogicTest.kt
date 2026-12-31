@@ -7,16 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NocLoadingLogicTest {
-    @Test fun endpointLokalDanPublik() {
-        assertEquals(NocLoadingLogic.Endpoint("192.168.4.53", 3001, false),
-            NocLoadingLogic.endpoint(NocServerLogic.LOCAL_URL))
+    @Test fun endpointDomain() {
         assertEquals(NocLoadingLogic.Endpoint("www.gobes.my.id", 443, true),
             NocLoadingLogic.endpoint(NocServerLogic.PUBLIC_URL))
         assertNull(NocLoadingLogic.endpoint("bukan url"))
     }
 
-    @Test fun timeoutProbeLokalLebihCepat() {
-        assertEquals(1_200, NocLoadingLogic.probeTimeoutMs(NocServerLogic.LOCAL_URL))
+    @Test fun timeoutProbeDomain() {
         assertEquals(2_500, NocLoadingLogic.probeTimeoutMs(NocServerLogic.PUBLIC_URL))
     }
 
@@ -30,7 +27,7 @@ class NocLoadingLogicTest {
         assertEquals(100, NocLoadingLogic.progressPercent(140))
         assertTrue(NocLoadingLogic.isStaticAsset("https://www.gobes.my.id/js/chart.umd.js"))
         assertFalse(NocLoadingLogic.isStaticAsset("https://www.gobes.my.id/api/noc/data"))
-        assertEquals("Memuat wallboard", NocLoadingLogic.stepLabel(2, "server lokal"))
+        assertEquals("Memuat wallboard", NocLoadingLogic.stepLabel(2, "server www.gobes.my.id"))
     }
 
     @Test fun cobaLagiManualTidakSpam() {

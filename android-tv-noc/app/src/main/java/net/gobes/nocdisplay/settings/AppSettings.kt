@@ -4,10 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * Pengaturan APK NOC TV v1.0.8+: WebView saja.
+ * Pengaturan APK NOC TV v1.1.1: WebView saja.
  *
  * Tidak ada lagi login/input MikroTik, URL server, port, username,
- * password, atau interface. Server tetap: lokal LAN dulu, lalu publik
+ * password, atau interface. Server tetap domain www.gobes.my.id
  * (lihat NocServerLogic). Yang disimpan hanya tema wallboard dan
  * pilihan mulai otomatis saat STB menyala.
  */
@@ -38,10 +38,28 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_BOOT, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_BOOT, value).apply()
 
+    /** Id pembayaran suara terakhir (kontrak voice-data, anti-dobel). */
+    var lastVoicePaymentId: String
+        get() = prefs.getString(KEY_LAST_PAYMENT_ID, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_PAYMENT_ID, value).apply()
+
+    /** Id summary per jam terakhir yang sudah ditangani. */
+    var lastSummaryId: String
+        get() = prefs.getString(KEY_LAST_SUMMARY_ID, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_SUMMARY_ID, value).apply()
+
+    /** Bisu suara wallboard (tombol MUTE remote / menu Suara). */
+    var muted: Boolean
+        get() = prefs.getBoolean(KEY_MUTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_MUTED, value).apply()
+
     companion object {
         const val DEFAULT_THEME = "cyberpunk"
         private const val PREF_NAME = "gobesnet_noc_tv_prefs"
         private const val KEY_WEB_THEME = "pref_web_theme"
         private const val KEY_AUTO_BOOT = "pref_auto_boot"
+        private const val KEY_MUTED = "pref_muted"
+        private const val KEY_LAST_PAYMENT_ID = "pref_last_voice_payment_id"
+        private const val KEY_LAST_SUMMARY_ID = "pref_last_summary_id"
     }
 }

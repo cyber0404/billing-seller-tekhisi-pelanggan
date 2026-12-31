@@ -4330,6 +4330,33 @@ html[data-app-theme="light"] .peak-up{color:#047857}
  .combined-value{font-size:15px;line-height:1.05}
 }
 </style>
+<style>/* Kartu Puncak + Total Bulan rapi (Imam 2026-12-31):
+   hanya dua kartu ini. Angka per arah dua baris berlabel,
+   keterangan bulan per baris ringkas, tidak kepotong. */
+.peak-stat,.month-stat{display:flex;flex-direction:column;gap:3px;min-width:0;overflow:visible}
+.peak-stat .combined-label,.month-stat .combined-label{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
+.peak-stat .combined-value{display:flex;flex-direction:column;gap:2px;margin-top:1px}
+.peak-stat .peak-dir{display:flex;align-items:baseline;justify-content:space-between;gap:8px;white-space:nowrap}
+.peak-stat .peak-name{font-family:inherit;font-size:.58em;font-weight:800;letter-spacing:.4px;text-transform:uppercase;opacity:.92}
+.peak-stat .peak-num{font-weight:900}
+.peak-stat .peak-num small{font-size:.52em;font-weight:700;opacity:.8}
+.peak-stat .combined-sub,.month-stat .combined-sub{white-space:normal;overflow:visible;text-overflow:clip;-webkit-line-clamp:unset;line-height:1.35}
+.month-stat .combined-value{font-size:clamp(22px,2vw,30px);line-height:1.05;white-space:nowrap;overflow:visible}
+.month-stat .month-period{display:block;font-weight:800;color:var(--text-light)}
+.month-stat .month-rxtx{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:1px}
+.month-stat .month-rxtx b{color:var(--text-light);font-family:'JetBrains Mono',monospace}
+.month-stat .month-notes{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
+.month-stat .month-note{display:inline-block;padding:1px 6px;border:1px solid rgba(148,163,184,.28);border-radius:999px;line-height:1.3;white-space:normal}
+@media screen and (max-width:1023px){
+ .month-stat .combined-value{font-size:clamp(24px,7vw,32px)}
+ .peak-stat .combined-value{font-size:clamp(19px,5.6vw,24px)}
+}
+@media screen and (min-width:1024px) and (max-height:620px){
+ .month-stat .combined-value{font-size:19px}
+ .peak-stat .combined-value{font-size:15px}
+ .month-stat .month-note{padding:0 5px}
+}
+</style>
 </head>
 <body>
 
@@ -4771,12 +4798,12 @@ html[data-app-theme="light"] .peak-up{color:#047857}
               <span class="combined-sub" id="speedo-voucher-peak">Puncak sesi: --</span>
               <span class="combined-sub" id="voucher-detail">Memuat MikroTik Voucher…</span>
             </div>
-            <div class="combined-stat">
+            <div class="combined-stat peak-stat">
               <span class="combined-label"><i class="bi bi-clock-history"></i> Puncak Hari Ini (Gabungan)</span>
               <strong class="combined-value" id="combined-peak">--</strong>
               <span class="combined-sub" id="combined-peak-detail">Jam puncak belum tercatat</span>
             </div>
-            <div class="combined-stat">
+            <div class="combined-stat month-stat">
               <span class="combined-label"><i class="bi bi-calendar3"></i> Total Bulan Ini</span>
               <strong class="combined-value" id="combined-month">--</strong>
               <span class="combined-sub" id="combined-month-detail">Pencatatan dimulai sesudah update</span>
@@ -7790,10 +7817,13 @@ html[data-app-theme="light"] .peak-up{color:#047857}
         // tepi kartu (Imam 2026-12-28: ↓752,41 / ↑1… terpotong).
         const peakEl = document.getElementById('combined-peak');
         if (peakToday && peakTotalMbps > 0) {
-          peakEl.innerHTML = '<span class="peak-dir peak-down">↓ ' +
-            fmtIdTrim(peakToday.rxMbps) + '</span> <span class="peak-sep">/</span> ' +
-            '<span class="peak-dir peak-up">↑ ' + fmtIdTrim(peakToday.txMbps) +
-            ' Mbps</span>';
+          peakEl.innerHTML =
+            '<span class="peak-dir peak-down"><span class="peak-name">↓ Unduh</span>' +
+            '<span class="peak-num">' + fmtIdTrim(peakToday.rxMbps) +
+            ' <small>Mbps</small></span></span>' +
+            '<span class="peak-dir peak-up"><span class="peak-name">↑ Unggah</span>' +
+            '<span class="peak-num">' + fmtIdTrim(peakToday.txMbps) +
+            ' <small>Mbps</small></span></span>';
           peakEl.title = 'Puncak unduh ' + fmtIdTrim(peakToday.rxMbps) +
             ' Mbps, puncak unggah ' + fmtIdTrim(peakToday.txMbps) + ' Mbps';
         } else {
@@ -7803,7 +7833,7 @@ html[data-app-theme="light"] .peak-up{color:#047857}
         const peakAtText = peakToday && peakToday.at
           ? new Date(peakToday.at).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }) + ' WIB' : '';
         const peakDetailText = peakToday
-          ? `Unduh/unggah terpisah${peakAtText ? ' • pukul ' + peakAtText : ''}${(peakToday.hourLabel || peakToday.label) ? ' • jam ' + (peakToday.hourLabel || peakToday.label) : ''}`
+          ? `${peakAtText ? 'Pukul ' + peakAtText : 'Puncak hari ini'}${(peakToday.hourLabel || peakToday.label) ? ' • jam ' + (peakToday.hourLabel || peakToday.label) : ''}`
           : combinedKnown
             ? 'Jam puncak belum tercatat hari ini'
             : 'Puncak belum dicatat karena gabungan belum lengkap/terbaca';
@@ -7824,12 +7854,12 @@ html[data-app-theme="light"] .peak-up{color:#047857}
           return hours % 24 ? `${days} hari ${hours % 24} jam` : `${days} hari`;
         };
         const monthNotes = [];
-        if (!trafficStats.monthComplete) monthNotes.push('sejak pencatatan aktif');
+        if (!trafficStats.monthComplete) monthNotes.push('Sejak pencatatan aktif');
         if (Number(monthStats.gapSeconds || 0) > 0) {
-          monthNotes.push(`belum termasuk celah pencatatan ${formatGap(monthStats.gapSeconds)}`);
+          monthNotes.push(`Celah ${formatGap(monthStats.gapSeconds)} belum termasuk`);
         }
-        if (Number(monthStats.resets || 0) > 0) monthNotes.push('counter router sempat reset');
-        if (monthStats.partial) monthNotes.push('sebagian periode baru satu MikroTik yang terhitung');
+        if (Number(monthStats.resets || 0) > 0) monthNotes.push('Counter router sempat reset');
+        if (monthStats.partial) monthNotes.push('Sebagian periode baru 1 MikroTik');
         const monthPeriodLabel = (() => {
           const m = /^(\d{4})-(\d{2})$/.exec(String(monthStats.month || ''));
           if (!m) return 'bulan berjalan';
@@ -7839,7 +7869,19 @@ html[data-app-theme="light"] .peak-up{color:#047857}
         const monthDetailText = !trafficStats.available
           ? 'Pencatatan dimulai sesudah update'
           : `${monthPeriodLabel} • RX ${formatDataBytes(monthStats.rxBytes || 0)} • TX ${formatDataBytes(monthStats.txBytes || 0)}${monthNotes.length ? ` • ${monthNotes.join(' • ')}` : ''}`;
-        document.getElementById('combined-month-detail').textContent = monthDetailText;
+        const monthDetailEl = document.getElementById('combined-month-detail');
+        if (!trafficStats.available) {
+          monthDetailEl.textContent = monthDetailText;
+        } else {
+          monthDetailEl.innerHTML =
+            '<span class="month-period">' + monthPeriodLabel + '</span>' +
+            '<span class="month-rxtx"><span>↓ RX <b>' + formatDataBytes(monthStats.rxBytes || 0) + '</b></span>' +
+            '<span>↑ TX <b>' + formatDataBytes(monthStats.txBytes || 0) + '</b></span></span>' +
+            (monthNotes.length
+              ? '<span class="month-notes">' + monthNotes.map(n =>
+                  '<span class="month-note">' + n + '</span>').join('') + '</span>'
+              : '');
+        }
         document.getElementById('combined-month-detail').title = 'Pemakaian gabungan 2 MikroTik periode ' + monthDetailText;
         renderCapacityCard(capacity);
 

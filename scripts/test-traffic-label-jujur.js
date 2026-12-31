@@ -153,9 +153,9 @@ ok(!/status unknown|unconfigured/.test(answer), 'AI tanpa status Inggris mentah'
 const display = read('views/admin/mikrotik_display.ejs');
 for (const text of ['Baru sebagian', 'belum masuk gabungan',
   'Jalur Internet Voucher belum pasti', 'Pengaturan → MikroTik',
-  'Angka di atas baru sebagian', 'belum termasuk celah pencatatan',
+  'Angka di atas baru sebagian', 'belum termasuk',
   'Kapasitas belum diisi', 'persen belum bisa dihitung',
-  'baru satu MikroTik yang terhitung', 'Gabungan baru sebagian']) {
+  'Sebagian periode baru 1 MikroTik', 'Gabungan baru sebagian']) {
   ok(display.includes(text) || display.includes(text.replace('Voucher', '${label}')),
     `NOC display memuat: ${text}`);
 }

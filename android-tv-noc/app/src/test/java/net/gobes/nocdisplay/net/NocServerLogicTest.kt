@@ -6,12 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NocServerLogicTest {
-    @Test fun serverTetapLokalDuluLaluPublik() {
-        // WebView saja: tanpa input URL/login di TV.
-        assertEquals(listOf(NocServerLogic.LOCAL_URL, NocServerLogic.PUBLIC_URL),
-            NocServerLogic.candidates())
-        assertEquals("http://192.168.4.53:3001/noc", NocServerLogic.candidates().first())
-        assertEquals("https://www.gobes.my.id/noc", NocServerLogic.candidates().last())
+    @Test fun serverDomainSajaTanpaLokal() {
+        // Keputusan Imam 31 Des 2026: domain dari mana saja, jangan
+        // server lokal. Tanpa login, buka langsung wallboard.
+        assertEquals(listOf(NocServerLogic.PUBLIC_URL), NocServerLogic.candidates())
+        assertEquals("https://www.gobes.my.id/noc?tv=1", NocServerLogic.candidates().first())
+        assertFalse(NocServerLogic.candidates().any { it.contains("192.168.") })
     }
     @Test fun proksiHanyaHostGobesHttps() {
         assertTrue(NocServerLogic.isProxiableHttps("https://www.gobes.my.id/api/noc/data"))
@@ -27,14 +27,23 @@ class NocServerLogicTest {
 
     @Test fun sameEndpointAbaikanPath() {
         assertTrue(NocServerLogic.sameEndpoint(
-            "http://192.168.4.53:3001/noc", "http://192.168.4.53:3001/noc?x=1"))
+            "https://www.gobes.my.id/noc", "https://www.gobes.my.id/noc?x=1"))
         assertFalse(NocServerLogic.sameEndpoint(
-            NocServerLogic.LOCAL_URL, NocServerLogic.PUBLIC_URL))
+            "https://www.gobes.my.id/noc", "https://gobes.my.id/noc"))
         assertFalse(NocServerLogic.sameEndpoint(null, NocServerLogic.PUBLIC_URL))
     }
+    @Test fun navigasiHanyaServerNoc() {
+        assertFalse(NocServerLogic.isAllowedNavigation("http://192.168.4.53:3001/noc?tv=1"))
+        assertTrue(NocServerLogic.isAllowedNavigation(NocServerLogic.PUBLIC_URL))
+        assertTrue(NocServerLogic.isAllowedNavigation("https://gobes.my.id/noc?tv=1"))
+        assertFalse(NocServerLogic.isAllowedNavigation("https://evil.example.com/noc"))
+        assertFalse(NocServerLogic.isAllowedNavigation("http://www.gobes.my.id/noc"))
+        assertFalse(NocServerLogic.isAllowedNavigation("intent://scan#Intent;scheme=zxing;end"))
+        assertFalse(NocServerLogic.isAllowedNavigation("file:///etc/passwd"))
+        assertFalse(NocServerLogic.isAllowedNavigation(null))
+    }
+
     @Test fun apiDataUrl() {
-        assertEquals("http://192.168.4.53:3001/api/noc/data",
-            NocServerLogic.apiDataUrl(NocServerLogic.LOCAL_URL))
         assertEquals("https://www.gobes.my.id/api/noc/data",
             NocServerLogic.apiDataUrl(NocServerLogic.PUBLIC_URL))
     }

@@ -10,19 +10,23 @@ import java.net.URI
  */
 object NocUpdateLogic {
 
-    /** Sumber file versi, urut prioritas. */
+    /** Sumber file versi domain saja, urut prioritas (tanpa lokal). */
     val VERSION_URLS = listOf(
-        "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/noc-app-version.json",
         "https://www.gobes.my.id/noc-app-version.json",
-        "http://192.168.4.53:3001/noc-app-version.json"
+        "https://raw.githubusercontent.com/cyber0404/billing-seller-tekhisi-pelanggan/main/public/noc-app-version.json"
     )
 
     data class UpdateInfo(
         val versionCode: Int,
         val versionName: String,
         val downloadUrl: String,
-        val releaseNotes: String
+        val releaseNotes: String,
+        val sha256: String = ""
     )
+
+    /** sha256 sah = 64 heksadesimal; kosong berarti file versi lama. */
+    fun isValidSha256(raw: String?): Boolean =
+        raw != null && raw.trim().matches(Regex("^[0-9a-fA-F]{64}$"))
 
     /** Update hanya bila versi server benar-benar lebih tinggi. */
     fun isNewer(serverVersionCode: Int, currentVersionCode: Int): Boolean =
@@ -79,15 +83,19 @@ object NocUpdateLogic {
         versionCode: Int,
         versionName: String?,
         downloadUrl: String?,
-        releaseNotes: String?
+        releaseNotes: String?,
+        sha256: String? = null
     ): UpdateInfo? {
         if (versionCode <= 0) return null
         val name = versionName?.trim().orEmpty()
         if (name.isEmpty() || name.length > 32) return null
         if (!isAllowedDownloadUrl(downloadUrl)) return null
+        // sha256 bila disebut wajib sah; yang rusak = data tidak aman.
+        val sha = sha256?.trim().orEmpty()
+        if (sha.isNotEmpty() && !isValidSha256(sha)) return null
         val notes = releaseNotes?.trim().orEmpty()
             .ifEmpty { "Pembaruan GobesNet NOC TV." }
             .take(600)
-        return UpdateInfo(versionCode, name, downloadUrl!!.trim(), notes)
+        return UpdateInfo(versionCode, name, downloadUrl!!.trim(), notes, sha.lowercase())
     }
 }

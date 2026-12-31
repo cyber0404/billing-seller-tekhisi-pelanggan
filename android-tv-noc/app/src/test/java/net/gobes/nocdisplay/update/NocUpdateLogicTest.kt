@@ -72,7 +72,17 @@ class NocUpdateLogicTest {
         !NocUpdateLogic.safeApkFileName("https://www.gobes.my.id/downloads/../../x.apk", "1.0.4")
             .contains("/")
     )
+    // sha256 file versi: sah diterima, rusak ditolak, kosong (lama) boleh.
+    val sha = "a".repeat(64)
+    check("validate sha sah", NocUpdateLogic.validate(5, "1.0.4", good, "", sha)?.sha256 == sha)
+    check("validate sha rusak ditolak", NocUpdateLogic.validate(5, "1.0.4", good, "", "xyz") == null)
+    check("validate tanpa sha boleh", NocUpdateLogic.validate(5, "1.0.4", good, "") != null)
+    check("sha huruf besar dinormalkan",
+        NocUpdateLogic.validate(5, "1.0.4", good, "", "A".repeat(64))?.sha256 == sha)
     check("redirect GitHub sah", NocUpdateLogic.isAllowedRedirectHost("objects.githubusercontent.com"))
+    // Cek update domain saja, tanpa server lokal (keputusan Imam).
+    check("sumber versi domain dulu", NocUpdateLogic.VERSION_URLS.first() == "https://www.gobes.my.id/noc-app-version.json")
+    check("sumber versi tanpa lokal", NocUpdateLogic.VERSION_URLS.none { it.contains("192.168.") || it.startsWith("http://") })
     check("redirect asing ditolak", !NocUpdateLogic.isAllowedRedirectHost("evil.example.com"))
 
     }

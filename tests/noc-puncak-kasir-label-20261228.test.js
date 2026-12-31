@@ -18,7 +18,9 @@ assert.ok(noc.includes('font-size:clamp(15px,1.45vw,23px)'), 'font puncak ikut l
 assert.ok(noc.includes('font-size:clamp(14px,4.4vw,20px)'), 'font puncak HP');
 assert.ok(!noc.includes('`↓ ${fmtIdTrim(peakToday.rxMbps)} / ↑'),
   'string puncak lama satu baris sudah hilang');
-assert.ok(noc.includes('Unduh/unggah terpisah'), 'sub puncak bahasa jelas');
+assert.ok(noc.includes('↓ Unduh') && noc.includes('↑ Unggah'), 'label arah puncak jelas per baris');
+assert.ok(noc.includes('peak-stat') && noc.includes('month-stat'), 'kartu puncak/bulan scoped');
+assert.ok(noc.includes('month-note'), 'catatan bulan per chip ringkas tidak kepotong');
 
 const api = read('routes/customerAPI.js');
 assert.ok(api.includes("scope: isCashierApi(req) ? 'cashier_own' : 'all'"),

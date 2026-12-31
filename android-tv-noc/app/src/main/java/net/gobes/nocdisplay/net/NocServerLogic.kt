@@ -3,24 +3,38 @@ package net.gobes.nocdisplay.net
 import java.net.URI
 
 /**
- * Server wallboard tetap, tanpa input/login di TV:
- * 1. Server lokal LAN (paling andal di STB Android 6, tanpa sertifikat).
- * 2. Server publik HTTPS sebagai cadangan.
+ * Server wallboard tetap domain publik, tanpa input/login di TV:
+ * https://www.gobes.my.id/noc?tv=1 dari mana saja (keputusan Imam
+ * 31 Des 2026: jangan server lokal, TV bisa beda posisi). Sertifikat
+ * domain dibenarkan lewat root CA bundel di NocTls, bukan lokal.
  */
 object NocServerLogic {
 
-    const val LOCAL_URL = "http://192.168.4.53:3001/noc?tv=1"
     const val PUBLIC_URL = "https://www.gobes.my.id/noc?tv=1"
 
-    fun candidates(): List<String> = listOf(LOCAL_URL, PUBLIC_URL)
+    fun candidates(): List<String> = listOf(PUBLIC_URL)
 
     fun label(url: String): String = when {
-        url.equals(LOCAL_URL, ignoreCase = true) -> "Server lokal LAN (192.168.4.53)"
-        url.equals(PUBLIC_URL, ignoreCase = true) -> "Server publik www.gobes.my.id"
+        url.equals(PUBLIC_URL, ignoreCase = true) -> "Server www.gobes.my.id"
         else -> "Server NOC"
     }
 
-    fun isLocal(url: String): Boolean = url.equals(LOCAL_URL, ignoreCase = true)
+    /**
+     * Navigasi WebView hanya boleh ke domain NOC sendiri
+     * (www.gobes.my.id). Tautan keluar, skema aneh (intent:, file:,
+     * javascript:) dan host asing diblokir agar wallboard tidak
+     * tersesat keluar dari /noc karena klik remote.
+     */
+    fun isAllowedNavigation(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = try { URI(url.trim()) } catch (_: Exception) { return false }
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        return when (uri.host?.lowercase()) {
+            "www.gobes.my.id", "gobes.my.id" -> scheme == "https"
+            else -> false
+        }
+    }
 
     /**
      * Host HTTPS yang boleh diproksi WebView dengan root CA bundel:
