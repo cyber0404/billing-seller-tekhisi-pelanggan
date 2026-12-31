@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.185735",
-  "notes": "Kartu Puncak Hari Ini dan Total Bulan Ini NOC rapi dua baris berlabel catatan ringkas tidak kepotong plus APK NOC TV v111 domain www tanpa lokal tanpa login root CA modern basis 033042",
+  "version": "2026.12.31.191748",
+  "notes": "NOC Ringkasan Hari Ini 5 jadi 3, Speedometer dan Puncak lebih leluasa",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -2804,8 +2804,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "a980029066d594ad1004e0dbb2782c0a0ad542f995aa32fc5a90cc6322767b36",
-      "size": 436713
+      "sha256": "8ca9fb2c94ce730eea0ef7cd29515d639aa58751e04c3ace2d5bbb5b0bc7486d",
+      "size": 437493
     },
     {
       "path": "views/admin/money_review.ejs",
