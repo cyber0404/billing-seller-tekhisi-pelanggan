@@ -197,7 +197,7 @@ function purgeStaleQueue() {
     internal = db.prepare(
       `UPDATE tech_wa_notifications
        SET status='failed', last_error='Antrean WA internal versi lama dibuang (anti-spam)'
-       WHERE ${normSql('status')}='pending' AND ${normSql('recipient_role')} NOT IN ('customer','admin_payment','payment_customer','admin_ticket','admin_notify')`).run().changes;
+       WHERE ${normSql('status')}='pending' AND ${normSql('recipient_role')} NOT IN ('customer','admin_payment','payment_customer','admin_ticket','admin_notify','technician_notify')`).run().changes;
     // Pembayaran wajib WA (Imam): antrean admin_payment tidak dibuang
     // karena umur/reconnect; menunggu WA pulih, dedupe mencegah dobel.
     // Laporan teknisi selesai juga tidak dibuang karena umur: bila
@@ -205,7 +205,7 @@ function purgeStaleQueue() {
     // pagi/WA pulih, dedupe per tiket mencegah dobel/spam lama.
     stale = db.prepare(`UPDATE tech_wa_notifications
       SET status='failed', last_error='Kedaluwarsa >${STALE_QUEUE_MINUTES} menit, antrean lama dibuang (anti-spam)'
-      WHERE ${normSql('status')}='pending' AND ${normSql('recipient_role')} NOT IN ('admin_payment','payment_customer','admin_ticket','admin_notify')
+      WHERE ${normSql('status')}='pending' AND ${normSql('recipient_role')} NOT IN ('admin_payment','payment_customer','admin_ticket','admin_notify','technician_notify')
         AND ${normSql('event_type')} NOT IN ('ticket_completed_customer','ticket_new_customer','ticket_status_customer','ticket_assigned_customer','registration_customer')
         AND created_at < datetime(NOW_LOCAL(), '-${STALE_QUEUE_MINUTES} minutes')`).run().changes;
     // Audit 22 #5: batas 24 jam khusus WA admin non-payment/
@@ -214,7 +214,7 @@ function purgeStaleQueue() {
     adminStale = db.prepare(`UPDATE tech_wa_notifications
       SET status='failed', last_error='Kedaluwarsa >${ADMIN_NOTIFY_MAX_AGE_HOURS} jam, antrean WA admin lama dibuang (anti-spam)'
       WHERE ${normSql('status')}='pending'
-        AND ${normSql('recipient_role')} IN ('admin_notify','admin_ticket')
+        AND ${normSql('recipient_role')} IN ('admin_notify','admin_ticket','technician_notify')
         AND ${normSql('event_type')} NOT LIKE 'ticket_completed%'
         AND ${normSql('event_type')} NOT LIKE 'payment%'
         AND created_at < datetime(NOW_LOCAL(), '-${ADMIN_NOTIFY_MAX_AGE_HOURS} hours')`).run().changes;
@@ -438,6 +438,29 @@ function enqueueWhatsAppAdmins({ dedupeBase, type, message, imagePath = '', tier
   return { queued, whatsappQueued: queued, recipients: phones.length,
     duplicate: queued === 0 && phones.length > 0 };
 }
+/**
+ * WA teknisi penerima tugas (Imam 31 Des): teguran tiket belum
+ * dikerjakan. Satu pintu antrean + waGuard sama WA admin
+ * (jam tenang ditahan, jeda anti-banned, dedupe per kejadian).
+ * Hanya tipe tiket yang lolos matriks WA.
+ */
+function enqueueWhatsAppTechnician({ dedupeBase, phone, type, message }) {
+  ensureTable();
+  const wa = matrix.waAllowed(type, {});
+  if (!wa.allowed) {
+    logger.warn(`[TechWA] WA teknisi ditolak matriks (${type}): ${wa.reason}.`);
+    return { queued: 0, whatsappQueued: 0, recipients: 0, duplicate: false, rejected: true, reason: wa.reason };
+  }
+  const to = normalizePhone(phone);
+  if (!dedupeBase || to.length < 10 || !message) {
+    if (message) logger.warn(`[TechWA] WA teknisi (${type}): nomor teknisi kosong/tidak valid, WA teguran tidak diantre (popup aplikasi tetap jalan).`);
+    return { queued: 0, whatsappQueued: 0, recipients: 0 };
+  }
+  const queued = upsertWaRow(`${dedupeBase}:wa:${to}`, to,
+    'technician_notify', String(type || 'notification'), message);
+  if (queued) kick();
+  return { queued, whatsappQueued: queued, recipients: 1, duplicate: queued === 0 };
+}
 /** WA pelanggan/pendaftar untuk kejadian milik mereka sendiri. */
 function enqueueWhatsAppCustomer({ dedupeBase, phone, type, message, imagePath = '' }) {
   ensureTable();
@@ -595,7 +618,7 @@ async function processQueue(limit = 20) {
     }
     const rows = db.prepare(`
       SELECT * FROM tech_wa_notifications
-      WHERE ${normSql('status')} = 'pending' AND ${normSql('recipient_role')} IN ('customer','admin_payment','payment_customer','admin_ticket','admin_notify')
+      WHERE ${normSql('status')} = 'pending' AND ${normSql('recipient_role')} IN ('customer','admin_payment','payment_customer','admin_ticket','admin_notify','technician_notify')
         ${categoryWhere}
         AND (next_retry_at IS NULL OR next_retry_at <= NOW_LOCAL())
       ORDER BY CASE WHEN ${normSql('event_type')} LIKE 'ticket_completed%' OR ${normSql('event_type')} = 'report_done' THEN 0
@@ -639,7 +662,7 @@ async function processQueue(limit = 20) {
         if (done) sent++;
         else logger.warn(`[TechWA] Kiriman #${row.id} terbukti terkirim tetapi klaimnya sudah dipulihkan; status tidak ditimpa.`);
       } catch (e) {
-        const isWaNotifyRow = ['admin_ticket', 'admin_notify'].includes(normKey(row.recipient_role)) ||
+        const isWaNotifyRow = ['admin_ticket', 'admin_notify', 'technician_notify'].includes(normKey(row.recipient_role)) ||
           ['ticket_completed_customer', 'ticket_new_customer', 'ticket_status_customer',
            'ticket_assigned_customer', 'registration_customer'].includes(normKey(row.event_type));
         // Audit 21 #2: perlindungan disconnected berlaku SEMUA
@@ -691,7 +714,7 @@ async function processQueue(limit = 20) {
         }
         const attempts = Number(row.attempts || 0) + 1;
         const delayMin = Math.min(60, [1, 5, 15, 30, 60][Math.min(attempts - 1, 4)] || 60);
-        const maxAttempts = ['admin_payment','payment_customer','admin_ticket','admin_notify'].includes(normKey(row.recipient_role)) || isWaNotifyRow ? 20 : 5;
+        const maxAttempts = ['admin_payment','payment_customer','admin_ticket','admin_notify','technician_notify'].includes(normKey(row.recipient_role)) || isWaNotifyRow ? 20 : 5;
         const status = attempts >= maxAttempts ? 'failed' : 'pending';
         finishClaim(`
           UPDATE tech_wa_notifications
@@ -1685,6 +1708,104 @@ function scanTicketAgeReminders() {
   return { scanned: groups.length, queued, whatsappQueued };
 }
 
+/**
+ * Teguran tiket belum dikerjakan (Imam 31 Des 2026): tiket sudah
+ * ditugaskan ke teknisi itu tetapi belum diambil/dikerjakan
+ * >= 1 jam -> bunyi keras popup aplikasi + WA teknisi yang sama,
+ * berulang tiap 1 jam di jam kerja 07.00-21.00 WIB sampai status
+ * berubah dikerjakan/selesai. Jam tenang tidak ditegur; lanjut
+ * 07.00 (tier jam menunggu saat itu, tepat sekali per jam).
+ * Lewat 2 jam belum bergerak: admin dikabari WA + aplikasi
+ * (sekali per penugasan; pengingat umur 4/8/24 jam tetap ada).
+ * Anti-spam: dedupe per tiket+teknisi+awal+tier jam untuk popup
+ * dan WA; scan ulang 5 menit tidak dobel.
+ */
+function scanTicketIdleReprimands(now = Date.now()) {
+  ensureTable();
+  if (!matrix.isTechWorkHours(now)) {
+    return { scanned: 0, queued: 0, whatsappQueued: 0, adminQueued: 0, quiet: true };
+  }
+  let rows = [];
+  try {
+    rows = ticketAge.listIdleAssignedTickets(db);
+  } catch (e) {
+    logger.warn('[TechWA] scan teguran tiket belum dikerjakan gagal: ' + e.message);
+    return { scanned: 0, queued: 0, whatsappQueued: 0, adminQueued: 0 };
+  }
+  let queued = 0, whatsappQueued = 0, adminQueued = 0;
+  for (const t of rows) {
+    // Anti ledakan sesudah restart: maks 10 teguran baru per scan,
+    // sisanya scan 5 menit berikut (dedupe menjaga tidak dobel).
+    if (queued >= 10) break;
+    const waitLabel = ticketAge.formatAge(t.wait_minutes);
+    const techName = String(t.technician_name || 'Teknisi').trim();
+    const customer = t.customer_name || 'Tugas umum';
+    const title = `🚨 TEGURAN: Tiket #${t.id} belum dikerjakan ${waitLabel}`;
+    const body = [
+      `Kak ${techName}, tiket #${t.id} pelanggan ${customer}` +
+        `${t.customer_area ? ` (${t.customer_area})` : ''} — ${t.subject || '-'}` +
+        ` sudah ${waitLabel} ditugaskan ke Kakak tetapi belum dikerjakan.`,
+      'Pelanggan menunggu. Segera buka aplikasi teknisi dan kerjakan tiket ini sekarang.',
+      'Teguran ini berulang tiap 1 jam di jam kerja sampai tiket dikerjakan.'
+    ].join('\n');
+    const speech = `Teguran keras. Kak ${techName}, tiket pelanggan ${customer} ` +
+      `sudah ${waitLabel} belum dikerjakan. Segera kerjakan sekarang.`;
+    const base = ticketAge.idleDedupeBase(t);
+    let created = false;
+    try {
+      created = require('./adminNotifyService').notify({
+        dedupeKey: base,
+        telegramDedupeKey: 'tech-notify:' + base,
+        type: 'ticket_idle_reprimand', severity: 'warning', immediate: true,
+        title, body, speech,
+        payload: { ticketId: t.id, technicianId: Number(t.technician_id),
+          technicianName: techName, customerName: customer,
+          waitingMinutes: Number(t.wait_minutes) || 0,
+          idleTier: Number(t.idleTier) || 0 },
+        telegramText: `${title}\n\n${body}`
+      });
+    } catch (e) {
+      logger.warn('[TechWA] popup teguran tiket #' + t.id + ': ' + e.message);
+    }
+    if (created) queued++;
+    // WA teknisi sama persis popup; dedupe WA sendiri menjaga
+    // tidak dobel walau popup sudah ada dari scan sebelumnya.
+    whatsappQueued += enqueueWhatsAppTechnician({
+      dedupeBase: base, phone: t.technician_phone,
+      type: 'ticket_idle_reprimand',
+      message: `${title}\n\n${body}\n\nSalam, Tim Gobes Net`
+    }).whatsappQueued;
+    if (Number(t.idleTier) >= 2) {
+      const adminBase = `ticket-idle-admin:${t.id}:${t.technician_id}:` +
+        String(t.effective_start || t.created_at || '').replace(/\D/g, '');
+      const adminTitle = `🚨 Tiket #${t.id} belum dikerjakan ${waitLabel} oleh ${techName}`;
+      const adminBody = `Pelanggan ${customer}${t.customer_area ? ` (${t.customer_area})` : ''} — ` +
+        `${t.subject || '-'} sudah ${waitLabel} ditugaskan ke ${techName} tetapi belum bergerak. ` +
+        'Teknisi sudah ditegur tiap 1 jam (aplikasi + WA). Mohon admin tindak lanjuti.';
+      try {
+        const adminCreated = require('./adminNotifyService').notify({
+          dedupeKey: adminBase,
+          telegramDedupeKey: 'tech-notify:' + adminBase,
+          type: 'ticket_idle_escalation_admin', severity: 'warning',
+          immediate: true, title: adminTitle, body: adminBody,
+          speech: `Tiket pelanggan ${customer} belum dikerjakan ${waitLabel} oleh teknisi ${techName}.`,
+          payload: { ticketId: t.id, technicianId: Number(t.technician_id),
+            technicianName: techName, customerName: customer,
+            waitingMinutes: Number(t.wait_minutes) || 0,
+            idleTier: Number(t.idleTier) || 0 },
+          telegramText: `${adminTitle}\n\n${adminBody}`
+        });
+        if (adminCreated) adminQueued++;
+      } catch (_) {}
+      adminQueued += enqueueWhatsAppAdmins({
+        dedupeBase: adminBase, type: 'ticket_idle_escalation_admin',
+        message: `${adminTitle}\n\n${adminBody}`
+      }).whatsappQueued;
+    }
+  }
+  return { scanned: rows.length, queued, whatsappQueued, adminQueued };
+}
+
 // ── Penjadwal ringan: retry antrean tiap menit, scan terlambat tiap 5 menit ──
 let started = false;
 function start() {
@@ -1693,7 +1814,7 @@ function start() {
   try { ensureTable(); purgeStaleQueue(); } catch (_) {}
   try { require('../utils/telegramGuard').start(); } catch (_) {}
   const t1 = setInterval(() => { processQueue().catch(() => {}); }, 60 * 1000);
-  const t2 = setInterval(() => { try { scanOverdue(); scanTicketAgeReminders(); } catch (_) {} }, 5 * 60 * 1000);
+  const t2 = setInterval(() => { try { scanOverdue(); scanTicketAgeReminders(); scanTicketIdleReprimands(); } catch (_) {} }, 5 * 60 * 1000);
   if (t1.unref) t1.unref();
   if (t2.unref) t2.unref();
   // Startup TIDAK scan tiket lama dan TIDAK mengirim antrean lama:
@@ -1709,7 +1830,7 @@ module.exports = {
   ADMIN_NOTIFY_MAX_AGE_HOURS, CUSTOMER_NOTIFY_MAX_AGE_HOURS,
   CUSTOMER_NOTIFY_TYPES,
   recoverStaleSending, isUncertainSensitive, isUncertainError,
-  scanTicketAgeReminders, start,
+  scanTicketAgeReminders, scanTicketIdleReprimands, enqueueWhatsAppTechnician, start,
   notifyAttendance, notifyTicketCompleted, enqueueTicketCompletedWhatsApp, notifyTicketStatusChanged, notifyEmergency, notifyDailyReport,
   storedGoodsConfirmation, sanitizeGoodsConfirmation,
   enqueueWhatsAppAdmins, enqueueWhatsAppCustomer, notifyTicketNew, notifyTicketAssigned, notifyNewRegistration, claimAssignmentVersion,

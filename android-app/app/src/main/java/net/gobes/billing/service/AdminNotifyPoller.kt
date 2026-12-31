@@ -537,7 +537,15 @@ object AdminNotifyPoller {
         while (pages < 20) {
             if (!scopeStillSame()) return
             pages++
-            val url = "$base/api/customer/app/admin/notifications?afterId=${if (afterId < 0) 0 else afterId}&limit=50"
+            // Kesehatan notifikasi HP teknisi (v190): server
+            // mengabari admin bila izin/channel/baterai bermasalah.
+            val healthQuery = if (role == SessionManager.PORTAL_TECH) {
+                val h = NotificationPolicy.notifHealth(context)
+                "&notifPerm=${if (h.permissionOk) 1 else 0}" +
+                    "&notifChannel=${if (h.channelOk) 1 else 0}" +
+                    "&batteryExempt=${if (h.batteryExempt) 1 else 0}"
+            } else ""
+            val url = "$base/api/customer/app/admin/notifications?afterId=${if (afterId < 0) 0 else afterId}&limit=50$healthQuery"
             val req = Request.Builder().url(url)
                 .addHeader("Authorization", "Bearer $token")
                 .addHeader("Accept", "application/json")
@@ -1464,10 +1472,16 @@ object AdminNotifyPoller {
         // tidak menghidupkan briefing senyap server.
         val briefingOrHourly = NotificationPolicy.categoryOf(type) in
             setOf("briefing", "hourly_report")
+        // Imam 31 Des: teknisi jam kerja 07.00-21.00 tugas/
+        // tiket/absen/briefing wajib bunyi tanpa kecuali;
+        // saklar suara teknisi dicabut, server lama
+        // sound=false tidak membisukan. Peran lain tetap.
+        val techMandatory = NotificationPolicy
+            .techMandatorySound(role, type)
         val wantSound = (!effectiveHeld || critical || quietExempt) &&
             !quietHours && !adminInfoSilent &&
-            (critical || soundEnabled) &&
-            (critical || quietExempt ||
+            (critical || soundEnabled || techMandatory) &&
+            (critical || quietExempt || techMandatory ||
                 (briefingOrHourly && serverSound == true) ||
                 (!briefingOrHourly && (serverSound != false ||
                     role == SessionManager.PORTAL_CASHIER ||
@@ -1521,17 +1535,18 @@ object AdminNotifyPoller {
             NotificationPolicy.monitorVoiceKeys(dedupeKey, monitorDedupeKey, monitorEventId)
             else listOf("voice:$dedupeKey")
         val voiceClaimed = wantSound && incidentClaimed &&
-            slot17Claimed && soundEnabled &&
+            slot17Claimed && (soundEnabled || techMandatory) &&
             speech.isNotBlank() &&
             NotificationPolicy.claimSoundKeys(context, voiceKeys, accountScope)
         val useTts = voiceClaimed
         // Kalah klaim suara = SENYAP, bukan ringtone (audit 13 #4).
         // Ringtone hanya bila TTS memang tidak dipakai (suara mati /
         // teks kosong) dan klaim insiden menang.
-        val ttsNotApplicable = !soundEnabled || speech.isBlank()
+        val ttsNotApplicable = (!soundEnabled && !techMandatory) ||
+            speech.isBlank()
         val useRingtone = wantSound && incidentClaimed &&
             slot17Claimed && !useTts &&
-            ttsNotApplicable && (soundEnabled || critical)
+            ttsNotApplicable && (soundEnabled || critical || techMandatory)
         val silentSound = !useRingtone
         // Lepas SEMUA klaim jalur ini (suara belum terbukti).
         fun releaseSoundClaims() {

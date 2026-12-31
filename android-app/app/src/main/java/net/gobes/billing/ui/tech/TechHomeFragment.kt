@@ -164,6 +164,7 @@ class TechHomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         binding.tvTechName.text = CustomerApplication.sessionManager.getCustomerName().ifBlank { "Teknisi Lapangan" }
+        refreshNotifHealthBanner()
 
         adapter = TechTasksAdapter(
             tasks = displayedTasks,
@@ -982,6 +983,47 @@ class TechHomeFragment : Fragment() {
                 }
             } else {
                 Toast.makeText(context, "Gagal memperbarui status tiket", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (_binding != null) refreshNotifHealthBanner()
+    }
+
+    /**
+     * Banner kesehatan notifikasi teknisi (v190, Imam 31 Des):
+     * tampil terus sampai izin notifikasi, bunyi channel, dan
+     * pengecualian baterai beres. Ketuk membuka pengaturan
+     * aplikasi. Admin juga dikabari server lewat polling.
+     */
+    private fun refreshNotifHealthBanner() {
+        val ctx = context ?: return
+        val health = net.gobes.billing.service.NotificationPolicy
+            .notifHealth(ctx)
+        if (health.healthy) {
+            binding.tvTechNotifHealth.visibility = View.GONE
+            return
+        }
+        binding.tvTechNotifHealth.visibility = View.VISIBLE
+        binding.tvTechNotifHealth.text =
+            "⚠️ Notifikasi tugas bisa tidak bunyi: " +
+                health.problems.joinToString("; ") +
+                ". Ketuk untuk memperbaiki di Pengaturan HP. " +
+                "Admin sudah dikabari."
+        binding.tvTechNotifHealth.setOnClickListener {
+            try {
+                val intent = Intent(
+                    android.provider.Settings
+                        .ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + ctx.packageName))
+                startActivity(intent)
+            } catch (_: Exception) {
+                Toast.makeText(ctx,
+                    "Buka Pengaturan HP > Aplikasi > GobesNet, " +
+                        "izinkan notifikasi dan baterai tanpa batas.",
+                    Toast.LENGTH_LONG).show()
             }
         }
     }

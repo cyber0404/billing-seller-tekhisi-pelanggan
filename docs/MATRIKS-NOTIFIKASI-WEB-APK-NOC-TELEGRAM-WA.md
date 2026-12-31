@@ -83,7 +83,7 @@ Telegram+aplikasi saja.
 | Peran | Popup | Bunyi |
 |---|---|---|
 | Admin | Kritis, pembayaran, briefing/report segar, laporan selesai; info lain badge+riwayat | Kritis, pembayaran lunas (bel+ucapan nama/nominal), briefing/report segar, laporan selesai |
-| Teknisi | Tugas/tiket/absen/darurat/gangguan/briefing+report miliknya, TANPA nominal | Kritis, laporan selesai, report 1 jam segar; popup normal lain senyap |
+| Teknisi | Tugas/tiket/absen/darurat/gangguan/briefing+report miliknya, TANPA nominal | Jam kerja 07.00-21.00 tugas/tiket/absen/briefing miliknya WAJIB bunyi (saklar suara teknisi dicabut, Imam 31 Des 2026); kritis + laporan selesai tembus jam tenang; tiket ditugaskan belum dikerjakan ditegur popup+WA tiap 1 jam jam kerja, admin dikabari lewat 2 jam |
 | Kasir | Pembayaran/tagihan/setoran/top-up/absen miliknya | Pembayaran (bel+ucapan soundbox) |
 | Seller | Voucher/saldo/top-up/stok/briefing miliknya saja | Penjualan voucher + pembayaran miliknya; briefing senyap |
 | Kolektor | Setoran/pembayaran/absen miliknya saja | Setoran/pembayaran miliknya |

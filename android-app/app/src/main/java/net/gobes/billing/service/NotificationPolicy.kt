@@ -475,6 +475,69 @@ object NotificationPolicy {
             inQuietHours(hour)
 
     /**
+     * Suara wajib teknisi (Imam 31 Des 2026): jam kerja
+     * 07.00-21.00 WIB tugas/tiket/absen/briefing teknisi
+     * WAJIB bunyi tanpa kecuali; saklar suara teknisi
+     * dicabut dan server sound=false tidak membisukan.
+     * Cermin techMandatorySound matriks server. Peran lain
+     * tidak berubah.
+     */
+    fun techMandatorySound(
+        role: String, type: String, hour: Int = wibHour()
+    ): Boolean {
+        if (normalizeRole(role) != SessionManager.PORTAL_TECH) return false
+        if (hour < 7 || hour >= 21) return false
+        val cat = categoryOf(type)
+        if (cat !in setOf("tugas", "tiket", "absen", "briefing")) return false
+        if (cat == "briefing" && !isOwnBriefingOrHourly(role, type)) return false
+        return true
+    }
+
+    data class NotifHealth(
+        val permissionOk: Boolean,
+        val channelOk: Boolean,
+        val batteryExempt: Boolean
+    ) {
+        val problems: List<String> get() = listOfNotNull(
+            if (!permissionOk) "izin notifikasi dimatikan" else null,
+            if (!channelOk) "bunyi notifikasi diturunkan di Pengaturan HP" else null,
+            if (!batteryExempt) "baterai dibatasi (aplikasi bisa dibunuh HP)" else null
+        )
+        val healthy: Boolean get() = problems.isEmpty()
+    }
+
+    /** Kesehatan notifikasi HP teknisi untuk banner + laporan
+     *  ke admin lewat polling. Channel yang belum dibuat
+     *  dianggap sehat (dibuat ensureChannels sebelum bunyi). */
+    fun notifHealth(context: Context): NotifHealth {
+        val permissionOk = hasNotificationPermission(context)
+        var channelOk = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                ensureChannels(context)
+                val manager = context.getSystemService(
+                    Context.NOTIFICATION_SERVICE) as NotificationManager
+                val alert = manager.getNotificationChannel(CHANNEL_ALERT)
+                if (alert != null &&
+                    (alert.importance < NotificationManager.IMPORTANCE_HIGH ||
+                        alert.sound == null)) channelOk = false
+                val silent = manager.getNotificationChannel(CHANNEL_ALERT_SILENT)
+                if (silent != null &&
+                    silent.importance < NotificationManager.IMPORTANCE_HIGH) {
+                    channelOk = false
+                }
+            } catch (_: Exception) {}
+        }
+        var batteryExempt = true
+        try {
+            val pm = context.getSystemService(Context.POWER_SERVICE)
+                as android.os.PowerManager
+            batteryExempt = pm.isIgnoringBatteryOptimizations(context.packageName)
+        } catch (_: Exception) {}
+        return NotifHealth(permissionOk, channelOk, batteryExempt)
+    }
+
+    /**
      * Audit39 #8 cermin matriks server: owner semua tiket/
      * tugas rusak/konflik gagal tertutup untuk teknisi.
      * Pool hanya tiket baru/pengingat grup, atau status/
@@ -551,7 +614,8 @@ object NotificationPolicy {
         }
         if (owner > 0L) return myId > 0L && owner == myId
         if (t in setOf("report_done", "ticket_completed",
-                "ticket_assigned", "ticket_chat", "ticket_rating",
+                "ticket_assigned", "ticket_idle_reprimand",
+                "ticket_chat", "ticket_rating",
                 "ticket_rating_low")) return false
         if (t == "ticket_status" || t == "ticket_overdue") {
             // Audit44 #10: flag legacy string/angka sama server.

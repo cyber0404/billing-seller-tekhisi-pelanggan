@@ -1374,6 +1374,21 @@ router.get('/app/admin/notifications', requireStaffNotifyAuth, (req, res) => {
   try {
     const afterId = Number(req.query.afterId) || 0;
     const { role, actorId } = notifyActor(req);
+    // Kesehatan notifikasi HP teknisi (Imam 31 Des): hanya peran
+    // teknisi, parameter eksplisit dari APK v190+. Peran lain
+    // dan APK lama tidak berubah.
+    if (role === 'tech' && actorId &&
+        (req.query.notifPerm !== undefined ||
+         req.query.notifChannel !== undefined ||
+         req.query.batteryExempt !== undefined)) {
+      try {
+        adminNotify.recordTechNotifHealth(actorId, {
+          notifPerm: req.query.notifPerm,
+          notifChannel: req.query.notifChannel,
+          batteryExempt: req.query.batteryExempt
+        });
+      } catch (_) {}
+    }
     const page = adminNotify.listNotificationsPage(
       afterId, Number(req.query.limit) || 100, role, actorId);
     res.json({

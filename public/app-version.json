@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 71,
-    "versionName": "1.8.9",
+    "versionCode": 72,
+    "versionName": "1.9.0",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v189.apk",
-    "sha256": "068d9a3d0743452d65a7773eb46c14efa73c39f15064df2122ff3406d258f43f",
+    "apkFileName": "GobesNet-Billing-v190.apk",
+    "sha256": "92e73d19ee1ae427adf328f243333595d2f501a79b3e98d49bf574561688a123",
     "forceUpdate": false,
-    "releaseNotes": "APK v189 teknisi saja: sesi lama belum absen pulang (zombie) kini tombol merah Absen Pulang Sesi Kemarin bertanggal, selfie yang sudah diambil dipakai, sesudah itu absen masuk hari ini. Gerbang absen wajib mengunci tetap. Created by Cyber 004."
+    "releaseNotes": "APK v190 teknisi saja: notifikasi tugas/tiket/absen jam kerja 07.00-21.00 wajib bunyi tanpa kecuali, saklar suara teknisi dicabut. Tiket ditugaskan belum dikerjakan ditegur keras popup+WA tiap 1 jam jam kerja, admin dikabari lewat 2 jam. Izin/channel/baterai bermasalah tampil banner dan dikabari ke admin. Created by Cyber 004."
   },
-  "releaseNotes": "APK v189 teknisi saja: sesi lama belum absen pulang (zombie) kini tombol merah Absen Pulang Sesi Kemarin bertanggal, selfie yang sudah diambil dipakai, sesudah itu absen masuk hari ini. Gerbang absen wajib mengunci tetap. Created by Cyber 004."
+  "releaseNotes": "APK v190 teknisi saja: notifikasi tugas/tiket/absen jam kerja 07.00-21.00 wajib bunyi tanpa kecuali, saklar suara teknisi dicabut. Tiket ditugaskan belum dikerjakan ditegur keras popup+WA tiap 1 jam jam kerja, admin dikabari lewat 2 jam. Izin/channel/baterai bermasalah tampil banner dan dikabari ke admin. Created by Cyber 004."
 }

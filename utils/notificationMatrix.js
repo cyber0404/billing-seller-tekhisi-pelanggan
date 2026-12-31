@@ -333,6 +333,7 @@ function roleCanSee(role, type, payload = {}, actorId = null) {
       // gagal tertutup; status/terlambat hanya pool eksplisit;
       // tiket baru/pengingat grup = pool semua teknisi.
       if (['report_done', 'ticket_completed', 'ticket_assigned',
+           'ticket_idle_reprimand',
            'ticket_chat', 'ticket_rating', 'ticket_rating_low',
            'ticket_cancelled', 'ticket_unassigned',
            'ticket_priority_changed', 'ticket_schedule_changed',
@@ -592,6 +593,7 @@ const PAYLOAD_ALLOW = new Set([
   'stockTransferId','stock_transfer_id','fromTechnicianId',
   'from_technician_id','toTechnicianId','to_technician_id',
   'slotHour','date','slotName','slot','channel','tvActive','tv_active', // Audit46 #7
+  'waitingMinutes','idleTier','tierHours','ageMinutes',
   // Identitas event monitoring (audit 28): Teknisi menerima
   // kejadian kritis yang sama lewat AdminNotifyPoller DAN
   // TechMonitorPoller; tanpa tiga field ini payload teknisi
@@ -838,6 +840,27 @@ function briefingPopupSummary(role, m = {}, seller = null,
   ].join('\n');
 }
 
+/** Jam kerja teknisi Imam 31 Des 2026: 07.00-21.00 WIB.
+ *  Di jam ini tugas/tiket/absen/briefing teknisi WAJIB bunyi;
+ *  saklar suara teknisi tidak berlaku (dicabut di APK).
+ *  Jam tenang 21.00-06.00 non-kritis tetap senyap/ditunda,
+ *  kritis tetap tembus seperti keputusan lama. */
+function isTechWorkHours(now = Date.now()) {
+  const { hour } = jakartaParts(now);
+  return hour >= 7 && hour < 21;
+}
+const TECH_MANDATORY_SOUND_CATEGORIES =
+  new Set(['tugas', 'tiket', 'absen', 'briefing']);
+function techMandatorySound(role, type, payload = {}, now = Date.now()) {
+  if (normalizeRole(role) !== 'tech') return false;
+  if (!isTechWorkHours(now)) return false;
+  const cat = categoryOf(type, payload);
+  if (!TECH_MANDATORY_SOUND_CATEGORIES.has(cat)) return false;
+  // Briefing hanya milik teknisi sendiri yang bunyi.
+  if (cat === 'briefing' && !isOwnBriefingOrHourly('tech', type)) return false;
+  return true;
+}
+
 /** Lengkapi notifikasi untuk dikirim ke role tertentu. */
 function presentForRole(role, notif, actorId = null, now = Date.now()) {
   const r = normalizeRole(role);
@@ -874,6 +897,10 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
   const entity = firstPriorityId(clean.payload, ['txId','ticketId','ticket_id','invoiceId','invoice_id','customerId','customer_id','agentId','sellerId','itemId','stockTransferId','stock_transfer_id']) || intId(clean.id) || '';
   const holdUntil = category === 'hourly_report' ? null
     : !critical && !quietExempt && quiet ? quietHoldUntil(now) : null;
+  // Imam 31 Des: teknisi jam kerja 07.00-21.00 tugas/tiket/
+  // absen/briefing miliknya wajib bunyi, tanpa kecuali saklar.
+  const techMandatory = techMandatorySound(r, clean.type, clean.payload, now) &&
+    !holdUntil;
   // Dedupe stabil per penjualan: satu tx voucher seller = satu
   // popup walau barisnya dibuat jalur berbeda/tipe lama payment.
   const stableDedupeKey = isSellerVoucherSaleNotif(clean.type, clean.payload, clean.dedupeKey) &&
@@ -891,8 +918,9 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
       quietExempt,
       priority: critical ? 'critical'
         : (quietExempt || (hourlyFresh && ownBriefingOrHourly) ||
-            briefingAdminSound)
+            briefingAdminSound || techMandatory)
           ? 'high' : 'normal',
+      techMandatorySound: techMandatory,
       // Admin popup kritis + briefing/report segar; info lain
       // badge/riwayat. Popup normal jam tenang DITUNDA
       // (show=false, deferred), bukan hilang: server menahan
@@ -916,12 +944,14 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
             (r === 'admin' && !briefingFresh(clean, now) && quiet)
           : r === 'admin' && !critical && !quietExempt,
       deferred: Boolean(holdUntil),
-      // Bunyi satu jalur di APK (TTS atau ringtone, saklar
-      // pengguna): kritis + pembayaran Kasir/Seller/Kolektor +
-      // report segar + briefing admin segar. Briefing
-      // teknisi/seller popup senyap (bukan alarm).
+      // Bunyi satu jalur di APK (TTS atau ringtone): kritis +
+      // pembayaran Kasir/Seller/Kolektor (saklar mereka tetap) +
+      // report segar + briefing admin segar + teknisi jam kerja
+      // wajib bunyi (saklar teknisi dicabut, Imam 31 Des).
+      // Briefing seller popup senyap (bukan alarm).
       sound: category === 'hourly_report' ? hourlySound
         : briefingAdminSound || critical || quietExempt ||
+          techMandatory ||
           (['cashier', 'seller', 'collector'].includes(r) &&
             category !== 'briefing'),
       quietHours: quiet,
@@ -986,5 +1016,6 @@ module.exports = {
   hourlyReportFresh, briefingFresh, briefingPopupSummary, eventTsMs,
   isOwnBriefingOrHourly, isBriefingOrHourlyType,
   adjustWebPresented, WEB_ADMIN_PAYMENT_CATEGORIES, WEB_ADMIN_IMPORTANT_CATEGORIES,
+  isTechWorkHours, techMandatorySound, TECH_MANDATORY_SOUND_CATEGORIES,
   TECH_CATEGORIES, CASHIER_CATEGORIES, SELLER_CATEGORIES, COLLECTOR_CATEGORIES
 };

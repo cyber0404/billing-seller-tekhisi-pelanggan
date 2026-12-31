@@ -86,6 +86,14 @@ class ProfileFragment : Fragment() {
             refreshNotificationStatus()
             // Saklar suara per akun: Kasir/Seller/Kolektor bisa
             // mematikan suara; popup tetap tampil senyap.
+            // Teknisi (Imam 31 Des): saklar dicabut, suara
+            // notifikasi jam kerja wajib NYALA tanpa kecuali.
+            if (session.isTech()) {
+                binding.switchNotificationSound.isChecked = true
+                binding.switchNotificationSound.isEnabled = false
+                binding.switchNotificationSound.text =
+                    "Suara notifikasi teknisi: WAJIB NYALA jam kerja 07.00-21.00"
+            } else {
             binding.switchNotificationSound.isChecked =
                 net.gobes.billing.service.NotificationPolicy.isSoundEnabled(requireContext())
             binding.switchNotificationSound.text =
@@ -100,6 +108,7 @@ class ProfileFragment : Fragment() {
                     if (checked) "Suara notifikasi dinyalakan."
                     else "Suara notifikasi dimatikan. Popup tetap tampil tanpa bunyi.",
                     Toast.LENGTH_SHORT).show()
+            }
             }
             val criticalRole = session.isAdmin() || session.isTech()
             binding.btnTestSound.text =

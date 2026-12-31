@@ -143,6 +143,93 @@ function severityFor(group) {
   return 'warning';
 }
 
+/**
+ * Teguran tiket belum dikerjakan (Imam 31 Des 2026): tiket yang
+ * SUDAH ditugaskan ke teknisi tertentu tetapi statusnya masih
+ * belum ditangani (open/baru/ditugaskan) selama >= 1 jam.
+ * Status in_progress/pending = sudah bergerak, tidak ditegur.
+ * Tiket darurat massal dikecualikan (pengingat grup yang ada).
+ * Awal menunggu = paling akhir dari dibuat, jadwal (bila lebih
+ * lambat), dan cap penugasan terakhir ke teknisi ini
+ * (tech_ticket_assignment_versions) agar penugasan ulang tidak
+ * langsung ditegur memakai umur tiket lama.
+ * Tier = jam penuh menunggu (1, 2, 3, ...): tepat sekali per
+ * jam per tiket lewat dedupe tier.
+ */
+const IDLE_UNTOUCHED_STATUSES = ['open', 'new', 'assigned',
+  'belum_ditangani', 'belum_dikerjakan', 'menunggu_teknisi'];
+
+function idleTierForMinutes(waitMinutes) {
+  const mins = Number(waitMinutes);
+  if (!Number.isFinite(mins) || mins < 60) return null;
+  return Math.floor(mins / 60);
+}
+
+function listIdleAssignedTickets(db, limit = 200) {
+  const cols = ticketColumns(db);
+  if (!cols.has('created_at') || !cols.has('status') ||
+      !cols.has('technician_id')) return [];
+  const opt = (name, fallback) => cols.has(name) ? `t.${name}` : fallback;
+  let hasAssignVer = false;
+  try {
+    hasAssignVer = Boolean(db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tech_ticket_assignment_versions'").get());
+  } catch (_) {}
+  const assignStart = hasAssignVer
+    ? `(SELECT av.updated_at FROM tech_ticket_assignment_versions av
+         WHERE av.ticket_id = t.id AND av.technician_id = t.technician_id)`
+    : 'NULL';
+  const schedStart = cols.has('scheduled_at')
+    ? `CASE WHEN NULLIF(TRIM(t.scheduled_at), '') IS NOT NULL
+              AND datetime(t.scheduled_at) IS NOT NULL
+              AND datetime(t.scheduled_at) > datetime(t.created_at)
+         THEN t.scheduled_at ELSE NULL END`
+    : 'NULL';
+  // MAX teks datetime ISO sebanding urutannya. COALESCE wajib:
+  // MAX multi-argumen SQLite jadi NULL bila ada argumen NULL.
+  const effectiveStart =
+    `MAX(t.created_at, COALESCE(${schedStart}, t.created_at), ` +
+    `COALESCE(${assignStart}, t.created_at))`;
+  const emergencyWhere = cols.has('is_emergency')
+    ? `AND LOWER(TRIM(COALESCE(t.is_emergency, '0'))) NOT IN
+         ('1','true','yes','ya','on','aktif','darurat','emergency')`
+    : '';
+  const rows = db.prepare(`
+    SELECT t.id, t.subject, t.status, t.created_at,
+           ${opt('priority', "'normal'")} AS priority,
+           ${opt('due_at', 'NULL')} AS due_at,
+           ${opt('scheduled_at', 'NULL')} AS scheduled_at,
+           t.technician_id,
+           c.name AS customer_name, c.area AS customer_area,
+           tech.name AS technician_name, tech.phone AS technician_phone,
+           ${effectiveStart} AS effective_start,
+           CAST(ROUND((julianday(NOW_LOCAL()) - julianday(${effectiveStart})) * 24 * 60) AS INTEGER) AS wait_minutes
+    FROM tickets t
+    LEFT JOIN customers c ON c.id = t.customer_id
+    LEFT JOIN technicians tech ON tech.id = t.technician_id
+    WHERE t.technician_id IS NOT NULL AND t.technician_id > 0
+      AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status, ''))), '-', '_'), ' ', '_')
+            IN (${IDLE_UNTOUCHED_STATUSES.map(() => '?').join(',')})
+      ${emergencyWhere}
+      AND ${effectiveStart} IS NOT NULL
+      AND ROUND((julianday(NOW_LOCAL()) - julianday(${effectiveStart})) * 24 * 60) >= 60
+    ORDER BY wait_minutes DESC
+    LIMIT ?
+  `).all(...IDLE_UNTOUCHED_STATUSES,
+    Math.min(500, Math.max(1, Number(limit) || 200)));
+  return rows.map(r => ({
+    ...r,
+    idleTier: idleTierForMinutes(r.wait_minutes)
+  })).filter(r => r.idleTier !== null);
+}
+
+/** Kunci anti-dobel teguran: per tiket + teknisi + awal + tier jam. */
+function idleDedupeBase(row) {
+  const start = String(row.effective_start || row.created_at || '')
+    .replace(/\D/g, '');
+  return `ticket-idle:${row.id}:${row.technician_id}:${start}:${row.idleTier}h`;
+}
+
 module.exports = {
   FIRST_REMINDER_HOURS,
   tierForAgeHours,
@@ -150,5 +237,9 @@ module.exports = {
   listStaleTickets,
   groupStaleTickets,
   dedupeBase,
-  severityFor
+  severityFor,
+  IDLE_UNTOUCHED_STATUSES,
+  idleTierForMinutes,
+  listIdleAssignedTickets,
+  idleDedupeBase
 };

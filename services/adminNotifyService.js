@@ -1665,8 +1665,60 @@ function start() {
   if (timer.unref) timer.unref();
 }
 
+/**
+ * Kesehatan notifikasi HP teknisi (Imam 31 Des): APK teknisi
+ * melaporkan izin notifikasi, bunyi channel, dan pengecualian
+ * baterai lewat polling notifikasi. Masalah baru (transisi
+ * sehat -> bermasalah) dikabari ke admin sekali per episode
+ * (aplikasi + Telegram); pulih dicatat tanpa spam. Force stop
+ * tidak bisa dilaporkan APK (aplikasi mati), tetapi ketahuan
+ * dari laporan ini berhenti + terakhir terlihat GPS.
+ */
+function recordTechNotifHealth(technicianId, health = {}, now = Date.now()) {
+  const techId = Number(technicianId);
+  if (!Number.isSafeInteger(techId) || techId <= 0) return { recorded: false };
+  const flag = (v) => v === true || v === 1 || v === '1' ||
+    String(v || '').trim().toLowerCase() === 'true';
+  const problems = [];
+  if (health.notifPerm !== undefined && !flag(health.notifPerm)) {
+    problems.push('izin notifikasi dimatikan');
+  }
+  if (health.notifChannel !== undefined && !flag(health.notifChannel)) {
+    problems.push('bunyi notifikasi diturunkan di Pengaturan HP');
+  }
+  if (health.batteryExempt !== undefined && !flag(health.batteryExempt)) {
+    problems.push('baterai dibatasi (aplikasi bisa dibunuh HP)');
+  }
+  const key = `tech_notif_health:${techId}`;
+  const prev = getState(key, '');
+  const current = problems.join('; ');
+  setState(key, current || 'sehat', now);
+  setState(`${key}:seen`, String(now), now);
+  if (!problems.length) {
+    return { recorded: true, problems, recovered: Boolean(prev && prev !== 'sehat') };
+  }
+  if (prev === current) return { recorded: true, problems, duplicate: true };
+  let techName = 'Teknisi';
+  try {
+    const row = db.prepare('SELECT name FROM technicians WHERE id = ?').get(techId);
+    if (row && row.name) techName = String(row.name);
+  } catch (_) {}
+  const title = `⚠️ Notifikasi HP teknisi ${techName} bermasalah`;
+  const body = `${techName}: ${current}. Notifikasi tugas bisa tidak bunyi. ` +
+    'Banner peringatan tampil di aplikasi teknisi sampai diperbaiki.';
+  const created = notify({
+    dedupeKey: `tech-notif-health:${techId}:${now}`,
+    type: 'tech_notif_health', severity: 'warning', immediate: true,
+    title, body,
+    speech: `Notifikasi HP teknisi ${techName} bermasalah: ${current}.`,
+    payload: { technicianId: techId, technicianName: techName }
+  });
+  return { recorded: true, problems, notified: created };
+}
+
 module.exports = {
   start, scanOnce, notify, notifyAttendance, recentAttendanceEvents,
+  recordTechNotifHealth,
   listNotifications, listNotificationsPage, listNotificationHistory,
   badgeCount, lastReadId, markNotificationsRead,
   latestNotificationId, getWhatsAppStatus, latestBackup,

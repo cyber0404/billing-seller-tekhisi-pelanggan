@@ -22,6 +22,20 @@
         android:paddingEnd="16dp"
         android:paddingBottom="96dp">
 
+        <!-- Banner kesehatan notifikasi teknisi (v190): tampil
+             terus sampai izin/channel/baterai beres. -->
+        <TextView
+            android:id="@+id/tv_tech_notif_health"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="#7F1D1D"
+            android:padding="12dp"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- Top Technician Info Bar -->
         <LinearLayout
             android:layout_width="match_parent"
