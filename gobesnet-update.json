@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.231105",
-  "notes": "default kode 6 + anomali seller teknisi APK v193",
+  "version": "2026.12.31.235204",
+  "notes": "radius area tugas teknisi bisa diatur admin",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -484,8 +484,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "6e5a97479f5e0d064bfdf7988626b51bb482122d369b4d150a0d0b3938cf1340",
-      "size": 742277
+      "sha256": "6146dd3eceb6b7793c4af2f07536cb40319a227fd405004245fc169fc7a8e54d",
+      "size": 743708
     },
     {
       "path": "routes/agentPortal.js",
@@ -1704,8 +1704,8 @@
     },
     {
       "path": "scripts/test-tech-geofence.js",
-      "sha256": "743330b73642c312c6d2f679baee9445d8169ceb19dcce4d1bf080b96ce6aebb",
-      "size": 12567
+      "sha256": "ef5dd6290f0774e61d47fc6ec8697f325bec0a7f79ed750023ef8e68bfb674f9",
+      "size": 16079
     },
     {
       "path": "scripts/test-tech-live-location.js",
@@ -1939,8 +1939,8 @@
     },
     {
       "path": "services/backupService.js",
-      "sha256": "244db9706ecc9634127b885eaff895643a6adbc68026938c428025c65983e7a8",
-      "size": 93175
+      "sha256": "a61bce11c421c6b9ef742c9fc926fd355f3968255085ad817c24da89e3703c9b",
+      "size": 93422
     },
     {
       "path": "services/billingService.js",
@@ -2159,8 +2159,8 @@
     },
     {
       "path": "services/techGeofenceService.js",
-      "sha256": "1dd9783e4a44985f7760e6356747c0473c986b9b383a6e72246e954cd0210f07",
-      "size": 19266
+      "sha256": "5db4b8d5c6fa2975039c3ccfd819effc05e4169b708f0a45958d74260b166845",
+      "size": 22161
     },
     {
       "path": "services/techGpsAlertService.js",
@@ -2174,8 +2174,8 @@
     },
     {
       "path": "services/techLocationService.js",
-      "sha256": "8f5aa76f2826e55d58fa3f74220c27f2ca61026718ac5e0aba3d8afa10a43792",
-      "size": 42788
+      "sha256": "ece28e8f2393f16355e568ab5ff82fc9a8e31251322ab6e33f8ec7496fcaf084",
+      "size": 42812
     },
     {
       "path": "services/techMonitoringService.js",
@@ -2294,8 +2294,8 @@
     },
     {
       "path": "settings.example.json",
-      "sha256": "622d71343dffa582c1deaf5aa2ba518a5078adbd97992b045ae95ded438626db",
-      "size": 3248
+      "sha256": "5fd52f080e1b4a6cb4a9a7a0ebe7ce2bb14acb458f261b3d84e4370f7eefffc8",
+      "size": 3367
     },
     {
       "path": "update.sh",
@@ -2924,8 +2924,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "93b3f7209a8f27544484651abbc03edc9622da657758184c3c5639ef90ec9fc1",
-      "size": 142413
+      "sha256": "24574e508b54c48fd2a802d617a17699bb1d6be2e094c25a621b0b96b94b91a0",
+      "size": 144454
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
