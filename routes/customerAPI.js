@@ -5185,7 +5185,7 @@ router.post('/app/admin/vouchers/send-wa', requireAdminApiAuth, requireAdminOnly
     if (price) msg += `💰 *Tarif:* ${price}\n\n`;
 
     if (isSame) {
-      msg += `👤 *Kode Login:* \`${vrow.code}\`\n\n`;
+      msg += `🎫 *Kode Voucher:* \`${vrow.code}\`\n\n`;
     } else {
       msg += `👤 *Username:* \`${vrow.code}\`\n`;
       msg += `🔑 *Password:* \`${pass}\`\n\n`;
@@ -5221,7 +5221,14 @@ router.post('/app/admin/vouchers/send-wa', requireAdminApiAuth, requireAdminOnly
     }
     moneyIdemStore.beginEffect(sendScope);
     const whatsappService = require('../services/whatsappService');
-    const sent = await whatsappService.sendWhatsAppMessage(p, msg, { category: 'manual', recipientRole: 'customer', customerName: '', customerContext: 'voucher' });
+    const sent = await require('../utils/voucherWaImage').sendVoucherWa(
+      whatsappService.sendWhatsAppMessage, p, msg,
+      { category: 'manual', recipientRole: 'customer', customerName: '', customerContext: 'voucher' },
+      { profile: profile || 'Hotspot',
+        validity: validity && validity !== '-' ? formatVoucherValidity(validity) : '',
+        code: vrow.code, password: pass, price: price || '',
+        priceNumber: Number(String(price || '').replace(/[^0-9]/g, '')) || 0,
+        hotspotHost: hotspotDns, company: companyName });
     // Kontrak satu bentuk: hanya sent:true yang berarti terkirim.
     const waSentOk = !!(sent && sent.sent === true);
     if (!waSentOk) {
@@ -10889,11 +10896,16 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
             rincian: hotspotDns ? `🌐 *Login:* http://${hotspotDns}` : '' });
           let heldReason = '';
           try {
-            const sent = await waSvc.sendWhatsAppMessage(buyer_phone, msg, {
+            const sent = await require('../utils/voucherWaImage').sendVoucherWa(
+              waSvc.sendWhatsAppMessage, buyer_phone, msg, {
               category: 'payment', recipientRole: 'customer',
               customerName: '', customerContext: 'voucher',
               eventType: 'seller_voucher_buyer',
-              onHeld: (r) => { heldReason = String(r || ''); } });
+              onHeld: (r) => { heldReason = String(r || ''); } },
+              { profile: pkgName, validity: val ? formatVoucherValidity(val) : '',
+                code: voucherCode, password: voucherPass,
+                price: sellPrice !== null ? moneyPolicy.moneyLabel(sellPrice) : '',
+                priceNumber: sellPrice || 0, hotspotHost: hotspotDns });
             waStatus = sent && sent.sent === true
               ? 'terkirim ke pembeli' : 'gagal terkirim (voucher tetap jadi)';
           } catch (e) {

@@ -241,7 +241,7 @@ function sellerIdemClaim(agentId, action, rawKey, fingerprint) {
  * seperti jalur APK seller (lolos jam tenang, tetap satu pintu
  * waGuard). Status struk jujur dari hasil kirim sebenarnya.
  */
-async function sendSellerBuyerWa({ phone, msg, eventType }) {
+async function sendSellerBuyerWa({ phone, msg, eventType, imageOpts = null }) {
   const enabled = require('../utils/backupSchedule')
     .parseBooleanSetting(getSetting('whatsapp_enabled', false), false);
   if (!enabled || !phone) {
@@ -252,12 +252,13 @@ async function sendSellerBuyerWa({ phone, msg, eventType }) {
   try {
     // Satu pintu + kontrak satu bentuk yang sama dengan jalur WA lain.
     const waSvc = require('../services/whatsappService');
-    const res = await waSvc.sendWhatsAppMessage(phone, msg, {
+    const res = await require('../utils/voucherWaImage').sendVoucherWa(
+      waSvc.sendWhatsAppMessage, phone, msg, {
       category: 'payment', eventType, recipientRole: 'customer',
       customerContext: /voucher/.test(String(eventType || ''))
         ? 'voucher' : 'payment_success',
       onHeld: (reason) => { heldReason = String(reason || ''); }
-    });
+    }, imageOpts);
     if (res && res.sent === true) {
       return { waSent: true, waStatus: 'sent', waStatusLabel: 'Terkirim' };
     }
@@ -878,7 +879,12 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
             kode: result.receipt.code, password: result.receipt.password,
             harga: `Rp ${Number(result.receipt.sell_price || 0).toLocaleString('id-ID')}` });
           waResult = await sendSellerBuyerWa({
-            phone: buyerPhone, msg, eventType: 'seller_voucher_buyer' });
+            phone: buyerPhone, msg, eventType: 'seller_voucher_buyer',
+            imageOpts: { profile: result.receipt.profile,
+              validity: result.receipt.validity ? formatVoucherValidity(result.receipt.validity) : '',
+              code: result.receipt.code, password: result.receipt.password,
+              price: `Rp ${Number(result.receipt.sell_price || 0).toLocaleString('id-ID')}`,
+              priceNumber: Number(result.receipt.sell_price || 0) } });
         }
       } catch (e) {
         waResult = { waSent: false, waStatus: 'failed', waStatusLabel: 'Gagal terkirim' };
@@ -979,6 +985,30 @@ router.get('/print/tx/:id', requireAgentSession, async (req, res) => {
     return res.status(400).send('Jenis transaksi belum didukung untuk dicetak');
   } catch (e) {
     return res.status(500).send('Gagal mencetak: ' + e.message);
+  }
+});
+
+// Gambar voucher WA seller (diteruskan sendiri): hanya transaksi
+// voucher milik seller yang login, sama seperti cetak struk.
+router.get('/voucher-wa-image/:id', requireAgentSession, async (req, res) => {
+  try {
+    const txId = require('../utils/moneyStatus').strictPositiveId44(req.params.id) ?? 0;
+    if (!txId) return res.status(400).send('ID transaksi tidak valid');
+    const tx = agentSvc.getAgentTransactionById(req.session.agentId, txId);
+    if (!tx || tx.type !== 'voucher_sale' || !tx.voucher_code) {
+      return res.status(404).send('Transaksi voucher tidak ditemukan');
+    }
+    const buf = await require('../utils/voucherWaImage').renderVoucherWaImage({
+      profile: tx.profile_name || '',
+      validity: tx.validity ? formatVoucherValidity(tx.validity) : '',
+      code: tx.voucher_code, password: tx.voucher_password || tx.voucher_code,
+      price: `Rp ${Number(tx.amount_sell || 0).toLocaleString('id-ID')}`,
+      priceNumber: Number(tx.amount_sell || 0) });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', 'attachment; filename="voucher-gobesnet.png"');
+    return res.send(buf);
+  } catch (e) {
+    return res.status(500).send('Gagal membuat gambar voucher: ' + e.message);
   }
 });
 

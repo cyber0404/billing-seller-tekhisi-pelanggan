@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 72,
-    "versionName": "1.9.0",
+    "versionCode": 73,
+    "versionName": "1.9.1",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v190.apk",
-    "sha256": "92e73d19ee1ae427adf328f243333595d2f501a79b3e98d49bf574561688a123",
+    "apkFileName": "GobesNet-Billing-v191.apk",
+    "sha256": "0ff5dc0bd223862e5ca35e6ffdbf48d8b4145acdb0a32f1acfbd8e02f5d01801",
     "forceUpdate": false,
-    "releaseNotes": "APK v190 teknisi saja: notifikasi tugas/tiket/absen jam kerja 07.00-21.00 wajib bunyi tanpa kecuali, saklar suara teknisi dicabut. Tiket ditugaskan belum dikerjakan ditegur keras popup+WA tiap 1 jam jam kerja, admin dikabari lewat 2 jam. Izin/channel/baterai bermasalah tampil banner dan dikabari ke admin. Created by Cyber 004."
+    "releaseNotes": "APK v191 seller: WA voucher ke pembeli disertai gambar voucher seperti voucher fisik berwarna profil + QR masuk hotspot, teks singkat di bawah gambar. Username=password sama tampil satu Kode Voucher di gambar, teks WA, dan struk; beda tetap dua baris. Gambar gagal, teks tetap terkirim. Created by Cyber 004."
   },
-  "releaseNotes": "APK v190 teknisi saja: notifikasi tugas/tiket/absen jam kerja 07.00-21.00 wajib bunyi tanpa kecuali, saklar suara teknisi dicabut. Tiket ditugaskan belum dikerjakan ditegur keras popup+WA tiap 1 jam jam kerja, admin dikabari lewat 2 jam. Izin/channel/baterai bermasalah tampil banner dan dikabari ke admin. Created by Cyber 004."
+  "releaseNotes": "APK v191 seller: WA voucher ke pembeli disertai gambar voucher seperti voucher fisik berwarna profil + QR masuk hotspot, teks singkat di bawah gambar. Username=password sama tampil satu Kode Voucher di gambar, teks WA, dan struk; beda tetap dua baris. Gambar gagal, teks tetap terkirim. Created by Cyber 004."
 }

@@ -523,12 +523,13 @@ class AgentHistoryFragment : Fragment() {
         lines.add("--------------------------------")
 
         if (vCode.isNotEmpty()) {
-            lines.add("USERNAME  : $vCode")
+            if (vPass.isNotEmpty() && vPass == vCode) lines.add("KODE VOUCHER: $vCode")
+            else lines.add("USERNAME  : $vCode")
             if (vPass.isEmpty()) {
                 Toast.makeText(context, "Kata sandi voucher belum terbaca — cetak ulang dibatalkan agar tidak mencetak kredensial tebakan.", Toast.LENGTH_LONG).show()
                 return
             }
-            lines.add("PASSWORD  : $vPass")
+            if (vPass != vCode) lines.add("PASSWORD  : $vPass")
         }
         if (digiSku.isNotEmpty()) {
             lines.add("Produk    : $digiSku")
@@ -597,24 +598,9 @@ class AgentHistoryFragment : Fragment() {
         profile: String, validity: String, price: String, agentName: String) {
         try {
             val p = normalizeBuyerPhone(phone)
-            val msg = buildString {
-                append("🎫 *VOUCHER HOTSPOT INTERNET*\n\n")
-                if (profile.isNotBlank()) append("📦 *Paket:* $profile\n")
-                if (validity.isNotBlank()) append("⏱️ *Masa Aktif:* $validity\n")
-                append("👤 *Nama pengguna:* `$code`\n")
-                append("🔑 *Kata sandi:* `$pass`\n")
-                if (price.isNotBlank()) append("💰 *Harga:* $price\n")
-                append("\n📶 *WiFi (SSID):* gobes.net.wifi.id\n")
-                append("Cara login: sambungkan HP ke WiFi *gobes.net.wifi.id*, " +
-                    "buka halaman login hotspot, lalu masukkan Nama pengguna & Kata sandi di atas.\n\n")
-                append("Simpan voucher ini untuk masuk di WiFi. " +
-                    "Terima kasih telah membeli di Agen " +
-                    agentName.ifBlank { "Resmi" } + ".")
-            }
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(
-                "https://wa.me/$p?text=" + Uri.encode(
-                    net.gobes.billing.util.SapaanPelanggan.ensure("", msg, "voucher"))))
-            startActivity(intent)
+            val ctx = context ?: return
+            net.gobes.billing.util.VoucherWaShare.share(
+                ctx, p, code, pass, profile, validity, price, agentName)
         } catch (_: Exception) {
             Toast.makeText(context, "Tidak dapat membuka aplikasi WhatsApp",
                 Toast.LENGTH_SHORT).show()

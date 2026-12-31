@@ -1834,8 +1834,13 @@ router.post('/voucher/forgot', publicRateLimiter, async (req, res) => {
           kode: order.voucher_code, password: order.voucher_password || order.voucher_code,
           harga: Number(order.price) > 0 ? `Rp ${Number(order.price).toLocaleString('id-ID')}` : '',
           rincian: 'Kirim ulang voucher hotspot.' });
-        const waRes = await whatsappService.sendWhatsAppMessage(buyerPhone, msg,
-          { category: 'payment', recipientRole: 'customer', customerName: '', customerContext: 'voucher' });
+        const waRes = await require('../utils/voucherWaImage').sendVoucherWa(
+          whatsappService.sendWhatsAppMessage, buyerPhone, msg,
+          { category: 'payment', recipientRole: 'customer', customerName: '', customerContext: 'voucher' },
+          { profile: order.profile_name, validity: formatVoucherValidity(order.validity),
+            code: order.voucher_code, password: order.voucher_password || order.voucher_code,
+            price: Number(order.price) > 0 ? `Rp ${Number(order.price).toLocaleString('id-ID')}` : '',
+            priceNumber: Number(order.price || 0) });
         if (!waRes || waRes.sent !== true) throw new Error('WA voucher belum terkirim');
         try {
           db.prepare(`UPDATE public_voucher_orders SET wa_sent = 1, wa_sent_at = (NOW_LOCAL()), wa_error = '', updated_at = (NOW_LOCAL()) WHERE id = ?`).run(order.id);
@@ -5078,7 +5083,13 @@ router.post('/payment/callback', express.json({
                 kode: created.code, password: created.pass,
                 harga: `Rp ${Number(fresh.price || 0).toLocaleString('id-ID')}`,
                 rincian: `✅ Pembayaran diterima via *${gateway}*` });
-              const waSent = await sendWA(fresh.buyer_phone, msg, { category: 'payment', recipientRole: 'customer', customerName: '', customerContext: 'voucher', dedupeKey: 'payment:voucher:' + orderId });
+              const waSent = await require('../utils/voucherWaImage').sendVoucherWa(
+                sendWA, fresh.buyer_phone, msg,
+                { category: 'payment', recipientRole: 'customer', customerName: '', customerContext: 'voucher', dedupeKey: 'payment:voucher:' + orderId },
+                { profile: fresh.profile_name, validity: formatVoucherValidity(fresh.validity),
+                  code: created.code, password: created.pass,
+                  price: `Rp ${Number(fresh.price || 0).toLocaleString('id-ID')}`,
+                  priceNumber: Number(fresh.price || 0) });
               if (!moneyPolicy.normalizeWaSendResult(waSent).sent) {
                 throw new Error('WA voucher tidak terkirim');
               }

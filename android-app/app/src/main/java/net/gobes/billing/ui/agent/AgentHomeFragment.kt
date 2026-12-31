@@ -909,9 +909,13 @@ class AgentHomeFragment : Fragment() {
             android.graphics.Color.WHITE, true, 14f)
         addRow("Masa Aktif", validity.ifBlank { "masa aktif belum terbaca" },
             android.graphics.Color.parseColor("#38BDF8"), true)
-        addRow("Nama pengguna", code, android.graphics.Color.parseColor("#38BDF8"), true, 16f)
-        addRow("Kata sandi", pass.ifBlank { "kata sandi belum terbaca" },
-            android.graphics.Color.parseColor("#FBBF24"), true, 16f)
+        if (pass.isBlank() || pass == code) {
+            addRow("Kode Voucher", code, android.graphics.Color.parseColor("#38BDF8"), true, 16f)
+        } else {
+            addRow("Nama pengguna", code, android.graphics.Color.parseColor("#38BDF8"), true, 16f)
+            addRow("Kata sandi", pass,
+                android.graphics.Color.parseColor("#FBBF24"), true, 16f)
+        }
         addRow("Total Bayar", priceFormatted.ifBlank { "nominal belum terbaca" },
             android.graphics.Color.parseColor("#4ADE80"), true, 16f)
 
@@ -965,7 +969,7 @@ class AgentHomeFragment : Fragment() {
         }
 
         val btnCopy = Button(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "📋 Salin Nama pengguna & Kata sandi"
+            text = if (pass.isBlank() || pass == code) "📋 Salin Kode Voucher" else "📋 Salin Nama pengguna & Kata sandi"
             setOnClickListener {
                 if (code.isBlank() || pass.isBlank()) {
                     Toast.makeText(ctx,
@@ -974,7 +978,8 @@ class AgentHomeFragment : Fragment() {
                     return@setOnClickListener
                 }
                 val clip = ClipData.newPlainText("Voucher",
-                    "Pengguna: $code\nKata sandi: $pass" +
+                    (if (pass.isBlank() || pass == code) "Kode Voucher: $code"
+                     else "Pengguna: $code\nKata sandi: $pass") +
                     (if (profile.isNotBlank()) "\nPaket: $profile" else "") +
                     (if (validity.isNotBlank()) " ($validity)" else ""))
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1070,8 +1075,8 @@ class AgentHomeFragment : Fragment() {
             "Paket     : $profile",
             "Masa Aktif: $validity",
             "--------------------------------",
-            "USERNAME  : $code",
-            "PASSWORD  : $pass",
+            if (pass.isBlank() || pass == code) "KODE VOUCHER: $code"
+            else "USERNAME  : $code\nPASSWORD  : $pass",
             "--------------------------------",
             "Harga     : $price",
             "Agen      : $agentName",
@@ -1098,21 +1103,9 @@ class AgentHomeFragment : Fragment() {
     private fun openWhatsAppVoucher(phone: String, code: String, pass: String, profile: String, validity: String, price: String) {
         try {
             val p = normalizeBuyerPhone(phone)
-            val msg = buildString {
-                append("🎫 *VOUCHER HOTSPOT INTERNET*\n\n")
-                if (profile.isNotBlank()) append("📦 *Paket:* $profile\n")
-                if (validity.isNotBlank()) append("⏱️ *Masa Aktif:* $validity\n")
-                append("👤 *Nama pengguna:* `$code`\n")
-                append("🔑 *Kata sandi:* `$pass`\n")
-                if (price.isNotBlank()) append("💰 *Harga:* $price\n")
-                append("\n📶 *WiFi (SSID):* gobes.net.wifi.id\n")
-                append("Cara login: sambungkan HP ke WiFi *gobes.net.wifi.id*, " +
-                    "buka halaman login hotspot, lalu masukkan Nama pengguna & Kata sandi di atas.\n\n")
-                append("Simpan voucher ini untuk masuk di WiFi. " +
-                    "Terima kasih telah membeli di Agen $agentName.")
-            }
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$p?text=${Uri.encode(net.gobes.billing.util.SapaanPelanggan.ensure("", msg, "voucher"))}"))
-            startActivity(intent)
+            val ctx = context ?: return
+            net.gobes.billing.util.VoucherWaShare.share(
+                ctx, p, code, pass, profile, validity, price, agentName)
         } catch (_: Exception) {
             Toast.makeText(context, "Tidak dapat membuka aplikasi WhatsApp", Toast.LENGTH_SHORT).show()
         }

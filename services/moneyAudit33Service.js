@@ -156,9 +156,14 @@ function renderVoucherBuyerMessage({ renderFn, template, nama = '', paket = '', 
     }
   }
   out = String(out || '').trim();
+  // Imam 31 Des: username=password sama -> satu Kode Voucher saja.
+  out = require('../utils/voucherWaImage')
+    .collapseSameCredentialText(out, kode, password);
   const critical = [];
-  if (kode && !out.includes(String(kode))) critical.push(`👤 *Username:* \`${kode}\``);
-  if (password && !out.includes(String(password))) critical.push(`🔑 *Password:* \`${password}\``);
+  const sameCred = kode && (!password || String(password) === String(kode));
+  if (kode && !out.includes(String(kode))) critical.push(sameCred
+    ? `🎫 *Kode Voucher:* \`${kode}\`` : `👤 *Username:* \`${kode}\``);
+  if (password && !sameCred && !out.includes(String(password))) critical.push(`🔑 *Password:* \`${password}\``);
   if (paket && !out.includes(String(paket))) critical.push(`📦 *Paket:* ${paket}`);
   if (harga && !out.includes(String(harga).replace(/^Rp\s*/i, ''))) critical.push(`💰 *Harga:* ${harga}`);
   if (masa && !out.includes(String(masa))) critical.push(`⏱️ *Masa Aktif:* ${masa}`);

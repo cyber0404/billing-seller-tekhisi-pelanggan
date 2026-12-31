@@ -545,19 +545,26 @@
               '🎫 *VOUCHER HOTSPOT INTERNET*', '',
               '📦 *Paket:* ' + (receipt.profile || '-'),
               ((receipt.validity_label || receipt.validity) ? '⏱️ *Masa Aktif:* ' + (receipt.validity_label || receipt.validity) : null),
-              '👤 *Nama pengguna:* `' + (receipt.code || '') + '`',
-              '🔑 *Kata sandi:* `' + (receipt.password || '') + '`',
+              ((receipt.password && receipt.password !== receipt.code)
+                ? '👤 *Nama pengguna:* `' + (receipt.code || '') + '`'
+                : '🎫 *Kode Voucher:* `' + (receipt.code || '') + '`'),
+              ((receipt.password && receipt.password !== receipt.code)
+                ? '🔑 *Kata sandi:* `' + (receipt.password || '') + '`' : null),
               '💰 *Harga:* Rp ' + Number(receipt.sell_price || 0).toLocaleString('id-ID'),
               '', '📶 *WiFi (SSID):* gobes.net.wifi.id',
-              'Cara login: sambungkan HP ke WiFi *gobes.net.wifi.id*, buka halaman login hotspot, lalu masukkan Nama pengguna & Kata sandi di atas.',
+              'Cara login: sambungkan HP ke WiFi *gobes.net.wifi.id*, buka halaman login hotspot, lalu masukkan kode voucher di atas.',
               '', 'Simpan voucher ini untuk masuk di WiFi. Terima kasih telah membeli di Agen ' + ((agent && agent.name) || 'Resmi') + '.'
             ].filter(function (l) { return l !== null; }).join('\n'); %>
             <table class="tbl">
               <tr><td><%= t('agent.time', 'Waktu') %></td><td class="fw-bold"><%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '-' %></td></tr>
               <tr><td><%= t('agent.package', 'Paket') %></td><td class="fw-bold"><%= receipt.profile %></td></tr>
               <tr><td><%= t('agent.validity', 'Masa Aktif') %></td><td><%= receipt.validity_label || receipt.validity || '-' %></td></tr>
+              <% if (receipt.password && receipt.password !== receipt.code) { %>
               <tr><td><%= t('agent.user', 'Pengguna') %></td><td class="fw-bold"><code id="rc-code"><%= receipt.code %></code></td></tr>
               <tr><td><%= t('agent.pass', 'Sandi') %></td><td class="fw-bold"><code id="rc-pass"><%= receipt.password %></code></td></tr>
+              <% } else { %>
+              <tr><td>Kode Voucher</td><td class="fw-bold"><code id="rc-code"><%= receipt.code %></code></td></tr>
+              <% } %>
               <tr><td><%= t('agent.price', 'Harga') %></td><td class="fw-bold">Rp <%= Number(receipt.sell_price||0).toLocaleString('id-ID') %></td></tr>
               <tr><td><%= t('agent.cut_balance', 'Potong Saldo') %></td><td class="fw-bold" style="color:var(--danger)">Rp <%= Number(receipt.buy_price||0).toLocaleString('id-ID') %></td></tr>
               <tr><td><%= t('agent.profit', 'Keuntungan') %></td><td class="fw-bold" style="color:var(--success)">Rp <%= Math.max(0, Number(receipt.sell_price||0) - Number(receipt.buy_price||0)).toLocaleString('id-ID') %></td></tr>
@@ -572,6 +579,11 @@
               <button type="button" class="btn-mini" data-copy="VOUCHER HOTSPOT\nWaktu: <%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '' %>\nPaket: <%= receipt.profile %><%= receipt.validity ? ' (' + (receipt.validity_label || receipt.validity) + ')' : '' %>\nUser: <%= receipt.code %>\nPass: <%= receipt.password %>\nHarga: Rp <%= Number(receipt.sell_price||0).toLocaleString('id-ID') %>">
                 <i class="bi bi-clipboard"></i> <%= t('agent.copy_all', 'Salin Semua') %>
               </button>
+              <% if (receipt.tx_id) { %>
+                <a class="btn-mini" href="/agent/voucher-wa-image/<%= receipt.tx_id %>" style="text-decoration:none;display:inline-flex;align-items:center;gap:8px">
+                  <i class="bi bi-image"></i> Unduh Gambar Voucher
+                </a>
+              <% } %>
               <% if (receipt.buyer_phone) { %>
                 <button type="button" class="btn-mini" data-wa-share data-wa-phone="<%= receipt.buyer_phone %>" data-wa-msg="<%= _waMsg %>">
                   <i class="bi bi-whatsapp"></i> <%= receipt.waSent ? '💬 Kirim Ulang via WhatsApp (' + receipt.buyer_phone + ')' : '💬 Kirim via WhatsApp (' + receipt.buyer_phone + ')' %>

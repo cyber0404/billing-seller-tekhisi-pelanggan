@@ -25,6 +25,8 @@ const home = fs.readFileSync(path.join(ROOT,
 const hist = fs.readFileSync(path.join(ROOT,
   'android-app/app/src/main/java/net/gobes/billing/ui/agent/AgentHistoryFragment.kt'), 'utf8');
 const web = fs.readFileSync(path.join(ROOT, 'views/agent/dashboard.ejs'), 'utf8');
+const shareKt = fs.readFileSync(path.join(ROOT,
+  'android-app/app/src/main/java/net/gobes/billing/util/VoucherWaShare.kt'), 'utf8');
 
 function slice(src, from, to) {
   const a = src.indexOf(from);
@@ -93,11 +95,15 @@ test('APK riwayat: bagikan hanya penjualan voucher sendiri, peringatan kode lama
 
 test('isi pesan APK format AliJaya + SSID + cara login', () => {
   for (const src of [home, hist]) {
-    const msg = slice(src, 'private fun openWhatsAppVoucher',
-      'private fun showShareVoucherPhoneDialog');
+    assert.match(slice(src, 'private fun openWhatsAppVoucher',
+      'private fun showShareVoucherPhoneDialog'), /VoucherWaShare\.share/);
+  }
+  {
+    const msg = shareKt;
     assert.match(msg, /🎫 \*VOUCHER HOTSPOT INTERNET\*/);
     assert.match(msg, /📦 \*Paket:\*/);
     assert.match(msg, /⏱️ \*Masa Aktif:\*/);
+    assert.match(msg, /🎫 \*Kode Voucher:\*/);
     assert.match(msg, /👤 \*Nama pengguna:\*/);
     assert.match(msg, /🔑 \*Kata sandi:\*/);
     assert.match(msg, /💰 \*Harga:\*/);

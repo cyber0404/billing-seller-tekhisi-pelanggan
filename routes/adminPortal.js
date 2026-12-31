@@ -5241,7 +5241,12 @@ router.post('/api/vouchers/orders/:id/resend-wa', requireAdminSession, async (re
       harga: `Rp ${orderPrice.toLocaleString('id-ID')}`,
       rincian: `✅ Pembayaran diterima via *${gateway}* (kirim ulang voucher)` });
 
-    const sent = await sendWA(order.buyer_phone, msg, { category: 'payment', recipientRole: 'customer', customerName: '', customerContext: 'voucher' });
+    const sent = await require('../utils/voucherWaImage').sendVoucherWa(
+      sendWA, order.buyer_phone, msg,
+      { category: 'payment', recipientRole: 'customer', customerName: '', customerContext: 'voucher' },
+      { profile: order.profile_name, validity: formatVoucherValidity(order.validity),
+        code: order.voucher_code, password: order.voucher_password,
+        price: `Rp ${orderPrice.toLocaleString('id-ID')}`, priceNumber: orderPrice });
     if (sent !== true) {
       moneyIdemStore.releaseProvenNoEffect(resendScope, 'WA terbukti belum terkirim/terantre');
       db.prepare(`UPDATE public_voucher_orders
