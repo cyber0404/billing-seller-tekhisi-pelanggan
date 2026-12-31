@@ -89,6 +89,9 @@
 
   <div class="small">
     <div class="row"><div><%= t('agent.package', 'Paket') %></div><div class="bold profile-accent"><%= tx.profile_name || '-' %></div></div>
+    <% if (typeof validityLabel !== 'undefined' && validityLabel) { %>
+      <div class="row"><div>Masa Aktif</div><div class="bold"><%= validityLabel %></div></div>
+    <% } %>
     <% if (tx.router_name) { %>
       <div class="row"><div><%= t('agent.receipt.router', 'Router') %></div><div class="bold"><%= tx.router_name %></div></div>
     <% } %>
@@ -97,10 +100,20 @@
   <div class="divider"></div>
 
   <div class="text-center mt">
-    <div class="small"><%= t('agent.receipt.code', 'KODE VOUCHER') %></div>
-    <div class="code"><%= tx.voucher_code || '-' %></div>
-    <div class="small mt"><%= t('agent.receipt.password', 'KATA SANDI') %></div>
-    <div class="code"><%= tx.voucher_password || '-' %></div>
+    <% if (tx.voucher_password && tx.voucher_password !== tx.voucher_code) { %>
+      <div class="small">NAMA PENGGUNA</div>
+      <div class="code"><%= tx.voucher_code || '-' %></div>
+      <div class="small mt"><%= t('agent.receipt.password', 'KATA SANDI') %></div>
+      <div class="code"><%= tx.voucher_password %></div>
+    <% } else { %>
+      <div class="small"><%= t('agent.receipt.code', 'KODE VOUCHER') %></div>
+      <div class="code"><%= tx.voucher_code || '-' %></div>
+    <% } %>
+  </div>
+
+  <div class="text-center small mt">
+    <div>WiFi (SSID): <span class="bold"><%= (typeof ssid !== 'undefined' && ssid) ? ssid : 'gobes.net.wifi.id' %></span></div>
+    <div>Cara login: sambungkan HP ke WiFi di atas, buka halaman login hotspot, lalu masukkan kode voucher.</div>
   </div>
 
   <% if (typeof qrLogin !== 'undefined' && qrLogin) { %>
@@ -120,7 +133,9 @@
   <div class="divider"></div>
 
   <div class="text-center small mt">
-    <%= String(t('agent.receipt.thanks_voucher', 'Terima kasih.\nSimpan struk ini sebagai bukti transaksi.')).replace(/\n/g,'<br>') %>
+    <% String(t('agent.receipt.thanks_voucher', 'Terima kasih.\nSimpan struk ini sebagai bukti transaksi.')).split(/\\n|\n/).forEach(function (line) { %>
+      <div><%= line %></div>
+    <% }); %>
   </div>
   <div class="text-center small" style="margin-top:6px">Created by Cyber 004</div>
 

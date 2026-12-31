@@ -148,11 +148,13 @@ function buildVoucherCodeDetail(input) {
     str(user && (user.macAddress || user['mac-address'])) || null;
 
   let statusLabel;
-  if (!user && !online) statusLabel = 'Tidak ditemukan di MikroTik';
+  if (input && input.mikrotikRead === false && !used && !online)
+    statusLabel = 'Status belum terbaca (MikroTik belum terbaca)';
+  else if (!user && !online) statusLabel = 'Tidak ditemukan di MikroTik';
   else if (online) statusLabel = 'Online (sedang dipakai)';
   else if (expired) statusLabel = 'Sudah terpakai (masa aktif habis)';
   else if (used) statusLabel = 'Sudah terpakai (tidak online)';
-  else if (disabled) statusLabel = 'Belum terpakai (nonaktif di MikroTik)';
+  else if (disabled) statusLabel = 'Nonaktif di MikroTik (belum bisa dipakai)';
   else statusLabel = 'Belum terpakai';
 
   return {

@@ -120,17 +120,22 @@ function validateSopChecklist(input, extraRequired = []) {
 }
 
 // ── Checklist per jenis tugas (APK v187) ─────────────────────
-// Keluhan pelanggan: checklist pelanggan 8 item (+ ekstra admin).
-// Tugas umum / bukan keluhan: checklist umum 5 item, TANPA item
-// pelanggan (PPPoE/SSID/HP pelanggan) dan tanpa ekstra template
-// pelanggan. Satu sumber untuk endpoint GET/POST checklist,
-// penyelesaian APK/sync/legacy, dan gerbang akhir service.
+// SATU definisi (anomali teknisi 31 Des): tiket BERPELANGGAN
+// (keluhan/perbaikan/pemasangan, kecuali kategori umum eksplisit
+// umum/pemeliharaan/cek-jalur/stok) = checklist pelanggan 8 item
+// (+ ekstra admin, termasuk RX/PPPoE/WiFi/internet HP pelanggan).
+// Tiket TANPA pelanggan (termasuk kategori 'keluhan' tanpa
+// customer_id) = checklist umum 5 item, TANPA item pelanggan dan
+// tanpa ekstra template pelanggan. Definisi persis
+// techTaskSop.isConsumerTicket agar admin web, portal teknisi,
+// API/APK, dan gerbang akhir service tidak pernah berbeda.
 const techTaskSop = require('./techTaskSop');
 function checklistKindForTicket(ticket) {
   const kind = techTaskSop.normalizeTaskKind(ticket && ticket.category, ticket);
+  const isConsumer = techTaskSop.isConsumerTicket(ticket);
   return { kind, kindLabel: techTaskSop.taskKindLabel(ticket && ticket.category, ticket),
-    isConsumer: kind === 'keluhan',
-    checklistType: kind === 'keluhan' ? 'pelanggan' : 'umum' };
+    isConsumer,
+    checklistType: isConsumer ? 'pelanggan' : 'umum' };
 }
 function checklistLabelsForTicket(ticket, extraRequired = []) {
   const info = checklistKindForTicket(ticket);
@@ -252,10 +257,13 @@ function configuredExtraLabels() {
 }
 
 // Form web teknisi: checkbox name="sop_checklist" value="<indeks item>"
-// untuk SOP baku dan name="sop_checklist_extra" value="<indeks ekstra>"
-// untuk label ekstra admin. Keduanya wajib; ekstra tidak pernah
-// tertimpa hilang oleh kiriman form web.
-function checklistFromWebForm(body, extraLabels = []) {
+// untuk item sesuai jenis tiket (pelanggan 8 / umum 5, definisi
+// checklistKindForTicket) dan name="sop_checklist_extra"
+// value="<indeks ekstra>" untuk label ekstra admin (hanya tiket
+// berpelanggan). Keduanya wajib; ekstra tidak pernah tertimpa
+// hilang oleh kiriman form web. Tanpa tiket (pemanggil lama)
+// perilaku lama checklist pelanggan dipertahankan.
+function checklistFromWebForm(body, extraLabels = [], ticket = null) {
   const raw = body ? (body.sop_checklist ?? body.sopChecklist) : null;
   const values = raw === undefined || raw === null ? [] : (Array.isArray(raw) ? raw : [raw]);
   const checked = new Set(values.map(v => String(v).trim()));
@@ -263,9 +271,13 @@ function checklistFromWebForm(body, extraLabels = []) {
   const extraValues = rawExtra === undefined || rawExtra === null ? []
     : (Array.isArray(rawExtra) ? rawExtra : [rawExtra]);
   const checkedExtra = new Set(extraValues.map(v => String(v).trim()));
-  const extras = extraRequiredLabels(extraLabels);
+  const info = ticket ? checklistKindForTicket(ticket) : null;
+  const baseItems = info && !info.isConsumer
+    ? techTaskSop.GENERAL_CHECKLIST_ITEMS : SOP_CHECKLIST_ITEMS;
+  const extras = info && !info.isConsumer
+    ? [] : extraRequiredLabels(extraLabels);
   return [
-    ...SOP_CHECKLIST_ITEMS.map((label, index) => ({
+    ...baseItems.map((label, index) => ({
       label,
       done: checked.has(String(index)) || checked.has(label) ||
         checked.has(normalizeLabel(label))

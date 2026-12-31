@@ -576,7 +576,7 @@
                   <i class="bi bi-printer"></i> <%= t('agent.print_thermal', 'Cetak Struk') %>
                 </a>
               <% } %>
-              <button type="button" class="btn-mini" data-copy="VOUCHER HOTSPOT\nWaktu: <%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '' %>\nPaket: <%= receipt.profile %><%= receipt.validity ? ' (' + (receipt.validity_label || receipt.validity) + ')' : '' %>\nUser: <%= receipt.code %>\nPass: <%= receipt.password %>\nHarga: Rp <%= Number(receipt.sell_price||0).toLocaleString('id-ID') %>">
+              <button type="button" class="btn-mini" data-copy="VOUCHER HOTSPOT\nWaktu: <%= receipt.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(receipt.created_at) : new Date(receipt.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })) : '' %>\nPaket: <%= receipt.profile %><%= receipt.validity_label ? ' (' + receipt.validity_label + ')' : '' %>\n<%= (receipt.password && receipt.password !== receipt.code) ? 'Nama pengguna: ' + receipt.code + '\nKata sandi: ' + receipt.password : 'Kode Voucher: ' + receipt.code %>\nHarga: Rp <%= Number(receipt.sell_price||0).toLocaleString('id-ID') %>">
                 <i class="bi bi-clipboard"></i> <%= t('agent.copy_all', 'Salin Semua') %>
               </button>
               <% if (receipt.tx_id) { %>
@@ -941,14 +941,33 @@
       </div>
     </div>
 
-    <div class="cardx" id="section-history">
+    <div class="cardx" id="section-cari-kode">
       <div class="hd">
-        <h6><i class="bi bi-clock-history"></i> <%= t('agent.history_title', 'Riwayat Singkat') %></h6>
-        <span class="pill"><i class="bi bi-list-ul"></i> 40</span>
+        <h6><i class="bi bi-search"></i> Cari Kode Voucher</h6>
+        <span class="pill"><i class="bi bi-router"></i> MikroTik</span>
       </div>
       <div class="bd">
+        <form id="cariKodeForm" class="d-flex gap-2" style="align-items:stretch">
+          <input type="text" id="cariKodeInput" class="form-control" placeholder="Ketik kode voucher, contoh: 7dbyux" autocomplete="off">
+          <button class="btn-ghost" type="submit" style="min-width:96px">🔎 Cari Kode</button>
+        </form>
+        <div id="cariKodeResult" class="mt-3" style="font-size:13px;white-space:pre-wrap;color:var(--muted)">Kode dicari ke Billing lalu disinkronkan satu kode ke MikroTik. Seller boleh saling cek kode seller lain.</div>
+      </div>
+    </div>
+
+    <div class="cardx" id="section-history">
+      <div class="hd">
+        <h6><i class="bi bi-clock-history"></i> <%= t('agent.history_title', 'Riwayat Transaksi') %></h6>
+        <span class="pill"><i class="bi bi-list-ul"></i> <%= txTotal %> transaksi</span>
+      </div>
+      <div class="bd">
+        <form method="GET" action="/agent#section-history" class="d-flex gap-2 mb-3" style="align-items:stretch">
+          <input type="text" name="tx_q" class="form-control" value="<%= txQ || '' %>" placeholder="Cari riwayat: kode voucher / paket / catatan">
+          <button class="btn-ghost" type="submit" style="min-width:84px">Cari</button>
+          <% if (txQ) { %><a class="btn-ghost" href="/agent#section-history" style="display:inline-flex;align-items:center;text-decoration:none">Reset</a><% } %>
+        </form>
         <% if (!txs || txs.length === 0) { %>
-          <div class="text-muted" style="color:var(--muted)!important;font-size:12px"><%= t('agent.no_transactions', 'Belum ada transaksi.') %></div>
+          <div class="text-muted" style="color:var(--muted)!important;font-size:12px"><%= txQ ? 'Tidak ada riwayat cocok dengan pencarian: ' + txQ : t('agent.no_transactions', 'Belum ada transaksi.') %></div>
         <% } else { %>
           <div class="listx">
             <% txs.forEach(tx => { %>
@@ -956,24 +975,14 @@
                 <div class="top">
                   <div style="min-width:0">
                     <div class="t1">
-                      <% if (tx.type === 'topup') { %>
-                        <%= t('agent.tx_type.topup', 'ISI SALDO') %>
-                      <% } else if (tx.type === 'invoice_payment') { %>
-                        <%= t('agent.tx_type.invoice', 'TAGIHAN') %>
-                      <% } else if (tx.type === 'voucher_sale') { %>
-                        <%= t('agent.tx_type.voucher', 'VOUCHER') %>
-                      <% } else if (tx.type === 'pulsa') { %>
-                        PULSA
-                      <% } else { %>
-                        <%= t('agent.tx_type.generic', 'TRANSAKSI') %>
-                      <% } %>
+                      <%= (tx.type_label || 'TRANSAKSI').toUpperCase() %>
                       <span style="color:var(--muted);font-size:11px">• <%= tx.created_at ? (typeof formatDateLocal === 'function' ? formatDateLocal(tx.created_at) : new Date(tx.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) : '-' %></span>
                     </div>
                     <div class="t2">
                       <% if (tx.type === 'invoice_payment') { %>
                         Tagihan #<%= tx.invoice_id %> • Rp <%= Number(tx.amount_invoice||0).toLocaleString('id-ID') %>
-                      <% } else if (tx.type === 'voucher_sale') { %>
-                        <%= tx.profile_name %> • <code><%= tx.voucher_code %></code>
+                      <% } else if (tx.type === 'voucher_sale' || tx.type === 'voucher_sale_reversal') { %>
+                        <%= tx.profile_name %> • <code><%= tx.voucher_code %></code><% if (tx.validity_label) { %> • Masa aktif <%= tx.validity_label %><% } %>
                       <% } else if (tx.type === 'pulsa') { %>
                         <%= tx.digi_sku || '-' %> • <%= tx.digi_target || '-' %> • <%= (tx.digi_status || '-').toString().toUpperCase() %>
                       <% } else { %>
@@ -992,7 +1001,7 @@
                     <% } else { %>
                       <span class="badgey">Rp0 (tidak berubah)</span>
                     <% } %>
-                    <div style="color:var(--muted);font-size:11px"><%= tx.status_label || 'status belum terbaca' %><% if (tx.fee) { %> • Biaya Rp <%= Number(tx.fee).toLocaleString('id-ID') %><% } %></div>
+                    <div style="color:var(--muted);font-size:11px"><%= tx.status_label || 'status belum terbaca' %><% if (tx.fee) { %> • Keuntungan Rp <%= Number(tx.fee).toLocaleString('id-ID') %><% } %></div>
                   </div>
                 </div>
                 <% if (tx.type === 'voucher_sale' || tx.type === 'invoice_payment' || tx.type === 'pulsa') { %>
@@ -1002,11 +1011,39 @@
                         <i class="bi bi-printer"></i> <%= t('agent.print_thermal', 'Cetak Struk') %>
                       </a>
                     <% } %>
+                    <% if (tx.type === 'voucher_sale' && tx.voucher_code) { %>
+                      <% const _txWaMsg = ['🎫 *VOUCHER HOTSPOT INTERNET*','',
+                        '📦 *Paket:* ' + (tx.profile_name || '-'),
+                        (tx.validity_label ? '⏱️ *Masa Aktif:* ' + tx.validity_label : null),
+                        ((tx.voucher_password && tx.voucher_password !== tx.voucher_code)
+                          ? '👤 *Nama pengguna:* `' + tx.voucher_code + '`'
+                          : '🎫 *Kode Voucher:* `' + tx.voucher_code + '`'),
+                        ((tx.voucher_password && tx.voucher_password !== tx.voucher_code)
+                          ? '🔑 *Kata sandi:* `' + tx.voucher_password + '`' : null),
+                        '💰 *Harga:* Rp ' + Number(tx.amount_sell || 0).toLocaleString('id-ID'),
+                        '', '📶 *WiFi (SSID):* gobes.net.wifi.id',
+                        'Cara login: sambungkan HP ke WiFi *gobes.net.wifi.id*, buka halaman login hotspot, lalu masukkan kode voucher di atas.',
+                        '', 'Simpan voucher ini untuk masuk di WiFi. Terima kasih telah membeli di Agen ' + ((agent && agent.name) || 'Resmi') + '.'
+                      ].filter(function (l) { return l !== null; }).join('\n'); %>
+                      <button type="button" class="btn-mini" data-wa-image-share data-tx-id="<%= tx.id %>" data-wa-msg="<%= _txWaMsg %>">
+                        <i class="bi bi-whatsapp"></i> 💬 Bagikan WA Bergambar
+                      </button>
+                      <a class="btn-mini" href="/agent/voucher-wa-image/<%= tx.id %>" style="text-decoration:none;display:inline-flex;align-items:center;gap:8px">
+                        <i class="bi bi-image"></i> Unduh Gambar
+                      </a>
+                    <% } %>
                       </div>
                 <% } %>
               </div>
             <% }) %>
           </div>
+          <% if (txTotalPages > 1) { %>
+            <div class="d-flex gap-2 mt-3" style="align-items:center;flex-wrap:wrap">
+              <% if (txPage > 1) { %><a class="btn-mini" href="/agent?tx_q=<%= encodeURIComponent(txQ || '') %>&tx_page=<%= txPage - 1 %>#section-history" style="text-decoration:none">← Sebelumnya</a><% } %>
+              <span style="font-size:12px;color:var(--muted)">Halaman <%= txPage %> dari <%= txTotalPages %></span>
+              <% if (txPage < txTotalPages) { %><a class="btn-mini" href="/agent?tx_q=<%= encodeURIComponent(txQ || '') %>&tx_page=<%= txPage + 1 %>#section-history" style="text-decoration:none">Berikutnya →</a><% } %>
+            </div>
+          <% } %>
         <% } %>
       </div>
     </div>
@@ -1066,6 +1103,99 @@
       window.open('https://wa.me/' + phone + '?text=' +
         encodeURIComponent(msg), '_blank', 'noopener');
     }
+    // Bagikan riwayat WA bergambar: gambar hanya transaksi
+    // sendiri (server memeriksa kepemilikan). Browser yang
+    // mendukung share file -> gambar+caption; selain itu gambar
+    // diunduh + WA teks dibuka, disebut jujur.
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-wa-image-share]');
+      if (!btn) return;
+      const msg = btn.getAttribute('data-wa-msg') || '';
+      let phone = '';
+      while (true) {
+        const input = window.prompt('Masukkan nomor WhatsApp pembeli (contoh: 081234567890):', '');
+        if (input === null) return;
+        phone = normalizeBuyerPhone(input);
+        if (!isValidBuyerPhone(phone)) {
+          alert('Nomor WhatsApp tidak valid. Contoh: 081234567890');
+          continue;
+        }
+        break;
+      }
+      if (!window.confirm('Kirim voucher bergambar ke WhatsApp nomor tujuan:\n\n' + phone + '\n\nPeriksa nomor tujuan sudah benar.')) return;
+      try {
+        const resp = await fetch('/agent/voucher-wa-image/' + btn.getAttribute('data-tx-id'), { credentials: 'same-origin' });
+        if (!resp.ok) throw new Error('gambar gagal dibuat');
+        const blob = await resp.blob();
+        const file = new File([blob], 'voucher-gobesnet.png', { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], text: msg });
+          return;
+        }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'voucher-gobesnet.png';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        alert('Browser ini tidak bisa membagikan gambar langsung ke WhatsApp. Gambar voucher sudah diunduh; WhatsApp teks dibuka — lampirkan gambar unduhan itu bila ingin bergambar.');
+        openWhatsAppVoucher(phone, msg);
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        alert('Gambar voucher gagal dibuat; WhatsApp dibuka hanya teks.');
+        openWhatsAppVoucher(phone, msg);
+      }
+    });
+
+    // Cari Kode seller web: endpoint yang sama dengan APK,
+    // sesi seller web. Judul jujur dari server (status_known /
+    // mikrotik_read / disabled), IP/MAC/device tetap tampil.
+    const cariForm = document.getElementById('cariKodeForm');
+    if (cariForm) cariForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = document.getElementById('cariKodeInput').value.trim();
+      const out = document.getElementById('cariKodeResult');
+      if (!code) { out.textContent = 'Ketik kode voucher dulu.'; return; }
+      out.textContent = 'Mencari "' + code + '" dan sinkron ke MikroTik…';
+      try {
+        const resp = await fetch('/api/customer/agent/voucher-code/search', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code })
+        });
+        const json = await resp.json();
+        const d = json && json.data;
+        if (!json || json.success !== true || !d) {
+          out.textContent = (json && json.message) || 'Pencarian belum terbaca dari server. Coba lagi.';
+          return;
+        }
+        if (!d.found) { out.textContent = d.message || 'Kode voucher tidak ditemukan.'; return; }
+        const title = d.online ? '🟢 ONLINE (sedang dipakai)'
+          : d.used ? '✅ SUDAH TERPAKAI'
+          : d.disabled ? '⚠️ NONAKTIF DI MIKROTIK'
+          : (d.status_known === false || d.mikrotik_read === false)
+            ? '❔ STATUS BELUM TERBACA (MikroTik belum terbaca)'
+            : '🟢 BELUM TERPAKAI';
+        const lines = [title, 'Kode: ' + (d.code || code)];
+        const add = (label, v) => { if (v !== null && v !== undefined && String(v).trim() !== '') lines.push(label + ': ' + v); };
+        add('Status', d.usage_label || d.status_label);
+        add('Paket', d.profile_name);
+        add('Batas durasi', d.batas_durasi);
+        add('Sudah terpakai', d.sudah_terpakai);
+        add('Sisa waktu', d.sisa_waktu);
+        add('Mulai login', d.mulai_login_display);
+        add('Berakhir', d.berakhir_display);
+        if (d.batch_id) lines.push('Batch: #' + d.batch_id);
+        add('Seller', d.seller_name);
+        add('IP', d.ip); add('MAC', d.mac); add('Nama device', d.device_name);
+        add('Comment', d.comment || d.mikrotik_comment);
+        add('Waktu pengecekan', d.checked_at_display);
+        if (d.sync_note) lines.push('', d.sync_note);
+        out.textContent = lines.join('\n');
+      } catch (_) {
+        out.textContent = 'Pencarian belum terbaca dari server. Coba lagi.';
+      }
+    });
+
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-wa-share]');
       if (!btn) return;
@@ -1135,6 +1265,20 @@
         if (form.dataset.submitted === '1') { e.preventDefault(); return; }
         var label = form.getAttribute('data-confirm') || 'Lanjutkan transaksi ini?';
         if (form.id === 'voucherForm') {
+          var phoneInput = form.querySelector('input[name="buyer_phone"]');
+          var rawPhone = phoneInput ? phoneInput.value.trim() : '';
+          if (rawPhone) {
+            var digits = rawPhone.replace(/\D/g, '');
+            var norm = digits.startsWith('62') ? digits
+              : digits.startsWith('0') ? '62' + digits.slice(1)
+              : digits.startsWith('8') ? '62' + digits : digits;
+            if (/[A-Za-z]/.test(rawPhone) || !/^628[1-9]\d{7,11}$/.test(norm)) {
+              e.preventDefault();
+              alert('Nomor WhatsApp pembeli tidak valid. Contoh benar: 081234567890. Voucher belum dibuat, saldo belum dipotong.');
+              if (phoneInput) phoneInput.focus();
+              return;
+            }
+          }
           var btnText = document.getElementById('voucherBtnText');
           if (btnText && btnText.textContent) label = btnText.textContent + '. ' + label;
         }

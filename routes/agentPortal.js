@@ -260,7 +260,9 @@ async function sendSellerBuyerWa({ phone, msg, eventType, imageOpts = null }) {
       onHeld: (reason) => { heldReason = String(reason || ''); }
     }, imageOpts);
     if (res && res.sent === true) {
-      return { waSent: true, waStatus: 'sent', waStatusLabel: 'Terkirim' };
+      return { waSent: true, waStatus: 'sent',
+        waStatusLabel: res.textOnly
+          ? 'Terkirim (gambar gagal, hanya teks)' : 'Terkirim' };
     }
     return { waSent: false, waStatus: 'failed', waStatusLabel: 'Gagal terkirim' };
   } catch (e) {
@@ -377,8 +379,17 @@ router.get('/', requireAgentSession, async (req, res, next) => {
         const bp = String(b.profile_name || '');
         return ap.localeCompare(bp);
       });
-    const txs = (agentSvc.listAgentTransactions({ agentId, limit: 40 }) || [])
-      .map(t => ({ ...t, ...moneyPolicy.sellerTxDelta(t), status_label: moneyPolicy.txStatusLabel(t.status) }));
+    const txQ = String(req.query.tx_q || '').trim().slice(0, 64);
+    const txPageSize = 20;
+    const txTotal = agentSvc.countAgentTransactions
+      ? agentSvc.countAgentTransactions({ agentId, q: txQ }) : 0;
+    const txTotalPages = Math.max(1, Math.ceil(txTotal / txPageSize));
+    const txPage = Math.min(txTotalPages,
+      Math.max(1, Math.floor(Number(req.query.tx_page) || 1)));
+    const txs = (agentSvc.listAgentTransactions({ agentId,
+        limit: txPageSize, offset: (txPage - 1) * txPageSize, q: txQ }) || [])
+      .map(t => ({ ...t, ...moneyPolicy.sellerTxDelta(t),
+        ...moneyPolicy.sellerTxStatus(t) }));
 
     // Fetch payment channels
     let paymentChannels = [];
@@ -453,7 +464,7 @@ router.get('/', requireAgentSession, async (req, res, next) => {
       q,
       invoices: visibleInvoices,
       prices,
-      txs,
+      txs, txQ, txPage, txTotalPages, txTotal,
       paymentChannels,
       activeTopup,
       settings,
@@ -862,9 +873,12 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
   try {
     const priceId = String(req.body.price_key || req.body.price_id || '').trim();
     if (!priceId) throw new Error('Harga voucher tidak valid. Muat ulang daftar harga.');
-    const buyerPhone = String(req.body.buyer_phone || '').trim();
+    const buyerCheck = moneyPolicy.validateBuyerPhoneId(req.body.buyer_phone || '');
+    if (!buyerCheck.ok) throw new Error(buyerCheck.error);
+    const buyerPhone = buyerCheck.phone;
     claim.beginEffect();
-    const result = await agentSvc.sellVoucherAsAgent(req.session.agentId, priceId, {});
+    const result = await agentSvc.sellVoucherAsAgent(req.session.agentId, priceId,
+      { buyer_phone: buyerPhone });
     idemEffectDone = true;
 
     let waResult = { waSent: false, waStatus: 'not_sent',
@@ -875,13 +889,13 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
           const msg = require('../services/moneyAudit33Service').renderVoucherBuyerMessage({
             renderFn: whatsappService.renderCustomerTemplateMessage,
             paket: result.receipt.profile || '-',
-            masaAktif: result.receipt.validity ? formatVoucherValidity(result.receipt.validity) : '',
+            masaAktif: result.receipt.validity ? require('../utils/voucherWaImage').humanValidityLabel(result.receipt.validity) : '',
             kode: result.receipt.code, password: result.receipt.password,
             harga: `Rp ${Number(result.receipt.sell_price || 0).toLocaleString('id-ID')}` });
           waResult = await sendSellerBuyerWa({
             phone: buyerPhone, msg, eventType: 'seller_voucher_buyer',
             imageOpts: { profile: result.receipt.profile,
-              validity: result.receipt.validity ? formatVoucherValidity(result.receipt.validity) : '',
+              validity: result.receipt.validity ? require('../utils/voucherWaImage').humanValidityLabel(result.receipt.validity) : '',
               code: result.receipt.code, password: result.receipt.password,
               price: `Rp ${Number(result.receipt.sell_price || 0).toLocaleString('id-ID')}`,
               priceNumber: Number(result.receipt.sell_price || 0) } });
@@ -897,7 +911,7 @@ router.post('/sell-voucher', requireAgentSession, express.urlencoded({ extended:
       created_at: new Date().toISOString(),
       profile: result.receipt.profile,
       validity: result.receipt.validity,
-      validity_label: formatVoucherValidity(result.receipt.validity),
+      validity_label: require('../utils/voucherWaImage').humanValidityLabel(result.receipt.validity),
       code: result.receipt.code,
       password: result.receipt.password,
       sell_price: Number(result.receipt.sell_price || 0),
@@ -961,6 +975,8 @@ router.get('/print/tx/:id', requireAgentSession, async (req, res) => {
         printPhone: pickPrintPhone(settings),
         printColor: colorForVoucherProfile({ profile_name: tx.profile_name, price: tx.amount_sell }),
         qrLogin,
+        validityLabel: tx.validity_label || '',
+        ssid: 'gobes.net.wifi.id',
         tx
       });
     }
@@ -1000,7 +1016,7 @@ router.get('/voucher-wa-image/:id', requireAgentSession, async (req, res) => {
     }
     const buf = await require('../utils/voucherWaImage').renderVoucherWaImage({
       profile: tx.profile_name || '',
-      validity: tx.validity ? formatVoucherValidity(tx.validity) : '',
+      validity: tx.validity_label || '',
       code: tx.voucher_code, password: tx.voucher_password || tx.voucher_code,
       price: `Rp ${Number(tx.amount_sell || 0).toLocaleString('id-ID')}`,
       priceNumber: Number(tx.amount_sell || 0) });

@@ -26,7 +26,7 @@ test('nomor pembeli 08/+62/spasi/strip satu sidik isian', () => {
 test('validity mentah 7h label 7 jam (7h) tidak mengunci struk', () => {
   assert.equal(formatVoucherValidity('7h'), '7 jam (7h)');
   const api = read('routes/customerAPI.js');
-  assert.match(api, /validity_label: val \? formatVoucherValidity\(val\) : null/);
+  assert.match(api, /validity_label: val \? require\('\.\.\/utils\/voucherWaImage'\)\.humanValidityLabel\(val\) : null/);
   const kt = read('android-app/app/src/main/java/net/gobes/billing/ui/agent/AgentHomeFragment.kt');
   // Struk server tidak lagi dibandingkan label dialog persis.
   assert.doesNotMatch(kt, /valStr\.equals\(validity\.trim\(\), true\)/);
@@ -90,7 +90,7 @@ test('endpoint status seller + APK cek otomatis, bukan periksa riwayat', () => {
   assert.match(api, /cancelIfAbsent\(idemScope\)/);
   assert.match(api, /idempotency_state: 'done'/);
   // Nomor pembeli dinormalisasi server, sidik sama APK.
-  assert.match(api, /normalizePhoneId\(\s*\(req\.body \|\| \{\}\)\.buyer_phone/);
+  assert.match(api, /validateBuyerPhoneId\(\s*\(req\.body \|\| \{\}\)\.buyer_phone/);
   assert.match(api, /claim\(idemScope, pId \+ ':' \+ String\(buyer_phone/);
   const kt = read('android-app/app/src/main/java/net/gobes/billing/ui/agent/AgentHomeFragment.kt');
   assert.match(kt, /buy-voucher\/status/);

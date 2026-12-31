@@ -73,10 +73,10 @@ test('API + kartu APK: seller tampil, terpakai/sisa jelas, kasir tersamar', () =
 
 test('APK seller Cari Kode Voucher: sinkron satu kode, batch seller lain disembunyikan', () => {
   const api = read('routes/customerAPI.js');
-  assert.match(api, /router\.post\('\/agent\/voucher-code\/search', requireAgentApiAuth/);
+  assert.match(api, /router\.post\('\/agent\/voucher-code\/search', requireAgentSearchAuth/);
   assert.match(api, /getHotspotUserByName\(row\.code, routerId\)/);
   assert.match(api, /classifyBatchSync\(/);
-  assert.match(api, /usage_label: voucherUsageLabel\(fresh\)/);
+  assert.match(api, /usage_label: usageLabel/);
   assert.match(api, /used_at_display: fresh\.used_at \? fmtWib\(fresh\.used_at\) : null/);
   assert.match(api, /batch_id: row\.batch_id/);
   // Batch seller lain tidak dibocorkan; password tidak dikirim.

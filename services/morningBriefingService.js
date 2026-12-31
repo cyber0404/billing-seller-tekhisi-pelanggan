@@ -97,6 +97,8 @@ function querySellerBriefingData(dbx, agentId, dateWib) {
       SELECT COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_')='voucher_sale_reversal'
           THEN -1 ELSE 1 END),0) c,
         COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_')='voucher_sale_reversal'
+          THEN 1 ELSE 0 END),0) rev,
+        COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_')='voucher_sale_reversal'
           THEN -amount_sell ELSE amount_sell END),0) sell
       FROM agent_transactions
       WHERE agent_id=? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_') IN
@@ -107,7 +109,9 @@ function querySellerBriefingData(dbx, agentId, dateWib) {
   const today = day(dateWib);
   const yday = day(yesterday);
   out.todayCount = today.c; out.todaySell = today.sell;
+  out.todayReversal = today.rev || 0;
   out.yesterdayCount = yday.c; out.yesterdaySell = yday.sell;
+  out.yesterdayReversal = yday.rev || 0;
   const mb = wibMonthBounds(dateWib);
   const month = dbx.prepare(`
     SELECT COALESCE(SUM(CASE WHEN REPLACE(REPLACE(LOWER(TRIM(COALESCE(type,''))),'-','_'),' ','_')='voucher_sale_reversal'
@@ -468,7 +472,15 @@ function mergeSellerBriefingData(base, metrics, agentId, dateWib) {
   const today=jakartaDateString(); const yesterday=addDaysDateString(today,-1);
   out.physicalAvailable=!!(metrics&&metrics.vouchers&&metrics.vouchers.reportAvailable&&by);
   if(!out.physicalAvailable) return out;
-  const pick=(key)=>{const r=(by[key]||[]).find(x=>Number(x.agentId)===Number(agentId)); return r?{count:Number(r.count||0),amount:Number(r.amount||0),fisikCount:Number(r.fisikCount||0),generateCount:Number(r.generateTotalCount||0)}:{count:0,amount:0,fisikCount:0,generateCount:0};};
+  const pick=(key)=>{const r=(by[key]||[]).find(x=>Number(x.agentId)===Number(agentId));
+    // Fisik briefing = aktivasi fisik print + aktivasi generate
+    // Mikhmon yang belum tercatat (generateActivationCount).
+    // generateTotalCount TIDAK dipakai: isinya termasuk penjualan
+    // tercatat aplikasi (akan dobel dengan baris aplikasi).
+    return r?{count:Number(r.count||0),amount:Number(r.amount||0),
+      fisikCount:Number(r.fisikCount||0)+Number(r.generateActivationCount||0),
+      generateCount:Number(r.generateTotalCount||0)}
+      :{count:0,amount:0,fisikCount:0,generateCount:0};};
   if(dateWib===today){const r=pick('today');out.todayCount=r.count;out.todaySell=r.amount;out.todayFisik=r.fisikCount;out.todayGenerate=r.generateCount;}
   if(dateWib===today||dateWib===yesterday){const r=pick('yesterday');out.yesterdayCount=r.count;out.yesterdaySell=r.amount;out.yesterdayFisik=r.fisikCount;out.yesterdayGenerate=r.generateCount;}
   if(String(dateWib).slice(0,7)===today.slice(0,7)){const r=pick('month');out.monthCount=r.count;out.monthSell=r.amount;out.monthFisik=r.fisikCount;out.monthGenerate=r.generateCount;}
@@ -479,17 +491,32 @@ function mergeSellerBriefingData(base, metrics, agentId, dateWib) {
 /** Briefing teknisi PRIBADI (Imam 31 Des, sesuaikan APK
  *  teknisi v189): tugas dia sendiri, bukan tiket semua
  *  orang. Gagal baca = null (belum terbaca), bukan 0. */
-const TECH_ACTIVE_STATUS = ['open','in_progress','pending',
-  'baru','belum_ditangani','sedang_dikerjakan','menunggu',
-  'proses','dikerjakan'];
+// Status legacy LENGKAP sama definisi techService
+// (normalizeTicketStatus46): briefing tidak boleh mengecilkan
+// tugas hanya karena status lama 'tertunda'/'inProgress'/
+// 'selesai dikerjakan' dsb (anomali teknisi 31 Des).
+const TECH_OPEN_STATUS = ['open','baru','new','menunggu','antre',
+  'antri','belum_dikerjakan','belum_ditangani','assigned',
+  'menunggu_teknisi'];
+const TECH_PROGRESS_STATUS = ['in_progress','inprogress',
+  'on_progress','progress','proses','dalam_proses','sedang_proses',
+  'dikerjakan','sedang_dikerjakan','berjalan'];
+const TECH_PENDING_STATUS = ['pending','tertunda','ditunda',
+  'on_hold','hold','menunggu_tindak_lanjut'];
+const TECH_ACTIVE_STATUS = [...TECH_OPEN_STATUS,
+  ...TECH_PROGRESS_STATUS, ...TECH_PENDING_STATUS];
 const TECH_DONE_STATUS = ['closed','resolved','done',
-  'completed','selesai','ditutup'];
+  'completed','selesai','ditutup','tuntas','finish','finished',
+  'selesai_dikerjakan'];
 const techStatusSql = (col, list) =>
-  `REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col},''))),'-','_'),' ','_') IN (${list.map(x=>`'${x}'`).join(',')})`;
+  `REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(${col},''))),'-','_'),' ','_'),'.','_'),'/','_') IN (${list.map(x=>`'${x}'`).join(',')})`;
 function queryTechBriefingData(dbx, techId, dateWib) {
   const id = Number(techId);
   const out = { area: null, active: null, scheduledToday: null,
-    doneToday: null, areaOpen: null, attendance: null };
+    doneToday: null, areaOpen: null, attendance: null,
+    activeCount: null, scheduledTodayCount: null,
+    doneTodayCount: null, areaOpenCount: null,
+    overdue: null, overdueCount: null };
   const techCols = dbx.prepare(
     'PRAGMA table_info(technicians)').all().map(c => c.name);
   const tech = dbx.prepare(`SELECT id, name${techCols.includes('area') ? ', area' : ", '' AS area"}
@@ -505,21 +532,47 @@ function queryTechBriefingData(dbx, techId, dateWib) {
     ? "COALESCE(NULLIF(TRIM(t.completed_at),''), NULLIF(TRIM(t.updated_at),''))"
     : 't.updated_at';
   const base = `SELECT t.id, t.subject, t.status, t.customer_id,
+      t.created_at,
       ${schedExpr} AS scheduled_at,
       COALESCE(c.name,'Tugas Umum') AS customer_name,
       COALESCE(c.area,'') AS customer_area
     FROM tickets t LEFT JOIN customers c ON c.id=t.customer_id`;
+  // Hitungan UTUH terpisah dari daftar tampil (anomali 31 Des:
+  // dulu count = panjang daftar LIMIT 20 sehingga tugas ke-21+
+  // hilang dari angka briefing).
+  const countWhere = (where, params) => Number(dbx.prepare(
+    `SELECT COUNT(*) AS n FROM tickets t WHERE ${where}`)
+    .get(...params).n) || 0;
+  const activeWhere =
+    `t.technician_id=? AND ${techStatusSql('t.status', TECH_ACTIVE_STATUS)}`;
+  out.activeCount = countWhere(activeWhere, [id]);
   out.active = dbx.prepare(`${base}
-    WHERE t.technician_id=? AND ${techStatusSql('t.status', TECH_ACTIVE_STATUS)}
-    ORDER BY CASE WHEN ${techStatusSql('t.status',['in_progress','sedang_dikerjakan','proses','dikerjakan'])} THEN 0
-      WHEN ${techStatusSql('t.status',['pending','menunggu'])} THEN 1 ELSE 2 END,
+    WHERE ${activeWhere}
+    ORDER BY CASE WHEN ${techStatusSql('t.status', TECH_PROGRESS_STATUS)} THEN 0
+      WHEN ${techStatusSql('t.status', TECH_PENDING_STATUS)} THEN 1 ELSE 2 END,
       t.created_at ASC LIMIT 20`).all(id);
-  out.scheduledToday = out.active.filter(t =>
-    String(t.scheduled_at || '').slice(0, 10) === dateWib);
+  out.scheduledTodayCount = countWhere(
+    `${activeWhere} AND substr(${schedExpr},1,10)=?`, [id, dateWib]);
+  out.scheduledToday = dbx.prepare(`${base}
+    WHERE ${activeWhere} AND substr(${schedExpr},1,10)=?
+    ORDER BY t.created_at ASC LIMIT 20`).all(id, dateWib);
+  // Tertunggak: tugas aktif yang jadwalnya (atau dibuatnya,
+  // bila tanpa jadwal) sebelum hari ini — wajib tampil di
+  // briefing, tidak tertutup tugas terjadwal hari ini.
+  const overdueWhere = `${activeWhere} AND
+    substr(COALESCE(${schedExpr}, t.created_at),1,10) < ?`;
+  out.overdueCount = countWhere(overdueWhere, [id, dateWib]);
+  out.overdue = dbx.prepare(`${base}
+    WHERE ${overdueWhere}
+    ORDER BY COALESCE(${schedExpr}, t.created_at) ASC LIMIT 20`)
+    .all(id, dateWib);
   const b = wibDayBounds(dateWib);
+  const doneWhere = `t.technician_id=? AND
+    ${techStatusSql('t.status', TECH_DONE_STATUS)}
+    AND ${doneExpr} >= ? AND ${doneExpr} < ?`;
+  out.doneTodayCount = countWhere(doneWhere, [id, b.start, b.end]);
   out.doneToday = dbx.prepare(`${base}
-    WHERE t.technician_id=? AND ${techStatusSql('t.status', TECH_DONE_STATUS)}
-      AND ${doneExpr} >= ? AND ${doneExpr} < ?
+    WHERE ${doneWhere}
     ORDER BY ${doneExpr} ASC LIMIT 20`).all(id, b.start, b.end);
   // Gangguan wilayahnya: tiket terbuka belum ada teknisi,
   // pelanggan di wilayah dia (sama saringan aplikasi
@@ -542,12 +595,14 @@ function queryTechBriefingData(dbx, techId, dateWib) {
   }
   const unassigned = dbx.prepare(`${base}
     WHERE (t.technician_id IS NULL OR t.technician_id=0)
-      AND ${techStatusSql('t.status', ['open','baru','belum_ditangani'])}
-    ORDER BY t.created_at ASC LIMIT 100`).all();
-  out.areaOpen = areas.length
+      AND ${techStatusSql('t.status', TECH_OPEN_STATUS)}
+    ORDER BY t.created_at ASC`).all();
+  const areaOpenAll = areas.length
     ? unassigned.filter(t => t.customer_id &&
         areas.includes((out._norm || ((v)=>String(v||'').trim().toLowerCase()))(t.customer_area)))
     : unassigned;
+  out.areaOpenCount = areaOpenAll.length;
+  out.areaOpen = areaOpenAll.slice(0, 100);
   delete out._norm;
   // Absen dirinya: sesi hari ini + sesi lama belum pulang
   // disebut tanggalnya jujur (zombie v189).
@@ -567,15 +622,22 @@ function queryTechBriefingData(dbx, techId, dateWib) {
   const openOld = rows.filter(r =>
     String(r.check_in_time).slice(0, 10) < dateWib &&
     !String(r.check_out_time || '').trim());
+  // Jam hanya bila benar-benar terbaca HH:MM; tanggal saja /
+  // kosong = null dan format tidak menulis "pukul null WIB".
+  const clockOf = (v) => {
+    const m = String(v || '').match(/(\d{2}):(\d{2})/);
+    return m && Number(m[1]) <= 23 && Number(m[2]) <= 59
+      ? `${m[1]}:${m[2]}` : null;
+  };
   out.attendance = {
     checkedInToday: todayRows.length > 0,
     checkInTime: todayRows.length
-      ? String(todayRows[0].check_in_time).slice(11, 16) : null,
+      ? clockOf(todayRows[0].check_in_time) : null,
     checkedOutToday: rows.some(r =>
       String(r.check_out_time || '').slice(0, 10) === dateWib),
     checkOutTime: (() => { const r = rows.find(r =>
       String(r.check_out_time || '').slice(0, 10) === dateWib);
-      return r ? String(r.check_out_time).slice(11, 16) : null; })(),
+      return r ? clockOf(r.check_out_time) : null; })(),
     openSince: openOld.length
       ? String(openOld[0].check_in_time).slice(0, 10) : null
   };
@@ -990,7 +1052,18 @@ class MorningBriefingService {
         !Number.isFinite(Number(n)) ? 'belum terbaca'
       : 'Rp' + Math.round(Number(n)).toLocaleString('id-ID');
     const cnt = (n) => n === null || n === undefined ||
-        !Number.isFinite(Number(n)) ? 'belum terbaca' : String(n);
+        !Number.isFinite(Number(n)) ? 'belum terbaca'
+      : String(Math.max(0, Number(n)));
+    const fisikLine = (label, n) => (n === null || n === undefined ||
+        !Number.isFinite(Number(n)))
+      ? `${label}: belum terbaca (data aktivasi fisik dari MikroTik ` +
+        'belum terbaca; bukan berarti 0 voucher)'
+      : `${label}: ${cnt(n)} voucher`;
+    const appLine = (label, n, reversal) =>
+      `${label}: ${cnt(n)} voucher` +
+      (Number(reversal) > 0
+        ? ` (sudah dikurangi ${Number(reversal)} pembatalan/reversal tercatat)`
+        : '');
     const sore = normalizeBriefingSlot44(slotName) === 'sore';
     const nama = String(seller.name || '').trim();
     // Imam 31 Des 20.45 persis: fisik = aktif/login pertama
@@ -1006,8 +1079,9 @@ class MorningBriefingService {
         'Ini pesan sistem Billing Gobes Net.',
         '',
         'BRIEFING MALAM SELLER — GOBES NET',
-        `Voucher fisik yang aktif/login hari ini: ${cnt(fisik)} voucher`,
-        `Penjualan voucher aplikasi hari ini: ${cnt(aplikasi)} voucher`,
+        fisikLine('Voucher fisik yang aktif/login hari ini', fisik),
+        appLine('Penjualan voucher aplikasi hari ini', aplikasi,
+          d.todayReversal),
         `Saldo aplikasi Kakak: ${rp(d.balance)}`,
         '',
         'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.',
@@ -1026,8 +1100,9 @@ class MorningBriefingService {
       'Pagi baru, rezeki baru. Semangat berjualan hari ini, semoga laris manis dan berkah. Terima kasih sudah menjadi mitra Gobes Net, Kakak bagian penting dari kami.',
       '',
       'BRIEFING PAGI SELLER — GOBES NET',
-      `Voucher fisik yang aktif/login kemarin: ${cnt(fisik)} voucher`,
-      `Penjualan voucher aplikasi kemarin: ${cnt(aplikasi)} voucher`,
+      fisikLine('Voucher fisik yang aktif/login kemarin', fisik),
+      appLine('Penjualan voucher aplikasi kemarin', aplikasi,
+        d.yesterdayReversal),
       `Saldo aplikasi Kakak: ${rp(d.balance)}`,
       '',
       'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.',
@@ -1042,45 +1117,66 @@ class MorningBriefingService {
         dateWib || jakartaDateString());
     } catch (_) {
       return { area: null, active: null, scheduledToday: null,
-        doneToday: null, areaOpen: null, attendance: null };
+        doneToday: null, areaOpen: null, attendance: null,
+        activeCount: null, scheduledTodayCount: null,
+        doneTodayCount: null, areaOpenCount: null,
+        overdue: null, overdueCount: null };
     }
   }
   formatTechBriefing(tech, slotName, dateWib, metrics, dbx) {
     const d = this.techBriefingData(tech.id, dateWib, dbx);
     const sore = normalizeBriefingSlot44(slotName) === 'sore';
     const nama = String(tech.name || '').trim();
-    const cnt = (arr) => arr === null || arr === undefined
-      ? 'belum terbaca' : String(arr.length);
-    const label = { open: 'belum ditangani', baru: 'belum ditangani',
-      belum_ditangani: 'belum ditangani',
-      in_progress: 'sedang dikerjakan',
-      sedang_dikerjakan: 'sedang dikerjakan',
-      pending: 'menunggu', menunggu: 'menunggu' };
-    const list = (arr, max = 5) => (arr || []).slice(0, max)
-      .map((t, i) => `${i + 1}. ${t.customer_name} — ${t.subject}` +
-        (label[String(t.status || '').toLowerCase()]
-          ? ` (${label[String(t.status || '').toLowerCase()]})` : ''))
-      .join('\n');
+    // Angka UTUH dari COUNT server, bukan panjang daftar tampil
+    // yang terpotong (anomali 31 Des).
+    const cnt = (total, arr) => total !== null && total !== undefined
+      ? String(total)
+      : arr === null || arr === undefined
+        ? 'belum terbaca' : String(arr.length);
+    const statusKey = (s) => String(s || '').trim()
+      .replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+      .replace(/[\s\-.\/]+/g, '_');
+    const label = {};
+    for (const s of TECH_OPEN_STATUS) label[s] = 'belum ditangani';
+    for (const s of TECH_PROGRESS_STATUS) label[s] = 'sedang dikerjakan';
+    for (const s of TECH_PENDING_STATUS) label[s] = 'menunggu';
+    const list = (arr, total, max = 5) => {
+      const shown = (arr || []).slice(0, max);
+      const lines = shown.map((t, i) =>
+        `${i + 1}. ${t.customer_name} — ${t.subject}` +
+        (label[statusKey(t.status)]
+          ? ` (${label[statusKey(t.status)]})` : ''));
+      const rest = (total !== null && total !== undefined
+        ? Number(total) : (arr || []).length) - shown.length;
+      if (rest > 0) lines.push(`…dan ${rest} tugas lain di aplikasi teknisi.`);
+      return lines.join('\n');
+    };
     const att = d.attendance;
+    const pukul = (t) => t ? ` pukul ${t} WIB` : '';
     const absen = !att ? 'belum terbaca'
       : att.openSince
         ? `sesi ${att.openSince} belum absen pulang`
         : att.checkedOutToday
-          ? (sore ? 'sudah absen pulang'
-            : `sudah absen masuk pukul ${att.checkInTime} WIB`)
+          ? `sudah absen pulang${pukul(att.checkOutTime)}`
           : att.checkedInToday
             ? (sore ? 'sudah absen masuk, belum absen pulang'
-              : `sudah absen masuk pukul ${att.checkInTime} WIB`)
+              : `sudah absen masuk${pukul(att.checkInTime)}`)
             : 'belum absen masuk';
     const net = (metrics && metrics.network) || {};
-    const gangguan = d.areaOpen === null
-        || d.areaOpen === undefined
+    const areaOpenTotal = d.areaOpenCount !== null &&
+        d.areaOpenCount !== undefined
+      ? d.areaOpenCount
+      : d.areaOpen ? d.areaOpen.length : null;
+    const gangguan = areaOpenTotal === null
       ? 'belum terbaca'
-      : d.areaOpen.length
-        ? `${d.areaOpen.length} tiket belum ada teknisi`
+      : areaOpenTotal > 0
+        ? `${areaOpenTotal} tiket belum ada teknisi`
         : (net.criticalCount || 0) > 0
           ? `${net.criticalCount} RX kritis`
           : 'tidak ada RX kritis';
+    const overdueLine = d.overdueCount
+      ? `Tugas tertunggak dari hari sebelumnya: ${d.overdueCount} tugas`
+      : null;
     const kondisiRaw = techNetworkCondition(metrics);
     const kondisi = kondisiRaw === 'NORMAL' ? 'normal'
       : kondisiRaw === 'belum terbaca' ? 'belum terbaca'
@@ -1093,10 +1189,15 @@ class MorningBriefingService {
         'Terima kasih atas kerja keras Kakak hari ini.',
         '',
         'BRIEFING SORE TEKNISI — GOBES NET',
-        `Tugas Kakak selesai hari ini: ${cnt(d.doneToday)} tugas`,
-        ...(d.doneToday && d.doneToday.length ? [list(d.doneToday)] : []),
-        `Sisa tugas Kakak: ${cnt(d.active)} tugas`,
-        ...(d.active && d.active.length ? [list(d.active)] : []),
+        `Tugas Kakak selesai hari ini: ${cnt(d.doneTodayCount, d.doneToday)} tugas`,
+        ...(d.doneToday && d.doneToday.length
+          ? [list(d.doneToday, d.doneTodayCount)] : []),
+        `Sisa tugas Kakak: ${cnt(d.activeCount, d.active)} tugas`,
+        ...(overdueLine ? [overdueLine] : []),
+        ...(d.overdue && d.overdue.length
+          ? [list(d.overdue, d.overdueCount)] : []),
+        ...(d.active && d.active.length && !d.overdueCount
+          ? [list(d.active, d.activeCount)] : []),
         `Absensi Kakak: ${absen}`,
         `Gangguan wilayah Kakak: ${gangguan}`,
         `Kondisi jaringan: ${kondisi}`,
@@ -1107,6 +1208,8 @@ class MorningBriefingService {
     }
     const hariIni = d.scheduledToday && d.scheduledToday.length
       ? d.scheduledToday : d.active;
+    const hariIniCount = d.scheduledTodayCount
+      ? d.scheduledTodayCount : d.activeCount;
     return [
       'Ini pesan sistem Billing Gobes Net.',
       '',
@@ -1115,8 +1218,13 @@ class MorningBriefingService {
       '',
       'BRIEFING PAGI TEKNISI — GOBES NET',
       `Absensi Kakak: ${absen}`,
-      `Tugas Kakak hari ini: ${cnt(hariIni)} tugas`,
-      ...(hariIni && hariIni.length ? [list(hariIni)] : []),
+      `Total tugas aktif Kakak: ${cnt(d.activeCount, d.active)} tugas`,
+      `Tugas Kakak hari ini: ${cnt(hariIniCount, hariIni)} tugas`,
+      ...(hariIni && hariIni.length
+        ? [list(hariIni, hariIniCount)] : []),
+      ...(overdueLine ? [overdueLine] : []),
+      ...(d.overdue && d.overdue.length
+        ? [list(d.overdue, d.overdueCount)] : []),
       `Gangguan wilayah Kakak: ${gangguan}`,
       `Kondisi jaringan: ${kondisi}`,
       '',
@@ -1353,10 +1461,14 @@ class MorningBriefingService {
             dedupeKey: `briefing:seller:${a.id}:${dateWib}:${slotName}:popup`,
             type: `briefing_seller_${slotName}`,
             severity: 'info', telegram: false,
-            title: `${slotName === 'sore' ? '🌇' : '☀️'} Briefing ${slotName} Seller`,
+            title: slotName === 'sore'
+              ? '🌙 Briefing malam Seller (20.00 WIB)'
+              : '☀️ Briefing pagi Seller',
             body: this.formatSellerBriefing(
               { id: a.id, name: a.name }, slotName, dateWib, metrics),
-            speech: `Briefing ${slotName} seller sudah dibuat.`,
+            speech: slotName === 'sore'
+              ? 'Briefing malam seller sudah dibuat.'
+              : 'Briefing pagi seller sudah dibuat.',
             payload: { agentId: a.id, date: dateWib, slotName, slotHour: slotName === 'sore' ? 20 : 7 }
           });
           if (created) sent++; else skipped++;

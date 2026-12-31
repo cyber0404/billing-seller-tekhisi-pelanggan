@@ -136,7 +136,10 @@ function groupRecipientsByPhone(customers) {
  */
 function renderVoucherBuyerMessage({ renderFn, template, nama = '', paket = '', masaAktif = '',
   expiry = '', kode = '', password = '', harga = '', rincian = '' } = {}) {
-  const masa = masaAktif || expiry || '';
+  // Caption pembeli bahasa manusia: '7h'/'7 jam (7h)' -> '7 Jam'
+  // di semua jalur (seller APK/web, publik, admin kirim ulang).
+  const masa = require('../utils/voucherWaImage')
+    .humanValidityLabel(masaAktif || expiry || '');
   const vars = {
     nama, sapaan: '', paket, masa_aktif: masa, expiry: masa,
     kode, user: kode, username: kode, password, pass: password,

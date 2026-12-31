@@ -223,12 +223,24 @@ function checkIn(data) {
   try {
     return db.transaction(() => {
       const open = db.prepare(
-        `SELECT id FROM attendance WHERE ${SAME_EMPLOYEE_SQL}
+        `SELECT id, check_in_time FROM attendance
+          WHERE ${SAME_EMPLOYEE_SQL}
            AND ${ACTIVE_ATTENDANCE_SQL} LIMIT 1`
       ).get(data.employee_type, data.employee_id);
       if (open) {
-        const e = new Error('Anda sudah absen masuk dan belum absen pulang.');
+        // Sesi zombie: sebut tanggal sesi + arahan absen pulang
+        // dulu, bukan pesan generik (anomali teknisi 31 Des).
+        const openDate = String(open.check_in_time || '').slice(0, 10);
+        const todayDate = db.prepare(
+          'SELECT date(NOW_LOCAL()) AS d').get().d;
+        const e = new Error(openDate && openDate < todayDate
+          ? `Anda masih absen masuk sejak ${openDate} dan belum absen pulang. Absen pulang dulu untuk menutup sesi ${openDate}, baru absen masuk lagi hari ini.`
+          : 'Anda sudah absen masuk dan belum absen pulang.');
         e.statusCode = 400;
+        if (openDate && openDate < todayDate) {
+          e.code = 'ATTENDANCE_ZOMBIE';
+          e.sessionDate = openDate;
+        }
         throw e;
       }
       if (recorded) {

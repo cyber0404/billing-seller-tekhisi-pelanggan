@@ -9,6 +9,51 @@
 const { colorForVoucherProfile } = require('./mikhmonPrintTemplate');
 const { qrPayload, hostFromSettings } = require('./hotspotLoginQr');
 
+/**
+ * Masa aktif bahasa manusia untuk caption/gambar pembeli:
+ * '7h'/'7 jam (7h)' -> '7 Jam', '1d' -> '1 Hari', '4w' -> '28 Hari',
+ * '1d12h' -> '1 Hari 12 Jam'. Label yang sudah manusiawi
+ * dipertahankan (unit dikapitalkan), token mentah dalam kurung
+ * dibuang. Tak dikenal: tampil apa adanya tanpa token kurung.
+ */
+function humanValidityLabel(validity) {
+  let raw = String(validity == null ? '' : validity).trim()
+    .replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (!raw || raw === '-') return '';
+  const unit = { w: ['Hari', 7], d: ['Hari', 1], h: ['Jam', 1],
+    m: ['Menit', 1], s: ['Detik', 1] };
+  if (/^(\d+[wdhms])+$/i.test(raw.replace(/\s+/g, ''))) {
+    const parts = [];
+    for (const m of raw.replace(/\s+/g, '')
+      .matchAll(/(\d+)([wdhms])/gi)) {
+      const [label, mult] = unit[m[2].toLowerCase()];
+      parts.push(`${Number(m[1]) * mult} ${label}`);
+    }
+    // Gabung satuan sama (4w2d -> 30 Hari, bukan 28 Hari 2 Hari).
+    const merged = [];
+    for (const part of parts) {
+      const [n, label] = part.split(' ');
+      const last = merged[merged.length - 1];
+      if (last && last.label === label) last.n += Number(n);
+      else merged.push({ n: Number(n), label });
+    }
+    return merged.map((x) => `${x.n} ${x.label}`).join(' ');
+  }
+  return raw.replace(/\b(jam|hari|menit|detik|minggu)\b/gi,
+    (w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+}
+
+/** Baris meta gambar: masa aktif & harga SELALU baris terpisah
+ *  di kolom kiri (lebar maks 475px, QR mulai x=560) agar Harga
+ *  tidak mepet/tertutup QR profil mana pun. */
+const VOUCHER_IMAGE_LAYOUT = { width: 900, height: 560,
+  metaX: 45, metaMaxWidth: 475, qrX: 560, qrY: 140, qrSize: 300 };
+function voucherMetaLines(validity, price) {
+  const masa = humanValidityLabel(validity);
+  return [masa ? `Masa aktif: ${masa}` : '',
+    price ? `Harga: ${price}` : ''].filter(Boolean);
+}
+
 function hexToInt(hex) {
   const m = String(hex || '').match(/^#?([0-9a-f]{6})$/i);
   const n = m ? parseInt(m[1], 16) : 0x000000;
@@ -97,9 +142,16 @@ async function renderVoucherWaImage({ profile = '', validity = '', code = '',
       text: line.value });
     y += boxH + 12;
   }
-  const meta = [validity ? `Masa aktif: ${validity}` : '',
-    price ? `Harga: ${price}` : ''].filter(Boolean).join('  ');
-  if (meta) img.print({ font: fBlack, x: 45, y, text: meta });
+  // Masa aktif & harga baris terpisah kolom kiri; font mengecil
+  // bila baris melebihi lebar aman sebelum QR (x=560).
+  const { measureText } = require('jimp');
+  const fSmall = await loadFont(fonts.SANS_16_BLACK);
+  for (const line of voucherMetaLines(validity, price)) {
+    const font = measureText(fBlack, line) <=
+      VOUCHER_IMAGE_LAYOUT.metaMaxWidth ? fBlack : fSmall;
+    img.print({ font, x: VOUCHER_IMAGE_LAYOUT.metaX, y, text: line });
+    y += 38;
+  }
   img.print({ font: fBlack, x: 45, y: H - 55, text: `WiFi: ${ssid}` });
   // QR masuk hotspot asli; host kosong -> preset SSID GobesNet.
   const payload = qrPayload(hotspotHost || ssid, c, p);
@@ -121,21 +173,30 @@ async function sendVoucherWa(sendFn, phone, text, options = {}, imageOpts = null
   if (!imageOpts) return sendFn(phone, text, options);
   let image = null;
   try { image = await renderVoucherWaImage(imageOpts); } catch (_) { image = null; }
-  if (!image) return sendFn(phone, text, options);
+  // Status jujur: gambar gagal dibuat/kirim tetapi teks terkirim
+  // = textOnly, pemanggil wajib menyebutnya (bukan sukses gambar).
+  const annotate = (res, imageSent) => (res && typeof res === 'object'
+    ? { ...res, imageSent, textOnly: !imageSent,
+        ...(imageSent ? {} : { warning:
+          'Gambar voucher tidak terkirim; hanya teks yang terkirim.' }) }
+    : res);
+  if (!image) return annotate(await sendFn(phone, text, options), false);
   try {
     // sendWA Baileys lama: fallback teks sudah di dalamnya dan
     // hasil false tidak diulang di sini (anti dobel).
-    return await sendFn(phone, text,
+    const res = await sendFn(phone, text,
       { ...options, image, mimetype: 'image/png', filename: 'voucher-gobesnet.png' });
+    return annotate(res, !!(res && res.imageSent === true));
   } catch (e) {
     const uncertain = e && (e.uncertain === true ||
       /WA_SEND_UNCERTAIN|tidak pasti/i.test(String(e.code || e.message || '')));
     const held = e && (e.heldReason || /jam tenang|antre|ditahan/i.test(String(e.message || '')));
     if (uncertain || held) throw e;
     // Gambar terbukti gagal: teks tetap jalan, voucher tidak gagal.
-    return sendFn(phone, text, options);
+    return annotate(await sendFn(phone, text, options), false);
   }
 }
 
 module.exports = { credentialLines, collapseSameCredentialText,
+  humanValidityLabel, voucherMetaLines, VOUCHER_IMAGE_LAYOUT,
   renderVoucherWaImage, sendVoucherWa, hostFromSettings };

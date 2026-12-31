@@ -76,8 +76,7 @@ class AgentHomeFragment : Fragment() {
 
     /** Nomor WA Indonesia masuk akal: 628 + 7..12 digit. */
     private fun isValidBuyerPhone(normalized: String): Boolean =
-        normalized.length in 10..15 && normalized.startsWith("628") &&
-            normalized.all { it.isDigit() }
+        Regex("^628[1-9][0-9]{7,11}$").matches(normalized)
 
     private fun httpClient() = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -235,10 +234,20 @@ class AgentHomeFragment : Fragment() {
                     }
                     val used = data.optBoolean("used", false)
                     val online = data.optBoolean("online", false)
+                    val disabled = data.optBoolean("disabled", false)
+                    val statusKnown = !data.has("status_known") ||
+                        data.optBoolean("status_known", true)
+                    val mikrotikRead = !data.has("mikrotik_read") ||
+                        data.optBoolean("mikrotik_read", true)
                     val sb = StringBuilder()
+                    // Judul jujur: belum terbaca/nonaktif bukan
+                    // BELUM TERPAKAI.
                     sb.append(when {
                         online -> "🟢 ONLINE (sedang dipakai)"
                         used -> "✅ SUDAH TERPAKAI"
+                        disabled -> "⚠️ NONAKTIF DI MIKROTIK"
+                        !statusKnown || !mikrotikRead ->
+                            "❔ STATUS BELUM TERBACA (MikroTik belum terbaca)"
                         else -> "🟢 BELUM TERPAKAI"
                     })
                     fun line(label: String, key: String) {
@@ -246,7 +255,8 @@ class AgentHomeFragment : Fragment() {
                             ?.let { sb.append("\n").append(label).append(": ").append(it) }
                     }
                     sb.append("\nKode: ").append(cleanStr(data, "code").ifBlank { code })
-                    line("Status", "status_label")
+                    line("Status", "usage_label")
+                    if (cleanStr(data, "usage_label").isBlank()) line("Status", "status_label")
                     line("Paket", "profile_name")
                     line("Batas durasi", "batas_durasi")
                     line("Sudah terpakai", "sudah_terpakai")
@@ -526,7 +536,21 @@ class AgentHomeFragment : Fragment() {
             val saveBtn = sellDialog.getButton(AlertDialog.BUTTON_POSITIVE)
             val cancelBtn = sellDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
             saveBtn.setOnClickListener {
-                val buyerPhone = normalizeBuyerPhone(etBuyerPhone.text.toString())
+                val rawBuyerPhone = etBuyerPhone.text.toString().trim()
+                val buyerPhone = normalizeBuyerPhone(rawBuyerPhone)
+                // Nomor salah ditolak SEBELUM voucher dibuat /
+                // saldo terpotong; kosong = tanpa WA, boleh.
+                if (rawBuyerPhone.isNotEmpty() &&
+                    (rawBuyerPhone.any { it.isLetter() } ||
+                        !isValidBuyerPhone(buyerPhone))) {
+                    etBuyerPhone.error = "Nomor WhatsApp pembeli tidak valid. " +
+                        "Contoh: 081234567890"
+                    Toast.makeText(ctx,
+                        "Nomor WhatsApp pembeli tidak valid. Contoh: 081234567890. " +
+                        "Voucher belum dibuat, saldo belum dipotong.",
+                        Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 // Sidik isian sama dengan server: paket + nomor
                 // ternormalisasi. Label masa aktif/harga tampilan
                 // tidak ikut, jadi format label tidak mengunci.
@@ -907,7 +931,7 @@ class AgentHomeFragment : Fragment() {
 
         addRow("Paket Layanan", profile.ifBlank { "paket belum terbaca" },
             android.graphics.Color.WHITE, true, 14f)
-        addRow("Masa Aktif", validity.ifBlank { "masa aktif belum terbaca" },
+        addRow("Masa Aktif", net.gobes.billing.util.VoucherWaShare.humanValidity(validity).ifBlank { "masa aktif belum terbaca" },
             android.graphics.Color.parseColor("#38BDF8"), true)
         if (pass.isBlank() || pass == code) {
             addRow("Kode Voucher", code, android.graphics.Color.parseColor("#38BDF8"), true, 16f)
@@ -981,7 +1005,7 @@ class AgentHomeFragment : Fragment() {
                     (if (pass.isBlank() || pass == code) "Kode Voucher: $code"
                      else "Pengguna: $code\nKata sandi: $pass") +
                     (if (profile.isNotBlank()) "\nPaket: $profile" else "") +
-                    (if (validity.isNotBlank()) " ($validity)" else ""))
+                    (if (validity.isNotBlank()) " (${net.gobes.billing.util.VoucherWaShare.humanValidity(validity)})" else ""))
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(clip)
                 Toast.makeText(ctx, "Nama pengguna & kata sandi voucher disalin.", Toast.LENGTH_SHORT).show()
@@ -996,6 +1020,8 @@ class AgentHomeFragment : Fragment() {
                 text = when {
                     waStatus.isBlank() ->
                         "💬 Status WhatsApp ke pembeli ($buyerPhone) belum terbaca dari server. Jangan kirim ulang dulu; periksa riwayat/chat pembeli."
+                    waStatus.contains("hanya teks") ->
+                        "💬 Voucher terkirim ke WhatsApp pembeli ($buyerPhone), tetapi gambar gagal — hanya teks yang terkirim."
                     waStatus.contains("terkirim ke pembeli") ->
                         "💬 Voucher terkirim ke WhatsApp pembeli ($buyerPhone)."
                     else -> "💬 WhatsApp pembeli ($buyerPhone): $waStatus"
@@ -1067,29 +1093,24 @@ class AgentHomeFragment : Fragment() {
             return
         }
 
-        val lines = listOf(
-            BluetoothPrinterHelper.centerText("================================"),
-            BluetoothPrinterHelper.centerText(session.getIspName()),
-            BluetoothPrinterHelper.centerText("HOTSPOT VOUCHER RESMI"),
-            BluetoothPrinterHelper.centerText("================================"),
-            "Paket     : $profile",
-            "Masa Aktif: $validity",
-            "--------------------------------",
-            if (pass.isBlank() || pass == code) "KODE VOUCHER: $code"
-            else "USERNAME  : $code\nPASSWORD  : $pass",
-            "--------------------------------",
-            "Harga     : $price",
-            "Agen      : $agentName",
-            "Tgl Cetak : " + java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(java.util.Date()),
-            "================================",
-            BluetoothPrinterHelper.centerText("Terima kasih & Selamat Internetan!"),
-            BluetoothPrinterHelper.centerText("================================"),
-            "\n\n"
-        )
+        val lines = BluetoothPrinterHelper.voucherReceiptLines(
+            is80mm = session.isPrinter80mm(),
+            ispName = session.getIspName(),
+            title = "HOTSPOT VOUCHER RESMI",
+            profile = profile, validity = validity,
+            code = code, pass = pass, totalPrice = price,
+            agentName = agentName,
+            extraTop = listOf("Tgl Cetak : " +
+                java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",
+                    Locale.getDefault()).format(java.util.Date())))
 
         val appCtx = context?.applicationContext ?: return
         Toast.makeText(appCtx, "Mengirim struk ke printer…", Toast.LENGTH_SHORT).show()
-        BluetoothPrinterHelper.printRawLines(appCtx, mac, lines) { ok, msg ->
+        val qrPayload = "http://gobes.net.wifi.id/login?username=" +
+            android.net.Uri.encode(code) + "&password=" +
+            android.net.Uri.encode(pass)
+        BluetoothPrinterHelper.printRawLines(appCtx, mac, lines,
+            qrPayload = qrPayload) { ok, msg ->
             Toast.makeText(appCtx, if (ok) "✅ $msg" else "⚠️ $msg", Toast.LENGTH_LONG).show()
         }
     }

@@ -202,9 +202,12 @@ test('service: buat umum NULL idempotent, validasi ketat, pool wilayah, update a
     assert.ok(found.tasks.some(t => t.id === 10));
     const stats = techTaskSvc.techTaskStats();
     assert.ok(stats.total >= 4 && stats.general >= 2);
-    // Perbaikan berpelanggan bukan keluhan; foto javascript dibuang.
+    // Perbaikan berpelanggan: bukan keluhan, tetapi tetap
+    // berpelanggan (checklist pelanggan, anomali teknisi
+    // 31 Des); foto javascript dibuang.
     const repair = techTaskSvc.listTechTasksPage({ q: 'Perbaikan ODP' }).tasks[0];
-    assert.equal(repair.is_consumer, false);
+    assert.equal(repair.is_consumer, true);
+    assert.equal(repair.checklist_type, 'pelanggan');
     assert.equal(repair.after_photos.length, 0);
     assert.equal(repair.status_key, 'in_progress');
     // Simpan tanpa ubah prioritas/status legacy tidak berubah sendiri,

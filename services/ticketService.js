@@ -70,12 +70,16 @@ function assertStockReportBeforeComplete(ticketId, nextStatus, nextTechnicianId)
   if (!valid) {
     throw new Error('Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu (ada bahan terpakai atau tidak pakai bahan).');
   }
-  // Checklist SOP pelanggan hanya untuk keluhan pelanggan.
-  // Tugas umum (cek jalur/stok/pemeliharaan) tidak dipaksa
-  // mencentang PPPoE/SSID/HP pelanggan; laporan stok tetap wajib.
-  if (!techTaskSop.isConsumerTicket(ticket)) return;
+  // Checklist sesuai jenis, SATU definisi admin = APK
+  // (anomali teknisi 31 Des): berpelanggan (keluhan/perbaikan/
+  // pemasangan) wajib checklist pelanggan 8 + ekstra; tanpa
+  // pelanggan wajib checklist umum 5. Dulu admin bisa
+  // menyelesaikan tugas umum tanpa checklist apa pun walau APK
+  // mewajibkannya, dan perbaikan berpelanggan lolos checklist
+  // pelanggan. Laporan stok tetap wajib di atas.
   const sop = require('../utils/techSopChecklist');
-  sop.assertSavedSopChecklistComplete(ticket.checklist_json, sop.configuredExtraLabels());
+  sop.assertSavedChecklistForTicketComplete(
+    ticket.checklist_json, ticket, sop.configuredExtraLabels());
 }
 
 function getAllTickets(status = null) {

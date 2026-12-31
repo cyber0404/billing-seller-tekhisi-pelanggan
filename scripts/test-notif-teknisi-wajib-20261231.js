@@ -105,6 +105,11 @@ db.exec(`
   CREATE TABLE tech_ticket_assignment_versions (
     ticket_id INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 0,
     technician_id INTEGER, updated_at DATETIME);
+  CREATE TABLE attendance (id INTEGER PRIMARY KEY, employee_type TEXT,
+    employee_id INTEGER, employee_name TEXT, check_in_time TEXT, check_out_time TEXT, status TEXT);
+  INSERT INTO attendance VALUES
+    (1,'technician',1,'AYUNG SIHAB','2026-12-31 07:00:00',NULL,'checked_in'),
+    (2,'technician',2,'TEK LAIN','2026-12-31 07:00:00',NULL,'checked_in');
   INSERT INTO technicians VALUES
     (1, 'AYUNG SIHAB', '081200000001', 'Utara', 1),
     (2, 'TEK LAIN', '081300000002', 'Selatan', 1);
@@ -253,7 +258,7 @@ ok(techHome.includes('refreshNotifHealthBanner') &&
    techHome.includes('tvTechNotifHealth'),
   'banner kesehatan notifikasi di beranda teknisi');
 const gradle = read('android-app/app/build.gradle.kts');
-ok(gradle.includes('versionCode = 72') && gradle.includes('versionName = "1.9.0"'),
-  'APK naik v190 1.9.0 code 72');
+ok(gradle.includes('versionCode = 75') && gradle.includes('versionName = "1.9.3"'),
+  'APK naik v193 1.9.3 code 75');
 
 console.log(`\n${n}/${n} lulus`);

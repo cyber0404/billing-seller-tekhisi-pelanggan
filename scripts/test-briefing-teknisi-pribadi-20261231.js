@@ -55,7 +55,7 @@ assert.ok(pagi.endsWith(
   'Salam, Tim Gobes Net'));
 assert.ok(!pagi.includes('Tugas teknisi lain'));
 assert.ok(!pagi.includes('Gangguan wilayah lain'));
-assert.ok(!/Total|CPU|RAM|ULANG TAHUN|Rp/.test(pagi));
+assert.ok(!/CPU|RAM|ULANG TAHUN|Rp/.test(pagi));
 
 // Sore: selesai HARI INI (bukan kemarin), sisa tugas dia.
 dbx.prepare("UPDATE attendance SET check_out_time=? WHERE id=1")

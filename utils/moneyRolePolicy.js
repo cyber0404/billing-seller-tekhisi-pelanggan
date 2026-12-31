@@ -224,6 +224,63 @@ function txStatusLabel(status) {
   return TX_STATUS_LABELS[s] || ('status tidak dikenal (' + s + ')');
 }
 
+const SELLER_TX_TYPE_LABELS = {
+  voucher_sale: 'Penjualan voucher',
+  voucher_sale_reversal: 'Penjualan voucher dibatalkan (reversal)',
+  topup: 'Isi saldo',
+  topup_reversal: 'Isi saldo dibatalkan (reversal)',
+  invoice_payment: 'Pembayaran tagihan',
+  invoice_payment_reversal: 'Pembayaran tagihan dibatalkan (reversal)',
+  opening_balance: 'Saldo awal',
+  adjustment: 'Penyesuaian saldo',
+  balance_adjustment: 'Penyesuaian saldo',
+  refund: 'Pengembalian saldo',
+  pulsa: 'Produk digital (riwayat)',
+};
+function sellerTxTypeLabel(type) {
+  const t = String(type || '').trim().toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  return SELLER_TX_TYPE_LABELS[t] || 'Jenis transaksi belum terbaca';
+}
+/**
+ * Status riwayat seller jujur: agent_transactions TIDAK punya
+ * kolom status — baris ledger yang tercatat adalah kejadian
+ * yang sudah terjadi (penjualan nyata tidak boleh ditolak
+ * cetak ulang sebagai "status belum terbaca"). Status eksplisit
+ * / digi_status yang terbaca tetap menang; reversal & saldo
+ * awal dilabeli apa adanya; jenis asing tetap belum terbaca.
+ */
+function sellerTxStatus(row = {}) {
+  const type = String(row.type || '').trim().toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  const type_label = sellerTxTypeLabel(type);
+  const explicit = String(row.status || '').trim().toLowerCase();
+  if (explicit && TX_STATUS_LABELS[explicit]) {
+    return { status: explicit, status_label: TX_STATUS_LABELS[explicit],
+      type_label };
+  }
+  const digi = String(row.digi_status || '').trim().toLowerCase();
+  if (digi === 'pending' || digi === 'process' || digi === 'processing') {
+    return { status: 'pending', status_label: 'Menunggu', type_label };
+  }
+  if (digi === 'failed' || digi === 'gagal') {
+    return { status: 'failed', status_label: 'Gagal', type_label };
+  }
+  if (type.endsWith('_reversal')) {
+    return { status: 'reversed',
+      status_label: 'Dibatalkan (reversal tercatat)', type_label };
+  }
+  if (type === 'opening_balance') {
+    return { status: 'recorded', status_label: 'Saldo awal tercatat',
+      type_label };
+  }
+  if (SELLER_TX_TYPE_LABELS[type]) {
+    return { status: 'success', status_label: 'Berhasil tercatat',
+      type_label };
+  }
+  return { status: null, status_label: 'status belum terbaca', type_label };
+}
+
 /** Angka uang jujur: hilang -> "belum terbaca", bukan Rp0. */
 function moneyLabel(value) {
   // Boolean/array/objek/spasi bukan nominal: true bukan Rp1,
@@ -759,10 +816,33 @@ function dedupePositiveIds(ids) {
 /** Normalisasi nomor Indonesia ke digit 62… (+62/spasi/strip/titik). */
 function normalizePhoneId(raw) {
   let d = String(raw || '').replace(/\D/g, '');
-  if (d.startsWith('62')) return d;
-  if (d.startsWith('0')) return '62' + d.slice(1);
-  if (d.startsWith('8')) return '62' + d;
+  if (d.startsWith('620')) d = '62' + d.slice(3);
+  else if (d.startsWith('62')) return d;
+  else if (d.startsWith('0')) return '62' + d.slice(1);
+  else if (d.startsWith('8')) return '62' + d;
   return d;
+}
+/**
+ * Nomor pembeli Indonesia diperiksa SEBELUM voucher dibuat /
+ * saldo terpotong. Kosong = boleh (tanpa WA) kecuali required.
+ * Terisi wajib HP Indonesia: 08…/+62 8…/628… total 10-15 digit
+ * sesudah normalisasi, tanpa huruf. Salah -> tolak sebelum buat.
+ */
+function validateBuyerPhoneId(raw) {
+  const text = String(raw == null ? '' : raw).trim();
+  if (!text) return { ok: true, phone: '', empty: true };
+  if (/[A-Za-z]/.test(text)) {
+    return { ok: false, phone: '',
+      error: 'Nomor WhatsApp pembeli tidak valid (mengandung huruf). ' +
+        'Contoh benar: 081234567890. Voucher belum dibuat, saldo belum dipotong.' };
+  }
+  const phone = normalizePhoneId(text);
+  if (!/^628[1-9]\d{7,11}$/.test(phone)) {
+    return { ok: false, phone: '',
+      error: 'Nomor WhatsApp pembeli tidak valid. Pakai nomor HP Indonesia ' +
+        'contoh 081234567890. Voucher belum dibuat, saldo belum dipotong.' };
+  }
+  return { ok: true, phone, empty: false };
 }
 /**
  * Masking nomor SESUDAH normalisasi: +62 812-3456-7890 dan
@@ -1136,14 +1216,15 @@ module.exports = {
   validateCashierVoucherRequest, oldestFirstViolation, periodLabel,
   formatMbps, parseMbpsToKbps,
   PRINTABLE_VOUCHER_STATUSES, isPrintableVoucher, filterPrintableVouchers,
-  sellerTxDelta, txStatusLabel, moneyLabel, sellerSearchSafe,
+  sellerTxDelta, txStatusLabel, sellerTxStatus, sellerTxTypeLabel,
+  moneyLabel, sellerSearchSafe,
   qrTopupLabel, attendanceActorAllowed, globalSearchHref,
   validateMonthYear, collectorConfirmText,
   createIdempotencyStore, createDbIdempotencyStore, idempotencyKeyOf,
   PENDING_CLAIM_TTL_MS, UNCERTAIN_RESOLVE_MIN_AGE_MS,
   noEffectError, PAID_INVOICE_STATUSES, isPaidInvoiceStatus,
   invoicePayableGuard, dedupePositiveIds,
-  normalizePhoneId, maskPhoneNormalized,
+  normalizePhoneId, validateBuyerPhoneId, maskPhoneNormalized,
   paginationMeta, parsePageParams,
   timingSafeStringEqual, isHashedPassword, hashPasswordScrypt,
   verifyPasswordStored, SCRYPT_LIMITS, scryptParamsAllowed, scryptMaxmem,

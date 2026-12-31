@@ -146,6 +146,14 @@ function taskKindLabel(value, ticket) {
   const found = TASK_KINDS.find(k => k.key === normalizeTaskKind(value, ticket));
   return found ? found.label : 'Tugas Umum';
 }
+// Label kategori mentah untuk payload APK (customerAPI
+// techTicketApi memanggil ini; dulu tidak ada sehingga payload
+// tiket berkategori error dan checklist APK tidak sampai).
+function categoryLabel(value) {
+  const v = String(value || '').trim();
+  if (!v) return null;
+  return taskKindLabel(v, null);
+}
 function isConsumerTicket(ticket) {
   // v188 satu definisi server=APK: berpelanggan = keluhan
   // (checklist pelanggan 8 + penerima) kecuali kategori umum
@@ -272,6 +280,6 @@ module.exports = {
   normalizeStatus, isActiveStatus, isDoneStatus, isCancelledStatus,
   strictPositiveId,
   validLatLng, safePhotoPath, parseScheduledAt,
-  normalizeTaskKind, taskKindLabel,
+  normalizeTaskKind, taskKindLabel, categoryLabel,
   isConsumerTicket, sopReportSummary, validateGeneralTaskInput
 };

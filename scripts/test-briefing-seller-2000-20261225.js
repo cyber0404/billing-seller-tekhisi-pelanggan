@@ -47,7 +47,7 @@ assert.ok(!/Total|Bulan|selamat sore/.test(malam+pagi));
 const belum=b.formatSellerBriefing({id:9,name:'EKA'},'sore',today,
   {vouchers:{reportAvailable:false}});
 assert.ok(belum.includes(
-  'Voucher fisik yang aktif/login hari ini: belum terbaca voucher'));
+  'Voucher fisik yang aktif/login hari ini: belum terbaca (data aktivasi fisik dari MikroTik belum terbaca; bukan berarti 0 voucher)'));
 assert.ok(belum.includes(
   'Penjualan voucher aplikasi hari ini: 2 voucher'));
 

@@ -1448,11 +1448,19 @@ class TechOpsFragment : Fragment() {
 
     private fun isGeneralTask(task: JSONObject?): Boolean {
         if (task == null) return false
-        val cat = taskCategoryRaw(task).lowercase()
-            .replace('-', '_').replace(' ', '_')
-        if (cat in setOf("umum", "general", "pemeliharaan",
-                "maintenance", "tugas_umum", "admin")) return true
-        // customer_id eksplisit null/0 = tanpa pelanggan. Kunci
+        // SATU definisi server = APK (anomali teknisi 31 Des):
+        // field server is_consumer/checklist_type menang bila
+        // ada; berpelanggan (keluhan/perbaikan/pemasangan) =
+        // checklist pelanggan, tanpa pelanggan = checklist umum.
+        if (task.has("is_consumer") && !task.isNull("is_consumer")) {
+            return !task.optBoolean("is_consumer", true)
+        }
+        val checklistType = str(task, "checklist_type")
+            .trim().lowercase()
+        if (checklistType == "umum") return true
+        if (checklistType == "pelanggan") return false
+        // customer_id eksplisit null/0 = tanpa pelanggan
+        // (termasuk kategori keluhan tanpa pelanggan). Kunci
         // hilang (payload lama) tidak ditebak umum.
         if (task.has("customer_id") &&
             (net.gobes.billing.util.JsonRows.strictId(task, "customer_id")
@@ -1460,6 +1468,11 @@ class TechOpsFragment : Fragment() {
         if (task.has("customerId") &&
             (net.gobes.billing.util.JsonRows.strictId(task, "customerId")
                 ?: 0) <= 0) return true
+        val cat = taskCategoryRaw(task).lowercase()
+            .replace('-', '_').replace(' ', '_')
+        if (cat in setOf("umum", "general", "pemeliharaan",
+                "perawatan", "maintenance", "tugas_umum", "admin",
+                "cek_jalur", "stok", "stock", "inventaris")) return true
         return str(task, "customer_name").startsWith("Tugas Umum", true)
     }
 

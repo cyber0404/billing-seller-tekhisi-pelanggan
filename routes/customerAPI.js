@@ -10138,6 +10138,23 @@ function requireAgentApiAuth(req, res, next) {
   }
 }
 
+// Cari Kode seller WEB: sesi cookie seller yang sama boleh
+// memakai endpoint pencarian yang sama (CSRF Origin/Referer
+// global melindungi POST cookie). Endpoint seller lain tetap
+// token APK saja.
+function requireAgentSearchAuth(req, res, next) {
+  if (req.session && req.session.isAgent && req.session.agentId) {
+    const agentSvc = require('../services/agentService');
+    const agent = agentSvc.getAgentById(Number(req.session.agentId));
+    if (agent && isActiveValue(agent.is_active)) {
+      req.agent = { agentId: agent.id, name: agent.name,
+        phone: agent.phone || '', balance: Number(agent.balance || 0) };
+      return next();
+    }
+  }
+  return requireAgentApiAuth(req, res, next);
+}
+
 // Login agen via API
 router.post('/agent/login', apiLoginRateLimiter, express.json(), (req, res) => {
   if (apiLoginBlocked(req, res)) return;
@@ -10177,7 +10194,7 @@ router.get(['/agent/dashboard', '/agent/dasbor'], requireAgentApiAuth, (req, res
           commission: agent.commission === null || agent.commission === undefined ? null : Number(agent.commission)
         },
         prices: prices,
-        recentTransactions: txs.map(t => ({ ...t, ...moneyPolicy.sellerTxDelta(t), status_label: moneyPolicy.txStatusLabel(t.status) }))
+        recentTransactions: txs.map(t => ({ ...t, ...moneyPolicy.sellerTxDelta(t), ...moneyPolicy.sellerTxStatus(t) }))
       }
     });
   } catch (e) {
@@ -10212,7 +10229,7 @@ router.get('/agent/search', requireAgentApiAuth, (req, res) => {
 // pencari bersifat baca saja: status/piutang pemilik tidak
 // diubah (tanpa UPDATE vouchers, tanpa reopen receivable).
 const voucherCodeSearchHits = new Map();
-router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), async (req, res) => {
+router.post('/agent/voucher-code/search', requireAgentSearchAuth, express.json(), async (req, res) => {
   try {
     const code = String((req.body && req.body.code) || '').trim().slice(0, 64);
     if (!code) {
@@ -10261,7 +10278,7 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
       new Promise((_, reject) => setTimeout(
         () => reject(new Error('MikroTik lambat menjawab')), 10000))]);
     const fetchDetail = async ({ mtUser, codeName, routerId,
-        batchValidity, usedDb }) => {
+        batchValidity, usedDb, mikrotikRead = true }) => {
       const checkedAt = new Date();
       let active = null;
       let validity = batchValidity || null;
@@ -10296,7 +10313,7 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
         deviceName = lease && lease.hostName ? lease.hostName : null;
       }
       return buildVoucherCodeDetail({ user: mtUser, active,
-        validity, deviceName, checkedAt, usedDb });
+        validity, deviceName, checkedAt, usedDb, mikrotikRead });
     };
 
     const rows = db.prepare(`
@@ -10355,6 +10372,7 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
       // Sinkron satu kode ke MikroTik tujuan batch (ringan).
       let syncNote = 'Data Billing; MikroTik belum ditanya (router tidak tercatat).';
       let mtUser = null;
+      let mikrotikRead = false;
       let syncAction = null;
       // Router voucher lama bisa hanya tercatat di batch-nya;
       // pakai itu agar detail MikroTik tetap terbaca (sama
@@ -10368,6 +10386,7 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
               () => reject(new Error('MikroTik lambat menjawab')), 10000))
           ]);
           mtUser = raw ? normalizeHotspotUser(raw) : null;
+          mikrotikRead = true;
           // Baris DB utuh (termasuk password internal, tidak
           // pernah dikirim ke seller) agar user asing berkode sama
           // tidak menyembuhkan/menandai voucher ini.
@@ -10449,19 +10468,27 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
         .get(row.id) || row;
       const used = !!(fresh.used_at || String(fresh.status).toLowerCase() === 'used');
       const detail = await fetchDetail({ mtUser, codeName: row.code,
-        routerId, batchValidity: row.validity || null, usedDb: used });
+        routerId, batchValidity: row.validity || null, usedDb: used,
+        mikrotikRead });
       // Baca saja tidak menulis DB, jadi label tampil mengikuti
       // bukti MikroTik barusan agar tidak bertentangan dengan
       // detail (mis. seller lain sudah terpakai di MikroTik
       // tetapi baris Billing pemilik belum ditandai used).
+      // Judul jujur: MikroTik belum terbaca / voucher nonaktif
+      // TIDAK disebut BELUM TERPAKAI. Terpakai terbukti DB tetap
+      // Sudah terpakai walau MikroTik belum terbaca.
+      const statusKnown = !!(used || detail.used || mikrotikRead);
       const usageLabel = (used || detail.used) ? 'Sudah terpakai'
-        : (!rowIsOwn && syncAction === 'missing'
-            ? 'Tidak ditemukan di MikroTik'
-            : (!rowIsOwn && mtUser ? 'Belum terpakai'
-              : voucherUsageLabel(fresh)));
+        : (!mikrotikRead ? 'Status belum terbaca (MikroTik belum terbaca)'
+          : (detail.disabled ? 'Nonaktif di MikroTik'
+            : (!rowIsOwn && syncAction === 'missing'
+                ? 'Tidak ditemukan di MikroTik'
+                : (!rowIsOwn && mtUser ? 'Belum terpakai'
+                  : voucherUsageLabel(fresh)))));
       return res.json({ success: true, data: {
         found: true, code: row.code,
         used: used || detail.used, usage_label: usageLabel,
+        mikrotik_read: mikrotikRead, status_known: statusKnown,
         ...detail,
         used_at: fresh.used_at || null,
         used_at_display: fresh.used_at ? fmtWib(fresh.used_at) : null,
@@ -10530,8 +10557,10 @@ router.post('/agent/voucher-code/search', requireAgentApiAuth, express.json(), a
           batchValidity: (src && src.validity) || null, usedDb: used });
         return res.json({ success: true, data: {
           found: true, code: u.name || code, used: used || detail.used,
+          mikrotik_read: true, status_known: true,
           usage_label: (used || detail.used)
-            ? 'Sudah terpakai' : 'Belum terpakai',
+            ? 'Sudah terpakai'
+            : (detail.disabled ? 'Nonaktif di MikroTik' : 'Belum terpakai'),
           ...detail,
           used_at: null, used_at_display: null,
           batch_id: src && src.batchId ? src.batchId : null,
@@ -10782,8 +10811,13 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
     const { price_id, priceId, price_key, priceKey } = req.body || {};
     // Nomor pembeli dinormalisasi satu bentuk (08/+62/spasi/strip
     // sama) agar retry tidak dianggap isian berbeda.
-    const buyer_phone = moneyPolicy.normalizePhoneId(
+    const buyerCheck = moneyPolicy.validateBuyerPhoneId(
       (req.body || {}).buyer_phone || '');
+    if (!buyerCheck.ok) {
+      return res.status(400).json({ success: false,
+        message: buyerCheck.error });
+    }
+    const buyer_phone = buyerCheck.phone;
     const agentSvc = require('../services/agentService');
     const pId = String(price_key || priceKey || price_id || priceId || '').trim();
     if (idemScope) {
@@ -10860,7 +10894,7 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
       sellPrice, buyPrice,
       profitFormatted: profit !== null ? moneyPolicy.moneyLabel(profit) : null,
       profit, validity: val,
-      validity_label: val ? formatVoucherValidity(val) : null,
+      validity_label: val ? require('../utils/voucherWaImage').humanValidityLabel(val) : null,
       metadata_conflict_label:
         result.receipt?.metadata_conflict_label || null,
       hotspotDns: hotspotDns || null,
@@ -10907,7 +10941,10 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
                 price: sellPrice !== null ? moneyPolicy.moneyLabel(sellPrice) : '',
                 priceNumber: sellPrice || 0, hotspotHost: hotspotDns });
             waStatus = sent && sent.sent === true
-              ? 'terkirim ke pembeli' : 'gagal terkirim (voucher tetap jadi)';
+              ? (sent.textOnly
+                  ? 'terkirim ke pembeli (gambar gagal, hanya teks)'
+                  : 'terkirim ke pembeli')
+              : 'gagal terkirim (voucher tetap jadi)';
           } catch (e) {
             const reason = String((e && e.heldReason) || heldReason || '');
             waStatus = /jam tenang/i.test(reason)
@@ -10941,12 +10978,22 @@ router.post('/agent/buy-voucher', requireAgentApiAuth, express.json(), async (re
 router.get('/agent/transactions', requireAgentApiAuth, (req, res) => {
   try {
     const agentSvc = require('../services/agentService');
-    const txs = (agentSvc.listAgentTransactions ? agentSvc.listAgentTransactions({ agentId: req.agent.agentId, limit: 100 }) : []) || [];
+    // Riwayat cari + halaman masuk akal: q (kode/paket/catatan),
+    // page 1.., limit bawaan 50 maks 100.
+    const q = String(req.query.q || '').trim().slice(0, 64);
+    const { page, pageSize, offset } = moneyPolicy.parsePageParams(
+      req.query, { defaultPageSize: 50, maxPageSize: 100 });
+    const txs = (agentSvc.listAgentTransactions ? agentSvc.listAgentTransactions({ agentId: req.agent.agentId, limit: pageSize, offset, q }) : []) || [];
     let txTotal = txs.length;
-    try { txTotal = Number(db.prepare('SELECT COUNT(*) AS c FROM agent_transactions WHERE agent_id = ?').get(req.agent.agentId)?.c || 0); } catch (_) {}
+    try { txTotal = agentSvc.countAgentTransactions
+      ? agentSvc.countAgentTransactions({ agentId: req.agent.agentId, q })
+      : Number(db.prepare('SELECT COUNT(*) AS c FROM agent_transactions WHERE agent_id = ?').get(req.agent.agentId)?.c || 0); } catch (_) {}
+    const totalPages = Math.max(1, Math.ceil(txTotal / pageSize));
     res.json({ success: true,
-      data: txs.map(t => ({ ...t, ...moneyPolicy.sellerTxDelta(t), status_label: moneyPolicy.txStatusLabel(t.status) })),
-      meta: { ...moneyPolicy.paginationMeta(txTotal, txs.length), limit: 100 } });
+      data: txs.map(t => ({ ...t, ...moneyPolicy.sellerTxDelta(t), ...moneyPolicy.sellerTxStatus(t) })),
+      meta: { ...moneyPolicy.paginationMeta(txTotal, txs.length),
+        limit: pageSize, page, pageSize, totalPages,
+        hasMore: page < totalPages, q } });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }

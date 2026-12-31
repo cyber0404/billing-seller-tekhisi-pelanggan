@@ -169,7 +169,7 @@ function categoryOf(type, payload = {}) {
   if (t === 'stock_transfer') return 'stok_teknisi';
   if (/^stock_|^stok(_|$)/.test(t)) return 'stok'; // Audit45 #10
   if (/^ewallet/.test(t)) return 'keuangan';
-  if (/^tech_(gps|battery|geofence|out|back|location)/.test(t) || /^gps_|^battery_|^geofence/.test(t)) return 'monitoring_teknisi';
+  if (/^tech_(gps|battery|geofence|out|back|location|notif)/.test(t) || /^gps_|^battery_|^geofence/.test(t)) return 'monitoring_teknisi';
   if (/^login_failed$|^brute|^security|^keamanan|^login_gagal/.test(t)) return 'keamanan'; // Audit45 #10
   return 'sistem';
 }
@@ -901,6 +901,12 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
   // absen/briefing miliknya wajib bunyi, tanpa kecuali saklar.
   const techMandatory = techMandatorySound(r, clean.type, clean.payload, now) &&
     !holdUntil;
+  // Anomali teknisi 31 Des: notifikasi HP teknisi mati / aplikasi
+  // teknisi lama tidak polling (force-stop) WAJIB kabari admin
+  // popup + bunyi, bukan badge senyap. Jam tenang 21.00-06.00
+  // tetap ditunda (holdUntil), bukan bunyi malam.
+  const adminTechNotifAlert = r === 'admin' &&
+    ['tech_notif_health', 'tech_notif_stale'].includes(clean.type);
   // Dedupe stabil per penjualan: satu tx voucher seller = satu
   // popup walau barisnya dibuat jalur berbeda/tipe lama payment.
   const stableDedupeKey = isSellerVoucherSaleNotif(clean.type, clean.payload, clean.dedupeKey) &&
@@ -918,7 +924,7 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
       quietExempt,
       priority: critical ? 'critical'
         : (quietExempt || (hourlyFresh && ownBriefingOrHourly) ||
-            briefingAdminSound || techMandatory)
+            briefingAdminSound || techMandatory || adminTechNotifAlert)
           ? 'high' : 'normal',
       techMandatorySound: techMandatory,
       // Admin popup kritis + briefing/report segar; info lain
@@ -935,14 +941,17 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
         : category === 'briefing'
           ? ownBriefingOrHourly && !holdUntil &&
             (r !== 'admin' || briefingFresh(clean, now) || !quiet)
-          : (r === 'admin' ? (critical || quietExempt) : true) &&
+          : (r === 'admin'
+              ? (critical || quietExempt || adminTechNotifAlert)
+              : true) &&
             !holdUntil,
       badgeOnly: category === 'hourly_report'
         ? !(hourlyFresh && ownBriefingOrHourly)
         : category === 'briefing'
           ? !ownBriefingOrHourly ||
             (r === 'admin' && !briefingFresh(clean, now) && quiet)
-          : r === 'admin' && !critical && !quietExempt,
+          : r === 'admin' && !critical && !quietExempt &&
+            !adminTechNotifAlert,
       deferred: Boolean(holdUntil),
       // Bunyi satu jalur di APK (TTS atau ringtone): kritis +
       // pembayaran Kasir/Seller/Kolektor (saklar mereka tetap) +
@@ -951,7 +960,7 @@ function presentForRole(role, notif, actorId = null, now = Date.now()) {
       // Briefing seller popup senyap (bukan alarm).
       sound: category === 'hourly_report' ? hourlySound
         : briefingAdminSound || critical || quietExempt ||
-          techMandatory ||
+          techMandatory || (adminTechNotifAlert && !holdUntil) ||
           (['cashier', 'seller', 'collector'].includes(r) &&
             category !== 'briefing'),
       quietHours: quiet,
@@ -991,7 +1000,13 @@ const WEB_ADMIN_IMPORTANT_CATEGORIES = new Set([
 function adjustWebPresented(role, presented) {
   if (!presented || typeof presented !== 'object') return presented;
   if (normalizeRole(role) !== 'admin') return presented;
-  if (!WEB_ADMIN_IMPORTANT_CATEGORIES.has(presented.category)) return presented;
+  // Notifikasi HP teknisi mati / lama tidak polling: popup +
+  // bunyi web admin juga (bukan badge senyap), jam tenang tetap
+  // ditahan lewat holdUntil di bawah.
+  const techNotifAlert = ['tech_notif_health', 'tech_notif_stale']
+    .includes(normalizeNotificationType(presented.type));
+  if (!techNotifAlert &&
+      !WEB_ADMIN_IMPORTANT_CATEGORIES.has(presented.category)) return presented;
   const popup = presented.popup || {};
   if (popup.critical) return presented;
   const held = Boolean(popup.holdUntil);

@@ -502,6 +502,11 @@ async function scanOnce(now = Date.now()) {
   ensureTables();
   pruneNotifications(now);
   try { flushTelegramOutbox(null, now); } catch (_) {}
+  // Aplikasi teknisi force-stop/lama tidak polling: admin
+  // dikabari popup+bunyi sekali per episode (jam kerja saja).
+  try { scanTechNotifStale(now); } catch (e) {
+    logger.warn('[AdminNotify] polling teknisi basi: ' + e.message);
+  }
   const created = [];
   const push = (ev) => { if (notify({ ts: now, ...ev })) created.push(ev.type); };
 
@@ -1694,6 +1699,10 @@ function recordTechNotifHealth(technicianId, health = {}, now = Date.now()) {
   const current = problems.join('; ');
   setState(key, current || 'sehat', now);
   setState(`${key}:seen`, String(now), now);
+  // Polling hidup lagi: episode lama-tidak-polling selesai
+  // diam-diam (tanpa kabar pulih spam); berhenti lagi sesudah
+  // ini adalah episode baru.
+  setState(`tech_notif_stale:${techId}`, '', now);
   if (!problems.length) {
     return { recorded: true, problems, recovered: Boolean(prev && prev !== 'sehat') };
   }
@@ -1716,9 +1725,104 @@ function recordTechNotifHealth(technicianId, health = {}, now = Date.now()) {
   return { recorded: true, problems, notified: created };
 }
 
+/**
+ * Force-stop / lama tidak polling (anomali teknisi 31 Des):
+ * APK yang di-force-stop tidak bisa melapor, jadi server yang
+ * mengawasi. Teknisi AKTIF yang sedang absen masuk sah hari ini
+ * (bukan nonaktif/belum absen/zombie) tetapi polling kesehatan
+ * notifikasi berhenti >15 menit di jam kerja 07.00-21.00 WIB
+ * dikabari ke admin popup + bunyi SEKALI per episode (basis =
+ * polling terakhir / absen masuk, mana yang lebih akhir).
+ * Polling hidup lagi menutup episode diam-diam. Jam tenang
+ * tidak memicu; teknisi pulang/nonaktif keadaannya dibersihkan.
+ */
+const TECH_NOTIF_STALE_MS = 15 * 60 * 1000;
+function scanTechNotifStale(now = Date.now()) {
+  ensureTables();
+  if (!matrix.isTechWorkHours(now)) {
+    return { scanned: 0, notified: 0, quiet: true };
+  }
+  const wib = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', minute: '2-digit',
+    second: '2-digit', hourCycle: 'h23'
+  }).format(new Date(now)).replace(',', '');
+  const todayWib = wib.slice(0, 10);
+  let rows = [];
+  try {
+    rows = db.prepare(`
+      SELECT tech.id AS technician_id, tech.name, att.check_in_time
+      FROM technicians tech
+      JOIN attendance att ON att.id = (
+        SELECT a.id FROM attendance a
+        WHERE LOWER(TRIM(COALESCE(a.employee_type,''))) IN
+                ('technician','teknisi','tech')
+          AND a.employee_id = tech.id
+          AND LOWER(TRIM(COALESCE(a.status,''))) = 'checked_in'
+          AND NULLIF(TRIM(a.check_out_time),'') IS NULL
+          AND date(a.check_in_time) = ?
+        ORDER BY a.id DESC LIMIT 1)
+      WHERE LOWER(TRIM(COALESCE(tech.is_active,'1'))) IN
+        ('1','true','yes','ya','on','aktif','enabled','enable',
+         'hidup','nyala','iya','benar','y','t')
+    `).all(todayWib);
+  } catch (e) {
+    logger.warn('[AdminNotify] scan polling teknisi basi gagal: ' + e.message);
+    return { scanned: 0, notified: 0 };
+  }
+  let notified = 0;
+  const candidateIds = new Set();
+  for (const row of rows) {
+    const techId = Number(row.technician_id);
+    candidateIds.add(techId);
+    const checkInMs = Date.parse(
+      String(row.check_in_time || '').trim().replace(' ', 'T') + '+07:00');
+    if (!Number.isFinite(checkInMs) || checkInMs > now + 5 * 60 * 1000) continue;
+    const seen = Number(getState(`tech_notif_health:${techId}:seen`, '')) || 0;
+    const basis = Math.max(seen, checkInMs);
+    const ageMs = now - basis;
+    if (ageMs <= TECH_NOTIF_STALE_MS) continue;
+    const episodeKey = `tech_notif_stale:${techId}`;
+    if (getState(episodeKey, '') === String(basis)) continue;
+    const techName = String(row.name || 'Teknisi');
+    const minutes = Math.max(16, Math.round(ageMs / 60000));
+    const created = notify({
+      dedupeKey: `tech-notif-stale:${techId}:${basis}`,
+      type: 'tech_notif_stale', severity: 'warning', immediate: true,
+      ts: now,
+      title: `⚠️ Aplikasi teknisi ${techName} lama tidak terhubung`,
+      body: `${techName} sedang absen masuk tetapi aplikasi teknisi ` +
+        `sudah ${minutes} menit tidak polling ke server. Kemungkinan ` +
+        'aplikasi di-force-stop/ditutup, HP mati, atau jaringan putus; ' +
+        'notifikasi tugas bisa tidak sampai. Mohon hubungi teknisi ' +
+        'agar membuka aplikasi GobesNet.',
+      speech: `Aplikasi teknisi ${techName} sudah ${minutes} menit ` +
+        'tidak terhubung ke server. Notifikasi tugas bisa tidak sampai.',
+      payload: { technicianId: techId, technicianName: techName,
+        ageMinutes: minutes }
+    });
+    setState(episodeKey, String(basis), now);
+    if (created) notified++;
+  }
+  // Teknisi pulang/nonaktif/zombie: bersihkan episode lama agar
+  // tidak ada peringatan susulan palsu besoknya.
+  try {
+    const staleKeys = db.prepare(
+      "SELECT key FROM admin_notify_state WHERE key LIKE 'tech_notif_stale:%'")
+      .all();
+    for (const { key } of staleKeys) {
+      const id = Number(String(key).split(':')[1]);
+      if (!candidateIds.has(id)) {
+        db.prepare('DELETE FROM admin_notify_state WHERE key = ?').run(key);
+      }
+    }
+  } catch (_) {}
+  return { scanned: rows.length, notified };
+}
+
 module.exports = {
   start, scanOnce, notify, notifyAttendance, recentAttendanceEvents,
-  recordTechNotifHealth,
+  recordTechNotifHealth, scanTechNotifStale, TECH_NOTIF_STALE_MS,
   listNotifications, listNotificationsPage, listNotificationHistory,
   badgeCount, lastReadId, markNotificationsRead,
   latestNotificationId, getWhatsAppStatus, latestBackup,

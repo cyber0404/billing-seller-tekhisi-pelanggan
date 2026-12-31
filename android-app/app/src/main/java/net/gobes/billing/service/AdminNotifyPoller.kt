@@ -1448,10 +1448,19 @@ object AdminNotifyPoller {
         // kritis, bukan bypass) tetap dihormati.
         // Heads-up admin hanya salinan sendiri:
         // briefing_admin_* + hourly_report_admin (Audit34 #1).
+        // Anomali teknisi 31 Des: notifikasi HP teknisi mati /
+        // aplikasi teknisi lama tidak polling (force-stop) wajib
+        // popup + bunyi admin, bukan badge/popup senyap. Server
+        // sound=true di luar jam tenang yang menentukan.
+        val adminTechNotifAlert = role ==
+            SessionManager.PORTAL_ADMIN &&
+            type in setOf("tech_notif_health", "tech_notif_stale") &&
+            serverSound == true
         val adminHeadsUp = role == SessionManager.PORTAL_ADMIN &&
             !critical && !quietExempt && !quietHours &&
             !effectiveHeld && serverSound == true &&
-            NotificationPolicy.isOwnBriefingOrHourly(role, type)
+            (NotificationPolicy.isOwnBriefingOrHourly(role, type) ||
+                adminTechNotifAlert)
         val adminInfoSilent = role == SessionManager.PORTAL_ADMIN &&
             !critical && !quietExempt && !adminHeadsUp
         val soundEnabled = NotificationPolicy.isSoundEnabled(context, accountScope)

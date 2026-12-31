@@ -47,16 +47,21 @@ data class TechTaskItem(
     // v187: jenis/kategori + jadwal; customerId null = tugas umum.
     val customerId: Int? = null,
     val customerIdKnown: Boolean = false,
+    // Definisi server is_consumer (berpelanggan vs umum);
+    // null = payload lama, turun ke kategori/customer_id.
+    val isConsumer: Boolean? = null,
     val category: String = "",
     val scheduledAtMs: Long? = null,
     val scheduledAtText: String = "",
     val dueAtText: String = ""
 ) {
     val isGeneral: Boolean
-        get() = (customerIdKnown && customerId == null) ||
+        get() = if (isConsumer != null) !isConsumer
+            else (customerIdKnown && customerId == null) ||
             category.lowercase().replace('-', '_').replace(' ', '_') in
-                setOf("umum", "general", "pemeliharaan", "maintenance",
-                    "tugas_umum", "admin") ||
+                setOf("umum", "general", "pemeliharaan", "perawatan",
+                    "maintenance", "tugas_umum", "admin",
+                    "cek_jalur", "stok", "stock", "inventaris") ||
             customerName.startsWith("Tugas Umum", true)
     val isCancelled: Boolean
         get() = status in setOf("cancelled", "canceled")
@@ -651,6 +656,9 @@ class TechHomeFragment : Fragment() {
                     .strictId(obj, "customerId"),
             customerIdKnown = obj.has("customer_id") ||
                 obj.has("customerId"),
+            isConsumer = if (obj.has("is_consumer") &&
+                !obj.isNull("is_consumer"))
+                obj.optBoolean("is_consumer") else null,
             category = clean("category", "kategori", "jenis",
                 "jenis_tugas", "task_type", "ticket_type", "type"),
             scheduledAtMs = net.gobes.billing.util
@@ -1011,7 +1019,9 @@ class TechHomeFragment : Fragment() {
             "⚠️ Notifikasi tugas bisa tidak bunyi: " +
                 health.problems.joinToString("; ") +
                 ". Ketuk untuk memperbaiki di Pengaturan HP. " +
-                "Admin sudah dikabari."
+                "Admin dikabari lewat server saat aplikasi ini " +
+                "terhubung; bila aplikasi tertutup total, admin " +
+                "dikabari karena aplikasi lama tidak terhubung."
         binding.tvTechNotifHealth.setOnClickListener {
             try {
                 val intent = Intent(

@@ -78,7 +78,7 @@
         <li><%= item.done ? '✓' : '○' %> <%= item.label %></li>
         <% }) %>
       </ul>
-      <h6 style="margin-top:14px">Checklist Penyelesaian <%= task.sop_report.checklistDone %>/<%= task.sop_report.checklistTotal %><%= task.checklist_saved ? '' : ' (belum disimpan teknisi)' %></h6>
+      <h6 style="margin-top:14px">Checklist Penyelesaian <%= task.checklist_type === 'umum' ? 'Tugas Umum' : 'Pelanggan' %> <%= task.sop_report.checklistDone %>/<%= task.sop_report.checklistTotal %><%= task.checklist_saved ? '' : ' (belum disimpan teknisi)' %></h6>
       <ul style="margin:0;padding-left:18px">
         <% task.checklist.forEach(function(item){ %>
         <li><%= item.done ? '✓' : '○' %> <%= item.label %></li>
@@ -131,7 +131,7 @@
     <% } %>
     <button type="submit" class="btn btn-p btn-sm"><i class="bi bi-check-lg"></i> Simpan Penugasan</button>
   </form>
-  <div style="font-size:11px;color:var(--muted);margin-top:6px">Status Selesai/Ditutup tetap wajib laporan stok<%= task.is_consumer ? ' + checklist SOP pelanggan lengkap' : '' %> dari teknisi.</div>
+  <div style="font-size:11px;color:var(--muted);margin-top:6px">Status Selesai/Ditutup tetap wajib laporan stok + checklist SOP <%= task.is_consumer ? 'pelanggan' : 'tugas umum' %> lengkap dari teknisi (sama APK).</div>
   <% if (!task.is_consumer && !['resolved','closed','cancelled'].includes(task.status_key)) { %>
   <form method="POST" action="/admin/tech-tasks/<%= task.id %>/cancel" class="tt-form" onsubmit="return confirm('Batalkan tugas umum ini? Riwayat tetap tersimpan.')">
     <div class="fg" style="flex:2"><label class="fl">Alasan batal tugas umum</label>

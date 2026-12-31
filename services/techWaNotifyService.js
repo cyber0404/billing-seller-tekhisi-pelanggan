@@ -580,6 +580,84 @@ async function defaultSender(phone, message, imagePath, row = {}) {
   return true;
 }
 
+/**
+ * Cek ulang WA teguran tertahan SEBELUM terkirim (anomali
+ * teknisi 31 Des): antrean bisa tertahan jam tenang/WA putus/
+ * jeda anti-banned, dan saat akhirnya giliran kirim tiketnya
+ * mungkin sudah dikerjakan/selesai, teknisi sudah pulang/
+ * nonaktif, atau sudah masuk jam tenang lagi. Teguran basi
+ * DIBUANG (scan tier jam berikut menegur lagi bila masih idle
+ * dan bertugas); jam tenang DITAHAN sampai 07.00 WIB lalu
+ * dicek ulang lagi di pintu yang sama.
+ */
+function reprimandSendDecision(row, now = new Date()) {
+  const event = normKey(row && row.event_type);
+  if (!['ticket_idle_reprimand', 'ticket_idle_escalation_admin']
+      .includes(event)) return { action: 'send' };
+  const m = String(row.dedupe_key || '')
+    .match(/^ticket-idle(?:-admin)?:(\d+):(\d+):/);
+  if (!m) {
+    return { action: 'drop',
+      reason: 'Teguran dibatalkan sebelum terkirim: penanda tiket/teknisi tidak terbaca, tidak ditebak.' };
+  }
+  const ticketId = Number(m[1]);
+  const techId = Number(m[2]);
+  let ticket = null;
+  try {
+    ticket = db.prepare(`
+      SELECT t.status, t.technician_id, tech.is_active,
+        (SELECT COUNT(*) FROM attendance a
+          WHERE LOWER(TRIM(COALESCE(a.employee_type,''))) IN
+                  ('technician','teknisi','tech')
+            AND a.employee_id = t.technician_id
+            AND LOWER(TRIM(COALESCE(a.status,''))) = 'checked_in'
+            AND NULLIF(TRIM(a.check_out_time),'') IS NULL
+            AND date(a.check_in_time) = date(NOW_LOCAL())) AS on_duty
+      FROM tickets t
+      LEFT JOIN technicians tech ON tech.id = t.technician_id
+      WHERE t.id = ?`).get(ticketId);
+  } catch (_) { ticket = null; }
+  const drop = (reason) => ({ action: 'drop', reason });
+  if (!ticket) return drop('Teguran dibatalkan sebelum terkirim: tiket tidak ditemukan lagi.');
+  const status = normKey(ticket.status);
+  if (!ticketAge.IDLE_UNTOUCHED_STATUSES.includes(status)) {
+    return drop('Teguran dibatalkan sebelum terkirim: tiket sudah dikerjakan/berubah status (' +
+      String(ticket.status || '-') + '), teguran basi tidak dikirim.');
+  }
+  if (Number(ticket.technician_id || 0) !== techId) {
+    return drop('Teguran dibatalkan sebelum terkirim: penugasan tiket sudah berpindah teknisi.');
+  }
+  const active = ticket.is_active === null ||
+    ticket.is_active === undefined || ticket.is_active === 1 ||
+    ['1','true','yes','ya','on','aktif','enabled','enable',
+     'hidup','nyala','iya','benar','y','t']
+      .includes(String(ticket.is_active).trim().toLowerCase());
+  if (!active) return drop('Teguran dibatalkan sebelum terkirim: teknisi sudah nonaktif.');
+  if (!Number(ticket.on_duty)) {
+    return drop('Teguran dibatalkan sebelum terkirim: teknisi tidak sedang absen masuk sah hari ini (belum absen/sudah pulang/sesi lama).');
+  }
+  const createdMs = Date.parse(
+    String(row.created_at || '').trim().replace(' ', 'T') + '+07:00');
+  if (Number.isFinite(createdMs) &&
+      now.getTime() - createdMs > 2 * 60 * 60 * 1000) {
+    return drop('Teguran dibatalkan sebelum terkirim: antrean teguran sudah basi lebih dari 2 jam; scan berikutnya menegur ulang bila masih belum dikerjakan.');
+  }
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', hourCycle: 'h23'
+  }).formatToParts(now).reduce((o, x) => (o[x.type] = x.value, o), {});
+  const hour = Number(parts.hour) % 24;
+  if (hour < 7 || hour >= 21) {
+    const base = new Date(Date.UTC(
+      Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
+    if (hour >= 21) base.setUTCDate(base.getUTCDate() + 1);
+    const retryAt = base.toISOString().slice(0, 10) + ' 07:00:00';
+    return { action: 'hold', retryAt,
+      reason: 'Teguran ditahan jam tenang, dicek ulang sebelum terkirim pukul 07.00 WIB.' };
+  }
+  return { action: 'send' };
+}
+
 async function processQueue(limit = 20) {
   ensureTable();
   // Audit 17 #2: cek processing DULU, baru purge. Dulu purge jalan
@@ -587,7 +665,7 @@ async function processQueue(limit = 20) {
   // sudah dipilih batch itu sebelum sempat diklaim.
   if (processing) return { skipped: true };
   processing = true;
-  let sent = 0, failed = 0, uncertain = 0;
+  let sent = 0, failed = 0, uncertain = 0, dropped = 0, held = 0;
   try {
     // Purge sebelum cek WA aktif/pause/jam tenang: sisa antrean
     // offline/pulih dan kabar basi harus mati walau WA belum reconnect.
@@ -652,6 +730,28 @@ async function processQueue(limit = 20) {
       if (renew.unref) renew.unref();
       const finishClaim = (sql, params) => db.prepare(sql).run(...params, row.id, claimToken).changes;
       try {
+        // WA teguran tertahan dicek ulang tepat sebelum kirim:
+        // tiket sudah dikerjakan/pulang/nonaktif = buang basi;
+        // jam tenang = tahan sampai 07.00 lalu cek ulang.
+        const decision = reprimandSendDecision(row);
+        if (decision.action === 'drop') {
+          finishClaim(`UPDATE tech_wa_notifications
+            SET status='failed', claim_token='', claimed_until=NULL,
+                last_error=?
+            WHERE id=? AND ${normSql('status')}='sending' AND claim_token=?`,
+            [decision.reason]);
+          dropped++;
+          continue;
+        }
+        if (decision.action === 'hold') {
+          finishClaim(`UPDATE tech_wa_notifications
+            SET status='pending', claim_token='', claimed_until=NULL,
+                last_error=?, next_retry_at=?
+            WHERE id=? AND ${normSql('status')}='sending' AND claim_token=?`,
+            [decision.reason, decision.retryAt]);
+          held++;
+          continue;
+        }
         const sender = senderOverride || defaultSender;
         await sender(row.recipient_phone, row.message, row.image_path, row);
         const done = finishClaim(
@@ -734,7 +834,7 @@ async function processQueue(limit = 20) {
   } finally {
     processing = false;
   }
-  return { sent, failed, uncertain };
+  return { sent, failed, uncertain, dropped, held };
 }
 function kick() {
   setImmediate(() => { processQueue().catch(e => logger.warn('[TechWA] ' + e.message)); });
@@ -1739,17 +1839,30 @@ function scanTicketIdleReprimands(now = Date.now()) {
     if (queued >= 10) break;
     const waitLabel = ticketAge.formatAge(t.wait_minutes);
     const techName = String(t.technician_name || 'Teknisi').trim();
-    const customer = t.customer_name || 'Tugas umum';
-    const title = `🚨 TEGURAN: Tiket #${t.id} belum dikerjakan ${waitLabel}`;
-    const body = [
+    // Teks benar per jenis (anomali 31 Des): tugas umum bukan
+    // "tiket pelanggan Tugas Umum" dan tidak ada pelanggan
+    // yang menunggu.
+    const isConsumer = require('../utils/techTaskSop')
+      .isConsumerTicket(t);
+    const customer = t.customer_name || 'pelanggan';
+    const title = `🚨 TEGURAN: ${isConsumer ? 'Tiket' : 'Tugas umum'} #${t.id} belum dikerjakan ${waitLabel}`;
+    const body = isConsumer ? [
       `Kak ${techName}, tiket #${t.id} pelanggan ${customer}` +
         `${t.customer_area ? ` (${t.customer_area})` : ''} — ${t.subject || '-'}` +
         ` sudah ${waitLabel} ditugaskan ke Kakak tetapi belum dikerjakan.`,
       'Pelanggan menunggu. Segera buka aplikasi teknisi dan kerjakan tiket ini sekarang.',
       'Teguran ini berulang tiap 1 jam di jam kerja sampai tiket dikerjakan.'
+    ].join('\n') : [
+      `Kak ${techName}, tugas umum #${t.id} — ${t.subject || '-'}` +
+        ` sudah ${waitLabel} ditugaskan ke Kakak tetapi belum dikerjakan.`,
+      'Segera buka aplikasi teknisi dan kerjakan tugas umum ini sekarang.',
+      'Teguran ini berulang tiap 1 jam di jam kerja sampai tugas dikerjakan.'
     ].join('\n');
-    const speech = `Teguran keras. Kak ${techName}, tiket pelanggan ${customer} ` +
-      `sudah ${waitLabel} belum dikerjakan. Segera kerjakan sekarang.`;
+    const speech = isConsumer
+      ? `Teguran keras. Kak ${techName}, tiket pelanggan ${customer} ` +
+        `sudah ${waitLabel} belum dikerjakan. Segera kerjakan sekarang.`
+      : `Teguran keras. Kak ${techName}, tugas umum ${t.subject || ''} ` +
+        `sudah ${waitLabel} belum dikerjakan. Segera kerjakan sekarang.`;
     const base = ticketAge.idleDedupeBase(t);
     let created = false;
     try {
@@ -1778,8 +1891,10 @@ function scanTicketIdleReprimands(now = Date.now()) {
     if (Number(t.idleTier) >= 2) {
       const adminBase = `ticket-idle-admin:${t.id}:${t.technician_id}:` +
         String(t.effective_start || t.created_at || '').replace(/\D/g, '');
-      const adminTitle = `🚨 Tiket #${t.id} belum dikerjakan ${waitLabel} oleh ${techName}`;
-      const adminBody = `Pelanggan ${customer}${t.customer_area ? ` (${t.customer_area})` : ''} — ` +
+      const adminTitle = `🚨 ${isConsumer ? 'Tiket' : 'Tugas umum'} #${t.id} belum dikerjakan ${waitLabel} oleh ${techName}`;
+      const adminBody = (isConsumer
+        ? `Pelanggan ${customer}${t.customer_area ? ` (${t.customer_area})` : ''} — `
+        : 'Tugas umum — ') +
         `${t.subject || '-'} sudah ${waitLabel} ditugaskan ke ${techName} tetapi belum bergerak. ` +
         'Teknisi sudah ditegur tiap 1 jam (aplikasi + WA). Mohon admin tindak lanjuti.';
       try {
@@ -1788,7 +1903,9 @@ function scanTicketIdleReprimands(now = Date.now()) {
           telegramDedupeKey: 'tech-notify:' + adminBase,
           type: 'ticket_idle_escalation_admin', severity: 'warning',
           immediate: true, title: adminTitle, body: adminBody,
-          speech: `Tiket pelanggan ${customer} belum dikerjakan ${waitLabel} oleh teknisi ${techName}.`,
+          speech: isConsumer
+            ? `Tiket pelanggan ${customer} belum dikerjakan ${waitLabel} oleh teknisi ${techName}.`
+            : `Tugas umum ${t.subject || ''} belum dikerjakan ${waitLabel} oleh teknisi ${techName}.`,
           payload: { ticketId: t.id, technicianId: Number(t.technician_id),
             technicianName: techName, customerName: customer,
             waitingMinutes: Number(t.wait_minutes) || 0,
@@ -1836,5 +1953,6 @@ module.exports = {
   enqueueWhatsAppAdmins, enqueueWhatsAppCustomer, notifyTicketNew, notifyTicketAssigned, notifyNewRegistration, claimAssignmentVersion,
   notifyTicketCancelled, notifyTicketUnassigned, notifyTicketPriorityScheduleChanged, notifyTicketReopened, notifyAttendanceZombie,
   __setSenderForTest, __setTelegramSenderForTest, telegramEnqueue,
-  _internals: { finalCustomerMessage, defaultSender, normKey, normSql }
+  _internals: { finalCustomerMessage, defaultSender, normKey, normSql,
+    reprimandSendDecision }
 };

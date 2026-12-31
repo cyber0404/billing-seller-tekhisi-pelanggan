@@ -241,9 +241,11 @@ function requireTechSession(req, res, next) {
     req.techAttendanceSession = session;
     return next();
   }
-  const message = session.status === 'checked_out'
-    ? 'Anda sudah absen pulang hari ini. Tugas terkunci; absen masuk lagi bila masih bertugas.'
-    : 'Absen masuk wajib dulu (foto kamera + GPS) sebelum membuka tugas dan laporan kegiatan.';
+  const message = session.zombieSession
+    ? `Anda masih absen masuk sejak ${session.sessionDate} dan belum absen pulang. Absen pulang dulu untuk menutup sesi ${session.sessionDate}, baru absen masuk lagi hari ini.`
+    : session.status === 'checked_out'
+      ? 'Anda sudah absen pulang hari ini. Tugas terkunci; absen masuk lagi bila masih bertugas.'
+      : 'Absen masuk wajib dulu (foto kamera + GPS) sebelum membuka tugas dan laporan kegiatan.';
   if (pathOnly.startsWith('/api/') || req.xhr ||
       String(req.headers.accept || '').includes('json')) {
     return res.status(403).json({ success: false,
@@ -425,6 +427,18 @@ router.get('/', requireTechSession, (req, res) => {
   const techId = req.session.techId;
   const stats = techSvc.getTechStats(techId);
   const myTickets = techSvc.getAssignedTickets(techId);
+  // Checklist per tiket satu definisi server (berpelanggan =
+  // pelanggan 8 + ekstra, tanpa pelanggan = umum 5), sama APK.
+  const extraLabelsDash = sopChecklist.configuredExtraLabels();
+  for (const t of myTickets) {
+    const info = sopChecklist.checklistKindForTicket(t);
+    t.checklist_type = info.checklistType;
+    t.checklist_labels = sopChecklist.checklistLabelsForTicket(
+      t, extraLabelsDash);
+    t.checklist_base_count = info.isConsumer
+      ? sopChecklist.SOP_CHECKLIST_ITEMS.length
+      : t.checklist_labels.length;
+  }
   
   res.render('tech/dashboard', {
     title: 'Dashboard Teknisi',
@@ -599,10 +613,15 @@ router.post('/tickets/:id/update', requireTechSession, verifiedImageUpload(uploa
         // awal agar penolakan tidak sempat memotong stok. Checklist
         // lengkap yang sudah tersimpan juga diterima.
         const extraLabels = sopChecklist.configuredExtraLabels();
-        const webChecklist = sopChecklist.checklistFromWebForm(req.body || {}, extraLabels);
-        let sopResult = sopChecklist.validateSopChecklist(webChecklist, extraLabels);
+        // Satu definisi checklist per tiket (berpelanggan =
+        // pelanggan, tanpa pelanggan = umum), sama APK/admin.
+        const webChecklist = sopChecklist.checklistFromWebForm(
+          req.body || {}, extraLabels, ticket);
+        let sopResult = sopChecklist.validateChecklistForTicket(
+          webChecklist, ticket, extraLabels);
         if (!sopResult.ok) {
-          const savedResult = sopChecklist.savedSopChecklist(ticket.checklist_json, extraLabels);
+          const savedResult = sopChecklist.savedChecklistForTicket(
+            ticket.checklist_json, ticket, extraLabels);
           if (savedResult.ok) sopResult = savedResult;
         }
         if (!sopResult.ok) throw new Error(sopChecklist.sopChecklistError(sopResult.missing));
@@ -1505,11 +1524,20 @@ router.post('/attendance/checkin', requireTechSession, uploadAttendance.single('
     // tengah malam menolak check-in baru dengan pesan jujur;
     // sesudah check-out boleh check-in lagi.
     const sessionIn = attendanceSvc.getAttendanceSessionState('technician', techId);
+    // Zombie: checkedIn hari ini false, tetapi sesi lama masih
+    // terbuka. Tolak SEBELUM GPS/selfie dengan tanggal sesi +
+    // arahan absen pulang dulu (anomali 31 Des: dulu lolos ke
+    // service dan hanya dapat pesan generik tanpa tanggal).
+    if (sessionIn.zombieSession || sessionIn.previousDaySession) {
+      removeAttendanceFile(req.file);
+      return res.json({ success: false, code: 'ATTENDANCE_ZOMBIE',
+        sessionDate: sessionIn.sessionDate,
+        message: `Anda masih absen masuk sejak ${sessionIn.sessionDate} dan belum absen pulang. Absen pulang dulu untuk menutup sesi ${sessionIn.sessionDate}, baru absen masuk lagi hari ini.` });
+    }
     if (sessionIn.checkedIn) {
       removeAttendanceFile(req.file);
-      return res.json({ success: false, message: sessionIn.previousDaySession
-        ? `Anda masih absen masuk sejak ${sessionIn.sessionDate} dan belum absen pulang. Absen pulang dulu untuk menutup sesi itu, baru absen masuk lagi.`
-        : 'Anda sudah melakukan check-in hari ini' });
+      return res.json({ success: false,
+        message: 'Anda sudah melakukan check-in hari ini' });
     }
     const gps = validateAttendanceGps(req.body || {});
     const locCheck = attendanceSvc.validateLocation(String(gps.lat), String(gps.lng));

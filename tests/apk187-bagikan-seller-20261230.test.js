@@ -71,8 +71,8 @@ test('APK nomor kosong: isian nomor + konfirmasi tujuan + validasi Indonesia', (
     assert.match(src, /\.setPositiveButton\("Buka WhatsApp"\)/);
     // Validasi: normalisasi 08->62 yang sudah ada + tolak
     // terlalu pendek/tidak masuk akal dengan pesan jelas.
-    assert.match(src, /normalized\.length in 10\.\.15/);
-    assert.match(src, /normalized\.startsWith\("628"\)/);
+    assert.match(src, /Regex\("\^628\[1-9\]\[0-9\]\{7,11\}\$"\)/);
+    assert.match(src, /\^628\[1-9\]/);
     assert.match(src, /Nomor WhatsApp tidak masuk akal \/ terlalu pendek/);
   }
   assert.match(home, /d\.startsWith\("0"\) -> "62" \+ d\.drop\(1\)/);

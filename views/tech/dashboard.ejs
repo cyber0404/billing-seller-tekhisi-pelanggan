@@ -155,22 +155,20 @@
                 </div>
 
 
-                <!-- Checklist SOP wajib sebelum selesai -->
+                <!-- Checklist SOP wajib sebelum selesai: label per
+                     tiket dari server (berpelanggan = pelanggan,
+                     tanpa pelanggan = umum), sama APK/admin. -->
                 <div class="mb-3">
                   <label class="form-label small fw-bold">
-                    <i class="bi bi-card-checklist me-1"></i>Checklist SOP <span class="text-danger">*</span>
+                    <i class="bi bi-card-checklist me-1"></i>Checklist SOP <%= ticket.checklist_type === 'umum' ? 'Tugas Umum' : 'Pelanggan' %> <span class="text-danger">*</span>
                   </label>
                   <div style="font-size:13px;">
-                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="0" required> Kabel dropcore &amp; konektor diperiksa / diganti bila rusak</label>
-                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="1" required> Redaman RX dicek dan dalam batas wajar</label>
-                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="2" required> Modem/ONU online, lampu PON/LOS normal</label>
-                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="3" required> PPPoE terhubung, IP didapat</label>
-                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="4" required> WiFi SSID &amp; password sesuai permintaan pelanggan</label>
-                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="5" required> Internet dites di HP pelanggan (browsing / speed test)</label>
-                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="6" required> Kabel dirapikan, ODP ditutup kembali</label>
-                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="7" required> Pelanggan diberi tahu hasil &amp; cara lapor bila gangguan lagi</label>
-                    <% (typeof checklistExtraLabels !== 'undefined' ? checklistExtraLabels : []).forEach((label, idx) => { %>
-                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist_extra" value="<%= idx %>" required> <%= label %></label>
+                    <% (ticket.checklist_labels || []).forEach((label, idx) => { %>
+                    <% if (idx < (ticket.checklist_base_count || 0)) { %>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist" value="<%= idx %>" required> <%= label %></label>
+                    <% } else { %>
+                    <label class="d-block mb-1"><input type="checkbox" name="sop_checklist_extra" value="<%= idx - ticket.checklist_base_count %>" required> <%= label %></label>
+                    <% } %>
                     <% }) %>
                   </div>
                   <div class="form-text small">Semua item SOP wajib dicentang. Tanpa checklist lengkap tiket tidak bisa selesai.</div>

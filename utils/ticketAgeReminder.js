@@ -194,11 +194,24 @@ function listIdleAssignedTickets(db, limit = 200) {
     ? `AND LOWER(TRIM(COALESCE(t.is_emergency, '0'))) NOT IN
          ('1','true','yes','ya','on','aktif','darurat','emergency')`
     : '';
+  // Anomali teknisi 31 Des: teguran HANYA teknisi aktif yang
+  // sedang bertugas/absen sah hari ini. Teknisi nonaktif, belum
+  // absen masuk, sudah pulang, atau sesi zombie (absen masuk
+  // hari sebelumnya belum pulang) TIDAK ditegur.
+  let hasAttendance = false;
+  try {
+    hasAttendance = Boolean(db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='attendance'").get());
+  } catch (_) {}
+  if (!hasAttendance) return [];
   const rows = db.prepare(`
     SELECT t.id, t.subject, t.status, t.created_at,
            ${opt('priority', "'normal'")} AS priority,
            ${opt('due_at', 'NULL')} AS due_at,
            ${opt('scheduled_at', 'NULL')} AS scheduled_at,
+           ${opt('customer_id', 'NULL')} AS customer_id,
+           ${opt('category', "''")} AS category,
+           ${opt('source', "''")} AS source,
            t.technician_id,
            c.name AS customer_name, c.area AS customer_area,
            tech.name AS technician_name, tech.phone AS technician_phone,
@@ -206,8 +219,21 @@ function listIdleAssignedTickets(db, limit = 200) {
            CAST(ROUND((julianday(NOW_LOCAL()) - julianday(${effectiveStart})) * 24 * 60) AS INTEGER) AS wait_minutes
     FROM tickets t
     LEFT JOIN customers c ON c.id = t.customer_id
-    LEFT JOIN technicians tech ON tech.id = t.technician_id
+    JOIN technicians tech ON tech.id = t.technician_id
+    JOIN attendance att ON att.id = (
+      SELECT a.id FROM attendance a
+      WHERE LOWER(TRIM(COALESCE(a.employee_type,''))) IN
+              ('technician','teknisi','tech')
+        AND a.employee_id = t.technician_id
+        AND LOWER(TRIM(COALESCE(a.status,''))) = 'checked_in'
+        AND NULLIF(TRIM(a.check_out_time),'') IS NULL
+        AND date(a.check_in_time) = date(NOW_LOCAL())
+        AND a.check_in_time <= datetime(NOW_LOCAL(), '+5 minutes')
+      ORDER BY a.id DESC LIMIT 1)
     WHERE t.technician_id IS NOT NULL AND t.technician_id > 0
+      AND LOWER(TRIM(COALESCE(tech.is_active,'1'))) IN
+        ('1','true','yes','ya','on','aktif','enabled','enable',
+         'hidup','nyala','iya','benar','y','t')
       AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(t.status, ''))), '-', '_'), ' ', '_')
             IN (${IDLE_UNTOUCHED_STATUSES.map(() => '?').join(',')})
       ${emergencyWhere}

@@ -601,7 +601,24 @@ function deleteAgentHotspotPrice(agentId, priceId, opts = {}) {
   return result;
 }
 
-function listAgentTransactions({ agentId = null, limit = 300,
+// Masa aktif riwayat: agent_transactions tidak menyimpan
+// validity; dibaca dari Paket Voucher router+profil yang sama
+// (subquery LIMIT 1, baris tidak berlipat). Tidak ketemu = null
+// jujur, bukan karangan.
+const TX_VALIDITY_SQL = `(SELECT vp.validity FROM voucher_packages vp
+  WHERE vp.router_id IS t.router_id
+    AND LOWER(TRIM(vp.profile_name)) = LOWER(TRIM(COALESCE(t.profile_name, '')))
+  ORDER BY vp.id ASC LIMIT 1)`;
+function enrichSellerTx(row) {
+  if (!row) return row;
+  const validity = row.validity || null;
+  return { ...row, validity,
+    validity_label: validity
+      ? require('../utils/voucherWaImage').humanValidityLabel(validity)
+      : null,
+    ...moneyPolicy.sellerTxStatus(row) };
+}
+function listAgentTransactions({ agentId = null, limit = 300, offset = 0,
   dateFrom = null, dateTo = null, q = '', type = null,
   routerId = null } = {}) {
   const { where, params } = agentTransactionFilter(
@@ -610,17 +627,30 @@ function listAgentTransactions({ agentId = null, limit = 300,
     .prepare(
       `
       SELECT t.*, COALESCE(a.name, 'Seller tidak tercatat') AS agent_name,
-        c.name AS customer_name, c.phone AS customer_phone, r.name AS router_name
+        c.name AS customer_name, c.phone AS customer_phone, r.name AS router_name,
+        ${TX_VALIDITY_SQL} AS validity
       FROM agent_transactions t
       LEFT JOIN agents a ON a.id = t.agent_id
       LEFT JOIN customers c ON c.id = t.customer_id
       LEFT JOIN routers r ON r.id = t.router_id
       ${where}
       ORDER BY t.created_at DESC, t.id DESC
-      LIMIT ?
+      LIMIT ? OFFSET ?
     `
     )
-    .all(...params, Math.max(1, Math.min(5000, Number(limit) || 300)));
+    .all(...params, Math.max(1, Math.min(5000, Number(limit) || 300)),
+      Math.max(0, Math.floor(Number(offset) || 0)))
+    .map(enrichSellerTx);
+}
+function countAgentTransactions({ agentId = null, dateFrom = null,
+  dateTo = null, q = '', type = null, routerId = null } = {}) {
+  const { where, params } = agentTransactionFilter(
+    { agentId, dateFrom, dateTo, q, type, routerId });
+  const row = db.prepare(`
+      SELECT COUNT(*) AS c FROM agent_transactions t
+      LEFT JOIN agents a ON a.id = t.agent_id
+      ${where}`).get(...params);
+  return Number(row && row.c || 0);
 }
 
 /**
@@ -640,10 +670,11 @@ function getAgentTransactionById(agentId, txId) {
   const aId = Number(agentId || 0);
   const tId = Number(txId || 0);
   if (!aId || !tId) return null;
-  return db
+  const row = db
     .prepare(
       `
-      SELECT t.*, a.name AS agent_name, a.username AS agent_username, r.name AS router_name
+      SELECT t.*, a.name AS agent_name, a.username AS agent_username, r.name AS router_name,
+        ${TX_VALIDITY_SQL} AS validity
       FROM agent_transactions t
       JOIN agents a ON a.id = t.agent_id
       LEFT JOIN routers r ON r.id = t.router_id
@@ -651,6 +682,7 @@ function getAgentTransactionById(agentId, txId) {
     `
     )
     .get(tId, aId);
+  return enrichSellerTx(row || null);
 }
 
 function topupAgent(agentId, amount, note, actorName = 'Admin') {
@@ -843,6 +875,12 @@ function genCode(len, charset) {
 }
 
 async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
+  // Nomor pembeli diperiksa SEBELUM voucher dibuat/saldo
+  // terpotong (semua jalur: APK, web, WA bot). Kosong = tanpa WA.
+  const buyerCheck = moneyPolicy.validateBuyerPhoneId(
+    opts.buyer_phone ?? opts.buyerPhone ?? '');
+  if (!buyerCheck.ok) throw moneyPolicy.noEffectError(buyerCheck.error, 400);
+  opts = { ...opts, buyer_phone: buyerCheck.phone };
   // Audit35 integrasi: maintenance sebelum saldo/MikroTik.
   try {
     require('./moneyAudit34Service').assertNotMaintenance(db, 'penjualan voucher seller');
@@ -1591,7 +1629,7 @@ module.exports = {
   upsertAgentHotspotPrice,
   updateAgentPricesBatch,
   deleteAgentHotspotPrice,
-  listAgentTransactions,
+  listAgentTransactions, countAgentTransactions,
   summarizeAgentTransactions,
   sellerBalanceReconciliation,
   getAgentTransactionById,
