@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.033042",
-  "notes": "APK v189 teknisi saja tombol Absen Pulang Sesi Kemarin zombie basis 032044",
+  "version": "2026.12.31.185735",
+  "notes": "Kartu Puncak Hari Ini dan Total Bulan Ini NOC rapi dua baris berlabel catatan ringkas tidak kepotong plus APK NOC TV v111 domain www tanpa lokal tanpa login root CA modern basis 033042",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -230,43 +230,43 @@
       "size": 156
     },
     {
-      "path": "docs/apk/gobesnet-noc-tv-v110.b64.01.txt",
-      "sha256": "91d796eea9a304c7b094f0d5f4264a30c21221f8deac70617967883d4392dd17",
+      "path": "docs/apk/gobesnet-noc-tv-v111.b64.01.txt",
+      "sha256": "93603e18b9e962c08521378170a91a4346dbb330243b37bf170fe077d7a28128",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-noc-tv-v110.b64.02.txt",
-      "sha256": "013b947733e788df73d551d0b6de02349ff6f35e58626637b67b88f072476479",
+      "path": "docs/apk/gobesnet-noc-tv-v111.b64.02.txt",
+      "sha256": "5826cc8c236f634660bd227500f176a278574d8dae359f83d245f9b94eaf7d51",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-noc-tv-v110.b64.03.txt",
-      "sha256": "50fbd922871c6017ef892062bd575ce8990b2bb5e70261ceaebebbc68fafbd61",
+      "path": "docs/apk/gobesnet-noc-tv-v111.b64.03.txt",
+      "sha256": "15785ff83b7f2df2f225e8c85272929c21172e9aa8bbaecae51fd771c5008413",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-noc-tv-v110.b64.04.txt",
-      "sha256": "48c06178ed9fcc505831aa1ab5912d696d74ea52d674bedc8c8d5bf4c8744462",
+      "path": "docs/apk/gobesnet-noc-tv-v111.b64.04.txt",
+      "sha256": "7fab264b0b1cd1421ae329c1cff921d0b05745b736e20f7e371c1aaf8df305ea",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-noc-tv-v110.b64.05.txt",
-      "sha256": "4ee0677dee55434b05832a008d3da1b5ff60690ae3beceda174a17284d727e29",
+      "path": "docs/apk/gobesnet-noc-tv-v111.b64.05.txt",
+      "sha256": "2fbc7bd7ba139ae177207ca493398423f8b9c658911f2eb9779ca4530bdabc3b",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-noc-tv-v110.b64.06.txt",
-      "sha256": "1a044f5e9c1b485d51eb5dc3c7eb2944d30da4056d45aa2940c538945342ecdc",
+      "path": "docs/apk/gobesnet-noc-tv-v111.b64.06.txt",
+      "sha256": "e5b9e4c5fd89b9ba1e417767f51cc6effed9c280239280d3716728215920f5b6",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-noc-tv-v110.b64.07.txt",
-      "sha256": "06e1373017d047fbf56d96948819624c251c193bcbc90ff8ceb9daf4bdbf3800",
-      "size": 606293
+      "path": "docs/apk/gobesnet-noc-tv-v111.b64.07.txt",
+      "sha256": "fffd031ada8e0a842bdd000cf69b385a3bf8960d1e463e110fbba2e4ddcd93cf",
+      "size": 613077
     },
     {
-      "path": "docs/apk/gobesnet-noc-tv-v110.json",
-      "sha256": "c1ea400831322b0bea3f6f68d5118df77dddf9441fe709d08c1989131b33c0c3",
+      "path": "docs/apk/gobesnet-noc-tv-v111.json",
+      "sha256": "dba12d005291293f546a8936a81f28fdd54c2f586b8d3bd0a0f1551e916e2ea0",
       "size": 154
     },
     {
@@ -454,8 +454,8 @@
     },
     {
       "path": "public/noc-app-version.json",
-      "sha256": "fe3c97522b2a0de25a047b6076c5f7d2f0948abf234dff0f4cf3892d135a1451",
-      "size": 589
+      "sha256": "2aa80a766745371b1721742e2f7319e8ab89ce6b928526bed312bf662e882f4b",
+      "size": 791
     },
     {
       "path": "public/privacy-policy.html",
@@ -1769,8 +1769,8 @@
     },
     {
       "path": "scripts/test-traffic-label-jujur.js",
-      "sha256": "bb81af5c0507712388a5e528bbcf4f7a0002cdb5d22416162d7307778e1b9ef9",
-      "size": 10607
+      "sha256": "5a685ff7b4d9fe84f674eb97e2d3c13d69caaf49a14fd242dc0d1599888ec80c",
+      "size": 10589
     },
     {
       "path": "scripts/test-traffic-voucher-interface.js",
@@ -2804,8 +2804,8 @@
     },
     {
       "path": "views/admin/mikrotik_display.ejs",
-      "sha256": "c454d05f48d5f252379f978f73c6439581d7b5853631509c36d220d6e143a5f4",
-      "size": 433955
+      "sha256": "a980029066d594ad1004e0dbb2782c0a0ad542f995aa32fc5a90cc6322767b36",
+      "size": 436713
     },
     {
       "path": "views/admin/money_review.ejs",
