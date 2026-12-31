@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.191748",
-  "notes": "NOC Ringkasan Hari Ini 5 jadi 3, Speedometer dan Puncak lebih leluasa",
+  "version": "2026.12.31.204646",
+  "notes": "Briefing seller malam pagi jujur fisik login aplikasi penjualan total dibuang",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1234,8 +1234,8 @@
     },
     {
       "path": "scripts/test-briefing-seller-2000-20261225.js",
-      "sha256": "bea48b85a18093f31384e0d495366e59a9edf5ec3765168026de3d0f8b0c65c1",
-      "size": 3459
+      "sha256": "a62959177ab66c99bf089f3223b0fbf8fb0172eb993d23bc6372f4271a070e97",
+      "size": 3752
     },
     {
       "path": "scripts/test-briefing-seller-fisik-20261225.js",
@@ -2059,8 +2059,8 @@
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "057acf937fb7150e26346b4bdaadc47a0e3bb64ffc1ca173f3691dd6e1aee03e",
-      "size": 68803
+      "sha256": "c0c56488270e181b68bc9b172d1b7fbf71483cbd3d34582eff797cb6bde67117",
+      "size": 69338
     },
     {
       "path": "services/nocService.js",
@@ -2479,8 +2479,8 @@
     },
     {
       "path": "utils/notificationMatrix.js",
-      "sha256": "8a8b944175dd4b7121198fa316a5a1e9557cb63a8b707144d5d71227f8f6f942",
-      "size": 52174
+      "sha256": "142f1132685f5952ec3349691105bf411c481d194b9f40713b4f428b77767d16",
+      "size": 52168
     },
     {
       "path": "utils/paymentCallbackGuard.js",
