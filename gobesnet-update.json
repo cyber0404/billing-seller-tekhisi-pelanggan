@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.204646",
-  "notes": "Briefing seller malam pagi jujur fisik login aplikasi penjualan total dibuang",
+  "version": "2026.12.31.204931",
+  "notes": "briefing teknisi pribadi teks persis Imam tugas sendiri",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1243,6 +1243,11 @@
       "size": 1013
     },
     {
+      "path": "scripts/test-briefing-teknisi-pribadi-20261231.js",
+      "sha256": "4faea3c54a3db596b377b5b2151960e420fa3f12e9c72a8ab30d6b06b82b0732",
+      "size": 5631
+    },
+    {
       "path": "scripts/test-buka-bruteforce-format-asli.js",
       "sha256": "d9129539c0e4b212a88822c0c6d59f8f52f1c0a05f126a07d9c848c3373263ce",
       "size": 7109
@@ -2059,8 +2064,8 @@
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "c0c56488270e181b68bc9b172d1b7fbf71483cbd3d34582eff797cb6bde67117",
-      "size": 69338
+      "sha256": "34eae1f48d4af7b541b8276003ed9400c0b59c78a5bfed801b43b363dca3c3ec",
+      "size": 79800
     },
     {
       "path": "services/nocService.js",
