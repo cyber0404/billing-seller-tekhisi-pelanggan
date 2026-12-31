@@ -3,16 +3,18 @@
  * Peringatan teknisi keluar area tugas.
  *
  * Definisi yang dipakai (sengaja konservatif agar tidak salah tuduh):
- * - Area tugas = radius 500 m dari titik tugas yang sedang dikerjakan.
+ * - Area tugas = radius dari Pengaturan admin (bawaan 500 m) dari
+ *   titik tugas yang sedang dikerjakan; peringatan bisa dimatikan
+ *   admin dan lama konfirmasi diatur admin (bawaan 3 menit).
  *   Titik tugas diambil dari event "tiba/mulai kerja" teknisi bila ada;
  *   bila tidak ada, koordinat pelanggan.
  * - Hanya tiket in_progress yang teknisi sudah tiba/mulai kerja.
  *   Perjalanan menuju tugas (belum tiba) TIDAK dianggap keluar area.
  * - Bila pusatnya koordinat pelanggan, teknisi harus pernah teramati
  *   di dalam radius dulu (koordinat pelanggan bisa salah); sesudah itu
- *   keluar radius >500 m selama >=3 menit baru diperingatkan sekali.
+ *   keluar radius selama lama konfirmasi baru diperingatkan sekali.
  * - Masih di luar: pengingat paling cepat tiap 30 menit, bukan spam.
- * - Kembali <=450 m: kabar kembali sekali. GPS basi (>5 menit),
+ * - Kembali <=90% radius: kabar kembali sekali. GPS basi (>5 menit),
  *   akurasi >100 m, belum absen, atau GPS berhenti: tidak ada transisi.
  * - Tiket selesai/dialihkan: state dibersihkan diam-diam.
  *
@@ -23,6 +25,7 @@
 let defaultDb = null;
 
 const DEFAULTS = {
+  enabled: true,
   radiusM: 500,
   returnRadiusM: 450,
   confirmOutsideMs: 3 * 60 * 1000,
@@ -35,6 +38,41 @@ function num(v) {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+const RADIUS_MIN_M = 50;
+const RADIUS_MAX_M = 5000;
+const CONFIRM_MIN_MINUTES = 1;
+const CONFIRM_MAX_MINUTES = 60;
+function parseBoolSetting(raw, fallback = true) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (raw === false || raw === 0) return false;
+  if (raw === true || raw === 1) return true;
+  const v = String(raw).trim().toLowerCase();
+  if (['false', '0', 'no', 'off', 'nonaktif', 'tidak'].includes(v)) return false;
+  if (['true', '1', 'yes', 'ya', 'on', 'aktif'].includes(v)) return true;
+  return fallback;
+}
+function parseBoundedInt(raw, min, max, fallback) {
+  const n = typeof raw === 'number' ? raw
+    : (/^\d+$/.test(String(raw ?? '').trim()) ? Number(String(raw).trim()) : NaN);
+  return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+}
+// Kebijakan pagar area tugas dari Pengaturan admin. Nilai rusak/
+// di luar rentang jatuh ke bawaan 500 m / 3 menit / aktif, tidak
+// pernah mematikan atau melonggarkan diam-diam.
+function policyFromSettings(settings = {}) {
+  const radiusM = parseBoundedInt(
+    settings.tech_task_geofence_radius_m, RADIUS_MIN_M, RADIUS_MAX_M, DEFAULTS.radiusM);
+  const confirmMinutes = parseBoundedInt(
+    settings.tech_task_geofence_confirm_minutes,
+    CONFIRM_MIN_MINUTES, CONFIRM_MAX_MINUTES, 3);
+  return {
+    enabled: parseBoolSetting(settings.tech_task_geofence_enabled, true),
+    radiusM,
+    returnRadiusM: Math.round(radiusM * 0.9),
+    confirmMinutes,
+    confirmOutsideMs: confirmMinutes * 60 * 1000
+  };
 }
 function validPoint(latRaw, lngRaw) {
   const lat = num(latRaw);
@@ -68,7 +106,19 @@ function columns(db, table) {
 }
 
 function createService(db, options = {}) {
-  const cfg = { ...DEFAULTS, ...options };
+  const { settings, fromSettings, ...rest } = options;
+  let policy = {};
+  if (settings) policy = policyFromSettings(settings);
+  else if (fromSettings) {
+    try {
+      const { getSettings } = require('../config/settingsManager');
+      policy = policyFromSettings(getSettings());
+    } catch (_) { policy = policyFromSettings({}); }
+  }
+  const cfg = { ...DEFAULTS, ...policy, ...rest };
+  if (rest.radiusM !== undefined && rest.returnRadiusM === undefined) {
+    cfg.returnRadiusM = Math.round(cfg.radiusM * 0.9);
+  }
 
   function ensureSchema() {
     db.exec(`
@@ -176,7 +226,7 @@ function createService(db, options = {}) {
     return {
       technician_id: Number(tech.id),
       technician_name: tech.name || '',
-      phase: state ? state.phase : 'no_active_task',
+      phase: extra.phase || (state ? state.phase : 'no_active_task'),
       ticket_id: state && state.ticket_id ? Number(state.ticket_id) : null,
       customer_name: extra.customer_name || '',
       customer_area: extra.customer_area || '',
@@ -184,6 +234,8 @@ function createService(db, options = {}) {
       distance_m: state && state.distance_m !== null && state.distance_m !== undefined
         ? Number(state.distance_m) : null,
       radius_m: cfg.radiusM,
+      enabled: cfg.enabled !== false,
+      confirm_minutes: Math.round(cfg.confirmOutsideMs / 60000),
       outside_since_ms: state && state.outside_since_ms
         ? Number(state.outside_since_ms) : null,
       outside_minutes: state && state.outside_since_ms && extra.nowMs
@@ -220,6 +272,12 @@ function createService(db, options = {}) {
       return statusOf(tech, null, { nowMs, reason });
     };
 
+    if (cfg.enabled === false) {
+      if (previous) {
+        db.prepare('DELETE FROM tech_geofence_state WHERE technician_id = ?').run(techId);
+      }
+      return statusOf(tech, null, { nowMs, reason: 'disabled_by_admin', phase: 'disabled' });
+    }
     if (!['1', 'true', 'yes', 'ya', 'on', 'aktif', 'enabled', 'enable', 'hidup', 'nyala', 'iya', 'benar', 'y', 't'].includes(String(tech.is_active ?? '1').trim().toLowerCase())) return clear('technician_inactive'); // Audit45 #4
     if (!checkedIn(techId)) return clear('not_checked_in');
 
@@ -320,7 +378,7 @@ function createService(db, options = {}) {
     }
 
     if (distance <= cfg.radiusM) {
-      // Zona batas 450-500 m: anggap masih di area (anti kedip GPS),
+      // Zona batas 90%-100% radius: anggap masih di area (anti kedip GPS),
       // tetapi belum cukup dekat untuk menyatakan "kembali" bila
       // sebelumnya sudah diperingatkan keluar.
       if (!(sameTask && previous.phase === 'outside')) {
@@ -445,7 +503,10 @@ function createService(db, options = {}) {
     for (const row of rows) {
       const state = row.phase ? row : null;
       map.set(Number(row.id), statusOf(
-        { id: row.id, name: row.name }, state, { nowMs }
+        { id: row.id, name: row.name },
+        cfg.enabled === false ? null : state,
+        { nowMs, ...(cfg.enabled === false
+          ? { phase: 'disabled', reason: 'disabled_by_admin' } : {}) }
       ));
     }
     return map;
@@ -465,10 +526,15 @@ const lazy = {};
 for (const method of ['ensureSchema', 'evaluateTechnician', 'evaluateAll', 'statusByTechnician']) {
   lazy[method] = (...args) => {
     if (!defaultDb) defaultDb = require('../config/database');
-    return createService(defaultDb)[method](...args);
+    return createService(defaultDb, { fromSettings: true })[method](...args);
   };
 }
 lazy._withDb = createService;
 lazy.DEFAULTS = DEFAULTS;
+lazy.policyFromSettings = policyFromSettings;
+lazy.RADIUS_MIN_M = RADIUS_MIN_M;
+lazy.RADIUS_MAX_M = RADIUS_MAX_M;
+lazy.CONFIRM_MIN_MINUTES = CONFIRM_MIN_MINUTES;
+lazy.CONFIRM_MAX_MINUTES = CONFIRM_MAX_MINUTES;
 lazy.config = { ...DEFAULTS };
 module.exports = lazy;

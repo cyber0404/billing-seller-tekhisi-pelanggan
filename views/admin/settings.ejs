@@ -642,6 +642,32 @@
           <div class="hint" style="margin-top:6px;color:var(--warning)">
             <i class="bi bi-exclamation-triangle"></i> <strong>Geofencing:</strong> Karyawan hanya bisa absen jika berada dalam radius yang ditentukan dari koordinat kantor. Nonaktifkan jika karyawan bekerja remote/lapangan.
           </div>
+          <div class="form-row" style="margin-top:12px">
+            <div class="fg">
+              <label class="fl">
+                <i class="bi bi-shield-check"></i> Peringatan Keluar Area Tugas Teknisi
+              </label>
+              <select class="fs" name="tech_task_geofence_enabled">
+                <option value="true" <%= !(settings.tech_task_geofence_enabled===false||settings.tech_task_geofence_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.tech_task_geofence_enabled??'').trim().toLowerCase())) ? 'selected' : '' %>>Aktif (Admin Diperingatkan)</option>
+                <option value="false" <%= (settings.tech_task_geofence_enabled===false||settings.tech_task_geofence_enabled===0||['0','false','off','no','tidak','nonaktif'].includes(String(settings.tech_task_geofence_enabled??'').trim().toLowerCase())) ? 'selected' : '' %>>Nonaktif</option>
+              </select>
+            </div>
+            <div class="fg">
+              <label class="fl">
+                <i class="bi bi-geo-alt"></i> Radius Area Tugas (meter)
+              </label>
+              <input type="number" class="fc" name="tech_task_geofence_radius_m" value="<%= settings.tech_task_geofence_radius_m || '500' %>" placeholder="500" min="50" max="5000" step="1">
+            </div>
+            <div class="fg">
+              <label class="fl">
+                <i class="bi bi-clock"></i> Konfirmasi Keluar Area (menit)
+              </label>
+              <input type="number" class="fc" name="tech_task_geofence_confirm_minutes" value="<%= settings.tech_task_geofence_confirm_minutes || '3' %>" placeholder="3" min="1" max="60" step="1">
+            </div>
+          </div>
+          <div class="hint" style="margin-top:6px;color:var(--muted)">
+            <i class="bi bi-info-circle"></i> Teknisi yang sedang mengerjakan tugas dan keluar radius ini selama lama konfirmasi akan memicu peringatan ke admin. Bawaan 500 meter / 3 menit. Ini hanya peringatan, tidak memblokir absen atau pekerjaan.
+          </div>
           </div>
           <div class="fg">
             <label class="fl"><%= t('admin.settings.operational_hours', 'Jam Operasional') %></label>

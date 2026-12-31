@@ -772,7 +772,7 @@ function createService(db) {
     `).all();
     let geofenceByTech = new Map();
     try {
-      geofenceByTech = techGeofence._withDb(db).statusByTechnician(nowMs);
+      geofenceByTech = techGeofence._withDb(db, { fromSettings: true }).statusByTechnician(nowMs);
     } catch (_) { /* panel GPS tetap tampil walau geofence belum siap */ }
     let integrityByTech = new Map();
     try {

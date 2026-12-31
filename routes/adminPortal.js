@@ -7581,8 +7581,15 @@ router.get('/settings', requireAdminSession, restrictToAdmin, requireSidebarMenu
     ['qris_static_enabled', true], ['login_otp_enabled', true],
     ['portal_banner_enabled', false], ['security_auto_block_enabled', true],
     ['use_builtin_acs', false], ['attendance_geofencing', true],
+    ['tech_task_geofence_enabled', true],
     ['hourly_report_enabled', true], ['tech_daily_admin_report_enabled', true],
   ]) settings[key46] = backupSvc.parseBooleanSetting(rawSettings[key46], def46);
+  // Pagar area tugas teknisi: bawaan 500 m / konfirmasi 3 menit
+  // sama perilaku lama bila admin belum pernah mengatur.
+  settings.tech_task_geofence_radius_m =
+    require('../services/techGeofenceService').policyFromSettings(rawSettings).radiusM;
+  settings.tech_task_geofence_confirm_minutes =
+    require('../services/techGeofenceService').policyFromSettings(rawSettings).confirmMinutes;
   settings.donation_qris_enabled =
     String(rawSettings.donation_qris_enabled ?? '').trim().toLowerCase() === 'disabled' ||
     !backupSvc.parseBooleanSetting(rawSettings.donation_qris_enabled, true)
@@ -7952,7 +7959,7 @@ router.post('/api/telegram/sync', requireAdminSession, async (req, res) => {
 });
 
 const SETTINGS_FORM_ALLOWLIST = new Set([
-  'admin_api_key', 'admin_password', 'admin_username', 'ai_provider', 'attendance_geofencing', 'attendance_radius', 'auto_backup_enabled', 'auto_backup_schedule', 'bank_account_holder', 'bank_account_number', 'bank_name', 'company_address', 'company_email', 'company_header', 'company_manager', 'company_phone', 'custom_ai_api_key', 'custom_ai_base_url', 'custom_ai_model', 'deepseek_api_key', 'deepseek_model', 'default_gateway', 'default_router_id', 'donation_qris_enabled', 'donation_qris_payload', 'donation_qris_qr_url', 'duitku_api_key', 'duitku_enabled', 'duitku_merchant_code', 'duitku_mode', 'footer_info', 'fonnte_webhook_secret', 'gemini_api_key', 'genieacs_password', 'genieacs_url', 'genieacs_username', 'groq_api_key', 'groq_model', 'hotspot_dns', 'login_otp_enabled', 'midtrans_enabled', 'midtrans_mode', 'meta_app_secret', 'midtrans_server_key', 'mikrotik_host', 'mikrotik_password', 'mikrotik_port', 'mikrotik_user', 'morning_briefing_enabled', 'hourly_report_enabled', 'webhook_secret', 'digiflazz_webhook_secret', 'meta_verify_token', 'meta_access_token', 'fonnte_token', 'multi_router_mode', 'noc_capacity_rx_mbps', 'noc_capacity_tx_mbps', 'noc_tv_ips', 'office_lat', 'office_lng', 'openai_api_key', 'openai_model', 'openrouter_api_key', 'openrouter_model', 'operational_hours', 'portal_banner_enabled', 'portal_banner_text', 'portal_banner_type', 'portal_hero_badge', 'portal_hero_subtitle', 'portal_hero_title', 'portal_network_status', 'portal_network_status_text', 'portal_stat_1_label', 'portal_stat_1_val', 'portal_stat_2_label', 'portal_stat_2_val', 'portal_stat_3_label', 'portal_stat_3_val', 'portal_stat_4_label', 'portal_stat_4_val', 'public_base_url', 'qris_static_enabled', 'qris_static_payload', 'qris_static_qr_url', 'security_admin_threshold', 'security_auto_block_enabled', 'security_hotspot_threshold', 'server_port', 'social_facebook', 'social_instagram', 'social_maps_url', 'social_tiktok', 'tech_daily_admin_report_enabled', 'tech_daily_admin_report_time', 'telegram_admin_id', 'telegram_bot_token', 'telegram_enabled', 'telegram_group_ai_enabled', 'telegram_notify_bruteforce_enabled', 'telegram_notify_outage_enabled', 'telegram_welcome_enabled', 'telegram_welcome_msg', 'timezone', 'tripay_api_key', 'tripay_enabled', 'tripay_merchant_code', 'tripay_mode', 'tripay_private_key', 'use_builtin_acs', 'whatsapp_admin_numbers', 'whatsapp_ai_enabled', 'whatsapp_broadcast_delay', 'whatsapp_enabled', 'xendit_api_key', 'xendit_callback_token', 'xendit_enabled'
+  'admin_api_key', 'admin_password', 'admin_username', 'ai_provider', 'attendance_geofencing', 'attendance_radius', 'auto_backup_enabled', 'auto_backup_schedule', 'bank_account_holder', 'bank_account_number', 'bank_name', 'company_address', 'company_email', 'company_header', 'company_manager', 'company_phone', 'custom_ai_api_key', 'custom_ai_base_url', 'custom_ai_model', 'deepseek_api_key', 'deepseek_model', 'default_gateway', 'default_router_id', 'donation_qris_enabled', 'donation_qris_payload', 'donation_qris_qr_url', 'duitku_api_key', 'duitku_enabled', 'duitku_merchant_code', 'duitku_mode', 'footer_info', 'fonnte_webhook_secret', 'gemini_api_key', 'genieacs_password', 'genieacs_url', 'genieacs_username', 'groq_api_key', 'groq_model', 'hotspot_dns', 'login_otp_enabled', 'midtrans_enabled', 'midtrans_mode', 'meta_app_secret', 'midtrans_server_key', 'mikrotik_host', 'mikrotik_password', 'mikrotik_port', 'mikrotik_user', 'morning_briefing_enabled', 'hourly_report_enabled', 'webhook_secret', 'digiflazz_webhook_secret', 'meta_verify_token', 'meta_access_token', 'fonnte_token', 'multi_router_mode', 'noc_capacity_rx_mbps', 'noc_capacity_tx_mbps', 'noc_tv_ips', 'office_lat', 'office_lng', 'openai_api_key', 'openai_model', 'openrouter_api_key', 'openrouter_model', 'operational_hours', 'portal_banner_enabled', 'portal_banner_text', 'portal_banner_type', 'portal_hero_badge', 'portal_hero_subtitle', 'portal_hero_title', 'portal_network_status', 'portal_network_status_text', 'portal_stat_1_label', 'portal_stat_1_val', 'portal_stat_2_label', 'portal_stat_2_val', 'portal_stat_3_label', 'portal_stat_3_val', 'portal_stat_4_label', 'portal_stat_4_val', 'public_base_url', 'qris_static_enabled', 'qris_static_payload', 'qris_static_qr_url', 'security_admin_threshold', 'security_auto_block_enabled', 'security_hotspot_threshold', 'server_port', 'social_facebook', 'social_instagram', 'social_maps_url', 'social_tiktok', 'tech_daily_admin_report_enabled', 'tech_daily_admin_report_time', 'tech_task_geofence_enabled', 'tech_task_geofence_radius_m', 'tech_task_geofence_confirm_minutes', 'telegram_admin_id', 'telegram_bot_token', 'telegram_enabled', 'telegram_group_ai_enabled', 'telegram_notify_bruteforce_enabled', 'telegram_notify_outage_enabled', 'telegram_welcome_enabled', 'telegram_welcome_msg', 'timezone', 'tripay_api_key', 'tripay_enabled', 'tripay_merchant_code', 'tripay_mode', 'tripay_private_key', 'use_builtin_acs', 'whatsapp_admin_numbers', 'whatsapp_ai_enabled', 'whatsapp_broadcast_delay', 'whatsapp_enabled', 'xendit_api_key', 'xendit_callback_token', 'xendit_enabled'
 ]);
 router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
@@ -8099,6 +8106,24 @@ router.post('/settings', requireAdminSession, restrictToAdmin, express.urlencode
     if (newSettings.attendance_geofencing !== undefined) {
       newSettings.attendance_geofencing = requireSettingBool(
         'attendance_geofencing', newSettings.attendance_geofencing);
+    }
+    if (newSettings.tech_task_geofence_enabled !== undefined) {
+      newSettings.tech_task_geofence_enabled = requireSettingBool(
+        'tech_task_geofence_enabled', newSettings.tech_task_geofence_enabled);
+    }
+    for (const [geoKey, geoMin, geoMax, geoLabel] of [
+      ['tech_task_geofence_radius_m', 50, 5000, 'Radius Area Tugas teknisi'],
+      ['tech_task_geofence_confirm_minutes', 1, 60, 'Lama konfirmasi keluar area tugas']
+    ]) {
+      if (newSettings[geoKey] !== undefined) {
+        const rawGeo = String(newSettings[geoKey]).trim();
+        const geoVal = /^\d+$/.test(rawGeo) ? Number(rawGeo) : NaN;
+        if (!Number.isInteger(geoVal) || geoVal < geoMin || geoVal > geoMax) {
+          throw new Error(geoLabel + ' harus angka bulat ' + geoMin + '-' + geoMax +
+            '. Pengaturan lama tidak diubah.');
+        }
+        newSettings[geoKey] = geoVal;
+      }
     }
     if (newSettings.tech_daily_admin_report_time !== undefined &&
         !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(newSettings.tech_daily_admin_report_time))) {

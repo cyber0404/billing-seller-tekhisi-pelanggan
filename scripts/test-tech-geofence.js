@@ -216,6 +216,71 @@ ok(map.get(1).phase === 'inside' && map.get(2).phase === 'inside' &&
    map.get(1).radius_m === 500,
   'status geofence per teknisi terbaca untuk panel admin');
 
+// 9b) Kebijakan admin: radius/konfirmasi/aktif-nonaktif.
+// Bawaan tetap 500 m / 3 menit / aktif; nilai rusak jatuh ke bawaan.
+ok(geofence.policyFromSettings({}).radiusM === 500 &&
+   geofence.policyFromSettings({}).confirmMinutes === 3 &&
+   geofence.policyFromSettings({}).enabled === true,
+  'kebijakan bawaan pagar area tugas 500 m / 3 menit / aktif');
+ok(geofence.policyFromSettings({ tech_task_geofence_radius_m: '99999',
+     tech_task_geofence_confirm_minutes: '0',
+     tech_task_geofence_enabled: 'ngawur' }).radiusM === 500,
+  'nilai kebijakan rusak jatuh ke bawaan, tidak melonggarkan diam-diam');
+// Radius admin 2000 m: titik 1,1 km yang tadi di luar kini di dalam.
+const svcWide = geofence._withDb(db, { settings: {
+  tech_task_geofence_enabled: true,
+  tech_task_geofence_radius_m: 2000,
+  tech_task_geofence_confirm_minutes: 1
+} });
+setGps(1, -7.710000, 108.500000, T0 + 71 * MIN);
+s = svcWide.evaluateTechnician(1, T0 + 71 * MIN, emit);
+ok(s.phase === 'inside' && s.radius_m === 2000 && s.confirm_minutes === 1,
+  'radius area tugas mengikuti Pengaturan admin (2000 m)');
+ok(svcWide.statusByTechnician(T0 + 71 * MIN).get(1).radius_m === 2000,
+  'status panel menampilkan radius kebijakan admin');
+// Konfirmasi admin 1 menit: keluar radius 200 m, bunyi sesudah 1 menit.
+const svcTight = geofence._withDb(db, { settings: {
+  tech_task_geofence_enabled: 'true',
+  tech_task_geofence_radius_m: '200',
+  tech_task_geofence_confirm_minutes: '1'
+} });
+setGps(1, -7.700100, 108.500000, T0 + 72 * MIN);
+svcTight.evaluateTechnician(1, T0 + 72 * MIN, emit);
+setGps(1, -7.704000, 108.500000, T0 + 73 * MIN);
+s = svcTight.evaluateTechnician(1, T0 + 73 * MIN, emit);
+ok(s.phase === 'outside_pending', 'radius admin 200 m: 440 m dianggap keluar, konfirmasi mulai');
+const beforeTight = outEvents().length;
+setGps(1, -7.704500, 108.500000, T0 + 74 * MIN + 1000);
+s = svcTight.evaluateTechnician(1, T0 + 74 * MIN + 1000, emit);
+ok(s.phase === 'outside' && outEvents().length === beforeTight + 1 &&
+   outEvents()[outEvents().length - 1].body.includes('radius 200 m'),
+  'konfirmasi admin 1 menit: peringatan bunyi sesudah 1 menit di luar');
+// Nonaktif admin: tidak ada peringatan, state dibersihkan, status jujur.
+const svcOff = geofence._withDb(db, { settings: {
+  tech_task_geofence_enabled: false,
+  tech_task_geofence_radius_m: 200,
+  tech_task_geofence_confirm_minutes: 1
+} });
+setGps(1, -7.720000, 108.500000, T0 + 80 * MIN);
+s = svcOff.evaluateTechnician(1, T0 + 80 * MIN, emit);
+ok(s.phase === 'disabled' && s.enabled === false &&
+   outEvents().length === beforeTight + 1,
+  'peringatan keluar area nonaktif admin: diam dan status disabled');
+ok(svcOff.statusByTechnician(T0 + 80 * MIN).get(1).phase === 'disabled',
+  'panel menampilkan pagar area tugas nonaktif');
+// Form + validasi admin hanya di Pengaturan admin.
+const settingsView = read('views/admin/settings.ejs');
+ok(settingsView.includes('name="tech_task_geofence_enabled"') &&
+   settingsView.includes('name="tech_task_geofence_radius_m"') &&
+   settingsView.includes('name="tech_task_geofence_confirm_minutes"') &&
+   settingsView.includes('Radius Area Tugas (meter)'),
+  'Pengaturan admin punya form pagar area tugas teknisi');
+const adminPortalSrc = read('routes/adminPortal.js');
+ok(adminPortalSrc.includes("'tech_task_geofence_radius_m'") &&
+   adminPortalSrc.includes('Radius Area Tugas teknisi') &&
+   adminPortalSrc.includes('Pengaturan lama tidak diubah'),
+  'simpan Pengaturan admin memvalidasi radius/konfirmasi area tugas');
+
 // 10) Permukaan integrasi: scanner notifikasi + panel + updater permanen.
 const adminNotifySrc = read('services/adminNotifyService.js');
 ok(adminNotifySrc.includes('techGeofenceService') &&

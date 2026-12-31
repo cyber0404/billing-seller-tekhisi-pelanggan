@@ -638,6 +638,10 @@ const RESTORE_PROTECTED_KEYS = new Set([
   // raksasa dari restore = geofencing mati diam-diam, dan
   // guard quiet mati = notifikasi WA/Telegram spam tengah malam.
   'attendance_radius',
+  // Pagar area tugas teknisi sekelas: restore tidak mematikan/
+  // melonggarkan radius peringatan keluar area diam-diam.
+  'tech_task_geofence_enabled', 'tech_task_geofence_radius_m',
+  'tech_task_geofence_confirm_minutes',
   'telegram_guard_quiet_disabled', 'wa_guard_quiet_disabled',
   'wa_guard_quiet_start', 'wa_guard_quiet_end', 'wa_guard_paused',
   'wa_guard_min_gap_ms', 'whatsapp_broadcast_delay',
@@ -693,7 +697,7 @@ const RESTORE_PROTECTED_PATTERN = new RegExp([
   // Keamanan: auto-block + ambangnya, OTP, alert brute-force,
   // jeda darurat WA, geofencing absen, otomasi isolir/tagihan.
   '^security_|otp|bruteforce|^wa_send_paused$|^automation_enabled$',
-  '^attendance_geofencing$|^auto_isolate_|^isolir_',
+  '^attendance_geofencing$|^tech_task_geofence_|^auto_isolate_|^isolir_',
   // Keamanan absensi sekelas: radius/jarak/geofence/GPS/selfie/
   // verifikasi lokasi tidak dilonggarkan file restore.
   '^attendance_.*(radius|distance|geofenc|gps|location|photo|selfie|strict|verif|security|required|enabled|disabled)',
