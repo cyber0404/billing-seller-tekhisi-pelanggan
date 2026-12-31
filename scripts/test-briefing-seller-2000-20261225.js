@@ -3,67 +3,75 @@ const b=require('../services/morningBriefingService');
 const matrix=require('../utils/notificationMatrix');
 const today=b._internals.jakartaDateString();
 const metrics={vouchers:{reportAvailable:true,bySeller:{
-  today:[{agentId:9,count:7,amount:70000,fisikCount:5,generateTotalCount:2}],
-  yesterday:[{agentId:9,count:36,amount:125000,fisikCount:30,generateTotalCount:6}],
+  today:[{agentId:9,count:7,amount:70000,fisikCount:5,generateTotalCount:9}],
+  yesterday:[{agentId:9,count:36,amount:125000,fisikCount:30,generateTotalCount:8}],
   month:[{agentId:9,count:804,amount:3077500,fisikCount:700,generateTotalCount:104}]}}};
-const orig=b.sellerBriefingData.bind(b);
-b.sellerBriefingData=(id,date,m)=>({...orig(id,date,m),balance:243500});
+// Aplikasi = penjualan tercatat tanggal jual (2 hari ini, 6 kemarin),
+// BUKAN generateTotalCount yang campur aktivasi login (9/8).
+b.sellerBriefingData=(id,date,m)=>({
+  ...b._internals.mergeSellerBriefingData(
+    {balance:243500,todayCount:2,todaySell:0,yesterdayCount:6,
+     yesterdaySell:0,monthCount:0,monthSell:0},m,id,date)});
+
+const malam=b.formatSellerBriefing({id:9,name:'EKA'},'sore',today,metrics);
+assert.equal(malam,`Assalamualaikum, selamat malam Kak EKA.
+Ini pesan sistem Billing Gobes Net.
+
+BRIEFING MALAM SELLER — GOBES NET
+Voucher fisik yang aktif/login hari ini: 5 voucher
+Penjualan voucher aplikasi hari ini: 2 voucher
+Saldo aplikasi Kakak: Rp243.500
+
+Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.
+
+Terima kasih sudah menjadi mitra Gobes Net, selamat beristirahat.
+Salam, Tim Gobes Net`);
 
 const pagi=b.formatSellerBriefing({id:9,name:'EKA'},'pagi',today,metrics);
-assert.equal(pagi,`Ini adalah pesan sistem Billing Gobes Net.
+assert.equal(pagi,`Ini pesan sistem Billing Gobes Net.
 
 Assalamualaikum, selamat pagi Kak EKA.
 Pagi baru, rezeki baru. Semangat berjualan hari ini, semoga laris manis dan berkah. Terima kasih sudah menjadi mitra Gobes Net, Kakak bagian penting dari kami.
 
-☀️ BRIEFING PAGI SELLER — GOBES NET
-📦 Penjualan Voucher Kakak Kemarin: 36 voucher
-💳 Saldo Kakak Aplikasi : Rp243.500
-Sudah termasuk voucher fisik dan aplikasi.
+BRIEFING PAGI SELLER — GOBES NET
+Voucher fisik yang aktif/login kemarin: 30 voucher
+Penjualan voucher aplikasi kemarin: 6 voucher
+Saldo aplikasi Kakak: Rp243.500
 
-Hari ini pasti bisa lebih baik dari kemarin. Pelanggan menunggu bantuan Kakak, kami di belakang Kakak. Semangat!`);
-assert.ok(!/Bulan Ini|125\.000|3\.077\.500|804/.test(pagi),
-  'pagi seller tanpa bulan ini dan nominal penjualan');
-
-const sore=b.formatSellerBriefing({id:9,name:'EKA'},'sore',today,metrics);
-assert.equal(sore,`Ini adalah pesan sistem Billing Gobes Net.
-
-Assalamualaikum, selamat sore Kak EKA.
-Terima kasih sudah berjuang membantu pelanggan hari ini. Kerja Kakak sangat berarti bagi pelanggan dan Gobes Net.
-
-🌇 BRIEFING SORE SELLER — GOBES NET
-📦 Voucher fisik hari ini: 5 voucher
-📱 Voucher aplikasi hari ini: 2 voucher
-🧾 Total hari ini: 7 voucher
-💳 Saldo aplikasi Kakak: Rp243.500
-
-Istirahat yang cukup malam ini, besok kita lanjutkan lagi dengan semangat baru. Terima kasih sudah menjadi mitra Gobes Net, Kakak bagian penting dari kami.
+Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.
 
 Salam, Tim Gobes Net`);
-assert.ok(!/Bulan|stok|target|70\.000/.test(sore),
-  'sore seller tanpa bulan/stok/target/nominal penjualan');
+assert.ok(!/Total|Bulan|selamat sore/.test(malam+pagi));
 
-const data=b.sellerBriefingData(9,today,metrics);
-const popupPagi=matrix.briefingPopupSummary('seller',metrics,data,'pagi');
-assert.equal(popupPagi,`📦 Penjualan Voucher Kakak Kemarin: 36 voucher
-💳 Saldo Kakak Aplikasi : Rp 243.500
-Sudah termasuk voucher fisik dan aplikasi.`);
-assert.ok(!/Bulan|125\.000|3\.077\.500|804/.test(popupPagi),
-  'popup pagi seller tanpa bulan ini dan nominal penjualan');
-const popupSore=matrix.briefingPopupSummary('seller',metrics,data,'sore');
-assert.equal(popupSore,`📦 Voucher fisik hari ini: 5 voucher
-📱 Voucher aplikasi hari ini: 2 voucher
-🧾 Total hari ini: 7 voucher
-💳 Saldo aplikasi Kakak: Rp 243.500`);
-assert.ok(!/Bulan|70\.000/.test(popupSore),
-  'popup sore seller tanpa bulan dan nominal penjualan');
-
-const belumTerbaca=b.formatSellerBriefing({id:9,name:'EKA'},'pagi',today,
+// Fisik belum terbaca jujur, aplikasi tetap penjualan tercatat.
+const belum=b.formatSellerBriefing({id:9,name:'EKA'},'sore',today,
   {vouchers:{reportAvailable:false}});
-assert.ok(belumTerbaca.includes(
-  'Voucher fisik belum terbaca, angka di atas dari aplikasi.'),
-  'fisik belum terbaca ditulis jujur');
+assert.ok(belum.includes(
+  'Voucher fisik yang aktif/login hari ini: belum terbaca voucher'));
+assert.ok(belum.includes(
+  'Penjualan voucher aplikasi hari ini: 2 voucher'));
+
+// Popup ringkasan label sama; popup kiriman = teks WA persis
+// (formatSellerBriefing dipakai body popup di sendMorningBriefing).
+const data=b.sellerBriefingData(9,today,metrics);
+assert.equal(matrix.briefingPopupSummary('seller',metrics,data,'sore'),
+`Voucher fisik yang aktif/login hari ini: 5 voucher
+Penjualan voucher aplikasi hari ini: 2 voucher
+Saldo aplikasi Kakak: Rp 243.500
+Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.`);
+const src=fs.readFileSync('services/morningBriefingService.js','utf8');
+assert.ok(src.includes('body: this.formatSellerBriefing('),
+  'popup seller = teks WA persis');
+
+// Retry basi: briefing malam seller kedaluwarsa akhir hari slot,
+// bukan besok 07.15 berlabel hari ini. Admin sore tetap 07.15 besok.
+const expSeller=b._internals.briefingExpiresAt(today,'sore','seller');
+assert.equal(new Date(expSeller).toISOString(),
+  new Date(`${today}T23:59:59+07:00`).toISOString());
+const expAdmin=b._internals.briefingExpiresAt(today,'sore','admin');
+assert.ok(expAdmin>expSeller);
 
 const cron=fs.readFileSync('services/cronService.js','utf8');
 assert.ok(cron.includes("['0 17 * * *', 'sore', { excludeRoles: ['seller'] }]"));
 assert.ok(cron.includes("['0 20 * * *', 'sore', { onlyRoles: ['seller'] }]"));
-console.log('briefing seller pagi+sore hangat 9/9 lulus');
+console.log('briefing seller malam+pagi persis Imam 10/10 lulus');

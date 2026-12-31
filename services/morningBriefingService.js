@@ -223,6 +223,13 @@ function briefingExpiresAt(dateWib, slotName, role) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateWib || ''))
     ? dateWib : jakartaDateString();
   if (normalizeBriefingSlot44(slotName) === 'sore') {
+    // Imam 31 Des: briefing MALAM seller yang tertahan tidak
+    // dikirim basi besok pagi berlabel "hari ini/selamat
+    // malam" saldo lama; kedaluwarsa akhir hari slot, pagi
+    // berikutnya briefing pagi mencakup kemarin.
+    if (String(role || '').toLowerCase() === 'seller') {
+      return new Date(`${date}T23:59:59+07:00`).getTime();
+    }
     return new Date(
       `${addDaysDateString(date, 1)}T07:15:00+07:00`).getTime();
   }
@@ -456,7 +463,7 @@ function settleBriefing(dbx, dedupeKey, statusIn, reason,
  * Mikhmon comment seller (bySeller mergeVoucherOmzet anti dobel).
  * bySeller amount/count sudah total, jangan ditambah recorded lagi. */
 function mergeSellerBriefingData(base, metrics, agentId, dateWib) {
-  const out={...base}; const by=metrics&&metrics.vouchers&&metrics.vouchers.bySeller;
+  const out={...base, todayApp: base.todayCount, yesterdayApp: base.yesterdayCount}; const by=metrics&&metrics.vouchers&&metrics.vouchers.bySeller;
   const today=jakartaDateString(); const yesterday=addDaysDateString(today,-1);
   out.physicalAvailable=!!(metrics&&metrics.vouchers&&metrics.vouchers.reportAvailable&&by);
   if(!out.physicalAvailable) return out;
@@ -849,50 +856,48 @@ class MorningBriefingService {
         !Number.isFinite(Number(n)) ? 'belum terbaca' : String(n);
     const sore = normalizeBriefingSlot44(slotName) === 'sore';
     const nama = String(seller.name || '').trim();
+    // Imam 31 Des 20.45 persis: fisik = aktif/login pertama
+    // hari itu (bukan terjual hari itu), aplikasi = penjualan
+    // tercatat aplikasi tanggal jual (bukan aktivasi login),
+    // total dibuang karena beda arti.
     if (sore) {
-      // Imam 25-26 Des: briefing sore seller khusus 20.00,
-      // format hangat ini; tanpa nominal penjualan/bulan/stok/target.
       const fisik = d.physicalAvailable ? d.todayFisik : null;
-      const aplikasi = d.physicalAvailable
-        ? d.todayGenerate : d.todayCount;
-      const total = d.physicalAvailable ? d.todayCount : null;
+      const aplikasi = d.todayApp !== undefined
+        ? d.todayApp : d.todayCount;
       return [
-        'Ini adalah pesan sistem Billing Gobes Net.',
+        `Assalamualaikum, selamat malam Kak ${nama}.`,
+        'Ini pesan sistem Billing Gobes Net.',
         '',
-        `Assalamualaikum, selamat sore Kak ${nama}.`,
-        'Terima kasih sudah berjuang membantu pelanggan hari ini. Kerja Kakak sangat berarti bagi pelanggan dan Gobes Net.',
+        'BRIEFING MALAM SELLER — GOBES NET',
+        `Voucher fisik yang aktif/login hari ini: ${cnt(fisik)} voucher`,
+        `Penjualan voucher aplikasi hari ini: ${cnt(aplikasi)} voucher`,
+        `Saldo aplikasi Kakak: ${rp(d.balance)}`,
         '',
-        '🌇 BRIEFING SORE SELLER — GOBES NET',
-        `📦 Voucher fisik hari ini: ${cnt(fisik)} voucher`,
-        `📱 Voucher aplikasi hari ini: ${cnt(aplikasi)} voucher`,
-        `🧾 Total hari ini: ${cnt(total)} voucher`,
-        `💳 Saldo aplikasi Kakak: ${rp(d.balance)}`,
+        'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.',
         '',
-        'Istirahat yang cukup malam ini, besok kita lanjutkan lagi dengan semangat baru. Terima kasih sudah menjadi mitra Gobes Net, Kakak bagian penting dari kami.',
-        '',
+        'Terima kasih sudah menjadi mitra Gobes Net, selamat beristirahat.',
         'Salam, Tim Gobes Net'
       ].join('\n');
     }
-    // Imam 26 Des: format pagi persis ini. Penjualan kemarin
-    // hanya jumlah voucher, tanpa nominal dan tanpa bulan ini,
-    // agar nominal besar tidak terbaca teknisi.
+    const fisik = d.physicalAvailable ? d.yesterdayFisik : null;
+    const aplikasi = d.yesterdayApp !== undefined
+      ? d.yesterdayApp : d.yesterdayCount;
     return [
-      'Ini adalah pesan sistem Billing Gobes Net.',
+      'Ini pesan sistem Billing Gobes Net.',
       '',
       `Assalamualaikum, selamat pagi Kak ${nama}.`,
       'Pagi baru, rezeki baru. Semangat berjualan hari ini, semoga laris manis dan berkah. Terima kasih sudah menjadi mitra Gobes Net, Kakak bagian penting dari kami.',
       '',
-      '☀️ BRIEFING PAGI SELLER — GOBES NET',
-      `📦 Penjualan Voucher Kakak Kemarin: ${cnt(d.yesterdayCount)} voucher`,
-      `💳 Saldo Kakak Aplikasi : ${rp(d.balance)}`,
-      d.physicalAvailable
-        ? 'Sudah termasuk voucher fisik dan aplikasi.'
-        : 'Voucher fisik belum terbaca, angka di atas dari aplikasi.',
+      'BRIEFING PAGI SELLER — GOBES NET',
+      `Voucher fisik yang aktif/login kemarin: ${cnt(fisik)} voucher`,
+      `Penjualan voucher aplikasi kemarin: ${cnt(aplikasi)} voucher`,
+      `Saldo aplikasi Kakak: ${rp(d.balance)}`,
       '',
-      'Hari ini pasti bisa lebih baik dari kemarin. Pelanggan menunggu bantuan Kakak, kami di belakang Kakak. Semangat!'
+      'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.',
+      '',
+      'Salam, Tim Gobes Net'
     ].join('\n');
   }
-
   async getFormattedBriefing(recipient = {}) {
     const metrics = await this.collectBriefingMetrics();
     return this.formatBriefingMessage(metrics, recipient);
@@ -1116,8 +1121,8 @@ class MorningBriefingService {
             type: `briefing_seller_${slotName}`,
             severity: 'info', telegram: false,
             title: `${slotName === 'sore' ? '🌇' : '☀️'} Briefing ${slotName} Seller`,
-            body: briefingPopupSummary('seller', metrics,
-              this.sellerBriefingData(a.id, dateWib, metrics), slotName),
+            body: this.formatSellerBriefing(
+              { id: a.id, name: a.name }, slotName, dateWib, metrics),
             speech: `Briefing ${slotName} seller sudah dibuat.`,
             payload: { agentId: a.id, date: dateWib, slotName, slotHour: slotName === 'sore' ? 20 : 7 }
           });
@@ -1324,10 +1329,18 @@ class MorningBriefingService {
         // 02.00 yang memotong jam tenang: jendela sore dihitung
         // ulang dan yang lebih panjang menang, briefing seller
         // 20.00 yang masih antre tidak ikut kedaluwarsa.
-        const rescuedExpiresAt = Math.max(
+        let rescuedExpiresAt = Math.max(
           Number(entry.expiresAt) || 0,
           briefingExpiresAt(entry.dateWib, entry.slotName,
             entry.role));
+        // Entry seller malam lama tidak dihidupkan melewati
+        // akhir hari slot (teks basi "hari ini").
+        if (String(entry.role || '').toLowerCase() === 'seller' &&
+            normalizeBriefingSlot44(entry.slotName) === 'sore') {
+          rescuedExpiresAt = Math.min(rescuedExpiresAt,
+            briefingExpiresAt(entry.dateWib, entry.slotName,
+              entry.role));
+        }
         const claim = claimBriefing(dbx, dedupeKey, {
           phone: entry.phone, text: entry.text, role: entry.role,
           slotName: entry.slotName, dateWib: entry.dateWib,

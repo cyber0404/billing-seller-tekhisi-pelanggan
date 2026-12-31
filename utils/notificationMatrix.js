@@ -808,19 +808,16 @@ function briefingPopupSummary(role, m = {}, seller = null,
     const sore = ['sore', 'sore hari', 'petang', 'evening', 'afternoon', '17:00', '17.00', 'jam 17.00', '17 sore'] // Audit45 #8
       .includes(String(slotName || '').trim().toLowerCase()); // Audit44 #7
     if (sore) return [
-      `📦 Voucher fisik hari ini: ${num(d.physicalAvailable ? d.todayFisik : null)} voucher`,
-      `📱 Voucher aplikasi hari ini: ${num(d.physicalAvailable ? d.todayGenerate : d.todayCount)} voucher`,
-      `🧾 Total hari ini: ${num(d.physicalAvailable ? d.todayCount : null)} voucher`,
-      `💳 Saldo aplikasi Kakak: ${rp(d.balance)}`
+      `Voucher fisik yang aktif/login hari ini: ${num(d.physicalAvailable ? d.todayFisik : null)} voucher`,
+      `Penjualan voucher aplikasi hari ini: ${num(d.todayApp !== undefined ? d.todayApp : d.todayCount)} voucher`,
+      `Saldo aplikasi Kakak: ${rp(d.balance)}`,
+      'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.'
     ].join('\n');
-    // Sama WA pagi Imam 26 Des: kemarin hanya jumlah voucher,
-    // tanpa nominal penjualan dan tanpa penjualan bulan ini.
     return [
-      `📦 Penjualan Voucher Kakak Kemarin: ${num(d.yesterdayCount)} voucher`,
-      `💳 Saldo Kakak Aplikasi : ${rp(d.balance)}`,
-      d.physicalAvailable
-        ? 'Sudah termasuk voucher fisik dan aplikasi.'
-        : 'Voucher fisik belum terbaca, angka di atas dari aplikasi.'
+      `Voucher fisik yang aktif/login kemarin: ${num(d.physicalAvailable ? d.yesterdayFisik : null)} voucher`,
+      `Penjualan voucher aplikasi kemarin: ${num(d.yesterdayApp !== undefined ? d.yesterdayApp : d.yesterdayCount)} voucher`,
+      `Saldo aplikasi Kakak: ${rp(d.balance)}`,
+      'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.'
     ].join('\n');
   }
   if (r === 'tech' || r === 'teknisi' || r === 'technician') {
