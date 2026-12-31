@@ -8,7 +8,7 @@ const { getSetting } = require('../config/settingsManager');
 const { parseMikhmonOnLogin, formatVoucherValidity, parseVoucherValiditySeconds, voucherNameDurationMismatch, resolveVoucherProfileMetadata } = require('../utils/mikhmonParser');
 const { voucherMetadataConflictLabel } = require('../utils/voucherSourceSummary');
 const { sanitizeVoucherPrefix } = require('../utils/hotspotLoginQr');
-const { generateVoucherCode, resolveVoucherCodeOptions } = require('../utils/voucherBatchCodes');
+const { generateVoucherCode, resolveVoucherCodeOptions, voucherCodeMetadata } = require('../utils/voucherBatchCodes');
 const { ensureVoucherProfileFoundation } = require('../utils/voucherProfileFoundation');
 const moneyPolicy = require('../utils/moneyRolePolicy');
 const moneyStatus42 = require('../utils/moneyStatus');
@@ -468,7 +468,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
             has_custom: true,
             router_name: mp.router_name || custom.router_name || 'Hotspot',
             prefix: mp.prefix || '',
-            code_length: mp.code_length || 8,
+            code_length: voucherCodeMetadata(mp).code_length,
             charset: mp.charset || 'numbers'
           });
         }
@@ -505,7 +505,7 @@ function getAgentPrices(agentId, { includeInactive = false } = {}) {
           has_custom: false,
           router_name: mp.router_name || 'Hotspot',
           prefix: mp.prefix || '',
-          code_length: mp.code_length || 8,
+          code_length: voucherCodeMetadata(mp).code_length,
           charset: mp.charset || 'numbers'
         });
       }
@@ -905,7 +905,7 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
           buy_price_source: 'khusus', sell_price_source: 'khusus',
           validity: masterPkg.validity,
           prefix: masterPkg.prefix || '',
-          code_length: masterPkg.code_length || 8,
+          code_length: voucherCodeMetadata(masterPkg).code_length,
           charset: masterPkg.charset || 'numbers',
           metadata_source: 'paket' };
       }
@@ -957,7 +957,7 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
         is_active: 1,
         router_name: vp.router_name || 'Hotspot',
         prefix: vp.prefix || '',
-        code_length: vp.code_length || 8,
+        code_length: voucherCodeMetadata(vp).code_length,
         charset: vp.charset || 'numbers'
       };
     }

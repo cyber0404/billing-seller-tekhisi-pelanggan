@@ -172,7 +172,7 @@
           </div>
           <div class="fg w120">
             <label class="fl"><%= t('admin.vouchers.create.length', 'Panjang') %></label>
-            <input class="fc" id="codeLength" type="number" min="4" max="16" value="8" oninput="onCodeLengthManual()">
+            <input class="fc" id="codeLength" type="number" min="4" max="16" value="6" oninput="onCodeLengthManual()">
           </div>
           <div class="fg w120">
             <label class="fl"><%= t('admin.vouchers.create.prefix', 'Awalan Kode') %></label>
@@ -192,7 +192,7 @@
           </div>
         </div>
         <div class="hint" style="margin-top:10px" id="modeHint">
-          <%= t('admin.vouchers.create.hint_default', 'Durasi diambil dari metadata profil. Harga mengikuti profil MikroTik setiap ganti profil. Awalan kode dan karakter mengikuti Paket Voucher; panjang kode bawaan 8 karakter.') %>
+          <%= t('admin.vouchers.create.hint_default', 'Durasi diambil dari metadata profil. Harga mengikuti profil MikroTik setiap ganti profil. Awalan kode dan karakter mengikuti Paket Voucher; panjang kode bawaan 6 karakter.') %>
           Batch fisik untuk seller: pilih seller-nya agar comment Mikhmon menjadi vc-nomorBatch-tanggal-seller durasi (contoh vc-9-12.22.26-Seller 7h; filter Mikhmon tampil vc-9-12.22.26-Seller 7-Jam [5]), terbaca omzet seller.
         </div>
       </div>
@@ -823,15 +823,15 @@
     syncPrintStyleControls(ps.value);
   })();
 
-  // Default panjang kode Imam: 8 karakter. Paket lama berpanjang
-  // 6 tidak boleh menimpa form lagi. Sekali Imam sengaja mengganti
+  // Default panjang kode Imam: 6 karakter. Paket lama tersimpan
+  // <=8 efektif 6, manual >8 dihormati. Sekali Imam sengaja mengganti
   // panjang manual dalam sesi ini, pilihan itu dihormati dan tidak
   // ditimpa ganti profil/prefix/charset.
   let codeLengthManual = false;
   function onCodeLengthManual() { codeLengthManual = true; }
   function safeDefaultCodeLength(prefix, charset) {
-    const minCore = charset === 'numbers' ? 6 : 5;
-    return Math.min(16, Math.max(8, String(prefix || '').length + minCore));
+    const minCore = charset === 'numbers' ? 4 : 3;
+    return Math.min(16, Math.max(6, String(prefix || '').length + minCore));
   }
   function applyDefaultCodeLength(prefix, charset, storedLength) {
     if (codeLengthManual) return;
@@ -839,7 +839,7 @@
     if (!el) return;
     el.value = String(Math.max(
       safeDefaultCodeLength(prefix, charset),
-      Math.min(16, Number(storedLength) || 8)));
+      Number(storedLength) > 8 ? Math.min(16, Number(storedLength)) : 6));
   }
   function onPrefixChanged() {
     if (codeLengthManual) return;
@@ -877,13 +877,13 @@
         document.getElementById('charset').value, pkg.code_length);
     } else if (!codeLengthManual) {
       applyDefaultCodeLength(document.getElementById('prefix')?.value || '',
-        document.getElementById('charset')?.value || 'mixed', 8);
+        document.getElementById('charset')?.value || 'mixed', 6);
     }
     let text = `${I18N.profilePricePrefix} Rp ${Number(meta.price||0).toLocaleString('id-ID')} • ${I18N.profileDurationPrefix} ${raw.validity_label || meta.validity}`;
     if (meta.source === 'paket') text += ' • Harga/durasi dari Paket Voucher (metadata MikroTik belum terbaca)';
     if (pkg) {
       const charsetLabel = pkg.charset === 'numbers' ? 'hanya angka' : (pkg.charset === 'letters' ? 'hanya huruf kecil' : 'huruf & angka');
-      text += ` • Kode: ${pkg.prefix ? 'awalan ' + pkg.prefix + ', ' : ''}${charsetLabel}, panjang ${document.getElementById('codeLength')?.value || 8}`;
+      text += ` • Kode: ${pkg.prefix ? 'awalan ' + pkg.prefix + ', ' : ''}${charsetLabel}, panjang ${document.getElementById('codeLength')?.value || 6}`;
       if (pkg.price_conflict || pkg.validity_conflict) {
         text += ` • Konflik paket: Rp ${Number(pkg.price||0).toLocaleString('id-ID')} / ${pkg.validity}; harga/durasi tidak diubah otomatis`;
       }
@@ -934,7 +934,7 @@
   async function createBatch() {
     const profile = document.getElementById('profileName')?.value;
     const qty = Number(document.getElementById('qty')?.value || 0);
-    const codeLength = Number(document.getElementById('codeLength')?.value || 8);
+    const codeLength = Number(document.getElementById('codeLength')?.value || 6);
     const charset = document.getElementById('charset')?.value || 'mixed';
     const prefix = cleanPrefixForCharset(document.getElementById('prefix')?.value || '', charset);
     const mode = document.getElementById('mode')?.value || 'voucher';

@@ -4467,7 +4467,7 @@ router.get('/app/admin/vouchers/options', requireAdminApiAuth, requireAdminOnlyA
         hotspotDns,
         defaultComment,
         // Default generate Imam 2026-12-28: Huruf & Angka, jumlah 32.
-        voucherDefaults: { prefix: '', code_length: 8, codeLength: 8, charset: 'mixed', qty: 32 },
+        voucherDefaults: { prefix: '', code_length: 6, codeLength: 6, charset: 'mixed', qty: 32 },
         charsetOptions: ['numbers', 'letters', 'mixed', 'alphanumeric_lower', 'alphanumeric_upper']
       }
     });

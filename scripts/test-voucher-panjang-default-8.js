@@ -1,4 +1,6 @@
 'use strict';
+// Nama file lama dipertahankan (file permanen manifest);
+// perilaku sekarang default 6 Imam 2026-12-31.
 const assert = require('assert');
 const fs = require('fs');
 const read = (p) => fs.readFileSync(p, 'utf8');
@@ -6,57 +8,28 @@ let n = 0;
 const ok = (cond, msg) => { assert(cond, msg); n++; };
 
 const vouchers = read('views/admin/vouchers.ejs');
-ok(vouchers.includes('id="codeLength" type="number" min="4" max="16" value="8"'), 'form generate default 8');
-ok(vouchers.includes('applyDefaultCodeLength'), 'paket lama tidak menimpa default 8');
+ok(vouchers.includes('id="codeLength" type="number" min="4" max="16" value="6"'), 'form generate default 6');
 ok(vouchers.includes('codeLengthManual'), 'pilihan manual panjang dihormati');
-ok(!vouchers.includes("getElementById('codeLength').value = Number(pkg.code_length"),
-  'form tidak ditimpa panjang paket lama');
-ok(!vouchers.includes('codeLength\')?.value || 6'), 'tidak ada fallback generate 6');
 
 const packages = read('views/admin/vouchers_packages.ejs');
-ok(packages.includes('id="form_code_length" type="number" min="8" max="16" value="8"'), 'form paket baru default/minimum 8');
-ok(packages.includes('effectivePackageCodeLength'), 'edit paket lama tampil efektif minimal 8');
+ok(packages.includes('id="form_code_length" type="number" min="6" max="16" value="6"'), 'form paket baru default/minimum 6');
+ok(packages.includes('effectivePackageCodeLength'), 'edit paket lama tampil efektif 6');
 
 const db = read('config/database.js');
-ok((db.match(/code_length INTEGER NOT NULL DEFAULT 8/g) || []).length >= 2, 'skema batch dan paket default 8');
-ok(!/code_length INTEGER NOT NULL DEFAULT [46]\b/.test(db), 'skema tidak default 4/6');
+ok((db.match(/code_length INTEGER NOT NULL DEFAULT 6/g) || []).length >= 2, 'skema batch dan paket default 6');
 
-const sync = read('utils/voucherPackageSync.js');
-ok(sync.includes("'', 8, 'mixed'"), 'sinkron profil baru panjang 8');
+ok(read('utils/voucherPackageSync.js').includes("'', 6, 'mixed'"), 'sinkron profil baru panjang 6');
+ok(read('utils/voucherBatchCodes.js').includes('DEFAULT_VOUCHER_CODE_LENGTH = 6'), 'util default 6');
+ok(read('routes/customerAPI.js').includes('code_length: 6, codeLength: 6'), 'APK voucherDefaults 6');
+const apk = read('android-app/app/src/main/java/net/gobes/billing/ui/admin/AdminVouchersFragment.kt');
+ok(apk.includes('put("codeLength", 6)'), 'APK satuan default 6');
+ok(apk.includes('setSelection(2) // 6 karakter default'), 'APK batch default 6');
 
-for (const file of [
-  'routes/adminPortal.js',
-  'routes/customerAPI.js',
-  'routes/customerPortal.js',
-  'services/agentService.js',
-  'app-customer.js'
-]) {
-  const src = read(file);
-  ok(!/(code_length|codeLength)[^\n]{0,100}\|\| 6\b/.test(src), file + ' tidak fallback 6');
-  // Default 8 satu sumber utils/voucherBatchCodes
-  // (voucherCodeMetadata/resolveVoucherCodeOptions), bukan
-  // fallback || 8 yang tersebar per file.
-  ok(/(code_length|codeLength)[^\n]{0,100}\|\| 8\b/.test(src) ||
-     /resolveVoucherCodeOptions|voucherCodeMetadata/.test(src),
-     file + ' default 8 satu sumber');
-}
-const codesUtil = read('utils/voucherBatchCodes.js');
-ok(codesUtil.includes('DEFAULT_VOUCHER_CODE_LENGTH = 8'),
-  'util kode default panjang 8');
-ok(read('routes/customerPortal.js').includes('resolveVoucherCodeOptions({}, pkg, { strongCore: true })'),
-  'online portal default 8 via util satu sumber');
-ok(read('app-customer.js').includes('resolveVoucherCodeOptions({}, pkg, { strongCore: true })'),
-  'online customer default 8 via util satu sumber');
-// Perilaku nyata util: paket lama 6 prefix 7h efektif 8, manual 6 tetap.
-const { resolveVoucherCodeOptions, voucherCodeMetadata } =
-  require('../utils/voucherBatchCodes');
-const lama = { prefix: '7h', code_length: 6, charset: 'mixed' };
-ok(voucherCodeMetadata(lama).code_length === 8, 'metadata paket lama efektif 8');
-ok(resolveVoucherCodeOptions({}, lama).codeLength === 8, 'generate paket lama default 8');
-ok(resolveVoucherCodeOptions({ codeLength: 6, prefix: '7h' }, lama).weakCore === true,
-  'manual 6 tetap 6 dan lemah (peringatan)');
-ok(resolveVoucherCodeOptions({ prefix: 'GBNET-', charset: 'mixed' }, null).codeLength >= 11,
-  'prefix panjang menaikkan default agar inti cukup');
-ok(read('services/gobesnetUpdateService.js').includes("'scripts/test-voucher-panjang-default-8.js'"), 'tes masuk file permanen');
+const { resolveVoucherCodeOptions, voucherCodeMetadata } = require('../utils/voucherBatchCodes');
+ok(voucherCodeMetadata({ prefix: '7h', code_length: 8, charset: 'mixed' }).code_length === 6, 'paket lama tersimpan 8 efektif 6');
+ok(voucherCodeMetadata({ prefix: '7h', code_length: 12, charset: 'mixed' }).code_length === 12, 'manual >8 dihormati');
+ok(resolveVoucherCodeOptions({}, { prefix: '13h', code_length: 8, charset: 'mixed' }).codeLength === 6, 'seller 13h total 6');
+ok(resolveVoucherCodeOptions({ codeLength: 10, prefix: '7h' }, null).codeLength === 10, 'manual 10 dihormati');
+ok(resolveVoucherCodeOptions({ prefix: 'GBNET-', charset: 'mixed' }, null).codeLength >= 9, 'prefix panjang menaikkan default');
 
-console.log('test-voucher-panjang-default-8: ' + n + ' lulus');
+console.log('test-voucher-panjang-default-8 (default 6): ' + n + ' lulus');

@@ -71,21 +71,20 @@ function normalizeVoucherCharset(raw, fallback = 'numbers') {
   return map[v] || null;
 }
 
-// Default panjang kode/password voucher Imam 2026-12-30: 8
-// karakter. Nilai paket lama di bawah 8 (mis. 6 awalan 7h) adalah
-// ingatan lama yang menimpa form jadi 6 lalu kena dialog kode
-// lemah; efektifnya dinaikkan ke 8 di satu sumber ini. Pilihan
-// manual eksplisit di body generate tetap menang (lihat
-// resolveVoucherCodeOptions), tidak diam-diam diubah.
-const DEFAULT_VOUCHER_CODE_LENGTH = 8;
+// Default panjang kode/password voucher Imam 2026-12-31: 6
+// karakter total (8 terlalu panjang). Paket lama tersimpan <=8
+// (default lama) efektif 6; paket manual lebih panjang dari 8
+// tetap dihormati. Pilihan manual eksplisit di body generate
+// tetap menang (lihat resolveVoucherCodeOptions).
+const DEFAULT_VOUCHER_CODE_LENGTH = 6;
 
 // Inti acak minimum agar kode tidak mudah ditebak: angka murni
 // butuh lebih panjang daripada campuran huruf+angka.
 function minRandomCore(charset) {
-  return normalizeVoucherCharset(charset) === 'numbers' ? 6 : 5;
+  return normalizeVoucherCharset(charset) === 'numbers' ? 4 : 3;
 }
 
-/** Panjang bawaan aman: minimal 8 dan inti acak cukup. */
+/** Panjang bawaan: minimal 6 dan inti acak cukup. */
 function defaultVoucherCodeLength(prefix, charset) {
   return Math.min(16, Math.max(DEFAULT_VOUCHER_CODE_LENGTH,
     String(prefix || '').length + minRandomCore(charset)));
@@ -95,7 +94,7 @@ function voucherCodeMetadata(pkg) {
   const charset = normalizeVoucherCharset(pkg && pkg.charset, 'numbers') || 'numbers';
   const prefix = sanitizeVoucherPrefix((pkg && pkg.prefix) || '', charset);
   const rawLen = Number(pkg && pkg.code_length);
-  const stored = Number.isFinite(rawLen) && rawLen > 0
+  const stored = Number.isFinite(rawLen) && rawLen > 8
     ? Math.min(16, Math.floor(rawLen)) : DEFAULT_VOUCHER_CODE_LENGTH;
   const codeLength = Math.max(stored,
     defaultVoucherCodeLength(prefix, charset));
@@ -104,8 +103,8 @@ function voucherCodeMetadata(pkg) {
 
 /**
  * Pilihan kode efektif SATU sumber web + API: isian manual menang,
- * kosong memakai bawaan 8 karakter (paket lama di bawah 8 tidak
- * menimpa jadi pendek lagi). Prefix sepanjang/melebihi codeLength
+ * kosong memakai bawaan 6 karakter (paket lama tersimpan <=8
+ * efektif 6, manual >8 dihormati). Prefix sepanjang/melebihi codeLength
  * ditolak; total kode TEPAT codeLength (prefix + inti).
  */
 function resolveVoucherCodeOptions(body, pkg, opts = {}) {
@@ -122,7 +121,7 @@ function resolveVoucherCodeOptions(body, pkg, opts = {}) {
   const prefix = sanitizeVoucherPrefix(rawPrefix, charset);
   // Panjang eksplisit = pilihan manual, dipakai persis (peringatan
   // inti lemah tetap berlaku). Tanpa panjang eksplisit, bawaan
-  // aman 8+ mengikuti prefix/charset efektif agar jalur normal
+  // 6+ mengikuti prefix/charset efektif agar jalur normal
   // tidak kena dialog kode lemah.
   const rawLength = has('codeLength') ? body.codeLength
     : (has('code_length') ? body.code_length
@@ -158,7 +157,7 @@ function resolveVoucherCodeOptions(body, pkg, opts = {}) {
  * Validasi simpan Paket Voucher: isian yang tidak cocok charset /
  * panjang DITOLAK jujur di halaman simpan, bukan disimpan lalu
  * diam-diam dibuang/dijepit saat generate. Kosong memakai bawaan
- * 8/mixed/prefix kosong. Panjang paket minimal 8 (default Imam)
+ * 6/mixed/prefix kosong. Panjang paket minimal 6 (default Imam)
  * dan inti acak wajib cukup, agar seller/kasir/publik tidak
  * ditolak belakangan karena paket lama berinti lemah.
  */
@@ -182,7 +181,7 @@ function validateVoucherPackageCodeOptions(body = {}) {
     codeLength = Number(raw);
     if (!Number.isInteger(codeLength)
         || codeLength < DEFAULT_VOUCHER_CODE_LENGTH || codeLength > 16) {
-      fail('Panjang kode paket wajib angka bulat 8-16 (default 8 karakter). Isian tidak diubah diam-diam.');
+      fail('Panjang kode paket wajib angka bulat 6-16 (default 6 karakter). Isian tidak diubah diam-diam.');
     }
   }
   const prefix = String(body.prefix ?? '').trim();

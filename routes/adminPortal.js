@@ -4842,7 +4842,7 @@ router.get('/api/vouchers/packages', requireAdminSession, async (req, res) => {
         const conflict = conflictById.get(Number(r.id)) || null;
         return {
           ...r,
-          // Panjang efektif default 8: paket lama 6 tidak tampil
+          // Panjang efektif default 6: paket lama tersimpan <=8 tampil 6
           // pendek lagi, sama dengan yang dipakai generate.
           code_length: voucherCodeMetadata(r).code_length,
           router_name: r.router_name || 'Router tidak tercatat',

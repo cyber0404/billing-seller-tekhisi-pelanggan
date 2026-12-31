@@ -90,7 +90,7 @@ function makeBatchCode(batch) {
   const charset = normalizeVoucherCharset(batch.charset, 'numbers') || 'numbers';
   const prefix = sanitizeVoucherPrefix(batch.prefix || '', charset);
   const codeLength = Math.max(4, Math.min(16,
-    Math.floor(Number(batch.code_length)) || 8));
+    Math.floor(Number(batch.code_length)) || 6));
   const coreLen = Math.max(1, codeLength - prefix.length);
   const userCode = prefix + generateVoucherCode(coreLen, charset);
   const passCode = batch.mode === 'member'

@@ -1097,8 +1097,8 @@ class AdminVouchersFragment : Fragment() {
         val spCodeLen = Spinner(ctx).apply {
             background = createInputBackground()
             setPaddingDp(16, 16, 16, 16)
-            adapter = createDarkSpinnerAdapter(ctx, listOf("4 Karakter", "5 Karakter", "6 Karakter", "7 Karakter", "8 Karakter"))
-            setSelection(4) // 8 karakter default
+            adapter = createDarkSpinnerAdapter(ctx, listOf("4 Karakter", "5 Karakter", "6 Karakter", "7 Karakter", "8 Karakter", "9 Karakter", "10 Karakter", "11 Karakter", "12 Karakter"))
+            setSelection(2) // 6 karakter default Imam
         }
         batchContainer.addView(tvCodeLenLabel)
         batchContainer.addView(spCodeLen)
@@ -1229,7 +1229,7 @@ class AdminVouchersFragment : Fragment() {
                         return@setOnClickListener
                     }
                     val prefix = etPrefix.text.toString().trim()
-                    val len = spCodeLen.selectedItemPosition + 4 // 4 to 8
+                    val len = spCodeLen.selectedItemPosition + 4 // 4 to 12
                     // Label -> charset server: Angka=numbers,
                     // Huruf Kecil=alphanumeric_lower, Besar=alphanumeric_upper.
                     val charset = when (spCharset.selectedItemPosition) {
@@ -1339,9 +1339,9 @@ class AdminVouchersFragment : Fragment() {
                     if (comment.isNotEmpty()) put("comment", comment)
                 }
                 if (buyerPhone.isNotEmpty()) put("buyerPhone", buyerPhone)
-                // Generate otomatis satuan: default 8 karakter angka saja.
+                // Generate otomatis satuan: default 6 karakter angka saja.
                 if (username.isEmpty()) {
-                    put("codeLength", 8)
+                    put("codeLength", 6)
                     put("charset", "numbers")
                 }
                 if (routerId > 0) put("routerId", routerId)

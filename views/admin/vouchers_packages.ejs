@@ -171,7 +171,7 @@
           </div>
           <div class="fg">
             <label class="fl">Panjang Kode (Jumlah Digit) *</label>
-            <input class="fc" id="form_code_length" type="number" min="8" max="16" value="8" required>
+            <input class="fc" id="form_code_length" type="number" min="6" max="16" value="6" required>
           </div>
         </div>
 
@@ -392,7 +392,7 @@
             <td class="fw6" style="color:var(--success)">${priceCell}</td>
             <td><span class="badge bp">${esc(p.validity_label || p.validity || '-')}</span>${locked30 && p.validity ? `<div class="hint">metadata lama ${esc(p.validity)}</div>` : ''}${p.conflict?.validity_conflict ? `<div class="conflict-note">MikroTik ${esc(p.mikrotik_validity_label || p.mikrotik_validity)}</div>` : ''}${p.duration_mismatch ? ` <span class="badge bw" title="Nama paket menjanjikan ${esc(p.duration_mismatch.expectedLabel)}, masa aktif nyata ${esc(p.duration_mismatch.actualLabel)}. Harga dan voucher aktif tidak diubah otomatis. Keputusan pemilik: ganti nama profil di MikroTik mengikuti durasi nyata, atau ubah durasi profil mengikuti nama.">⚠ nama ${esc(p.duration_mismatch.expectedLabel)} ≠ nyata ${esc(p.duration_mismatch.actualLabel)}</span>` : ''}</td>
             <td class="mono">${p.prefix ? esc(p.prefix) : '<span class="text-muted">—</span>'}</td>
-            <td class="text-center">${esc(Math.max(8, Number(p.code_length) || 8))} digit</td>
+            <td class="text-center">${esc(Number(p.code_length) > 8 ? Math.min(16, Number(p.code_length)) : 6)} digit</td>
             <td>${charsetText}</td>
             <td>${p.stock_available === null || p.stock_available === undefined ? '<span class="text-muted">Belum terbaca</span>' : `<b>${Number(p.stock_available).toLocaleString('id-ID')}</b> tersedia<div class="hint">terpakai ${Number(p.stock_used || 0).toLocaleString('id-ID')} • online ${Number(p.stock_online || 0).toLocaleString('id-ID')} • total ${Number(p.stock_total || 0).toLocaleString('id-ID')}</div>`}</td>
             <td>${statusBadge}</td>
@@ -539,11 +539,12 @@
     return parseMikhmonOnLogin(p.onLogin || p['on-login']);
   }
 
-  // Default panjang kode Imam 8 karakter: paket lama 6 tampil
-  // efektif 8 (inti acak cukup), bukan menimpa form jadi pendek.
+  // Default panjang kode Imam 6 karakter: paket lama tersimpan
+  // <=8 tampil efektif 6, manual >8 dihormati.
   function effectivePackageCodeLength(prefix, charset, stored) {
-    const minCore = charset === 'numbers' ? 6 : 5;
-    return Math.min(16, Math.max(8, Number(stored) || 8,
+    const minCore = charset === 'numbers' ? 4 : 3;
+    return Math.min(16, Math.max(6,
+      Number(stored) > 8 ? Number(stored) : 6,
       String(prefix || '').length + minCore));
   }
 

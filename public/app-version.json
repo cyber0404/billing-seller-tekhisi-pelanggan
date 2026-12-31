@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 73,
-    "versionName": "1.9.1",
+    "versionCode": 74,
+    "versionName": "1.9.2",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v191.apk",
-    "sha256": "0ff5dc0bd223862e5ca35e6ffdbf48d8b4145acdb0a32f1acfbd8e02f5d01801",
+    "apkFileName": "GobesNet-Billing-v192.apk",
+    "sha256": "fa65a73d70fd9bff79abc797550c5af031388f09559765f337447f81be1dd557",
     "forceUpdate": false,
-    "releaseNotes": "APK v191 seller: WA voucher ke pembeli disertai gambar voucher seperti voucher fisik berwarna profil + QR masuk hotspot, teks singkat di bawah gambar. Username=password sama tampil satu Kode Voucher di gambar, teks WA, dan struk; beda tetap dua baris. Gambar gagal, teks tetap terkirim. Created by Cyber 004."
+    "releaseNotes": "APK v192: default kode voucher 6 karakter (batch dan satuan admin), pilihan manual lebih panjang tetap bisa dipilih. Seller tetap gambar voucher WA + Kode Voucher satu baris. Created by Cyber 004."
   },
-  "releaseNotes": "APK v191 seller: WA voucher ke pembeli disertai gambar voucher seperti voucher fisik berwarna profil + QR masuk hotspot, teks singkat di bawah gambar. Username=password sama tampil satu Kode Voucher di gambar, teks WA, dan struk; beda tetap dua baris. Gambar gagal, teks tetap terkirim. Created by Cyber 004."
+  "releaseNotes": "APK v192: default kode voucher 6 karakter (batch dan satuan admin), pilihan manual lebih panjang tetap bisa dipilih. Seller tetap gambar voucher WA + Kode Voucher satu baris. Created by Cyber 004."
 }

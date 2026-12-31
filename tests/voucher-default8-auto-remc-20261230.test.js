@@ -1,9 +1,8 @@
 'use strict';
-// Imam 2026-12-30: "Ya sudah aktifkan password default 8
-// karakter saja" + fondasi remc otomatis tanpa konfirmasi.
-// Paket lama 7-Jam (code_length 6, awalan 7h, mode rem) adalah
-// kasus nyatanya: form tertimpa jadi 6, inti acak 4, kena dialog
-// kode lemah + dialog perbaikan fondasi. Sekarang: default 8 di
+// Imam 2026-12-31: default kode 6 karakter (8 terlalu panjang),
+// menggantikan default 8 2026-12-30 + fondasi remc otomatis.
+// Paket lama tersimpan <=8 efektif 6, manual >8 dihormati.
+// Sekarang: default 6 di
 // semua permukaan server, pilihan manual dihormati, peringatan
 // lemah hanya untuk manual lemah, profil rem diperbaiki remc
 // otomatis (harga/durasi/cost sama, hanya on-login), gagal
@@ -66,53 +65,54 @@ function mockMikrotik(profile, opts = {}) {
   };
 }
 
-test('default 8: paket lama 6 awalan 7h efektif 8, inti cukup', () => {
-  assert.equal(DEFAULT_VOUCHER_CODE_LENGTH, 8);
-  assert.equal(voucherCodeMetadata(PKG_LAMA).code_length, 8);
+test('default 6: paket lama tersimpan 8 awalan 7h efektif 6', () => {
+  assert.equal(DEFAULT_VOUCHER_CODE_LENGTH, 6);
+  assert.equal(voucherCodeMetadata(PKG_LAMA).code_length, 6);
+  assert.equal(voucherCodeMetadata({ ...PKG_LAMA, code_length: 8 }).code_length, 6);
   const opts = resolveVoucherCodeOptions({}, PKG_LAMA);
-  assert.equal(opts.codeLength, 8);
+  assert.equal(opts.codeLength, 6);
   assert.equal(opts.prefix, '7h');
-  assert.equal(opts.coreLength, 6);
+  assert.equal(opts.coreLength, 4);
   assert.equal(opts.weakCore, false,
     'jalur normal tidak kena dialog kode lemah');
-  // Tanpa paket sama sekali: 8 angka.
-  assert.equal(resolveVoucherCodeOptions({}, null).codeLength, 8);
-  // Paket lebih panjang dari 8 dipertahankan.
+  // Tanpa paket sama sekali: 6 angka.
+  assert.equal(resolveVoucherCodeOptions({}, null).codeLength, 6);
+  // Paket manual lebih panjang dari 8 dipertahankan.
   assert.equal(resolveVoucherCodeOptions({},
     { prefix: '', code_length: 12, charset: 'mixed' }).codeLength, 12);
   // Prefix panjang menaikkan bawaan agar inti cukup.
   const panjang = resolveVoucherCodeOptions(
     { prefix: 'GOBESNET', charset: 'mixed' }, null);
-  assert.equal(panjang.codeLength, 13);
+  assert.equal(panjang.codeLength, 11);
   assert.equal(panjang.weakCore, false);
 });
 
 test('pilihan manual dihormati; lemah hanya manual lemah', () => {
   const manual = resolveVoucherCodeOptions(
-    { codeLength: 6, prefix: '7h', charset: 'mixed' }, PKG_LAMA);
-  assert.equal(manual.codeLength, 6, 'manual tidak diam-diam diubah');
+    { codeLength: 4, prefix: '7h', charset: 'mixed' }, PKG_LAMA);
+  assert.equal(manual.codeLength, 4, 'manual tidak diam-diam diubah');
   assert.equal(manual.weakCore, true, 'peringatan hanya manual lemah');
   const manualKuat = resolveVoucherCodeOptions(
     { codeLength: 10, prefix: '7h', charset: 'mixed' }, PKG_LAMA);
   assert.equal(manualKuat.codeLength, 10);
   assert.equal(manualKuat.weakCore, false);
-  // Seller/kasir/publik (strongCore) paket lama kini lolos 8.
+  // Seller/kasir/publik (strongCore) paket lama lolos default 6.
   const kuat = resolveVoucherCodeOptions({}, PKG_LAMA,
     { strongCore: true });
-  assert.equal(kuat.codeLength, 8);
+  assert.equal(kuat.codeLength, 6);
 });
 
-test('simpan paket: panjang minimal 8 dan inti cukup', () => {
+test('simpan paket: panjang minimal 6 dan inti cukup', () => {
   assert.throws(() => validateVoucherPackageCodeOptions(
-    { code_length: 6, prefix: '7h', charset: 'mixed' }), /8-16/);
+    { code_length: 5, prefix: '7h', charset: 'mixed' }), /6-16/);
   assert.throws(() => validateVoucherPackageCodeOptions(
     { code_length: 8, prefix: 'GOBESN', charset: 'mixed' }),
     /Inti acak/);
   const ok = validateVoucherPackageCodeOptions(
-    { code_length: 8, prefix: '7h', charset: 'mixed' });
-  assert.equal(ok.codeLength, 8);
+    { code_length: 6, prefix: '7h', charset: 'mixed' });
+  assert.equal(ok.codeLength, 6);
   assert.equal(ok.weakCore, false);
-  assert.equal(validateVoucherPackageCodeOptions({}).codeLength, 8);
+  assert.equal(validateVoucherPackageCodeOptions({}).codeLength, 6);
 });
 
 test('auto-remc: rem 7-Jam jadi remc, hanya on-login, audit', async () => {
@@ -209,14 +209,14 @@ test('permintaan bersamaan: satu update, satu audit', async () => {
     'satu memperbaiki, satu melihat sudah remc');
 });
 
-test('batch 5 voucher sellertest: rem auto-fix, 5 kode unik 8', async () => {
+test('batch 5 voucher sellertest: rem auto-fix, 5 kode unik 6', async () => {
   const mikrotik = mockMikrotik(profileRem());
   const fondasi = await ensureVoucherProfileFoundation({
     profile: profileRem(), routerId: 2, pkg: PKG_LAMA,
     mikrotikService: mikrotik, audit: () => true });
   assert.equal(fondasi.fixed, true);
   const opts = resolveVoucherCodeOptions({}, PKG_LAMA);
-  assert.equal(opts.codeLength, 8);
+  assert.equal(opts.codeLength, 6);
   const items = generateUniqueVoucherCodes({
     qty: 5,
     makeCode: () => ({ userCode: opts.prefix
@@ -226,7 +226,7 @@ test('batch 5 voucher sellertest: rem auto-fix, 5 kode unik 8', async () => {
   const codes = items.map((x) => x.userCode);
   assert.equal(new Set(codes).size, 5, '5 kode unik');
   for (const code of codes) {
-    assert.equal(code.length, 8);
+    assert.equal(code.length, 6);
     assert.ok(code.startsWith('7h'));
   }
   // Harga batch sellertest tetap Rp2.500, durasi 7h.
@@ -267,16 +267,16 @@ test('semua permukaan server memakai auto-fix + default satu sumber', () => {
   assert.ok(sell.indexOf('ensureVoucherProfileFoundation')
     < sell.indexOf('addHotspotUser'),
     'seller auto-fix sebelum user/saldo');
-  // APK options default 8 tetap.
+  // APK options default 6.
   assert.ok(read('routes/customerAPI.js').includes(
-    'voucherDefaults: { prefix: \'\', code_length: 8, codeLength: 8'));
+    'voucherDefaults: { prefix: \'\', code_length: 6, codeLength: 6'));
   // Pembayaran tidak disentuh paket ini: tidak ada auto-fix di
   // service pembayaran.
   assert.ok(!read('services/paymentService.js')
     .includes('voucherProfileFoundation'));
 });
 
-test('render EJS voucher+paket default 8, JS inline sah', async () => {
+test('render EJS voucher+paket default 6, JS inline sah', async () => {
   let ejs;
   try { ejs = require('ejs'); } catch (_) {
     ejs = require(path.join(root, '..', '..', 'local-test',
@@ -299,15 +299,15 @@ test('render EJS voucher+paket default 8, JS inline sah', async () => {
   };
   const html = await ejs.renderFile(
     path.join(root, 'views/admin/vouchers.ejs'), locals);
-  assert.match(html, /id="codeLength"[^>]*value="8"/,
-    'form pertama dibuka panjang 8');
+  assert.match(html, /id="codeLength"[^>]*value="6"/,
+    'form pertama dibuka panjang 6');
   assert.ok(!html.includes('Perbaiki profil ini jadi remc sekarang?'),
     'tanpa dialog konfirmasi fondasi');
   assert.ok(html.includes('codeLengthManual'),
     'pilihan manual panjang dijaga');
   const pkgHtml = await ejs.renderFile(
     path.join(root, 'views/admin/vouchers_packages.ejs'), locals);
-  assert.match(pkgHtml, /id="form_code_length"[^>]*min="8"[^>]*value="8"/);
+  assert.match(pkgHtml, /id="form_code_length"[^>]*min="6"[^>]*value="6"/);
   for (const [name, out] of [['vouchers', html], ['packages', pkgHtml]]) {
     const scripts = [...out.matchAll(
       /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
