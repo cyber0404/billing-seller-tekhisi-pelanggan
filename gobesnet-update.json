@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.215619",
-  "notes": "notifikasi teknisi wajib bunyi teguran tiket per jam APK v190",
+  "version": "2026.12.31.222615",
+  "notes": "gambar voucher WA seller Kode Voucher satu baris APK v191",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -170,63 +170,58 @@
       "size": 3179
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.01.txt",
-      "sha256": "f10e2db995b50acd34856f9df6e298be3892bf7ffcfa6fb924e4b55584b09fc7",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.01.txt",
+      "sha256": "6825d92cf31f3ddfb19234f1f145e54e03a667a36424b450c361c0075b02d723",
+      "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.02.txt",
-      "sha256": "68100df8533a0080515d7dab68e15aba4ba7dee04bd2655376c98550b737b8fd",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.02.txt",
+      "sha256": "7a0e3be0308baa5c62215df0bb4542d3a5b9509a45786f9a112f9db7b829569c",
+      "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.03.txt",
-      "sha256": "0f17e5e20cef4c08869eed2d3d24159718ad517802b7f5b016bbb70232c77bd8",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.03.txt",
+      "sha256": "39b49952a23d78ab02c756c7440aff7fdca6a20096f11f4219e52e26c17687bb",
+      "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.04.txt",
-      "sha256": "c60297ef396126c098ca6b3a5b7a379e3cf65e6b0f1071c4f54078d29a6072c7",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.04.txt",
+      "sha256": "7a0d2a622341840e5d1ece2fb92d0c0ceebcb6f66e4ce9a9cb215f8796e185f2",
+      "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.05.txt",
-      "sha256": "307ade7d6b6289c778c79fe507e86f6a36e93e067e594d32fe89d3e3dc7b5db9",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.05.txt",
+      "sha256": "df40e53689c2ae2712ac7546d9555f6d9eeea0b1e96b1d00ce1b54db0e3e4f48",
+      "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.06.txt",
-      "sha256": "ea3cbe4fa0169055636576962f6b464583d743e413676fae06df364f99a4fe91",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.06.txt",
+      "sha256": "e0887355212193b305ce754cb9b0c2a6bc723de49b961007ad19665b50d58361",
+      "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.07.txt",
-      "sha256": "78f582bb76adfe40c047696261586d045bf272fed947d75228c5bbbeb7369aab",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.07.txt",
+      "sha256": "67ee5b2e1f2c06abc4adbc012a13bc3a65300caa73b07550fa5f6a6d1f9d3d31",
+      "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.08.txt",
-      "sha256": "f116a0c9ffc0b39fa0af4fdf9d356a92de2ddc55996a22c2a27febfd65372ffd",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.08.txt",
+      "sha256": "e81999f172106a09855fcd5f7b66eb31315e6e9b1b77ba2314e6a69476d10782",
+      "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.09.txt",
-      "sha256": "ba273e08f683a905415c1128de4393c244b477cc7550f9104ed859cb1a2a2862",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.09.txt",
+      "sha256": "b1b6fdbf0397775e3952657d7017099c891ce63c5ad7bec390c82ddc5f8444cd",
+      "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.10.txt",
-      "sha256": "aaa774ef3fb5bbb12053e8161068153327094bbc2ad8c3760a78bc627121c172",
-      "size": 997710
+      "path": "docs/apk/gobesnet-billing-v191.b64.10.txt",
+      "sha256": "7060547c6401aae8deb6cdf2998f1f52ad0ec40d5093668163a370b6b5acffdb",
+      "size": 990809
     },
     {
-      "path": "docs/apk/gobesnet-billing-v190.b64.11.txt",
-      "sha256": "d8c0a8fd43e4dbb2b0b88632e006f84244e43d1b100536490f0948f6c582f971",
-      "size": 11828
-    },
-    {
-      "path": "docs/apk/gobesnet-billing-v190.json",
-      "sha256": "c13f9ffaa618ef7d1c62ea15ff1a457df0877b7bdb0ceac9d9525f138b4e7779",
+      "path": "docs/apk/gobesnet-billing-v191.json",
+      "sha256": "8ee12669f22fd0404523fad5bf4ec97bb4007cc253fbe21e291afae5b8996923",
       "size": 156
     },
     {
@@ -344,8 +339,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "6c43b0921833f544627d7ddd1e246a586856884a7bd274784cbd0616f6d69ab5",
-      "size": 1024
+      "sha256": "89b10efd2e1cedbf4e880810013296d44fc7e5d8a8f1345592cda2f68febcaa5",
+      "size": 984
     },
     {
       "path": "public/css/admin.css",
@@ -489,13 +484,13 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "af08975c9e81718abaa7d61eaae02aa5bcc977c2786266fd5bfe0e367d347ed2",
-      "size": 741966
+      "sha256": "4062f0efa125910f5be180818dbe2e7628df3f8333f620c6f540e5ead3a53742",
+      "size": 742269
     },
     {
       "path": "routes/agentPortal.js",
-      "sha256": "79a7f92bfd77510bd14b2000d2e28526693d3d2030aef78678c215a5b904fadf",
-      "size": 45286
+      "sha256": "8f7b46d9b21bf80b67fae3b80483cc6d68e22d8e8c0435ea1d0df9c2dd8a912c",
+      "size": 47026
     },
     {
       "path": "routes/collectorPortal.js",
@@ -504,13 +499,13 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "a34dadb488f881c70ec60c58ebd2c681338e55cd9816205cd36e98c99041cded",
-      "size": 792871
+      "sha256": "5cd06808826d042e1334d3038c36c059c4d4b1a02922addcddc19b455d69fa97",
+      "size": 793620
     },
     {
       "path": "routes/customerPortal.js",
-      "sha256": "001d3d270087a943c06aaa1e8fb8b9a14ae65f16a1b26bf9cafd38672233853a",
-      "size": 291495
+      "sha256": "e547e0d1090b0b9e988874649a4c47ba7e3d856c4ce164042314841c39aebd47",
+      "size": 292279
     },
     {
       "path": "routes/financePortal.js",
@@ -2044,8 +2039,8 @@
     },
     {
       "path": "services/moneyAudit33Service.js",
-      "sha256": "b6d249442c2b2c2cbdd8ef169e87b662f856dd4281ec5ca3952f03afa42e7fae",
-      "size": 38551
+      "sha256": "9f7086951ca67f61ba1d068cf74fbcd248a907a9277d681c453ffd50d98979d3",
+      "size": 38858
     },
     {
       "path": "services/moneyAudit34Service.js",
@@ -2653,6 +2648,11 @@
       "size": 104809
     },
     {
+      "path": "utils/voucherWaImage.js",
+      "sha256": "b9b9211558267e3c805968e3e0285271ba7eb4a5ab3c6fcdbc56cacec0a4023d",
+      "size": 6087
+    },
+    {
       "path": "utils/waGuard.js",
       "sha256": "30569a93b6946c61cac788e2e7bb2fb946f050027db4cdee40bf979ed1e5e69e",
       "size": 33849
@@ -2999,8 +2999,8 @@
     },
     {
       "path": "views/agent/dashboard.ejs",
-      "sha256": "85d62a64fcc94f7807369e95a03472a7185e12f5a4756ca037c7576acc4de0ee",
-      "size": 59956
+      "sha256": "9e2124df9e2736fca0c85e15a302139bcde5e9b875dd7b62dd82b5f733921033",
+      "size": 60736
     },
     {
       "path": "views/agent/login.ejs",
