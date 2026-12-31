@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.222615",
-  "notes": "gambar voucher WA seller Kode Voucher satu baris APK v191",
+  "version": "2026.12.31.224826",
+  "notes": "default kode voucher 6 karakter APK v192",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -91,7 +91,7 @@
     },
     {
       "path": "config/database.js",
-      "sha256": "74baf2626a20f36095c5001c86f720db3622cd0aa762af3af2f8a5f40034fc98",
+      "sha256": "3a8fe09711d8013d5dbd8b13ce2d129c22da87fad6df97eb831b51e8ae267e8e",
       "size": 76490
     },
     {
@@ -170,58 +170,58 @@
       "size": 3179
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.01.txt",
+      "path": "docs/apk/gobesnet-billing-v192.b64.01.txt",
       "sha256": "6825d92cf31f3ddfb19234f1f145e54e03a667a36424b450c361c0075b02d723",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.02.txt",
+      "path": "docs/apk/gobesnet-billing-v192.b64.02.txt",
       "sha256": "7a0e3be0308baa5c62215df0bb4542d3a5b9509a45786f9a112f9db7b829569c",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.03.txt",
+      "path": "docs/apk/gobesnet-billing-v192.b64.03.txt",
       "sha256": "39b49952a23d78ab02c756c7440aff7fdca6a20096f11f4219e52e26c17687bb",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.04.txt",
+      "path": "docs/apk/gobesnet-billing-v192.b64.04.txt",
       "sha256": "7a0d2a622341840e5d1ece2fb92d0c0ceebcb6f66e4ce9a9cb215f8796e185f2",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.05.txt",
-      "sha256": "df40e53689c2ae2712ac7546d9555f6d9eeea0b1e96b1d00ce1b54db0e3e4f48",
+      "path": "docs/apk/gobesnet-billing-v192.b64.05.txt",
+      "sha256": "dfbbb1756839c162e4e89e5739105dbb4b490098b402eacbb8d5c07a6ef33c90",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.06.txt",
-      "sha256": "e0887355212193b305ce754cb9b0c2a6bc723de49b961007ad19665b50d58361",
+      "path": "docs/apk/gobesnet-billing-v192.b64.06.txt",
+      "sha256": "5e8513a6a1ec93d01ccae6080e054ee8bba312a065e5812c9e09432116f7cae8",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.07.txt",
-      "sha256": "67ee5b2e1f2c06abc4adbc012a13bc3a65300caa73b07550fa5f6a6d1f9d3d31",
+      "path": "docs/apk/gobesnet-billing-v192.b64.07.txt",
+      "sha256": "b1312d885cd1caf5cba13bc962ef00d252d41c5e26581e2b0900b05e8e463041",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.08.txt",
-      "sha256": "e81999f172106a09855fcd5f7b66eb31315e6e9b1b77ba2314e6a69476d10782",
+      "path": "docs/apk/gobesnet-billing-v192.b64.08.txt",
+      "sha256": "6374904afc09f17db3d7a0accf41f4f9e79b6e5b542be25f1291273fe04733b3",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.09.txt",
-      "sha256": "b1b6fdbf0397775e3952657d7017099c891ce63c5ad7bec390c82ddc5f8444cd",
+      "path": "docs/apk/gobesnet-billing-v192.b64.09.txt",
+      "sha256": "bd8000f5c7b5d7a8d2116371b79df4baa4338855f7475f7dd63fa7dbd3e820c6",
       "size": 1000001
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.b64.10.txt",
-      "sha256": "7060547c6401aae8deb6cdf2998f1f52ad0ec40d5093668163a370b6b5acffdb",
-      "size": 990809
+      "path": "docs/apk/gobesnet-billing-v192.b64.10.txt",
+      "sha256": "effc4af2eb08a5e620783143be235c1537646c3024f36bbc26700ae4695dc1a9",
+      "size": 990981
     },
     {
-      "path": "docs/apk/gobesnet-billing-v191.json",
-      "sha256": "8ee12669f22fd0404523fad5bf4ec97bb4007cc253fbe21e291afae5b8996923",
+      "path": "docs/apk/gobesnet-billing-v192.json",
+      "sha256": "5f0509ad497f22a6a5e33e2c2c78e1036ff5f855ebca1803811d8854ae72a1a1",
       "size": 156
     },
     {
@@ -339,8 +339,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "89b10efd2e1cedbf4e880810013296d44fc7e5d8a8f1345592cda2f68febcaa5",
-      "size": 984
+      "sha256": "e42143712c267f09b8e331be17d0d218db8fe9376259bd646d6876cca1579c31",
+      "size": 760
     },
     {
       "path": "public/css/admin.css",
@@ -484,8 +484,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "4062f0efa125910f5be180818dbe2e7628df3f8333f620c6f540e5ead3a53742",
-      "size": 742269
+      "sha256": "6e5a97479f5e0d064bfdf7988626b51bb482122d369b4d150a0d0b3938cf1340",
+      "size": 742277
     },
     {
       "path": "routes/agentPortal.js",
@@ -499,7 +499,7 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "5cd06808826d042e1334d3038c36c059c4d4b1a02922addcddc19b455d69fa97",
+      "sha256": "0811044ea7db5c3f04410e2736f3eec907c64e5bd56780ea0a8ecf16280f39c0",
       "size": 793620
     },
     {
@@ -1829,8 +1829,8 @@
     },
     {
       "path": "scripts/test-voucher-panjang-default-8.js",
-      "sha256": "1474ac312ce94420d93508cf2ca9f620e150ba0fd321b2c6d6e6204f2c8269a2",
-      "size": 3322
+      "sha256": "5982ef8020e081cc27cee7646085474586e35b890da58613874d2a3bcfd7df8a",
+      "size": 2315
     },
     {
       "path": "scripts/test-voucher-report-finance.js",
@@ -1909,8 +1909,8 @@
     },
     {
       "path": "services/agentService.js",
-      "sha256": "dfeffede904c601fa817b4868042e675c5105227131e328b8787d8c40fe28269",
-      "size": 69973
+      "sha256": "69979f460f729da6b20ddebe0a22378aaede716d98e9ad79ee5eb9918352b8a4",
+      "size": 70058
     },
     {
       "path": "services/anomalyHealthService.js",
@@ -2589,8 +2589,8 @@
     },
     {
       "path": "utils/voucherBatchCodes.js",
-      "sha256": "184d52326d2ffdc7d543c4420699ce70016e460787d494b63a88346f714b7fc4",
-      "size": 10624
+      "sha256": "357a11ffb18bfd83ac309a42243fe25409ed531b6b7ae691b638149dad070c68",
+      "size": 10551
     },
     {
       "path": "utils/voucherBatchDelete.js",
@@ -2604,7 +2604,7 @@
     },
     {
       "path": "utils/voucherBatchWorker.js",
-      "sha256": "79af6f08efb3dac1ecb659c305fcaa8a658c808a5a6aa6b60340157583067361",
+      "sha256": "a538724ba07f59984576e3c9179c76567030e0abd17c30fba44cb11f23b7a7b4",
       "size": 19546
     },
     {
@@ -2614,7 +2614,7 @@
     },
     {
       "path": "utils/voucherPackageSync.js",
-      "sha256": "bb63f769a581fd618f5bbb1ec9f733c6589ee5381dccc166fffa47062d63a2c4",
+      "sha256": "2456647a31e84ee9caf4a3899a99b98da6d4984b98219626a52ebf0557fe978a",
       "size": 10807
     },
     {
@@ -2969,8 +2969,8 @@
     },
     {
       "path": "views/admin/vouchers.ejs",
-      "sha256": "2bdbfcbba819ce947facbe22ee1160136627d3e27b0b5dee2f6578e04510acd1",
-      "size": 107291
+      "sha256": "a25a18d531143cc2c6600325ce4f0f915fb520430b637e24e845c1800c387163",
+      "size": 107319
     },
     {
       "path": "views/admin/vouchers_orders.ejs",
@@ -2979,8 +2979,8 @@
     },
     {
       "path": "views/admin/vouchers_packages.ejs",
-      "sha256": "60ad1c28c15a6a262f47bc4d884282b95c001b379b908b8e49a0fc96dd59443c",
-      "size": 45257
+      "sha256": "fa8fa954eb2cc94800cb96cd18761cf29c50d73440487c1d6961eed96d66a238",
+      "size": 45294
     },
     {
       "path": "views/admin/whatsapp.ejs",
