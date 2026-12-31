@@ -2440,7 +2440,7 @@
       .noc-chat-panel { bottom: 62px; height: min(620px, calc(100dvh - 78px)); }
     }
     /* Ringkasan Hari Ini: 2 kartu sejajar sama ukuran (Imam) —
-       5 Bandwidth PPPoE Terbanyak | 5 PPPoE Sering Terputus,
+       3 Bandwidth PPPoE Terbanyak | 3 PPPoE Sering Terputus,
        judul/baris rapi, tanpa scroll di dalam kartu. */
     .top-panels-grid { grid-template-columns: 1fr 1fr; align-items: stretch; }
     .top-panel { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
@@ -4357,6 +4357,21 @@ html[data-app-theme="light"] .peak-up{color:#047857}
  .month-stat .month-note{padding:0 5px}
 }
 </style>
+<style>/* Ringkasan Hari Ini 5 -> 3 (Imam 2026-12-31 19.16):
+   ruang baris 4-5 dialihkan ke Speedometer + Puncak Hari Ini
+   (Gabungan) supaya leluasa, tidak rapat/tumpang tindih. */
+@media screen and (min-width:1024px){
+ .center-section{grid-template-rows:minmax(0,.78fr) minmax(0,1.72fr) minmax(0,.62fr)}
+ .peak-stat .combined-value{font-size:clamp(17px,1.6vw,25px)}
+ .month-stat .combined-value{font-size:clamp(24px,2.1vw,32px)}
+}
+@media screen and (min-width:1024px) and (max-height:620px){
+ .center-section{grid-template-rows:minmax(0,.68fr) minmax(0,1.86fr) minmax(0,.56fr)}
+ .peak-stat .combined-value{font-size:17px}
+ .month-stat .combined-value{font-size:21px}
+ .top-panel-row{font-size:11px!important;line-height:1.2}
+}
+</style>
 </head>
 <body>
 
@@ -4824,12 +4839,12 @@ html[data-app-theme="light"] .peak-up{color:#047857}
             <span class="badge-pill" id="top-panels-badge">Memuat…</span>
           </div>
           <div class="top-panels-grid">
-            <section class="top-panel" aria-label="5 PPPoE bandwidth terbanyak hari ini">
-              <div class="top-panel-title"><i class="bi bi-speedometer2" style="color:var(--cyan)"></i> 5 Bandwidth PPPoE Terbanyak Hari Ini</div>
+            <section class="top-panel" aria-label="3 PPPoE bandwidth terbanyak hari ini">
+              <div class="top-panel-title"><i class="bi bi-speedometer2" style="color:var(--cyan)"></i> 3 Bandwidth PPPoE Terbanyak Hari Ini</div>
               <div id="top-bandwidth-list"><div class="top-panel-empty">Memuat…</div></div>
             </section>
-                        <section class="top-panel" aria-label="5 PPPoE paling sering offline hari ini">
-              <div class="top-panel-title"><i class="bi bi-arrow-repeat" style="color:var(--amber, #f59e0b)"></i> 5 PPPoE Sering Terputus Hari Ini</div>
+                        <section class="top-panel" aria-label="3 PPPoE paling sering offline hari ini">
+              <div class="top-panel-title"><i class="bi bi-arrow-repeat" style="color:var(--amber, #f59e0b)"></i> 3 PPPoE Sering Terputus Hari Ini</div>
               <div id="top-frequent-list"><div class="top-panel-empty">Memuat…</div></div>
             </section>
                       </div>
@@ -7407,11 +7422,11 @@ html[data-app-theme="light"] .peak-up{color:#047857}
           badge.textContent = data.fetchedAt
             ? `${wibTimeLabel(new Date(data.fetchedAt))} WIB` : 'Terbaru';
         }
-        bw.innerHTML = topPanelRows(data.topBandwidth,
+        bw.innerHTML = topPanelRows((data.topBandwidth || []).slice(0, 3),
           r => formatBytes(r.totalBytes), 'Belum ada pemakaian tercatat hari ini');
         const freqEl = document.getElementById('top-frequent-list');
         if (freqEl) freqEl.innerHTML =
-          topPanelRows(data.frequentOffline,
+          topPanelRows((data.frequentOffline || []).slice(0, 3),
             r => `${r.offlineCount} kali`, 'Belum ada yang offline hari ini');
       }
     }
