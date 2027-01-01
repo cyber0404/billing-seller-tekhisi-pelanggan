@@ -1,6 +1,6 @@
 {
-  "version": "2027.01.01.182421",
-  "notes": "teknisi radius stok gudang APK v194",
+  "version": "2027.01.01.213155",
+  "notes": "report seller gabungan Mikhmon Billing Januari",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1183,6 +1183,11 @@
       "size": 11387
     },
     {
+      "path": "scripts/test-audit-report-seller-semua-20270101.js",
+      "sha256": "f9a2157b9681a6159e98cf49b60716de158cd94475539b5844efa7f0d0b0b90a",
+      "size": 12808
+    },
+    {
       "path": "scripts/test-audit-round2.js",
       "sha256": "3c6a0f6001ced50c833319456834994a4ef2f52ddf6d156544492b96e7d48863",
       "size": 1789
@@ -1234,8 +1239,8 @@
     },
     {
       "path": "scripts/test-briefing-seller-2000-20261225.js",
-      "sha256": "b531497982418fde53da7930388d34c6b239790ef5ae57d391f8aa0c90cf711a",
-      "size": 3819
+      "sha256": "4ae609d99fd57c288be492427c4a75ea7cbe50087106031b6682dafb02c64859",
+      "size": 3892
     },
     {
       "path": "scripts/test-briefing-seller-fisik-20261225.js",
@@ -1643,6 +1648,11 @@
       "size": 6338
     },
     {
+      "path": "scripts/test-report-seller-gabungan-20270101.js",
+      "sha256": "ff84cab57d45abab80884942ccd687cdc0e53f08c13329b6487c88f5016ccf13",
+      "size": 9189
+    },
+    {
       "path": "scripts/test-router-filter-noc-banner.js",
       "sha256": "dcd413aba2c99ecd247fb33b6dd068a13fcd30e4b66313508b335bc950a5f485",
       "size": 10568
@@ -1844,8 +1854,8 @@
     },
     {
       "path": "scripts/test-voucher-comment-mikhmon.js",
-      "sha256": "f502f60ab2d3f65c8b085e59c59f9aabcb48eb88247a80fff760db9ca45e3363",
-      "size": 4574
+      "sha256": "8189dddecf4eb1a1d1343c629f0b8e1f49d2d7f7f9c5e5aa878829d7d22cc195",
+      "size": 4604
     },
     {
       "path": "scripts/test-voucher-generate-harga-profil.js",
@@ -2099,8 +2109,8 @@
     },
     {
       "path": "services/morningBriefingService.js",
-      "sha256": "ac019446657f5df3570de601abe3045897379143455b2456f05d4aea48fbfbda",
-      "size": 84886
+      "sha256": "251af0d648d5164095ba22854eef62226c79a80cb45a3503087af2af9f11b937",
+      "size": 88657
     },
     {
       "path": "services/nocService.js",
@@ -2309,8 +2319,8 @@
     },
     {
       "path": "services/voucherOmzetService.js",
-      "sha256": "023ee4a7e90dbe75cec19348ad20cfbbf090c4d790b9fe3fe4566cccaf5e41a0",
-      "size": 25506
+      "sha256": "1b37f33af74d59bf1859bc2afd1c8acca964aebaa3cff4746b716f7676df0915",
+      "size": 26351
     },
     {
       "path": "services/voucherPaymentService.js",
@@ -2529,8 +2539,8 @@
     },
     {
       "path": "utils/notificationMatrix.js",
-      "sha256": "7b3643f16bbad66973b4189cc9416fb5b984e764a6b0fcdcde88dc3a9825ed00",
-      "size": 54469
+      "sha256": "fe1f42778e872de9db038c887e1d233758d39c53348d2ca90c127c067b52f4de",
+      "size": 54237
     },
     {
       "path": "utils/paymentCallbackGuard.js",
@@ -2689,8 +2699,8 @@
     },
     {
       "path": "utils/voucherSourceSummary.js",
-      "sha256": "fa891ce209d21d2f3cde112e36d7f66a45cac7518854f634be337e629f0d8beb",
-      "size": 104809
+      "sha256": "478a45a8ce8cf0d1e9fb865bb7fdd61792bb5426f02cfd63030374a1783c3fc0",
+      "size": 115749
     },
     {
       "path": "utils/voucherWaImage.js",
@@ -2734,8 +2744,8 @@
     },
     {
       "path": "views/admin/agent_reports.ejs",
-      "sha256": "b5788e290ee927a483c9f48b959522e919d1f61861ce4c6543ced2ee2d3c4d36",
-      "size": 43095
+      "sha256": "740396b10ffa7cc5bc992fdc363897378a85532dbac877099b0a6ef30527c92b",
+      "size": 43846
     },
     {
       "path": "views/admin/agent_reports_print.ejs",
