@@ -1,6 +1,6 @@
 {
-  "version": "2027.01.01.104043",
-  "notes": "koreksi password PPPoE kelebihan at tanpa DC perisai sinkron secret form satu kolom",
+  "version": "2027.01.01.111828",
+  "notes": "UI admin koreksi password PPPoE kelebihan @ di modal Cek Sinkron",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -1569,8 +1569,8 @@
     },
     {
       "path": "scripts/test-password-pppoe-20270101.js",
-      "sha256": "21f802cc77168ced8c9c080c7758852576276a9cb1573c93f534b59065119a3c",
-      "size": 12380
+      "sha256": "35e695a2b7f5dfa97e76d018bdfbc6512be6d366d0d13ef4e64df9160289d45c",
+      "size": 13598
     },
     {
       "path": "scripts/test-penilaian-pelanggan.js",
@@ -2774,8 +2774,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "04ecd9f1925d9ecc2f739101255503ab7cf9fbaaa1cb029f1894bff13e56372a",
-      "size": 154829
+      "sha256": "9396ab0ba8f8af613a817675ca0e7d395746876bb2bd603de7849bc9b7ce4471",
+      "size": 162806
     },
     {
       "path": "views/admin/dashboard.ejs",
