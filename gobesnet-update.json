@@ -1,6 +1,6 @@
 {
-  "version": "2027.01.01.125827",
-  "notes": "Rollback save tanpa reload ke perilaku reload lama koreksi password tetap",
+  "version": "2027.01.01.160443",
+  "notes": "Loading Pelanggan tampil dulu sesi MikroTik menyusul gzip index Leaflet malas hapus permanen backup koreksi password",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "81098d4a17dfbb38789044abb28c4134c831ebf2e3a3cf2a98896d97fe9170a3",
-      "size": 213116
+      "sha256": "f0dd15918300575ff6f226293f83e23fbf8a2d692f532b66bd2a9130a4169457",
+      "size": 213345
     },
     {
       "path": "config/customerTag.js",
@@ -91,8 +91,8 @@
     },
     {
       "path": "config/database.js",
-      "sha256": "3a8fe09711d8013d5dbd8b13ce2d129c22da87fad6df97eb831b51e8ae267e8e",
-      "size": 76490
+      "sha256": "c85a7f0e46ac69262463a9ed4586da05a990e7703c5946a5bbae32473640a0c8",
+      "size": 76582
     },
     {
       "path": "config/donationQris.js",
@@ -328,6 +328,11 @@
       "size": 7619
     },
     {
+      "path": "middleware/gzipCompression.js",
+      "sha256": "67c0c3eda95f9dd19b9ad324683ea5180af3e72fb49643ed1e23c8cb1ddd4047",
+      "size": 9569
+    },
+    {
       "path": "middleware/rateLimiter.js",
       "sha256": "28ce916d4135328ac73dccc374453f1c7fd08d3f7e3a97a4237e50c80aa9530e",
       "size": 3190
@@ -484,8 +489,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "acb8828664ec38f91ebf239074ee960648f15f76f0de198032ef24f386b44e06",
-      "size": 748089
+      "sha256": "d0bbd2ce247382fdffbea61a4e6add6b800a3c355ee2871af6f717bcdc275e30",
+      "size": 748231
     },
     {
       "path": "routes/agentPortal.js",
@@ -1378,6 +1383,11 @@
       "size": 1927
     },
     {
+      "path": "scripts/test-loading-customers-20270101.js",
+      "sha256": "50bf494b245f392bf50a4fad270e686c29cff1df7723161908d1d235d8d732ff",
+      "size": 35938
+    },
+    {
       "path": "scripts/test-logo-gobesnet.js",
       "sha256": "4b228643a898b4da676b3d853e932fffce8069291c1d4499982f3fcf1e866ea4",
       "size": 8441
@@ -1974,8 +1984,8 @@
     },
     {
       "path": "services/customerPermanentDeleteService.js",
-      "sha256": "3ee2f4b2d67ddf66cad6b31f35e17c3024ac34a4405696ce7eb745e9a8f663c4",
-      "size": 24315
+      "sha256": "c00e7bebdda846ea3e40b85fd98563e82ad303f04d05b33589419bbe0d47c498",
+      "size": 31847
     },
     {
       "path": "services/customerService.js",
@@ -2034,8 +2044,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "c69028cbfb68d8aea15476db61927386c13ff0ff5fb737ab478e9ee7cc272878",
-      "size": 133222
+      "sha256": "6905711c23b7141d8ac2731b5bcb53552fb2e5a5a7642ece9b4a7925461fc8b0",
+      "size": 139640
     },
     {
       "path": "services/moneyAudit32Service.js",
@@ -2774,8 +2784,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "9396ab0ba8f8af613a817675ca0e7d395746876bb2bd603de7849bc9b7ce4471",
-      "size": 162806
+      "sha256": "1e5c66a727f15a619c79fe733307c1e2e5d1b1a2c6579fbcc03e82169bde5497",
+      "size": 168971
     },
     {
       "path": "views/admin/dashboard.ejs",
