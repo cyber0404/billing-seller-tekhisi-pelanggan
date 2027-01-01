@@ -17,6 +17,7 @@ const billingSvc = require('./services/billingService');
 const whatsappService = require('./services/whatsappService');
 const mikrotikService = require('./services/mikrotikService');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
+const { gzipCompression } = require('./middleware/gzipCompression');
 const { scheduleAutoBackup } = require('./services/backupService');
 const uniqueCodeService = require('./services/uniqueCodeService');
 const sidebarMenuSvc = require('./services/sidebarMenuService');
@@ -266,6 +267,9 @@ function timingSafeSecretEqual(provided, expected) {
 
 // Header keamanan dasar (tanpa CSP ketat agar inline script lama tetap jalan)
 app.disable('x-powered-by');
+// Gzip halaman/aset teks/JSON besar; download/range/SSE/streaming
+// dilewati middleware. Dipasang sebelum static dan semua route.
+app.use(gzipCompression());
 // Captive portal isolir: probe Android/iPhone/Windows yang di-dstnat MikroTik
 // (HTTP 80 dari LIST_ISOLIR) harus menerima redirect, bukan 204/Success, agar HP
 // menampilkan notif "masuk ke jaringan" dan klik membuka /isolated. Host asing

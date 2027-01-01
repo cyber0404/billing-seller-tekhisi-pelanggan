@@ -489,6 +489,7 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_collectors_username ON collectors(username);
   CREATE INDEX IF NOT EXISTS idx_collector_pay_req_status ON collector_payment_requests(status);
+  CREATE INDEX IF NOT EXISTS idx_invoices_customer_status ON invoices(customer_id, status);
   CREATE INDEX IF NOT EXISTS idx_collector_pay_req_invoice ON collector_payment_requests(invoice_id);
   CREATE INDEX IF NOT EXISTS idx_collector_pay_req_collector ON collector_payment_requests(collector_id);
   CREATE INDEX IF NOT EXISTS idx_collector_pay_req_created ON collector_payment_requests(created_at);

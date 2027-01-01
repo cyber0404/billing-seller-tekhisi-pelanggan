@@ -108,6 +108,153 @@ function clearCachedByPrefix(prefix) {
   }
 }
 
+// Cache peta sesi aktif untuk halaman Pelanggan: 20 detik segar,
+// sesudah itu data lama boleh tampil berlabel basi sambil satu
+// refresh latar berjalan (stale-while-revalidate), maksimal
+// 2 menit. Lewat 2 menit / sesudah invalidasi aksi, ketiadaan
+// sesi tidak boleh disimpulkan terputus: hasil kosong berlabel
+// expired/incomplete. Generasi mencegah refresh yang mulai
+// sebelum isolir/buka/putus/edit menimpa keadaan sesudah aksi.
+const ACTIVE_SESSIONS_FRESH_MS = 20000;
+const ACTIVE_SESSIONS_STALE_MS = 120000;
+function createActiveSessionsCache(opts = {}) {
+  const freshMs = Math.max(0, Number(opts.freshMs ?? ACTIVE_SESSIONS_FRESH_MS) || 0);
+  const staleMs = Math.max(freshMs,
+    Number(opts.staleMs ?? ACTIVE_SESSIONS_STALE_MS) || 0);
+  const nowFn = typeof opts.now === 'function' ? opts.now : Date.now;
+  let state = null; // { ts, data:Map, complete }
+  let pending = null; // { gen, promise }
+  let generation = 0;
+  let lastFailureAt = null;
+  const failureRetryMs = Math.max(0,
+    Number(opts.failureRetryMs ?? 10000) || 0);
+
+  function cloneWithMeta(source, meta) {
+    const out = new Map(source && source.data ? source.data : []);
+    out.stale = Boolean(meta.stale);
+    out.expired = Boolean(meta.expired);
+    out.incomplete = Boolean(meta.incomplete);
+    out.ageMs = meta.ageMs == null ? null : Math.max(0, Number(meta.ageMs) || 0);
+    out.fetchedAt = meta.fetchedAt == null ? null : meta.fetchedAt;
+    out.refreshing = Boolean(meta.refreshing);
+    return out;
+  }
+  function fromState(stale, refreshing) {
+    const ageMs = Math.max(0, nowFn() - state.ts);
+    return cloneWithMeta(state, {
+      stale, expired: false, incomplete: !state.complete,
+      ageMs, fetchedAt: state.ts, refreshing });
+  }
+  function emptyUnknown(ageMs, fetchedAt) {
+    return cloneWithMeta(null, {
+      stale: true, expired: true, incomplete: true,
+      ageMs, fetchedAt, refreshing: false });
+  }
+  function startRefresh(fetchFn) {
+    const gen = generation;
+    const promise = (async () => {
+      try {
+        const result = await fetchFn();
+        const data = result && result.data instanceof Map
+          ? result.data : new Map();
+        const complete = Boolean(result && result.complete);
+        if (gen !== generation) return null; // hasil sebelum aksi dibuang
+        const fetchedAt = nowFn();
+        // Hasil sebagian tidak menimpa data lengkap yang masih
+        // boleh tampil basi: pelanggan router gagal tidak boleh
+        // berubah jadi terputus palsu.
+        if (!complete && state && state.complete &&
+            fetchedAt - state.ts <= staleMs) {
+          lastFailureAt = fetchedAt;
+          return { map: fromState(true, false), gen };
+        }
+        lastFailureAt = complete ? null : fetchedAt;
+        state = { ts: fetchedAt, data, complete };
+        return { map: fromState(false, false), gen };
+      } catch (_) {
+        if (gen !== generation) return null;
+        lastFailureAt = nowFn();
+        if (state && nowFn() - state.ts <= staleMs) {
+          return { map: fromState(true, false), gen };
+        }
+        return { map: emptyUnknown(
+          state ? Math.max(0, nowFn() - state.ts) : null,
+          state ? state.ts : null), gen };
+      } finally {
+        if (pending && pending.gen === gen) pending = null;
+      }
+    })();
+    pending = { gen, promise };
+    // Refresh latar tidak boleh jadi unhandled rejection.
+    promise.catch(() => {});
+    return promise;
+  }
+  async function get(forceRefresh, fetchFn) {
+    for (;;) {
+      const now = nowFn();
+      const ageMs = state ? Math.max(0, now - state.ts) : null;
+      if (!forceRefresh && state && ageMs <= freshMs) {
+        return fromState(false, Boolean(pending));
+      }
+      if (!forceRefresh && state && ageMs <= staleMs) {
+        if (pending && pending.gen === generation) {
+          return fromState(true, true);
+        }
+        // Refresh latar baru gagal/sebagian: jangan menanya
+        // MikroTik tiap polling/retry, tunggu jeda singkat.
+        if (lastFailureAt !== null &&
+            now - lastFailureAt < failureRetryMs) {
+          return fromState(true, false);
+        }
+        if (!pending) startRefresh(fetchFn);
+        return fromState(true, true);
+      }
+      if (!forceRefresh && !state && !pending &&
+          lastFailureAt !== null &&
+          now - lastFailureAt < failureRetryMs) {
+        return emptyUnknown(now - lastFailureAt, lastFailureAt);
+      }
+      if (!forceRefresh && state && ageMs > staleMs && !pending &&
+          lastFailureAt !== null &&
+          now - lastFailureAt < failureRetryMs) {
+        return emptyUnknown(ageMs, state.ts);
+      }
+      if (pending) {
+        const waited = await pending.promise.catch(() => null);
+        if (pending) continue;
+        // Refresh generasi sama yang baru selesai adalah jawaban
+        // force/tanpa-cache ini (termasuk basi berlabel bila hasil
+        // sebagian/gagal); generasi lama lanjut loop agar fetch
+        // sesudah invalidasi benar-benar dimulai.
+        if (waited && waited.gen === generation) return waited.map;
+        continue;
+      }
+      const done = await startRefresh(fetchFn);
+      if (done && done.gen === generation) return done.map;
+      // Invalidasi terjadi saat fetch berjalan: ulangi dengan
+      // keadaan sesudah aksi, jangan pakai hasil lama.
+    }
+  }
+  function invalidate() {
+    generation++;
+    state = null;
+    lastFailureAt = null;
+  }
+  return {
+    get, invalidate,
+    peek: () => state ? fromState(nowFn() - state.ts > freshMs,
+      Boolean(pending)) : emptyUnknown(null, null),
+    _state: () => ({ generation, hasState: Boolean(state),
+      ts: state ? state.ts : null,
+      complete: state ? state.complete : null,
+      pending: Boolean(pending) })
+  };
+}
+const activeSessionsCache = createActiveSessionsCache();
+function invalidateActiveSessionsMapCache() {
+  activeSessionsCache.invalidate();
+}
+
 // Anti-spam log + negative cache untuk poll monitoring (10 detik sekali,
 // CACHE_ENABLED=false). Router/menu yang sedang gagal tidak boleh
 // menulis error yang sama tiap poll dan tidak boleh ditanya ulang
@@ -571,9 +718,10 @@ async function kickPppoeSessionsVerified(conn, username) {
     if (sameOld.length > 0) {
       throw new Error(`Sesi PPPoE lama ${username} belum terputus di MikroTik`);
     }
-    activeSessionsMapCache = { ts: 0, data: new Map() };
+    invalidateActiveSessionsMapCache();
     logger.info(`[MikroTik] Kicked ${list.length} active session(s) for user: ${username} (terbukti hilang${remain.length ? ', reconnect sesi baru' : ''})`);
   }
+  if (!list.length) invalidateActiveSessionsMapCache();
   return list.length;
 }
 
@@ -622,6 +770,7 @@ async function setPppoeProfile(username, profileName, routerId = null, opts = {}
     } else {
       logger.info(`[MikroTik] Profile for ${actualName} is already ${profileName}. Skipping update and kick.`);
     }
+    if (changed || kicked) invalidateActiveSessionsMapCache();
     return { verified: true, changed, kicked };
   } catch (e) {
     logger.error(`Error setting PPPoE profile for ${username}:`, e);
@@ -679,6 +828,7 @@ async function ensurePppoeActive(username, profileName, routerId = null, opts = 
     if (changed || opts.forceKick === true) {
       kicked = await kickPppoeSessionsVerified(conn, secret.name || username);
     }
+    if (changed || kicked) invalidateActiveSessionsMapCache();
     return { verified: true, changed, kicked };
   } catch (e) {
     logger.error(`Error ensuring PPPoE active for ${username}:`, e);
@@ -730,7 +880,8 @@ async function kickHotspotSessionsVerified(conn, username) {
       throw new Error(`Sesi hotspot lama ${username} belum terputus di MikroTik`);
     }
     listCache.delete(cacheKey(null, 'hotspotActive'));
-  }
+    invalidateActiveSessionsMapCache();
+  } else invalidateActiveSessionsMapCache();
   return list.length;
 }
 
@@ -781,6 +932,9 @@ async function getPppoeSecrets(routerId = null) {
         return svc === 'pppoe' || svc === 'any' || !svc;
       }) : [];
     }
+    if (!Array.isArray(rows) && opts && opts.throwOnError) {
+      throw new Error('Respons sesi PPPoE tidak valid');
+    }
     const mapped = Array.isArray(rows) ? rows.map(augmentRow) : [];
     setCachedList(ck, mapped);
     return mapped;
@@ -826,6 +980,7 @@ async function addPppoeSecret(data, routerId = null) {
     const res = await conn.client.menu('/ppp/secret').add(safe);
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    invalidateActiveSessionsMapCache();
     return res;
   } finally {
     if (conn && conn.api) conn.api.close();
@@ -887,6 +1042,7 @@ async function updatePppoeSecret(id, data, routerId = null) {
     }
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    invalidateActiveSessionsMapCache();
     return { res, passwordSkipped,
       passwordUpdated: Boolean(safe.password && explicit) };
   } finally {
@@ -901,6 +1057,7 @@ async function deletePppoeSecret(id, routerId = null) {
     const res = await conn.client.menu('/ppp/secret').remove(id);
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    invalidateActiveSessionsMapCache();
     return res;
   } finally {
     if (conn && conn.api) conn.api.close();
@@ -962,6 +1119,7 @@ async function deletePppoeSecretVerified(username, routerId = null) {
     if (!row) {
       listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
       listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    invalidateActiveSessionsMapCache();
       return { found: false, removed: false, alreadyAbsent: true, sessionsRemoved };
     }
     try {
@@ -972,6 +1130,7 @@ async function deletePppoeSecretVerified(username, routerId = null) {
       if (check.length === 0) {
         listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
         listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    invalidateActiveSessionsMapCache();
         return { found: true, removed: true, alreadyAbsent: false, sessionsRemoved };
       }
       if (check.length === 1 && String(check[0]['.id'] || check[0].id) !== String(secretId)) {
@@ -985,6 +1144,7 @@ async function deletePppoeSecretVerified(username, routerId = null) {
     }
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    invalidateActiveSessionsMapCache();
     logger.info(`[MikroTik] Secret PPPoE terhapus terverifikasi: ${name} (sesi diputus ${sessionsRemoved})`);
     return { found: true, removed: true, alreadyAbsent: false, sessionsRemoved };
   } finally {
@@ -1035,6 +1195,7 @@ async function createPppoeSecret({ username, password, profile, remoteAddress, c
     const res = await conn.client.menu('/ppp/secret').add(secretData);
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    invalidateActiveSessionsMapCache();
     logger.info(`[MikroTik] Created PPPoE secret: ${username} with profile ${profile}`);
     return res;
   } catch (e) {
@@ -1158,6 +1319,7 @@ async function upsertPppoeSecret(routerId, data = {}) {
     }
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
+    invalidateActiveSessionsMapCache();
     logger.info(`[MikroTik] Upsert PPPoE secret ${name}: ${plan.action}`);
     return { action: plan.action, name, id: plan.id,
       passwordSkipped: plan.passwordSkipped || null,
@@ -1167,7 +1329,7 @@ async function upsertPppoeSecret(routerId, data = {}) {
   }
 }
 
-async function getPppoeActive(routerId = null) {
+async function getPppoeActive(routerId = null, opts = {}) {
   const ck = cacheKey(routerId, 'pppoeActive');
   const cached = getCachedList(ck, 2000); // Very short cache (2s) for real-time active sessions
   if (cached) return cached;
@@ -1178,7 +1340,12 @@ async function getPppoeActive(routerId = null) {
       conn.client.menu('/ppp/active').get(),
       10000,
       'getPppoeActive'
-    ).catch(() => []);
+    ).catch((e) => {
+      // Peta sesi Pelanggan wajib tahu gagal vs benar-benar
+      // kosong; pemanggil lama tetap menerima [] seperti dulu.
+      if (opts && opts.throwOnError) throw e;
+      return [];
+    });
 
     if (Array.isArray(rows) && rows.length > 0) {
       try {
@@ -1229,6 +1396,7 @@ async function getPppoeActive(routerId = null) {
     setCachedList(ck, mapped);
     return mapped;
   } catch (e) {
+    if (opts && opts.throwOnError) throw e;
     logger.error('Error getting active PPPoE sessions:', e);
     // Return cached data if available, even if expired
     const staleCache = listCache.get(ck);
@@ -1355,99 +1523,71 @@ async function getVerifiedPppoeSessionsSnapshot(routerIds) {
   };
 }
 
-let activeSessionsMapCache = { ts: 0, data: new Map() };
-
-async function getAllActiveSessionsMap(forceRefresh = false) {
-  const now = Date.now();
-  if (!forceRefresh && activeSessionsMapCache.data && (now - activeSessionsMapCache.ts) < 3000 && activeSessionsMapCache.data.size > 0) {
-    return activeSessionsMapCache.data;
-  }
-
-  const routers = getAllRouters().filter(r => r.is_active === 1 || r.is_active === '1' || r.is_active === true);
+async function fetchAllActiveSessionsMap() {
+  const routers = getAllRouters().filter(r =>
+    r.is_active === 1 || r.is_active === '1' || r.is_active === true);
   const sessionsMap = new Map();
-
-  const withTimeout = (promise, ms = 4000) => {
-    return Promise.race([
-      promise,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), ms))
-    ]).catch(() => []);
+  if (!routers.length) return { data: sessionsMap, complete: false };
+  let complete = true;
+  const putSession = (session) => {
+    const username = String(session.username || '').trim().toLowerCase();
+    if (!username) return;
+    const prev = sessionsMap.get(username);
+    if (!prev) { sessionsMap.set(username, session); return; }
+    // Username sama di router/tipe lain tidak boleh ditimpa
+    // diam-diam: sesi yang tampil bisa milik orang/router lain.
+    // Tandai ambigu agar UI menulis belum bisa dipastikan.
+    if (String(prev.routerId) !== String(session.routerId) ||
+        prev.type !== session.type) {
+      sessionsMap.set(username, { ...prev, ambiguous: true });
+    }
   };
-
+  const bytesOf = (s) => ({
+    bytesIn: Number(s['bytes-in'] || s.bytesIn || s.bytes_in ||
+      s['rx-byte'] || s.rx_byte || s['bytes-in-count'] || 0),
+    bytesOut: Number(s['bytes-out'] || s.bytesOut || s.bytes_out ||
+      s['tx-byte'] || s.tx_byte || s['bytes-out-count'] || 0)
+  });
   await Promise.all(routers.map(async (r) => {
-    try {
-      const pppoeActives = await withTimeout(getPppoeActive(r.id), 4000);
-      if (Array.isArray(pppoeActives)) {
-        for (const s of pppoeActives) {
-          if (s && (s.name || s.user)) {
-            const username = String(s.name || s.user).trim().toLowerCase();
-            const bIn = Number(s['bytes-in'] || s['bytesIn'] || s['bytes_in'] || s['rx-byte'] || s['rx_byte'] || s['bytes-in-count'] || 0);
-            const bOut = Number(s['bytes-out'] || s['bytesOut'] || s['bytes_out'] || s['tx-byte'] || s['tx_byte'] || s['bytes-out-count'] || 0);
-            sessionsMap.set(username, {
-              username: s.name || s.user,
-              ip: s.address || s['address'] || '-',
-              uptime: s.uptime || s['uptime'] || '-',
-              callerId: s['caller-id'] || s['callerId'] || s['mac-address'] || '',
-              bytesIn: bIn,
-              bytesOut: bOut,
-              type: 'pppoe',
-              routerId: r.id,
-              routerName: r.name
-            });
-          }
-        }
+    const [pppoeResult, hotspotResult] = await Promise.allSettled([
+      withTimeout(getPppoeActive(r.id, { throwOnError: true }),
+        4000, 'activeSessions-pppoe'),
+      withTimeout(getHotspotActive(r.id), 4000, 'activeSessions-hotspot')
+    ]);
+    if (pppoeResult.status === 'fulfilled' &&
+        Array.isArray(pppoeResult.value)) {
+      for (const s of pppoeResult.value) {
+        if (!s || !(s.name || s.user)) continue;
+        putSession({
+          username: s.name || s.user,
+          ip: s.address || '-',
+          uptime: s.uptime || '-',
+          callerId: s['caller-id'] || s.callerId || s['mac-address'] || '',
+          ...bytesOf(s), type: 'pppoe', routerId: r.id, routerName: r.name
+        });
       }
-    } catch (err) {}
-
-    try {
-      const hsActives = await withTimeout(getHotspotActive(r.id), 4000);
-      if (Array.isArray(hsActives)) {
-        for (const s of hsActives) {
-          if (s && (s.user || s.name)) {
-            const username = String(s.user || s.name).trim().toLowerCase();
-            const bIn = Number(s['bytes-in'] || s['bytesIn'] || s['bytes_in'] || s['rx-byte'] || s['rx_byte'] || s['bytes-in-count'] || 0);
-            const bOut = Number(s['bytes-out'] || s['bytesOut'] || s['bytes_out'] || s['tx-byte'] || s['tx_byte'] || s['bytes-out-count'] || 0);
-            sessionsMap.set(username, {
-              username: s.user || s.name,
-              ip: s.address || s['address'] || '-',
-              uptime: s.uptime || s['uptime'] || '-',
-              callerId: s['mac-address'] || s['macAddress'] || s['caller-id'] || '',
-              bytesIn: bIn,
-              bytesOut: bOut,
-              type: 'hotspot',
-              routerId: r.id,
-              routerName: r.name
-            });
-          }
-        }
+    } else complete = false;
+    if (hotspotResult.status === 'fulfilled' &&
+        Array.isArray(hotspotResult.value)) {
+      for (const s of hotspotResult.value) {
+        if (!s || !(s.user || s.name)) continue;
+        putSession({
+          username: s.user || s.name,
+          ip: s.address || '-',
+          uptime: s.uptime || '-',
+          callerId: s['mac-address'] || s.macAddress || s['caller-id'] || '',
+          ...bytesOf(s), type: 'hotspot', routerId: r.id, routerName: r.name
+        });
       }
-    } catch (err) {}
+    } else complete = false;
   }));
-
-  if (sessionsMap.size > 0 || !activeSessionsMapCache.data || activeSessionsMapCache.data.size === 0) {
-    activeSessionsMapCache = { ts: now, data: sessionsMap };
-    sessionsMap.stale = false;
-    sessionsMap.ageMs = 0;
-    sessionsMap.fetchedAt = now;
-    return sessionsMap;
-  }
-  // Semua router gagal/kosong: sesi terakhir hanya boleh dipakai
-  // <=2 menit berlabel stale+umur; lewat itu kosong jujur
-  // (belum terbaca), bukan online beku tanpa batas umur.
-  const ageMs = Math.max(0, now - activeSessionsMapCache.ts);
-  if (ageMs > 120000) {
-    const empty = new Map();
-    empty.stale = true;
-    empty.expired = true;
-    empty.ageMs = ageMs;
-    empty.fetchedAt = activeSessionsMapCache.ts;
-    return empty;
-  }
-  activeSessionsMapCache.data.stale = true;
-  activeSessionsMapCache.data.ageMs = ageMs;
-  activeSessionsMapCache.data.fetchedAt = activeSessionsMapCache.ts;
-  return activeSessionsMapCache.data;
+  return { data: sessionsMap, complete };
 }
 
+async function getAllActiveSessionsMap(forceRefresh = false) {
+  return activeSessionsCache.get(Boolean(forceRefresh),
+    fetchAllActiveSessionsMap);
+}
 
 async function getHotspotActive(routerId = null) {
   routerId = lockedVoucherRouterId(routerId);
@@ -2116,6 +2256,7 @@ async function deleteHotspotUsersBulk(items, routerId = null, opts = {}) {
   await Promise.all(Array.from({ length: workers }, worker));
   invalidateHotspotUsersCache(routerId);
   listCache.delete(cacheKey(routerId, 'hotspotActive'));
+    invalidateActiveSessionsMapCache();
   return results;
 }
 /** Putus sesi aktif + cookie hotspot untuk banyak kode voucher
@@ -2180,6 +2321,7 @@ async function deleteHotspotSessionsForUsers(names, routerId = null) {
       'deleteHotspotSessionsForUsers.cookie.verify'))
       .map(r => String(r.user || ''));
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
+    invalidateActiveSessionsMapCache();
     return out;
   } finally {
     if (conn && conn.api) conn.api.close();
@@ -2243,6 +2385,7 @@ async function addHotspotUser(data, routerId = null, opts = {}) {
     const res = await conn.client.menu('/ip/hotspot/user').add(data);
     invalidateHotspotUsersCache(routerId);
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
+    invalidateActiveSessionsMapCache();
     // routerId efektif ikut dikembalikan: batch legacy tanpa router
     // yang diarahkan Voucher utama bisa mencatat router nyata ini,
     // bukan menebak/memindahkan catatan voucher yang sudah jadi.
@@ -2263,6 +2406,7 @@ async function updateHotspotUser(id, data, routerId = null) {
     const res = await conn.client.menu('/ip/hotspot/user').set(safe, id);
     invalidateHotspotUsersCache(routerId);
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
+    invalidateActiveSessionsMapCache();
     return res;
   } finally {
     if (conn && conn.api) conn.api.close();
@@ -2285,6 +2429,7 @@ async function deleteHotspotUser(id, routerId = null, opts = {}) {
       const res = await conn.client.menu('/ip/hotspot/user').remove(id);
       invalidateHotspotUsersCache(routerId);
       listCache.delete(cacheKey(routerId, 'hotspotActive'));
+    invalidateActiveSessionsMapCache();
       return res;
     }
     let userName = '';
@@ -2298,6 +2443,7 @@ async function deleteHotspotUser(id, routerId = null, opts = {}) {
     const res = await conn.client.menu('/ip/hotspot/user').remove(id);
     invalidateHotspotUsersCache(routerId);
     listCache.delete(cacheKey(routerId, 'hotspotActive'));
+    invalidateActiveSessionsMapCache();
     if (!userName) {
       if (lookupError) {
         const e = new Error(
@@ -2414,6 +2560,7 @@ async function setHotspotUserDisabled(username, disabled, routerId = null) {
       // kick wajib terbukti, gagal = throw (retry pemanggil).
       kicked = await kickHotspotSessionsVerified(conn, normalizedUsername);
       listCache.delete(cacheKey(routerId, 'hotspotActive'));
+    invalidateActiveSessionsMapCache();
     }
     return { verified: true, kicked };
   } finally {
@@ -2457,6 +2604,7 @@ async function upsertHotspotUser(data, routerId = null) {
     if (disabled) {
       await kickHotspotSessionsVerified(conn, username);
       listCache.delete(cacheKey(routerId, 'hotspotActive'));
+    invalidateActiveSessionsMapCache();
     }
 
     return { ok: true, updated: !!id };
@@ -2574,10 +2722,12 @@ function getRouterById(id) {
 }
 
 function createRouter(data) {
-  return db.prepare(`
+  const result = db.prepare(`
     INSERT INTO routers (name, host, port, user, password, description, is_active)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(data.name, data.host, data.port || 8728, data.user, data.password, data.description || '', data.is_active || 1);
+  invalidateActiveSessionsMapCache();
+  return result;
 }
 
 function updateRouter(id, data) {
@@ -2585,14 +2735,18 @@ function updateRouter(id, data) {
   // jangan ditimpa jadi kosong.
   const existing = getRouterById(id);
   const password = String(data.password || '') ? data.password : (existing ? existing.password : '');
-  return db.prepare(`
+  const result = db.prepare(`
     UPDATE routers SET name=?, host=?, port=?, user=?, password=?, description=?, is_active=?
     WHERE id=?
   `).run(data.name, data.host, data.port || 8728, data.user, password, data.description || '', data.is_active || 1, id);
+  invalidateActiveSessionsMapCache();
+  return result;
 }
 
 function deleteRouter(id) {
-  return db.prepare('DELETE FROM routers WHERE id = ?').run(id);
+  const result = db.prepare('DELETE FROM routers WHERE id = ?').run(id);
+  invalidateActiveSessionsMapCache();
+  return result;
 }
 
 
@@ -3312,6 +3466,7 @@ module.exports = {
   getActivePppoeSessionsMap,
   getVerifiedPppoeSessionsSnapshot,
   getAllActiveSessionsMap,
+  invalidateActiveSessionsMapCache,
   getHotspotActive,
   getIpPools,
   addPppoeProfile,
@@ -3341,5 +3496,5 @@ module.exports = {
   manageStaticIp,
   removeStaticIp,
   // Diekspor untuk uji fixture lokal (anti-spam log/negative cache).
-  _internals: { planPppoeSecretUpsert, logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt, isPrivateIpv4, resolveIsolirPortalTarget, mikhmonOwnerVariants, isMonitorScheduler }
+  _internals: { createActiveSessionsCache, ACTIVE_SESSIONS_FRESH_MS, ACTIVE_SESSIONS_STALE_MS, planPppoeSecretUpsert, logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt, isPrivateIpv4, resolveIsolirPortalTarget, mikhmonOwnerVariants, isMonitorScheduler }
 };

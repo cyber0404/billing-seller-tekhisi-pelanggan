@@ -85,12 +85,32 @@ const HISTORY_TABLES = [
   'tech_monitor_presence', 'tech_monitor_transitions', 'tech_monitor_events',
   'admin_notify_customer_state', 'wa_manual_sends', 'broadcast_campaign_claims',
   'qris_amount_history',
+  // Backup koreksi password PPPoE 1 Jan 2027: baris pelanggan
+  // yang dihapus permanen ikut dihapus dalam transaksi final
+  // yang sama (password lama tidak disalin ke arsip). Baris
+  // pelanggan lain pada run yang sama tidak disentuh, jadi
+  // rollback koreksi mereka tetap jalan.
+  'pppoe_password_correction_backup',
 ];
 // Tabel yang FK-nya SET NULL: barisnya tetap, hanya lepas dari pelanggan.
 const SET_NULL_TABLES = [
   'agent_transactions', 'inventory_stock', 'wa_chat_messages',
   'ticket_chat_messages', 'tech_ticket_ratings', 'tech_stock_reports',
 ];
+const SET_NULL_COLUMNS = {
+  agent_transactions: ['customer_id'],
+  inventory_stock: ['assigned_to_customer_id'],
+  wa_chat_messages: ['customer_id'],
+  ticket_chat_messages: ['customer_id'],
+  tech_ticket_ratings: ['customer_id'],
+  tech_stock_reports: ['customer_id'],
+};
+// Kolom historis snapshot keadaan stok sesudah alokasi; bukan FK
+// dan tidak menahan hapus. Mengosongkannya merusak pembanding
+// restore laporan stok, jadi sengaja dibiarkan sebagai riwayat.
+const HISTORICAL_CUSTOMER_COLUMNS = new Set([
+  'tech_stock_report_allocations.post_customer_id',
+]);
 
 function historyCounts(db, customerId) {
   const counts = {};
@@ -101,6 +121,140 @@ function historyCounts(db, customerId) {
   }
   if (tableExists(db, 'agent_transactions')) {
     counts.agent_transactions_set_null = countWhere(db, 'agent_transactions', 'customer_id = ?', [customerId]);
+  }
+  return counts;
+}
+
+
+/*
+ * Audit relasi pelanggan dari skema yang benar-benar ada.
+ * Tabel masa depan dengan FK ke customers ON DELETE CASCADE
+ * atau SET NULL otomatis dikenal dan dibersihkan/dilepas dalam
+ * transaksi final, tidak lagi memblokir seperti
+ * pppoe_password_correction_backup sebelum terdaftar. Tabel
+ * customer_id tanpa FK / FK RESTRICT tetap memblokir: menghapus
+ * data tak dikenal membabi buta bisa menghilangkan uang/riwayat.
+ */
+function customerRelationPlan(db, customerId) {
+  const handled = new Set();
+  for (const t of HISTORY_TABLES) handled.add(`${t}.customer_id`);
+  for (const [t, cols] of Object.entries(SET_NULL_COLUMNS)) {
+    for (const c of cols) handled.add(`${t}.${c}`);
+  }
+  const plan = { deleteRows: [], setNull: [], blockers: [] };
+  const tables = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+  ).all().map((r) => r.name);
+  for (const table of tables) {
+    if (table === 'customers' || table === 'deleted_customers_archive') continue;
+    const cols = db.prepare(`PRAGMA table_info(${JSON.stringify(table)})`).all();
+    const colByName = new Map(cols.map((c) => [c.name, c]));
+    let fks = [];
+    try {
+      fks = db.prepare(`PRAGMA foreign_key_list(${JSON.stringify(table)})`).all();
+    } catch (_) { fks = []; }
+    const fkGroups = new Map();
+    for (const fk of fks) {
+      if (!fkGroups.has(fk.id)) fkGroups.set(fk.id, []);
+      fkGroups.get(fk.id).push(fk);
+    }
+    const fkColumns = new Set();
+    for (const group of fkGroups.values()) {
+      for (const fk of group) {
+        if (String(fk.table).toLowerCase() !== 'customers') continue;
+        fkColumns.add(fk.from);
+        if (handled.has(`${table}.${fk.from}`)) continue;
+        const n = countWhere(db, table,
+          `${JSON.stringify(fk.from)} = ?`, [customerId]);
+        if (!n) continue;
+        const action = String(fk.on_delete || '').toUpperCase();
+        if (group.length === 1 && action === 'CASCADE') {
+          plan.deleteRows.push({ table, column: fk.from, count: n });
+        } else if (group.length === 1 && action === 'SET NULL' &&
+            colByName.get(fk.from) && !colByName.get(fk.from).notnull) {
+          plan.setNull.push({ table, column: fk.from, count: n });
+        } else {
+          plan.blockers.push({ table, column: fk.from, count: n,
+            reason: `FK ON DELETE ${action || 'NO ACTION'}` });
+        }
+      }
+    }
+    for (const col of cols) {
+      if (col.name !== 'customer_id' &&
+          col.name !== 'assigned_to_customer_id') continue;
+      if (handled.has(`${table}.${col.name}`) || fkColumns.has(col.name)) continue;
+      if (HISTORICAL_CUSTOMER_COLUMNS.has(`${table}.${col.name}`)) continue;
+      const n = countWhere(db, table,
+        `${JSON.stringify(col.name)} = ?`, [customerId]);
+      if (n > 0) {
+        plan.blockers.push({ table, column: col.name, count: n,
+          reason: 'customer_id tanpa FK yang dikenal' });
+      }
+    }
+  }
+  return plan;
+}
+
+function applyCustomerRelationPlan(db, customerId, plan) {
+  const counts = {};
+  for (const rel of plan.deleteRows) {
+    const info = db.prepare(
+      `DELETE FROM ${JSON.stringify(rel.table)} WHERE ${JSON.stringify(rel.column)} = ?`
+    ).run(customerId);
+    counts[`${rel.table}.${rel.column}_deleted`] = Number(info.changes) || 0;
+  }
+  for (const rel of plan.setNull) {
+    const info = db.prepare(
+      `UPDATE ${JSON.stringify(rel.table)} SET ${JSON.stringify(rel.column)} = NULL WHERE ${JSON.stringify(rel.column)} = ?`
+    ).run(customerId);
+    counts[`${rel.table}.${rel.column}_set_null`] = Number(info.changes) || 0;
+  }
+  return counts;
+}
+
+/*
+ * Pointer ticket_id tanpa FK ke tiket pelanggan ini. FK tiket
+ * CASCADE/SET NULL (event/foto/material/chat/rating) ditangani
+ * SQLite saat tiket dihapus; tabel berikut tidak punya FK,
+ * jadi dibersihkan/dilepas eksplisit agar tidak yatim.
+ */
+function cleanTicketPointers(db, customerId) {
+  const counts = {};
+  if (!tableExists(db, 'tickets') ||
+      !tableColumns(db, 'tickets').includes('customer_id')) return counts;
+  const ownTickets = '(SELECT id FROM tickets WHERE customer_id = ?)';
+  const deleteTables = ['ticket_chat_archives',
+    'tech_ticket_assignment_versions'];
+  for (const table of deleteTables) {
+    if (!tableExists(db, table) ||
+        !tableColumns(db, table).includes('ticket_id')) continue;
+    const info = db.prepare(
+      `DELETE FROM ${JSON.stringify(table)} WHERE ticket_id IN ${ownTickets}`
+    ).run(customerId);
+    if (info.changes) counts[`${table}_deleted`] = Number(info.changes) || 0;
+  }
+  const setNullTables = ['tech_route_points', 'tech_sync_operations',
+    'inventory_logs'];
+  for (const table of setNullTables) {
+    if (!tableExists(db, table) ||
+        !tableColumns(db, table).includes('ticket_id')) continue;
+    const info = db.prepare(
+      `UPDATE ${JSON.stringify(table)} SET ticket_id = NULL WHERE ticket_id IN ${ownTickets}`
+    ).run(customerId);
+    if (info.changes) counts[`${table}_ticket_set_null`] = Number(info.changes) || 0;
+  }
+  if (tableExists(db, 'tech_geofence_state') &&
+      tableColumns(db, 'tech_geofence_state').includes('ticket_id')) {
+    const cols = tableColumns(db, 'tech_geofence_state');
+    const extra = [
+      cols.includes('armed') ? 'armed = 0' : null,
+      cols.includes('phase') ? "phase = 'inside'" : null,
+      cols.includes('outside_since_ms') ? 'outside_since_ms = NULL' : null,
+    ].filter(Boolean);
+    const info = db.prepare(
+      `UPDATE tech_geofence_state SET ticket_id = NULL${extra.length ? ', ' + extra.join(', ') : ''} WHERE ticket_id IN ${ownTickets}`
+    ).run(customerId);
+    if (info.changes) counts.tech_geofence_state_ticket_set_null = Number(info.changes) || 0;
   }
   return counts;
 }
@@ -300,16 +454,13 @@ function assertNoBlockers(db, customer) {
       }
     }
   }
-  // Relasi customer_id yang belum dikenal service ini: jangan hapus membabi buta.
-  const known = new Set([...HISTORY_TABLES, ...SET_NULL_TABLES, 'deleted_customers_archive', 'customers']);
-  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
-  for (const { name } of tables) {
-    if (known.has(name)) continue;
-    if (!tableColumns(db, name).includes('customer_id')) continue;
-    const n = countWhere(db, name, 'customer_id = ?', [id]);
-    if (n > 0) {
-      throw new PermanentDeleteError(`Masih ada data terkait pelanggan ini di tabel ${name} (${n} baris) yang belum dikenal jalur hapus permanen. Hapus dibatalkan agar tidak ada data yatim.`);
-    }
+  // Relasi yang belum dikenal service ini: FK CASCADE/SET NULL
+  // otomatis dikenal customerRelationPlan; sisanya jangan hapus
+  // membabi buta agar tidak ada data yatim/uang hilang.
+  const relationPlan = customerRelationPlan(db, id);
+  if (relationPlan.blockers.length) {
+    const b = relationPlan.blockers[0];
+    throw new PermanentDeleteError(`Masih ada data terkait pelanggan ini di tabel ${b.table} (${b.count} baris, ${b.reason}) yang belum dikenal jalur hapus permanen. Hapus dibatalkan agar tidak ada data yatim.`);
   }
 }
 
@@ -430,6 +581,22 @@ async function deleteCustomerPermanent(opts) {
       // Riwayat QR dibersihkan + nominalnya dikarantina dalam transaksi
       // ini juga, sebelum tagihan dihapus; gagal = semua batal.
       counts.qris_amounts_quarantined = cleanQrisHistoryAndQuarantine(db, id);
+      // Relasi FK masa depan CASCADE/SET NULL dibersihkan di
+      // transaksi yang sama; blocker sudah dicek assertNoBlockers.
+      Object.assign(counts, applyCustomerRelationPlan(
+        db, id, customerRelationPlan(db, id)));
+      // Pointer ticket_id tanpa FK sebelum tiketnya dihapus.
+      Object.assign(counts, cleanTicketPointers(db, id));
+      // Baris SET NULL dikenal: lepas eksplisit, jangan hanya
+      // mengandalkan FK (skema lama bisa belum punya FK-nya).
+      for (const [table, cols] of Object.entries(SET_NULL_COLUMNS)) {
+        if (!tableExists(db, table)) continue;
+        const existing = tableColumns(db, table);
+        for (const col of cols) {
+          if (!existing.includes(col)) continue;
+          db.prepare(`UPDATE ${JSON.stringify(table)} SET ${JSON.stringify(col)} = NULL WHERE ${JSON.stringify(col)} = ?`).run(id);
+        }
+      }
       const snapshot = { customer: archiveCustomerSnapshot(fresh), invoices: invoiceSnapshot(db, id), counts };
       db.prepare(`UPDATE deleted_customers_archive SET customer_name=?, pppoe_username=?, router_id=?,
         status='deleted', actor=?, counts_json=?, snapshot_json=?, mikrotik_json=?,
@@ -459,6 +626,9 @@ async function deleteCustomerPermanent(opts) {
       del('admin_notify_customer_state');
       del('wa_manual_sends');
       del('broadcast_campaign_claims');
+      // Backup koreksi password pelanggan ini saja; pelanggan
+      // lain pada run sama tetap bisa di-rollback.
+      del('pppoe_password_correction_backup');
       const info = db.prepare('DELETE FROM customers WHERE id = ?').run(id);
       if (!info || info.changes !== 1) {
         throw new PermanentDeleteError('Baris pelanggan gagal dihapus. Semua dibatalkan.', 500, 'delete_failed');
@@ -494,6 +664,7 @@ module.exports = {
   PermanentDeleteError,
   ensureArchiveTable,
   historyCounts,
+  customerRelationPlan,
   assertNoBlockers,
   deleteCustomerPermanent,
   archiveCustomerSnapshot,

@@ -1676,6 +1676,8 @@ router.get('/api/customers/live-sessions', requireAdminSession, async (req, res)
     return res.json({ ok: true, sessions: sessionsObj,
       stale: Boolean(activeMap.stale),
       expired: Boolean(activeMap.expired),
+      incomplete: Boolean(activeMap.incomplete),
+      refreshing: Boolean(activeMap.refreshing),
       ageMs: activeMap.ageMs ?? null,
       fetchedAt: activeMap.fetchedAt ?? null });
   } catch (e) {
@@ -3546,12 +3548,11 @@ router.get('/customers', requireAdminSession, requireSidebarMenuAccess('customer
   const areas = customerSvc.getAllCustomerAreas();
   const masterAreas = areaSvc.getAllAreas();
 
-  let activeSessionsMap = new Map();
-  try {
-    activeSessionsMap = await mikrotikService.getAllActiveSessionsMap();
-  } catch (e) {
-    logger.warn('[Customers] Failed to fetch active sessions map:', e.message);
-  }
+  // Tabel tampil dulu tanpa menunggu MikroTik. Sel koneksi
+  // awal berlabel memuat, lalu fetchLiveSessions() di halaman
+  // mengisi status/umur data; MikroTik lambat/timeout tidak
+  // menahan seluruh daftar pelanggan.
+  const activeSessionsMap = new Map();
 
   res.render('admin/customers', {
     title: 'Data Pelanggan', company: company(), activePage: 'customers',
