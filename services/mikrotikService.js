@@ -808,10 +808,22 @@ async function getPppoeSecrets(routerId = null) {
 }
 
 async function addPppoeSecret(data, routerId = null) {
+  // Perisai password (patokan AliJaya): secret lama yang sudah
+  // ada tidak ditimpa passwordnya kecuali pemanggil menandai
+  // passwordChangeExplicit (admin sengaja ganti di pengelola
+  // secret). Jalur lain hanya profil/disabled yang berubah,
+  // pelanggan tidak DC karena password tertimpa diam-diam.
+  const name = String((data && (data.name || data.username)) || '').trim();
+  if (name) {
+    return upsertPppoeSecret(routerId, { ...(data || {}), name });
+  }
   let conn = null;
   try {
     conn = await getConnection(routerId);
-    const res = await conn.client.menu('/ppp/secret').add(data);
+    const safe = { ...(data || {}) };
+    delete safe.passwordChangeExplicit;
+    delete safe._passwordChangeExplicit;
+    const res = await conn.client.menu('/ppp/secret').add(safe);
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
     return res;
@@ -821,17 +833,62 @@ async function addPppoeSecret(data, routerId = null) {
 }
 
 async function updatePppoeSecret(id, data, routerId = null) {
+  // Tanda tangan lama yang salah (objek sebagai id, self-healing
+  // lama) ditolak jujur sebelum menulis apa pun.
+  if (id === null || id === undefined || typeof id === 'object' ||
+      String(id).trim() === '') {
+    throw new Error('ID secret PPPoE tidak sah; update dibatalkan, MikroTik tidak diubah.');
+  }
   let conn = null;
   try {
     conn = await getConnection(routerId);
-    // Form edit kosong
-    // berarti password tetap — jangan timpa jadi kosong di MikroTik.
+    const menu = conn.client.menu('/ppp/secret');
     const safe = { ...(data || {}) };
+    const explicit = safe.passwordChangeExplicit === true ||
+      safe._passwordChangeExplicit === true;
+    delete safe.passwordChangeExplicit;
+    delete safe._passwordChangeExplicit;
+    delete safe.routerId;
+    delete safe.username;
+    // Form edit kosong berarti password tetap — jangan timpa
+    // jadi kosong di MikroTik.
     if (!String(safe.password || '')) delete safe.password;
-    const res = await conn.client.menu('/ppp/secret').set(safe, id);
+    let passwordSkipped = null;
+    if (safe.password && !explicit) {
+      // Baca secret lama: password hanya ditulis bila pemanggil
+      // sengaja mengganti. Beda nilai tanpa tanda eksplisit =
+      // secret lama menang (patokan AliJaya), sesi tidak putus.
+      const rows = await menu.get();
+      const row = (Array.isArray(rows) ? rows : []).find((r) =>
+        String(r['.id'] || r.id || '') === String(id));
+      if (!row) {
+        throw new Error('Secret PPPoE tidak ditemukan di MikroTik; update dibatalkan.');
+      }
+      if (String(safe.password) !== String(row.password ?? '')) {
+        passwordSkipped = String(safe.password) ===
+          '@' + String(row.password ?? '')
+          ? 'kelebihan-at' : 'beda-tanpa-konfirmasi';
+        delete safe.password;
+      } else {
+        delete safe.password; // sama persis, tidak perlu ditulis
+      }
+    }
+    let res = null;
+    if (Object.keys(safe).length) {
+      res = await menu.set(safe, id);
+    }
+    if (safe.password && explicit) {
+      const rows = await menu.get();
+      const row = (Array.isArray(rows) ? rows : []).find((r) =>
+        String(r['.id'] || r.id || '') === String(id));
+      if (!row || String(row.password ?? '') !== String(safe.password)) {
+        throw new Error('Password secret PPPoE belum terbukti berubah di MikroTik sesudah update.');
+      }
+    }
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
-    return res;
+    return { res, passwordSkipped,
+      passwordUpdated: Boolean(safe.password && explicit) };
   } finally {
     if (conn && conn.api) conn.api.close();
   }
@@ -935,7 +992,25 @@ async function deletePppoeSecretVerified(username, routerId = null) {
   }
 }
 
-async function createPppoeSecret({ username, password, profile, remoteAddress, comment, routerId = null }) {
+async function createPppoeSecret({ username, password, profile, remoteAddress, comment, routerId = null, passwordChangeExplicit = false }) {
+  // Secret sudah ada: jangan error duplikat dan jangan timpa
+  // password lama diam-diam. Upsert ber-perisai yang menentukan:
+  // profil diperbarui, password hanya bila eksplisit diganti.
+  {
+    let probe = null;
+    try {
+      probe = await getConnection(routerId);
+      const existing = await findPppoeSecret(probe, username);
+      if (existing) {
+        return await upsertPppoeSecret(routerId, {
+          name: username, password, profile, remoteAddress, comment,
+          passwordChangeExplicit: passwordChangeExplicit === true
+        });
+      }
+    } finally {
+      if (probe && probe.api) probe.api.close();
+    }
+  }
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -993,7 +1068,31 @@ function planPppoeSecretUpsert(existingRows, data = {}) {
     payload.name = name;
     payload.service = 'pppoe';
   }
-  if (password) payload.password = password;
+  // Perisai password patokan AliJaya: secret lama ada dan
+  // password tidak sengaja diganti (tanpa passwordChangeExplicit)
+  // -> payload TANPA password. Edit paket/status/router/impor/
+  // nonaktifkan/self-healing tidak menimpa password secret,
+  // pelanggan tidak DC saat modem reconnect. Password sama
+  // persis juga tidak ditulis ulang. Secret belum ada: password
+  // kolom dipakai membuat secret.
+  const explicit = data.passwordChangeExplicit === true ||
+    data._passwordChangeExplicit === true;
+  let passwordSkipped = null;
+  let passwordUpdated = false;
+  if (password) {
+    if (!id) {
+      payload.password = password;
+      passwordUpdated = true;
+    } else if (explicit) {
+      if (password !== String(row.password ?? '')) {
+        payload.password = password;
+        passwordUpdated = true;
+      }
+    } else if (password !== String(row.password ?? '')) {
+      passwordSkipped = password === '@' + String(row.password ?? '')
+        ? 'kelebihan-at' : 'beda-tanpa-konfirmasi';
+    }
+  }
   if (profile) payload.profile = profile;
   else if (!id) payload.profile = 'default';
   // Comment hanya ditulis bila pengirim menyebutnya; retry tanpa
@@ -1009,7 +1108,8 @@ function planPppoeSecretUpsert(existingRows, data = {}) {
     payload.disabled = (data.disabled === true ||
       String(data.disabled).toLowerCase() === 'true') ? 'true' : 'false';
   }
-  return { action: id ? 'update' : 'create', id, name, payload };
+  return { action: id ? 'update' : 'create', id, name, payload,
+    passwordSkipped, passwordUpdated };
 }
 
 async function upsertPppoeSecret(routerId, data = {}) {
@@ -1029,8 +1129,21 @@ async function upsertPppoeSecret(routerId, data = {}) {
     // add duplikat atau klaim berhasil.
     const existing = await menu.where('name', name).get();
     const plan = planPppoeSecretUpsert(existing, data);
-    if (plan.action === 'update') await menu.set(plan.payload, plan.id);
-    else await menu.add(plan.payload);
+    if (plan.action === 'update') {
+      if (Object.keys(plan.payload).length) {
+        await menu.set(plan.payload, plan.id);
+      }
+    } else await menu.add(plan.payload);
+    if (plan.passwordUpdated && plan.action === 'update') {
+      // Ganti password sengaja wajib terbukti baca ulang.
+      const after = await menu.where('name', name).get();
+      const rowAfter = (Array.isArray(after) ? after : []).find((r) =>
+        String(r?.name || '').trim().toLowerCase() === name.toLowerCase());
+      if (!rowAfter ||
+          String(rowAfter.password ?? '') !== String(plan.payload.password)) {
+        throw new Error(`Password secret ${name} belum terbukti berubah di MikroTik sesudah update.`);
+      }
+    }
     if (plan.payload && plan.payload.disabled === 'true') {
       // Secret disabled saja tidak memutus sesi yang sudah
       // jalan: Nonaktif wajib offline saat itu juga.
@@ -1046,7 +1159,9 @@ async function upsertPppoeSecret(routerId, data = {}) {
     listCache.delete(cacheKey(routerId, 'pppoeSecrets'));
     listCache.delete(cacheKey(routerId, 'pppoeActive'));
     logger.info(`[MikroTik] Upsert PPPoE secret ${name}: ${plan.action}`);
-    return { action: plan.action, name, id: plan.id };
+    return { action: plan.action, name, id: plan.id,
+      passwordSkipped: plan.passwordSkipped || null,
+      passwordUpdated: plan.passwordUpdated === true };
   } finally {
     if (conn && conn.api) conn.api.close();
   }
@@ -3073,12 +3188,36 @@ async function getBackup(routerId = null) {
 
     // 3. PPP Secrets dari database customers
     const pppCustomers = db.prepare("SELECT * FROM customers WHERE connection_type = 'pppoe' AND pppoe_username IS NOT NULL AND pppoe_username != ''").all();
+    // Kebenaran password export = secret MikroTik, bukan database
+    // Billing (yang bisa kelebihan @). Baca secret router ini;
+    // gagal baca = password database diawali @ dilewati di bawah.
+    let secretPassByName = new Map();
+    try {
+      const liveSecrets = await getPppoeSecrets(router ? router.id : null);
+      for (const sec of (Array.isArray(liveSecrets) ? liveSecrets : [])) {
+        const n = String(sec?.name || '').trim().toLowerCase();
+        if (n && sec.password != null) secretPassByName.set(n, String(sec.password));
+      }
+    } catch (_) { secretPassByName = new Map(); }
     if (pppCustomers.length > 0) {
       rscLines.push(`/ppp secret`);
       for (const c of pppCustomers) {
         const pkg = packages.find(p => p.id === c.package_id);
         const profile = ['suspended','isolated','isolir','terisolir'].includes(String(c.status || '').trim().toLowerCase()) ? (c.isolir_profile || 'isolir') : (pkg ? pkg.name : 'default'); // Audit46 #1 RSC alias isolir
-        const pass = c.pppoe_password || c.pppoe_username;
+        const secretPass = secretPassByName.get(
+          String(c.pppoe_username || '').trim().toLowerCase());
+        const pass = secretPass != null ? secretPass
+          : (c.pppoe_password || c.pppoe_username);
+        // Tanpa bukti secret MikroTik, password database diawali
+        // @ terdeteksi pola kelebihan @ yang belum terkoreksi:
+        // jangan tulis ke .rsc (memasang file ini tidak boleh
+        // membuat pelanggan gagal login). Secret dilewati dengan
+        // komentar, nilai password tidak ditulis.
+        if (secretPass == null &&
+            String(c.pppoe_password || '').startsWith('@')) {
+          rscLines.push(`# DILEWATI secret "${c.pppoe_username}": password Billing terdeteksi kelebihan @ dan secret MikroTik belum terbaca, koreksi/cek dulu sebelum export dipakai.`);
+          continue;
+        }
         let parts = [`add name="${c.pppoe_username}" password="${pass}" profile="${profile}" service=pppoe`];
         if (c.name) parts.push(`comment="${c.name.replace(/"/g, '')} - ${c.phone || ''}"`);
         if (['inactive','nonaktif'].includes(String(c.status || '').trim().toLowerCase())) parts.push(`disabled=yes`); // Audit46 #1

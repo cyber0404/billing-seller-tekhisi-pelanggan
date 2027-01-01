@@ -224,6 +224,12 @@ class SelfHealingService {
 
             if (autoRepair) {
               try {
+                // Password database diawali @ terdeteksi pola
+                // kelebihan @: jangan buat secret dengan nilai
+                // belum terbukti. Admin koreksi dulu.
+                if (String(cust.pppoe_password || '').startsWith('@')) {
+                  result.warnings.push(`Secret '${cust.pppoe_username}' tidak dibuat otomatis: password Billing terdeteksi kelebihan @, koreksi dulu.`);
+                } else {
                 await mikrotikService.createPppoeSecret({
                   username: cust.pppoe_username,
                   password: cust.pppoe_password || cust.pppoe_username,
@@ -232,6 +238,7 @@ class SelfHealingService {
                 });
                 result.stats.anomaliesRepaired++;
                 result.repairs.push(`[MikroTik] Dibuatkan Secret PPPoE baru '${cust.pppoe_username}' (Profil: ${targetProfile}) di router "${r.name}".`);
+                }
               } catch (e) {
                 result.stats.failedRepairs++;
                 result.errors.push(`Gagal membuat secret '${cust.pppoe_username}': ${e.message}`);
@@ -251,13 +258,8 @@ class SelfHealingService {
 
               if (autoRepair) {
                 try {
-                  await mikrotikService.updatePppoeSecret({
-                    username: cust.pppoe_username,
-                    password: cust.pppoe_password || sec.password,
-                    profile: targetProfile,
-                    disabled: false,
-                    routerId: r.id
-                  });
+                  // Hanya profil/disabled (patokan AliJaya):
+                  // password secret lama tidak ditimpa self-healing.
                   await mikrotikService.ensurePppoeActive(
                     cust.pppoe_username, targetProfile, r.id,
                     { forceKick: true });

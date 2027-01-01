@@ -722,11 +722,21 @@ async function syncCustomerPppoeSecretToMikrotik(prev, next, opts = {}) {
     const profile = isolirLike
       ? String(fresh.isolir_profile || 'isolir').trim() || 'isolir'
       : String((pkg && pkg.name) || '').trim();
+    // Password hanya "sengaja diganti" bila nilai database
+    // berubah dari sebelumnya pada edit ini. Edit paket/status/
+    // router/impor/nonaktifkan dengan password sama (termasuk
+    // yang kelebihan @) tidak boleh menimpa secret MikroTik:
+    // perisai upsert membuang password dari payload.
+    const passwordExplicit = Boolean(prev) &&
+      String(prev.pppoe_password || '') !==
+        String(fresh.pppoe_password || '') &&
+      String(fresh.pppoe_password || '') !== '';
     let upserted;
     try {
       upserted = await mikrotikSvc.upsertPppoeSecret(routerId, {
         name: username,
         password: String(fresh.pppoe_password || ''),
+        passwordChangeExplicit: passwordExplicit,
         ...(profile ? { profile } : {}),
         ...(String(fresh.pppoe_remote_address || '').trim()
           ? { remoteAddress: String(fresh.pppoe_remote_address).trim() } : {}),
@@ -738,14 +748,24 @@ async function syncCustomerPppoeSecretToMikrotik(prev, next, opts = {}) {
         'tidak dihapus; periksa MikroTik lalu simpan ulang.');
     }
     out.syncAction = (upserted && upserted.action) || 'upsert';
+    out.passwordSkipped = (upserted && upserted.passwordSkipped) || null;
+    out.passwordUpdated = Boolean(upserted && upserted.passwordUpdated);
+    if (out.passwordSkipped === 'kelebihan-at') {
+      out.syncWarning = 'Password Billing terdeteksi kelebihan @ ' +
+        'dibanding secret MikroTik; secret lama dipertahankan, ' +
+        'pelanggan tidak diputus. Koreksi password Billing dulu.';
+    } else if (out.passwordSkipped) {
+      out.syncWarning = 'Password Billing berbeda dari secret ' +
+        'MikroTik tanpa ganti eksplisit; secret lama dipertahankan.';
+    }
     if (!profile && out.syncAction === 'create') {
       out.syncWarning = 'Paket/profil belum dipilih; secret PPPoE baru ' +
         'memakai profil default MikroTik. Pilih paket lalu simpan ulang.';
     }
-    // Password/username berubah: sesi lama tidak boleh terus
-    // jalan dengan kredensial lama.
-    const passwordChanged = prev &&
-      String(prev.pppoe_password || '') !== String(fresh.pppoe_password || '');
+    // Password terbukti terupdate di secret/username berubah:
+    // sesi lama tidak boleh terus jalan dengan kredensial lama.
+    // Password yang dilewati perisai tidak meng-kick (anti-DC).
+    const passwordChanged = out.passwordUpdated === true;
     if (passwordChanged || ['inactive', 'ditangguhkan'].includes(status) ||
         (prevUsername &&
         prevUsername.toLowerCase() !== username.toLowerCase())) {

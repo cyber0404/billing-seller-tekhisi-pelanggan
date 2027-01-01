@@ -102,6 +102,21 @@ const odpPhotoStorage = multer.diskStorage({
     cb(null, 'odp-' + Date.now() + '-' + crypto.randomBytes(16).toString('hex') + (extMap[file.mimetype] || '.jpg'));
   }
 });
+const apPhotoStorage = multer.diskStorage({
+  destination: function(req, file, cb) {
+    const dir = path.resolve(__dirname, '..', 'public', 'uploads', 'ap');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: function(req, file, cb) {
+    const extMap = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+    cb(null, 'ap-' + Date.now() + '-' + crypto.randomBytes(16).toString('hex') + (extMap[file.mimetype] || '.jpg'));
+  }
+});
+const apUpload = multer({ storage: apPhotoStorage, limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: function(req, file, cb) {
+    cb(['image/jpeg','image/png','image/webp'].includes(file.mimetype) ? null : new Error('Foto lokasi AP harus JPEG, PNG, atau WebP.'), ['image/jpeg','image/png','image/webp'].includes(file.mimetype));
+  } });
 const odpUpload = multer({ storage: odpPhotoStorage, limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: function(req, file, cb) {
     cb(['image/jpeg','image/png','image/webp'].includes(file.mimetype) ? null : new Error('Foto ODP harus JPEG, PNG, atau WebP.'), ['image/jpeg','image/png','image/webp'].includes(file.mimetype));
@@ -159,6 +174,7 @@ const backupSvc = require('../services/backupService');
 const monitoringSvc = require('../services/monitoringService');
 const inventorySvc = require('../services/inventoryService');
 const techStockReports = require('../services/techStockReportService');
+const gudangV194 = require('../services/gudangV194Service');
 const techStockHoldings = require('../services/techStockHoldingService');
 const techStockTransfers = require('../services/techStockTransferService');
 const techLocations = require('../services/techLocationService');
@@ -686,6 +702,7 @@ function requireAdmin(req, res, next) {
 const CASHIER_ADMIN_ONLY = [
   /^(GET|POST|PUT|PATCH|DELETE) \/map$/i,
   /^GET \/api\/customers\/live-sessions$/i,
+  /^(GET|POST) \/api\/customers\/pppoe-password-(audit|correction)(\/|$)/i,
   /^GET \/api\/customers\/\d+\/pppoe-traffic$/i,
   /^(POST|PUT|PATCH|DELETE) \/api\/customers\/\d+\/cable-path$/i,
   /^(GET|POST|PUT|PATCH|DELETE) \/odps(\/|$)/i,
@@ -2150,7 +2167,12 @@ router.get('/ap-voucher', requireAdminSession, requireSidebarMenuAccess('ap_vouc
   const allCustomers = topologySvc.matchOnuDistances(customerSvc.getAllCustomers(), onuRows);
   res.render('admin/ap_voucher', {
     title: 'Peta Voucher', company: company(), activePage: 'ap_voucher',
-    summary, categories, topology: topologySvc.buildLinks({odps: odpSvc.getAllOdps(), aps:topologySvc.matchOnuDistances((summary.items||[]).map(i=>({id:i.profileId||('secret:'+i.secretName),location_name:i.locationName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows), customers: allCustomers, ...topologySlack()}), sellers: apVoucherService.sellers(), odps: odpSvc.getAllOdps(), mapCustomers: allCustomers.map(c=>({id:c.id,name:c.name,status:c.status,lat:c.lat,lng:c.lng,odpId:c.odp_id,odpName:c.odp_name,pppoeUsername:c.pppoe_username,rxPower:c.rx_power??c.rxPower??null,onuDistanceM:c.onu_distance_m??null})), olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })), msg: flashMsg(req)
+    summary, categories,
+    apAreas: (() => { try { return areaSvc.getAllAreas(); } catch (_) { return []; } })(),
+    apTechnicians: apVoucherService.techniciansForTask(),
+    apStockItems: apVoucherService.stockItemsForTask(),
+    apFocusSecret: String(req.query.ap || '').slice(0, 120),
+    topology: topologySvc.buildLinks({odps: odpSvc.getAllOdps(), aps:topologySvc.matchOnuDistances((summary.items||[]).map(i=>({id:i.profileId||('secret:'+i.secretName),location_name:i.locationName,secret_name:i.secretName,latitude:i.latitude,longitude:i.longitude,odp_id:i.odpId,ap_mode:i.apMode,cable_path:i.cablePath,status:i.status})),onuRows), customers: allCustomers, ...topologySlack()}), sellers: apVoucherService.sellers(), odps: odpSvc.getAllOdps(), mapCustomers: allCustomers.map(c=>({id:c.id,name:c.name,status:c.status,lat:c.lat,lng:c.lng,odpId:c.odp_id,odpName:c.odp_name,pppoeUsername:c.pppoe_username,rxPower:c.rx_power??c.rxPower??null,onuDistanceM:c.onu_distance_m??null})), olts: oltSvc.getAllOlts().map(o => ({ id:o.id, name:o.name })), msg: flashMsg(req)
   });
 });
 router.post('/ap-voucher/profile', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
@@ -2162,13 +2184,98 @@ router.post('/ap-voucher/profile', requireAdminSession, restrictToAdmin, express
       latitude: req.body.latitude, longitude: req.body.longitude, notes: req.body.notes,
       apMode: req.body.ap_mode, ssidPppoe: req.body.ssid_pppoe,
       ssidVoucher: req.body.ssid_voucher, vlanPppoe: req.body.vlan_pppoe,
-      vlanVoucher: req.body.vlan_voucher, odpId: req.body.odp_id
+      vlanVoucher: req.body.vlan_voucher, odpId: req.body.odp_id,
+      area: req.body.area, odpPort: req.body.odp_port,
+      unused: req.body.is_unused === '1' || req.body.is_unused === 'on'
     });
     req.session._msg = { type: 'success', text: 'AP voucher berhasil disimpan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menyimpan AP: ' + e.message };
   }
   res.redirect('/admin/ap-voucher');
+});
+// Lingkup 3 v194: foto lokasi AP (web admin; peta APK memblokir
+// multipart dengan pesan jelas, sama foto ODP).
+router.post('/ap-voucher/photo', requireAdminSession, restrictToAdmin,
+  verifiedAdminImage(apUpload.single('photo'), ['.jpg', '.png', '.webp'],
+    () => '/admin/ap-voucher', 'Foto lokasi AP'), (req, res) => {
+  try {
+    if (!req.file) throw new Error('Pilih foto lokasi AP dulu.');
+    require('../services/apVoucherService').saveProfile({
+      routerKey: req.body.router_key, secretName: req.body.secret_name,
+      photoPath: '/uploads/ap/' + req.file.filename
+    });
+    req.session._msg = { type: 'success', text: 'Foto lokasi AP berhasil disimpan.' };
+  } catch (e) {
+    removeUploadedFile(req);
+    req.session._msg = { type: 'error', text: 'Gagal menyimpan foto AP: ' + e.message };
+  }
+  res.redirect('/admin/ap-voucher');
+});
+// Jadikan Pelanggan: konfirmasi wajib, secret dobel ditolak,
+// MikroTik/pembayaran tidak disentuh (lihat service).
+router.post('/ap-voucher/convert', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const out = require('../services/apVoucherService').convertToCustomer({
+      routerKey: req.body.router_key, secretName: req.body.secret_name,
+      name: req.body.name, phone: req.body.phone, address: req.body.address,
+      area: req.body.area, confirmed: req.body.confirm_convert === '1'
+    });
+    req.session._msg = { type: 'success', text: 'AP ' + out.secretName + ' sekarang pelanggan ' + out.name + ' (#' + out.customerId + '). Atur paket/tagihan di menu Pelanggan.' };
+    return res.redirect('/admin/customers');
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal menjadikan pelanggan: ' + e.message };
+    return res.redirect('/admin/ap-voucher');
+  }
+});
+// Buat Tugas dari AP: masuk Tugas Teknisi, rencana stok gudang
+// divalidasi; pemakaian nyata dicatat laporan stok tugas.
+router.post('/ap-voucher/task', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const out = require('../services/apVoucherService').createTaskFromAp({
+      routerKey: req.body.router_key, secretName: req.body.secret_name,
+      technicianId: req.body.technician_id, kind: req.body.kind,
+      subject: req.body.subject, message: req.body.message,
+      stockItemId: req.body.stock_item_id, stockQty: req.body.stock_qty,
+      clientRequestId: req.body.client_request_id
+    });
+    req.session._msg = { type: 'success', text: 'Tugas AP dibuat (#' + out.taskId + '): ' + out.subject };
+    return res.redirect('/admin/tech-tasks');
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal membuat tugas AP: ' + e.message };
+    return res.redirect('/admin/ap-voucher');
+  }
+});
+// Label QR cetak: scan membuka data AP ini (login admin tetap
+// wajib, QR hanya membawa tautan halaman + penanda AP).
+router.get('/ap-voucher/label', requireAdminSession, restrictToAdmin, async (req, res) => {
+  const secretName = String(req.query.secret || '').slice(0, 120);
+  const apSvc = require('../services/apVoucherService');
+  const profile = secretName ? apSvc.profileOf(req.query.router_key || '', secretName) : null;
+  if (!secretName) return res.status(400).send('AP tidak dipilih.');
+  const base = req.protocol + '://' + req.get('host');
+  const target = base + '/admin/ap-voucher?ap=' + encodeURIComponent(secretName);
+  let qr = '';
+  try { qr = await QRCode.toDataURL(target, { width: 320, margin: 1 }); } catch (_) {}
+  const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const label = (profile && profile.location_name) || 'Belum Diidentifikasi';
+  res.type('html').send('<!doctype html><html lang="id"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Label AP ' + esc(label) + '</title><style>' +
+    'body{font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}' +
+    '.label{border:2px solid #111;border-radius:16px;padding:20px;text-align:center;max-width:360px}' +
+    'img{width:260px;height:260px}h1{font-size:22px;margin:8px 0}p{margin:4px 0}' +
+    '@media print{button{display:none}}</style></head><body><div class="label">' +
+    '<p><b>Gobes Net — AP Voucher</b></p><h1>' + esc(label) + '</h1>' +
+    (qr ? '<img alt="QR data AP" src="' + qr + '">' : '<p>QR belum bisa dibuat.</p>') +
+    '<p>Akun PPPoE: ' + esc(secretName) + '</p>' +
+    (profile && profile.area ? '<p>Wilayah: ' + esc(profile.area) + '</p>' : '') +
+    (profile && profile.odp_name ? '<p>ODP: ' + esc(profile.odp_name) +
+      (profile.odp_port ? ' port ' + esc(profile.odp_port) : '') + '</p>' : '') +
+    '<p>Scan untuk membuka data AP (login admin).</p>' +
+    '<p><small>Created by Cyber 004</small></p>' +
+    '<button onclick="window.print()">Cetak Label</button>' +
+    '</div></body></html>');
 });
 router.get('/api/ap-voucher/summary', requireAdminSession, restrictToAdmin, async (req, res) => {
   try {
@@ -8668,6 +8775,14 @@ router.get('/inventory', requireAdminSession, requireSidebarMenuAccess('inventor
     techStockPendingCount,
     techStockHoldingsByTech,
     techStockTransfers: techStockTransferRows,
+    // v194: nilai stok + template + riwayat khusus admin utama;
+    // kasir tidak melihat nilai/riwayat.
+    isAdminUtama: Boolean(req.session?.isAdmin),
+    stockValue: req.session?.isAdmin
+      ? gudangV194.stockValue({ role: 'admin', name: 'Admin' }) : null,
+    installTemplate: gudangV194.installTemplate(),
+    changeHistory: req.session?.isAdmin
+      ? gudangV194.listChangeHistory({ role: 'admin' }, { limit: 50 }) : [],
     query: req.query
   });
 });
@@ -8749,9 +8864,15 @@ router.post('/inventory/item/edit/:id', requireAdminSession, express.urlencoded(
 });
 
 // Master Barang: Hapus
-router.post('/inventory/item/delete/:id', requireAdminSession, (req, res) => {
+router.post('/inventory/item/delete/:id', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    inventorySvc.deleteItem(req.params.id);
+    if (String(req.body?.reason || '').trim().length >= 3) {
+      gudangV194.deleteItemAdmin(req.params.id, { ...req.body,
+        actor: { role: 'admin',
+          name: req.session.adminUser || 'Admin' } });
+    } else {
+      inventorySvc.deleteItem(req.params.id);
+    }
     req.session._msg = { type: 'success', text: 'Data barang berhasil dihapus.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menghapus barang: ' + e.message };
@@ -8766,7 +8887,7 @@ router.post('/inventory/stock/add', requireAdminSession, express.urlencoded({ ex
     const result = inventorySvc.addStock(req.body, actor);
     req.session._msg = { 
       type: 'success', 
-      text: `Stok berhasil ditambahkan! Sisa stok tersedia saat ini: ${result.remainingStock}` 
+      text: `Stok berhasil ditambahkan! Sisa stok tersedia saat ini: ${result.display || result.remainingStock}` 
     };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menambah stok: ' + e.message };
@@ -8781,7 +8902,7 @@ router.post('/inventory/stock/out', requireAdminSession, express.urlencoded({ ex
     const result = inventorySvc.issueStock(req.body, actor);
     req.session._msg = { 
       type: 'success', 
-      text: `Pengeluaran barang berhasil dicatat! (-${result.qtyDeducted}). Sisa stok di gudang: ${result.remainingStock}` 
+      text: `Pengeluaran barang berhasil dicatat! (-${result.qtyDeducted}). Sisa stok di gudang: ${result.display || result.remainingStock}` 
     };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal mengeluarkan barang: ' + e.message };
@@ -8797,7 +8918,7 @@ router.post('/inventory/stock/adjust', requireAdminSession, express.urlencoded({
     const diffSign = result.diff > 0 ? '+' : '';
     req.session._msg = { 
       type: 'success', 
-      text: `Penyesuaian stok berhasil! Selisih: ${diffSign}${result.diff}. Sisa stok fisik sekarang: ${result.remainingStock}` 
+      text: result.message || `Penyesuaian stok berhasil! Selisih: ${diffSign}${result.diff}. Sisa stok fisik sekarang: ${result.display || result.remainingStock}` 
     };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal penyesuaian stok: ' + e.message };
@@ -8812,10 +8933,33 @@ router.post('/inventory/stock/return', requireAdminSession, express.urlencoded({
     const result = inventorySvc.returnStock(req.body, actor);
     req.session._msg = { 
       type: 'success', 
-      text: `Pengembalian barang berhasil dicatat! Sisa stok tersedia di gudang: ${result.remainingStock}` 
+      text: `Pengembalian barang berhasil dicatat! Sisa stok tersedia di gudang: ${result.display || result.remainingStock}` 
     };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal mencatat pengembalian: ' + e.message };
+  }
+  res.redirect('/admin/inventory');
+});
+
+// Edit/hapus baris stok: admin utama bebas kapan saja + alasan + riwayat.
+router.post('/inventory/stock/:id/edit', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('inventory'), express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const result = gudangV194.updateStockBatch(req.params.id, { ...req.body,
+      actor: { role: 'admin', name: req.session.adminUser || 'Admin' } });
+    req.session._msg = { type: 'success',
+      text: 'Stok diperbarui, sisa dihitung ulang: ' + (result.display || result.remaining_stock) };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal edit stok: ' + e.message };
+  }
+  res.redirect('/admin/inventory');
+});
+router.post('/inventory/stock/:id/delete', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('inventory'), express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    gudangV194.deleteStockBatch(req.params.id, { ...req.body,
+      actor: { role: 'admin', name: req.session.adminUser || 'Admin' } });
+    req.session._msg = { type: 'success', text: 'Baris stok dihapus, sisa dihitung ulang.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal hapus stok: ' + e.message };
   }
   res.redirect('/admin/inventory');
 });
@@ -11535,6 +11679,98 @@ function mikrotikCrudAuditDetails(routerId, body) {
   return details;
 }
 
+/* Koreksi password PPPoE Billing kelebihan @ (keputusan Imam
+   1 Jan 2027): hanya baris nilai PERSIS pola salah yang admin
+   masukkan dan secret MikroTik terbukti nilai benar tanpa @.
+   MikroTik tidak ditulis, sesi tidak dikick, nilai lain dan
+   pelanggan Adang tidak disentuh. Nilai password tidak masuk
+   respons/log/audit. Admin saja (kasir diblokir terpusat). */
+const pppoePwCorrectionSvc = require('../services/pppoePasswordCorrectionService');
+async function pppoePasswordAuditPlan(pattern) {
+  return pppoePwCorrectionSvc.auditDryRun({
+    db,
+    pattern,
+    routerKeyOf: (cust) => {
+      const rid = customerSvc.getEffectiveRouterId(cust.router_id);
+      return rid === null || rid === undefined ? '' : String(rid);
+    },
+    fetchSecrets: async (routerKey) => {
+      const rows = await mikrotikService.getPppoeSecrets(
+        routerKey === null || routerKey === '' ? null : Number(routerKey));
+      // getPppoeSecrets menelan error jadi []: kosong padahal
+      // ada pelanggan = belum terbaca, bukan secret hilang massal.
+      if (!Array.isArray(rows) || rows.length === 0) {
+        throw new Error('daftar secret MikroTik kosong/belum terbaca');
+      }
+      return rows;
+    }
+  });
+}
+function pppoePasswordPatternFrom(req) {
+  const src = (req.method === 'GET' ? req.query : req.body) || {};
+  return {
+    wrongValue: String(src.wrongValue ?? ''),
+    correctValue: String(src.correctValue ?? '')
+  };
+}
+router.post('/api/customers/pppoe-password-audit', requireAdmin,
+  express.json(), async (req, res) => {
+    try {
+      if (!req.session?.isAdmin) {
+        return res.status(403).json({ error: 'Hanya Admin.' });
+      }
+      res.set('Cache-Control', 'no-store, private');
+      const plan = await pppoePasswordAuditPlan(
+        pppoePasswordPatternFrom(req));
+      res.json({ success: true, dryRun: true, total: plan.total,
+        counts: plan.counts, ids: plan.ids,
+        excludedAdang: plan.excludedAdang,
+        ambiguousAdang: plan.ambiguousAdang,
+        warnings: plan.warnings });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+router.post('/api/customers/pppoe-password-correction/apply',
+  requireAdmin, express.json(), async (req, res) => {
+    try {
+      if (!req.session?.isAdmin) {
+        return res.status(403).json({ error: 'Hanya Admin.' });
+      }
+      if (String(req.body?.confirm || '') !== 'KOREKSI') {
+        return res.status(400).json({ error:
+          'Konfirmasi wajib: kirim confirm=KOREKSI sesudah dry-run.' });
+      }
+      const pattern = pppoePasswordPatternFrom(req);
+      // Audit segar tepat sebelum terapkan; rencana lama tidak
+      // dipercaya. Hanya database Billing yang diubah.
+      const plan = await pppoePasswordAuditPlan(pattern);
+      const result = pppoePwCorrectionSvc.applyPlan(db, plan, pattern);
+      const auditRecorded = auditActorAction(req,
+        'PPPOE_PASSWORD_CORRECTION_APPLY', 'customer', result.runId,
+        { changed: result.changed, customerIds: result.applyIds,
+          excludedAdang: plan.excludedAdang,
+          ambiguousAdang: plan.ambiguousAdang });
+      res.json({ success: true, runId: result.runId,
+        changed: result.changed, customerIds: result.applyIds,
+        counts: plan.counts, excludedAdang: plan.excludedAdang,
+        ambiguousAdang: plan.ambiguousAdang, auditRecorded });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+router.post('/api/customers/pppoe-password-correction/rollback',
+  requireAdmin, express.json(), async (req, res) => {
+    try {
+      if (!req.session?.isAdmin) {
+        return res.status(403).json({ error: 'Hanya Admin.' });
+      }
+      const result = pppoePwCorrectionSvc.rollbackRun(
+        db, String(req.body?.runId || ''),
+        pppoePasswordPatternFrom(req));
+      const auditRecorded = auditActorAction(req,
+        'PPPOE_PASSWORD_CORRECTION_ROLLBACK', 'customer',
+        result.runId, { restored: result.restored });
+      res.json({ success: true, ...result, auditRecorded });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
 router.get('/api/mikrotik/secrets', requireAdmin, async (req, res) => {
   try {
     const rows = await mikrotikService.getPppoeSecrets(roleRouterIdOrDefault(req.query.routerId, 'pppoe'));
@@ -11552,7 +11788,10 @@ router.get('/api/mikrotik/secrets', requireAdmin, async (req, res) => {
 router.post('/api/mikrotik/secrets', requireAdmin, express.json(), async (req, res) => {
   try {
     const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
-    await mikrotikService.addPppoeSecret(req.body, routerId);
+    // Pengelola secret admin: mengetik password di sini =
+    // sengaja mengganti, terbukti baca ulang di service.
+    await mikrotikService.addPppoeSecret(
+      { ...(req.body || {}), passwordChangeExplicit: true }, routerId);
     const auditRecorded = auditActorAction(req,
       'MIKROTIK_PPPOE_SECRET_CREATE', 'mikrotik_pppoe_secret',
       req.body?.name || null, mikrotikCrudAuditDetails(routerId, req.body));
@@ -11563,7 +11802,8 @@ router.post('/api/mikrotik/secrets', requireAdmin, express.json(), async (req, r
 router.post('/api/mikrotik/secrets/:id/update', requireAdmin, express.json(), async (req, res) => {
   try {
     const routerId = roleRouterIdOrDefault(req.query.routerId, 'pppoe');
-    await mikrotikService.updatePppoeSecret(req.params.id, req.body, routerId);
+    await mikrotikService.updatePppoeSecret(req.params.id,
+      { ...(req.body || {}), passwordChangeExplicit: true }, routerId);
     const auditRecorded = auditActorAction(req,
       'MIKROTIK_PPPOE_SECRET_UPDATE', 'mikrotik_pppoe_secret',
       req.params.id, mikrotikCrudAuditDetails(routerId, req.body));
