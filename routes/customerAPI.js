@@ -34,9 +34,6 @@ const techStockReports = require('../services/techStockReportService');
 const sopChecklist = require('../utils/techSopChecklist');
 const techStockHoldings = require('../services/techStockHoldingService');
 const techStockTransfers = require('../services/techStockTransferService');
-// v194 lingkup 2 gudang/tugas/pengeluaran (non-pembayaran).
-const gudangV194 = require('../services/gudangV194Service');
-const gudangPolicy = require('../utils/gudangV194Policy');
 const customerTicketRatings = require('../services/customerTicketRatingService');
 const ticketChat = require('../services/ticketChatService');
 const techChatTemplates = require('../utils/techChatTemplates');
@@ -2496,18 +2493,16 @@ router.get('/app/admin/paid-invoices', requireAdminApiAuth, (req, res) => {
       const s = `%${search}%`;
       params.push(s, s, s, s);
     }
-    const pgPaid = v194Page(req, 100, 200);
-    q += ` ORDER BY i.paid_at DESC, i.id DESC LIMIT ? OFFSET ?`;
-    const list = db.prepare(q).all(...params, pgPaid.pageSize, pgPaid.offset) || [];
+    q += ` ORDER BY i.paid_at DESC, i.id DESC LIMIT 100`;
+    const list = db.prepare(q).all(...params) || [];
     const totalPaid = Number(db.prepare(
       `SELECT COUNT(*) AS c FROM invoices i JOIN customers c ON c.id = i.customer_id
        WHERE (LOWER(TRIM(COALESCE(i.status,''))) = 'paid' OR LOWER(TRIM(COALESCE(i.status,''))) = 'lunas')` +
       cashierWhere + searchWhere
     ).get(...params)?.c || 0);
     res.json({ success: true, data: list,
-      meta: { ...v194Meta(totalPaid, list.length, pgPaid),
-        limit: pgPaid.pageSize, total: totalPaid, returned: list.length,
-        truncated: pgPaid.offset + list.length < totalPaid,
+      meta: { limit: 100, total: totalPaid, returned: list.length,
+        truncated: totalPaid > list.length,
         scope: isCashierApi(req) ? 'cashier_own' : 'all',
         scopeLabel: paidScopeLabel } });
   } catch (e) {
@@ -3534,24 +3529,6 @@ router.get('/app/admin/cash-report', requireAdminApiAuth, requireAdminOnlyApiAut
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
-// Sampel CPU terakhir untuk delta /proc/stat (lihat monitoring).
-let v194LastCpuSample = null;
-function readProcStatCpu() {
-  try {
-    const line = require('fs').readFileSync('/proc/stat', 'utf8')
-      .split('\n').find(l => l.startsWith('cpu '));
-    if (!line) return null;
-    const parts = line.trim().split(/\s+/).slice(1).map(Number);
-    if (parts.length < 5 || parts.some(n => !Number.isFinite(n))) {
-      return null;
-    }
-    // user nice system idle iowait irq softirq steal ...
-    const idle = parts[3] + (parts[4] || 0);
-    const total = parts.reduce((a, b) => a + b, 0);
-    return { total, idle };
-  } catch (_) { return null; }
-}
-
 // ─── ADMIN NATIVE: MONITORING SISTEM ──────────────────────────────────────────
 router.get('/app/admin/monitoring', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
   try {
@@ -3563,44 +3540,16 @@ router.get('/app/admin/monitoring', requireAdminApiAuth, requireAdminOnlyApiAuth
     const usedMem = _hm.usedBytes || 0;
     const uptime = os.uptime();
 
-    // CPU: delta sampel /proc/stat antar-panggilan = CPU sekarang
-    // (jendela sejak sampel sebelumnya). Panggilan pertama sesudah
-    // server menyala belum punya delta: rata-rata sejak menyala,
-    // berlabel jujur, bukan diklaim "sekarang".
-    const cpuSample = readProcStatCpu();
-    let cpuPercent = null;
-    let cpuIsCurrent = false;
-    let cpuSampleWindowMs = null;
-    if (cpuSample && v194LastCpuSample &&
-        cpuSample.total > v194LastCpuSample.total &&
-        Date.now() - v194LastCpuSample.at >= 250) {
-      const dTotal = cpuSample.total - v194LastCpuSample.total;
-      const dIdle = cpuSample.idle - v194LastCpuSample.idle;
-      cpuPercent = Math.max(0, Math.min(100,
-        Math.round((1 - dIdle / dTotal) * 100)));
-      cpuIsCurrent = true;
-      cpuSampleWindowMs = Date.now() - v194LastCpuSample.at;
-    } else if (cpuSample && cpuSample.total > 0) {
-      cpuPercent = Math.max(0, Math.min(100,
-        Math.round((1 - cpuSample.idle / cpuSample.total) * 100)));
-    } else if (cpus.length > 0) {
+    // CPU usage (average across cores)
+    let cpuPercent = 0;
+    if (cpus.length > 0) {
       const total = cpus.reduce((acc, cpu) => {
-        const t2 = Object.values(cpu.times).reduce((a, b) => a + b, 0);
-        return { total: acc.total + t2, idle: acc.idle + cpu.times.idle };
+        const t = Object.values(cpu.times).reduce((a, b) => a + b, 0);
+        const idle = cpu.times.idle;
+        return { total: acc.total + t, idle: acc.idle + idle };
       }, { total: 0, idle: 0 });
-      if (total.total > 0) {
-        cpuPercent = Math.round((1 - total.idle / total.total) * 100);
-      }
+      cpuPercent = Math.round((1 - total.idle / total.total) * 100);
     }
-    if (cpuSample) {
-      v194LastCpuSample = { ...cpuSample, at: Date.now() };
-    }
-    const cpuLabel = cpuPercent === null
-      ? 'CPU belum terbaca dari server'
-      : cpuIsCurrent
-        ? 'CPU sekarang (delta sampel server ' +
-          Math.round(cpuSampleWindowMs / 100) / 10 + ' detik terakhir)'
-        : 'CPU rata-rata sejak server menyala (sampel pertama; muat ulang untuk CPU sekarang)';
 
     // Disk usage (try Windows and Linux)
     let diskTotal = 0, diskUsed = 0, diskFree = 0;
@@ -3640,10 +3589,7 @@ router.get('/app/admin/monitoring', requireAdminApiAuth, requireAdminOnlyApiAuth
     res.json({
       success: true,
       data: {
-        cpu: { percent: cpuPercent, cores: cpus.length,
-          model: cpus[0]?.model || 'Unknown',
-          isCurrent: cpuIsCurrent, sampleWindowMs: cpuSampleWindowMs,
-          label: cpuLabel },
+        cpu: { percent: cpuPercent, cores: cpus.length, model: cpus[0]?.model || 'Unknown' },
         memory: { total: totalMem, used: usedMem, free: freeMem, available: freeMem,
           percent: totalMem > 0 ? Math.round(usedMem / totalMem * 100) : 0,
           label: require('../utils/hostMemory').HOST_MEMORY_LABEL },
@@ -3780,17 +3726,15 @@ router.get('/app/admin/reports', requireAdminApiAuth, requireAdminOnlyApiAuth, a
 // ─── ADMIN NATIVE: PENGELUARAN ───────────────────────────────────────────────
 router.get('/app/admin/expenses', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
-    const pgExp = v194Page(req, 100, 200);
-    const rows = db.prepare(`SELECT * FROM expenses ORDER BY date DESC, id DESC LIMIT ? OFFSET ?`).all(pgExp.pageSize, pgExp.offset) || [];
+    const rows = db.prepare(`SELECT * FROM expenses ORDER BY date DESC, id DESC LIMIT 100`).all() || [];
     const totalMonth = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total FROM expenses
       WHERE strftime('%m', date) = ? AND strftime('%Y', date) = ?
     `).get(getNowLocal().slice(5, 7), getNowLocal().slice(0, 4))?.total || 0;
-    gudangV194.ensureGudangV194Schema(db);
-    const categories = db.prepare(`SELECT name FROM expense_categories ORDER BY name`).all().map(r => r.name) || [];
+    const categories = db.prepare(`SELECT DISTINCT category FROM expenses ORDER BY category`).all().map(r => r.category) || [];
     const totalRows = Number(db.prepare('SELECT COUNT(*) AS c FROM expenses').get()?.c || 0);
     res.json({ success: true, data: { expenses: rows, totalMonth: Number(totalMonth), categories,
-      meta: v194Meta(totalRows, rows.length, pgExp) } });
+      meta: moneyPolicy.paginationMeta(totalRows, rows.length) } });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -3833,15 +3777,14 @@ router.post('/app/admin/expenses/create', requireAdminApiAuth, requireAdminOnlyA
 // ─── ADMIN NATIVE: PEMASUKAN KAS ─────────────────────────────────────────────
 router.get('/app/admin/cash-in', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
-    const pgCash = v194Page(req, 100, 200);
-    const rows = db.prepare(`SELECT * FROM cash_in ORDER BY date DESC, id DESC LIMIT ? OFFSET ?`).all(pgCash.pageSize, pgCash.offset) || [];
+    const rows = db.prepare(`SELECT * FROM cash_in ORDER BY date DESC, id DESC LIMIT 100`).all() || [];
     const totalMonth = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total FROM cash_in
       WHERE strftime('%m', date) = ? AND strftime('%Y', date) = ?
     `).get(getNowLocal().slice(5, 7), getNowLocal().slice(0, 4))?.total || 0;
     const totalRows = Number(db.prepare('SELECT COUNT(*) AS c FROM cash_in').get()?.c || 0);
     res.json({ success: true, data: { cashIn: rows, totalMonth: Number(totalMonth),
-      meta: v194Meta(totalRows, rows.length, pgCash) } });
+      meta: moneyPolicy.paginationMeta(totalRows, rows.length) } });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -4024,25 +3967,6 @@ function adminEntityValues(kind, e, body, isCreate, selfId) {
       values.price = price;
     }
     if (body?.description !== undefined) values.description = str('description').slice(0, 300);
-    // v194 jenis paket: prepaid/postpaid saja (sama web).
-    if (body?.billing_type !== undefined && cols.includes('billing_type')) {
-      const bt = moneyStatus42.normalizeBillingType(body.billing_type);
-      if (!bt) return { error: 'Jenis paket wajib prepaid (prabayar) atau postpaid (pascabayar). Paket tidak diubah.' };
-      values.billing_type = bt;
-    }
-    if (body?.duration_days !== undefined && cols.includes('duration_days')) {
-      const dd = Number(body.duration_days);
-      if (!Number.isInteger(dd) || dd < 1 || dd > 366)
-        return { error: 'Durasi paket harus angka bulat 1-366 hari.' };
-      values.duration_days = dd;
-    }
-    // Profil malam/FUP = profil paket yang benar-benar ada di
-    // server (kolom profile_mikrotik tidak ada; tidak dikarang).
-    for (const profKey of ['night_profile_name', 'fup_profile_name']) {
-      if (body?.[profKey] !== undefined && cols.includes(profKey)) {
-        values[profKey] = str(profKey).slice(0, 100) || null;
-      }
-    }
     // Kecepatan dari APK dalam Mbps desimal; kolom server kbps.
     for (const [field, col] of [['speed_down_mbps', 'speed_down'], ['speed_up_mbps', 'speed_up']]) {
       if (body?.[field] === undefined || !cols.includes(col)) continue;
@@ -4185,43 +4109,6 @@ router.post('/app/admin/entity/:kind/:id/update', requireAdminApiAuth, requireAd
       if (pkgDec35.priceChanged)
         require('../services/moneyAudit34Service').assertNotMaintenance(db, 'perubahan harga paket');
     }
-    // v194: ubah jenis/durasi paket = field uang sama web
-    // (guardMoneyChange42): wajib konfirmasi + maintenance + audit.
-    let pkgKindChange = null;
-    if (req.params.kind === 'packages' &&
-        (v.values.billing_type !== undefined ||
-         v.values.duration_days !== undefined)) {
-      const oldKind = db.prepare(
-        'SELECT id, name, billing_type, duration_days FROM packages WHERE id=?')
-        .get(entityId42);
-      if (!oldKind) return res.status(404).json({ success: false, message: 'Paket tidak ditemukan' });
-      const changes = {};
-      if (v.values.billing_type !== undefined &&
-          moneyStatus42.normalizeBillingType(oldKind.billing_type) !==
-            v.values.billing_type) {
-        changes.billing_type = { from: oldKind.billing_type,
-          to: v.values.billing_type };
-      }
-      if (v.values.duration_days !== undefined &&
-          Number(oldKind.duration_days) !== v.values.duration_days) {
-        changes.duration_days = { from: oldKind.duration_days,
-          to: v.values.duration_days };
-      }
-      if (Object.keys(changes).length) {
-        require('../services/moneyAudit34Service')
-          .assertNotMaintenance(db, 'field uang paket');
-        if (!['1', 'true', 'on', 'yes'].includes(
-            String(req.body?.confirm_money_settings || '')
-              .trim().toLowerCase())) {
-          return res.status(409).json({ success: false,
-            confirmRequired: true,
-            message: 'Perubahan jenis/durasi paket (' +
-              Object.keys(changes).join(', ') +
-              ') wajib konfirmasi. Data lama tidak diubah.' });
-        }
-        pkgKindChange = { name: oldKind.name || '', changes };
-      }
-    }
     // Audit41: nonaktif/aktifkan ORANG (seller/kasir/kolektor/
     // teknisi) lewat edit entity wajib konfirmasi+maintenance,
     // diaudit lama/baru. Edit field lain tidak terhalang.
@@ -4278,17 +4165,6 @@ router.post('/app/admin/entity/:kind/:id/update', requireAdminApiAuth, requireAd
             oldIsActive: activeChange41.from, newIsActive: activeChange41.to },
           ip_address: req.ip || '', user_agent: req.headers['user-agent'] || '' });
         if (auditOk42a === false) throw new Error('Audit perubahan status gagal dicatat; perubahan dibatalkan.');
-      }
-      if (pkgKindChange) {
-        const auditOkKind = auditTrail.logAuditTrail({
-          action: 'PACKAGE_KIND_CHANGED', entity_type: 'package',
-          entity_id: String(entityId42), actor_type: 'admin',
-          actor_id: String(req.admin?.id || req.admin?.username || ''),
-          actor_name: req.admin?.name || req.admin?.username || 'Admin',
-          details: pkgKindChange,
-          ip_address: req.ip || '',
-          user_agent: req.headers['user-agent'] || '' });
-        if (auditOkKind === false) throw new Error('Audit perubahan jenis paket gagal dicatat; perubahan dibatalkan.');
       }
       if (pkgDec35 && pkgDec35.priceChanged) {
         const auditOk42a = auditTrail.logAuditTrail({ action: 'PACKAGE_PRICE_CHANGED', entity_type: 'package',
@@ -5958,10 +5834,6 @@ router.get('/app/map', async (req, res) => {
       }
       return res.render('admin/ap_voucher', {
         ...common, title: 'Peta Voucher', summary, categories, topology,
-        apAreas: (() => { try { return require('../services/areaService').getAllAreas(); } catch (_) { return []; } })(),
-        apTechnicians: payload.role === 'tech' ? [] : apVoucherService.techniciansForTask(),
-        apStockItems: payload.role === 'tech' ? [] : apVoucherService.stockItemsForTask(),
-        apFocusSecret: '',
         sellers, odps,
         mapCustomers: customers.map(c => ({ id: c.id, name: c.name, status: c.status, pppoeOnline: c.pppoeOnline ?? null, lat: c.lat, lng: c.lng, odpId: c.odp_id, odpName: c.odp_name, pppoeUsername: c.pppoe_username, rxPower: c.rx_power ?? c.rxPower ?? null, onuDistanceM: c.onu_distance_m ?? null })),
         olts: oltSvc.getAllOlts().map(o => ({ id: o.id, name: o.name }))
@@ -6088,38 +5960,7 @@ router.post('/app/map/ap-voucher/profile', express.urlencoded({ extended: true }
       latitude: body.latitude, longitude: body.longitude, notes: body.notes,
       apMode: body.ap_mode, ssidPppoe: body.ssid_pppoe,
       ssidVoucher: body.ssid_voucher, vlanPppoe: body.vlan_pppoe,
-      vlanVoucher: body.vlan_voucher, odpId: body.odp_id,
-      area: body.area, odpPort: body.odp_port,
-      unused: body.is_unused === '1' || body.is_unused === 'on'
-    });
-  } catch (e) { return appMapFormError(req, res, 'voucher', e); }
-  return appMapRedirect(req, res, 'voucher');
-});
-
-// Lingkup 3: Jadikan Pelanggan + Buat Tugas dari peta APK
-// khusus Admin (sama web). Teknisi ditolak appMapAuth adminOnly.
-router.post('/app/map/ap-voucher/convert', express.urlencoded({ extended: true }), (req, res) => {
-  if (!appMapAuth(req, res, true)) return;
-  try {
-    const body = req.body || {};
-    require('../services/apVoucherService').convertToCustomer({
-      routerKey: body.router_key, secretName: body.secret_name,
-      name: body.name, phone: body.phone, address: body.address,
-      area: body.area, confirmed: body.confirm_convert === '1'
-    });
-  } catch (e) { return appMapFormError(req, res, 'voucher', e); }
-  return appMapRedirect(req, res, 'voucher');
-});
-router.post('/app/map/ap-voucher/task', express.urlencoded({ extended: true }), (req, res) => {
-  if (!appMapAuth(req, res, true)) return;
-  try {
-    const body = req.body || {};
-    require('../services/apVoucherService').createTaskFromAp({
-      routerKey: body.router_key, secretName: body.secret_name,
-      technicianId: body.technician_id, kind: body.kind,
-      subject: body.subject, message: body.message,
-      stockItemId: body.stock_item_id, stockQty: body.stock_qty,
-      clientRequestId: body.client_request_id
+      vlanVoucher: body.vlan_voucher, odpId: body.odp_id
     });
   } catch (e) { return appMapFormError(req, res, 'voucher', e); }
   return appMapRedirect(req, res, 'voucher');
@@ -6466,19 +6307,6 @@ function adminSettingsPayload() {
     auto_backup_schedule: (typeof s.auto_backup_schedule === 'string' && s.auto_backup_schedule.trim())
       ? s.auto_backup_schedule.trim() : null,
     autoBackup,
-    attendance_geofencing: bool(s.attendance_geofencing),
-    attendance_radius: s.attendance_radius ?? null,
-    office_lat: s.office_lat ?? null,
-    office_lng: s.office_lng ?? null,
-    tech_task_geofence_enabled: bool(s.tech_task_geofence_enabled),
-    tech_task_geofence_radius_m: s.tech_task_geofence_radius_m ?? null,
-    tech_task_geofence_confirm_minutes:
-      s.tech_task_geofence_confirm_minutes ?? null,
-    morning_briefing_enabled: bool(s.morning_briefing_enabled),
-    hourly_report_enabled: bool(s.hourly_report_enabled),
-    tech_daily_admin_report_enabled:
-      bool(s.tech_daily_admin_report_enabled),
-    tech_daily_admin_report_time: s.tech_daily_admin_report_time ?? null,
     wa_guard_paused: waGuardPaused,
     wa_send_paused: waSendPaused,
     pause: { waGuardPaused, waSendPaused, paused: waGuardPaused || waSendPaused },
@@ -6579,10 +6407,7 @@ router.post('/app/admin/settings/update', requireAdminApiAuth, requireAdminOnlyA
     // '1'/'0' seperti format lama APK/server.
     for (const key of ['telegram_enabled', 'telegram_notify_outage_enabled',
       'telegram_notify_bruteforce_enabled', 'portal_banner_enabled',
-      'auto_backup_enabled', 'wa_send_paused', 'qris_static_enabled',
-      'attendance_geofencing', 'tech_task_geofence_enabled',
-      'morning_briefing_enabled', 'hourly_report_enabled',
-      'tech_daily_admin_report_enabled']) {
+      'auto_backup_enabled', 'wa_send_paused', 'qris_static_enabled']) {
       if (body[key] === undefined) continue;
       const v = parseBool(body[key]);
       if (v === null) return res.status(400).json({ success: false, message: `${key} harus boolean` });
@@ -6593,46 +6418,6 @@ router.post('/app/admin/settings/update', requireAdminApiAuth, requireAdminOnlyA
       const v = parseBool(body[key]);
       if (v === null) return res.status(400).json({ success: false, message: `${key} harus boolean` });
       updates[key] = key === 'whatsapp_enabled' ? v : (v ? '1' : '0');
-    }
-    // v194 geofence/briefing: rentang sama web admin.
-    for (const [geoKey, geoMin, geoMax, geoLabel] of [
-      ['tech_task_geofence_radius_m', 50, 5000, 'Radius Area Tugas teknisi'],
-      ['tech_task_geofence_confirm_minutes', 1, 60,
-        'Lama konfirmasi keluar area tugas'],
-      ['attendance_radius', 10, 5000, 'Radius absensi kantor']
-    ]) {
-      if (body[geoKey] === undefined) continue;
-      const rawGeo = String(body[geoKey]).trim();
-      const geoVal = /^\d+$/.test(rawGeo) ? Number(rawGeo) : NaN;
-      if (!Number.isInteger(geoVal) || geoVal < geoMin || geoVal > geoMax) {
-        return res.status(400).json({ success: false,
-          message: geoLabel + ' harus angka bulat ' + geoMin + '-' + geoMax +
-            '. Pengaturan lama tidak diubah.' });
-      }
-      updates[geoKey] = geoVal;
-    }
-    for (const [coordKey, coordMin, coordMax, coordLabel] of [
-      ['office_lat', -90, 90, 'Lintang kantor'],
-      ['office_lng', -180, 180, 'Bujur kantor']
-    ]) {
-      if (body[coordKey] === undefined) continue;
-      const rawCoord = String(body[coordKey]).trim();
-      const coordVal = rawCoord === '' ? '' : Number(rawCoord);
-      if (coordVal !== '' && (!Number.isFinite(coordVal) ||
-          coordVal < coordMin || coordVal > coordMax)) {
-        return res.status(400).json({ success: false,
-          message: coordLabel + ' harus angka ' + coordMin + ' sampai ' +
-            coordMax + '. Pengaturan lama tidak diubah.' });
-      }
-      updates[coordKey] = coordVal === '' ? '' : String(coordVal);
-    }
-    if (body.tech_daily_admin_report_time !== undefined) {
-      const reportTime = String(body.tech_daily_admin_report_time).trim();
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(reportTime)) {
-        return res.status(400).json({ success: false,
-          message: 'Jam laporan harian teknisi harus format HH:MM. Pengaturan lama tidak diubah.' });
-      }
-      updates.tech_daily_admin_report_time = reportTime;
     }
     const delayRaw = body.whatsapp_broadcast_delay !== undefined
       ? body.whatsapp_broadcast_delay : body.broadcast_delay;
@@ -7002,13 +6787,6 @@ router.post('/app/admin/customers/topup', requireAdminApiAuth, async (req, res) 
 // ─── ADMIN NATIVE: APPROVAL PEMBAYARAN KOLEKTOR ─────────────────────────────
 router.get('/app/admin/collector-payments', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
   try {
-    // v194: pagination server + filter status; pending selalu di
-    // atas agar tidak terkubur riwayat yang sudah diputuskan.
-    const pgCol = v194Page(req, 50, 200);
-    const statusCol = String(req.query.status || '').trim().toLowerCase();
-    const statusWhere = ['pending', 'approved', 'rejected'].includes(statusCol)
-      ? "WHERE LOWER(TRIM(COALESCE(cp.status, ''))) = ?" : '';
-    const statusParams = statusWhere ? [statusCol] : [];
     const rows = db.prepare(`
       SELECT cp.*, c.name as customer_name, c.phone as customer_phone,
              col.name as collector_name,
@@ -7019,22 +6797,18 @@ router.get('/app/admin/collector-payments', requireAdminApiAuth, requireAdminOnl
       LEFT JOIN customers c ON c.id = cp.customer_id
       LEFT JOIN collectors col ON col.id = cp.collector_id
       LEFT JOIN invoices i ON i.id = cp.invoice_id
-      ${statusWhere}
-      ORDER BY CASE WHEN LOWER(TRIM(COALESCE(cp.status, ''))) = 'pending'
-                 THEN 0 ELSE 1 END, cp.id DESC
-      LIMIT ? OFFSET ?
-    `).all(...statusParams, pgCol.pageSize, pgCol.offset) || [];
+      ORDER BY cp.id DESC LIMIT 50
+    `).all() || [];
     // pendingCount = total pending asli, bukan hanya dalam 50 baris.
     const pending = Number(db.prepare(
       "SELECT COUNT(*) AS c FROM collector_payment_requests WHERE LOWER(TRIM(COALESCE(status, ''))) = 'pending'"
     ).get()?.c || 0);
     const total = Number(db.prepare(
-      `SELECT COUNT(*) AS c FROM collector_payment_requests cp ${statusWhere}`)
-      .get(...statusParams)?.c || 0);
+      'SELECT COUNT(*) AS c FROM collector_payment_requests').get()?.c || 0);
     res.json({ success: true, data: { payments: rows, pendingCount: pending,
       totalCount: total, returnedCount: rows.length,
-      truncated: pgCol.offset + rows.length < total,
-      meta: v194Meta(total, rows.length, pgCol) } });
+      truncated: total > rows.length,
+      meta: moneyPolicy.paginationMeta(total, rows.length) } });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
@@ -7155,13 +6929,7 @@ router.get('/app/admin/inventory', requireAdminApiAuth, requireAdminOnlyApiAuth,
     res.set('Cache-Control', 'no-store');
     res.json({
       success: true,
-      data: { items, itemCount: items.length, lowStockCount: lowStock.length, technicians, holdingsByTechnician, categories: inventorySvc.getAllCategories() || [],
-        warehouseCategories: gudangPolicy.WAREHOUSE_CATEGORIES,
-        taskCategories: gudangPolicy.TASK_CATEGORIES,
-        stockValue: isAdminUtama ? gudangV194.stockValue(gudangAdminActor(req)) : null,
-        installTemplate: gudangV194.installTemplate(),
-        stats: inventorySvc.getInventoryStats(),
-        updatedAt: new Date().toISOString() }
+      data: { items, itemCount: items.length, lowStockCount: lowStock.length, technicians, holdingsByTechnician, categories: inventorySvc.getAllCategories() || [], updatedAt: new Date().toISOString() }
     });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
@@ -7267,13 +7035,8 @@ router.post('/app/admin/inventory/item/:id/edit', requireAdminApiAuth, requireAd
     return { item: svc.getItemById(params.id) };
   }, d => `Barang ${d.item?.name || ''} diperbarui.`));
 router.post('/app/admin/inventory/item/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth,
-  adminInventoryAction((svc, body, params, actor) => {
-    if (String(body.reason || body.delete_reason || '').trim().length >= 3) {
-      return gudangV194.deleteItemAdmin(params.id,
-        { ...body, actor: { role: 'admin', name: actor } });
-    }
-    svc.deleteItem(params.id); return { id: Number(params.id) };
-  }, () => 'Barang dihapus.'));
+  adminInventoryAction((svc, body, params) => { svc.deleteItem(params.id); return { id: Number(params.id) }; },
+    () => 'Barang dihapus.'));
 router.post('/app/admin/inventory/stock/add', requireAdminApiAuth, requireAdminOnlyApiAuth,
   adminInventoryAction((svc, body, params, actor) => svc.addStock({
     ...body, item_id: body.item_id || body.itemId,
@@ -7297,210 +7060,6 @@ router.post('/app/admin/inventory/stock/return', requireAdminApiAuth, requireAdm
 
 router.post('/app/admin/stock-holdings/issue', requireAdminApiAuth, requireAdminOnlyApiAuth, adminStockHoldingTransfer('issue'));
 router.post('/app/admin/stock-holdings/return', requireAdminApiAuth, requireAdminOnlyApiAuth, adminStockHoldingTransfer('return'));
-// ─── v194 LINGKUP 2: GUDANG/TUGAS/PENGELUARAN (non-pembayaran) ─────
-// Satu data asli web+APK. Nilai stok/biaya/riwayat khusus admin
-// utama; pengeluaran lapangan teknisi foto bukti -> verifikasi.
-function gudangAdminActor(req) {
-  return { role: req.admin?.role || 'admin',
-    name: req.admin?.name || req.admin?.username || 'Admin',
-    id: req.admin?.id || null };
-}
-function gudangError(res, e) {
-  res.status(e.statusCode || 400).json({ success: false, message: e.message });
-}
-router.get('/app/admin/gudang/summary', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const actor = gudangAdminActor(req);
-    const inventorySvc = require('../services/inventoryService');
-    res.set('Cache-Control', 'no-store');
-    res.json({ success: true, data: {
-      items: inventorySvc.getAllItems() || [],
-      categories: inventorySvc.getAllCategories() || [],
-      expenseCategories: db.prepare(
-        'SELECT * FROM expense_categories ORDER BY name ASC').all(),
-      warehouseCategories: gudangPolicy.WAREHOUSE_CATEGORIES,
-      taskCategories: gudangPolicy.TASK_CATEGORIES,
-      stats: inventorySvc.getInventoryStats(),
-      stockValue: gudangV194.stockValue(actor),
-      installTemplate: gudangV194.installTemplate(),
-      pendingExpenses: gudangV194.listExpenses(actor, { status: 'pending', limit: 100 }),
-      pendingStockReports: techStockReports.listTechStockReports({ status: 'pending', limit: 100 }),
-      holdingsByTechnician: techStockHoldings.summaryByTechnician(),
-      updatedAt: new Date().toISOString(),
-    } });
-  } catch (e) { gudangError(res, e); }
-});
-router.get('/app/admin/gudang/history', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    res.json({ success: true, data: gudangV194.listChangeHistory(
-      gudangAdminActor(req), { entityType: req.query.entityType,
-        entityId: req.query.entityId, limit: req.query.limit }) });
-  } catch (e) { gudangError(res, e); }
-});
-router.get('/app/admin/gudang/task-cost', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    res.json({ success: true, data: gudangV194.taskCost(
-      gudangAdminActor(req), { ticketId: req.query.ticketId,
-        reportId: req.query.reportId }) });
-  } catch (e) { gudangError(res, e); }
-});
-router.post('/app/admin/gudang/category', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const kind = String(req.body?.kind || 'warehouse').toLowerCase();
-    const name = String(req.body?.name || '').trim().slice(0, 100);
-    if (!name) throw new Error('Nama kategori wajib diisi.');
-    gudangV194.ensureGudangV194Schema(db);
-    let id;
-    if (kind === 'expense') {
-      const dup = db.prepare('SELECT id FROM expense_categories WHERE LOWER(TRIM(name))=LOWER(TRIM(?))').get(name);
-      if (dup) throw new Error('Kategori pengeluaran "' + name + '" sudah ada.');
-      id = Number(db.prepare('INSERT INTO expense_categories (name, description) VALUES (?, ?)')
-        .run(name, String(req.body?.description || '').slice(0, 300)).lastInsertRowid);
-    } else {
-      const svc = require('../services/inventoryService');
-      id = Number(svc.createCategory({ name,
-        description: req.body?.description || '' }).lastInsertRowid);
-    }
-    res.status(201).json({ success: true, data: { id, name, kind },
-      message: 'Kategori ' + name + ' ditambahkan.' });
-  } catch (e) { gudangError(res, e); }
-});
-router.post('/app/admin/gudang/stock/:id/update', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const data = gudangV194.updateStockBatch(req.params.id,
-      { ...(req.body || {}), actor: gudangAdminActor(req) });
-    res.json({ success: true, data, message: 'Stok diperbarui, sisa dihitung ulang: ' +
-      (data.display || data.remaining_stock) });
-  } catch (e) { gudangError(res, e); }
-});
-router.post('/app/admin/gudang/stock/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const data = gudangV194.deleteStockBatch(req.params.id,
-      { ...(req.body || {}), actor: gudangAdminActor(req) });
-    res.json({ success: true, data, message: 'Baris stok dihapus, sisa dihitung ulang.' });
-  } catch (e) { gudangError(res, e); }
-});
-router.post('/app/admin/gudang/item/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const data = gudangV194.deleteItemAdmin(req.params.id,
-      { ...(req.body || {}), actor: gudangAdminActor(req) });
-    res.json({ success: true, data, message: 'Barang dan stoknya dihapus (riwayat admin tersimpan).' });
-  } catch (e) { gudangError(res, e); }
-});
-// Pengeluaran rinci admin (Beli Stok = stok masuk otomatis satu input).
-router.post('/app/admin/expenses/detailed', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const data = gudangV194.createExpense(
-      { ...(req.body || {}), actor: gudangAdminActor(req) });
-    res.status(data.duplicate ? 200 : 201).json({ success: true, data,
-      message: data.duplicate
-        ? 'Pengeluaran sudah pernah tercatat, tidak dicatat lagi.'
-        : data.stock
-          ? 'Pengeluaran tercatat dan stok masuk gudang: ' +
-            data.stock.quantity + ' ' + data.stock.unit + ' ' + data.stock.item_name +
-            (data.stock.display ? ' (sisa ' + data.stock.display + ')' : '')
-          : 'Pengeluaran berhasil dicatat.' });
-  } catch (e) { gudangError(res, e); }
-});
-router.post('/app/admin/expenses/:id/verify', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const data = gudangV194.verifyExpense(req.params.id,
-      { ...(req.body || {}), actor: gudangAdminActor(req) });
-    res.json({ success: true, data,
-      message: data.expense.verification_status === 'rejected'
-        ? 'Pengeluaran ditolak beralasan' +
-          (data.restored.length ? ', stok beli dikeluarkan tepat sekali.' : '.') +
-          (data.unrestored.length ? ' Sebagian stok perlu review manual.' : '')
-        : 'Pengeluaran terverifikasi.' });
-  } catch (e) { gudangError(res, e); }
-});
-router.post('/app/admin/expenses/:id/edit-detailed', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const data = gudangV194.updateExpense(req.params.id,
-      { ...(req.body || {}), actor: gudangAdminActor(req) });
-    res.json({ success: true, data, message: 'Pengeluaran diperbarui, laporan dihitung ulang.' });
-  } catch (e) { gudangError(res, e); }
-});
-router.post('/app/admin/expenses/:id/delete-detailed', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const data = gudangV194.deleteExpense(req.params.id,
-      { ...(req.body || {}), actor: gudangAdminActor(req) });
-    res.json({ success: true, data, message: 'Pengeluaran dihapus, laporan dihitung ulang.' });
-  } catch (e) { gudangError(res, e); }
-});
-router.get('/app/admin/expenses/report', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const data = gudangV194.expenseReport(gudangAdminActor(req),
-      { from: req.query.from, to: req.query.to });
-    res.json({ success: true, data });
-  } catch (e) { gudangError(res, e); }
-});
-router.get('/app/admin/expenses/report.csv', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-  try {
-    const { csv } = gudangV194.expenseReportCsv(gudangAdminActor(req),
-      { from: req.query.from, to: req.query.to });
-    res.set('Content-Type', 'text/csv; charset=utf-8');
-    res.set('Content-Disposition', 'attachment; filename="laporan-pengeluaran.csv"');
-    res.send(csv);
-  } catch (e) { gudangError(res, e); }
-});
-router.get('/app/admin/expenses/report.pdf', requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
-  try {
-    const { pdf } = await gudangV194.expenseReportPdf(gudangAdminActor(req),
-      { from: req.query.from, to: req.query.to });
-    res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', 'attachment; filename="laporan-pengeluaran.pdf"');
-    res.send(pdf);
-  } catch (e) { gudangError(res, e); }
-});
-// Pengeluaran lapangan teknisi: foto bukti wajib, admin verifikasi.
-router.post('/app/tech/expenses', requireTechApiAuth, techUpload.single('photo'), (req, res) => {
-  let savedPath = '';
-  try {
-    const actor = resolveTechActor(req, { requireTechId: true });
-    const body = { ...(req.body || {}) };
-    const buffer = req.file?.buffer || decodeBase64Image(
-      body.photoBase64 || body.photo_base64 || body.photo, 'Foto bukti pengeluaran');
-    if (!buffer) throw techErr(400, 'Pengeluaran lapangan wajib foto bukti.');
-    savedPath = saveVerifiedImage(buffer, 'expenses',
-      'expense-tech-' + actor.techId, 1024).filePath;
-    const data = gudangV194.createExpense({ ...body, photoPath: savedPath,
-      actor: { role: 'technician', name: actor.tech?.name || 'Teknisi',
-        id: actor.techId, technicianId: actor.techId } });
-    if (data.duplicate && data.expense.photo_path !== savedPath) {
-      removeUploadedFile(savedPath);
-    }
-    res.status(data.duplicate ? 200 : 201).json({ success: true, data,
-      message: data.duplicate
-        ? 'Pengeluaran sudah pernah tercatat, tidak dicatat lagi.'
-        : 'Pengeluaran lapangan tercatat, menunggu verifikasi admin.' });
-  } catch (e) {
-    if (savedPath) removeUploadedFile(savedPath);
-    handleTechError(res, e);
-  }
-});
-router.get('/app/tech/expenses', requireTechApiAuth, (req, res) => {
-  try {
-    const actor = resolveTechActor(req, { requireTechId: true });
-    const data = gudangV194.listExpenses(
-      { role: 'technician', technicianId: actor.techId },
-      { status: req.query.status, limit: req.query.limit });
-    gudangV194.ensureGudangV194Schema(db);
-    res.json({ success: true, data,
-      categories: db.prepare('SELECT name FROM expense_categories ORDER BY name').all().map(r => r.name) });
-  } catch (e) { handleTechError(res, e); }
-});
-router.post('/app/tech/expenses/:id/update', requireTechApiAuth, (req, res) => {
-  try {
-    const actor = resolveTechActor(req, { requireTechId: true });
-    const data = gudangV194.updateExpense(req.params.id,
-      { ...(req.body || {}),
-        actor: { role: 'technician', name: actor.tech?.name || 'Teknisi',
-          id: actor.techId, technicianId: actor.techId } });
-    res.json({ success: true, data, message: 'Pengeluaran pending diperbarui.' });
-  } catch (e) { handleTechError(res, e); }
-});
-
 
 // ─── ADMIN NATIVE: TIKET DUKUNGAN ───────────────────────────────────────────
 // ── Admin: SEMUA chat teknisi<->pelanggan (kasir ditolak, admin utama saja) ──
@@ -7618,19 +7177,18 @@ router.get('/app/admin/tickets', requireAdminApiAuth, requireAdminOnlyApiAuth, (
         latestTicketId: Number(latest?.id || 0),
         hasMore: rows.length === limit } });
     }
-    const pgTick = v194Page(req, 50, 200);
     const rows = db.prepare(`
       SELECT t.*, c.name as customer_name, c.phone as customer_phone
       FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id
-      ORDER BY t.created_at DESC, t.id DESC LIMIT ? OFFSET ?
-    `).all(pgTick.pageSize, pgTick.offset) || [];
+      ORDER BY t.created_at DESC LIMIT 50
+    `).all() || [];
     const openCount = Number(db.prepare(
       "SELECT COUNT(*) AS c FROM tickets WHERE REPLACE(REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_'),'__','_'),'__','_') IN ('open','pending','in_progress')"
     ).get()?.c || 0);
     const totalTickets = Number(db.prepare(
       'SELECT COUNT(*) AS c FROM tickets').get()?.c || 0);
     res.json({ success: true, data: { tickets: rows, openCount,
-      meta: v194Meta(totalTickets, rows.length, pgTick) } });
+      meta: moneyPolicy.paginationMeta(totalTickets, rows.length) } });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
@@ -13368,12 +12926,9 @@ function ensureTicketStockReport(actor, row, input = {}, options = {}) {
   assertTicketNotCancelled(row);
   validateStockItemsQty(input);
   const items = techStockReports.parseItems(input);
-  const stockReq = gudangPolicy.taskStockRequirement(
-    input.taskCategory ?? input.task_category ?? row.category, row);
-  let usageStatus = techStockReports.normalizeUsageStatus(input, items);
-  if (!usageStatus && !stockReq.askStock && !items.length) usageStatus = 'none';
+  const usageStatus = techStockReports.normalizeUsageStatus(input, items);
   if (!usageStatus) {
-    throw techErr(400, stockReq.message);
+    throw techErr(400, 'Laporan stok wajib sebelum tiket selesai: pilih stockUsage="used" dan isi bahan, atau stockUsage="none" bila tidak pakai bahan.');
   }
   const existingMaterials = ticketStockMaterials(row.id);
   const existingReport = latestTicketStockReport(row.id);
@@ -13401,9 +12956,7 @@ function ensureTicketStockReport(actor, row, input = {}, options = {}) {
     accuracy: input.photoAccuracyM ?? input.accuracy ?? input.accuracyM,
     source: options.source || 'ticket',
     clientReportId: input.clientStockReportId || input.client_stock_report_id || input.clientReportId || null,
-    requirePhoto: options.requirePhoto !== false,
-    taskCategory: stockReq.category,
-    oldItems: input.oldItems ?? input.old_items ?? []
+    requirePhoto: options.requirePhoto !== false
   };
   if (usageStatus === 'none') {
     if (existingMaterials.length || (existingReport && existingReport.usage_status === 'used' && existingReport.status !== 'rejected')) {
@@ -13603,9 +13156,7 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
   }
   const existingReport = techStockReports.validTicketStockReport(row.id);
   const items = techStockReports.parseItems(input);
-  const stockReqLegacy = gudangPolicy.taskStockRequirement(row.category, row);
-  const usageStatus = techStockReports.normalizeUsageStatus(input, items) ||
-    (!stockReqLegacy.askStock && !items.length ? 'none' : null);
+  const usageStatus = techStockReports.normalizeUsageStatus(input, items);
   if (!existingReport && !usageStatus) {
     throw techErr(400, 'Tiket tidak bisa diselesaikan tanpa konfirmasi barang/laporan stok: kirim stockUsage="used" beserta bahan, atau stockUsage="none" bila tidak pakai bahan, plus daftar barang diterima atau noGoods. Foto tidak wajib.');
   }
@@ -13623,7 +13174,7 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
   // konfirmasi barang/penerima.
   const hasCustomer = Boolean(row.customer_id);
   const goods = parseGoodsConfirmation(input,
-    { requireExplicit: hasCustomer && stockReqLegacy.askStock });
+    { requireExplicit: hasCustomer });
   const tech = techSvc.getTechById(actorTechId);
   const actor = { techId: actorTechId, tech, isAdmin: false, role: 'tech' };
   // Checklist SOP baku + label ekstra admin wajib juga lewat jalur
@@ -13865,9 +13416,8 @@ function completeTicketCore(actor, ticketId, input, files) {
   if (hasCustomer && !workAccepted && !sigBuffer) {
     throw techErr(400, 'Centang "Pekerjaan diterima" wajib diisi sebelum tiket selesai.');
   }
-  const stockReqComplete = gudangPolicy.taskStockRequirement(row.category, row);
   const goods = parseGoodsConfirmation(input,
-    { requireExplicit: hasCustomer && stockReqComplete.askStock });
+    { requireExplicit: hasCustomer });
   validateStockItemsQty(input);
   // Teknisi tanpa take foto tugas: tugas umum tanpa
   // pelanggan tidak pernah dipaksa foto/RX/speedtest.
@@ -13891,10 +13441,9 @@ function completeTicketCore(actor, ticketId, input, files) {
   // deklarasi tetap diterima sebagai used demi antrean aplikasi lama,
   // tetapi selesai tanpa bahan DAN tanpa deklarasi tidak lagi bisa lolos.
   const stockItems = techStockReports.parseItems(input);
-  const stockUsage = techStockReports.normalizeUsageStatus(input, stockItems) ||
-    (!stockReqComplete.askStock && !stockItems.length ? 'none' : null);
+  const stockUsage = techStockReports.normalizeUsageStatus(input, stockItems);
   if (!stockUsage) {
-    throw techErr(400, stockReqComplete.message);
+    throw techErr(400, 'Laporan stok wajib sebelum tiket selesai: pilih stockUsage="used" dan isi bahan, atau stockUsage="none" bila tidak pakai bahan.');
   }
   if (stockUsage === 'none' && ticketStockMaterials(row.id).length) {
     throw techErr(409, 'Tiket ini sudah punya bahan tercatat, deklarasi tidak pakai bahan ditolak.');
@@ -14797,16 +14346,7 @@ router.get('/app/tech/inventory', requireTechApiAuth, (req, res) => {
       my_units: actor.techId
         ? db.prepare(`SELECT id, serial_number, quantity, condition, location FROM inventory_stock WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'with_technician' AND holder_technician_id = ? ORDER BY created_at ASC, id ASC LIMIT 100`).all(item.id, actor.techId)
         : []
-    })).map(item => {
-      const { purchase_price, price, ...safe } = item;
-      return { ...safe,
-        stock_display: gudangPolicy.isMeteredItem(item)
-          ? gudangPolicy.metersDisplay(
-              Number(item.stock_available || 0) + Number(item.stock_mine || 0),
-              item.roll_meters).label
-          : null };
-    });
-    gudangV194.ensureGudangV194Schema(db);
+    }));
     const categories = db.prepare('SELECT * FROM inventory_categories ORDER BY name ASC').all();
     const myHoldings = actor.techId
       ? techStockHoldings.listHoldings({ technicianId: actor.techId }) : [];
@@ -15809,576 +15349,6 @@ router.get('/app/tech/sync/status', requireTechApiAuth, (req, res) => {
     });
   } catch (e) { handleTechError(res, e); }
 });
-
-
-
-// ─── v194 INTEGRASI LINGKUP 1: endpoint admin non-pembayaran ───
-// Semua khusus admin utama (requireAdminOnlyApiAuth), memakai
-// tabel/service yang sama dengan web. Tidak ada handler
-// pelunasan/QR manual/gateway/MikroTik di blok ini; harga paket
-// dan templat tagihan/lunas/isolir tetap web (label di APK).
-function v194Page(req, defSize = 50, maxSize = 100) {
-  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-  const pageSize = Math.max(1, Math.min(maxSize,
-    parseInt(req.query.pageSize || req.query.limit, 10) || defSize));
-  const offsetRaw = parseInt(req.query.offset, 10);
-  const offset = Number.isInteger(offsetRaw) && offsetRaw >= 0
-    ? offsetRaw : (page - 1) * pageSize;
-  return { page: Math.floor(offset / pageSize) + 1, pageSize, offset };
-}
-function v194Meta(total, returned, pg) {
-  return { ...moneyPolicy.paginationMeta(total, returned),
-    page: pg.page, pageSize: pg.pageSize, offset: pg.offset,
-    total, returned, hasMore: pg.offset + returned < total,
-    nextOffset: pg.offset + returned < total
-      ? pg.offset + returned : null };
-}
-function v194Audit(req, action, entityType, entityId, details) {
-  try {
-    auditTrail.logAuditTrail({ action, entity_type: entityType,
-      entity_id: String(entityId ?? ''),
-      actor_type: 'admin',
-      actor_id: String(req.admin?.id || req.admin?.username || ''),
-      actor_name: req.admin?.name || req.admin?.username || 'Admin',
-      details: details || {},
-      ip_address: req.ip || '',
-      user_agent: req.headers['user-agent'] || '' });
-  } catch (_) {}
-}
-function v194Id(raw) {
-  const n = moneyStatus42.strictPositiveId44(raw);
-  return n || 0;
-}
-function v194ValidDate(raw) {
-  const t = String(raw || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return '';
-  const d = new Date(t + 'T00:00:00Z');
-  return (!isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t)
-    ? t : '';
-}
-
-// Kategori pengeluaran master (sama web financePortal).
-router.get('/app/admin/expense-categories',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      gudangV194.ensureGudangV194Schema(db);
-      const pg = v194Page(req, 100, 200);
-      const total = Number(db.prepare(
-        'SELECT COUNT(*) AS c FROM expense_categories').get()?.c || 0);
-      const rows = db.prepare(`SELECT ec.*,
-          (SELECT COUNT(*) FROM expenses e WHERE e.category = ec.name)
-            AS used_count
-        FROM expense_categories ec ORDER BY ec.name ASC
-        LIMIT ? OFFSET ?`).all(pg.pageSize, pg.offset) || [];
-      res.json({ success: true, data: rows,
-        categories: rows.map(r => r.name),
-        meta: v194Meta(total, rows.length, pg) });
-    } catch (e) { res.status(500).json({ success: false, message: e.message }); }
-  });
-router.post('/app/admin/expense-categories/create',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      require('../services/moneyAudit34Service')
-        .assertNotMaintenance(db, 'tambah kategori pengeluaran');
-      gudangV194.ensureGudangV194Schema(db);
-      const name = String(req.body?.name || '').trim().slice(0, 80);
-      if (!name) return res.status(400).json({ success: false,
-        message: 'Nama kategori wajib diisi.' });
-      const dup = db.prepare(
-        'SELECT id FROM expense_categories WHERE LOWER(name) = LOWER(?)')
-        .get(name);
-      if (dup) return res.status(409).json({ success: false,
-        message: 'Nama kategori sudah dipakai kategori lain.' });
-      const description = String(req.body?.description || '')
-        .trim().slice(0, 300);
-      const icon = /^bi bi-[a-z0-9-]+$/.test(String(req.body?.icon || ''))
-        ? req.body.icon : 'bi bi-tag';
-      const color = /^#[0-9a-fA-F]{6}$/.test(String(req.body?.color || ''))
-        ? req.body.color : '#6366f1';
-      const r = db.prepare(`INSERT INTO expense_categories
-        (name, description, icon, color) VALUES (?, ?, ?, ?)`)
-        .run(name, description, icon, color);
-      v194Audit(req, 'EXPENSE_CATEGORY_CREATE', 'expense_category',
-        r.lastInsertRowid, { name });
-      res.json({ success: true, message: 'Kategori berhasil ditambahkan',
-        data: { id: Number(r.lastInsertRowid), name } });
-    } catch (e) {
-      res.status(e.maintenance ? 503 : 500)
-        .json({ success: false, message: e.message });
-    }
-  });
-router.post('/app/admin/expense-categories/:id/update',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      require('../services/moneyAudit34Service')
-        .assertNotMaintenance(db, 'ubah kategori pengeluaran');
-      const id = v194Id(req.params.id);
-      const old = id && db.prepare(
-        'SELECT * FROM expense_categories WHERE id = ?').get(id);
-      if (!old) return res.status(404).json({ success: false,
-        message: 'Kategori tidak ditemukan.' });
-      const name = String(req.body?.name ?? old.name).trim().slice(0, 80);
-      if (!name) return res.status(400).json({ success: false,
-        message: 'Nama kategori wajib diisi.' });
-      const dup = db.prepare(`SELECT id FROM expense_categories
-        WHERE LOWER(name) = LOWER(?) AND id <> ?`).get(name, id);
-      if (dup) return res.status(409).json({ success: false,
-        message: 'Nama kategori sudah dipakai kategori lain.' });
-      const description = String(req.body?.description ?? old.description ?? '')
-        .trim().slice(0, 300);
-      const icon = /^bi bi-[a-z0-9-]+$/.test(String(req.body?.icon || ''))
-        ? req.body.icon : (old.icon || 'bi bi-tag');
-      const color = /^#[0-9a-fA-F]{6}$/.test(String(req.body?.color || ''))
-        ? req.body.color : (old.color || '#6366f1');
-      // Pengeluaran menyimpan nama kategori: ganti nama menyinkronkan
-      // baris lama satu transaksi, sama web.
-      db.transaction(() => {
-        db.prepare(`UPDATE expense_categories
-          SET name = ?, description = ?, icon = ?, color = ? WHERE id = ?`)
-          .run(name, description, icon, color, id);
-        if (name !== old.name) db.prepare(
-          'UPDATE expenses SET category = ? WHERE category = ?')
-          .run(name, old.name);
-      })();
-      v194Audit(req, 'EXPENSE_CATEGORY_UPDATE', 'expense_category', id,
-        { from: old.name, to: name });
-      res.json({ success: true,
-        message: 'Kategori berhasil diubah' + (name !== old.name
-          ? ' dan pengeluaran lama ikut tersinkron' : '') });
-    } catch (e) {
-      res.status(e.maintenance ? 503 : 500)
-        .json({ success: false, message: e.message });
-    }
-  });
-router.post('/app/admin/expense-categories/:id/delete',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      require('../services/moneyAudit34Service')
-        .assertNotMaintenance(db, 'hapus kategori pengeluaran');
-      const id = v194Id(req.params.id);
-      const old = id && db.prepare(
-        'SELECT * FROM expense_categories WHERE id = ?').get(id);
-      if (!old) return res.status(404).json({ success: false,
-        message: 'Kategori tidak ditemukan.' });
-      const reason = String(req.body?.reason || '').trim();
-      if (reason.length < 3) return res.status(400).json({ success: false,
-        message: 'Alasan hapus kategori wajib diisi (minimal 3 karakter).' });
-      const used = Number(db.prepare(
-        'SELECT COUNT(*) AS c FROM expenses WHERE category = ?')
-        .get(old.name)?.c || 0);
-      if (used > 0) return res.status(409).json({ success: false,
-        message: `Kategori masih dipakai ${used} pengeluaran; tidak boleh dihapus.` });
-      const r = db.prepare('DELETE FROM expense_categories WHERE id = ?')
-        .run(id);
-      if (r.changes !== 1) return res.status(409).json({ success: false,
-        message: 'Kategori berubah saat dihapus. Muat ulang.' });
-      v194Audit(req, 'EXPENSE_CATEGORY_DELETE', 'expense_category', id,
-        { name: old.name, reason });
-      res.json({ success: true, message: 'Kategori berhasil dihapus' });
-    } catch (e) {
-      res.status(e.maintenance ? 503 : 500)
-        .json({ success: false, message: e.message });
-    }
-  });
-
-// Tolak pengajuan kolektor (sama web: hanya status rejected +
-// alasan + audit; tagihan TIDAK dilunasi/diubah di sini).
-router.post('/app/admin/collector-payments/reject',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      require('../services/moneyAudit34Service')
-        .assertNotMaintenance(db, 'tolak pengajuan kolektor');
-      const id = v194Id(req.body?.id);
-      if (!id) return res.status(400).json({ success: false,
-        message: 'ID pengajuan tidak valid' });
-      const note = String(req.body?.decided_note || req.body?.reason || '')
-        .trim().slice(0, 500);
-      if (note.length < 3) return res.status(400).json({ success: false,
-        message: 'Alasan penolakan wajib diisi (minimal 3 karakter) agar tercatat.' });
-      const row = db.prepare(
-        'SELECT * FROM collector_payment_requests WHERE id = ?').get(id);
-      if (!row) return res.status(404).json({ success: false,
-        message: 'Pengajuan tidak ditemukan' });
-      if (String(row.status || '').trim().toLowerCase() !== 'pending') {
-        return res.status(409).json({ success: false, alreadyDecided: true,
-          message: 'Pengajuan sudah diproses. Muat ulang daftar.' });
-      }
-      const approver = req.admin?.name || req.admin?.username || 'Admin';
-      const claim = db.prepare(`
-        UPDATE collector_payment_requests
-        SET status = 'rejected', decided_by_role = ?,
-            decided_by_name = ?, decided_note = ?,
-            decided_at = (NOW_LOCAL())
-        WHERE id = ?
-          AND LOWER(TRIM(COALESCE(status, ''))) = 'pending'
-      `).run('admin', approver, note, id);
-      if (!claim.changes) return res.status(409).json({ success: false,
-        alreadyDecided: true,
-        message: 'Pengajuan sudah diproses oleh orang lain. Muat ulang daftar.' });
-      v194Audit(req, 'COLLECTOR_REJECT', 'collector_request', id,
-        { amount: row.amount, invoiceId: row.invoice_id,
-          customerId: row.customer_id, collectorId: row.collector_id,
-          reason: note });
-      res.json({ success: true,
-        message: 'Pengajuan ditolak. Tagihan tidak dilunasi dari penolakan ini.' });
-    } catch (e) {
-      res.status(e.maintenance ? 503 : 500)
-        .json({ success: false, message: e.message });
-    }
-  });
-
-// Unduh/hapus cadangan APK (sama web: classifyBackupFile +
-// basename; pulihkan tetap khusus web).
-function v194BackupFile(rawName) {
-  const path = require('path');
-  const fs = require('fs');
-  const backupSvc = require('../services/backupService');
-  const fileName = path.basename(String(rawName || ''));
-  if (!fileName || !backupSvc.classifyBackupFile(fileName)) return null;
-  const backupDir = path.join(__dirname, '../backups');
-  const filePath = path.join(backupDir, fileName);
-  if (path.dirname(filePath) !== backupDir) return null;
-  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-    return null;
-  }
-  return { fileName, filePath };
-}
-router.get('/app/admin/backup/download/:fileName',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    const found = v194BackupFile(req.params.fileName);
-    if (!found) return res.status(404).json({ success: false,
-      message: 'File cadangan tidak ditemukan atau bukan file cadangan terklasifikasi.' });
-    v194Audit(req, 'BACKUP_DOWNLOAD', 'backup', found.fileName, {});
-    res.download(found.filePath, found.fileName, (err) => {
-      if (err && !res.headersSent) {
-        res.status(500).json({ success: false,
-          message: 'Gagal mengunduh file cadangan.' });
-      }
-    });
-  });
-router.post('/app/admin/backup/delete',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      if (!['1', 'true', 'on', 'yes'].includes(
-          String(req.body?.confirm_delete || '').trim().toLowerCase())) {
-        return res.status(409).json({ success: false, confirmRequired: true,
-          message: 'Hapus cadangan wajib konfirmasi. File lama tidak dihapus.' });
-      }
-      const found = v194BackupFile(req.body?.fileName || req.body?.name);
-      if (!found) return res.status(404).json({ success: false,
-        message: 'File cadangan tidak ditemukan atau bukan file cadangan.' });
-      require('fs').unlinkSync(found.filePath);
-      v194Audit(req, 'BACKUP_DELETE', 'backup', found.fileName,
-        { reason: String(req.body?.reason || '').trim().slice(0, 300) });
-      res.json({ success: true,
-        message: `Cadangan berhasil dihapus: ${found.fileName}` });
-    } catch (e) { res.status(500).json({ success: false, message: e.message }); }
-  });
-
-// Buat tiket admin APK (service sama web; notifikasi lewat pintu
-// resmi yang sama, tanpa WA langsung dari HP).
-router.post('/app/admin/tickets/create',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, async (req, res) => {
-    try {
-      const subject = String(req.body?.subject || '').trim();
-      const message = String(req.body?.message || '').trim();
-      if (!subject || !message) return res.status(400).json({
-        success: false, message: 'Subjek dan Detail Pesan wajib diisi.' });
-      const techTaskSop = require('../utils/techTaskSop');
-      const custRaw = req.body?.customer_id;
-      const custId = (custRaw === undefined || custRaw === null ||
-          String(custRaw).trim() === '' || String(custRaw).trim() === '0')
-        ? null : techTaskSop.strictPositiveId(custRaw, 'Pelanggan');
-      const techId = techTaskSop.strictPositiveId(
-        req.body?.technician_id, 'Teknisi');
-      const status = techTaskSop.normalizeStatus(
-        req.body?.status || (techId ? 'in_progress' : 'open'));
-      if (!['open', 'in_progress', 'pending'].includes(status)) {
-        return res.status(400).json({ success: false,
-          message: 'Tiket baru tidak bisa langsung selesai: teknisi wajib mengerjakan dan mengirim laporan stok dulu.' });
-      }
-      const result = ticketSvc.createTicket(custId, subject, message, {
-        technicianId: techId, status });
-      const ticketId = Number(result.lastInsertRowid);
-      try {
-        const cust = custId ? customerSvc.getCustomerById(custId) : null;
-        const tech = techId ? techSvc.getTechById(techId) : null;
-        require('../services/adminNotifyService').notify({
-          dedupeKey: `ticket_new:${ticketId}`,
-          type: 'ticket_new', severity: 'warning', immediate: true,
-          title: `🎫 Tiket/tugas baru #${ticketId}`,
-          body: `${cust ? cust.name : 'Tugas umum'}: ${subject} ${message}`.trim(),
-          speech: `Tiket tugas baru nomor ${ticketId}. ${subject}`,
-          payload: { ticketId, technicianId: techId },
-          telegramText: `📌 *TUGAS TEKNISI BARU DARI ADMIN*\n\n` +
-            `🎫 *ID Tiket:* #${ticketId}\n` +
-            `👤 *Pelanggan/Objek:* ${cust ? cust.name : 'Tugas Umum / Maintenance Admin'}\n` +
-            `🛠️ *Teknisi:* ${tech ? tech.name : 'belum ditugaskan (semua teknisi via aplikasi)'}\n` +
-            `📝 *Kendala/Tugas:* ${subject}\n💬 *Detail Pesan:* ${message}`
-        });
-        require('../services/techWaNotifyService')
-          .notifyTicketNew({ ticketId, source: 'Admin' });
-      } catch (_) {}
-      v194Audit(req, 'TICKET_CREATE', 'ticket', ticketId,
-        { customerId: custId, technicianId: techId, subject });
-      res.json({ success: true, message: 'Tiket/tugas baru berhasil dibuat!',
-        data: { id: ticketId } });
-    } catch (e) { res.status(400).json({ success: false, message: e.message }); }
-  });
-
-// Rekap absensi karyawan (sama web /admin/attendance, baca saja;
-// foto tidak dikirim ke APK, hanya penanda ada/tidak).
-router.get('/app/admin/attendance/rekap',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      const attendanceSvc = require('../services/attendanceService');
-      const date = v194ValidDate(req.query.date) ||
-        getNowLocal().split(' ')[0];
-      const pg = v194Page(req, 50, 200);
-      const type = String(req.query.type || '').trim().toLowerCase();
-      const all = (attendanceSvc.getAttendanceByDate(date) || [])
-        .filter(r => !type ||
-          String(r.employee_type || '').toLowerCase() === type);
-      const rows = all.slice(pg.offset, pg.offset + pg.pageSize)
-        .map(r => ({
-          id: r.id, employee_type: r.employee_type,
-          employee_id: r.employee_id, employee_name: r.employee_name,
-          check_in_time: r.check_in_time,
-          check_out_time: r.check_out_time || null,
-          status: r.status,
-          work_duration_minutes: r.work_duration_minutes ?? null,
-          has_check_in_photo: Boolean(r.check_in_photo),
-          has_check_out_photo: Boolean(r.check_out_photo)
-        }));
-      res.json({ success: true,
-        data: { date, attendances: rows,
-          stats: attendanceSvc.getAttendanceStats(date),
-          lateCount: (attendanceSvc.getLateCheckIns(date) || []).length,
-          notCheckedOutCount:
-            (attendanceSvc.getNotCheckedOut(date) || []).length },
-        meta: v194Meta(all.length, rows.length, pg) });
-    } catch (e) { res.status(500).json({ success: false, message: e.message }); }
-  });
-
-// Paket voucher: daftar + ubah non-harga. Harga berbeda ditolak
-// berlabel (wajib web + konfirmasi pengaturan uang di sana);
-// masa/prefix/panjang kode/charset/aktif sama tabel web.
-router.get('/app/admin/voucher-packages',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      const pg = v194Page(req, 50, 200);
-      const total = Number(db.prepare(
-        'SELECT COUNT(*) AS c FROM voucher_packages').get()?.c || 0);
-      const rows = db.prepare(`SELECT vp.*, r.name AS router_name
-        FROM voucher_packages vp
-        LEFT JOIN routers r ON r.id = vp.router_id
-        ORDER BY vp.router_id ASC, vp.profile_name ASC
-        LIMIT ? OFFSET ?`).all(pg.pageSize, pg.offset) || [];
-      res.json({ success: true, data: rows,
-        note: 'Harga paket voucher diubah di web Paket Voucher dengan konfirmasi; APK mengubah masa/prefix/panjang kode/charset/status.',
-        meta: v194Meta(total, rows.length, pg) });
-    } catch (e) { res.status(500).json({ success: false, message: e.message }); }
-  });
-router.post('/app/admin/voucher-packages/:id/update',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      require('../services/moneyAudit34Service')
-        .assertNotMaintenance(db, 'ubah paket voucher');
-      const id = v194Id(req.params.id);
-      const old = id && db.prepare(
-        'SELECT * FROM voucher_packages WHERE id = ?').get(id);
-      if (!old) return res.status(404).json({ success: false,
-        message: 'Paket voucher tidak ditemukan.' });
-      if (req.body?.price !== undefined &&
-          Number(req.body.price) !== Number(old.price)) {
-        return res.status(409).json({ success: false,
-          message: 'Harga paket voucher tidak diubah dari APK. Ubah harga di web Paket Voucher dengan konfirmasi pengaturan uang; field lain belum disimpan.' });
-      }
-      let validity = old.validity || '';
-      if (req.body?.validity !== undefined) {
-        const parsedValidity = normalizeVoucherValidityInput(
-          String(req.body.validity || ''));
-        if (!parsedValidity.ok) {
-          return res.status(400).json({ success: false,
-            message: parsedValidity.error });
-        }
-        validity = parsedValidity.validity;
-      }
-      const prefix = req.body?.prefix === undefined
-        ? (old.prefix || '')
-        : sanitizeVoucherPrefix(String(req.body.prefix || '')).slice(0, 16);
-      let codeLength = old.code_length;
-      if (req.body?.code_length !== undefined) {
-        codeLength = Number(req.body.code_length);
-        if (!Number.isInteger(codeLength) ||
-            codeLength < 4 || codeLength > 16) {
-          return res.status(400).json({ success: false,
-            message: 'Panjang kode voucher harus angka bulat 4-16.' });
-        }
-      }
-      const charset = req.body?.charset === undefined
-        ? (old.charset || 'mixed')
-        : normalizeVoucherCharset(String(req.body.charset || ''));
-      if (req.body?.charset !== undefined && !charset) {
-        return res.status(400).json({ success: false,
-          message: 'Charset kode voucher tidak dikenal.' });
-      }
-      let isActive = old.is_active;
-      if (req.body?.is_active !== undefined) {
-        const parsed = moneyStatus42.parseMoneyBoolean(req.body.is_active);
-        if (parsed === null) return res.status(400).json({ success: false,
-          message: 'Status aktif paket voucher tidak terbaca.' });
-        isActive = parsed ? 1 : 0;
-      }
-      const r = db.prepare(`UPDATE voucher_packages
-        SET validity = ?, prefix = ?, code_length = ?, charset = ?,
-            is_active = ?, updated_at = (NOW_LOCAL())
-        WHERE id = ?`)
-        .run(validity, prefix, codeLength, charset, isActive, id);
-      if (!r.changes) return res.status(409).json({ success: false,
-        message: 'Paket voucher berubah saat disimpan. Muat ulang.' });
-      v194Audit(req, 'VOUCHER_PACKAGE_UPDATE', 'voucher_package', id,
-        { profile: old.profile_name, validity, prefix, codeLength,
-          charset, isActive });
-      res.json({ success: true,
-        message: 'Paket voucher diperbarui (harga tidak diubah dari APK).' });
-    } catch (e) {
-      res.status(e.maintenance ? 503 : 400)
-        .json({ success: false, message: e.message });
-    }
-  });
-
-// Laporan kasir per kasir (baca saja, definisi penerima sama web
-// Laporan Kasir: utils/invoiceDisplay; rentang tanggal opsional).
-router.get('/app/admin/cashier-report',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      const pg = v194Page(req, 50, 200);
-      let dateFrom = v194ValidDate(req.query.dateFrom);
-      let dateTo = v194ValidDate(req.query.dateTo);
-      if (dateFrom && dateTo && dateFrom > dateTo) {
-        const tmp = dateFrom; dateFrom = dateTo; dateTo = tmp;
-      }
-      const cashiers = adminSvc.getAllCashiers() || [];
-      const wantedId = v194Id(req.query.cashierId);
-      const selected = wantedId
-        ? cashiers.filter(c => Number(c.id) === wantedId) : cashiers;
-      if (wantedId && !selected.length) {
-        return res.json({ success: true,
-          data: { cashiers: [], rows: [], dateFrom, dateTo,
-            note: 'Kasir yang dipilih tidak ditemukan; laporan kosong, bukan melebar ke semua kasir.' },
-          meta: v194Meta(0, 0, pg) });
-      }
-      const summaries = selected.map(c => {
-        const match = cashierActorMatch.cashierReportMatch(cashiers, c);
-        const actor = cashierActorMatch.cashierActorMatchSql(
-          'i.paid_by_name', match);
-        const where = [billingSvc.paidInvoiceSql('i.status'), actor.sql];
-        const params = [...actor.params];
-        if (dateFrom) { where.push('date(i.paid_at) >= date(?)'); params.push(dateFrom); }
-        if (dateTo) { where.push('date(i.paid_at) <= date(?)'); params.push(dateTo); }
-        const agg = db.prepare(`SELECT COUNT(*) AS cnt,
-            COALESCE(SUM(i.amount), 0) AS total
-          FROM invoices i WHERE ${where.join(' AND ')}`).get(...params);
-        return { id: c.id, name: c.name, username: c.username,
-          is_active: c.is_active,
-          invoiceCount: Number(agg?.cnt || 0),
-          invoiceTotal: Number(agg?.total || 0) };
-      });
-      // Rincian hanya untuk satu kasir terpilih (atau kasir pertama
-      // bila daftar satu), berhalaman server.
-      let rows = []; let totalRows = 0;
-      if (selected.length === 1) {
-        const match = cashierActorMatch.cashierReportMatch(
-          cashiers, selected[0]);
-        const actor = cashierActorMatch.cashierActorMatchSql(
-          'i.paid_by_name', match);
-        const where = [billingSvc.paidInvoiceSql('i.status'), actor.sql];
-        const params = [...actor.params];
-        if (dateFrom) { where.push('date(i.paid_at) >= date(?)'); params.push(dateFrom); }
-        if (dateTo) { where.push('date(i.paid_at) <= date(?)'); params.push(dateTo); }
-        totalRows = Number(db.prepare(
-          `SELECT COUNT(*) AS c FROM invoices i WHERE ${where.join(' AND ')}`)
-          .get(...params)?.c || 0);
-        rows = db.prepare(`SELECT i.id AS ref_id, i.paid_at AS at,
-            i.paid_by_name AS actor_name, i.amount, i.period_month,
-            i.period_year, c.name AS customer_name,
-            p.name AS package_name
-          FROM invoices i
-          JOIN customers c ON c.id = i.customer_id
-          LEFT JOIN packages p ON p.id = c.package_id
-          WHERE ${where.join(' AND ')}
-          ORDER BY datetime(i.paid_at) DESC, i.id DESC
-          LIMIT ? OFFSET ?`).all(...params, pg.pageSize, pg.offset) || [];
-      }
-      res.json({ success: true,
-        data: { cashiers: summaries, rows, dateFrom, dateTo,
-          note: selected.length === 1
-            ? 'Rincian kasir terpilih, berhalaman server.'
-            : 'Ringkasan per kasir; pilih satu kasir untuk rincian berhalaman.' },
-        meta: v194Meta(totalRows, rows.length, pg) });
-    } catch (e) { res.status(500).json({ success: false, message: e.message }); }
-  });
-
-// Templat WA non-tagihan: daftar + edit satu kunci per simpan.
-// Templat tagihan/lunas/isolir/QR manual tetap web (tidak
-// diterima di sini, ditolak berlabel bila dikirim).
-const V194_WA_TEMPLATES = [
-  ['whatsapp_gangguan_message', 'Gangguan'],
-  ['whatsapp_broadcast_message', 'Broadcast Umum'],
-  ['whatsapp_voucher_message', 'Voucher'],
-  ['whatsapp_topup_message', 'Topup Seller'],
-  ['whatsapp_registration_message', 'Pendaftaran'],
-  ['whatsapp_otp_message', 'OTP'],
-  ['whatsapp_birthday_message', 'Ulang Tahun'],
-  ['whatsapp_briefing_message', 'Briefing Umum'],
-  ['whatsapp_briefing_admin_message', 'Briefing Admin'],
-  ['whatsapp_briefing_teknisi_message', 'Briefing Teknisi'],
-  ['whatsapp_briefing_seller_message', 'Briefing Seller'],
-  ['whatsapp_ticket_new_message', 'Tiket Baru'],
-  ['whatsapp_ticket_assigned_message', 'Tiket Ditugaskan'],
-  ['whatsapp_ticket_status_message', 'Status Tiket'],
-  ['whatsapp_ticket_completed_message', 'Tiket Selesai']
-];
-router.get('/app/admin/wa-templates',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      const whatsappService = require('../services/whatsappService');
-      const ticketDefaults = require('../utils/ticketGreeting')
-        .DEFAULT_TICKET_TEMPLATES;
-      const templates = V194_WA_TEMPLATES.map(([key, label]) => {
-        const stored = db.getAppSetting(key, '');
-        const text = key.startsWith('whatsapp_ticket_')
-          ? (stored || ticketDefaults[key] || '')
-          : whatsappService.normalizeCustomerTemplate(key, stored);
-        return { key, label, text };
-      });
-      res.json({ success: true, data: { templates },
-        note: 'Templat tagihan/lunas/isolir/QR manual diubah di web Templat WhatsApp.' });
-    } catch (e) { res.status(500).json({ success: false, message: e.message }); }
-  });
-router.post('/app/admin/wa-templates/update',
-  requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
-    try {
-      const key = String(req.body?.key || '').trim();
-      const known = V194_WA_TEMPLATES.some(([k]) => k === key);
-      if (!known) return res.status(400).json({ success: false,
-        message: 'Templat ini tidak diubah dari APK. Templat tagihan/lunas/isolir/QR manual diubah di web Templat WhatsApp.' });
-      const raw = String(req.body?.text ?? '').slice(0, 4000);
-      const whatsappService = require('../services/whatsappService');
-      const value = key.startsWith('whatsapp_ticket_')
-        ? raw.trim()
-        : whatsappService.normalizeCustomerTemplate(key, raw);
-      if (!db.saveAppSetting(key, value)) {
-        return res.status(500).json({ success: false,
-          message: 'Gagal menyimpan templat.' });
-      }
-      v194Audit(req, 'WA_TEMPLATE_UPDATE', 'wa_template', key,
-        { length: value.length });
-      res.json({ success: true, message: 'Templat WhatsApp tersimpan.',
-        data: { key, text: value } });
-    } catch (e) { res.status(500).json({ success: false, message: e.message }); }
-  });
 
 
 router.__test = { apiLoginRateLimiter, apiLoginFailures, syncCanonicalType, parseTechDateTime, validDateTextWib };

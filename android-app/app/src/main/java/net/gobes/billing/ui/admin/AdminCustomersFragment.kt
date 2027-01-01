@@ -389,18 +389,7 @@ class AdminCustomersFragment : Fragment() {
                     "\n📅 Tgl Jatuh Tempo: " + (isolDay?.let { "Tgl $it" } ?: "belum terbaca") +
                     (if (net.gobes.billing.util.JsonRows
                             .strictCountInt(c, "no_broadcast_tagihan") == 1)
-                        "\n📣 Broadcast Tagihan tgl 28: TIDAK DIKIRIM" else "") +
-                    // v194 password hotspot tampil admin utama saja;
-                    // hash diberi penanda, kasir tersamar konsisten.
-                    "\n🔑 Password hotspot: " + if (isCashier())
-                        net.gobes.billing.util.AdminV194Policy
-                            .cashierMask(clean(c, "hotspot_password_display")
-                                .ifBlank { clean(c, "hotspot_password") },
-                                "cashier")
-                    else net.gobes.billing.util.AdminV194Policy
-                        .hotspotPasswordLabel(
-                            clean(c, "hotspot_password_display")
-                                .ifBlank { clean(c, "hotspot_password") })
+                        "\n📣 Broadcast Tagihan tgl 28: TIDAK DIKIRIM" else "")
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
                 textSize = 11.5f
                 setPaddingDp(0, 8, 0, 12)
@@ -561,13 +550,7 @@ class AdminCustomersFragment : Fragment() {
         }
         val actionTitle = if (currentlySuspended) "Buka Isolir" else "Isolir Pelanggan"
         val actionMsg = if (currentlySuspended) 
-            // v194 label jujur sesuai server: buka manual = AKTIF,
-            // BUKAN bebas auto-isolir; tunggakan jatuh tempo bisa
-            // diisolir lagi cron berikutnya.
-            "Buka isolir untuk $name? Status menjadi AKTIF dan " +
-            "online lagi. Ini TIDAK membebaskan dari auto-isolir: " +
-            "bila masih menunggak jatuh tempo, cron isolir " +
-            "berikutnya bisa mengisolir lagi."
+            "Buka isolir untuk $name? Status pelanggan akan menjadi Ditangguhkan (bebas auto-isolir)."
             else "Yakin ingin mengisolir koneksi $name di MikroTik?"
 
         AlertDialog.Builder(ctx)
@@ -702,9 +685,6 @@ class AdminCustomersFragment : Fragment() {
                 val error = when {
                     isolRaw.isNotEmpty() && isolDay == null -> "Tanggal isolir wajib angka bulat 1-31 atau kosong (tgl 2)."
                     name.isEmpty() || phone.isEmpty() -> "Nama dan No. WhatsApp wajib diisi!"
-                    net.gobes.billing.util.AdminV194Policy
-                        .phoneValidate(phone) == null ->
-                        "No. WhatsApp tidak valid; pakai nomor HP Indonesia (08…/628…/+628…)."
                     pppoe.isEmpty() -> "Nama pengguna PPPoE wajib diisi, tidak diisi nomor HP otomatis."
                     pass.length < 6 || pass == "123456" ->
                         "Kata sandi wajib min. 6 karakter dan bukan 123456."
@@ -736,7 +716,6 @@ class AdminCustomersFragment : Fragment() {
                     net.gobes.billing.util.PendingSubmit.clear(pendingScope, outcome)
                     if (outcome == SubmitOutcome.SUCCESS) { if (dialog.isShowing) dialog.dismiss() }
                     else {
-                        saveBtn.tag = null
                         // Penolakan pasti: isian dibuka lagi. Hasil tak
                         // diketahui: tetap terkunci, retry kunci sama.
                         if (outcome == SubmitOutcome.REJECTED) DialogInputs.unlock(layout)
@@ -948,9 +927,6 @@ class AdminCustomersFragment : Fragment() {
                     isolRaw.isNotEmpty() && isolDay == null -> "Tanggal isolir wajib angka bulat 1-31 atau kosong (tetap)."
                     name.isEmpty() || phone.isEmpty() || pppoe.isEmpty() ->
                         "Nama, No. WhatsApp, dan Nama pengguna PPPoE wajib diisi."
-                    net.gobes.billing.util.AdminV194Policy
-                        .phoneValidate(phone) == null ->
-                        "No. WhatsApp tidak valid; pakai nomor HP Indonesia (08…/628…/+628…)."
                     pass.isNotEmpty() && (pass.length < 6 || pass == "123456") ->
                         "Kata sandi baru min. 6 karakter dan bukan 123456, atau kosongkan."
                     isolDay != null && isolDay !in 1..31 -> "Tanggal isolir wajib 1-31 atau kosong (tetap)."
@@ -1745,41 +1721,7 @@ class AdminCustomersFragment : Fragment() {
                     return@setOnClickListener
                 }
                 val actionType = if (rbDeduct.isChecked) "deduct" else "add"
-                val noteRaw = etNote.text.toString().trim()
-                // v194: konfirmasi ringkasan saldo pelanggan,
-                // potong wajib catatan, batas nominal, sidik konfirmasi.
-                val check = net.gobes.billing.util.AdminV194Policy
-                    .sellerBalanceChange(
-                        if (currentBalance % 1.0 == 0.0)
-                            currentBalance.toLong() else null,
-                        amount,
-                        if (actionType == "deduct") "deduct" else "topup",
-                        true, noteRaw)
-                if (!check.ok) {
-                    Toast.makeText(ctx, check.message
-                        .replace("Seller", "Pelanggan"),
-                        Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                val confirmFingerprint = "$customerId:$amount:" +
-                    "$actionType:$noteRaw:${cbWa.isChecked}"
-                if (saveBtn.tag != "v194-confirmed:$confirmFingerprint") {
-                    AlertDialog.Builder(ctx)
-                        .setTitle("Konfirmasi saldo pelanggan")
-                        .setMessage("Pelanggan: $customerName\n" +
-                            check.summary +
-                            "\n\nKirim perubahan saldo ini sekali?")
-                        .setPositiveButton("Ya, Simpan") { _, _ ->
-                            saveBtn.tag =
-                                "v194-confirmed:$confirmFingerprint"
-                            saveBtn.performClick() }
-                        .setNegativeButton("Periksa Lagi", null)
-                        .show().also {
-                            net.gobes.billing.util.ThemeManager
-                                .styleDialog(it) }
-                    return@setOnClickListener
-                }
-                val note = noteRaw.ifEmpty {
+                val note = etNote.text.toString().trim().ifEmpty {
                     if (actionType == "deduct") "Koreksi Saldo Manual" else "Setoran Tunai Manual"
                 }
                 // Dialog TIDAK ditutup sebelum hasil server diketahui:
