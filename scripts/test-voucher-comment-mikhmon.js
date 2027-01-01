@@ -46,8 +46,8 @@ eq(parsed.batchId, 9, 'comment baru nomor batch terbaca');
 // Format lama tetap terbaca (batch tersimpan sebelum perbaikan).
 eq(vs.parseVoucherCommentSource('vc-batch-22.12.26-ADHAR').name, 'ADHAR',
   'comment lama vc-batch tetap terbaca seller');
-eq(vs.parseVoucherCommentSource('vc-Cyber 7h'), null,
-  'comment salah vc-Cyber 7h tidak diklaim seller');
+eq(vs.parseVoucherCommentSource('vc-Cyber 7h').name, 'Cyber',
+  'comment salah vc-Cyber terbaca nama, classify tidak mengklaim seller');
 
 // Omzet aktivasi comment Mikhmon teratribusi ke ADHAR fisik.
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });

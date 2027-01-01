@@ -12,6 +12,7 @@
 function getDb() { return require('../config/database'); }
 const {
   mergeVoucherOmzet, buildVoucherSalesReport, summarizeHotspotStock,
+  sellerStockFromCommentGroups, sellerAttribution,
   ownerForMonth, jakartaParts, shiftDay, MIKHMON_REPORT_FRESH_MS
 } = require('../utils/voucherSourceSummary');
 
@@ -271,6 +272,10 @@ async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
       }
     }
     const omzet = mergeVoucherOmzet(getDb(), reports, { routerId });
+    // Stok belum login per seller dari comment hotspot yang sama
+    // (Mikhmon+Billing satu MikroTik, nama seller sama). Dihitung
+    // dari kelompok comment utuh sebelum dipotong 200 untuk tampil.
+    let sellerStock = null;
     const stockOk = stocks.length > 0 && stocks.every(s => s.available);
     const sumStock = (field) => stockOk
       ? stocks.reduce((a, s) => a + Number(s[field] || 0), 0) : null;
@@ -322,6 +327,12 @@ async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
     }
     const byCommentAll = [...byCommentMap.values()]
       .sort((a, b) => b.total - a.total);
+    if (stockOk) {
+      try {
+        sellerStock = sellerStockFromCommentGroups(
+          byCommentAll, sellerAttribution(getDb(), routerId));
+      } catch (_) { sellerStock = null; }
+    }
     const batchRecs = stocks.map(x => x.batchReconciliation).filter(Boolean);
     const batchReconciliation = stockOk && batchRecs.length ? {
       dbBatches: batchRecs.reduce((a, r) => a + r.dbBatches, 0),
@@ -355,6 +366,10 @@ async function fetchVoucherSourceSummary(routerId, includeStock, routers) {
         disabled: sumStock('disabled'),
         unknown: sumStock('unknown'),
         byProfile: [...byProfile.values()],
+        // null = stok belum terbaca (bukan 0); seller tanpa baris
+        // di bySeller berarti tidak ada stok comment atas namanya.
+        bySeller: sellerStock ? sellerStock.bySeller : null,
+        unmatchedSellerStock: sellerStock ? sellerStock.unmatched : null,
         byComment: byCommentAll.slice(0, 200),
         byCommentGroups: byCommentAll.length,
         byCommentTruncated: Math.max(0, byCommentAll.length - 200),
@@ -511,6 +526,8 @@ function shapeMikrotikStockForApi(summary) {
     onlineSessions: stock.onlineSessions,
     disabled: stock.disabled, unknown: stock.unknown,
     byProfile: stock.byProfile || [],
+    bySeller: stock.bySeller || null,
+    unmatchedSellerStock: stock.unmatchedSellerStock || null,
     byComment: stock.byComment || [],
     byCommentGroups: stock.byCommentGroups ?? null,
     byCommentTruncated: stock.byCommentTruncated ?? null,

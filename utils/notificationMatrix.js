@@ -809,17 +809,19 @@ function briefingPopupSummary(role, m = {}, seller = null,
     const d = seller || {};
     const sore = ['sore', 'sore hari', 'petang', 'evening', 'afternoon', '17:00', '17.00', 'jam 17.00', '17 sore'] // Audit45 #8
       .includes(String(slotName || '').trim().toLowerCase()); // Audit44 #7
+    const salesLine = (label, total) =>
+      `${label}: ${num(total)} voucher`;
     if (sore) return [
-      `Voucher fisik yang aktif/login hari ini: ${num(d.physicalAvailable ? d.todayFisik : null)} voucher`,
-      `Penjualan voucher aplikasi hari ini: ${num(d.todayApp !== undefined ? d.todayApp : d.todayCount)} voucher`,
+      salesLine('Penjualan voucher hari ini',
+        d.physicalAvailable ? d.todayCount : null),
       `Saldo aplikasi Kakak: ${rp(d.balance)}`,
-      'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.'
+      'Catatan: penjualan sudah termasuk voucher Mikhmon dan Billing.'
     ].join('\n');
     return [
-      `Voucher fisik yang aktif/login kemarin: ${num(d.physicalAvailable ? d.yesterdayFisik : null)} voucher`,
-      `Penjualan voucher aplikasi kemarin: ${num(d.yesterdayApp !== undefined ? d.yesterdayApp : d.yesterdayCount)} voucher`,
+      salesLine('Penjualan voucher kemarin',
+        d.physicalAvailable ? d.yesterdayCount : null),
       `Saldo aplikasi Kakak: ${rp(d.balance)}`,
-      'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.'
+      'Catatan: penjualan sudah termasuk voucher Mikhmon dan Billing.'
     ].join('\n');
   }
   if (r === 'tech' || r === 'teknisi' || r === 'technician') {

@@ -179,6 +179,11 @@
         <div class="sub"><%= R.reportAvailable ? num(R.filteredTotal.activationCount) + ' aktivasi sesuai filter di atas' : 'Laporan Mikhmon ' + (R.sourceRouterLabel || 'Router Voucher (nama belum terbaca)') + ' belum terbaca' %></div>
       </div>
       <% } %>
+      <div class="omzet-card">
+        <div class="label">Sudah Login (Mikhmon+Billing)</div>
+        <div class="value"><%= R.reportAvailable ? num(R.loginTotal) + ' voucher' : 'Belum terbaca' %></div>
+        <div class="sub">aktivasi pertama periode ini atas nama seller, termasuk penjualan tercatat Billing<% if (R.reportAvailable && R.loginUnmatched) { %> • <%= num(R.loginUnmatched) %> aktivasi belum cocok nama seller<% } %></div>
+      </div>
       <% if (seller && R.filteredTotal) { %>
       <div class="omzet-card">
         <div class="label">Buat Sendiri / Fisik Cetak</div>
@@ -265,12 +270,13 @@
           <thead><tr>
             <th>Seller Voucher</th><th class="num">Transaksi</th>
             <th class="num">Buat Sendiri Tercatat</th><th class="num">Aktivasi Buat Sendiri Belum Tercatat</th><th class="num">Fisik Cetak</th>
+            <th class="num">Sudah Login</th>
             <th class="num">Tercatat</th><th class="num">Aktivasi</th>
             <th class="num">Omzet</th>
           </tr></thead>
           <tbody>
             <% if (!R.bySeller || !R.bySeller.length) { %>
-              <tr><td colspan="8" class="text-center text-muted" style="padding:24px">Belum ada omzet seller pada periode ini.</td></tr>
+              <tr><td colspan="9" class="text-center text-muted" style="padding:24px">Belum ada omzet seller pada periode ini.</td></tr>
             <% } %>
             <% (R.bySeller || []).forEach(s => { %>
               <tr>
@@ -279,6 +285,7 @@
                 <td class="num"><%= num(s.generateCount) %></td>
                 <td class="num"><%= num(s.generateActivationCount) %></td>
                 <td class="num"><%= num(s.fisikCount) %></td>
+                <td class="num"><%= R.reportAvailable ? num(s.loginCount) : '—' %></td>
                 <td class="num"><%= rp(s.recordedAmount) %></td>
                 <td class="num"><%= R.reportAvailable ? rp(s.activationAmount) : '—' %></td>
                 <td class="num fw6"><%= rp(s.amount) %></td>
@@ -288,7 +295,7 @@
               <tr>
                 <td class="text-muted"><%= x.label %></td>
                 <td class="num"><%= num(x.count) %></td>
-                <td class="num">—</td><td class="num">—</td><td class="num">—</td>
+                <td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>
                 <td class="num"><%= rp(x.recordedAmount) %></td>
                 <td class="num"><%= R.reportAvailable ? rp(x.activationAmount) : '—' %></td>
                 <td class="num fw6"><%= rp(x.amount) %></td>
@@ -302,6 +309,7 @@
             <td class="num fw6"><%= num(R.filteredTotal.generateCount) %></td>
             <td class="num fw6"><%= num(R.filteredTotal.generateActivationCount) %></td>
             <td class="num fw6"><%= num(R.filteredTotal.fisikCount) %></td>
+            <td class="num fw6"><%= R.reportAvailable ? num((R.bySeller || []).reduce((a,x)=>a+Number(x.loginCount||0),0)) : '—' %></td>
             <td class="num fw6"><%= rp(R.filteredTotal.recordedAmount) %></td>
             <td class="num fw6"><%= R.reportAvailable ? rp(R.filteredTotal.activationAmount) : '—' %></td>
             <td class="num fw6"><%= rp(R.filteredTotal.amount) %></td>

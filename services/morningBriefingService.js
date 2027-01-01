@@ -468,22 +468,60 @@ function settleBriefing(dbx, dedupeKey, statusIn, reason,
  * Mikhmon comment seller (bySeller mergeVoucherOmzet anti dobel).
  * bySeller amount/count sudah total, jangan ditambah recorded lagi. */
 function mergeSellerBriefingData(base, metrics, agentId, dateWib) {
-  const out={...base, todayApp: base.todayCount, yesterdayApp: base.yesterdayCount}; const by=metrics&&metrics.vouchers&&metrics.vouchers.bySeller;
+  const out={...base, todayApp: base.todayCount, yesterdayApp: base.yesterdayCount};
+  const vch=(metrics&&metrics.vouchers)||{};
+  const by=vch.bySeller;
   const today=jakartaDateString(); const yesterday=addDaysDateString(today,-1);
-  out.physicalAvailable=!!(metrics&&metrics.vouchers&&metrics.vouchers.reportAvailable&&by);
+  out.physicalAvailable=!!(vch.reportAvailable&&by);
+  out.unparsedActivations=Number(vch.unparsedActivations||0);
+  // Stok belum login per seller (comment hotspot Mikhmon+Billing):
+  // tersedia hanya bila stok MikroTik terbaca; seller tanpa baris
+  // = tidak ada stok atas namanya (0 tercatat), stok gagal = null.
+  out.stockAvailable=!!(vch.stockAvailable&&Array.isArray(vch.stockBySeller));
+  if(out.stockAvailable){
+    const row=vch.stockBySeller.find(x=>Number(x.agentId)===Number(agentId));
+    out.stockBelumLogin=row?Number(row.belumLogin||0):0;
+    out.stockSudahLoginTerbaca=row?Number(row.sudahLoginTerbaca||0):0;
+    out.stockUnmatchedBelumLogin=vch.stockUnmatched
+      ? Number(vch.stockUnmatched.belumLogin||0) : null;
+  } else {
+    out.stockBelumLogin=null; out.stockSudahLoginTerbaca=null;
+    out.stockUnmatchedBelumLogin=null;
+  }
   if(!out.physicalAvailable) return out;
-  const pick=(key)=>{const r=(by[key]||[]).find(x=>Number(x.agentId)===Number(agentId));
-    // Fisik briefing = aktivasi fisik print + aktivasi generate
-    // Mikhmon yang belum tercatat (generateActivationCount).
-    // generateTotalCount TIDAK dipakai: isinya termasuk penjualan
-    // tercatat aplikasi (akan dobel dengan baris aplikasi).
-    return r?{count:Number(r.count||0),amount:Number(r.amount||0),
-      fisikCount:Number(r.fisikCount||0)+Number(r.generateActivationCount||0),
-      generateCount:Number(r.generateTotalCount||0)}
-      :{count:0,amount:0,fisikCount:0,generateCount:0};};
-  if(dateWib===today){const r=pick('today');out.todayCount=r.count;out.todaySell=r.amount;out.todayFisik=r.fisikCount;out.todayGenerate=r.generateCount;}
-  if(dateWib===today||dateWib===yesterday){const r=pick('yesterday');out.yesterdayCount=r.count;out.yesterdaySell=r.amount;out.yesterdayFisik=r.fisikCount;out.yesterdayGenerate=r.generateCount;}
-  if(String(dateWib).slice(0,7)===today.slice(0,7)){const r=pick('month');out.monthCount=r.count;out.monthSell=r.amount;out.monthFisik=r.fisikCount;out.monthGenerate=r.generateCount;}
+  const pick=(key)=>{
+    const r=(by[key]||[]).find(x=>Number(x.agentId)===Number(agentId));
+    const fisik=r?Number(r.fisikCount||0)+Number(r.generateActivationCount||0):0;
+    // Sudah login gabungan: semua aktivasi report Mikhmon atas
+    // nama seller hari itu, termasuk penjualan tercatat Billing
+    // (anti-dobel omzet). Metrik lama tanpa loginCount jatuh ke
+    // aktivasi belum tercatat saja.
+    const login=r&&r.loginCount!==undefined&&r.loginCount!==null
+      ? Number(r.loginCount||0) : fisik;
+    const unmatchedRows=vch.unmatched&&Array.isArray(vch.unmatched[key])
+      ? vch.unmatched[key] : null;
+    return {
+      count:r?Number(r.count||0):0, amount:r?Number(r.amount||0):0,
+      fisikCount:fisik,
+      generateCount:r?Number(r.generateTotalCount||0):0,
+      recordedCount:r?Number(r.recordedCount||0):0,
+      fisikOnlyCount:r?Number(r.fisikCount||0):0,
+      generateActivationCount:r?Number(r.generateActivationCount||0):0,
+      loginCount:login,
+      loginFisikCount:r&&r.loginFisikCount!==undefined
+        ? Number(r.loginFisikCount||0) : (r?Number(r.fisikCount||0):0),
+      loginGenerateCount:r&&r.loginGenerateCount!==undefined
+        ? Number(r.loginGenerateCount||0)
+        : (r?Number(r.generateActivationCount||0):0),
+      // Aktivasi belum cocok nama seller: jujur disebut, tidak
+      // dipaksa ke seller mana pun dan tidak menyamar jadi 0.
+      unmatchedCount:unmatchedRows
+        ? unmatchedRows.reduce((a,g)=>a+Number(g.count||0),0) : null
+    };
+  };
+  if(dateWib===today){const r=pick('today');out.todayCount=r.count;out.todaySell=r.amount;out.todayFisik=r.fisikCount;out.todayGenerate=r.generateCount;out.todayLogin=r.loginCount;out.todayLoginFisik=r.loginFisikCount;out.todayLoginGenerate=r.loginGenerateCount;out.todayUnmatched=r.unmatchedCount;out.todayRecorded=r.recordedCount;out.todayFisikOnly=r.fisikOnlyCount;out.todayGenerateActivation=r.generateActivationCount;}
+  if(dateWib===today||dateWib===yesterday){const r=pick('yesterday');out.yesterdayCount=r.count;out.yesterdaySell=r.amount;out.yesterdayFisik=r.fisikCount;out.yesterdayGenerate=r.generateCount;out.yesterdayLogin=r.loginCount;out.yesterdayLoginFisik=r.loginFisikCount;out.yesterdayLoginGenerate=r.loginGenerateCount;out.yesterdayUnmatched=r.unmatchedCount;out.yesterdayRecorded=r.recordedCount;out.yesterdayFisikOnly=r.fisikOnlyCount;out.yesterdayGenerateActivation=r.generateActivationCount;}
+  if(String(dateWib).slice(0,7)===today.slice(0,7)){const r=pick('month');out.monthCount=r.count;out.monthSell=r.amount;out.monthFisik=r.fisikCount;out.monthGenerate=r.generateCount;out.monthLogin=r.loginCount;out.monthLoginFisik=r.loginFisikCount;out.monthLoginGenerate=r.loginGenerateCount;out.monthUnmatched=r.unmatchedCount;out.monthRecorded=r.recordedCount;out.monthFisikOnly=r.fisikOnlyCount;out.monthGenerateActivation=r.generateActivationCount;}
   return out;
 }
 
@@ -720,9 +758,15 @@ class MorningBriefingService {
     // Nominal hanya metrik internal; pesan briefing ke pegawai tetap
     // tanpa nominal keuangan, cukup jumlah transaksi dan stok.
     try {
-      const snapshot = await require('./dashboardSnapshotService')
-        .getDashboardSnapshot();
-      const voucherSource = snapshot.voucherSource;
+      // Satu fetch report Mikhmon saja (TANPA stok 7 ribuan user
+      // hotspot: stok sisa tidak masuk briefing seller kata Imam,
+      // menariknya hanya menambah risiko timeout -> belum terbaca).
+      // Cache 30 detik dipakai bersama Dashboard/APK/NOC/laporan.
+      const voucherSource = await Promise.race([
+        require('./voucherOmzetService')
+          .getVoucherSourceSummary({ includeStock: false }),
+        new Promise(r => setTimeout(() => r(null), 25000))
+      ]);
       if (voucherSource && voucherSource.omzet) {
         metrics.vouchers.today = {
           count: voucherSource.omzet.today.count,
@@ -736,19 +780,33 @@ class MorningBriefingService {
           count: voucherSource.omzet.month.count,
           total: voucherSource.omzet.month.amount
         };
-        metrics.vouchers.partial = snapshot.voucher.partial;
-        metrics.vouchers.partialLabel = snapshot.voucher.partialLabel;
+        metrics.vouchers.partial = voucherSource.omzet.partial;
+        metrics.vouchers.partialLabel = voucherSource.omzet.partialLabel;
         metrics.vouchers.source = voucherSource.omzet.source;
         metrics.vouchers.bySeller = voucherSource.omzet.bySeller;
+        metrics.vouchers.unmatched = voucherSource.omzet.unmatched;
+        metrics.vouchers.unparsedActivations = voucherSource.omzet.unparsedActivations || 0;
         metrics.vouchers.reportAvailable = voucherSource.omzet.reportAvailable;
         metrics.vouchers.stock = voucherSource.stock;
+        metrics.vouchers.stockAvailable = !!(voucherSource.stock
+          && voucherSource.stock.available);
+        metrics.vouchers.stockBySeller = voucherSource.stock
+          ? voucherSource.stock.bySeller : null;
+        metrics.vouchers.stockUnmatched = voucherSource.stock
+          ? voucherSource.stock.unmatchedSellerStock : null;
       } else {
-        // Timeout voucher: label sebagian yang sama dengan
-        // Dashboard/NOC/APK, bukan diam seolah lengkap.
         metrics.vouchers.partial = true;
-        metrics.vouchers.partialLabel = snapshot.voucher.partialLabel;
+        metrics.vouchers.partialLabel =
+          'aktivasi Mikhmon belum terbaca';
+        metrics.vouchers.reportAvailable = false;
+        metrics.vouchers.stockAvailable = false;
       }
-    } catch (_) {}
+    } catch (_) {
+      metrics.vouchers.partial = true;
+      metrics.vouchers.partialLabel = 'aktivasi Mikhmon belum terbaca';
+      metrics.vouchers.reportAvailable = false;
+      metrics.vouchers.stockAvailable = false;
+    }
 
     // 3. KESEHATAN JARINGAN (PPPOE MIKROTIK & ONT ACS)
     try {
@@ -1054,45 +1112,48 @@ class MorningBriefingService {
     const cnt = (n) => n === null || n === undefined ||
         !Number.isFinite(Number(n)) ? 'belum terbaca'
       : String(Math.max(0, Number(n)));
-    const fisikLine = (label, n) => (n === null || n === undefined ||
-        !Number.isFinite(Number(n)))
-      ? `${label}: belum terbaca (data aktivasi fisik dari MikroTik ` +
-        'belum terbaca; bukan berarti 0 voucher)'
-      : `${label}: ${cnt(n)} voucher`;
-    const appLine = (label, n, reversal) =>
-      `${label}: ${cnt(n)} voucher` +
-      (Number(reversal) > 0
-        ? ` (sudah dikurangi ${Number(reversal)} pembatalan/reversal tercatat)`
-        : '');
+    // Contoh persis persetujuan Imam 1 Jan: briefing seller hanya
+    // penjualan sehari gabungan Mikhmon+Billing (satu MikroTik,
+    // nama seller sama di comment) + saldo aplikasi. Tanpa stok
+    // sisa, tanpa rincian fisik/aplikasi terpisah. Report Mikhmon
+    // belum terbaca = belum terbaca, bukan 0 palsu.
+    const salesLine = (label, total, reversal, belumCocok) =>
+      (total === null || total === undefined ||
+        !Number.isFinite(Number(total)))
+        ? `${label}: belum terbaca (report Mikhmon belum terbaca; ` +
+          'bukan berarti 0 voucher)'
+        : `${label}: ${cnt(total)} voucher` +
+          (Number(reversal) > 0
+            ? ` (sudah dikurangi ${Number(reversal)} pembatalan/reversal tercatat)`
+            : '') +
+          // Aktivasi yang belum cocok nama seller / baris report
+          // rusak tidak boleh hilang diam-diam di balik angka
+          // yang tampak lengkap (termasuk 0).
+          (Number(belumCocok) > 0
+            ? ` (belum termasuk ${Number(belumCocok)} aktivasi ` +
+              'yang belum cocok nama seller/belum terbaca)'
+            : '');
     const sore = normalizeBriefingSlot44(slotName) === 'sore';
     const nama = String(seller.name || '').trim();
-    // Imam 31 Des 20.45 persis: fisik = aktif/login pertama
-    // hari itu (bukan terjual hari itu), aplikasi = penjualan
-    // tercatat aplikasi tanggal jual (bukan aktivasi login),
-    // total dibuang karena beda arti.
     if (sore) {
-      const fisik = d.physicalAvailable ? d.todayFisik : null;
-      const aplikasi = d.todayApp !== undefined
-        ? d.todayApp : d.todayCount;
+      const penjualan = d.physicalAvailable ? d.todayCount : null;
       return [
         `Assalamualaikum, selamat malam Kak ${nama}.`,
         'Ini pesan sistem Billing Gobes Net.',
         '',
         'BRIEFING MALAM SELLER — GOBES NET',
-        fisikLine('Voucher fisik yang aktif/login hari ini', fisik),
-        appLine('Penjualan voucher aplikasi hari ini', aplikasi,
-          d.todayReversal),
+        salesLine('Penjualan voucher hari ini', penjualan,
+          d.todayReversal,
+          Number(d.todayUnmatched || 0) + Number(d.unparsedActivations || 0)),
         `Saldo aplikasi Kakak: ${rp(d.balance)}`,
         '',
-        'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.',
+        'Catatan: penjualan sudah termasuk voucher Mikhmon dan Billing.',
         '',
         'Terima kasih sudah menjadi mitra Gobes Net, selamat beristirahat.',
         'Salam, Tim Gobes Net'
       ].join('\n');
     }
-    const fisik = d.physicalAvailable ? d.yesterdayFisik : null;
-    const aplikasi = d.yesterdayApp !== undefined
-      ? d.yesterdayApp : d.yesterdayCount;
+    const penjualan = d.physicalAvailable ? d.yesterdayCount : null;
     return [
       'Ini pesan sistem Billing Gobes Net.',
       '',
@@ -1100,12 +1161,12 @@ class MorningBriefingService {
       'Pagi baru, rezeki baru. Semangat berjualan hari ini, semoga laris manis dan berkah. Terima kasih sudah menjadi mitra Gobes Net, Kakak bagian penting dari kami.',
       '',
       'BRIEFING PAGI SELLER — GOBES NET',
-      fisikLine('Voucher fisik yang aktif/login kemarin', fisik),
-      appLine('Penjualan voucher aplikasi kemarin', aplikasi,
-        d.yesterdayReversal),
+      salesLine('Penjualan voucher kemarin', penjualan,
+        d.yesterdayReversal,
+        Number(d.yesterdayUnmatched || 0) + Number(d.unparsedActivations || 0)),
       `Saldo aplikasi Kakak: ${rp(d.balance)}`,
       '',
-      'Catatan: voucher fisik dihitung saat pembeli pertama login, bukan saat Kakak menjualnya.',
+      'Catatan: penjualan sudah termasuk voucher Mikhmon dan Billing.',
       '',
       'Salam, Tim Gobes Net'
     ].join('\n');
