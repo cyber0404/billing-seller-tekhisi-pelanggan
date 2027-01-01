@@ -652,7 +652,26 @@
 
 <div class="mo" id="pppoeSyncModal"><div class="mb" style="max-width:720px">
   <div class="mh"><span class="mt"><i class="bi bi-arrow-left-right"></i> Cek Sinkron PPPoE (baca-saja)</span><button aria-label="Tutup" class="mc" onclick="closeModal('pppoeSyncModal')">&times;</button></div>
-  <div class="mbody" id="pppoe-sync-body" style="max-height:75vh;overflow:auto">Memuat…</div>
+  <div class="mbody" style="max-height:75vh;overflow:auto">
+    <div id="pppoe-sync-body">Memuat…</div>
+    <% if (_isAdminLogin) { %>
+    <div id="pppoe-pw-correction" style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border)">
+      <h6 style="margin:0 0 6px"><i class="bi bi-key"></i> Koreksi Password PPPoE Kelebihan @ (khusus Admin)</h6>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 12px">Hanya password di <strong>database Billing</strong> yang persis sama dengan kolom Password Salah dan secret MikroTik-nya terbukti persis Password Benar yang diubah. <strong>MikroTik tidak ditulis dan sesi pelanggan tidak diputus, jadi tidak DC.</strong> Pelanggan <strong>Adang (@@CLG-ADANG69) dikecualikan</strong> dan tidak diubah apa pun nilainya; nama mirip Adang yang ambigu juga tidak diubah. Nilai lain tidak disentuh.</p>
+      <div class="form-row">
+        <div class="fg"><label class="fl" for="pppoe-pw-wrong">Password Salah di Billing</label><input class="fc" id="pppoe-pw-wrong" autocomplete="off" placeholder="Nilai tersimpan yang kelebihan @"></div>
+        <div class="fg"><label class="fl" for="pppoe-pw-correct">Password Benar di MikroTik</label><input class="fc" id="pppoe-pw-correct" autocomplete="off" placeholder="Nilai asli tanpa @"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+        <button type="button" class="btn btn-g btn-sm" id="pppoe-pw-audit-btn" onclick="auditPppoePasswordCorrection()"><i class="bi bi-search"></i> Cek Dulu (dry-run)</button>
+        <input class="fc" id="pppoe-pw-confirm" autocomplete="off" placeholder="Ketik KOREKSI untuk menerapkan" style="max-width:260px" oninput="refreshPppoePwApplyBtn()">
+        <button type="button" class="btn btn-p btn-sm" id="pppoe-pw-apply-btn" onclick="applyPppoePasswordCorrection()" disabled><i class="bi bi-check-lg"></i> Terapkan Koreksi</button>
+        <button type="button" class="btn btn-d btn-sm" id="pppoe-pw-rollback-btn" onclick="rollbackPppoePasswordCorrection()" style="display:none"><i class="bi bi-arrow-counterclockwise"></i> Rollback Koreksi Terakhir</button>
+      </div>
+      <div id="pppoe-pw-result" style="font-size:13px;margin-top:12px"></div>
+    </div>
+    <% } %>
+  </div>
   <div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('pppoeSyncModal')">Tutup</button></div>
 </div></div>
 <!-- Modal Import -->
@@ -1458,6 +1477,83 @@ async function checkPppoeSync(){
   }catch(e){body.textContent='Cek belum bisa: '+gobesErrorText(e);}
   finally{if(btn)btn.disabled=false;}
 }
+// Koreksi password PPPoE kelebihan @ (khusus admin): nilai pola
+// dimasukkan admin di modal, tidak ditanam di kode. Dry-run dulu,
+// Terapkan hanya aktif sesudah dry-run masuk akal + ketik KOREKSI.
+let pppoePwDryRun=null, pppoePwLastRun=null;
+function pppoePwPattern(){return{wrongValue:document.getElementById('pppoe-pw-wrong').value,correctValue:document.getElementById('pppoe-pw-correct').value};}
+function pppoePwEsc(x){return String(x==null?'':x).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));}
+function pppoePwCountsHtml(j){
+  const c=j.counts||{};
+  const row=(label,v)=>'<span class="badge">'+label+' '+(Number(v)||0)+'</span>';
+  return '<div style="display:flex;gap:8px;flex-wrap:wrap">'
+    +row('Total pelanggan PPPoE',j.total)
+    +row('Terbukti kelebihan @ (akan dikoreksi)',c['kelebihan-at-terbukti'])
+    +row('Cocok persis',c['cocok-persis'])
+    +row('Beda lain (tidak disentuh)',c['beda-lain'])
+    +row('Secret hilang',c['secret-hilang'])
+    +row('Password kosong',c['kosong'])
+    +row('Adang dikecualikan',j.excludedAdang!=null?j.excludedAdang:c['dikecualikan-adang'])
+    +row('Ambigu mirip Adang (tidak diubah)',j.ambiguousAdang!=null?j.ambiguousAdang:c['ambigu-adang'])
+    +'</div>'
+    +((j.warnings&&j.warnings.length)?'<p style="color:var(--muted);margin:8px 0 0">'+j.warnings.map(pppoePwEsc).join('<br>')+'</p>':'');
+}
+function refreshPppoePwApplyBtn(){
+  const btn=document.getElementById('pppoe-pw-apply-btn'); if(!btn)return;
+  const p=pppoePwPattern();
+  const same=pppoePwDryRun&&pppoePwDryRun.wrongValue===p.wrongValue&&pppoePwDryRun.correctValue===p.correctValue;
+  btn.disabled=!(same&&pppoePwDryRun.proven>0&&document.getElementById('pppoe-pw-confirm').value==='KOREKSI');
+}
+async function pppoePwPost(url,body){
+  const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await res.json().catch(()=>({}));
+  if(!res.ok||j.success===false)throw new Error((j&&j.error)||('Gagal (HTTP '+res.status+')'));
+  return j;
+}
+async function auditPppoePasswordCorrection(){
+  const out=document.getElementById('pppoe-pw-result'); const btn=document.getElementById('pppoe-pw-audit-btn');
+  const p=pppoePwPattern(); pppoePwDryRun=null; refreshPppoePwApplyBtn();
+  if(!p.correctValue||p.wrongValue!=='@'+p.correctValue){out.innerHTML='<strong>Belum bisa dicek:</strong> Password Salah wajib persis tanda @ diikuti Password Benar, dan Password Benar tidak boleh kosong.';return;}
+  btn.disabled=true; out.textContent='Mengecek (dry-run, belum mengubah apa pun)…';
+  try{
+    const j=await pppoePwPost('/admin/api/customers/pppoe-password-audit',p);
+    const proven=Number((j.counts||{})['kelebihan-at-terbukti'])||0;
+    pppoePwDryRun={...p,proven};
+    out.innerHTML='<p style="margin:0 0 8px"><strong>Hasil Cek Dulu (dry-run, belum ada yang diubah):</strong></p>'+pppoePwCountsHtml(j)
+      +(proven>0?'<p style="margin:8px 0 0">Bila hitungan masuk akal, ketik <strong>KOREKSI</strong> lalu pencet <strong>Terapkan Koreksi</strong>. Hanya database Billing yang berubah; MikroTik tidak ditulis, sesi tidak diputus.</p>'
+                 :'<p style="margin:8px 0 0">Tidak ada yang terbukti perlu dikoreksi, tombol Terapkan tetap mati.</p>');
+  }catch(e){out.innerHTML='<strong>Cek gagal:</strong> '+pppoePwEsc(e.message||e);}
+  finally{btn.disabled=false;refreshPppoePwApplyBtn();}
+}
+async function applyPppoePasswordCorrection(){
+  const out=document.getElementById('pppoe-pw-result'); const btn=document.getElementById('pppoe-pw-apply-btn');
+  const p=pppoePwPattern();
+  btn.disabled=true; out.textContent='Menerapkan koreksi database Billing…';
+  try{
+    const j=await pppoePwPost('/admin/api/customers/pppoe-password-correction/apply',{...p,confirm:'KOREKSI'});
+    pppoePwLastRun={runId:j.runId,...p}; pppoePwDryRun=null;
+    document.getElementById('pppoe-pw-confirm').value='';
+    document.getElementById('pppoe-pw-rollback-btn').style.display='';
+    out.innerHTML='<p style="margin:0 0 8px"><strong>Koreksi diterapkan: '+ (Number(j.changed)||0) +' pelanggan diubah</strong> di database Billing. Run ID: <code>'+pppoePwEsc(j.runId)+'</code></p>'+pppoePwCountsHtml(j)
+      +'<p style="margin:8px 0 0">MikroTik tidak ditulis dan sesi tidak diputus. Cek Dulu lagi untuk membuktikan yang terbukti sekarang 0. Bila perlu, Rollback Koreksi Terakhir mengembalikan run ini dari backup per pelanggan.</p>';
+  }catch(e){out.innerHTML='<strong>Koreksi gagal, tidak ada yang diubah sebagian:</strong> '+pppoePwEsc(e.message||e);}
+  finally{refreshPppoePwApplyBtn();}
+}
+async function rollbackPppoePasswordCorrection(){
+  const out=document.getElementById('pppoe-pw-result'); const btn=document.getElementById('pppoe-pw-rollback-btn');
+  if(!pppoePwLastRun||!pppoePwLastRun.runId)return;
+  if(!confirm('Rollback koreksi terakhir ('+pppoePwLastRun.runId+')? Password database pelanggan run itu dikembalikan ke nilai sebelum koreksi. MikroTik dan sesi tidak disentuh.'))return;
+  btn.disabled=true; out.textContent='Rollback koreksi terakhir…';
+  try{
+    const j=await pppoePwPost('/admin/api/customers/pppoe-password-correction/rollback',pppoePwLastRun);
+    out.innerHTML='<strong>Rollback selesai: '+(Number(j.restored)||0)+' pelanggan dikembalikan.</strong> Run ID: <code>'+pppoePwEsc(j.runId)+'</code>. Cek Dulu lagi sebelum menerapkan ulang.';
+    pppoePwLastRun=null; pppoePwDryRun=null; btn.style.display='none';
+  }catch(e){out.innerHTML='<strong>Rollback gagal:</strong> '+pppoePwEsc(e.message||e);}
+  finally{btn.disabled=false;refreshPppoePwApplyBtn();}
+}
+document.addEventListener('input',function(e){
+  if(e.target&&(e.target.id==='pppoe-pw-wrong'||e.target.id==='pppoe-pw-correct')){pppoePwDryRun=null;refreshPppoePwApplyBtn();}
+});
 function copyToClipboard(elementId, label) {
   const el = document.getElementById(elementId);
   const text = el ? ((el.dataset && el.dataset.value) || el.innerText || el.textContent || '').trim() : '';

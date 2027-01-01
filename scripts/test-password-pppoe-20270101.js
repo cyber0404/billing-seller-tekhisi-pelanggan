@@ -185,6 +185,28 @@ const pattern = { wrongValue: '@Contoh123', correctValue: 'Contoh123' };
   ok(ejs.includes('Kosong = tetap pakai yang tersimpan') &&
      ejs.includes('Secret MikroTik akan diubah'),
     'keterangan kosong=tetap + konfirmasi ganti password');
+  ok(ejs.includes('id="pppoe-pw-wrong"') &&
+     ejs.includes('Password Salah di Billing') &&
+     ejs.includes('id="pppoe-pw-correct"') &&
+     ejs.includes('Password Benar di MikroTik') &&
+     ejs.includes('Cek Dulu (dry-run)') &&
+     ejs.includes('Terapkan Koreksi') &&
+     ejs.includes('Rollback Koreksi Terakhir'),
+    'UI admin modal Cek Sinkron: kolom salah/benar + Cek Dulu/Terapkan/Rollback');
+  ok(ejs.includes("'/admin/api/customers/pppoe-password-audit'") &&
+     ejs.includes("'/admin/api/customers/pppoe-password-correction/apply'") &&
+     ejs.includes("'/admin/api/customers/pppoe-password-correction/rollback'") &&
+     ejs.includes("confirm:'KOREKSI'") &&
+     ejs.includes('pppoePwDryRun.proven>0'),
+    'UI memanggil endpoint resmi, Terapkan hanya sesudah dry-run terbukti + KOREKSI');
+  ok(ejs.includes('@@CLG-ADANG69) dikecualikan') &&
+     ejs.includes('MikroTik tidak ditulis') &&
+     ejs.includes('sesi pelanggan tidak diputus') &&
+     ejs.includes('Adang dikecualikan') &&
+     ejs.includes('Ambigu mirip Adang'),
+    'UI menjelaskan Adang dikecualikan, MikroTik/sesi tidak disentuh, counts lengkap');
+  ok(!ejs.includes('Cyber' + '004'),
+    'nilai password Imam tidak ditanam di UI');
   const adminPortal = read('routes/adminPortal.js');
   ok(adminPortal.includes('onlyUnused') &&
      adminPortal.includes('excludeCustomerId'),
