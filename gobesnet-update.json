@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.31.235204",
-  "notes": "radius area tugas teknisi bisa diatur admin",
+  "version": "2027.01.01.104043",
+  "notes": "koreksi password PPPoE kelebihan at tanpa DC perisai sinkron secret form satu kolom",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -484,8 +484,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "6146dd3eceb6b7793c4af2f07536cb40319a227fd405004245fc169fc7a8e54d",
-      "size": 743708
+      "sha256": "acb8828664ec38f91ebf239074ee960648f15f76f0de198032ef24f386b44e06",
+      "size": 748089
     },
     {
       "path": "routes/agentPortal.js",
@@ -499,8 +499,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "e37fc5a53e5261ab709eb9b60760322c413f13bd3ec101240f73a54616fba056",
-      "size": 795882
+      "sha256": "325b25272ee7cafb03242c1a6d0c33b16b2a3ac40fde89e1473621e9b7969efe",
+      "size": 796007
     },
     {
       "path": "routes/customerPortal.js",
@@ -1568,6 +1568,11 @@
       "size": 8551
     },
     {
+      "path": "scripts/test-password-pppoe-20270101.js",
+      "sha256": "21f802cc77168ced8c9c080c7758852576276a9cb1573c93f534b59065119a3c",
+      "size": 12380
+    },
+    {
       "path": "scripts/test-penilaian-pelanggan.js",
       "sha256": "2c493776b697ff226df881255f7203ce14e9d262fb04ccd33e80244e06efcb87",
       "size": 6860
@@ -1974,8 +1979,8 @@
     },
     {
       "path": "services/customerService.js",
-      "sha256": "aea9a3858480ae8d0dcde2249d3318322d25c41d1d4a2f840d727fb81a59401e",
-      "size": 187262
+      "sha256": "515785402e0a015c03f1fcfc58f287152a9f27450df634fe99ae2e96d89b0f9a",
+      "size": 188417
     },
     {
       "path": "services/customerTicketRatingService.js",
@@ -2029,8 +2034,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "2da5bcba8ba8488cde2c8556e818d2d27dd32d5f34bdea0d1078cde5cc34ca4d",
-      "size": 126878
+      "sha256": "c69028cbfb68d8aea15476db61927386c13ff0ff5fb737ab478e9ee7cc272878",
+      "size": 133222
     },
     {
       "path": "services/moneyAudit32Service.js",
@@ -2118,6 +2123,11 @@
       "size": 10051
     },
     {
+      "path": "services/pppoePasswordCorrectionService.js",
+      "sha256": "b09ec72263add320b4dc6472561aa19e87e55ff9a2ad95a7fdabcf4f25eab867",
+      "size": 10909
+    },
+    {
       "path": "services/radiusServerService.js",
       "sha256": "f16b7a04ab5597a2b87ddef05eefd90f50d1b8e0c76f779cfef46204c279c8ef",
       "size": 29063
@@ -2129,8 +2139,8 @@
     },
     {
       "path": "services/selfHealingService.js",
-      "sha256": "237cc4350c01a5c946fdd542d01e9acd2013b1f2b1eb3909e74245b4de8f86c3",
-      "size": 17560
+      "sha256": "d304bc6e5a182e1d831bbfa8ef75e884bb38b8bf5053bbb7c996f179a54040a0",
+      "size": 17827
     },
     {
       "path": "services/sidebarMenuService.js",
@@ -2764,8 +2774,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "c690c16c96f9eb6981ef8468035c91113f3d6fedec3521d2a2b6d0c0ce4d50e7",
-      "size": 154640
+      "sha256": "04ecd9f1925d9ecc2f739101255503ab7cf9fbaaa1cb029f1894bff13e56372a",
+      "size": 154829
     },
     {
       "path": "views/admin/dashboard.ejs",
