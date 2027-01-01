@@ -434,20 +434,12 @@
     
     fetch(`/admin/promo-slides/${slideId}/update`, {
       method: 'POST',
-      body: formData,
-      credentials: 'same-origin',
-      headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch', 'X-Gobes-No-Reload': '1' }
+      body: formData
     })
-    .then(r => r.json().catch(() => ({})).then(data => {
-      if (!r.ok || data.ok === false) throw new Error(data.message || 'Gagal menyimpan slide promo.');
-      return data;
-    }))
-    .then(async (data) => {
-      closeEditModal();
-      if (window.GobesNoReload) {
-        window.GobesNoReload.toast(data.message || 'Slide promo berhasil disimpan.', 'success');
-        await window.GobesNoReload.refreshCurrent();
-      }
+    .then(r => r.text())
+    .then(() => {
+      // Reload page after successful update
+      window.location.reload();
     })
     .catch(e => {
       alert('Gagal: ' + gobesErrorText(e));

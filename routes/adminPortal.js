@@ -7764,7 +7764,6 @@ router.post('/settings/qris-upload', requireAdminSession, restrictToAdmin, qrisU
       actor_type: 'admin', actor_name: req.session.adminUser || 'Admin',
       details: { url, changes: { qris_static_payload: {
         oldValue: oldQrisPayloadForLog || null, newValue: payload } } } }); } catch (_) {}
-    req.noReloadValues = { qris_static_qr_url: url };
     req.session._msg = { type: 'success', text: 'QRIS berhasil di-upload. Payload QRIS terbukti sah dan tersimpan.' };
   } catch (e) {
     if (writtenPath) { try { fs.unlinkSync(writtenPath); } catch (_) {} }
@@ -7804,7 +7803,6 @@ router.post('/settings/logo-upload', requireAdminSession, restrictToAdmin, qrisU
     if (pngBuf) { fs.writeFileSync(pngPath, pngBuf); written.push(pngPath); }
     const ok = saveSettings({ company_logo: '/img/logo' + detected.ext });
     if (!ok) throw new Error('Gagal menyimpan pengaturan logo');
-    req.noReloadValues = { company_logo: '/img/logo' + detected.ext };
     req.session._msg = { type: 'success', text: 'Logo aplikasi berhasil diperbarui (' + detected.mime + ')!' };
   } catch (e) {
     // Gagal sesudah tulis: pulihkan logo lama persis, atau hapus

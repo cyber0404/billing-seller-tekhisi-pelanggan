@@ -1354,7 +1354,7 @@
           : 'Hapus ODP '+(o?o.name:'ini')+'?';
         if(!confirm(msg)) return;
         var f=document.getElementById('odp-delete-form');
-        f.action='/admin/odps/'+del.dataset.deleteOdp+'/delete'; f.requestSubmit();
+        f.action='/admin/odps/'+del.dataset.deleteOdp+'/delete'; f.submit();
       });
     });
     map.on('click',function(e){

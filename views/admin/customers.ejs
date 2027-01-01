@@ -2623,7 +2623,7 @@ document.getElementById('bulkCustDeleteBtn')?.addEventListener('click', function
     input.value = cust.id;
     form.appendChild(input);
   });
-  form.requestSubmit();
+  form.submit();
 });
 
 setTimeout(()=>document.querySelectorAll('.alert-s[data-flash]').forEach(a=>a.style.display='none'),5000); /* Audit33: error tidak hilang sendiri */
