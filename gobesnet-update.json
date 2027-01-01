@@ -1,6 +1,6 @@
 {
-  "version": "2027.01.01.160443",
-  "notes": "Loading Pelanggan tampil dulu sesi MikroTik menyusul gzip index Leaflet malas hapus permanen backup koreksi password",
+  "version": "2027.01.01.163843",
+  "notes": "Status Pelanggan TERPUTUS jujur per peran router data basi BELUM PASTI Leaflet timeout",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -489,8 +489,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "d0bbd2ce247382fdffbea61a4e6add6b800a3c355ee2871af6f717bcdc275e30",
-      "size": 748231
+      "sha256": "0fc8ea2d7b6a7051aa7a43564550b8d4a21a966a091d626d14037b9ae0e46898",
+      "size": 748478
     },
     {
       "path": "routes/agentPortal.js",
@@ -1693,6 +1693,11 @@
       "size": 12188
     },
     {
+      "path": "scripts/test-status-customers-20270101.js",
+      "sha256": "35abb89990279f81dc34aeefd8b9a80d6b3c282d8c3a4cf1ca5236f10eca4fa2",
+      "size": 14557
+    },
+    {
       "path": "scripts/test-stok-offline-kritis.js",
       "sha256": "9a9b87fa61a6754048abb04580f19ffbab114136f2a929191b2dcb3ac20e573d",
       "size": 6557
@@ -2044,8 +2049,8 @@
     },
     {
       "path": "services/mikrotikService.js",
-      "sha256": "6905711c23b7141d8ac2731b5bcb53552fb2e5a5a7642ece9b4a7925461fc8b0",
-      "size": 139640
+      "sha256": "5f5a5765d451401edc5225352cb1acaed147eed7801b573e1d42c1c674196092",
+      "size": 152467
     },
     {
       "path": "services/moneyAudit32Service.js",
@@ -2144,8 +2149,8 @@
     },
     {
       "path": "services/securityWatchdogService.js",
-      "sha256": "85e056786d6efaf30da7853a91ce4958d08d5e0041bc9f87907c46f1cdab5d45",
-      "size": 60118
+      "sha256": "5245616f82a97d0566bc21899e1268a08c42f2c7f1cf22fc15a759c22e0a77f2",
+      "size": 60276
     },
     {
       "path": "services/selfHealingService.js",
@@ -2784,8 +2789,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "1e5c66a727f15a619c79fe733307c1e2e5d1b1a2c6579fbcc03e82169bde5497",
-      "size": 168971
+      "sha256": "bff04166d92e54caefc748bd27bf1dd22e390b2e88b14812f87a462a9473ec24",
+      "size": 173922
     },
     {
       "path": "views/admin/dashboard.ejs",
