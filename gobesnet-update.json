@@ -1,6 +1,6 @@
 {
-  "version": "2027.01.01.113049",
-  "notes": "Save tanpa reload semua halaman",
+  "version": "2027.01.01.125827",
+  "notes": "Rollback save tanpa reload ke perilaku reload lama koreksi password tetap",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -81,8 +81,8 @@
     },
     {
       "path": "app-customer.js",
-      "sha256": "2f237a0171f0cca6a97c887e88c0e95611dc5f9eca4447cecf26d6a284e65496",
-      "size": 213351
+      "sha256": "81098d4a17dfbb38789044abb28c4134c831ebf2e3a3cf2a98896d97fe9170a3",
+      "size": 213116
     },
     {
       "path": "config/customerTag.js",
@@ -328,11 +328,6 @@
       "size": 7619
     },
     {
-      "path": "middleware/noReloadForms.js",
-      "sha256": "e855aa61eb095d7f31f550ecd98b5f960083fd83c8e13eebc641608d16c1afb4",
-      "size": 7276
-    },
-    {
       "path": "middleware/rateLimiter.js",
       "sha256": "28ce916d4135328ac73dccc374453f1c7fd08d3f7e3a97a4237e50c80aa9530e",
       "size": 3190
@@ -433,11 +428,6 @@
       "size": 70455
     },
     {
-      "path": "public/js/no-reload-forms.js",
-      "sha256": "db1615194615cce85e2d8d9e317fe83b6bea5d8b0626735e7a62623d94dc4875",
-      "size": 21019
-    },
-    {
       "path": "public/js/soundbox.js",
       "sha256": "a598d0d316a26abf4e3554b85bbbc369cc7ed823d9d973f8f3547b1eafc9ad9d",
       "size": 14470
@@ -494,8 +484,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "faa51782a83651614fc6b001b4b4e8353e33370de7fbd526cc9b61f591782875",
-      "size": 748214
+      "sha256": "acb8828664ec38f91ebf239074ee960648f15f76f0de198032ef24f386b44e06",
+      "size": 748089
     },
     {
       "path": "routes/agentPortal.js",
@@ -1663,11 +1653,6 @@
       "size": 8749
     },
     {
-      "path": "scripts/test-save-tanpa-reload-20270101.js",
-      "sha256": "dbcf88838462184ed887a9f4d6c5effaf51e4d5b72df0c1c372b3e3925f0ddfc",
-      "size": 13731
-    },
-    {
       "path": "scripts/test-screenshot-rx-speedtest.js",
       "sha256": "d8cd9e765dda8160475e07e097fab1ead5c87731b080845b93b9a43b3c760b64",
       "size": 4646
@@ -2729,8 +2714,8 @@
     },
     {
       "path": "views/admin/ap_voucher.ejs",
-      "sha256": "d70a91b6ae0b9b3b753dd89ab18bdc3e173f71070bdb07d2514ac01c0a09ad48",
-      "size": 151991
+      "sha256": "ef7d279d71b90d2a51ef1a3bbb4642791c84242469bd81528678a52da988950a",
+      "size": 151984
     },
     {
       "path": "views/admin/areas.ejs",
@@ -2749,13 +2734,13 @@
     },
     {
       "path": "views/admin/backup.ejs",
-      "sha256": "f3a91d7d3f1ed3cb466f40941ffa49ee9cf0a72538ac5e91d1c2235eab7248fb",
-      "size": 19910
+      "sha256": "65d75bbaab9134f122c7dda67efed2c29f394ec5772f91ebc3f33a64af87e74c",
+      "size": 19903
     },
     {
       "path": "views/admin/billing.ejs",
-      "sha256": "249ca739ab08bad6a4c43cc224cd0e7114d93106cff0e2cbe91a32d0e0cdff27",
-      "size": 40769
+      "sha256": "72b43941fb5f1ffb35c40e669d276c003bbe5b926fc2fa7957171aafebaef4f4",
+      "size": 40762
     },
     {
       "path": "views/admin/broadcast.ejs",
@@ -2789,8 +2774,8 @@
     },
     {
       "path": "views/admin/customers.ejs",
-      "sha256": "5d920f318a938dac343ed5bdb0c792a34c173e0c7020ee916c28ade593ca58db",
-      "size": 162813
+      "sha256": "9396ab0ba8f8af613a817675ca0e7d395746876bb2bd603de7849bc9b7ce4471",
+      "size": 162806
     },
     {
       "path": "views/admin/dashboard.ejs",
@@ -2824,8 +2809,8 @@
     },
     {
       "path": "views/admin/map.ejs",
-      "sha256": "3c532c74844acd8cd8cfccfa6fd05273393c110f212670b16c19274621b19772",
-      "size": 206646
+      "sha256": "d3a1445425ac0ef1082e6bbfa3baa5e22ef838293815a49841f2f7bc56642163",
+      "size": 206632
     },
     {
       "path": "views/admin/map_mobile.ejs",
@@ -2924,8 +2909,8 @@
     },
     {
       "path": "views/admin/promo_slides.ejs",
-      "sha256": "183a591ce103281da6ce6d65fd66d434262e6a46ec7bd748bd33340dec149df4",
-      "size": 19659
+      "sha256": "887e325379211b59f649b9f095ce3f6994ece8bc181e3ce6885f951abe8fd7fb",
+      "size": 19210
     },
     {
       "path": "views/admin/radius-settings.ejs",
@@ -2949,8 +2934,8 @@
     },
     {
       "path": "views/admin/settings.ejs",
-      "sha256": "f434adcd56106882951cd8b9629d97b16fa04f36244f6b5300408b3282632341",
-      "size": 146285
+      "sha256": "24574e508b54c48fd2a802d617a17699bb1d6be2e094c25a621b0b96b94b91a0",
+      "size": 144454
     },
     {
       "path": "views/admin/sidebar_settings.ejs",
@@ -3019,8 +3004,8 @@
     },
     {
       "path": "views/admin/whatsapp_templates.ejs",
-      "sha256": "a0f0112325cd4cd970d9ed8b1e742855ddb54b796106f05f0e63f40248238f2d",
-      "size": 39680
+      "sha256": "13a87e00d6b17093127a895294364d20baa61c2c4f727ebc530420760f2d3cce",
+      "size": 39503
     },
     {
       "path": "views/agent/dashboard.ejs",
