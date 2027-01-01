@@ -578,7 +578,7 @@ document.getElementById('bulkDeleteBtn')?.addEventListener('click', function() {
   const reasonInput = document.createElement('input');
   reasonInput.type = 'hidden'; reasonInput.name = 'reason'; reasonInput.value = reason;
   f.appendChild(reasonInput);
-  f.submit();
+  f.requestSubmit();
 });
 
 async function sendInvoicePdfWa(invoiceId, btn) {

@@ -344,6 +344,11 @@ app.use((req, res, next) => {
   next();
 });
 
+// Save tanpa reload: hanya mengubah cara hasil form disampaikan
+// (JSON untuk AJAX, redirect lama tanpa JS) + menyisipkan klien
+// global. Logika handler tidak disentuh.
+app.use(require('./middleware/noReloadForms').noReloadForms);
+
 // Middleware Proteksi CSRF berbasis Referer/Origin (Aman untuk production tanpa merubah EJS)
 app.use((req, res, next) => {
   const method = req.method;
