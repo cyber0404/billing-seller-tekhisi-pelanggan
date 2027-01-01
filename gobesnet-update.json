@@ -1,6 +1,6 @@
 {
-  "version": "2027.01.01.163843",
-  "notes": "Status Pelanggan TERPUTUS jujur per peran router data basi BELUM PASTI Leaflet timeout",
+  "version": "2027.01.01.182421",
+  "notes": "teknisi radius stok gudang APK v194",
   "appVersion": "2.0.0",
   "packageJson": {
     "sha256": "ef5dc45ca612383a1c99d3d0f0654e7bba0574cd075645f7828ef128e438003d",
@@ -91,8 +91,8 @@
     },
     {
       "path": "config/database.js",
-      "sha256": "c85a7f0e46ac69262463a9ed4586da05a990e7703c5946a5bbae32473640a0c8",
-      "size": 76582
+      "sha256": "ea4cb6fd2f5a8601099737787d96c367f782d78731efaced83592bc06659e1fa",
+      "size": 77235
     },
     {
       "path": "config/donationQris.js",
@@ -170,59 +170,59 @@
       "size": 3179
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.01.txt",
-      "sha256": "c7b3752bec1cb58f96a85efce18bb7a152d0323c862a89fe6de43d611159a07c",
-      "size": 1000001
+      "path": "docs/apk/gobesnet-billing-v194.b64.01.txt",
+      "sha256": "94490af2b6d21e799f8aee1ab811871f961c5d2d31a971b670997ac777819b87",
+      "size": 1007424
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.02.txt",
-      "sha256": "c6f71565da9cba8c9091f6feebb81daa97681572aae06cb48c22bbcfb61873ce",
-      "size": 1000001
+      "path": "docs/apk/gobesnet-billing-v194.b64.02.txt",
+      "sha256": "f6af93d3ee1dba7675497d43a5344533aee40539c4725cc30dcd614024480113",
+      "size": 1007424
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.03.txt",
-      "sha256": "47060ef3401692efd0b153cb74837806c13fa977dd6aa8e2b23637ceaf430139",
-      "size": 1000001
+      "path": "docs/apk/gobesnet-billing-v194.b64.03.txt",
+      "sha256": "4f6cc093251f7b54b7b069d9872b93ffb24c7b0396161840602c81ce3c38b3ab",
+      "size": 1007424
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.04.txt",
-      "sha256": "20b0cb2cbe59ea7ad834a74cb318cd34d39c95ca1af15141532d1005ec3255aa",
-      "size": 1000001
+      "path": "docs/apk/gobesnet-billing-v194.b64.04.txt",
+      "sha256": "ac8280b7ee039d78606a5e57b4d2b8050a8e88cfa0ab6cbe353a4838f7f9200e",
+      "size": 1007424
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.05.txt",
-      "sha256": "8352a0f2406570b9ecacfa281b93eee995c6a64de09899483551492e3e68a139",
-      "size": 1000001
+      "path": "docs/apk/gobesnet-billing-v194.b64.05.txt",
+      "sha256": "b782b878839baeb6c1bba446ce6adfa3190246ef0a3ac8a684e14510fb2a95fe",
+      "size": 1007424
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.06.txt",
-      "sha256": "003ffcbd871cd5ed7f9ca6f6fe0af271e635a768d95aeb24f34ba98dea9a5046",
-      "size": 1000001
+      "path": "docs/apk/gobesnet-billing-v194.b64.06.txt",
+      "sha256": "f1ef8db66cc6f3e869690cfe06bcf62415c96fa0f7b055e3787415f1500f6bd3",
+      "size": 1007424
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.07.txt",
-      "sha256": "d6addf32b455132026b3dabb6a30a2d648dab28182e3875481fbcd72e96c2a06",
-      "size": 1000001
+      "path": "docs/apk/gobesnet-billing-v194.b64.07.txt",
+      "sha256": "d4da1859ae4c68824544e3a8716c62a393c1702798d7b1a4cc1cd059766cc3e4",
+      "size": 1007424
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.08.txt",
-      "sha256": "500159a37c8f28246e4a57db063deca54ad33c863d746503a08675d2a95cbb97",
-      "size": 1000001
+      "path": "docs/apk/gobesnet-billing-v194.b64.08.txt",
+      "sha256": "637b03a325b9692ff35e207d268ccbf89146acb0ce8e952517d48e07904d9087",
+      "size": 1007424
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.09.txt",
-      "sha256": "1d83855198a771f15696749d496d0cd8f305709880253455b5618a2ac6ba4e37",
-      "size": 1000001
+      "path": "docs/apk/gobesnet-billing-v194.b64.09.txt",
+      "sha256": "40e05509923aa70d9a9c9a84793a8cd812b73dba759a608adb1e4788a735d109",
+      "size": 1007424
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.b64.10.txt",
-      "sha256": "37e09ac8ec7c8513fbaa498c8ec1090ecb14d398f147bf61a1047440c00d17c8",
-      "size": 999425
+      "path": "docs/apk/gobesnet-billing-v194.b64.10.txt",
+      "sha256": "1ba63e6f994f46dfbff36d1947a189da34bd553268fac0d159e277062f9ca35b",
+      "size": 1007416
     },
     {
-      "path": "docs/apk/gobesnet-billing-v193.json",
-      "sha256": "2993546eece7dc671c2402e4f54c451b1a255500add39963631f27ff9ff3edea",
-      "size": 155
+      "path": "docs/apk/gobesnet-billing-v194.json",
+      "sha256": "8f60af2cfb1017908a181a0305356132695650b4ae51babdc570ba0c1e8658f2",
+      "size": 156
     },
     {
       "path": "docs/apk/gobesnet-noc-tv-v111.b64.01.txt",
@@ -344,8 +344,8 @@
     },
     {
       "path": "public/app-version.json",
-      "sha256": "c1d04d352b0ef96951dc1c7b49458ccaaaf170f6e170ea8b63741ba9e2dc7341",
-      "size": 819
+      "sha256": "4d30c954aa8c31d44528a91fc2b7e6488126a3cd48c3caba05a3b7251ec9e47d",
+      "size": 882
     },
     {
       "path": "public/css/admin.css",
@@ -489,8 +489,8 @@
     },
     {
       "path": "routes/adminPortal.js",
-      "sha256": "0fc8ea2d7b6a7051aa7a43564550b8d4a21a966a091d626d14037b9ae0e46898",
-      "size": 748478
+      "sha256": "4380949bbf46f23743e861856960348ece2afeff7cb2ccd88dc1a7d0e2583ffa",
+      "size": 750602
     },
     {
       "path": "routes/agentPortal.js",
@@ -504,8 +504,8 @@
     },
     {
       "path": "routes/customerAPI.js",
-      "sha256": "325b25272ee7cafb03242c1a6d0c33b16b2a3ac40fde89e1473621e9b7969efe",
-      "size": 796007
+      "sha256": "c82cd296d3a3f9e103132fc21d1cee7057c7b07e449472a64a2d6d850944c1b2",
+      "size": 816439
     },
     {
       "path": "routes/customerPortal.js",
@@ -524,8 +524,8 @@
     },
     {
       "path": "routes/techPortal.js",
-      "sha256": "a7b9a6146d6807d55c4e1a976629caa6c532109358404261a8dc11c2a4ab2dbe",
-      "size": 114651
+      "sha256": "3aefac044212bc442ce063e5a4efa368155e55a62db9b6add87171795993619e",
+      "size": 117978
     },
     {
       "path": "scripts/decrypt-gobesnet-backup.js",
@@ -1348,6 +1348,11 @@
       "size": 7371
     },
     {
+      "path": "scripts/test-gudang-v194.js",
+      "sha256": "9d4d79c56292d25b9e6ee03f56f7b8ea1ebcd546db3578794a459dc870cb17cf",
+      "size": 19083
+    },
+    {
       "path": "scripts/test-hotspot-voucher-router.js",
       "sha256": "3e7b523552b29853619d54d9287db3fe93080f36e56ada8a2f705554133b106d",
       "size": 12922
@@ -1758,6 +1763,11 @@
       "size": 12630
     },
     {
+      "path": "scripts/test-teknisi-stok-radius-20270101.js",
+      "sha256": "f9ada80349ca98fb7dc1aabfd268fa827442ec3b39019964c2de157b25ea4534",
+      "size": 9374
+    },
+    {
       "path": "scripts/test-telegram-routing-anti-spam.js",
       "sha256": "2c94095acea397e23125d601eb04959c170ccdda1f47610dbd31b9a0a28eef4a",
       "size": 28187
@@ -1919,8 +1929,8 @@
     },
     {
       "path": "services/adminNotifyService.js",
-      "sha256": "99c6b57e1e8c47016789b2dddb05693d181f603fda24262727b188dee772552b",
-      "size": 91556
+      "sha256": "15d86c21e18afa1dc0f57f4d6971c41d7857c4b7d6d02d3be34b98bfce9a7487",
+      "size": 94423
     },
     {
       "path": "services/adminService.js",
@@ -1949,8 +1959,8 @@
     },
     {
       "path": "services/attendanceService.js",
-      "sha256": "2e36cc2d269b2d8f3cc867a860ead6fc3a9d37fe4c37cb1d7942ebf2e5deeaf1",
-      "size": 39738
+      "sha256": "d18cfd70bfc15cb66008da45170bc1d62c7b2d4d9f547ec8a57ce666cdade5a1",
+      "size": 43341
     },
     {
       "path": "services/auditTrailService.js",
@@ -2033,14 +2043,19 @@
       "size": 78914
     },
     {
+      "path": "services/gudangV194Service.js",
+      "sha256": "01bfc2066997530ed44437fcd7e36c078fadf54f05970f791b3c06126e05d09b",
+      "size": 54281
+    },
+    {
       "path": "services/hourlyReportService.js",
       "sha256": "2e63970dec2ec345a525f33172ab6afe5f98e0448ecb4ea6afc7b46ba66f9be4",
       "size": 11412
     },
     {
       "path": "services/inventoryService.js",
-      "sha256": "c4663da45f10a96a5def146ea0792cf69b00437a1871abef9b534e83445e5861",
-      "size": 35096
+      "sha256": "f622fb246cb67cd39dcc66f9f90f6b76c4a3fc13ccd41c9d3ede28ebdb6c2aae",
+      "size": 44933
     },
     {
       "path": "services/metaWhatsappService.js",
@@ -2214,8 +2229,8 @@
     },
     {
       "path": "services/techService.js",
-      "sha256": "66192c142371113a459f5eef1d6fd64e1644db7a4b31b3c73454b379d8c4cdc7",
-      "size": 27428
+      "sha256": "32af63dab802d7ee49c43a147a90bfafa39032b443cf019493f87af1c3d9a448",
+      "size": 27483
     },
     {
       "path": "services/techStockHoldingService.js",
@@ -2224,8 +2239,8 @@
     },
     {
       "path": "services/techStockReportService.js",
-      "sha256": "5385f7ae271f3c32e40f392cf527a35ccc683fbdb7aa560d1d490454d5fd1d4a",
-      "size": 57141
+      "sha256": "0480f072b9b65d06fa2a2d24d3d4ac4afb74b2d28dbfd5df86974f82705a3bdb",
+      "size": 70085
     },
     {
       "path": "services/techStockTransferService.js",
@@ -2239,8 +2254,8 @@
     },
     {
       "path": "services/techWaNotifyService.js",
-      "sha256": "9ccc6d461807ed8c9358e7bb23717b528bcbb6955d8eedb96849f62ffbd2c58f",
-      "size": 101769
+      "sha256": "f2df8ea43289fb3fa87f3c9dacaca169f1f8b9b53fec79d44f067a66950ac18e",
+      "size": 102099
     },
     {
       "path": "services/telegramAiService.js",
@@ -2264,8 +2279,8 @@
     },
     {
       "path": "services/ticketService.js",
-      "sha256": "42bc491a8ed6b66df3c37342ef2ebaf66c56f4593c52ea3ebc53faa61e350494",
-      "size": 13314
+      "sha256": "cc3b3dc71e3b81b4366df126e1828e51c47b6dbf145634502ade63eb9bd1f8ce",
+      "size": 13469
     },
     {
       "path": "services/topologyService.js",
@@ -2401,6 +2416,11 @@
       "path": "utils/financeValidation.js",
       "sha256": "78d2489eb894d9a922bfe1428e28bb471c99bc90caf0e4ad091058163054c695",
       "size": 4369
+    },
+    {
+      "path": "utils/gudangV194Policy.js",
+      "sha256": "116e51e1ec2932db9c42865dffbed2ceee50b6a6d5d29c8cc001408f7cae05a2",
+      "size": 11531
     },
     {
       "path": "utils/hostMemory.js",
@@ -2589,8 +2609,8 @@
     },
     {
       "path": "utils/techTaskSop.js",
-      "sha256": "9e65ce31656c797bf2da607dedb08efcdd84073dd97e531dfcb412e356aff8f1",
-      "size": 13969
+      "sha256": "c64834004cc861b59e57462c1818d75fb186e50dd9e987af8cda4737901afa2b",
+      "size": 15015
     },
     {
       "path": "utils/telegramGuard.js",
@@ -2599,8 +2619,8 @@
     },
     {
       "path": "utils/ticketAgeReminder.js",
-      "sha256": "9a5f1729395e69a5afe8f266ea662e6bd51ffc7e51452931bca1ab51f2eca928",
-      "size": 11475
+      "sha256": "31d66f31c63e34384d4f8ce528db86e061c02f933eff9b2bee8fbea6805fbf17",
+      "size": 11838
     },
     {
       "path": "utils/ticketGreeting.js",
@@ -2814,8 +2834,8 @@
     },
     {
       "path": "views/admin/inventory.ejs",
-      "sha256": "31cef09aa880c3060974e7875875742b674b5feddf7c852f6cbd60b3f0af1e87",
-      "size": 85381
+      "sha256": "b2f17077bd51c8b3e0a5b98ac4b1b6b66ad48e0cffe64c41b6fc100fccb1888a",
+      "size": 89097
     },
     {
       "path": "views/admin/login.ejs",
@@ -3169,8 +3189,8 @@
     },
     {
       "path": "views/tech/dashboard.ejs",
-      "sha256": "87a36a5c87025403b03da1494051d021c2a62b04dbfac92a960cb7da8838e2db",
-      "size": 24025
+      "sha256": "b73334a51bf85c88099f573eb402e1befe211f3bbda82f6478342922479e2322",
+      "size": 29938
     },
     {
       "path": "views/tech/history.ejs",
