@@ -1,13 +1,13 @@
 {
   "success": true,
   "data": {
-    "versionCode": 75,
-    "versionName": "1.9.3",
+    "versionCode": 76,
+    "versionName": "1.9.4",
     "downloadUrl": "https://www.gobes.my.id/downloads/gobesnet-billing.apk",
-    "apkFileName": "GobesNet-Billing-v193.apk",
-    "sha256": "3d82e1e9bee2d880a3c213e984c78cb0d5a8a3721e2e90bb09a25932a3875826",
+    "apkFileName": "GobesNet-Billing-v194.apk",
+    "sha256": "ff91c9b330f7e6a4b557c3e6971e1352818659a6c0fa68b8da161c9b11226a80",
     "forceUpdate": false,
-    "releaseNotes": "APK v193: default kode voucher 6 karakter, perbaikan anomali seller (gambar voucher, nomor pembeli, Cari Kode, riwayat, briefing) dan teknisi (checklist, notifikasi mati, teguran, briefing, absen zombie). Created by Cyber 004."
+    "releaseNotes": "APK v194: perbaikan anomali teknisi (notifikasi wajib bunyi walau izin ditolak/volume nol, radius absensi & area tugas sinkron Pengaturan web admin, stok gudang otomatis sinkron tugas, teguran sejak absen, monitoring wilayah berlabel). Created by Cyber 004."
   },
-  "releaseNotes": "APK v193: default kode voucher 6 karakter, perbaikan anomali seller (gambar voucher, nomor pembeli, Cari Kode, riwayat, briefing) dan teknisi (checklist, notifikasi mati, teguran, briefing, absen zombie). Created by Cyber 004."
+  "releaseNotes": "APK v194: perbaikan anomali teknisi (notifikasi wajib bunyi walau izin ditolak/volume nol, radius absensi & area tugas sinkron Pengaturan web admin, stok gudang otomatis sinkron tugas, teguran sejak absen, monitoring wilayah berlabel). Created by Cyber 004."
 }

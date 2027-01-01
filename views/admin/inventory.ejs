@@ -161,6 +161,15 @@
           <div class="inv-stat-lbl">Dibawa Teknisi</div>
         </div>
       </div>
+      <% if (typeof stockValue !== 'undefined' && stockValue) { %>
+      <div class="inv-stat-card">
+        <div class="inv-stat-icon" style="background:color-mix(in srgb, var(--success-text) 14%, var(--bg2)); color:var(--success-text);"><i class="bi bi-cash-stack"></i></div>
+        <div class="inv-stat-info">
+          <div class="inv-stat-val" style="color:var(--success-text);">Rp<%= Number(stockValue.totalValue||0).toLocaleString('id-ID') %></div>
+          <div class="inv-stat-lbl">Nilai Stok (harga beli, admin saja)</div>
+        </div>
+      </div>
+      <% } %>
       <div class="inv-stat-card">
         <div class="inv-stat-icon" style="background:color-mix(in srgb, var(--danger-text) 14%, var(--bg2)); color:var(--danger-text);"><i class="bi bi-exclamation-triangle"></i></div>
         <div class="inv-stat-info">
@@ -171,6 +180,21 @@
         </div>
       </div>
     </div>
+
+    <% if (typeof installTemplate !== 'undefined' && installTemplate && installTemplate.length) { %>
+    <div class="card" style="margin-bottom:14px;">
+      <div class="card-hd"><h6 style="margin:0;"><i class="bi bi-clipboard-check"></i> Template Pemasangan Baru (tinggal ubah jumlah)</h6></div>
+      <div style="padding:12px 16px; display:flex; gap:10px; flex-wrap:wrap;">
+        <% installTemplate.forEach(t => { %>
+          <span class="badge" style="background:var(--bg3); color:var(--text); border:1px solid var(--border); padding:8px 10px;">
+            <%= t.label %>: <%= t.quantity %> <%= t.unit %>
+            <% if (t.item_name) { %>• <%= t.item_name %> • sisa <%= t.display || ((t.stock_available||0) + ' ' + t.unit) %>
+            <% } else { %>• <b>belum ada di gudang</b><% } %>
+          </span>
+        <% }) %>
+      </div>
+    </div>
+    <% } %>
 
     <!-- NAVIGATION TABS -->
     <div class="inv-tabs">
@@ -250,7 +274,7 @@
                     </td>
                     <td class="num">
                       <span class="stock-badge <%= isZero ? 'stock-zero' : (isLow ? 'stock-low' : 'stock-ok') %>">
-                        <%= item.stock_available || 0 %> <%= item.unit %>
+                        <%= item.stock_display || ((item.stock_available || 0) + ' ' + item.unit) %>
                         <% if (isLow) { %>
                           <i class="bi bi-exclamation-triangle-fill" title="Stok sudah di bawah minimum (<%= item.min_stock %>)"></i>
                         <% } %>
@@ -264,7 +288,7 @@
                     </td>
                     <td class="num text-muted" style="font-size:12px;">
                       <% if ((item.stock_broken || 0) > 0) { %>
-                        <span style="color:var(--danger-text); font-weight:600;"><%= item.stock_broken %> <%= item.unit %></span>
+                        <span style="color:var(--danger-text); font-weight:600;"><%= item.stock_broken %> <%= item.unit %></span><% if ((item.stock_lost||0)>0) { %> <span class="text-muted">• hilang <%= item.stock_lost %></span><% } %>
                       <% } else { %>
                         0 <%= item.unit %>
                       <% } %>
@@ -430,6 +454,21 @@
     <!-- ========================================== -->
     <!-- TAB: LAPORAN STOK TEKNISI + VERIFIKASI     -->
     <!-- ========================================== -->
+    <% if (typeof changeHistory !== 'undefined' && changeHistory && changeHistory.length) { %>
+    <div class="card" style="margin-top:14px;">
+      <div class="card-hd"><h6 style="margin:0;"><i class="bi bi-shield-lock"></i> Riwayat Perubahan Gudang/Pengeluaran (admin saja)</h6></div>
+      <div class="tbl-wrap"><table class="dtbl"><thead><tr>
+        <th>Waktu</th><th>Siapa</th><th>Aksi</th><th>Data</th><th>Alasan</th><th>Dari → Jadi</th>
+      </tr></thead><tbody>
+      <% changeHistory.forEach(h => { %>
+        <tr><td><%= h.created_at %></td><td><%= h.actor_name %> (<%= h.actor_role %>)</td>
+        <td><%= h.action %></td><td><%= h.entity_type %> #<%= h.entity_id || '-' %></td>
+        <td><%= h.reason || '-' %></td>
+        <td style="font-size:11px;max-width:340px;overflow-wrap:anywhere;"><%= h.before_json || '-' %> → <%= h.after_json || '-' %></td></tr>
+      <% }) %>
+      </tbody></table></div>
+    </div>
+    <% } %>
     <div id="tab-tech-stock" class="tab-content" style="<%= (query && query.tab === 'tech-stock') ? '' : 'display:none;' %>">
       <div class="card">
         <div class="card-hd" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
@@ -793,7 +832,12 @@
         <div class="form-row">
           <div class="fg">
             <label class="fl">Jumlah Masuk (Qty) *</label>
-            <input class="fc" type="number" name="quantity" id="in_quantity" value="1" min="1" required>
+            <input class="fc" type="number" name="quantity" id="in_quantity" value="1" min="1">
+            <div class="fs11 text-muted mt-1">Dropcore: isi roll dan/atau meter di bawah (1 roll = 1000 meter), qty boleh dikosongkan.</div>
+            <div style="display:flex;gap:8px;margin-top:6px;">
+              <input class="fc" type="number" name="rolls" min="0" placeholder="Roll">
+              <input class="fc" type="number" name="meters" min="0" placeholder="Meter">
+            </div>
           </div>
           <div class="fg">
             <label class="fl">Kondisi Barang</label>
@@ -879,7 +923,12 @@
         <div class="form-row">
           <div class="fg">
             <label class="fl">Jumlah Keluar (Qty) *</label>
-            <input class="fc" type="number" name="quantity" id="out_quantity" value="1" min="1" required>
+            <input class="fc" type="number" name="quantity" id="out_quantity" value="1" min="1">
+            <div class="fs11 text-muted mt-1">Dropcore: isi roll dan/atau meter (1 roll = 1000 meter), sisa otomatis berkurang.</div>
+            <div style="display:flex;gap:8px;margin-top:6px;">
+              <input class="fc" type="number" name="rolls" min="0" placeholder="Roll">
+              <input class="fc" type="number" name="meters" min="0" placeholder="Meter">
+            </div>
           </div>
           <div class="fg">
             <label class="fl">Tujuan / Jenis Pengeluaran *</label>
@@ -961,7 +1010,12 @@
           </div>
           <div class="fg">
             <label class="fl">Stok Fisik Riil di Gudang *</label>
-            <input class="fc" type="number" name="actual_quantity" id="adj_actual_quantity" value="0" min="0" required oninput="calcAdjustDiff()">
+            <input class="fc" type="number" name="actual_quantity" id="adj_actual_quantity" value="0" min="0" oninput="calcAdjustDiff()">
+            <div class="fs11 text-muted mt-1">Opname dropcore: isi sisa asli roll dan/atau meter; selisih + alasan tercatat.</div>
+            <div style="display:flex;gap:8px;margin-top:6px;">
+              <input class="fc" type="number" name="actual_rolls" min="0" placeholder="Sisa roll utuh">
+              <input class="fc" type="number" name="actual_meters" min="0" placeholder="Sisa meter">
+            </div>
           </div>
         </div>
         <div id="adj-diff-box" style="margin-bottom:14px; padding:10px 14px; border-radius:8px; font-size:12px; font-weight:600; display:none;"></div>

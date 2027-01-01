@@ -15,11 +15,19 @@ const SOP_TEKNISI_WIFI = [
   'Pakai identitas kerja, sopan ke pelanggan, jaga kerahasiaan data pelanggan dan konfigurasi jaringan, dilarang menerima imbalan pribadi tanpa izin.'
 ];
 
+// v194 lingkup 2: kategori tugas lengkap menentukan stok
+// (utils/gudangV194Policy): Cek Jalur/Cek Gangguan tanpa stok
+// tidak ditanya barang; Perbaikan/Pergantian/Pemasangan Baru/
+// Tarik Kabel/Pindah Jalur wajib barang atau Tidak Pakai + alasan.
 const TASK_KINDS = [
   { key: 'keluhan', label: 'Keluhan Pelanggan' },
+  { key: 'cek-jalur', label: 'Cek Jalur' },
+  { key: 'cek-gangguan', label: 'Cek Gangguan' },
   { key: 'perbaikan', label: 'Perbaikan' },
+  { key: 'pergantian', label: 'Pergantian' },
   { key: 'pemasangan', label: 'Pemasangan Baru' },
-  { key: 'cek-jalur', label: 'Cek Jalur Kabel / ODP / ODC / Tiang' },
+  { key: 'tarik-kabel', label: 'Tarik Kabel' },
+  { key: 'pindah-jalur', label: 'Pindah Jalur' },
   { key: 'pemeliharaan', label: 'Pemeliharaan / Perawatan' },
   { key: 'stok', label: 'Stok Barang & Alat' },
   { key: 'umum', label: 'Tugas Umum' }
@@ -123,7 +131,17 @@ const KIND_ALIASES = {
   keluhan: 'keluhan', complaint: 'keluhan', gangguan: 'keluhan',
   perbaikan: 'perbaikan', repair: 'perbaikan',
   kunjungan: 'perbaikan', garansi: 'perbaikan', warranty: 'perbaikan',
+  pergantian: 'pergantian', ganti: 'pergantian',
+  penggantian: 'pergantian', replace: 'pergantian',
   pemasangan: 'pemasangan', pasang: 'pemasangan', instalasi: 'pemasangan',
+  'pasang-baru': 'pemasangan', pasang_baru: 'pemasangan',
+  'pemasangan-baru': 'pemasangan',
+  'tarik-kabel': 'tarik-kabel', tarik_kabel: 'tarik-kabel',
+  penarikan: 'tarik-kabel',
+  'pindah-jalur': 'pindah-jalur', pindah_jalur: 'pindah-jalur',
+  relokasi: 'pindah-jalur',
+  'cek-gangguan': 'cek-gangguan', cek_gangguan: 'cek-gangguan',
+  diagnosa: 'cek-gangguan',
   'cek-jalur': 'cek-jalur', cek_jalur: 'cek-jalur', maintenance: 'pemeliharaan',
   pemeliharaan: 'pemeliharaan', perawatan: 'pemeliharaan',
   stok: 'stok', stock: 'stok', inventaris: 'stok',
@@ -191,7 +209,11 @@ function sopReportSummary(task) {
       done: validLatLng(t.last_lat, t.last_lng) ||
         (Number(t.customer_id) > 0 &&
           !!String(t.customer_address || '').trim() && t.customer_address !== '-') },
-    { key: 'stock', label: 'Laporan stok/bahan', required: true, done: !!t.has_stock_report },
+    // v194: Cek Jalur/Cek Gangguan tanpa stok tidak ditanya barang.
+    { key: 'stock', label: 'Laporan stok/bahan',
+      required: require('./gudangV194Policy')
+        .taskStockRequirement(t.category, t).askStock,
+      done: !!t.has_stock_report },
     { key: 'checklist', label: 'Checklist SOP lengkap', required: true, done: checklist.length > 0 && checklistDone === checklist.length },
     { key: 'result', label: 'Catatan hasil', required: true, done: !!String(t.completion_notes || t.technician_notes || '').trim() }
   ];

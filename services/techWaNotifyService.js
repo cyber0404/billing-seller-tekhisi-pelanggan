@@ -1816,7 +1816,9 @@ function scanTicketAgeReminders() {
  * berubah dikerjakan/selesai. Jam tenang tidak ditegur; lanjut
  * 07.00 (tier jam menunggu saat itu, tepat sekali per jam).
  * Lewat 2 jam belum bergerak: admin dikabari WA + aplikasi
- * (sekali per penugasan; pengingat umur 4/8/24 jam tetap ada).
+ * berulang tiap jam selama belum bergerak (paket teknisi
+ * 2027-01-01; dulu sekali lalu senyap). Awal menunggu dihitung
+ * sejak teknisi absen sah (ticketAgeReminder), bukan tiket dibuat.
  * Anti-spam: dedupe per tiket+teknisi+awal+tier jam untuk popup
  * dan WA; scan ulang 5 menit tidak dobel.
  */
@@ -1889,8 +1891,12 @@ function scanTicketIdleReprimands(now = Date.now()) {
       message: `${title}\n\n${body}\n\nSalam, Tim Gobes Net`
     }).whatsappQueued;
     if (Number(t.idleTier) >= 2) {
+      // Eskalasi admin per tier jam (2,3,4,...): tidak hanya
+      // sekali lalu senyap; dedupe per tier menjaga tepat
+      // sekali per jam, sama teguran teknisi.
       const adminBase = `ticket-idle-admin:${t.id}:${t.technician_id}:` +
-        String(t.effective_start || t.created_at || '').replace(/\D/g, '');
+        String(t.effective_start || t.created_at || '').replace(/\D/g, '') +
+        `:${Number(t.idleTier)}h`;
       const adminTitle = `🚨 ${isConsumer ? 'Tiket' : 'Tugas umum'} #${t.id} belum dikerjakan ${waitLabel} oleh ${techName}`;
       const adminBody = (isConsumer
         ? `Pelanggan ${customer}${t.customer_area ? ` (${t.customer_area})` : ''} — `

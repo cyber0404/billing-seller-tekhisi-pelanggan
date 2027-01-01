@@ -66,9 +66,14 @@ function assertStockReportBeforeComplete(ticketId, nextStatus, nextTechnicianId)
   // Keputusan Imam: teknisi TANPA take foto. Screenshot RX/speedtest
   // tidak lagi mengunci penyelesaian; konfirmasi barang/laporan stok
   // simpel tanpa kamera yang wajib.
-  const valid = require('./techStockReportService').validTicketStockReport(ticket.id);
+  // v194: Cek Jalur/Cek Gangguan tanpa stok tidak ditanya barang.
+  const stockReq = require('../utils/gudangV194Policy')
+    .taskStockRequirement(ticket.category, ticket);
+  const valid = stockReq.askStock
+    ? require('./techStockReportService').validTicketStockReport(ticket.id)
+    : true;
   if (!valid) {
-    throw new Error('Tiket teknisi belum bisa diselesaikan: laporan stok wajib masuk dulu (ada bahan terpakai atau tidak pakai bahan).');
+    throw new Error('Tiket teknisi belum bisa diselesaikan: ' + stockReq.message);
   }
   // Checklist sesuai jenis, SATU definisi admin = APK
   // (anomali teknisi 31 Des): berpelanggan (keluhan/perbaikan/

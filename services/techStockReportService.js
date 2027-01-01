@@ -146,6 +146,8 @@ function ensureTechStockReportSchema(db) {
   addColumnIfMissing(db, 'tech_stock_reports', 'photo_lng', 'REAL');
   addColumnIfMissing(db, 'tech_stock_reports', 'photo_accuracy_m', 'REAL');
   addColumnIfMissing(db, 'tech_stock_reports', 'photo_watermark_text', "TEXT DEFAULT ''");
+  // v194 sesudah tabel laporan ada: task_category/barang lama/biaya.
+  try { require('./gudangV194Service').ensureGudangV194Schema(db); } catch (_) {}
 }
 
 function parsePhotoDateTime(value) {
@@ -339,9 +341,33 @@ function createTechStockReport(db, input = {}) {
   const ticketId = asInt(input.ticketId ?? input.ticket_id);
   const customerId = asInt(input.customerId ?? input.customer_id);
   let items = parseItems(input);
-  const usageStatus = normalizeUsageStatus(input, items);
+  // v194: kategori tugas menentukan ditanya barang atau tidak.
+  const gudangPolicy = require('../utils/gudangV194Policy');
+  let ticketRow = null;
+  if (ticketId && tableExists(db, 'tickets')) {
+    try { ticketRow = db.prepare(
+      'SELECT id, customer_id, category, source FROM tickets WHERE id=?')
+      .get(ticketId); } catch (_) {}
+  }
+  const taskCategory = gudangPolicy.normalizeTaskCategory(
+    input.taskCategory ?? input.task_category ?? input.category ??
+    ticketRow?.category, ticketRow);
+  const stockReq = gudangPolicy.taskStockRequirement(taskCategory, ticketRow);
+  let oldItems = input.oldItems ?? input.old_items ?? [];
+  if (typeof oldItems === 'string' && oldItems.trim()) {
+    try { oldItems = JSON.parse(oldItems); }
+    catch (_) { fail(400, 'oldItems barang lama harus array JSON.'); }
+  }
+  if (!Array.isArray(oldItems)) fail(400, 'oldItems barang lama harus berupa array.');
+  if (oldItems.length > 50) fail(400, 'Maksimal 50 barang lama per laporan.');
+  let usageStatus = normalizeUsageStatus(input, items);
+  if (!usageStatus && !stockReq.askStock && !items.length) {
+    // Cek Jalur/Cek Gangguan tanpa stok: tidak ditanya barang.
+    usageStatus = 'none';
+  }
   if (!usageStatus) {
-    fail(400, 'Laporan stok wajib: pilih stockUsage="used" dan isi bahan, atau stockUsage="none" bila tidak pakai bahan.');
+    fail(400, stockReq.message +
+      ' Pilih stockUsage="used" dan isi bahan, atau stockUsage="none" (Tidak Pakai Barang) + alasan.');
   }
   if (usageStatus === 'none' && items.length) {
     fail(400, 'Deklarasi tidak pakai bahan bertentangan dengan daftar bahan yang dikirim.');
@@ -359,7 +385,10 @@ function createTechStockReport(db, input = {}) {
   const photoMeta = noPhoto && !photoPath
     ? { source: 'konfirmasi_barang', isLiveCamera: 0, capturedAt: null, lat: null, lng: null, accuracy: null, watermarkText: '' }
     : normalizePhotoMeta(input);
-  const reason = usageStatus === 'none' ? noMaterialReason(input) : '';
+  let reason = usageStatus === 'none' ? noMaterialReason(input) : '';
+  if (usageStatus === 'none' && !stockReq.askStock && reason.length < 10) {
+    reason = 'Kategori ' + stockReq.label + ' tanpa stok, barang tidak ditanyakan.';
+  }
   if (usageStatus === 'none' && reason.length < 10) {
     fail(400, 'Tidak pakai bahan wajib alasan jelas minimal 10 karakter (contoh: hanya setting ulang modem, tidak ada barang diganti).');
   }
@@ -419,7 +448,11 @@ function createTechStockReport(db, input = {}) {
           asInt(raw.itemId ?? raw.item_id),
           asInt(raw.stockId ?? raw.stock_id),
           cleanText(raw.serialNumber ?? raw.serial_number, 200),
-          asInt(raw.quantity ?? raw.qty ?? 1)))
+          (raw.rolls !== undefined || raw.meters !== undefined)
+            ? (asInt(raw.rolls) || 0) * 1000 + (asInt(raw.meters) || 0)
+            : String(raw.unitInput ?? raw.unit_input ?? '').toLowerCase() === 'roll'
+              ? (asInt(raw.quantity ?? raw.qty ?? 1) || 0) * 1000
+              : asInt(raw.quantity ?? raw.qty ?? 1)))
           .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
         for (const inc of incomingItems) {
           const hit = storedItems.find((x) =>
@@ -497,8 +530,8 @@ function createTechStockReport(db, input = {}) {
         (technician_id, ticket_id, customer_id, usage_status, source, note,
          no_material_reason, photo_path, photo_source, photo_is_live_camera,
          photo_captured_at, photo_lat, photo_lng, photo_accuracy_m,
-         photo_watermark_text, status, client_report_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+         photo_watermark_text, status, client_report_id, task_category)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
     `).run(technicianId, ticketId, customerId, usageStatus, source, note, reason,
       photoPath, photoMeta.source, photoMeta.isLiveCamera, photoMeta.capturedAt,
       photoMeta.lat, photoMeta.lng, photoMeta.accuracy,
@@ -507,7 +540,7 @@ function createTechStockReport(db, input = {}) {
       // menimpa watermark kiriman aplikasi dengan teks buatan.
       photoMeta.watermarkText ||
         (photoMeta.capturedAt ? `${technicianName} • ${customerName || 'Pekerjaan lapangan'} • ${photoMeta.capturedAt} • ${photoMeta.lat},${photoMeta.lng}` : 'Konfirmasi barang tanpa kamera'),
-      clientReportId);
+      clientReportId, taskCategory);
     const reportId = Number(info.lastInsertRowid);
     const results = [];
 
@@ -515,12 +548,16 @@ function createTechStockReport(db, input = {}) {
       const itemIdInput = asInt(raw.itemId ?? raw.item_id);
       const stockIdInput = asInt(raw.stockId ?? raw.stock_id);
       const serial = cleanText(raw.serialNumber ?? raw.serial_number, 200);
-      const qty = asInt(raw.quantity ?? raw.qty ?? 1);
+      let qty = asInt(raw.quantity ?? raw.qty ?? 1);
       const clientItemId = cleanText(raw.clientItemId ?? raw.client_item_id, 200) || null;
       if (!itemIdInput && !stockIdInput && !serial) {
         fail(400, 'Setiap bahan wajib itemId/stockId/serialNumber.');
       }
-      if (!qty || qty < 1 || qty > 100000) fail(400, 'Jumlah bahan tidak valid.');
+      const hasMeterInput = raw.rolls !== undefined || raw.meters !== undefined ||
+        raw.unitInput || raw.unit_input;
+      if (!hasMeterInput && (!qty || qty < 1 || qty > 1000000)) {
+        fail(400, 'Jumlah bahan tidak valid.');
+      }
 
       let stock = null;
       if (stockIdInput) stock = db.prepare('SELECT * FROM inventory_stock WHERE id = ?').get(stockIdInput);
@@ -546,6 +583,13 @@ function createTechStockReport(db, input = {}) {
       const itemId = itemIdInput || stock.item_id;
       const item = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(itemId);
       if (!item) fail(404, 'Barang inventory tidak ditemukan.');
+      // Dropcore: teknisi input roll/meter, stok berkurang per meter.
+      if (gudangPolicy.isMeteredItem(item) && hasMeterInput && !serial) {
+        const conv = gudangPolicy.quantityToMeters(raw, item);
+        if (!conv.ok) fail(400, conv.message);
+        qty = conv.meters;
+      }
+      if (!qty || qty < 1 || qty > 1000000) fail(400, 'Jumlah bahan tidak valid.');
       if (stock && Number(stock.item_id) !== Number(itemId)) {
         fail(400, 'Unit stok tidak cocok dengan barang.');
       }
@@ -570,6 +614,7 @@ function createTechStockReport(db, input = {}) {
         }
         allocations.push({
           stockId: row.id, quantity: amount, wasSerial: 0,
+          unitPrice: Number(row.price || item.purchase_price || 0),
           sourceStatus: row.status,
           sourceTechnicianId: String(row.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_') === 'with_technician' ? technicianId : null,
           // Keadaan persis sesudah potongan ini (Audit37 #1).
@@ -616,6 +661,7 @@ function createTechStockReport(db, input = {}) {
           `).run(customerId, stock.id);
           allocations.push({
             stockId: stock.id, quantity: 1, wasSerial: 1,
+            unitPrice: Number(stock.price || item.purchase_price || 0),
             serialNumber: String(stock.serial_number || '').trim(),
             sourceStatus: stock.status,
             sourceTechnicianId: ownHolding ? technicianId : null,
@@ -668,11 +714,16 @@ function createTechStockReport(db, input = {}) {
       }
 
       const itemNote = cleanText(raw.note, 500);
+      const totalCost = allocations.reduce(
+        (sum, a) => sum + Number(a.quantity || 0) * Number(a.unitPrice || 0), 0);
+      const unitPrice = qty > 0 ? Math.floor(totalCost / qty) : 0;
       const reportItem = db.prepare(`
         INSERT INTO tech_stock_report_items
-          (report_id, technician_id, item_id, stock_id, quantity, unit, note, client_item_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(reportId, technicianId, itemId, usedStockId, qty, item.unit || 'pcs', itemNote, clientItemId);
+          (report_id, technician_id, item_id, stock_id, quantity, unit, note, client_item_id, unit_price, total_cost)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(reportId, technicianId, itemId, usedStockId, qty,
+        gudangPolicy.isMeteredItem(item) ? 'meter' : (item.unit || 'pcs'),
+        itemNote, clientItemId, unitPrice, totalCost);
       const reportItemId = Number(reportItem.lastInsertRowid);
       const insertAllocation = db.prepare(`
         INSERT INTO tech_stock_report_allocations
@@ -725,7 +776,10 @@ function createTechStockReport(db, input = {}) {
         item_name: item.name,
         stock_id: usedStockId,
         quantity: qty,
-        unit: item.unit || 'pcs',
+        unit: gudangPolicy.isMeteredItem(item) ? 'meter' : (item.unit || 'pcs'),
+        display: gudangPolicy.isMeteredItem(item)
+          ? gudangPolicy.metersDisplay(remaining + remainingHolding, item.roll_meters).label
+          : null,
         remaining_stock: remaining,
         remaining_holding: remainingHolding,
         remaining_total: remaining + remainingHolding,
@@ -733,6 +787,142 @@ function createTechStockReport(db, input = {}) {
         from_gudang: fromGudang,
         duplicate: false
       });
+    }
+
+    // Barang lama: kembali gudang / rusak / ditinggal pelanggan,
+    // satu transaksi dengan laporan. Penolakan admin membaliknya
+    // tepat sekali (old_item_reversed_at).
+    const oldResults = [];
+    for (const rawOld of oldItems) {
+      if (!rawOld || typeof rawOld !== 'object' || Array.isArray(rawOld)) {
+        fail(400, 'Baris barang lama tidak valid.');
+      }
+      const disposition = gudangPolicy.normalizeOldItemDisposition(
+        rawOld.disposition ?? rawOld.oldItemDisposition ??
+        rawOld.old_item_disposition);
+      if (!disposition) {
+        fail(400, 'Nasib barang lama wajib dipilih: kembali ke gudang, rusak, atau ditinggal di pelanggan.');
+      }
+      if (disposition === 'left_customer' && !customerId) {
+        fail(400, 'Barang lama ditinggal di pelanggan wajib pelanggan tugas.');
+      }
+      const oldSerial = cleanText(rawOld.serialNumber ?? rawOld.serial_number, 200);
+      let oldStock = null;
+      if (oldSerial) {
+        oldStock = db.prepare(
+          'SELECT * FROM inventory_stock WHERE UPPER(TRIM(COALESCE(serial_number,\'\'))) = ?')
+          .get(oldSerial.toUpperCase());
+      } else if (asInt(rawOld.stockId ?? rawOld.stock_id)) {
+        oldStock = db.prepare('SELECT * FROM inventory_stock WHERE id=?')
+          .get(asInt(rawOld.stockId ?? rawOld.stock_id));
+      }
+      const oldItemId = asInt(rawOld.itemId ?? rawOld.item_id) ||
+        (oldStock ? oldStock.item_id : null);
+      if (!oldItemId) fail(400, 'Barang lama wajib itemId/stockId/serialNumber.');
+      const oldItem = db.prepare('SELECT * FROM inventory_items WHERE id=?')
+        .get(oldItemId);
+      if (!oldItem) fail(404, 'Barang lama tidak ditemukan di gudang.');
+      if (oldStock && Number(oldStock.item_id) !== Number(oldItemId)) {
+        fail(400, 'Unit barang lama tidak cocok dengan barangnya.');
+      }
+      let oldQty = asInt(rawOld.quantity ?? rawOld.qty ?? 1);
+      if (gudangPolicy.isMeteredItem(oldItem) &&
+          (rawOld.rolls !== undefined || rawOld.meters !== undefined ||
+           rawOld.unitInput || rawOld.unit_input) && !oldSerial) {
+        const conv = gudangPolicy.quantityToMeters(rawOld, oldItem);
+        if (!conv.ok) fail(400, conv.message);
+        oldQty = conv.meters;
+      }
+      if (oldSerial) oldQty = 1;
+      if (!oldQty || oldQty < 1) fail(400, 'Jumlah barang lama tidak valid.');
+      const prevStatus = oldStock ? String(oldStock.status || '') : '';
+      const prevCustomer = oldStock ? (oldStock.assigned_to_customer_id ?? null) : null;
+      const targetStatus = disposition === 'broken' ? 'broken'
+        : disposition === 'left_customer' ? 'assigned' : 'available';
+      let oldStockId;
+      if (oldStock) {
+        if (normStatus43(oldStock.status) === 'available' &&
+            disposition === 'return_warehouse') {
+          fail(409, 'Barang lama ini sudah ada di gudang, tidak bisa dikembalikan dua kali.');
+        }
+        db.prepare(`UPDATE inventory_stock SET status=?, condition=?,
+          assigned_to_customer_id=?, holder_technician_id=NULL, location=?,
+          quantity=CASE WHEN TRIM(COALESCE(serial_number,'')) != '' THEN 1 ELSE quantity END,
+          updated_at=(NOW_LOCAL()) WHERE id=?`)
+          .run(targetStatus,
+            disposition === 'broken' ? 'broken' : (oldStock.condition || 'used'),
+            disposition === 'left_customer' ? customerId : null,
+            disposition === 'left_customer' ? 'Di pelanggan'
+              : disposition === 'broken' ? 'Gudang Rusak' : 'Gudang Utama',
+            oldStock.id);
+        oldStockId = oldStock.id;
+        if (!oldSerial && disposition !== 'left_customer') {
+          // Batch non-serial existing: jumlah kembali ditambahkan.
+          if (normStatus43(prevStatus) !== targetStatus) {
+            // Baris asal berpindah status; buat baris tujuan terpisah
+            // agar jumlah asal tidak tertimpa.
+            const insOld = db.prepare(`INSERT INTO inventory_stock
+              (item_id, serial_number, quantity, condition, location, status, note)
+              VALUES (?, NULL, ?, ?, ?, ?, ?)`)
+              .run(oldItemId, oldQty,
+                disposition === 'broken' ? 'broken' : 'used',
+                disposition === 'broken' ? 'Gudang Rusak' : 'Gudang Utama',
+                targetStatus, cleanText(rawOld.note, 500) || 'Barang lama laporan stok');
+            oldStockId = Number(insOld.lastInsertRowid);
+            db.prepare(`UPDATE inventory_stock SET status=?, assigned_to_customer_id=?,
+              updated_at=(NOW_LOCAL()) WHERE id=?`)
+              .run(prevStatus, prevCustomer, oldStock.id);
+          } else {
+            db.prepare('UPDATE inventory_stock SET quantity=quantity+? WHERE id=?')
+              .run(oldQty, oldStock.id);
+          }
+        }
+      } else {
+        const insOld = db.prepare(`INSERT INTO inventory_stock
+          (item_id, serial_number, quantity, condition, location, status,
+           assigned_to_customer_id, note)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(oldItemId, oldSerial || null, oldQty,
+            disposition === 'broken' ? 'broken' : 'used',
+            disposition === 'left_customer' ? 'Di pelanggan'
+              : disposition === 'broken' ? 'Gudang Rusak' : 'Gudang Utama',
+            targetStatus,
+            disposition === 'left_customer' ? customerId : null,
+            cleanText(rawOld.note, 500) || 'Barang lama laporan stok');
+        oldStockId = Number(insOld.lastInsertRowid);
+      }
+      const oldClientId = cleanText(
+        rawOld.clientItemId ?? rawOld.client_item_id, 200) || null;
+      const oldReportItem = db.prepare(`INSERT INTO tech_stock_report_items
+        (report_id, technician_id, item_id, stock_id, quantity, unit, note,
+         client_item_id, old_item_disposition, old_item_note,
+         old_prev_status, old_prev_customer_id, unit_price, total_cost)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`)
+        .run(reportId, technicianId, oldItemId, oldStockId, oldQty,
+          gudangPolicy.isMeteredItem(oldItem) ? 'meter' : (oldItem.unit || 'pcs'),
+          cleanText(rawOld.note, 500), oldClientId, disposition,
+          cleanText(rawOld.note, 500), prevStatus, prevCustomer);
+      const remainingOld = availableStock(db, oldItemId);
+      db.prepare(`INSERT INTO inventory_logs
+        (item_id, stock_id, type, quantity, remaining_stock, actor, recipient,
+         reference_no, note, ticket_id, technician_id, client_ref,
+         stock_report_id, disposition)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(oldItemId, oldStockId,
+          disposition === 'broken' ? 'broken' : 'return',
+          disposition === 'left_customer' ? 0 : oldQty, remainingOld,
+          technicianName,
+          disposition === 'left_customer'
+            ? ('Pelanggan: ' + (customerName || customerId))
+            : disposition === 'broken' ? 'Gudang Rusak' : 'Gudang Utama',
+          ticketId ? `TIKET-${ticketId}` : `STOK-TEKNISI-${reportId}`,
+          'Barang lama ' + disposition + ': ' + oldItem.name,
+          ticketId, technicianId,
+          `tech-stock-old:${reportId}:${Number(oldReportItem.lastInsertRowid)}`,
+          reportId, disposition);
+      oldResults.push({ id: Number(oldReportItem.lastInsertRowid),
+        item_id: oldItemId, item_name: oldItem.name, stock_id: oldStockId,
+        quantity: oldQty, disposition });
     }
 
     if (ticketId && tableExists(db, 'tickets')) {
@@ -743,7 +933,7 @@ function createTechStockReport(db, input = {}) {
       `).run(usageStatus, reportId, ticketId);
     }
     const row = db.prepare('SELECT * FROM tech_stock_reports WHERE id = ?').get(reportId);
-    return { ...hydrateReport(db, row), materials: results };
+    return { ...hydrateReport(db, row), materials: results, oldItems: oldResults, task_category: taskCategory };
   });
   return run();
 }
@@ -877,6 +1067,8 @@ function verifyTechStockReport(db, reportId, input = {}) {
       // Item/alokasi diproses terbalik dari urutan potong agar
       // keadaan persis tiap alokasi ditemukan kembali.
       for (const item of [...items].reverse()) {
+        // Barang lama dibalik terpisah di bawah, bukan alokasi pakai.
+        if (String(item.old_item_disposition || '').trim()) continue;
         // Urutan terbalik: alokasi terakhir yang menghabiskan
         // batch dikembalikan dulu (out -> asal), baru alokasi
         // sebagian sebelumnya menemukan keadaan persisnya.
@@ -1049,6 +1241,50 @@ function verifyTechStockReport(db, reportId, input = {}) {
       }
     }
 
+    if (finalStatus === 'rejected') {
+      // Balik barang lama tepat sekali saat laporan ditolak.
+      for (const item of items) {
+        const disposition = String(item.old_item_disposition || '').trim();
+        if (!disposition || item.old_item_reversed_at) continue;
+        const stock = item.stock_id
+          ? db.prepare('SELECT * FROM inventory_stock WHERE id=?').get(item.stock_id)
+          : null;
+        if (!stock) {
+          unrestored.push({ item_id: item.item_id, item_name: item.item_name,
+            quantity: item.quantity, unit: item.unit,
+            reason: 'baris barang lama sudah tidak ada; perlu review manual' });
+          continue;
+        }
+        const prevStatus = String(item.old_prev_status || '').trim();
+        if (String(stock.serial_number || '').trim()) {
+          db.prepare(`UPDATE inventory_stock SET status=?, assigned_to_customer_id=?,
+            holder_technician_id=NULL, updated_at=(NOW_LOCAL()) WHERE id=?`)
+            .run(prevStatus || 'assigned',
+              item.old_prev_customer_id ?? report.customer_id ?? null, stock.id);
+        } else if (disposition === 'left_customer') {
+          db.prepare(`UPDATE inventory_stock SET status='out',
+            assigned_to_customer_id=NULL, updated_at=(NOW_LOCAL()) WHERE id=?`)
+            .run(stock.id);
+        } else {
+          const take = Math.min(Number(stock.quantity || 0), Number(item.quantity || 0));
+          if (take < Number(item.quantity || 0)) {
+            unrestored.push({ item_id: item.item_id, item_name: item.item_name,
+              quantity: Number(item.quantity) - take, unit: item.unit,
+              reason: 'barang lama yang kembali sebagian sudah terpakai; sisa perlu review manual' });
+          }
+          db.prepare(`UPDATE inventory_stock SET quantity=quantity-?,
+            status=CASE WHEN quantity-? > 0 THEN status ELSE 'out' END,
+            updated_at=(NOW_LOCAL()) WHERE id=?`)
+            .run(take, take, stock.id);
+        }
+        db.prepare(`UPDATE tech_stock_report_items
+          SET old_item_reversed_at=(NOW_LOCAL()) WHERE id=?`).run(item.id);
+        restored.push({ report_item_id: item.id, item_id: item.item_id,
+          item_name: item.item_name, stock_id: stock.id,
+          quantity: item.quantity, unit: item.unit,
+          restored_to: 'old_item_reversed' });
+      }
+    }
     db.prepare(`
       UPDATE tech_stock_reports
       SET status = ?, verified_by = ?, verified_at = (NOW_LOCAL()),

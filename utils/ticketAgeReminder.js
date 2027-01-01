@@ -150,9 +150,12 @@ function severityFor(group) {
  * Status in_progress/pending = sudah bergerak, tidak ditegur.
  * Tiket darurat massal dikecualikan (pengingat grup yang ada).
  * Awal menunggu = paling akhir dari dibuat, jadwal (bila lebih
- * lambat), dan cap penugasan terakhir ke teknisi ini
- * (tech_ticket_assignment_versions) agar penugasan ulang tidak
- * langsung ditegur memakai umur tiket lama.
+ * lambat), cap penugasan terakhir ke teknisi ini
+ * (tech_ticket_assignment_versions), DAN jam absen masuk sah
+ * hari ini (paket teknisi 2027-01-01): tiket yang dibuat/
+ * ditugaskan sebelum teknisi absen dihitung sejak ia absen,
+ * bukan sejak tiket dibuat. Penugasan ulang juga tidak langsung
+ * ditegur memakai umur tiket lama.
  * Tier = jam penuh menunggu (1, 2, 3, ...): tepat sekali per
  * jam per tiket lewat dedupe tier.
  */
@@ -187,9 +190,11 @@ function listIdleAssignedTickets(db, limit = 200) {
     : 'NULL';
   // MAX teks datetime ISO sebanding urutannya. COALESCE wajib:
   // MAX multi-argumen SQLite jadi NULL bila ada argumen NULL.
+  // att.check_in_time ikut: teguran dihitung sejak teknisi
+  // absen sah, bukan sejak tiket dibuat/ditugaskan sebelum absen.
   const effectiveStart =
     `MAX(t.created_at, COALESCE(${schedStart}, t.created_at), ` +
-    `COALESCE(${assignStart}, t.created_at))`;
+    `COALESCE(${assignStart}, t.created_at), att.check_in_time)`;
   const emergencyWhere = cols.has('is_emergency')
     ? `AND LOWER(TRIM(COALESCE(t.is_emergency, '0'))) NOT IN
          ('1','true','yes','ya','on','aktif','darurat','emergency')`
@@ -215,6 +220,7 @@ function listIdleAssignedTickets(db, limit = 200) {
            t.technician_id,
            c.name AS customer_name, c.area AS customer_area,
            tech.name AS technician_name, tech.phone AS technician_phone,
+           att.check_in_time AS check_in_time,
            ${effectiveStart} AS effective_start,
            CAST(ROUND((julianday(NOW_LOCAL()) - julianday(${effectiveStart})) * 24 * 60) AS INTEGER) AS wait_minutes
     FROM tickets t

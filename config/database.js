@@ -1731,6 +1731,21 @@ try {
   console.error('[DB] Migrasi tickets.customer_id gagal (data lama utuh):', e.message);
 }
 
+// Gudang teknisi v194 (paket teknisi 2027-01-01): migrasi aditif
+// idempotent, backup VACUUM INTO rotasi 1 sebelum perubahan pertama.
+// Hanya skema stok/tugas teknisi + pengeluaran lapangan teknisi;
+// trigger username/area + kategori pengeluaran umum v194 tidak diambil.
+try {
+  const gudangMigration = require('../services/gudangV194Service')
+    .migrateGudangV194(db, { backupDir: path.join(dbDir, 'backups') });
+  if (gudangMigration.migrated) {
+    console.log('[DB] Migrasi gudang v194 selesai; backup: ' +
+      gudangMigration.backupPath);
+  }
+} catch (e) {
+  console.error('[DB] Migrasi gudang v194 gagal (data lama utuh):', e.message);
+}
+
 module.exports = db;
 module.exports.ensureTimestampColumns = ensureTimestampColumns;
 module.exports.getAppSetting = getAppSetting;

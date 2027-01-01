@@ -1566,6 +1566,60 @@ function listNotificationsPage(afterId = 0, limit = 100, role = 'admin', actorId
 function listNotifications(afterId = 0, limit = 100, role = 'admin', actorId = null) {
   return listNotificationsPage(afterId, limit, role, actorId).data;
 }
+/**
+ * Baseline HP baru / login pertama teknisi (paket teknisi
+ * 2027-01-01): event SEGAR (bawaan 24 jam terakhir) yang terlihat
+ * role ini, urut naik, dengan cursor = id terbaru server.
+ * Tanpa ini HP baru yang mulai dari afterId=0 menerima event
+ * tertua dulu dan tugas segar terkubur di belakang halaman lama;
+ * atau baseline langsung ke terbaru dan tugas segar terlewat.
+ * Kontrak APK: login pertama/HP baru panggil sekali
+ * GET /app/admin/notifications?fresh=1, tampilkan data segar,
+ * simpan cursor, lanjut polling afterId=cursor seperti biasa.
+ */
+const FRESH_WINDOW_MS = 24 * 60 * 60 * 1000;
+function listFreshNotificationsPage(limit = 100, role = 'tech',
+  actorId = null, now = Date.now(), windowMs = FRESH_WINDOW_MS) {
+  ensureTables();
+  const lim = Math.min(200, Math.max(1, Number(limit) || 100));
+  const r = strictRole(role);
+  const latest = latestNotificationId();
+  if (!r) return { data: [], cursor: latest, latestNotificationId: latest,
+    badge: 0, fresh: true, freshWindowMs: windowMs, heldCount: 0 };
+  const sinceTs = now - Math.max(60 * 1000, Number(windowMs) || FRESH_WINDOW_MS);
+  const picked = [];
+  let cursor = null;
+  let scanned = 0;
+  let heldCount = 0;
+  while (picked.length < lim && scanned < 50000) {
+    const rows = cursor === null
+      ? db.prepare(`SELECT * FROM admin_notifications
+          WHERE created_ts > ? ORDER BY id DESC LIMIT 500`).all(sinceTs)
+      : db.prepare(`SELECT * FROM admin_notifications
+          WHERE created_ts > ? AND id < ? ORDER BY id DESC LIMIT 500`)
+          .all(sinceTs, cursor);
+    if (!rows.length) break;
+    for (const row of rows) {
+      cursor = row.id;
+      scanned++;
+      if (!visibleRow(row, r, actorId)) continue;
+      const presented = mapRow(row, r, actorId, now);
+      if (presented.deferredQuiet ||
+          (presented.popup && presented.popup.holdUntil)) {
+        presented.historyOnly = true;
+        heldCount++;
+      }
+      picked.push(presented);
+      if (picked.length >= lim) break;
+    }
+    if (rows.length < 500) break;
+  }
+  picked.reverse();
+  return { data: picked, cursor: latest, scanCursor: latest,
+    latestNotificationId: latest, badge: badgeCount(r, actorId),
+    fresh: true, freshWindowMs: windowMs, freshSinceTs: sinceTs,
+    heldCount };
+}
 function listNotificationHistory(limit = 100, role = 'admin', actorId = null, beforeId = 0) {
   ensureTables();
   const lim = Math.min(200, Math.max(1, Number(limit) || 100));
@@ -1693,6 +1747,18 @@ function recordTechNotifHealth(technicianId, health = {}, now = Date.now()) {
   }
   if (health.batteryExempt !== undefined && !flag(health.batteryExempt)) {
     problems.push('baterai dibatasi (aplikasi bisa dibunuh HP)');
+  }
+  if (health.notifMediaVolume !== undefined && !flag(health.notifMediaVolume)) {
+    problems.push('volume media nol');
+  }
+  if (health.notifAlarmVolume !== undefined && !flag(health.notifAlarmVolume)) {
+    problems.push('volume alarm nol');
+  }
+  if (health.notifDndBlocking !== undefined && flag(health.notifDndBlocking)) {
+    problems.push('mode Jangan Ganggu menghalangi bunyi');
+  }
+  if (health.notifCriticalChannel !== undefined && !flag(health.notifCriticalChannel)) {
+    problems.push('channel notifikasi kritis diturunkan');
   }
   const key = `tech_notif_health:${techId}`;
   const prev = getState(key, '');
@@ -1823,7 +1889,8 @@ function scanTechNotifStale(now = Date.now()) {
 module.exports = {
   start, scanOnce, notify, notifyAttendance, recentAttendanceEvents,
   recordTechNotifHealth, scanTechNotifStale, TECH_NOTIF_STALE_MS,
-  listNotifications, listNotificationsPage, listNotificationHistory,
+  listNotifications, listNotificationsPage, listFreshNotificationsPage,
+  FRESH_WINDOW_MS, listNotificationHistory,
   badgeCount, lastReadId, markNotificationsRead,
   latestNotificationId, getWhatsAppStatus, latestBackup,
   _internals: { ensureTables, getState, setState, wibDate, ewalletSummaryDecision, flushTelegramOutbox, watermark, maxIdOf, telegramFingerprint, pruneNotifications }

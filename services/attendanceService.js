@@ -83,8 +83,14 @@ function validateLocation(lat, lng) {
   const officeLng = strictCoord(getSetting('office_lng', '0'), -180, 180);
   const allowedRadius = parseAttendanceRadius(getSetting('attendance_radius', '100'));
   if (!geofencingEnabled()) return { valid: true, distance: 0, message: 'Pagar lokasi (geofence) absensi nonaktif' };
+  // Paket teknisi 2027-01-01: geofence AKTIF tetapi titik kantor
+  // kosong/tidak terbaca = gagal tertutup. Dulu valid dari mana
+  // saja diam-diam; sekarang absensi ditolak jujur sampai admin
+  // mengisi office_lat/office_lng di Pengaturan web (satu sumber
+  // yang sama dengan policy radius APK teknisi).
   if (officeLat === null || officeLng === null || (officeLat === 0 && officeLng === 0)) {
-    return { valid: true, distance: 0, message: 'Lokasi kantor belum diatur' };
+    return { valid: false, distance: 0, code: 'OFFICE_LOCATION_NOT_SET',
+      message: 'Pagar lokasi absensi aktif tetapi titik kantor belum diatur admin. Hubungi admin untuk mengisi lokasi kantor di Pengaturan, lalu absen lagi.' };
   }
   if (allowedRadius === null) {
     return { valid: false, distance: 0, message: 'Radius absensi di pengaturan belum terbaca. Hubungi admin.' };
@@ -952,13 +958,89 @@ function updateAttendance(id, data) {
 // Get geofencing settings
 function getGeofencingSettings() {
   const radius = parseAttendanceRadius(getSetting('attendance_radius', '100'));
+  const officeLat = strictCoord(getSetting('office_lat', ''), -90, 90);
+  const officeLng = strictCoord(getSetting('office_lng', ''), -180, 180);
+  const officeConfigured = officeLat !== null && officeLng !== null &&
+    !(officeLat === 0 && officeLng === 0);
   return {
     enabled: geofencingEnabled(),
-    officeLat: parseFloat(getSetting('office_lat', '0')),
-    officeLng: parseFloat(getSetting('office_lng', '0')),
-    // Nilai di luar 10-1000 tidak diteruskan apa adanya.
-    radius: radius === null ? 100 : radius,
-    radiusValid: radius !== null
+    // Jujur belum terbaca: null, bukan 0/karangan.
+    officeLat: officeConfigured ? officeLat : null,
+    officeLng: officeConfigured ? officeLng : null,
+    officeConfigured,
+    // Nilai di luar 10-1000 tidak diteruskan apa adanya dan
+    // tidak disamarkan jadi bawaan 100.
+    radius: radius === null ? null : radius,
+    radiusValid: radius !== null,
+    radiusMinM: ATTENDANCE_RADIUS_MIN_M,
+    radiusMaxM: ATTENDANCE_RADIUS_MAX_M,
+    radiusDefaultM: 100,
+    failClosed: true
+  };
+}
+
+/**
+ * Policy radius SATU SUMBER server untuk APK teknisi: nilai yang
+ * sama persis dengan Pengaturan web admin (attendance_geofencing,
+ * attendance_radius 10-1000 bawaan 100, office_lat/lng) dan pagar
+ * area tugas (tech_task_geofence_* 50-5000 bawaan 500, konfirmasi
+ * 1-60 bawaan 3). Nilai rusak/kosong berlabel jujur
+ * (valid:false / configured:false), tidak dikarang.
+ * Ini radius lokasi, BUKAN RADIUS jaringan.
+ */
+function getRadiusPolicy() {
+  const att = getGeofencingSettings();
+  const { getSettings } = require('../config/settingsManager');
+  let settings = {};
+  try { settings = getSettings() || {}; } catch (_) {}
+  const task = require('./techGeofenceService').policyFromSettings(settings);
+  const rawRadius = settings.tech_task_geofence_radius_m;
+  const rawConfirm = settings.tech_task_geofence_confirm_minutes;
+  const boundedValid = (raw, min, max) =>
+    raw === undefined || raw === null || raw === '' ? null
+      : (/^\d+$/.test(String(raw).trim()) &&
+         Number(String(raw).trim()) >= min &&
+         Number(String(raw).trim()) <= max);
+  return {
+    source: 'server-settings',
+    attendance: {
+      enabled: att.enabled,
+      radiusM: att.radius,
+      radiusValid: att.radiusValid,
+      radiusMinM: att.radiusMinM,
+      radiusMaxM: att.radiusMaxM,
+      radiusDefaultM: att.radiusDefaultM,
+      office: {
+        lat: att.officeLat,
+        lng: att.officeLng,
+        configured: att.officeConfigured
+      },
+      failClosed: true,
+      label: !att.enabled
+        ? 'Pagar lokasi absensi nonaktif di Pengaturan admin.'
+        : !att.officeConfigured
+          ? 'Pagar lokasi absensi aktif tetapi titik kantor belum diatur admin; absensi ditolak sampai admin mengisinya.'
+          : !att.radiusValid
+            ? 'Radius absensi di Pengaturan admin belum terbaca (wajib 10-1000 meter); absensi ditolak sampai admin membetulkannya.'
+            : `Absensi wajib dalam ${att.radius} meter dari titik kantor.`
+    },
+    taskGeofence: {
+      enabled: task.enabled,
+      radiusM: task.radiusM,
+      radiusValid: boundedValid(rawRadius, 50, 5000),
+      radiusMinM: 50,
+      radiusMaxM: 5000,
+      radiusDefaultM: 500,
+      returnRadiusM: task.returnRadiusM,
+      confirmMinutes: task.confirmMinutes,
+      confirmValid: boundedValid(rawConfirm, 1, 60),
+      confirmMinMinutes: 1,
+      confirmMaxMinutes: 60,
+      confirmDefaultMinutes: 3,
+      label: task.enabled
+        ? `Peringatan keluar area tugas: radius ${task.radiusM} meter, konfirmasi ${task.confirmMinutes} menit.`
+        : 'Peringatan keluar area tugas nonaktif di Pengaturan admin.'
+    }
   };
 }
 
@@ -985,6 +1067,7 @@ module.exports = {
   validateLocation,
   calculateDistance,
   getGeofencingSettings,
+  getRadiusPolicy,
   parseAttendanceRadius,
   geofencingEnabled,
   ATTENDANCE_RADIUS_MIN_M,

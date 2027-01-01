@@ -159,6 +159,7 @@ const backupSvc = require('../services/backupService');
 const monitoringSvc = require('../services/monitoringService');
 const inventorySvc = require('../services/inventoryService');
 const techStockReports = require('../services/techStockReportService');
+const gudangV194 = require('../services/gudangV194Service');
 const techStockHoldings = require('../services/techStockHoldingService');
 const techStockTransfers = require('../services/techStockTransferService');
 const techLocations = require('../services/techLocationService');
@@ -8674,6 +8675,14 @@ router.get('/inventory', requireAdminSession, requireSidebarMenuAccess('inventor
     techStockPendingCount,
     techStockHoldingsByTech,
     techStockTransfers: techStockTransferRows,
+    // v194: nilai stok + template + riwayat khusus admin utama;
+    // kasir tidak melihat nilai/riwayat.
+    isAdminUtama: Boolean(req.session?.isAdmin),
+    stockValue: req.session?.isAdmin
+      ? gudangV194.stockValue({ role: 'admin', name: 'Admin' }) : null,
+    installTemplate: gudangV194.installTemplate(),
+    changeHistory: req.session?.isAdmin
+      ? gudangV194.listChangeHistory({ role: 'admin' }, { limit: 50 }) : [],
     query: req.query
   });
 });
@@ -8755,9 +8764,15 @@ router.post('/inventory/item/edit/:id', requireAdminSession, express.urlencoded(
 });
 
 // Master Barang: Hapus
-router.post('/inventory/item/delete/:id', requireAdminSession, (req, res) => {
+router.post('/inventory/item/delete/:id', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    inventorySvc.deleteItem(req.params.id);
+    if (String(req.body?.reason || '').trim().length >= 3) {
+      gudangV194.deleteItemAdmin(req.params.id, { ...req.body,
+        actor: { role: 'admin',
+          name: req.session.adminUser || 'Admin' } });
+    } else {
+      inventorySvc.deleteItem(req.params.id);
+    }
     req.session._msg = { type: 'success', text: 'Data barang berhasil dihapus.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menghapus barang: ' + e.message };
@@ -8772,7 +8787,7 @@ router.post('/inventory/stock/add', requireAdminSession, express.urlencoded({ ex
     const result = inventorySvc.addStock(req.body, actor);
     req.session._msg = { 
       type: 'success', 
-      text: `Stok berhasil ditambahkan! Sisa stok tersedia saat ini: ${result.remainingStock}` 
+      text: `Stok berhasil ditambahkan! Sisa stok tersedia saat ini: ${result.display || result.remainingStock}` 
     };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menambah stok: ' + e.message };
@@ -8787,7 +8802,7 @@ router.post('/inventory/stock/out', requireAdminSession, express.urlencoded({ ex
     const result = inventorySvc.issueStock(req.body, actor);
     req.session._msg = { 
       type: 'success', 
-      text: `Pengeluaran barang berhasil dicatat! (-${result.qtyDeducted}). Sisa stok di gudang: ${result.remainingStock}` 
+      text: `Pengeluaran barang berhasil dicatat! (-${result.qtyDeducted}). Sisa stok di gudang: ${result.display || result.remainingStock}` 
     };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal mengeluarkan barang: ' + e.message };
@@ -8803,7 +8818,7 @@ router.post('/inventory/stock/adjust', requireAdminSession, express.urlencoded({
     const diffSign = result.diff > 0 ? '+' : '';
     req.session._msg = { 
       type: 'success', 
-      text: `Penyesuaian stok berhasil! Selisih: ${diffSign}${result.diff}. Sisa stok fisik sekarang: ${result.remainingStock}` 
+      text: result.message || `Penyesuaian stok berhasil! Selisih: ${diffSign}${result.diff}. Sisa stok fisik sekarang: ${result.display || result.remainingStock}` 
     };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal penyesuaian stok: ' + e.message };
@@ -8818,10 +8833,33 @@ router.post('/inventory/stock/return', requireAdminSession, express.urlencoded({
     const result = inventorySvc.returnStock(req.body, actor);
     req.session._msg = { 
       type: 'success', 
-      text: `Pengembalian barang berhasil dicatat! Sisa stok tersedia di gudang: ${result.remainingStock}` 
+      text: `Pengembalian barang berhasil dicatat! Sisa stok tersedia di gudang: ${result.display || result.remainingStock}` 
     };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal mencatat pengembalian: ' + e.message };
+  }
+  res.redirect('/admin/inventory');
+});
+
+// Edit/hapus baris stok: admin utama bebas kapan saja + alasan + riwayat.
+router.post('/inventory/stock/:id/edit', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('inventory'), express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const result = gudangV194.updateStockBatch(req.params.id, { ...req.body,
+      actor: { role: 'admin', name: req.session.adminUser || 'Admin' } });
+    req.session._msg = { type: 'success',
+      text: 'Stok diperbarui, sisa dihitung ulang: ' + (result.display || result.remaining_stock) };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal edit stok: ' + e.message };
+  }
+  res.redirect('/admin/inventory');
+});
+router.post('/inventory/stock/:id/delete', requireAdminSession, restrictToAdmin, requireSidebarMenuAccess('inventory'), express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    gudangV194.deleteStockBatch(req.params.id, { ...req.body,
+      actor: { role: 'admin', name: req.session.adminUser || 'Admin' } });
+    req.session._msg = { type: 'success', text: 'Baris stok dihapus, sisa dihitung ulang.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal hapus stok: ' + e.message };
   }
   res.redirect('/admin/inventory');
 });

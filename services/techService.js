@@ -106,9 +106,14 @@ function assertStockReportBeforeComplete(ticketId, nextStatus) {
   if (!ticket.technician_id) {
     throw new Error('Ambil tiket ini dulu dari antrean, lalu kerjakan tahap berangkat, tiba, dan selesai. Tiket pool tidak bisa langsung diselesaikan.');
   }
-  const valid = require('./techStockReportService').validTicketStockReport(ticket.id);
+  const stockReq = require('../utils/gudangV194Policy')
+    .taskStockRequirement(ticket.category, ticket);
+  const valid = stockReq.askStock
+    ? require('./techStockReportService').validTicketStockReport(ticket.id)
+    : true;
   if (!valid) {
-    throw new Error('Tiket tidak bisa diselesaikan tanpa konfirmasi barang/laporan stok: kirim daftar barang diterima atau tidak ada barang (noGoods), beserta bahan terpakai atau deklarasi tidak pakai bahan. Foto tidak wajib.');
+    throw new Error('Tiket tidak bisa diselesaikan tanpa konfirmasi barang/laporan stok: ' +
+      stockReq.message + ' Foto tidak wajib.');
   }
   // Checklist sesuai jenis wajib lengkap: keluhan = pelanggan
   // 8 item + ekstra admin; tugas umum = umum 5 item (tanpa

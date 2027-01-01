@@ -45,12 +45,12 @@
           <select name="stock_item_id" class="form-select" aria-label="Pilih barang stok" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
             <option value="">Pilih barang…</option>
             <% (typeof inventoryItems !== 'undefined' ? inventoryItems : []).forEach(item => { %>
-              <option value="<%= item.id %>"><%= item.name %> — gudang <%= item.stock_available || 0 %>, bawaan saya <%= item.stock_mine || 0 %> <%= item.unit || 'pcs' %></option>
+              <option value="<%= item.id %>"><%= item.name %> — gudang <%= item.stock_display || ((item.stock_available || 0) + ' ' + (item.unit || 'pcs')) %>, bawaan saya <%= item.stock_mine || 0 %> <%= item.unit || 'pcs' %></option>
             <% }) %>
           </select>
         </div>
         <div class="col-4">
-          <input type="number" name="stock_qty" min="1" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah" aria-label="Jumlah barang terpakai" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
+          <input type="number" name="stock_qty" min="0" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah/meter" aria-label="Jumlah barang terpakai" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
         </div>
       </div>
     <% } %>
@@ -68,6 +68,39 @@
   </form>
 </div>
 
+<div class="t-card mb-4">
+  <div class="fw-bold mb-1"><i class="bi bi-clipboard-check me-1"></i>Template Pemasangan Baru</div>
+  <div class="small">Dropcore 100 meter • Modem/ONT 1 pcs • Patchcore 1 pcs • Cable ties 10 pcs — tinggal ubah jumlah saat laporan stok.</div>
+  <% if (typeof installTemplate !== 'undefined' && installTemplate) { %>
+  <ul class="small mb-0 mt-2" style="padding-left:18px">
+    <% installTemplate.forEach(t => { %><li><%= t.label %>: <%= t.quantity %> <%= t.unit %><% if (t.item_name) { %> — <%= t.item_name %>, sisa <%= t.display || t.stock_available %><% } else { %> — <b>belum ada di gudang</b><% } %></li><% }) %>
+  </ul><% } %>
+</div>
+<div class="t-card mb-4">
+  <div class="fw-bold mb-1"><i class="bi bi-receipt me-1"></i>Pengeluaran Lapangan (foto bukti wajib)</div>
+  <div class="text-secondary small mb-3">Dicatat menunggu verifikasi admin. Bensin, makan tim, beli stok darurat, dll.</div>
+  <form method="POST" action="/tech/expenses" enctype="multipart/form-data">
+    <div class="row g-2 mb-2">
+      <div class="col-6"><input type="date" name="date" required class="form-control" value="<%= new Date().toISOString().slice(0,10) %>"></div>
+      <div class="col-6"><select name="category" required class="form-select">
+        <% (typeof expenseCategories !== 'undefined' ? expenseCategories : []).forEach(c => { %><option value="<%= c %>"><%= c %></option><% }) %>
+      </select></div>
+      <div class="col-12"><input type="text" name="description" required minlength="3" class="form-control" placeholder="Keperluan, contoh: bensin ke lokasi pelanggan"></div>
+      <div class="col-6"><input type="number" name="amount" required min="1" class="form-control" placeholder="Jumlah Rp"></div>
+      <div class="col-6"><input type="text" name="paid_to" required class="form-control" placeholder="Dibayar ke siapa"></div>
+      <div class="col-6"><input type="text" name="cash_source" required class="form-control" placeholder="Dari kas mana"></div>
+      <div class="col-3"><input type="number" name="ticket_id" min="1" class="form-control" placeholder="ID tugas"></div>
+      <div class="col-3"><input type="number" name="customer_id" min="1" class="form-control" placeholder="ID pelanggan"></div>
+      <div class="col-12"><label class="form-label small fw-bold">Foto bukti *</label>
+        <input type="file" name="photo" accept="image/*" required class="form-control"></div>
+    </div>
+    <button type="submit" class="btn btn-warning btn-action fw-bold">Kirim Pengeluaran</button>
+  </form>
+  <% if (typeof myExpenses !== 'undefined' && myExpenses && myExpenses.length) { %>
+  <ul class="small mt-3 mb-0" style="padding-left:18px">
+    <% myExpenses.forEach(e => { %><li><%= e.date %> • <%= e.category %> • Rp<%= Number(e.amount||0).toLocaleString('id-ID') %> • <%= e.verification_status==='verified'?'terverifikasi':e.verification_status==='rejected'?'ditolak: '+(e.verification_note||''): 'menunggu verifikasi' %></li><% }) %>
+  </ul><% } %>
+</div>
 <h6 class="mb-3 text-secondary fw-bold text-uppercase" style="font-size: 13px; letter-spacing: 1px;">
   <i class="bi bi-list-task me-1"></i> <%= t('tech.dashboard.active_tasks', 'Tugas Aktif Anda') %> (<%= tickets.length %>)
 </h6>
@@ -174,6 +207,15 @@
                   <div class="form-text small">Semua item SOP wajib dicentang. Tanpa checklist lengkap tiket tidak bisa selesai.</div>
                 </div>
 
+                <div class="mb-3">
+                  <label class="form-label small fw-bold">Kategori Tugas</label>
+                  <select name="task_category" class="form-select task-category" onchange="toggleStockByCategory(this)">
+                    <% (typeof taskCategories !== 'undefined' ? taskCategories : []).forEach(c => { %>
+                      <option value="<%= c.key %>" <%= (ticket.category === c.key) ? 'selected' : '' %>><%= c.label %><%= c.stock === 'none' ? ' (tanpa stok, tidak ditanya barang)' : '' %></option>
+                    <% }) %>
+                  </select>
+                  <div class="form-text small">Cek Jalur/Cek Gangguan tanpa stok. Perbaikan/Pergantian/Pemasangan/Tarik Kabel/Pindah Jalur wajib barang atau Tidak Pakai Barang + alasan. Dropcore boleh input roll/meter (1 roll = 1000 meter).</div>
+                </div>
                 <!-- Laporan stok wajib -->
                 <div class="mb-3">
                   <label class="form-label small fw-bold">
@@ -189,16 +231,32 @@
                         <select name="stock_item_id" class="form-select" aria-label="Pilih bahan terpakai" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
                           <option value="">Pilih barang…</option>
                           <% (typeof inventoryItems !== 'undefined' ? inventoryItems : []).forEach(item => { %>
-                            <option value="<%= item.id %>"><%= item.name %> — gudang <%= item.stock_available || 0 %>, bawaan saya <%= item.stock_mine || 0 %> <%= item.unit || 'pcs' %></option>
+                            <option value="<%= item.id %>"><%= item.name %> — gudang <%= item.stock_display || ((item.stock_available || 0) + ' ' + (item.unit || 'pcs')) %>, bawaan saya <%= item.stock_mine || 0 %> <%= item.unit || 'pcs' %></option>
                           <% }) %>
                         </select>
                       </div>
                       <div class="col-4">
-                        <input type="number" name="stock_qty" min="1" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah" aria-label="Jumlah bahan terpakai" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
+                        <input type="number" name="stock_qty" min="0" step="1" inputmode="numeric" class="form-control" placeholder="Jumlah/meter" aria-label="Jumlah bahan terpakai" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;">
                       </div>
                     </div>
                   <% } %>
                   <div class="form-text small">Contoh: router 1, dropcore 500, patchcore 10, ties 10. Bila tidak memakai apa pun, pilih “Tidak pakai bahan” dan isi alasannya.</div>
+                  <div class="mt-2">
+                    <label class="form-label small fw-bold">Barang Lama (bila ada pergantian)</label>
+                    <% for (let orow = 0; orow < 2; orow++) { %>
+                    <div class="row g-2 mb-2">
+                      <div class="col-5"><select name="old_item_id" class="form-select"><option value="">Pilih barang lama…</option>
+                        <% (typeof inventoryItems !== 'undefined' ? inventoryItems : []).forEach(item => { %><option value="<%= item.id %>"><%= item.name %></option><% }) %>
+                      </select></div>
+                      <div class="col-2"><input type="number" name="old_item_qty" min="0" class="form-control" placeholder="Jml"></div>
+                      <div class="col-3"><select name="old_item_disposition" class="form-select">
+                        <option value="return_warehouse">Kembali gudang</option>
+                        <option value="broken">Rusak</option>
+                        <option value="left_customer">Ditinggal pelanggan</option>
+                      </select></div>
+                      <div class="col-2"><input type="text" name="old_item_serial" class="form-control" placeholder="SN lama"></div>
+                    </div><% } %>
+                  </div>
                   <textarea name="no_material_reason" class="form-control mt-2 no-material-reason" rows="2" minlength="10" placeholder="Alasan tidak pakai bahan, contoh: hanya setting ulang modem, tidak ada barang diganti" style="background:var(--att-panel2);border:1px solid var(--att-border);color:var(--att-text);font-size:13px;"></textarea>
                 </div>
 
@@ -284,6 +342,18 @@
 <% } %>
 
 <script>
+function toggleStockByCategory(sel){
+  var noStock = ['cek-jalur','cek-gangguan'].indexOf(sel.value) >= 0;
+  var form = sel.closest('form'); if(!form) return;
+  form.querySelectorAll('input[name="stockUsage"]').forEach(function(r){
+    r.required = !noStock;
+    if(noStock && r.value==='none') r.checked = true;
+  });
+  form.querySelectorAll('input[name="goods_name"],input[name="goods_qty"]').forEach(function(i){ i.required=false; });
+  var noGoods = form.querySelector('input[name="no_goods"]');
+  if(noStock && noGoods) noGoods.checked = true;
+}
+document.querySelectorAll('.task-category').forEach(toggleStockByCategory);
 function stockLocalTime(date) {
   const pad = n => String(n).padStart(2, '0');
   return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +

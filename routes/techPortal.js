@@ -22,6 +22,8 @@ const techAudit32 = require('../utils/techAudit32Guard');
 const { safeBackRedirect } = require('../utils/safeRedirect');
 const crypto = require('crypto');
 const inventorySvc = require('../services/inventoryService');
+const gudangV194 = require('../services/gudangV194Service');
+const gudangPolicy = require('../utils/gudangV194Policy');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -266,19 +268,45 @@ function flashMsg(req) {
 function company() { return getSetting('company_header', 'GobesNet'); }
 
 function parseTechWebStockItems(body = {}) {
-  const ids = Array.isArray(body.stock_item_id) ? body.stock_item_id : [body.stock_item_id];
-  const qtys = Array.isArray(body.stock_qty) ? body.stock_qty : [body.stock_qty];
+  const arr = v => Array.isArray(v) ? v : [v];
+  const ids = arr(body.stock_item_id);
+  const qtys = arr(body.stock_qty);
+  const rolls = arr(body.stock_rolls);
+  const meters = arr(body.stock_meters);
   const items = [];
+  ids.forEach((id, i) => {
+    const itemId = Number(id || 0);
+    const quantity = Number(qtys[i] || 0);
+    const r = Number(rolls[i] || 0); const m = Number(meters[i] || 0);
+    if (!itemId && !quantity && !r && !m) return;
+    if (!itemId || (!Number.isInteger(quantity) && !r && !m) ||
+        quantity < 0 || r < 0 || m < 0 ||
+        (!quantity && !r && !m)) {
+      throw new Error('Setiap bahan wajib dipilih barangnya dan jumlahnya minimal 1 (dropcore boleh roll/meter).');
+    }
+    items.push({ itemId, quantity: quantity || undefined,
+      rolls: r || undefined, meters: m || undefined });
+  });
+  return items;
+}
+function parseTechWebOldItems(body = {}) {
+  const arr = v => Array.isArray(v) ? v : (v === undefined ? [] : [v]);
+  const ids = arr(body.old_item_id); const qtys = arr(body.old_item_qty);
+  const disps = arr(body.old_item_disposition);
+  const serials = arr(body.old_item_serial);
+  const out = [];
   ids.forEach((id, i) => {
     const itemId = Number(id || 0);
     const quantity = Number(qtys[i] || 0);
     if (!itemId && !quantity) return;
     if (!itemId || !Number.isInteger(quantity) || quantity < 1) {
-      throw new Error('Setiap bahan wajib dipilih barangnya dan jumlahnya minimal 1.');
+      throw new Error('Barang lama wajib dipilih dan jumlahnya minimal 1.');
     }
-    items.push({ itemId, quantity });
+    out.push({ itemId, quantity,
+      disposition: String(disps[i] || 'return_warehouse'),
+      serialNumber: String(serials[i] || '').trim() || undefined });
   });
-  return items;
+  return out;
 }
 // Konfirmasi barang simpel web (sama APK): daftar barang diterima
 // (nama, jumlah, kondisi baik/rusak, centang diterima) ATAU centang
@@ -326,7 +354,11 @@ function techWebInventoryItems(techId) {
       techStockHoldings.listHoldings({ technicianId: techId })
         .map(h => [Number(h.item_id), Number(h.quantity || 0)])
     );
-    return items.map(item => ({ ...item, stock_mine: mine.get(Number(item.id)) || 0 }));
+    // Harga beli/nilai stok khusus admin: jangan ke teknisi.
+    return items.map(item => {
+      const { purchase_price, price, ...safe } = item;
+      return { ...safe, stock_mine: mine.get(Number(item.id)) || 0 };
+    });
   } catch (_) { return []; }
 }
 
@@ -451,6 +483,11 @@ router.get('/', requireTechSession, (req, res) => {
     checklistExtraLabels: sopChecklist.configuredExtraLabels(),
     myStockHoldings: (() => { try { return techStockHoldings.listHoldings({ technicianId: techId }); } catch (_) { return []; } })(),
     stockClientReportId: `tech-web-stock-${techId}-${Date.now()}`,
+    installTemplate: gudangV194.installTemplate(),
+    taskCategories: gudangPolicy.TASK_CATEGORIES,
+    expenseCategories: gudangPolicy.EXPENSE_CATEGORIES,
+    myExpenses: gudangV194.listExpenses(
+      { role: 'technician', technicianId: techId }, { limit: 20 }),
     msg: flashMsg(req)
   });
 });
@@ -514,7 +551,9 @@ router.post('/stock-usage', requireTechSession, verifiedImageUpload(upload.singl
       technicianId: req.session.techId,
       technicianName: req.session.techName || 'Teknisi',
       usageStatus: 'used',
+      taskCategory: req.body.task_category,
       items,
+      oldItems: parseTechWebOldItems(req.body || {}),
       note,
       photoPath: req.file ? '/uploads/tickets/' + req.file.filename : '',
       photoSource: req.body.photo_source,
@@ -543,6 +582,29 @@ router.post('/stock-usage', requireTechSession, verifiedImageUpload(upload.singl
       try { fs.unlinkSync(req.file.path); } catch (_) {}
     }
     req.session._msg = { type: 'error', text: 'Gagal laporan stok: ' + e.message };
+  }
+  res.redirect('/tech');
+});
+
+// Pengeluaran lapangan teknisi web: foto bukti wajib, admin verifikasi.
+router.post('/expenses', requireTechSession, verifiedImageUpload(upload.single('photo'), '/tech'), (req, res) => {
+  try {
+    if (!req.file) throw new Error('Pengeluaran lapangan wajib foto bukti.');
+    const data = gudangV194.createExpense({ ...(req.body || {}),
+      photoPath: '/uploads/tickets/' + req.file.filename,
+      clientRef: req.body.client_ref ||
+        ('tech-web-expense-' + req.session.techId + '-' + Date.now()),
+      actor: { role: 'technician', name: req.session.techName || 'Teknisi',
+        id: req.session.techId, technicianId: req.session.techId } });
+    if (data.duplicate && data.expense.photo_path !== '/uploads/tickets/' + req.file.filename) {
+      try { fs.unlinkSync(req.file.path); } catch (_) {}
+    }
+    req.session._msg = { type: 'success', text: data.duplicate
+      ? 'Pengeluaran sudah pernah tercatat, tidak dicatat lagi.'
+      : 'Pengeluaran lapangan tercatat, menunggu verifikasi admin.' };
+  } catch (e) {
+    if (req.file) { try { fs.unlinkSync(req.file.path); } catch (_) {} }
+    req.session._msg = { type: 'error', text: 'Gagal pengeluaran: ' + e.message };
   }
   res.redirect('/tech');
 });
@@ -626,12 +688,18 @@ router.post('/tickets/:id/update', requireTechSession, verifiedImageUpload(uploa
         }
         if (!sopResult.ok) throw new Error(sopChecklist.sopChecklistError(sopResult.missing));
         const stockItems = parseTechWebStockItems(req.body || {});
-        const usageStatus = techStockReports.normalizeUsageStatus(req.body || {}, stockItems);
+        const taskCategory = req.body.task_category || ticket.category;
+        const noStockTask = !gudangPolicy
+          .taskStockRequirement(taskCategory, ticket).askStock;
+        let usageStatus = techStockReports.normalizeUsageStatus(req.body || {}, stockItems);
+        if (noStockTask && !stockItems.length) usageStatus = 'none';
         if (!usageStatus) {
-          throw new Error('Laporan stok wajib: pilih ada bahan terpakai atau tidak pakai bahan sebelum tiket selesai.');
+          throw new Error('Laporan stok wajib: pilih ada bahan terpakai atau Tidak Pakai Barang + alasan sebelum tiket selesai.');
         }
-        // Konfirmasi barang/noGoods eksplisit sama APK; foto tidak wajib.
-        webGoods = parseTechWebGoodsConfirmation(req.body || {});
+        // Cek Jalur/Cek Gangguan tidak ditanya barang sama sekali.
+        webGoods = noStockTask && !stockItems.length
+          ? { items: [], noGoods: true }
+          : parseTechWebGoodsConfirmation(req.body || {});
         const prior = techStockReports.validTicketStockReport(Number(ticketId));
         if (prior && prior.usage_status !== usageStatus) {
           throw new Error('Deklarasi stok berbeda dengan laporan yang sudah masuk; hubungi admin untuk koreksi.');
@@ -664,7 +732,9 @@ router.post('/tickets/:id/update', requireTechSession, verifiedImageUpload(uploa
             customerId: ticket.customer_id || null,
             customerName: ticket.customer_name || '',
             usageStatus,
+            taskCategory,
             items: stockItems,
+            oldItems: parseTechWebOldItems(req.body || {}),
             note: String(req.body.stock_note || '').trim(),
             noMaterialReason: evidenceInput.noMaterialReason,
             photoPath: '',

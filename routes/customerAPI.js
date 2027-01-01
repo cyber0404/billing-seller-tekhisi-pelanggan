@@ -34,6 +34,9 @@ const techStockReports = require('../services/techStockReportService');
 const sopChecklist = require('../utils/techSopChecklist');
 const techStockHoldings = require('../services/techStockHoldingService');
 const techStockTransfers = require('../services/techStockTransferService');
+// v194 lingkup 2 gudang/tugas/pengeluaran (non-pembayaran).
+const gudangV194 = require('../services/gudangV194Service');
+const gudangPolicy = require('../utils/gudangV194Policy');
 const customerTicketRatings = require('../services/customerTicketRatingService');
 const ticketChat = require('../services/ticketChatService');
 const techChatTemplates = require('../utils/techChatTemplates');
@@ -1380,22 +1383,42 @@ router.get('/app/admin/notifications', requireStaffNotifyAuth, (req, res) => {
     if (role === 'tech' && actorId &&
         (req.query.notifPerm !== undefined ||
          req.query.notifChannel !== undefined ||
-         req.query.batteryExempt !== undefined)) {
+         req.query.batteryExempt !== undefined ||
+         req.query.notifMediaVolume !== undefined ||
+         req.query.notifAlarmVolume !== undefined ||
+         req.query.notifDndBlocking !== undefined ||
+         req.query.notifCriticalChannel !== undefined)) {
       try {
         adminNotify.recordTechNotifHealth(actorId, {
           notifPerm: req.query.notifPerm,
           notifChannel: req.query.notifChannel,
-          batteryExempt: req.query.batteryExempt
+          batteryExempt: req.query.batteryExempt,
+          notifMediaVolume: req.query.notifMediaVolume,
+          notifAlarmVolume: req.query.notifAlarmVolume,
+          notifDndBlocking: req.query.notifDndBlocking,
+          notifCriticalChannel: req.query.notifCriticalChannel
         });
       } catch (_) {}
     }
-    const page = adminNotify.listNotificationsPage(
-      afterId, Number(req.query.limit) || 100, role, actorId);
+    // HP baru/login pertama teknisi: ?fresh=1 = event segar
+    // 24 jam terakhir + cursor terbaru, tugas segar tidak
+    // dilewatkan dan event lama tidak membanjiri. Sesudah itu
+    // polling afterId=cursor seperti biasa.
+    const fresh = role === 'tech' &&
+      ['1', 'true', 'yes'].includes(String(req.query.fresh || '').toLowerCase());
+    const page = fresh
+      ? adminNotify.listFreshNotificationsPage(
+          Number(req.query.limit) || 100, role, actorId)
+      : adminNotify.listNotificationsPage(
+          afterId, Number(req.query.limit) || 100, role, actorId);
     res.json({
       success: true,
       data: page.data,
       cursor: page.cursor,
       badge: page.badge,
+      fresh: Boolean(page.fresh),
+      freshWindowMs: page.freshWindowMs || null,
+      freshSinceTs: page.freshSinceTs || null,
       lastReadId: adminNotify.lastReadId(role, actorId),
       latestNotificationId: page.latestNotificationId
     });
@@ -6929,7 +6952,13 @@ router.get('/app/admin/inventory', requireAdminApiAuth, requireAdminOnlyApiAuth,
     res.set('Cache-Control', 'no-store');
     res.json({
       success: true,
-      data: { items, itemCount: items.length, lowStockCount: lowStock.length, technicians, holdingsByTechnician, categories: inventorySvc.getAllCategories() || [], updatedAt: new Date().toISOString() }
+      data: { items, itemCount: items.length, lowStockCount: lowStock.length, technicians, holdingsByTechnician, categories: inventorySvc.getAllCategories() || [],
+        warehouseCategories: gudangPolicy.WAREHOUSE_CATEGORIES,
+        taskCategories: gudangPolicy.TASK_CATEGORIES,
+        stockValue: isAdminUtama ? gudangV194.stockValue(gudangAdminActor(req)) : null,
+        installTemplate: gudangV194.installTemplate(),
+        stats: inventorySvc.getInventoryStats(),
+        updatedAt: new Date().toISOString() }
     });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
@@ -7035,8 +7064,13 @@ router.post('/app/admin/inventory/item/:id/edit', requireAdminApiAuth, requireAd
     return { item: svc.getItemById(params.id) };
   }, d => `Barang ${d.item?.name || ''} diperbarui.`));
 router.post('/app/admin/inventory/item/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth,
-  adminInventoryAction((svc, body, params) => { svc.deleteItem(params.id); return { id: Number(params.id) }; },
-    () => 'Barang dihapus.'));
+  adminInventoryAction((svc, body, params, actor) => {
+    if (String(body.reason || body.delete_reason || '').trim().length >= 3) {
+      return gudangV194.deleteItemAdmin(params.id,
+        { ...body, actor: { role: 'admin', name: actor } });
+    }
+    svc.deleteItem(params.id); return { id: Number(params.id) };
+  }, () => 'Barang dihapus.'));
 router.post('/app/admin/inventory/stock/add', requireAdminApiAuth, requireAdminOnlyApiAuth,
   adminInventoryAction((svc, body, params, actor) => svc.addStock({
     ...body, item_id: body.item_id || body.itemId,
@@ -7060,6 +7094,159 @@ router.post('/app/admin/inventory/stock/return', requireAdminApiAuth, requireAdm
 
 router.post('/app/admin/stock-holdings/issue', requireAdminApiAuth, requireAdminOnlyApiAuth, adminStockHoldingTransfer('issue'));
 router.post('/app/admin/stock-holdings/return', requireAdminApiAuth, requireAdminOnlyApiAuth, adminStockHoldingTransfer('return'));
+// ─── v194 LINGKUP 2: GUDANG/TUGAS/PENGELUARAN (non-pembayaran) ─────
+// Satu data asli web+APK. Nilai stok/biaya/riwayat khusus admin
+// utama; pengeluaran lapangan teknisi foto bukti -> verifikasi.
+function gudangAdminActor(req) {
+  return { role: req.admin?.role || 'admin',
+    name: req.admin?.name || req.admin?.username || 'Admin',
+    id: req.admin?.id || null };
+}
+function gudangError(res, e) {
+  res.status(e.statusCode || 400).json({ success: false, message: e.message });
+}
+router.get('/app/admin/gudang/summary', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const actor = gudangAdminActor(req);
+    const inventorySvc = require('../services/inventoryService');
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data: {
+      items: inventorySvc.getAllItems() || [],
+      categories: inventorySvc.getAllCategories() || [],
+      expenseCategories: db.prepare(
+        'SELECT * FROM expense_categories ORDER BY name ASC').all(),
+      warehouseCategories: gudangPolicy.WAREHOUSE_CATEGORIES,
+      taskCategories: gudangPolicy.TASK_CATEGORIES,
+      stats: inventorySvc.getInventoryStats(),
+      stockValue: gudangV194.stockValue(actor),
+      installTemplate: gudangV194.installTemplate(),
+      pendingExpenses: gudangV194.listExpenses(actor, { status: 'pending', limit: 100 }),
+      pendingStockReports: techStockReports.listTechStockReports({ status: 'pending', limit: 100 }),
+      holdingsByTechnician: techStockHoldings.summaryByTechnician(),
+      updatedAt: new Date().toISOString(),
+    } });
+  } catch (e) { gudangError(res, e); }
+});
+router.get('/app/admin/gudang/history', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: gudangV194.listChangeHistory(
+      gudangAdminActor(req), { entityType: req.query.entityType,
+        entityId: req.query.entityId, limit: req.query.limit }) });
+  } catch (e) { gudangError(res, e); }
+});
+router.get('/app/admin/gudang/task-cost', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: gudangV194.taskCost(
+      gudangAdminActor(req), { ticketId: req.query.ticketId,
+        reportId: req.query.reportId }) });
+  } catch (e) { gudangError(res, e); }
+});
+router.post('/app/admin/gudang/category', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const kind = String(req.body?.kind || 'warehouse').toLowerCase();
+    const name = String(req.body?.name || '').trim().slice(0, 100);
+    if (!name) throw new Error('Nama kategori wajib diisi.');
+    gudangV194.ensureGudangV194Schema(db);
+    let id;
+    // Paket teknisi: kategori gudang saja. Kategori pengeluaran
+    // umum v194 tidak disambungkan (pengeluaran lapangan teknisi
+    // memakai kategori baku dari policy).
+    if (kind === 'expense') {
+      throw new Error('Kategori pengeluaran umum tidak tersedia di paket teknisi; endpoint ini khusus kategori gudang.');
+    } else {
+      const svc = require('../services/inventoryService');
+      id = Number(svc.createCategory({ name,
+        description: req.body?.description || '' }).lastInsertRowid);
+    }
+    res.status(201).json({ success: true, data: { id, name, kind },
+      message: 'Kategori ' + name + ' ditambahkan.' });
+  } catch (e) { gudangError(res, e); }
+});
+router.post('/app/admin/gudang/stock/:id/update', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const data = gudangV194.updateStockBatch(req.params.id,
+      { ...(req.body || {}), actor: gudangAdminActor(req) });
+    res.json({ success: true, data, message: 'Stok diperbarui, sisa dihitung ulang: ' +
+      (data.display || data.remaining_stock) });
+  } catch (e) { gudangError(res, e); }
+});
+router.post('/app/admin/gudang/stock/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const data = gudangV194.deleteStockBatch(req.params.id,
+      { ...(req.body || {}), actor: gudangAdminActor(req) });
+    res.json({ success: true, data, message: 'Baris stok dihapus, sisa dihitung ulang.' });
+  } catch (e) { gudangError(res, e); }
+});
+router.post('/app/admin/gudang/item/:id/delete', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const data = gudangV194.deleteItemAdmin(req.params.id,
+      { ...(req.body || {}), actor: gudangAdminActor(req) });
+    res.json({ success: true, data, message: 'Barang dan stoknya dihapus (riwayat admin tersimpan).' });
+  } catch (e) { gudangError(res, e); }
+});
+// Verifikasi pengeluaran LAPANGAN TEKNISI saja (foto bukti ->
+// admin setujui/tolak). Pengeluaran umum admin v194 (rinci/
+// laporan CSV/PDF/edit/hapus) tidak disambungkan di paket ini.
+router.post('/app/admin/expenses/:id/verify', requireAdminApiAuth, requireAdminOnlyApiAuth, (req, res) => {
+  try {
+    const data = gudangV194.verifyExpense(req.params.id,
+      { ...(req.body || {}), actor: gudangAdminActor(req) });
+    res.json({ success: true, data,
+      message: data.expense.verification_status === 'rejected'
+        ? 'Pengeluaran ditolak beralasan' +
+          (data.restored.length ? ', stok beli dikeluarkan tepat sekali.' : '.') +
+          (data.unrestored.length ? ' Sebagian stok perlu review manual.' : '')
+        : 'Pengeluaran terverifikasi.' });
+  } catch (e) { gudangError(res, e); }
+});
+// Pengeluaran lapangan teknisi: foto bukti wajib, admin verifikasi.
+router.post('/app/tech/expenses', requireTechApiAuth, techUpload.single('photo'), (req, res) => {
+  let savedPath = '';
+  try {
+    const actor = resolveTechActor(req, { requireTechId: true });
+    const body = { ...(req.body || {}) };
+    const buffer = req.file?.buffer || decodeBase64Image(
+      body.photoBase64 || body.photo_base64 || body.photo, 'Foto bukti pengeluaran');
+    if (!buffer) throw techErr(400, 'Pengeluaran lapangan wajib foto bukti.');
+    savedPath = saveVerifiedImage(buffer, 'expenses',
+      'expense-tech-' + actor.techId, 1024).filePath;
+    const data = gudangV194.createExpense({ ...body, photoPath: savedPath,
+      actor: { role: 'technician', name: actor.tech?.name || 'Teknisi',
+        id: actor.techId, technicianId: actor.techId } });
+    if (data.duplicate && data.expense.photo_path !== savedPath) {
+      removeUploadedFile(savedPath);
+    }
+    res.status(data.duplicate ? 200 : 201).json({ success: true, data,
+      message: data.duplicate
+        ? 'Pengeluaran sudah pernah tercatat, tidak dicatat lagi.'
+        : 'Pengeluaran lapangan tercatat, menunggu verifikasi admin.' });
+  } catch (e) {
+    if (savedPath) removeUploadedFile(savedPath);
+    handleTechError(res, e);
+  }
+});
+router.get('/app/tech/expenses', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = resolveTechActor(req, { requireTechId: true });
+    const data = gudangV194.listExpenses(
+      { role: 'technician', technicianId: actor.techId },
+      { status: req.query.status, limit: req.query.limit });
+    gudangV194.ensureGudangV194Schema(db);
+    res.json({ success: true, data,
+      categories: db.prepare('SELECT name FROM expense_categories ORDER BY name').all().map(r => r.name) });
+  } catch (e) { handleTechError(res, e); }
+});
+router.post('/app/tech/expenses/:id/update', requireTechApiAuth, (req, res) => {
+  try {
+    const actor = resolveTechActor(req, { requireTechId: true });
+    const data = gudangV194.updateExpense(req.params.id,
+      { ...(req.body || {}),
+        actor: { role: 'technician', name: actor.tech?.name || 'Teknisi',
+          id: actor.techId, technicianId: actor.techId } });
+    res.json({ success: true, data, message: 'Pengeluaran pending diperbarui.' });
+  } catch (e) { handleTechError(res, e); }
+});
+
 
 // ─── ADMIN NATIVE: TIKET DUKUNGAN ───────────────────────────────────────────
 // ── Admin: SEMUA chat teknisi<->pelanggan (kasir ditolak, admin utama saja) ──
@@ -8625,6 +8812,24 @@ router.post('/app/tech/customers/create', requireTechApiAuth, async (req, res) =
 });
 
 // ─── TEKNISI NATIVE: ABSENSI ────────────────────────────────────────────────
+// Policy radius teknisi SATU SUMBER server (paket teknisi
+// 2027-01-01): nilai sama persis Pengaturan web admin —
+// attendance_geofencing + attendance_radius (10-1000, bawaan 100)
+// + office_lat/lng, dan pagar area tugas tech_task_geofence_*
+// (50-5000 bawaan 500, konfirmasi 1-60 bawaan 3). APK wajib
+// membaca dari sini (juga ikut di attendance/today), bukan
+// angka bawaan aplikasi. Nilai kosong/rusak = valid/configured
+// false berlabel jujur; geofence aktif + titik kantor kosong =
+// absensi fail-closed di server. Ini radius lokasi, bukan RADIUS.
+router.get('/app/tech/radius-policy', requireTechApiAuth, (req, res) => {
+  try {
+    resolveTechActor(req);
+    const policy = require('../services/attendanceService').getRadiusPolicy();
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data: { ...policy,
+      serverTime: techNowLocal() } });
+  } catch (e) { handleTechError(res, e); }
+});
 router.get('/app/tech/attendance/today', requireTechApiAuth, (req, res) => {
   try {
     const techId = resolveTechId(req);
@@ -8666,6 +8871,12 @@ router.get('/app/tech/attendance/today', requireTechApiAuth, (req, res) => {
         attendanceStatus: session.status,
         dailyReportSubmitted: Boolean(dailyReport),
         dailyReportDate: dailyReport ? dailyReport.report_date : null,
+        // Policy radius satu sumber server (sama GET
+        // /app/tech/radius-policy) agar APK sinkron web admin
+        // tanpa panggilan tambahan.
+        radiusPolicy: (() => { try {
+          return require('../services/attendanceService').getRadiusPolicy();
+        } catch (_) { return null; } })(),
         checkoutRequiresDailyReport: !isAdmin && !session.zombieSession
       }
     });
@@ -9240,6 +9451,12 @@ router.post('/auth/login', apiLoginRateLimiter, (req, res) => {
     return res.status(400).json({ success: false, message: 'Password harus diisi.' });
   }
 
+  // Login ambigu antarperan ditolak jujur (paket teknisi
+  // 2027-01-01): SEMUA peran staf dicek dulu; username+password
+  // yang cocok lebih dari satu peran TIDAK dimenangkan peran
+  // pertama. Admin wajib membuat username unik lintas peran.
+  const staffMatches = [];
+
   // 1. Check Root Administrator
   const adminUser = String(getSetting('admin_username', 'admin')).trim();
   const adminPass = String(getSetting('admin_password', '') || '');
@@ -9247,41 +9464,42 @@ router.post('/auth/login', apiLoginRateLimiter, (req, res) => {
     ? moneyPolicy.verifyPasswordStored(adminPass, inputPass)
     : { ok: false, needsMigration: false };
   if (adminCheck.ok) {
-    // Migrasi aman: password admin polos lama tetap bisa login,
-    // lalu langsung disimpan ter-hash (scrypt). Imam tidak terkunci.
-    if (adminCheck.needsMigration) {
-      try {
-        saveSettings({ admin_password: moneyPolicy.hashPasswordScrypt(inputPass) });
-      } catch (_) {}
-    }
-    // Nomor WA admin root = nomor perusahaan/admin di pengaturan server
-    // (sumber sama dengan /ping). Tanpa ini APK menampilkan
-    // "Nomor WA belum terbaca" karena user.phone tidak pernah dikirim.
-    const adminPhone = getResolvedAdminPhone(getSettingsWithCache());
-    const adminObj = { id: 1, name: 'Administrator', username: adminUser, role: 'admin', phone: adminPhone };
-    const token = generateApiToken({ id: 1, adminId: 1, name: 'Administrator', username: adminUser, role: 'admin' });
-    return res.json({
-      success: true,
-      message: 'Login Administrator berhasil.',
-      role: 'admin',
-      token,
-      user: adminObj
-    });
+    staffMatches.push({ role: 'admin', respond: () => {
+      // Migrasi aman: password admin polos lama tetap bisa login,
+      // lalu langsung disimpan ter-hash (scrypt). Imam tidak terkunci.
+      if (adminCheck.needsMigration) {
+        try {
+          saveSettings({ admin_password: moneyPolicy.hashPasswordScrypt(inputPass) });
+        } catch (_) {}
+      }
+      const adminPhone = getResolvedAdminPhone(getSettingsWithCache());
+      const adminObj = { id: 1, name: 'Administrator', username: adminUser, role: 'admin', phone: adminPhone };
+      const token = generateApiToken({ id: 1, adminId: 1, name: 'Administrator', username: adminUser, role: 'admin' });
+      return res.json({
+        success: true,
+        message: 'Login Administrator berhasil.',
+        role: 'admin',
+        token,
+        user: adminObj
+      });
+    } });
   }
 
   // 2. Check Cashier
   try {
     const cashier = adminSvc.authenticateCashier(inputUser, inputPass);
     if (cashier && customerSvc.strictPositiveId(cashier.id) !== null) {
-      const cashierObj = { id: cashier.id, name: cashier.name, username: cashier.username, role: 'cashier', phone: cashier.phone || getResolvedAdminPhone(getSettingsWithCache()) };
-      const token = generateApiToken({ id: cashier.id, cashierId: cashier.id, name: cashier.name, username: cashier.username, role: 'cashier' });
-      return res.json({
-        success: true,
-        message: 'Login Kasir berhasil.',
-        role: 'cashier',
-        token,
-        user: cashierObj
-      });
+      staffMatches.push({ role: 'cashier', respond: () => {
+        const cashierObj = { id: cashier.id, name: cashier.name, username: cashier.username, role: 'cashier', phone: cashier.phone || getResolvedAdminPhone(getSettingsWithCache()) };
+        const token = generateApiToken({ id: cashier.id, cashierId: cashier.id, name: cashier.name, username: cashier.username, role: 'cashier' });
+        return res.json({
+          success: true,
+          message: 'Login Kasir berhasil.',
+          role: 'cashier',
+          token,
+          user: cashierObj
+        });
+      } });
     }
   } catch (_) {}
 
@@ -9289,15 +9507,17 @@ router.post('/auth/login', apiLoginRateLimiter, (req, res) => {
   try {
     const agent = agentSvc.authenticate(inputUser, inputPass);
     if (agent && customerSvc.strictPositiveId(agent.id) !== null) {
-      const agentObj = { id: agent.id, name: agent.name, phone: agent.phone || '', username: agent.username, role: 'agent' };
-      const token = generateApiToken({ id: agent.id, agentId: agent.id, name: agent.name, phone: agent.phone, username: agent.username, role: 'agent' });
-      return res.json({
-        success: true,
-        message: 'Login Agen berhasil.',
-        role: 'agent',
-        token,
-        user: agentObj
-      });
+      staffMatches.push({ role: 'agent', respond: () => {
+        const agentObj = { id: agent.id, name: agent.name, phone: agent.phone || '', username: agent.username, role: 'agent' };
+        const token = generateApiToken({ id: agent.id, agentId: agent.id, name: agent.name, phone: agent.phone, username: agent.username, role: 'agent' });
+        return res.json({
+          success: true,
+          message: 'Login Agen berhasil.',
+          role: 'agent',
+          token,
+          user: agentObj
+        });
+      } });
     }
   } catch (_) {}
 
@@ -9305,15 +9525,17 @@ router.post('/auth/login', apiLoginRateLimiter, (req, res) => {
   try {
     const collector = adminSvc.authenticateCollector(inputUser, inputPass);
     if (collector && customerSvc.strictPositiveId(collector.id) !== null) {
-      const collectorObj = { id: collector.id, name: collector.name, phone: collector.phone || '', username: collector.username, role: 'collector' };
-      const token = generateApiToken({ id: collector.id, collectorId: collector.id, name: collector.name, phone: collector.phone, username: collector.username, role: 'collector' });
-      return res.json({
-        success: true,
-        message: 'Login Kolektor berhasil.',
-        role: 'collector',
-        token,
-        user: collectorObj
-      });
+      staffMatches.push({ role: 'collector', respond: () => {
+        const collectorObj = { id: collector.id, name: collector.name, phone: collector.phone || '', username: collector.username, role: 'collector' };
+        const token = generateApiToken({ id: collector.id, collectorId: collector.id, name: collector.name, phone: collector.phone, username: collector.username, role: 'collector' });
+        return res.json({
+          success: true,
+          message: 'Login Kolektor berhasil.',
+          role: 'collector',
+          token,
+          user: collectorObj
+        });
+      } });
     }
   } catch (_) {}
 
@@ -9321,15 +9543,17 @@ router.post('/auth/login', apiLoginRateLimiter, (req, res) => {
   try {
     const tech = techSvc.authenticate(inputUser, inputPass);
     if (tech && customerSvc.strictPositiveId(tech.id) !== null) {
-      const techObj = { id: tech.id, name: tech.name, phone: tech.phone || '', username: tech.username, role: 'tech' };
-      const token = generateApiToken({ id: tech.id, techId: tech.id, name: tech.name, phone: tech.phone, username: tech.username, role: 'tech' });
-      return res.json({
-        success: true,
-        message: 'Login Teknisi berhasil.',
-        role: 'tech',
-        token,
-        user: techObj
-      });
+      staffMatches.push({ role: 'tech', respond: () => {
+        const techObj = { id: tech.id, name: tech.name, phone: tech.phone || '', username: tech.username, role: 'tech' };
+        const token = generateApiToken({ id: tech.id, techId: tech.id, name: tech.name, phone: tech.phone, username: tech.username, role: 'tech' });
+        return res.json({
+          success: true,
+          message: 'Login Teknisi berhasil.',
+          role: 'tech',
+          token,
+          user: techObj
+        });
+      } });
     }
   } catch (_) {}
 
@@ -9358,6 +9582,22 @@ router.post('/auth/login', apiLoginRateLimiter, (req, res) => {
   };
   const matchedWithPassword = matchedCustomers.filter(passwordMatches);
   const customer = matchedWithPassword.length === 1 ? matchedWithPassword[0] : null;
+
+  // Ambigu: cocok >1 peran staf, atau staf + pelanggan dengan
+  // username+password sama. Ditolak jujur, tidak ada token.
+  const roleMatchCount = staffMatches.length +
+    (matchedWithPassword.length ? 1 : 0);
+  if (roleMatchCount > 1) {
+    recordApiLogin(req, 'api', inputUser, false);
+    return res.status(409).json({
+      success: false,
+      code: 'AMBIGUOUS_ACCOUNT',
+      message: 'Username dan password ini cocok untuk lebih dari satu peran akun, jadi login ditolak agar tidak masuk peran yang salah. Hubungi admin untuk membuat username unik di setiap peran.'
+    });
+  }
+  if (staffMatches.length === 1) {
+    return staffMatches[0].respond();
+  }
 
   if (matchedCustomers.length && matchedWithPassword.length !== 1) {
     recordApiLogin(req, 'customer_api', inputUser, false);
@@ -12255,8 +12495,56 @@ function techTicketApi(row) {
     const ms = new Date(String(b).replace(' ', 'T')) - new Date(String(a).replace(' ', 'T'));
     return Number.isFinite(ms) && ms >= 0 ? Math.round(ms / 60000) : null;
   };
+  // Allowlist eksplisit (paket teknisi 2027-01-01): dulu
+  // ...row menyebar semua kolom tiket+pelanggan ke APK.
+  // Pool belum diambil (technician_id kosong) TIDAK membawa
+  // HP/alamat/koordinat/PPPoE/ODP pelanggan; nama+wilayah
+  // saja untuk memutuskan ambil. Sesudah diambil/ditugaskan
+  // kontak tampil untuk pemilik tugas. Nama penerima hanya
+  // bila berpelanggan (is_consumer), selain itu null.
+  const isPool = !(Number(row.technician_id) > 0);
+  const stockReq = gudangPolicy.taskStockRequirement(category, row);
+  const allow = {};
+  for (const k of [
+    'id', 'customer_id', 'subject', 'message', 'status',
+    'technician_id', 'technician_notes', 'created_at', 'updated_at',
+    'category', 'source', 'priority', 'due_at', 'scheduled_at',
+    'is_emergency', 'emergency_group_id', 'client_ticket_id',
+    'started_trip_at', 'arrived_at', 'work_started_at',
+    'completed_at', 'completion_notes', 'checklist_json',
+    'stock_usage_status', 'stock_report_id', 'tools_left',
+    'optical_rx_dbm', 'optical_tx_dbm', 'attenuation_db',
+    'optical_source', 'optical_recorded_at',
+    'speedtest_down_mbps', 'speedtest_up_mbps', 'speedtest_ping_ms',
+    'speedtest_at', 'warranty_days', 'warranty_until',
+    'rating_stars', 'rating_comment', 'rated_at',
+    'work_accepted', 'work_accepted_at', 'signed_at',
+    'customer_name', 'customer_area', 'technician_name',
+    'before_photo_count', 'after_photo_count',
+    'rx_photo_count', 'speedtest_photo_count'
+  ]) allow[k] = row[k] === undefined ? null : row[k];
+  if (!isPool) {
+    for (const k of ['customer_phone', 'customer_address',
+      'customer_lat', 'customer_lng', 'customer_pppoe_username',
+      'customer_odp_id', 'customer_pon_port']) {
+      allow[k] = row[k] === undefined ? null : row[k];
+    }
+  }
   return {
-    ...row,
+    ...allow,
+    pool: isPool,
+    contact_hidden: isPool,
+    contactHidden: isPool,
+    customer_phone: isPool ? null : allow.customer_phone,
+    customer_address: isPool ? null : allow.customer_address,
+    receiver_name: kindInfo.isConsumer ? (row.receiver_name || null) : null,
+    receiverName: kindInfo.isConsumer ? (row.receiver_name || null) : null,
+    signature_name: kindInfo.isConsumer ? (row.signature_name || null) : null,
+    has_customer: Number(row.customer_id) > 0,
+    receiver_required: kindInfo.isConsumer,
+    stock_requirement: stockReq,
+    stockRequirement: stockReq,
+    checklist_count: checklist.length,
     clientTicketId: row.client_ticket_id || null,
     // Jenis tugas/kategori + jadwal jelas untuk APK (v187):
     // task_kind 'umum' (Tugas Umum, checklist 5) atau
@@ -12926,9 +13214,12 @@ function ensureTicketStockReport(actor, row, input = {}, options = {}) {
   assertTicketNotCancelled(row);
   validateStockItemsQty(input);
   const items = techStockReports.parseItems(input);
-  const usageStatus = techStockReports.normalizeUsageStatus(input, items);
+  const stockReq = gudangPolicy.taskStockRequirement(
+    input.taskCategory ?? input.task_category ?? row.category, row);
+  let usageStatus = techStockReports.normalizeUsageStatus(input, items);
+  if (!usageStatus && !stockReq.askStock && !items.length) usageStatus = 'none';
   if (!usageStatus) {
-    throw techErr(400, 'Laporan stok wajib sebelum tiket selesai: pilih stockUsage="used" dan isi bahan, atau stockUsage="none" bila tidak pakai bahan.');
+    throw techErr(400, stockReq.message);
   }
   const existingMaterials = ticketStockMaterials(row.id);
   const existingReport = latestTicketStockReport(row.id);
@@ -12956,7 +13247,9 @@ function ensureTicketStockReport(actor, row, input = {}, options = {}) {
     accuracy: input.photoAccuracyM ?? input.accuracy ?? input.accuracyM,
     source: options.source || 'ticket',
     clientReportId: input.clientStockReportId || input.client_stock_report_id || input.clientReportId || null,
-    requirePhoto: options.requirePhoto !== false
+    requirePhoto: options.requirePhoto !== false,
+    taskCategory: stockReq.category,
+    oldItems: input.oldItems ?? input.old_items ?? []
   };
   if (usageStatus === 'none') {
     if (existingMaterials.length || (existingReport && existingReport.usage_status === 'used' && existingReport.status !== 'rejected')) {
@@ -13156,7 +13449,9 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
   }
   const existingReport = techStockReports.validTicketStockReport(row.id);
   const items = techStockReports.parseItems(input);
-  const usageStatus = techStockReports.normalizeUsageStatus(input, items);
+  const stockReqLegacy = gudangPolicy.taskStockRequirement(row.category, row);
+  const usageStatus = techStockReports.normalizeUsageStatus(input, items) ||
+    (!stockReqLegacy.askStock && !items.length ? 'none' : null);
   if (!existingReport && !usageStatus) {
     throw techErr(400, 'Tiket tidak bisa diselesaikan tanpa konfirmasi barang/laporan stok: kirim stockUsage="used" beserta bahan, atau stockUsage="none" bila tidak pakai bahan, plus daftar barang diterima atau noGoods. Foto tidak wajib.');
   }
@@ -13172,9 +13467,13 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
   // berpelanggan, juga bila laporan sah sudah masuk. Tugas
   // tanpa pelanggan (customer_id NULL) tidak dipaksa
   // konfirmasi barang/penerima.
-  const hasCustomer = Boolean(row.customer_id);
+  // Berpelanggan = SATU definisi isConsumerTicket (checklist 8
+  // + nama penerima); kategori umum/pemeliharaan/cek-jalur/stok
+  // atau tanpa customer_id = tugas umum (checklist 5, tanpa
+  // penerima), walau customer_id terisi.
+  const hasCustomer = require('../utils/techTaskSop').isConsumerTicket(row);
   const goods = parseGoodsConfirmation(input,
-    { requireExplicit: hasCustomer });
+    { requireExplicit: hasCustomer && stockReqLegacy.askStock });
   const tech = techSvc.getTechById(actorTechId);
   const actor = { techId: actorTechId, tech, isAdmin: false, role: 'tech' };
   // Checklist SOP baku + label ekstra admin wajib juga lewat jalur
@@ -13196,9 +13495,10 @@ function assertLegacyTicketStockDeclaration(req, ticketId, techId, status) {
   // tidak bisa memulihkannya). Event goods_confirmation dibaca
   // techWaNotifyService untuk semua jalur WA selesai. Koreksi
   // berikutnya menulis event baru; yang terbaru yang menang.
-  const legacyReceiverName = String(input.receiverName ||
+  // Nama penerima hanya bila berpelanggan.
+  const legacyReceiverName = hasCustomer ? String(input.receiverName ||
     input.recipientName || input.signatureName ||
-    input.signerName || '').trim().slice(0, 200);
+    input.signerName || '').trim().slice(0, 200) : '';
   // Tanpa pelanggan + tanpa konfirmasi dikirim: jangan
   // menyimpan event barang palsu.
   if (hasCustomer || goods.items.length || goods.noGoods) db.prepare(`
@@ -13360,8 +13660,20 @@ function validateStockItemsQty(input = {}) {
   }
   if (!Array.isArray(items)) return;
   for (const it of items) {
+    // Dropcore boleh roll/meter (1 roll = 1000 meter): jumlah
+    // efektif meter, bukan quantity mentah.
+    if (it && (it.rolls !== undefined || it.meters !== undefined ||
+        it.unitInput || it.unit_input)) {
+      const conv = gudangPolicy.quantityToMeters(it, null);
+      if (!conv.ok || conv.meters > 1000000) {
+        throw techErr(400, conv.ok
+          ? 'Jumlah bahan melebihi batas 1.000.000 meter.'
+          : conv.message);
+      }
+      continue;
+    }
     const q = it?.quantity ?? it?.qty ?? it?.jumlah;
-    if (q === undefined || q === null || q === '' || !Number.isInteger(Number(q)) || Number(q) < 1 || Number(q) > 100000) {
+    if (q === undefined || q === null || q === '' || !Number.isInteger(Number(q)) || Number(q) < 1 || Number(q) > 1000000) {
       throw techErr(400, 'Jumlah bahan wajib bilangan bulat positif.');
     }
   }
@@ -13405,9 +13717,15 @@ function completeTicketCore(actor, ticketId, input, files) {
   // Tugas tanpa pelanggan (customer_id NULL, mis. Tugas
   // Umum): tidak ada penerima, jadi nama penerima, centang
   // diterima, dan konfirmasi barang tidak dipaksa.
-  const hasCustomer = Boolean(row.customer_id);
-  const receiverName = String(input.receiverName || input.recipientName ||
-    input.signatureName || input.signerName || '').trim();
+  // Berpelanggan = SATU definisi isConsumerTicket (checklist 8
+  // + nama penerima); kategori umum/pemeliharaan/cek-jalur/stok
+  // atau tanpa customer_id = tugas umum (checklist 5, tanpa
+  // penerima), walau customer_id terisi.
+  const hasCustomer = require('../utils/techTaskSop').isConsumerTicket(row);
+  // Nama penerima hanya bila berpelanggan.
+  const receiverName = hasCustomer ? String(input.receiverName ||
+    input.recipientName || input.signatureName ||
+    input.signerName || '').trim() : '';
   if (hasCustomer && !receiverName) throw techErr(400, 'Nama penerima pekerjaan wajib diisi.');
   const workAccepted = techBool(input.workAccepted ?? input.work_accepted ??
     input.accepted ?? input.pekerjaanDiterima);
@@ -13416,8 +13734,9 @@ function completeTicketCore(actor, ticketId, input, files) {
   if (hasCustomer && !workAccepted && !sigBuffer) {
     throw techErr(400, 'Centang "Pekerjaan diterima" wajib diisi sebelum tiket selesai.');
   }
+  const stockReqComplete = gudangPolicy.taskStockRequirement(row.category, row);
   const goods = parseGoodsConfirmation(input,
-    { requireExplicit: hasCustomer });
+    { requireExplicit: hasCustomer && stockReqComplete.askStock });
   validateStockItemsQty(input);
   // Teknisi tanpa take foto tugas: tugas umum tanpa
   // pelanggan tidak pernah dipaksa foto/RX/speedtest.
@@ -13441,9 +13760,10 @@ function completeTicketCore(actor, ticketId, input, files) {
   // deklarasi tetap diterima sebagai used demi antrean aplikasi lama,
   // tetapi selesai tanpa bahan DAN tanpa deklarasi tidak lagi bisa lolos.
   const stockItems = techStockReports.parseItems(input);
-  const stockUsage = techStockReports.normalizeUsageStatus(input, stockItems);
+  const stockUsage = techStockReports.normalizeUsageStatus(input, stockItems) ||
+    (!stockReqComplete.askStock && !stockItems.length ? 'none' : null);
   if (!stockUsage) {
-    throw techErr(400, 'Laporan stok wajib sebelum tiket selesai: pilih stockUsage="used" dan isi bahan, atau stockUsage="none" bila tidak pakai bahan.');
+    throw techErr(400, stockReqComplete.message);
   }
   if (stockUsage === 'none' && ticketStockMaterials(row.id).length) {
     throw techErr(409, 'Tiket ini sudah punya bahan tercatat, deklarasi tidak pakai bahan ditolak.');
@@ -13877,12 +14197,20 @@ router.get('/app/tech/customers/:id/network', requireTechApiAuth, async (req, re
     let modem;
     const tag = String(customer.genieacs_tag || customer.pppoe_username || '').trim();
     if (!tag) {
-      modem = { available: false, rxPowerDbm: null, reason: 'Pelanggan tidak punya tag ACS / username PPPoE untuk dicari di ACS.' };
+      modem = { available: false, rxPowerDbm: null, lastInform: null,
+          acsInformAgeSeconds: null, acsInformAgeLabel: null,
+          acsInformStale: null,
+          acsDataLabel: 'Umur inform ACS belum terbaca',
+          reason: 'Pelanggan tidak punya tag ACS / username PPPoE untuk dicari di ACS.' };
     } else {
       try {
         const device = await withTechTimeout(customerDevice.getCustomerDeviceData(tag), 8000, 'ACS');
         if (!device || device.status === 'Tidak ditemukan') {
-          modem = { available: false, rxPowerDbm: null, reason: 'Perangkat tidak ditemukan di ACS.' };
+          modem = { available: false, rxPowerDbm: null, lastInform: null,
+          acsInformAgeSeconds: null, acsInformAgeLabel: null,
+          acsInformStale: null,
+          acsDataLabel: 'Umur inform ACS belum terbaca',
+          reason: 'Perangkat tidak ditemukan di ACS.' };
         } else {
           const rx = techNum(device.rxPower);
           // Umur inform ACS + label data lama bila basi,
@@ -13911,7 +14239,11 @@ router.get('/app/tech/customers/:id/network', requireTechApiAuth, async (req, re
           };
         }
       } catch (err) {
-        modem = { available: false, rxPowerDbm: null, reason: 'ACS tidak bisa dihubungi: ' + err.message };
+        modem = { available: false, rxPowerDbm: null, lastInform: null,
+          acsInformAgeSeconds: null, acsInformAgeLabel: null,
+          acsInformStale: null,
+          acsDataLabel: 'Umur inform ACS belum terbaca',
+          reason: 'ACS tidak bisa dihubungi: ' + err.message };
       }
     }
     const odp = customer.odp_id ? odpPortInfo(customer.odp_id, techAreaFilter(actor)) : null;
@@ -14017,8 +14349,11 @@ router.get('/app/tech/tickets/:id/checklist', requireTechApiAuth, (req, res) => 
         category: apiRow.category,
         categoryLabel: apiRow.category_label,
         scheduledAt: apiRow.scheduledAt,
-        note: apiRow.kind === 'keluhan'
-          ? 'Checklist pelanggan 8 item wajib dicentang semua sebelum keluhan bisa diselesaikan.'
+        isConsumer: apiRow.is_consumer,
+        receiverRequired: apiRow.receiver_required,
+        stockRequirement: apiRow.stock_requirement,
+        note: apiRow.checklist_type === 'pelanggan'
+          ? 'Checklist pelanggan 8 item wajib dicentang semua sebelum tugas berpelanggan bisa diselesaikan.'
           : 'Checklist Tugas Umum 5 item wajib dicentang semua sebelum tugas bisa diselesaikan.'
       }
     });
@@ -14322,6 +14657,7 @@ router.get('/app/tech/inventory', requireTechApiAuth, (req, res) => {
   try {
     const actor = resolveTechActor(req);
     techStockHoldings.ensureTechStockHoldingSchema(db);
+    gudangV194.ensureGudangV194Schema(db);
     const q = String(req.query.q || '').trim();
     const categoryId = techInt(req.query.categoryId);
     const onlyAvailable = techBool(req.query.onlyAvailable);
@@ -14346,13 +14682,36 @@ router.get('/app/tech/inventory', requireTechApiAuth, (req, res) => {
       my_units: actor.techId
         ? db.prepare(`SELECT id, serial_number, quantity, condition, location FROM inventory_stock WHERE item_id = ? AND REPLACE(REPLACE(LOWER(TRIM(COALESCE(status,''))),'-','_'),' ','_') = 'with_technician' AND holder_technician_id = ? ORDER BY created_at ASC, id ASC LIMIT 100`).all(item.id, actor.techId)
         : []
-    }));
+    })).map(item => {
+      const { purchase_price, price, ...safe } = item;
+      const metered = gudangPolicy.isMeteredItem(item);
+      const disp = metered ? gudangPolicy.metersDisplay(
+        Number(item.stock_available || 0), item.roll_meters) : null;
+      return { ...safe, metered,
+        meters_per_roll: metered ? gudangPolicy.rollMetersOf(item) : null,
+        total_meters: disp ? disp.totalMeters : null,
+        rolls_whole: disp ? disp.rollsWhole : null,
+        remainder_meters: disp ? disp.remainderMeters : null,
+        stock_display: metered
+          ? gudangPolicy.metersDisplay(
+              Number(item.stock_available || 0) + Number(item.stock_mine || 0),
+              item.roll_meters).label
+          : null };
+    });
     const categories = db.prepare('SELECT * FROM inventory_categories ORDER BY name ASC').all();
     const myHoldings = actor.techId
       ? techStockHoldings.listHoldings({ technicianId: actor.techId }) : [];
     res.json({
       success: true,
-      data: { items, categories, my_holdings: myHoldings, technician_id: actor.techId || null },
+      data: { items, categories, my_holdings: myHoldings,
+        technician_id: actor.techId || null,
+        // Satu data gudang web admin-server-APK teknisi; harga
+        // beli/nilai stok tidak ikut (admin saja).
+        warehouseCategories: gudangPolicy.WAREHOUSE_CATEGORIES,
+        taskCategories: gudangPolicy.TASK_CATEGORIES,
+        oldItemDispositions: gudangPolicy.OLD_ITEM_DISPOSITIONS,
+        installTemplate: gudangV194.installTemplate(),
+        rollMeters: gudangPolicy.ROLL_METERS },
       total: items.length
     });
   } catch (e) { handleTechError(res, e); }
@@ -14889,7 +15248,19 @@ router.get('/app/tech/monitoring', requireTechApiAuth, async (req, res) => {
     // monitoring teknisi hanya jumlah/sesi/AP (lokasi+status).
     const safeData = techMapPrivacy.scrubTechMonitoring(data);
     res.set('Cache-Control', 'no-store');
-    res.json({ success: true, data: { ...safeData, latestEventId: techMonitoring.latestEventId() } });
+    // Label lingkup eksplisit global vs wilayah (paket teknisi
+    // 2027-01-01): angka pelanggan tersaring wilayah bila
+    // restricted; traffic/router infrastruktur bersama = global.
+    const scope = filter.isRestricted ? 'wilayah' : 'global';
+    res.json({ success: true, data: { ...safeData,
+      scope,
+      scopeLabel: filter.isRestricted
+        ? 'Wilayah tugas Anda: ' + (filter.areas || []).join(', ') +
+          ' (traffic/router tetap global infrastruktur bersama)'
+        : 'Global: semua wilayah',
+      areaScope: { restricted: Boolean(filter.isRestricted),
+        areas: filter.areas || [] },
+      latestEventId: techMonitoring.latestEventId() } });
   } catch (e) { handleTechError(res, e); }
 });
 router.get('/app/tech/monitoring/traffic', requireTechApiAuth, async (req, res) => {
@@ -14897,7 +15268,11 @@ router.get('/app/tech/monitoring/traffic', requireTechApiAuth, async (req, res) 
     resolveTechActor(req);
     const data = await techMonitoring.getTrafficSnapshot();
     res.set('Cache-Control', 'no-store');
-    res.json({ success: true, data });
+    // Traffic router = infrastruktur bersama, selalu GLOBAL
+    // (tidak bisa diturunkan per wilayah); berlabel jujur agar
+    // tidak dikira angka wilayah teknisi.
+    res.json({ success: true, data: { ...data, scope: 'global',
+      scopeLabel: 'Global: traffic router infrastruktur bersama, bukan per wilayah' } });
   } catch (e) { handleTechError(res, e); }
 });
 function scrubMonitoringEvents(events) {
@@ -14916,19 +15291,63 @@ function scrubMonitoringEvents(events) {
   };
   return scrub(Array.isArray(events) ? events : []);
 }
+// Event monitoring: teknisi berwilayah hanya event pelanggan
+// wilayahnya + event global/massal berlabel scope='global';
+// event pelanggan wilayah lain disaring di server.
+function scopeMonitoringEvents(actor, events) {
+  const filter = techAreaFilter(actor);
+  const norm = (v) => String(v || '').trim().toLowerCase()
+    .replace(/[\s_\-.\/\\–—()\[\]:;]+/g, ' ').trim();
+  const wanted = new Set((filter.areas || []).map(norm).filter(Boolean));
+  const areaOf = (customerId) => {
+    if (!customerId) return null;
+    try {
+      const c = db.prepare('SELECT area FROM customers WHERE id = ?')
+        .get(Number(customerId));
+      return c ? c.area : null;
+    } catch (_) { return null; }
+  };
+  const out = [];
+  for (const ev of events || []) {
+    const cid = ev.customerId ?? ev.customer_id ?? ev.payload?.customerId;
+    if (!filter.isRestricted || !cid || ev.isMass) {
+      out.push({ ...ev, scope: cid && filter.isRestricted ? 'wilayah' : 'global' });
+      continue;
+    }
+    const area = areaOf(cid);
+    if (area !== null && wanted.has(norm(area))) {
+      out.push({ ...ev, scope: 'wilayah', area });
+    }
+  }
+  return { events: out,
+    scope: filter.isRestricted ? 'wilayah' : 'global',
+    scopeLabel: filter.isRestricted
+      ? 'Wilayah tugas Anda: ' + (filter.areas || []).join(', ') +
+        ' + event global/massal berlabel global'
+      : 'Global: semua wilayah',
+    areaScope: { restricted: Boolean(filter.isRestricted),
+      areas: filter.areas || [] } };
+}
 router.get('/app/tech/monitoring/events', requireTechApiAuth, (req, res) => {
   try {
-    resolveTechActor(req);
+    const actor = resolveTechActor(req);
     const afterId = techInt(req.query.afterId) || 0;
-    const events = scrubMonitoringEvents(techMonitoring.listEvents(afterId, techInt(req.query.limit) || 100));
-    res.json({ success: true, data: events, latestEventId: techMonitoring.latestEventId() });
+    const scoped = scopeMonitoringEvents(actor,
+      scrubMonitoringEvents(techMonitoring.listEvents(afterId, techInt(req.query.limit) || 100)));
+    res.json({ success: true, data: scoped.events, scope: scoped.scope,
+      scopeLabel: scoped.scopeLabel, areaScope: scoped.areaScope,
+      latestEventId: techMonitoring.latestEventId() });
   } catch (e) { handleTechError(res, e); }
 });
 router.get('/app/tech/monitoring/events/history', requireTechApiAuth, (req, res) => {
   try {
-    resolveTechActor(req);
+    const actor = resolveTechActor(req);
     const limit = Math.min(200, Math.max(1, techInt(req.query.limit) || 100));
-    res.json({ success: true, data: scrubMonitoringEvents(techMonitoring.listEventHistory(limit, techInt(req.query.beforeId) || 0)), latestEventId: techMonitoring.latestEventId() });
+    const scoped = scopeMonitoringEvents(actor,
+      scrubMonitoringEvents(techMonitoring.listEventHistory(limit, techInt(req.query.beforeId) || 0)));
+    res.json({ success: true, data: scoped.events, scope: scoped.scope,
+      scopeLabel: scoped.scopeLabel, areaScope: scoped.areaScope,
+      latestEventId: techMonitoring.latestEventId() });
   } catch (e) { handleTechError(res, e); }
 });
 router.post('/app/tech/monitoring/ticket', requireTechApiAuth, (req, res) => {
