@@ -484,6 +484,7 @@ class SecurityWatchdogService {
       }
     }
 
+    try { require('./mikrotikService').invalidateActiveSessionsMapCache(); } catch (_) {}
     return { actionsTaken, isNewlyBlocked };
   }
 
@@ -588,6 +589,7 @@ class SecurityWatchdogService {
           error: String(err.message || err).slice(0, 160) });
         logger.warn(`[SecurityWatchdog] Gagal unblock di router ${r.name}: ${err.message}`);
       } finally {
+        try { mt.invalidateActiveSessionsMapCache(); } catch (_) {}
         if (conn && conn.api) { try { await conn.api.close(); } catch (_) {} }
       }
     }

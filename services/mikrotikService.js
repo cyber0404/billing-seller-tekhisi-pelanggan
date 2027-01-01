@@ -122,131 +122,252 @@ function createActiveSessionsCache(opts = {}) {
   const staleMs = Math.max(freshMs,
     Number(opts.staleMs ?? ACTIVE_SESSIONS_STALE_MS) || 0);
   const nowFn = typeof opts.now === 'function' ? opts.now : Date.now;
-  let state = null; // { ts, data:Map, complete }
-  let pending = null; // { gen, promise }
+  // state.sources: key `${routerId}:${type}` -> {routerId,type,ts,data:Map}
+  // Hasil sebagian hanya mengganti sumber yang berhasil; sumber
+  // gagal mempertahankan data+umur lamanya (tidak reset umur).
+  let state = null;
+  let pending = null;
   let generation = 0;
   let lastFailureAt = null;
+  let lastForceDoneAt = null;
   const failureRetryMs = Math.max(0,
     Number(opts.failureRetryMs ?? 10000) || 0);
+  const forceMinIntervalMs = Math.max(0,
+    Number(opts.forceMinIntervalMs ?? 2000) || 0);
 
-  function cloneWithMeta(source, meta) {
-    const out = new Map(source && source.data ? source.data : []);
-    out.stale = Boolean(meta.stale);
-    out.expired = Boolean(meta.expired);
-    out.incomplete = Boolean(meta.incomplete);
-    out.ageMs = meta.ageMs == null ? null : Math.max(0, Number(meta.ageMs) || 0);
-    out.fetchedAt = meta.fetchedAt == null ? null : meta.fetchedAt;
-    out.refreshing = Boolean(meta.refreshing);
+  function buildMap(refreshing) {
+    const now = nowFn();
+    const out = new Map();
+    const sourcesMeta = [];
+    let oldestTs = null;
+    let anyStale = false;
+    let anyExpired = false;
+    const typeOk = { pppoe: null, hotspot: null };
+    if (state) {
+      for (const src of state.sources.values()) {
+        const ageMs = Math.max(0, now - src.ts);
+        const expiredSrc = ageMs > staleMs;
+        const failedSrc = Boolean(state.failed && state.failed.has(src.key));
+        sourcesMeta.push({ routerId: src.routerId, type: src.type,
+          ok: !failedSrc && !expiredSrc, ageMs, fetchedAt: src.ts,
+          sessionCount: expiredSrc ? 0 : src.data.size });
+        if (oldestTs === null || src.ts < oldestTs) oldestTs = src.ts;
+        if (ageMs > freshMs) anyStale = true;
+        if (expiredSrc) anyExpired = true;
+        if (!expiredSrc) {
+          for (const [uname, session] of src.data.entries()) {
+            const prev = out.get(uname);
+            if (!prev) {
+              out.set(uname, { ...session, candidates: [session],
+                ambiguous: Boolean(session.ambiguous) });
+            } else {
+              prev.candidates.push(session);
+              if (String(prev.routerId) !== String(session.routerId) ||
+                  prev.type !== session.type) prev.ambiguous = true;
+            }
+          }
+        }
+      }
+      if (state.failed) {
+        for (const f of state.failed.values()) {
+          if (!state.sources.has(f.key)) {
+            sourcesMeta.push({ routerId: f.routerId, type: f.type,
+              ok: false, ageMs: null, fetchedAt: null, sessionCount: 0 });
+          }
+        }
+      }
+      for (const type of ['pppoe', 'hotspot']) {
+        const rel = sourcesMeta.filter((m) => m.type === type);
+        typeOk[type] = rel.length ? rel.every((m) => m.ok) : null;
+      }
+    }
+    const incomplete = !state || state.unknownRouters > 0 ||
+      Boolean(state.failed && state.failed.size) || anyExpired ||
+      state.sources.size === 0;
+    out.stale = Boolean(state && (anyStale || incomplete && oldestTs !== null &&
+      now - oldestTs > freshMs));
+    out.expired = Boolean(!state || state.sources.size === 0 ||
+      (oldestTs !== null && now - oldestTs > staleMs &&
+       sourcesMeta.every((m) => !m.ok)));
+    out.incomplete = incomplete;
+    out.ageMs = oldestTs === null ? null : Math.max(0, now - oldestTs);
+    out.fetchedAt = oldestTs;
+    out.refreshing = Boolean(refreshing);
+    out.sources = sourcesMeta;
+    out.completePppoe = typeOk.pppoe;
+    out.completeHotspot = typeOk.hotspot;
+    out.unknownRouters = state ? state.unknownRouters : 0;
     return out;
   }
-  function fromState(stale, refreshing) {
-    const ageMs = Math.max(0, nowFn() - state.ts);
-    return cloneWithMeta(state, {
-      stale, expired: false, incomplete: !state.complete,
-      ageMs, fetchedAt: state.ts, refreshing });
-  }
   function emptyUnknown(ageMs, fetchedAt) {
-    return cloneWithMeta(null, {
-      stale: true, expired: true, incomplete: true,
-      ageMs, fetchedAt, refreshing: false });
+    const out = new Map();
+    out.stale = true; out.expired = true; out.incomplete = true;
+    out.ageMs = ageMs == null ? null : Math.max(0, Number(ageMs) || 0);
+    out.fetchedAt = fetchedAt == null ? null : fetchedAt;
+    out.refreshing = false; out.sources = [];
+    out.completePppoe = null; out.completeHotspot = null;
+    out.unknownRouters = state ? state.unknownRouters : 0;
+    return out;
   }
-  function startRefresh(fetchFn) {
+  function oldestAge(now) {
+    if (!state || !state.sources.size) return null;
+    let oldest = null;
+    for (const src of state.sources.values()) {
+      if (oldest === null || src.ts < oldest) oldest = src.ts;
+    }
+    return Math.max(0, now - oldest);
+  }
+  function applyResult(result, fetchedAt) {
+    // Bentuk lama {data:Map, complete} tetap didukung fixture.
+    if (result && result.data instanceof Map && !Array.isArray(result.sources)) {
+      if (!result.complete && state && state.legacyComplete &&
+          fetchedAt - state.legacyTs <= staleMs) {
+        lastFailureAt = fetchedAt;
+        return buildMap(false);
+      }
+      const data = new Map();
+      for (const [uname, session] of result.data.entries()) {
+        data.set(String(uname).toLowerCase(),
+          session && typeof session === 'object' ? session : { username: uname });
+      }
+      state = { sources: new Map([['legacy:pppoe', {
+        key: 'legacy:pppoe', routerId: null, type: 'pppoe',
+        ts: fetchedAt, data }]]),
+        failed: result.complete ? new Map() : new Map([['legacy:pppoe',
+          { key: 'legacy:pppoe', routerId: null, type: 'pppoe' }]]),
+        unknownRouters: 0, legacyComplete: Boolean(result.complete),
+        legacyTs: fetchedAt };
+      // Data lengkap lama yang dipertahankan di atas tidak
+      // ditandai incomplete; bentuk lama sebagian tanpa data
+      // lama memang incomplete.
+      if (result.complete) lastFailureAt = null;
+      else lastFailureAt = fetchedAt;
+      const map = buildMap(false);
+      if (!result.complete && state.legacyComplete) map.incomplete = false;
+      return map;
+    }
+    const sources = result && Array.isArray(result.sources)
+      ? result.sources : [];
+    const nextSources = state ? new Map(state.sources) : new Map();
+    const failed = new Map();
+    let anyOk = false;
+    for (const src of sources) {
+      const key = String(src.key || `${src.routerId}:${src.type}`);
+      if (src.ok) {
+        anyOk = true;
+        const data = new Map();
+        for (const session of (Array.isArray(src.sessions) ? src.sessions : [])) {
+          const uname = String(session.username || '').trim().toLowerCase();
+          if (uname) data.set(uname, session);
+        }
+        nextSources.set(key, { key, routerId: src.routerId ?? null,
+          type: src.type, ts: fetchedAt, data });
+      } else {
+        failed.set(key, { key, routerId: src.routerId ?? null, type: src.type });
+        // Sumber gagal: data lama dipertahankan dengan ts lama.
+      }
+    }
+    // Router yang sudah tidak aktif/peran berubah: sumber lama
+    // yang tidak lagi diharapkan dibuang agar tidak basi selamanya.
+    if (sources.length) {
+      const expected = new Set(sources.map((src) =>
+        String(src.key || `${src.routerId}:${src.type}`)));
+      for (const key of [...nextSources.keys()]) {
+        if (!expected.has(key)) nextSources.delete(key);
+      }
+    }
+    state = { sources: nextSources, failed,
+      unknownRouters: Math.max(0, Number(result && result.unknownRouters) || 0),
+      legacyComplete: false, legacyTs: null };
+    lastFailureAt = (failed.size || state.unknownRouters) ? fetchedAt : null;
+    if (!anyOk && !nextSources.size) {
+      return emptyUnknown(null, fetchedAt);
+    }
+    return buildMap(false);
+  }
+  function startRefresh(fetchFn, isForce) {
     const gen = generation;
     const promise = (async () => {
       try {
         const result = await fetchFn();
-        const data = result && result.data instanceof Map
-          ? result.data : new Map();
-        const complete = Boolean(result && result.complete);
-        if (gen !== generation) return null; // hasil sebelum aksi dibuang
-        const fetchedAt = nowFn();
-        // Hasil sebagian tidak menimpa data lengkap yang masih
-        // boleh tampil basi: pelanggan router gagal tidak boleh
-        // berubah jadi terputus palsu.
-        if (!complete && state && state.complete &&
-            fetchedAt - state.ts <= staleMs) {
-          lastFailureAt = fetchedAt;
-          return { map: fromState(true, false), gen };
-        }
-        lastFailureAt = complete ? null : fetchedAt;
-        state = { ts: fetchedAt, data, complete };
-        return { map: fromState(false, false), gen };
+        if (gen !== generation) return null;
+        const map = applyResult(result, nowFn());
+        if (isForce) lastForceDoneAt = nowFn();
+        return { map, gen };
       } catch (_) {
         if (gen !== generation) return null;
         lastFailureAt = nowFn();
-        if (state && nowFn() - state.ts <= staleMs) {
-          return { map: fromState(true, false), gen };
+        if (isForce) lastForceDoneAt = nowFn();
+        const age = oldestAge(nowFn());
+        if (state && age !== null && age <= staleMs) {
+          const map = buildMap(false);
+          map.stale = true;
+          return { map, gen };
         }
-        return { map: emptyUnknown(
-          state ? Math.max(0, nowFn() - state.ts) : null,
-          state ? state.ts : null), gen };
+        return { map: emptyUnknown(age, null), gen };
       } finally {
         if (pending && pending.gen === gen) pending = null;
       }
     })();
     pending = { gen, promise };
-    // Refresh latar tidak boleh jadi unhandled rejection.
     promise.catch(() => {});
     return promise;
   }
   async function get(forceRefresh, fetchFn) {
     for (;;) {
       const now = nowFn();
-      const ageMs = state ? Math.max(0, now - state.ts) : null;
-      if (!forceRefresh && state && ageMs <= freshMs) {
-        return fromState(false, Boolean(pending));
+      const ageMs = oldestAge(now);
+      const hasUsable = Boolean(state && state.sources.size &&
+        ageMs !== null && ageMs <= staleMs);
+      if (!forceRefresh && hasUsable && ageMs <= freshMs &&
+          !(state.failed && state.failed.size) && !state.unknownRouters) {
+        return buildMap(Boolean(pending));
       }
-      if (!forceRefresh && state && ageMs <= staleMs) {
-        if (pending && pending.gen === generation) {
-          return fromState(true, true);
-        }
-        // Refresh latar baru gagal/sebagian: jangan menanya
-        // MikroTik tiap polling/retry, tunggu jeda singkat.
+      if (!forceRefresh && hasUsable) {
+        if (pending && pending.gen === generation) return buildMap(true);
         if (lastFailureAt !== null &&
             now - lastFailureAt < failureRetryMs) {
-          return fromState(true, false);
+          return buildMap(false);
         }
-        if (!pending) startRefresh(fetchFn);
-        return fromState(true, true);
+        if (ageMs <= freshMs) return buildMap(false);
+        if (!pending) startRefresh(fetchFn, false);
+        return buildMap(true);
       }
-      if (!forceRefresh && !state && !pending &&
-          lastFailureAt !== null &&
+      if (!forceRefresh && !pending && lastFailureAt !== null &&
           now - lastFailureAt < failureRetryMs) {
         return emptyUnknown(now - lastFailureAt, lastFailureAt);
       }
-      if (!forceRefresh && state && ageMs > staleMs && !pending &&
-          lastFailureAt !== null &&
-          now - lastFailureAt < failureRetryMs) {
-        return emptyUnknown(ageMs, state.ts);
+      // Force beruntun tidak menghajar MikroTik tanpa batas.
+      if (forceRefresh && !pending && hasUsable &&
+          lastForceDoneAt !== null &&
+          now - lastForceDoneAt < forceMinIntervalMs) {
+        return buildMap(false);
       }
       if (pending) {
         const waited = await pending.promise.catch(() => null);
         if (pending) continue;
-        // Refresh generasi sama yang baru selesai adalah jawaban
-        // force/tanpa-cache ini (termasuk basi berlabel bila hasil
-        // sebagian/gagal); generasi lama lanjut loop agar fetch
-        // sesudah invalidasi benar-benar dimulai.
         if (waited && waited.gen === generation) return waited.map;
         continue;
       }
-      const done = await startRefresh(fetchFn);
+      const done = await startRefresh(fetchFn, Boolean(forceRefresh));
       if (done && done.gen === generation) return done.map;
-      // Invalidasi terjadi saat fetch berjalan: ulangi dengan
-      // keadaan sesudah aksi, jangan pakai hasil lama.
     }
   }
   function invalidate() {
     generation++;
     state = null;
     lastFailureAt = null;
+    lastForceDoneAt = null;
   }
   return {
     get, invalidate,
-    peek: () => state ? fromState(nowFn() - state.ts > freshMs,
-      Boolean(pending)) : emptyUnknown(null, null),
+    peek: () => state ? buildMap(Boolean(pending))
+      : emptyUnknown(null, null),
     _state: () => ({ generation, hasState: Boolean(state),
-      ts: state ? state.ts : null,
-      complete: state ? state.complete : null,
+      ts: state && state.sources.size
+        ? Math.min(...[...state.sources.values()].map((x) => x.ts)) : null,
+      complete: state ? !(state.failed && state.failed.size) &&
+        !state.unknownRouters : null,
       pending: Boolean(pending) })
   };
 }
@@ -276,9 +397,11 @@ function cachedFailure(key) {
   if (hit) failureCache.delete(key);
   return null;
 }
-function rememberFailure(key, err) {
+function rememberFailure(key, err, ttlMs) {
+  const ttl = ttlMs === undefined || ttlMs === null
+    ? FAILURE_CACHE_MS : Math.max(0, Number(ttlMs) || 0);
   failureCache.set(key, {
-    until: Date.now() + FAILURE_CACHE_MS,
+    until: Date.now() + ttl,
     message: err && err.message ? err.message : String(err)
   });
 }
@@ -374,6 +497,17 @@ class MenuAdapter {
     const words = [`${this.basePath}/print`, ...this.filters];
     const res = await this.api.send(words);
     return Array.isArray(res) ? res.map(augmentRow) : [];
+  }
+
+  // Respons bukan array TIDAK boleh jadi daftar kosong sukses:
+  // pemanggil status wajib membedakan gagal vs benar-benar kosong.
+  async getStrict() {
+    const words = [`${this.basePath}/print`, ...this.filters];
+    const res = await this.api.send(words);
+    if (!Array.isArray(res)) {
+      throw new Error(`Respons MikroTik ${this.basePath} tidak valid`);
+    }
+    return res.map(augmentRow);
   }
 
   async getOnly() {
@@ -693,7 +827,7 @@ async function kickPppoeSessionsVerified(conn, username) {
   // berhasil padahal sesi lama tetap jalan (laporan Imam
   // 31 Des: profil pindah isolir, user tidak reconnect).
   const readMine = async () => {
-    const rows = await activeMenu.get();
+    const rows = await activeMenu.getStrict();
     return (Array.isArray(rows) ? rows : [])
       .filter((r) => norm(r.name) === norm(username));
   };
@@ -722,6 +856,7 @@ async function kickPppoeSessionsVerified(conn, username) {
     logger.info(`[MikroTik] Kicked ${list.length} active session(s) for user: ${username} (terbukti hilang${remain.length ? ', reconnect sesi baru' : ''})`);
   }
   if (!list.length) invalidateActiveSessionsMapCache();
+  invalidateActiveSessionsMapCache();
   return list.length;
 }
 
@@ -776,6 +911,9 @@ async function setPppoeProfile(username, profileName, routerId = null, opts = {}
     logger.error(`Error setting PPPoE profile for ${username}:`, e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -834,6 +972,9 @@ async function ensurePppoeActive(username, profileName, routerId = null, opts = 
     logger.error(`Error ensuring PPPoE active for ${username}:`, e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -852,6 +993,9 @@ async function kickPppoeUser(username, routerId = null) {
     }
     return kicked > 0;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -860,7 +1004,7 @@ async function kickHotspotSessionsVerified(conn, username) {
   const activeMenu = conn.client.menu('/ip/hotspot/active');
   const norm = (v) => String(v || '').trim().toLowerCase();
   const readMine = async () => {
-    const rows = await activeMenu.get();
+    const rows = await activeMenu.getStrict();
     return (Array.isArray(rows) ? rows : [])
       .filter((r) => norm(r.user) === norm(username));
   };
@@ -882,6 +1026,7 @@ async function kickHotspotSessionsVerified(conn, username) {
     listCache.delete(cacheKey(null, 'hotspotActive'));
     invalidateActiveSessionsMapCache();
   } else invalidateActiveSessionsMapCache();
+  invalidateActiveSessionsMapCache();
   return list.length;
 }
 
@@ -895,11 +1040,14 @@ async function kickHotspotUser(username, routerId = null) {
     conn = await getConnection(routerId);
     return (await kickHotspotSessionsVerified(conn, normalizedUsername)) > 0;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
 
-async function getPppoeSecrets(routerId = null) {
+async function getPppoeSecrets(routerId = null, opts = {}) {
   const ck = cacheKey(routerId, 'pppoeSecrets');
   const cached = getCachedList(ck, 5000); // Reduced cache to 5s for real-time consistency
   if (cached) return cached;
@@ -922,23 +1070,24 @@ async function getPppoeSecrets(routerId = null) {
       // Fallback: try without proplist if timeout occurs
       logger.warn(`[MikroTik] Timeout with proplist, trying full query: ${timeoutErr.message}`);
       const allRows = await withTimeout(
-        conn.client.menu('/ppp/secret').get(),
+        conn.client.menu('/ppp/secret').getStrict(),
         30000, // 30 second timeout for fallback
         'getPppoeSecrets-fallback'
       );
       // Filter only pppoe service
-      rows = Array.isArray(allRows) ? allRows.filter(r => {
+      rows = allRows.filter(r => {
         const svc = String(r?.service || '').toLowerCase();
         return svc === 'pppoe' || svc === 'any' || !svc;
-      }) : [];
+      });
     }
-    if (!Array.isArray(rows) && opts && opts.throwOnError) {
-      throw new Error('Respons sesi PPPoE tidak valid');
+    if (!Array.isArray(rows)) {
+      throw new Error('Respons secret PPPoE tidak valid');
     }
-    const mapped = Array.isArray(rows) ? rows.map(augmentRow) : [];
+    const mapped = rows.map(augmentRow);
     setCachedList(ck, mapped);
     return mapped;
   } catch (e) {
+    if (opts && opts.throwOnError) throw e;
     logger.error('Error getting PPPoE secrets:', e);
     // Return cached data if available, even if expired
     const staleCache = listCache.get(ck);
@@ -983,6 +1132,9 @@ async function addPppoeSecret(data, routerId = null) {
     invalidateActiveSessionsMapCache();
     return res;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -1046,6 +1198,9 @@ async function updatePppoeSecret(id, data, routerId = null) {
     return { res, passwordSkipped,
       passwordUpdated: Boolean(safe.password && explicit) };
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -1060,6 +1215,9 @@ async function deletePppoeSecret(id, routerId = null) {
     invalidateActiveSessionsMapCache();
     return res;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -1148,6 +1306,9 @@ async function deletePppoeSecretVerified(username, routerId = null) {
     logger.info(`[MikroTik] Secret PPPoE terhapus terverifikasi: ${name} (sesi diputus ${sessionsRemoved})`);
     return { found: true, removed: true, alreadyAbsent: false, sessionsRemoved };
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) { try { conn.api.close(); } catch (_) {} }
   }
 }
@@ -1202,6 +1363,9 @@ async function createPppoeSecret({ username, password, profile, remoteAddress, c
     logger.error(`Error creating PPPoE secret for ${username}:`, e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -1325,83 +1489,85 @@ async function upsertPppoeSecret(routerId, data = {}) {
       passwordSkipped: plan.passwordSkipped || null,
       passwordUpdated: plan.passwordUpdated === true };
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
 
 async function getPppoeActive(routerId = null, opts = {}) {
+  const totalTimeoutMs = Math.max(1000,
+    Number(opts.timeoutMs) || 12000);
+  const work = (async () => {
   const ck = cacheKey(routerId, 'pppoeActive');
-  const cached = getCachedList(ck, 2000); // Very short cache (2s) for real-time active sessions
+  const cached = getCachedList(ck, 2000);
   if (cached) return cached;
   let conn = null;
   try {
     conn = await getConnection(routerId);
-    let rows = await withTimeout(
-      conn.client.menu('/ppp/active').get(),
-      10000,
-      'getPppoeActive'
-    ).catch((e) => {
-      // Peta sesi Pelanggan wajib tahu gagal vs benar-benar
-      // kosong; pemanggil lama tetap menerima [] seperti dulu.
-      if (opts && opts.throwOnError) throw e;
-      return [];
-    });
-
-    if (Array.isArray(rows) && rows.length > 0) {
-      try {
-        const ifaces = await withTimeout(
-          conn.client.menu('/interface').get(),
-          5000,
-          'getPppoeActive-interface'
-        ).catch(() => []);
-
-        if (Array.isArray(ifaces) && ifaces.length > 0) {
-          const ifaceMap = new Map();
-          for (const f of ifaces) {
-            const rawName = String(f.name || f['name'] || '').trim();
-            const cleanName = rawName.replace(/^<|>$/g, '').trim().toLowerCase();
-            const rx = Number(f['rx-byte'] || f['rx-bytes'] || f['rxByte'] || f['rxBytes'] || f['bytes-in'] || f['bytesIn'] || 0);
-            const tx = Number(f['tx-byte'] || f['tx-bytes'] || f['txByte'] || f['txBytes'] || f['bytes-out'] || f['bytesOut'] || 0);
-            const ifData = { rx, tx, rawName, cleanName };
-
-            ifaceMap.set(cleanName, ifData);
-            ifaceMap.set(rawName.toLowerCase(), ifData);
-
-            if (cleanName.startsWith('pppoe-')) {
-              const uname = cleanName.substring(6);
-              if (uname) ifaceMap.set(uname, ifData);
-            }
-          }
-
-          for (const s of rows) {
-            const uname = String(s.name || s.user || '').trim().toLowerCase();
-            const ifaceField = String(s.interface || s['interface'] || '').trim().toLowerCase().replace(/^<|>$/g, '');
-            const match = ifaceMap.get(uname) || ifaceMap.get(`pppoe-${uname}`) || (ifaceField ? ifaceMap.get(ifaceField) : null);
-            if (match) {
-              s['bytes-in'] = match.rx;
-              s['bytes-out'] = match.tx;
-              s['bytesIn'] = match.rx;
-              s['bytesOut'] = match.tx;
-              s['rx-byte'] = match.rx;
-              s['tx-byte'] = match.tx;
-            }
-          }
+    // Sesi dan interface ditanya bersamaan: interface lambat
+    // hanya membuat RX/TX belum terbaca, tidak membuang sesi.
+    const queryTimeoutMs = Math.max(1000,
+      Number(opts.queryTimeoutMs) || 6000);
+    const interfaceTimeoutMs = Math.max(200,
+      Number(opts.interfaceTimeoutMs) || 1500);
+    const [activeResult, ifaceResult] = await Promise.allSettled([
+      withTimeout(conn.client.menu('/ppp/active').getStrict(),
+        queryTimeoutMs, 'getPppoeActive'),
+      withTimeout(conn.client.menu('/interface').getStrict(),
+        interfaceTimeoutMs, 'getPppoeActive-interface')
+    ]);
+    if (activeResult.status !== 'fulfilled') throw activeResult.reason;
+    const rows = activeResult.value;
+    if (!Array.isArray(rows)) {
+      throw new Error('Respons sesi PPPoE tidak valid');
+    }
+    let ifaceMap = null;
+    if (ifaceResult.status === 'fulfilled' &&
+        Array.isArray(ifaceResult.value) && ifaceResult.value.length) {
+      ifaceMap = new Map();
+      for (const f of ifaceResult.value) {
+        const rawName = String(f.name || '').trim();
+        const cleanName = rawName.replace(/^<|>$/g, '').trim().toLowerCase();
+        const rx = Number(f['rx-byte'] || f['rx-bytes'] || f.rxByte || f.rxBytes || f['bytes-in'] || f.bytesIn || 0);
+        const tx = Number(f['tx-byte'] || f['tx-bytes'] || f.txByte || f.txBytes || f['bytes-out'] || f.bytesOut || 0);
+        const ifData = { rx, tx, rawName, cleanName };
+        ifaceMap.set(cleanName, ifData);
+        ifaceMap.set(rawName.toLowerCase(), ifData);
+        if (cleanName.startsWith('pppoe-')) {
+          const uname = cleanName.substring(6);
+          if (uname) ifaceMap.set(uname, ifData);
         }
-      } catch (ifErr) {
-        logger.warn(`[MikroTik] Error augmenting /interface bytes: ${ifErr.message}`);
       }
     }
-
-    const mapped = Array.isArray(rows) ? rows.map(augmentRow) : [];
+    for (const sess of rows) {
+      const uname = String(sess.name || sess.user || '').trim().toLowerCase();
+      const ifaceField = String(sess.interface || '').trim().toLowerCase().replace(/^<|>$/g, '');
+      const match = ifaceMap
+        ? (ifaceMap.get(uname) || ifaceMap.get(`pppoe-${uname}`) ||
+           (ifaceField ? ifaceMap.get(ifaceField) : null))
+        : null;
+      if (match) {
+        sess['bytes-in'] = match.rx;
+        sess['bytes-out'] = match.tx;
+        sess.bytesIn = match.rx;
+        sess.bytesOut = match.tx;
+        sess['rx-byte'] = match.rx;
+        sess['tx-byte'] = match.tx;
+      } else if (!ifaceMap) {
+        // RX/TX belum terbaca jujur, bukan 0 palsu.
+        sess.bytesIn = null;
+        sess.bytesOut = null;
+      }
+    }
+    const mapped = rows.map(augmentRow);
     setCachedList(ck, mapped);
     return mapped;
   } catch (e) {
     if (opts && opts.throwOnError) throw e;
     logger.error('Error getting active PPPoE sessions:', e);
-    // Return cached data if available, even if expired
     const staleCache = listCache.get(ck);
-    // Cache basi berbatas 2 menit; lewat itu kosong jujur, bukan
-    // roster/sesi lama tanpa batas umur seolah segar.
     if (staleCache && staleCache.data &&
         Date.now() - staleCache.ts <= 120000) {
       logger.warn('[MikroTik] Returning stale active sessions cache due to error');
@@ -1410,13 +1576,21 @@ async function getPppoeActive(routerId = null, opts = {}) {
     return [];
   } finally {
     if (conn && conn.api) {
-      try {
-        conn.api.close();
-      } catch (closeErr) {
-        // Ignore close errors
-      }
+      try { conn.api.close(); } catch (_) {}
     }
   }
+  })();
+  // Timeout total selaras termasuk koneksi; pemanggil status
+  // memakai batas lebih pendek daripada pemanggil lama.
+  return withTimeout(work, totalTimeoutMs, 'getPppoeActive-total')
+    .catch((e) => {
+      if (opts && opts.throwOnError) throw e;
+      if (/^Timeout /.test(String(e && e.message || ''))) {
+        logger.warn(`[MikroTik] ${e.message}`);
+        return [];
+      }
+      throw e;
+    });
 }
 
 async function getActivePppoeSessionsMap(routerIds) {
@@ -1478,7 +1652,7 @@ async function getVerifiedPppoeSessionsSnapshot(routerIds) {
     try {
       conn = await getConnection(router.id);
       const rows = await withTimeout(
-        conn.client.menu('/ppp/active').get(), 10000, 'verifiedPppoeActive');
+        conn.client.menu('/ppp/active').getStrict(), 10000, 'verifiedPppoeActive');
       if (!Array.isArray(rows)) throw new Error('Respons sesi PPPoE tidak valid');
       let count = 0;
       for (const row of rows) {
@@ -1526,62 +1700,91 @@ async function getVerifiedPppoeSessionsSnapshot(routerIds) {
 async function fetchAllActiveSessionsMap() {
   const routers = getAllRouters().filter(r =>
     r.is_active === 1 || r.is_active === '1' || r.is_active === true);
-  const sessionsMap = new Map();
-  if (!routers.length) return { data: sessionsMap, complete: false };
-  let complete = true;
-  const putSession = (session) => {
-    const username = String(session.username || '').trim().toLowerCase();
-    if (!username) return;
-    const prev = sessionsMap.get(username);
-    if (!prev) { sessionsMap.set(username, session); return; }
-    // Username sama di router/tipe lain tidak boleh ditimpa
-    // diam-diam: sesi yang tampil bisa milik orang/router lain.
-    // Tandai ambigu agar UI menulis belum bisa dipastikan.
-    if (String(prev.routerId) !== String(session.routerId) ||
-        prev.type !== session.type) {
-      sessionsMap.set(username, { ...prev, ambiguous: true });
-    }
-  };
-  const bytesOf = (s) => ({
-    bytesIn: Number(s['bytes-in'] || s.bytesIn || s.bytes_in ||
-      s['rx-byte'] || s.rx_byte || s['bytes-in-count'] || 0),
-    bytesOut: Number(s['bytes-out'] || s.bytesOut || s.bytes_out ||
-      s['tx-byte'] || s.tx_byte || s['bytes-out-count'] || 0)
+  if (!routers.length) {
+    return { sources: [], complete: false, unknownRouters: 0 };
+  }
+  // Peran router menentukan query: PPPoE hanya ke MikroTik
+  // PPPoE, hotspot hanya ke MikroTik Voucher. Dulu hotspot
+  // ditanyakan ke semua router, penjaga voucher menolak router
+  // PPPoE dan penolakan itu dihitung gagal permanen sehingga
+  // pelanggan terputus tidak pernah tampil TERPUTUS.
+  const info = voucherRouterInfo();
+  const pppoeIds = new Set((info.pppoeRouters || []).map((r) => String(r.id)));
+  const voucherIds = new Set((info.voucherRouters || []).map((r) => String(r.id)));
+  const bytesOf = (sess) => ({
+    bytesIn: sess.bytesIn === null || sess.bytesIn === undefined
+      ? null : Number(sess['bytes-in'] || sess.bytesIn || sess.bytes_in ||
+        sess['rx-byte'] || sess.rx_byte || sess['bytes-in-count'] || 0),
+    bytesOut: sess.bytesOut === null || sess.bytesOut === undefined
+      ? null : Number(sess['bytes-out'] || sess.bytesOut || sess.bytes_out ||
+        sess['tx-byte'] || sess.tx_byte || sess['bytes-out-count'] || 0)
   });
-  await Promise.all(routers.map(async (r) => {
-    const [pppoeResult, hotspotResult] = await Promise.allSettled([
-      withTimeout(getPppoeActive(r.id, { throwOnError: true }),
-        4000, 'activeSessions-pppoe'),
-      withTimeout(getHotspotActive(r.id), 4000, 'activeSessions-hotspot')
-    ]);
-    if (pppoeResult.status === 'fulfilled' &&
-        Array.isArray(pppoeResult.value)) {
-      for (const s of pppoeResult.value) {
-        if (!s || !(s.name || s.user)) continue;
-        putSession({
-          username: s.name || s.user,
-          ip: s.address || '-',
-          uptime: s.uptime || '-',
-          callerId: s['caller-id'] || s.callerId || s['mac-address'] || '',
-          ...bytesOf(s), type: 'pppoe', routerId: r.id, routerName: r.name
-        });
-      }
-    } else complete = false;
-    if (hotspotResult.status === 'fulfilled' &&
-        Array.isArray(hotspotResult.value)) {
-      for (const s of hotspotResult.value) {
-        if (!s || !(s.user || s.name)) continue;
-        putSession({
-          username: s.user || s.name,
-          ip: s.address || '-',
-          uptime: s.uptime || '-',
-          callerId: s['mac-address'] || s.macAddress || s['caller-id'] || '',
-          ...bytesOf(s), type: 'hotspot', routerId: r.id, routerName: r.name
-        });
-      }
-    } else complete = false;
-  }));
-  return { data: sessionsMap, complete };
+  const jobs = [];
+  let unknownRouters = 0;
+  for (const r of routers) {
+    // Instalasi satu router: router itu melayani dua-duanya,
+    // penjaga voucher pun mengizinkannya. Banyak router yang
+    // perannya tak dikenal tetap tidak ditebak.
+    const singleRouter = routers.length === 1;
+    const isPppoe = pppoeIds.has(String(r.id)) || singleRouter;
+    const isVoucher = voucherIds.has(String(r.id)) || singleRouter;
+    if (!isPppoe && !isVoucher) { unknownRouters++; continue; }
+    if (isPppoe) {
+      jobs.push((async () => {
+        try {
+          const rows = await withTimeout(
+            getPppoeActive(r.id, { throwOnError: true, timeoutMs: 8000 }),
+            9000, 'activeSessions-pppoe');
+          if (!Array.isArray(rows)) throw new Error('Respons sesi PPPoE tidak valid');
+          const sessions = [];
+          let nameless = 0;
+          for (const sess of rows) {
+            const username = String((sess && (sess.name || sess.user)) || '').trim();
+            if (!username) { nameless++; continue; }
+            sessions.push({ username, ip: sess.address || '-',
+              uptime: sess.uptime || '-',
+              callerId: sess['caller-id'] || sess.callerId || sess['mac-address'] || '',
+              ...bytesOf(sess), type: 'pppoe', routerId: r.id, routerName: r.name });
+          }
+          return { key: `${r.id}:pppoe`, routerId: r.id, type: 'pppoe',
+            ok: nameless === 0, sessions };
+        } catch (_) {
+          return { key: `${r.id}:pppoe`, routerId: r.id, type: 'pppoe',
+            ok: false, sessions: [] };
+        }
+      })());
+    }
+    if (isVoucher) {
+      jobs.push((async () => {
+        try {
+          const rows = await withTimeout(
+            getHotspotActive(r.id, { timeoutMs: 8000, failureCacheMs: 5000 }),
+            9000, 'activeSessions-hotspot');
+          if (!Array.isArray(rows)) throw new Error('Respons sesi hotspot tidak valid');
+          const sessions = [];
+          let nameless = 0;
+          for (const sess of rows) {
+            const username = String((sess && (sess.user || sess.name)) || '').trim();
+            if (!username) { nameless++; continue; }
+            sessions.push({ username, ip: sess.address || '-',
+              uptime: sess.uptime || '-',
+              callerId: sess['mac-address'] || sess.macAddress || sess['caller-id'] || '',
+              ...bytesOf(sess), type: 'hotspot', routerId: r.id, routerName: r.name });
+          }
+          return { key: `${r.id}:hotspot`, routerId: r.id, type: 'hotspot',
+            ok: nameless === 0, sessions };
+        } catch (_) {
+          return { key: `${r.id}:hotspot`, routerId: r.id, type: 'hotspot',
+            ok: false, sessions: [] };
+        }
+      })());
+    }
+  }
+  const sources = await Promise.all(jobs);
+  return { sources,
+    complete: unknownRouters === 0 && sources.length > 0 &&
+      sources.every((src) => src.ok),
+    unknownRouters };
 }
 
 async function getAllActiveSessionsMap(forceRefresh = false) {
@@ -1589,32 +1792,39 @@ async function getAllActiveSessionsMap(forceRefresh = false) {
     fetchAllActiveSessionsMap);
 }
 
-async function getHotspotActive(routerId = null) {
+async function getHotspotActive(routerId = null, opts = {}) {
   routerId = lockedVoucherRouterId(routerId);
   const ck = cacheKey(routerId, 'hotspotActive');
-  const cached = getCachedList(ck, 5000); // Increased cache from 3s to 5s for better performance
+  const cached = getCachedList(ck, 5000);
   if (cached) return cached;
   const failed = cachedFailure(ck);
   if (failed) throw new Error(failed.message);
-  let conn = null;
-  try {
-    conn = await getConnection(routerId);
-    const rows = await withTimeout(
-      conn.client.menu('/ip/hotspot/active').get(),
-      5000, // 5 second timeout
-      'getHotspotActive'
-    );
-    failureCache.delete(ck);
-    const mapped = (Array.isArray(rows) ? rows : []).map(normalizeHotspotActive);
-    setCachedList(ck, mapped);
-    return mapped;
-  } catch (e) {
-    rememberFailure(ck, e);
-    logThrottled(ck, 'warn', `Error getting active Hotspot sessions: ${e.message}`);
-    throw e;
-  } finally {
-    if (conn && conn.api) conn.api.close();
-  }
+  const totalTimeoutMs = Math.max(1000, Number(opts.timeoutMs) || 12000);
+  const work = (async () => {
+    let conn = null;
+    try {
+      conn = await getConnection(routerId);
+      const rows = await withTimeout(
+        conn.client.menu('/ip/hotspot/active').getStrict(),
+        Math.max(1000, Number(opts.queryTimeoutMs) || 5000),
+        'getHotspotActive'
+      );
+      if (!Array.isArray(rows)) {
+        throw new Error('Respons sesi hotspot tidak valid');
+      }
+      failureCache.delete(ck);
+      const mapped = rows.map(normalizeHotspotActive);
+      setCachedList(ck, mapped);
+      return mapped;
+    } catch (e) {
+      rememberFailure(ck, e, opts.failureCacheMs);
+      logThrottled(ck, 'warn', `Error getting active Hotspot sessions: ${e.message}`);
+      throw e;
+    } finally {
+      if (conn && conn.api) conn.api.close();
+    }
+  })();
+  return withTimeout(work, totalTimeoutMs, 'getHotspotActive-total');
 }
 
 async function getIpPools(routerId = null) {
@@ -1655,6 +1865,9 @@ async function addPppoeProfile(data, routerId = null) {
     logger.error('Error adding PPPoE profile:', e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -1670,6 +1883,9 @@ async function updatePppoeProfile(id, data, routerId = null) {
     logger.error('Error updating PPPoE profile:', e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -1685,6 +1901,9 @@ async function deletePppoeProfile(id, routerId = null) {
     logger.error('Error deleting PPPoE profile:', e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -1788,6 +2007,9 @@ async function addHotspotUserProfile(data, routerId = null) {
     logger.error('Error adding Hotspot user profile:', e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) {
       try { await conn.api.close(); } catch {}
     }
@@ -1833,6 +2055,9 @@ async function updateHotspotUserProfile(id, data, routerId = null) {
     logger.error('Error updating Hotspot user profile:', e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) {
       try { await conn.api.close(); } catch {}
     }
@@ -1857,6 +2082,9 @@ async function deleteHotspotUserProfile(id, routerId = null) {
     logger.error('Error deleting Hotspot user profile:', e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) {
       try { await conn.api.close(); } catch {}
     }
@@ -2250,6 +2478,9 @@ async function deleteHotspotUsersBulk(items, routerId = null, opts = {}) {
         }
       }
     } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
       if (conn && conn.api) { try { conn.api.close(); } catch (_) {} }
     }
   };
@@ -2324,6 +2555,9 @@ async function deleteHotspotSessionsForUsers(names, routerId = null) {
     invalidateActiveSessionsMapCache();
     return out;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -2392,6 +2626,9 @@ async function addHotspotUser(data, routerId = null, opts = {}) {
     return (res && typeof res === 'object' && !Array.isArray(res))
       ? { ...res, routerId } : { result: res, routerId };
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -2409,6 +2646,9 @@ async function updateHotspotUser(id, data, routerId = null) {
     invalidateActiveSessionsMapCache();
     return res;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -2470,6 +2710,9 @@ async function deleteHotspotUser(id, routerId = null, opts = {}) {
       ? { ...res, name: userName, scheduler }
       : { result: res, name: userName, scheduler };
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -2564,6 +2807,9 @@ async function setHotspotUserDisabled(username, disabled, routerId = null) {
     }
     return { verified: true, kicked };
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -2609,6 +2855,9 @@ async function upsertHotspotUser(data, routerId = null) {
 
     return { ok: true, updated: !!id };
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -2682,6 +2931,9 @@ async function addHotspotProfile(data, routerId = null) {
     listCache.delete(cacheKey(routerId, 'hotspotProfiles'));
     return res;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -2695,6 +2947,9 @@ async function updateHotspotProfile(id, data, routerId = null) {
     listCache.delete(cacheKey(routerId, 'hotspotProfiles'));
     return res;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -2708,6 +2963,9 @@ async function deleteHotspotProfile(id, routerId = null) {
     listCache.delete(cacheKey(routerId, 'hotspotProfiles'));
     return res;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -2974,6 +3232,9 @@ async function ensurePppProfileIsolirAddressListHook(profileName, routerId = nul
     logger.error(`[MikroTik] ensurePppProfileIsolirAddressListHook(${name}):`, e);
     return { ok: false, profile: name, message: e.message || String(e) };
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (ownConn && conn && conn.api) conn.api.close();
   }
 }
@@ -3114,6 +3375,9 @@ async function setupIsolirFirewall(routerId = null) {
     logger.error('Error setupIsolirFirewall:', e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -3161,6 +3425,9 @@ async function manageStaticIp(data, routerId = null) {
     logger.error('Error manageStaticIp:', e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -3185,6 +3452,9 @@ async function removeStaticIp(ip, routerId = null) {
     logger.error('Error removeStaticIp:', e);
     throw e;
   } finally {
+    // Mutasi (termasuk gagal sebagian/buka hotspot) wajib
+    // menginvalidasi status sesi agar label tidak tertinggal.
+    invalidateActiveSessionsMapCache();
     if (conn && conn.api) conn.api.close();
   }
 }
@@ -3496,5 +3766,5 @@ module.exports = {
   manageStaticIp,
   removeStaticIp,
   // Diekspor untuk uji fixture lokal (anti-spam log/negative cache).
-  _internals: { createActiveSessionsCache, ACTIVE_SESSIONS_FRESH_MS, ACTIVE_SESSIONS_STALE_MS, planPppoeSecretUpsert, logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt, isPrivateIpv4, resolveIsolirPortalTarget, mikhmonOwnerVariants, isMonitorScheduler }
+  _internals: { createActiveSessionsCache, fetchAllActiveSessionsMap, ACTIVE_SESSIONS_FRESH_MS, ACTIVE_SESSIONS_STALE_MS, planPppoeSecretUpsert, logThrottled, cachedFailure, rememberFailure, failureCache, lastLogAt, isPrivateIpv4, resolveIsolirPortalTarget, mikhmonOwnerVariants, isMonitorScheduler }
 };

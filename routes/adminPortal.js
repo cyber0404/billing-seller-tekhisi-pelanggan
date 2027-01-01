@@ -1679,7 +1679,11 @@ router.get('/api/customers/live-sessions', requireAdminSession, async (req, res)
       incomplete: Boolean(activeMap.incomplete),
       refreshing: Boolean(activeMap.refreshing),
       ageMs: activeMap.ageMs ?? null,
-      fetchedAt: activeMap.fetchedAt ?? null });
+      fetchedAt: activeMap.fetchedAt ?? null,
+      sources: Array.isArray(activeMap.sources) ? activeMap.sources : [],
+      completePppoe: activeMap.completePppoe ?? null,
+      completeHotspot: activeMap.completeHotspot ?? null,
+      unknownRouters: Number(activeMap.unknownRouters) || 0 });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message });
   }

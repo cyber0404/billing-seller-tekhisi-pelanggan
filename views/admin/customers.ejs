@@ -229,8 +229,9 @@
                   <% } %>
                 <% } else { %><span class="text-muted">-</span><% } %>
               </td>
-              <td class="cust-conn-cell" data-username="<%= String(c.pppoe_username || c.hotspot_username || '').trim().toLowerCase() %>" data-router-id="<%= c.router_id || '' %>">
-                <% const _connUsername = String(c.pppoe_username || c.hotspot_username || '').trim(); %>
+              <% const _connType = String(c.connection_type || '').trim().toLowerCase() === 'hotspot' ? 'hotspot' : String(c.connection_type || '').trim().toLowerCase() === 'static' ? 'static' : 'pppoe'; %>
+              <% const _connUsername = _connType === 'hotspot' ? String(c.hotspot_username || '').trim() : _connType === 'static' ? '' : String(c.pppoe_username || '').trim(); %>
+              <td class="cust-conn-cell" data-username="<%= _connUsername.toLowerCase() %>" data-router-id="<%= c.router_id || '' %>" data-conn-type="<%= _connType %>">
                 <% if (_connUsername) { %>
                   <span class="badge conn-badge" style="background:rgba(59,130,246,0.14);color:var(--accent-text);border:1px solid rgba(59,130,246,0.35);font-weight:700">
                     <i class="bi bi-hourglass-split" style="font-size:9px;margin-right:4px"></i>MEMUAT…
@@ -1573,7 +1574,8 @@ function statusPelangganLabel(v) {
 let liveSessionsState = {
   loaded: false, error: false, stale: false, expired: false,
   incomplete: false, refreshing: false, ageMs: null,
-  fetchedAt: null, receivedAt: null
+  fetchedAt: null, receivedAt: null, sources: [],
+  completePppoe: null, completeHotspot: null, unknownRouters: 0
 };
 let liveSessionsInFlight = null;
 let liveSessionsRetryTimer = null;
@@ -1598,7 +1600,8 @@ function liveSessionsNote() {
   if (liveSessionsState.error) parts.push('gagal memperbarui');
   if (liveSessionsState.expired) parts.push('data lama kedaluwarsa');
   else if (liveSessionsState.stale) parts.push('data basi');
-  if (liveSessionsState.incomplete) parts.push('sebagian router belum terbaca');
+  if (liveSessionsState.unknownRouters) parts.push('peran sebagian router belum teridentifikasi');
+  else if (liveSessionsState.incomplete) parts.push('sebagian router belum terbaca');
   if (liveSessionsState.refreshing) parts.push('memperbarui…');
   parts.push('data ' + liveSessionsAgeText());
   return parts.join(' • ');
@@ -1607,39 +1610,94 @@ function renderLiveSessionsStatus() {
   const el = document.getElementById('live-sessions-status');
   if (el) el.textContent = 'Status koneksi MikroTik: ' + liveSessionsNote();
 }
-function customerConnectionUsername(c) {
-  return String((c && (c.pppoe_username || c.hotspot_username)) || '')
-    .trim().toLowerCase();
+function customerConnection(c) {
+  const rawType = String((c && c.connection_type) || '').trim().toLowerCase();
+  const type = rawType === 'hotspot' ? 'hotspot'
+    : rawType === 'static' ? 'static' : 'pppoe';
+  const username = type === 'hotspot'
+    ? String((c && c.hotspot_username) || '').trim().toLowerCase()
+    : type === 'static' ? ''
+    : String((c && c.pppoe_username) || '').trim().toLowerCase();
+  return { username, type,
+    routerId: c && c.router_id !== null && c.router_id !== undefined &&
+      String(c.router_id).trim() !== '' ? String(c.router_id) : '' };
 }
-function connectionStateFor(username) {
+function customerConnectionUsername(c) {
+  return customerConnection(c).username;
+}
+function relevantSourceState(type, routerId) {
+  const sources = Array.isArray(liveSessionsState.sources)
+    ? liveSessionsState.sources : [];
+  if (!sources.length) {
+    return { ok: !liveSessionsState.incomplete && !liveSessionsState.expired,
+      stale: Boolean(liveSessionsState.stale || liveSessionsState.error) };
+  }
+  const rel = sources.filter((src) => src && src.type === type &&
+    (!routerId || String(src.routerId) === String(routerId)));
+  if (!rel.length) return { ok: false, stale: false };
+  const elapsed = liveSessionsState.receivedAt
+    ? Math.max(0, Date.now() - liveSessionsState.receivedAt) : 0;
+  const stale = rel.some((src) => src.ageMs === null ||
+    src.ageMs === undefined || Number(src.ageMs) + elapsed > 20000);
+  return { ok: rel.every((src) => src.ok === true), stale };
+}
+function connectionStateFor(username, opts) {
+  const o = opts || {};
+  const type = o.type === 'hotspot' ? 'hotspot'
+    : o.type === 'static' ? 'static' : 'pppoe';
+  const routerId = o.routerId === null || o.routerId === undefined
+    ? '' : String(o.routerId);
   const uname = String(username || '').trim().toLowerCase();
+  if (type === 'static') return { kind: 'unknown', label: 'BELUM TERBACA',
+    sub: 'Koneksi static, sesi MikroTik tidak dipantau', session: null };
   if (!uname) return { kind: 'unknown', label: 'BELUM TERBACA',
     sub: 'Username koneksi belum diisi', session: null };
-  const session = activeSessionsMapObj.get(uname) || null;
-  if (session && session.ambiguous) {
-    return { kind: 'ambiguous', label: 'BELUM PASTI',
-      sub: 'Username sama di router/tipe lain • ' + liveSessionsNote(),
-      session };
-  }
-  if (session) {
-    const bits = [];
-    if (session.uptime) bits.push('Uptime ' + session.uptime);
-    if (session.ip) bits.push(session.ip);
-    if (session.type) bits.push(String(session.type).toUpperCase());
-    if (liveSessionsState.stale || liveSessionsState.incomplete ||
-        liveSessionsState.error) bits.push(liveSessionsNote());
-    return { kind: 'online', label: 'TERHUBUNG',
-      sub: bits.join(' • ') || liveSessionsNote(), session };
-  }
   if (!liveSessionsState.loaded && !liveSessionsState.error) {
     return { kind: 'loading', label: 'MEMUAT…',
       sub: 'Status koneksi memuat…', session: null };
   }
-  if (liveSessionsState.error || liveSessionsState.expired ||
-      liveSessionsState.incomplete) {
+  const entry = activeSessionsMapObj.get(uname) || null;
+  const candidates = entry
+    ? (Array.isArray(entry.candidates) && entry.candidates.length
+        ? entry.candidates : [entry])
+    : [];
+  const matches = candidates.filter((cand) =>
+    (!cand.type || cand.type === type) &&
+    (!routerId || cand.routerId === null || cand.routerId === undefined ||
+     String(cand.routerId) === routerId));
+  const source = relevantSourceState(type, routerId);
+  const stale = source.stale || liveSessionsState.error;
+  if (matches.length > 1 ||
+      (entry && entry.ambiguous && matches.length === 1 &&
+       candidates.length === 1 && !candidates[0].routerId)) {
+    return { kind: 'ambiguous', label: 'BELUM PASTI',
+      sub: 'Username sama di router/tipe lain • ' + liveSessionsNote(),
+      session: null };
+  }
+  if (matches.length === 1) {
+    const session = matches[0];
+    if (stale || liveSessionsState.expired) {
+      return { kind: 'ambiguous', label: 'BELUM PASTI',
+        sub: 'Terakhir terhubung, belum pasti sekarang • ' +
+          liveSessionsNote(), session: null, lastSession: session };
+    }
+    const bits = [];
+    if (session.uptime) bits.push('Uptime ' + session.uptime);
+    if (session.ip) bits.push(session.ip);
+    if (session.type) bits.push(String(session.type).toUpperCase());
+    if (liveSessionsState.incomplete) bits.push(liveSessionsNote());
+    return { kind: 'online', label: 'TERHUBUNG',
+      sub: bits.join(' • ') || liveSessionsNote(), session };
+  }
+  if (liveSessionsState.error || liveSessionsState.expired || !source.ok) {
     return { kind: 'unknown', label: 'BELUM TERBACA',
       sub: 'Tidak disimpulkan terputus • ' + liveSessionsNote(),
       session: null };
+  }
+  if (stale) {
+    return { kind: 'ambiguous', label: 'BELUM PASTI',
+      sub: 'Terakhir terputus, belum pasti sekarang • ' +
+        liveSessionsNote(), session: null };
   }
   return { kind: 'offline', label: 'TERPUTUS',
     sub: 'Tidak ada sesi aktif • data ' + liveSessionsAgeText(),
@@ -1666,11 +1724,15 @@ function connectionBadgeHtml(state, large) {
 }
 function renderConnectionCells() {
   document.querySelectorAll('.cust-conn-cell').forEach((cell) => {
-    const state = connectionStateFor(cell.dataset.username || '');
+    const state = connectionStateFor(cell.dataset.username || '',
+      { type: cell.dataset.connType || 'pppoe',
+        routerId: cell.dataset.routerId || '' });
     const s = state.session;
-    const rx = s ? formatBytesVal(s.bytesIn)
+    const rx = s ? (s.bytesIn === null || s.bytesIn === undefined
+        ? 'belum terbaca' : formatBytesVal(s.bytesIn))
       : (state.kind === 'loading' ? 'memuat…' : '-');
-    const tx = s ? formatBytesVal(s.bytesOut)
+    const tx = s ? (s.bytesOut === null || s.bytesOut === undefined
+        ? 'belum terbaca' : formatBytesVal(s.bytesOut))
       : (state.kind === 'loading' ? 'memuat…' : '-');
     cell.innerHTML = connectionBadgeHtml(state, false) +
       '<div class="conn-sub" style="font-size:10px;color:var(--muted);margin-top:3px">' +
@@ -1695,7 +1757,7 @@ function viewCustDetail(idx) {
     if (document.getElementById('v_cust_name')) document.getElementById('v_cust_name').textContent = c.name || '-';
     if (document.getElementById('v_cust_id')) document.getElementById('v_cust_id').textContent = c.id || '-';
 
-    if (document.getElementById('v_username')) document.getElementById('v_username').textContent = c.pppoe_username || c.hotspot_username || '-';
+    if (document.getElementById('v_username')) document.getElementById('v_username').textContent = customerConnection(c).username || '-';
     if (document.getElementById('v_password')) { const _vp=document.getElementById('v_password');
       _vp.dataset.value=c.pppoe_password_display || c.hotspot_password_display || '';
       _vp.textContent=_vp.dataset.value || ((c.pppoe_password_hashed || c.hotspot_password_hashed) ? 'Ter-hash — reset di Ubah' : 'belum diisi'); }
@@ -1745,8 +1807,19 @@ async function fetchLiveSessions(force) {
   if (liveSessionsInFlight) return liveSessionsInFlight;
   liveSessionsInFlight = (async () => {
     try {
-      const res = await fetch('/admin/api/customers/live-sessions' +
-        (force ? '?force=1' : ''), { headers: { Accept: 'application/json' } });
+      const controller = typeof AbortController !== 'undefined'
+        ? new AbortController() : null;
+      const fetchTimer = controller
+        ? setTimeout(() => controller.abort(), 12000) : null;
+      let res;
+      try {
+        res = await fetch('/admin/api/customers/live-sessions' +
+          (force ? '?force=1' : ''),
+          { headers: { Accept: 'application/json' },
+            signal: controller ? controller.signal : undefined });
+      } finally {
+        if (fetchTimer) clearTimeout(fetchTimer);
+      }
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       if (!data || data.ok !== true || !data.sessions ||
@@ -1769,7 +1842,11 @@ async function fetchLiveSessions(force) {
         ageMs: data.ageMs === null || data.ageMs === undefined
           ? null : Math.max(0, Number(data.ageMs) || 0),
         fetchedAt: data.fetchedAt ?? null,
-        receivedAt: Date.now()
+        receivedAt: Date.now(),
+        sources: Array.isArray(data.sources) ? data.sources : [],
+        completePppoe: data.completePppoe ?? null,
+        completeHotspot: data.completeHotspot ?? null,
+        unknownRouters: Number(data.unknownRouters) || 0
       };
       renderConnectionCells();
       if (currentDetailIdx !== null) updateDetailModalLive(currentDetailIdx);
@@ -1802,7 +1879,7 @@ async function fetchLiveSessions(force) {
 function updateDetailModalLive(idx) {
   const c = customersData[idx];
   if (!c) return;
-  const state = connectionStateFor(customerConnectionUsername(c));
+  const state = connectionStateFor(customerConnection(c).username, customerConnection(c));
   const session = state.session;
   const setText = (id, value) => {
     const el = document.getElementById(id);
@@ -1824,7 +1901,14 @@ function updateDetailModalLive(idx) {
     : state.kind === 'offline' ? 'Terputus'
     : 'Status koneksi belum terbaca');
 
-  if (session) {
+  if (session && (session.bytesIn === null || session.bytesIn === undefined ||
+      session.bytesOut === null || session.bytesOut === undefined)) {
+    setText('v_rx_fmt', 'belum terbaca');
+    setText('v_rx_bytes', 'belum terbaca');
+    setText('v_tx_fmt', 'belum terbaca');
+    setText('v_tx_bytes', 'belum terbaca');
+    setText('v_total_fup', 'belum terbaca');
+  } else if (session) {
     const rxBytes = Number(session.bytesIn) || 0;
     const txBytes = Number(session.bytesOut) || 0;
     const totalBytes = rxBytes + txBytes;
@@ -1895,39 +1979,59 @@ function closeModal(id){document.getElementById(id).classList.remove('show')}
 // Leaflet hanya dimuat saat picker peta pertama dibuka, bukan
 // menahan render daftar pelanggan di <head>.
 let leafletLoadPromise = null;
+let leafletCssLoaded = false;
 function loadLeaflet() {
-  if (window.L && typeof window.L.map === 'function') {
+  if (window.L && typeof window.L.map === 'function' && leafletCssLoaded) {
     return Promise.resolve(window.L);
   }
   if (leafletLoadPromise) return leafletLoadPromise;
   leafletLoadPromise = new Promise((resolve, reject) => {
-    const css = document.createElement('link');
-    css.rel = 'stylesheet';
-    css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-    css.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
-    css.crossOrigin = '';
-    const script = document.createElement('script');
-    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
-    script.crossOrigin = '';
-    let cssDone = false;
-    let jsDone = false;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('Leaflet timeout dimuat'));
+    }, 10000);
     const done = () => {
+      if (settled) return;
       if (cssDone && jsDone) {
+        settled = true;
+        clearTimeout(timer);
         if (window.L && typeof window.L.map === 'function') resolve(window.L);
         else reject(new Error('Leaflet tidak terbaca'));
       }
     };
-    const fail = () => reject(new Error('Leaflet gagal dimuat'));
-    css.onload = () => { cssDone = true; done(); };
-    css.onerror = fail;
-    script.onload = () => { jsDone = true; done(); };
-    script.onerror = fail;
-    document.head.appendChild(css);
-    document.head.appendChild(script);
+    const fail = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error('Leaflet gagal dimuat'));
+    };
+    let cssDone = leafletCssLoaded;
+    let jsDone = Boolean(window.L && typeof window.L.map === 'function');
+    if (!cssDone) {
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      css.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
+      css.crossOrigin = '';
+      css.onload = () => { cssDone = true; leafletCssLoaded = true; done(); };
+      css.onerror = fail;
+      document.head.appendChild(css);
+    }
+    if (!jsDone) {
+      const script = document.createElement('script');
+      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
+      script.crossOrigin = '';
+      script.onload = () => { jsDone = true; done(); };
+      script.onerror = fail;
+      document.head.appendChild(script);
+    }
+    done();
   }).catch((err) => {
-    // Gagal jaringan tidak mengunci picker selamanya: buka lagi
-    // akan mencoba memuat ulang.
+    // Gagal/timeout tidak mengunci picker selamanya: buka lagi
+    // mencoba ulang, termasuk CSS yang tadi gagal.
     leafletLoadPromise = null;
     throw err;
   });
